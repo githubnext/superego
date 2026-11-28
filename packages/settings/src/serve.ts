@@ -12,10 +12,21 @@ export function serveSettings(registry: SettingsRegistry, notify: (params: Notif
     async 'settings.watch'() {
       const sub = crypto.randomUUID()
       let last = ''
+      // One snapshot read at a time, again once it's read if something changed meanwhile: they're read in parts, some
+      // slow, and two at once could finish out of turn, the watcher left with the older.
+      let reading = false
+      let again = false
       const push = async () => {
-        const value = await registry.snapshot()
-        const json = JSON.stringify(value)
-        if (json !== last && subs.has(sub)) { last = json; notify({ sub, value }) }
+        if (reading) { again = true; return }
+        reading = true
+        try {
+          do {
+            again = false
+            const value = await registry.snapshot()
+            const json = JSON.stringify(value)
+            if (json !== last && subs.has(sub)) { last = json; notify({ sub, value }) }
+          } while (again && subs.has(sub))
+        } finally { reading = false }
       }
       // One that fails (the daemon closing under it) tells nothing.
       const off = registry.onChange(() => { push().catch(() => {}) })

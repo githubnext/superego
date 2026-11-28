@@ -140,7 +140,8 @@ it('signs a provider in with an API key, tried first, puts the flow away, and si
     await ui.until(() => Boolean($$('.provider').length && button('API key…')), 'the providers')
     await signIn('wrong-key')
     await ui.until(() => Boolean($('.auth-flow')?.textContent?.includes('Mock rejected the API key')), 'a wrong key refused')
-    expect(button('Sign out')).toBeUndefined()
+    // Kept while it was tried: put away again, as the machine's settings say once they're read anew.
+    await ui.until(() => !button('Sign out'), 'the wrong key not kept')
     $$('.auth-flow button').find((b) => b.textContent === 'Close')!.click()
     await signIn('good-key')
     await ui.until(() => Boolean($('.auth-flow')?.textContent?.includes('Signed in.')) && Boolean(button('Sign out')), 'signed in with an API key')
