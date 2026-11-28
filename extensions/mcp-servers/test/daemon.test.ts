@@ -340,7 +340,7 @@ it("keeps a command someone other than the user added waiting until it's allowed
 
 it("never lets an agent allow a command: superego do from its thread's shell is refused, and one it adds waits", { timeout: starting(1) + 60_000 }, async () => {
   // The command line in the thread's shell, reaching this daemon: what an agent would type.
-  const superego = (args: string) => `SUPEREGO_HOME='${dir}' SUPEREGO_SOCKET="$(ls '${dir}'/d*.sock)" '${process.execPath}' '${CLI}' ${args} 2>&1`
+  const superego = (args: string) => `SUPEREGO_HOME='${dir}' SUPEREGO_SOCKET="$(printf %s '${dir}'/d*.sock)" '${process.execPath}' '${CLI}' ${args} 2>&1`
   const mine = { name: 'mine', server: fixture() }
   const d = await open([
     callTool('bash', { command: 'echo "marked $SUPEREGO_THREAD"' }),

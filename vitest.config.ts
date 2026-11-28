@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { defineConfig } from 'vitest/config'
@@ -27,6 +27,16 @@ writeFileSync(gitConfig, [
   '[maintenance]', '\tauto = false', '[gc]', '\tauto = 0', '',
 ].join('\n'))
 
+// Nor colours the shell that started the run forces on (a terminal or process Superego runs has CLICOLOR_FORCE): with
+// it, `ls` colours what a test's shell reads back, a path among it.
+delete process.env.CLICOLOR_FORCE
+
+// A run's share of the machine: as many checks as there are slots run at once (scripts/check.ts), so each takes its share
+// of the cores, not all of them. Two runs of a core each (Vitest's default) oversubscribe it twice over, and on macOS a
+// process then takes seconds to start (endpoint security checking each exec), which no test's wait is sized for.
+const slots = Number(process.env.SUPEREGO_CHECK_SLOTS ?? 2)
+const maxWorkers = slots > 0 ? Math.max(1, Math.floor(availableParallelism() / slots)) : undefined
+
 const SDK_SHIM = fileURLToPath(new URL('./packages/daemon/src/sdk-shim.ts', import.meta.url))
 
 export default defineConfig({
@@ -46,7 +56,7 @@ export default defineConfig({
     },
   }],
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'extensions/*/test/**/*.test.ts'], testTimeout: 20_000,
+    include: ['packages/*/test/**/*.test.ts', 'extensions/*/test/**/*.test.ts'], testTimeout: 20_000, ...(maxWorkers ? { maxWorkers } : {}),
     // The author types tests share (packages/cli/test/author-types.ts): a data dir to install them in, once a run.
     // Nor from the login shell's, which a daemon the tests start as the app's would read (login-env.ts).
     env: {

@@ -63,7 +63,7 @@ const superego = (d: TestDaemon) => (args: string[], input = '') => new Promise<
   child.stdin!.end(input)
 })
 /** The same, as an agent types it in its shell. */
-const inShell = (args: string) => `SUPEREGO_HOME='${dir}' SUPEREGO_SOCKET="$(ls '${dir}'/d*.sock)" '${process.execPath}' '${CLI}' ${args} 2>&1`
+const inShell = (args: string) => `SUPEREGO_HOME='${dir}' SUPEREGO_SOCKET="$(printf %s '${dir}'/d*.sock)" '${process.execPath}' '${CLI}' ${args} 2>&1`
 
 it("gives an extension the secret the user sets, and no one else: not snapshots, the log, the command line or an agent's shell", { timeout: 180_000 }, async () => {
   const d = await open([
