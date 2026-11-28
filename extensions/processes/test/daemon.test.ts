@@ -157,12 +157,12 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
   it('takes what ended by SIGTERM as the last daemon stopped (a logout) as gone, not failed', async () => {
     const daemon = await testDaemon({ extensions: [processes] })
     const thread = await daemon.thread()
-    const build = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command: 'sleep 30', name: 'build' })
+    const build = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command: 'echo started; sleep 30', name: 'build' })
+    // Its shells have set their traps once its command runs: a SIGTERM before would end the wrapper with nothing written.
+    expect(await daemon.call('processes.wait', { id: build.id, for: 'started', timeout: 60 })).toMatchObject({ outcome: 'matched' })
     await daemon.restart({
       async whileStopped() {
-        // Ended with the session, as its wrapper says (143), a moment after the daemon stopped.
-        // (Its shells set their traps first.)
-        await new Promise((resolve) => setTimeout(resolve, 500))
+        // Ended with the session, as its wrapper says (143), after the daemon stopped.
         process.kill(-build.pid!, 'SIGTERM')
         await daemon.until(async () => (await readFile(join(daemon.dataDir, 'extensions', 'processes', build.id, 'exit'), 'utf8').catch(() => '')) === '143\n', 'its exit written')
       },

@@ -27,17 +27,18 @@ const world = (...checks: unknown[]) => ({ login: 'octocat', prs: { 'acme/app#7'
 }) } })
 const running = { __typename: 'CheckRun', name: 'lint', status: 'IN_PROGRESS', startedAt: '2026-01-01T10:00:00Z' }
 
-it('draws a notice of failed checks, its Fix it asking the agent; Watch… from the chip', async () => {
+// Each step waits on gh, a Node script here: seconds to start on a busy machine, a few of them to a step.
+it('draws a notice of failed checks, its Fix it asking the agent; Watch… from the chip', { timeout: 60_000 }, async () => {
   const gh = await fakeGh(dir, world(running))
   daemon = await testDaemon({ model: 'echo', extensions: [githubExtension({ env: gh.env, intervals: FAST })] })
   const thread = await daemon.thread('hello', { title: 'Mentions' })
   await daemon.dispatch(ATTACH, { thread: thread.id, url: URL })
-  await daemon.until(async () => ((await daemon!.facts(thread)).github as GithubFacts | undefined)?.prs[0]?.checks === 'pending', 'checks running', 10_000)
+  await daemon.until(async () => ((await daemon!.facts(thread)).github as GithubFacts | undefined)?.prs[0]?.checks === 'pending', 'checks running', 30_000)
   ui = await mountUi({ window: true, extensions: [github], machines: [daemon], select: { thread: thread.id } })
   await ui.until(() => Boolean($('.github-chip')), 'the chip')
 
   await gh.set(world(failedCheck('acme', 'app', 'lint', 42)))
-  await ui.until(() => Boolean($('.notice .github-notice')), 'the notice', 10_000)
+  await ui.until(() => Boolean($('.notice .github-notice')), 'the notice', 30_000)
   const card = $('.notice')!
   expect(card.querySelector('.msg__by')!.textContent).toBe('GitHub')
   expect(card.querySelector('.github-notice__head')!.textContent).toBe('1 check failing on #7')

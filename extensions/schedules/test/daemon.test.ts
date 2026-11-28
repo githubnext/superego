@@ -9,8 +9,11 @@ import { schedulesExtension, stableLine, type Clock } from '../src/daemon.ts'
 import type { Facts, Schedule, ScheduleDetails } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'
 
-/** A clock that moves only when told: `advance` runs what came due, as the timers would. */
-function testClock(start = Date.now()) {
+/**
+ * A clock that moves only when told: `advance` runs what came due, as the timers would. It starts at 10:00 today, not
+ * now: what a test says of times hours ahead (today's, the next run's) is the same whenever it runs, near midnight too.
+ */
+function testClock(start = new Date().setHours(10, 0, 0, 0)) {
   let now = start
   const timers = new Set<{ at: number; run(): void }>()
   return {
@@ -53,7 +56,7 @@ it('schedules a wake from the agent, says what it understood, fires it into the 
   const thread = await daemon.thread('Open the PR and check CI every 30 min until green')
   const [call] = await daemon.toolCalls(thread)
   expect(call!.result!.isError).toBe(false)
-  expect(call!.result!.text).toMatch(/^Scheduled s_ci "Check CI", a wake: every 30 min, first (today|tomorrow) \d\d:\d\d \(in 30m\); then \d\d:\d\d, \d\d:\d\d\. /)
+  expect(call!.result!.text).toMatch(/^Scheduled s_ci "Check CI", a wake: every 30 min, first today 10:30 \(in 30m\); then 11:00, 11:30\. /)
   expect(call!.result!.text).toMatch(/At most 48 runs, until .+, or until: CI is green\. Times are /)
   const facts = (await daemon.facts(thread)).schedules as Facts
   expect(facts).toMatchObject({ count: 1, label: 'Check CI', next: clock.now() + 30 * MINUTE })
@@ -74,9 +77,8 @@ it('schedules a wake from the agent, says what it understood, fires it into the 
   const messages = await said(thread.id)
   // The words as the user sees them; with them, for the agent alone, which schedule and run it is, and when to stop.
   const firing = messages.find((m) => m.by === 'schedules')
-  const next = new Date(clock.now() + 30 * MINUTE).toTimeString().slice(0, 5)
   expect(firing?.message).toBe('Check CI on #212.' +
-    `⏰ Scheduled: Check CI (run 1 of up to 48, every 30 min; next ${next}). The message is this schedule's (s_ci), sent for the user, not typed by them.\n` +
+    `⏰ Scheduled: Check CI (run 1 of up to 48, every 30 min; next 11:00). The message is this schedule's (s_ci), sent for the user, not typed by them.\n` +
     `Stop when: CI is green. If that now holds, call schedule_cancel({ id: "s_ci", reason }) after you've checked.`)
   // The agent stopped it: said in the thread, not told back to the agent.
   expect(messages.at(-1)).toEqual({ notice: 'Check CI stopped: CI is green.', by: 'schedules' })

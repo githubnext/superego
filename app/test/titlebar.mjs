@@ -1,7 +1,7 @@
 // Screenshots of the title bar (run by `test/look.sh <dir> titlebar`): a thread with a profile of the user's, its title bar
 // in light and dark, then the profile's card and the model's, each opened by pointing at its badge or mark, and the
 // sidebar's heading pointed at. Into $SUPEREGO_SHOWCASE_OUT.
-import { openApp } from './harness.mjs'
+import { capture, openApp } from './harness.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { threads } from './showcase/threads.mjs'
@@ -29,7 +29,7 @@ await openApp({ name: 'titlebar', timeout: 180_000 }, async (t) => {
   const bar = await run(`(() => { const r = document.querySelector('.app__titlebar').getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) } })()`)
   const shot = async (name, rect) => {
     await t.settled()
-    writeFileSync(`${process.env.SUPEREGO_SHOWCASE_OUT}/${name}.png`, (await win().webContents.capturePage(rect)).toPNG())
+    writeFileSync(`${process.env.SUPEREGO_SHOWCASE_OUT}/${name}.png`, (await capture(win().webContents, rect)).toPNG())
   }
   await t.lights()
   await t.titleRowAligned('the title bar')

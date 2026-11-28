@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // schedules, UI half: what a thread's schedules look like in details (⌘I) and the sidebar's mark, what the chip says,
 // and a firing's context read back out of its message.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import schedules, { describe, nextWords, readFirings, reminderCaption } from '../src/ui.tsx'
 import type { Facts, Schedule } from '../src/shared.ts'
@@ -14,7 +14,7 @@ const schedule = (patch: Partial<Schedule>): Schedule => ({
 })
 
 let ui: TestWindow | undefined
-afterEach(async () => { await ui?.unmount(); ui = undefined })
+afterEach(async () => { await ui?.unmount(); ui = undefined; vi.useRealTimers() })
 
 it('says when the next run is, short', () => {
   const facts: Facts = { next: NOW + 21 * MINUTE, label: 'Check CI', count: 1, paused: 0, pending: 0 }
@@ -35,9 +35,11 @@ it("describes a schedule's row: when, where it stands, its runs and who made it"
 })
 
 it("lists a thread's schedules in details, paused ones quiet, with a mark on its row", async () => {
-  const facts: Facts = { next: Date.now() + 2 * HOUR, label: 'Check CI', count: 2, paused: 1, pending: 0 }
+  // The window's clock at NOW (and going on from there): what it says of a run two hours ahead is the same at any hour.
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'], shouldAdvanceTime: true })
+  const facts: Facts = { next: NOW + 2 * HOUR, label: 'Check CI', count: 2, paused: 1, pending: 0 }
   const thread = testThread({ id: 't1', facts: { schedules: facts } })
-  const list = [schedule({ next: Date.now() + 2 * HOUR }), schedule({ id: 's_2', label: 'Check the error rate', paused: true, by: 'user' })]
+  const list = [schedule({ next: NOW + 2 * HOUR }), schedule({ id: 's_2', label: 'Check the error rate', paused: true, by: 'user' })]
   ui = await mountUi({ extensions: [schedules], machines: [fakeMachine({ threads: [thread], values: { 'schedules.thread': { t1: list } } })] })
   const details = await ui.render({ slot: 'details.section', thread })
   await ui.until(() => details.container.querySelectorAll('.schedules-row').length === 2, 'both rows')
@@ -47,7 +49,7 @@ it("lists a thread's schedules in details, paused ones quiet, with a mark on its
   expect([...rows[1]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run now', 'Resume', 'Edit', 'Cancel'])
   await details.unmount()
   const mark = await ui.render({ slot: 'thread.badge', thread })
-  expect(mark.container.querySelector('.thread-badge')?.getAttribute('title')).toMatch(/^Check CI at \d\d:\d\d · 2 schedules$/)
+  expect(mark.container.querySelector('.thread-badge')?.getAttribute('title')).toBe('Check CI at 16:00 · 2 schedules')
   expect(mark.container.querySelector('.thread-badge svg')).not.toBeNull()
   await mark.unmount()
   const none = testThread({ id: 't2' })

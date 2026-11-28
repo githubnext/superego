@@ -54,8 +54,10 @@ function start(file: string, argv: string[], dir: string, launch: 'job' | 'first
   let exited = false
   pty.onData((text) => { output += text })
   pty.onExit(() => { exited = true })
+  // A login shell's start (its startup files, the programs they run) takes seconds on a busy machine: what it prints is
+  // waited for up to half a minute.
   const waitFor = async (text: string) => {
-    for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) {
+    for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) {
       if (output.includes(text)) return
     }
     throw new Error(`Waited for ${JSON.stringify(text)}; the terminal showed ${JSON.stringify(output)}`)
@@ -69,7 +71,7 @@ it('knows the shells it can resume a job in', () => {
 })
 
 for (const { name, file, math } of SHELLS) {
-  describe.skipIf(!file)(name, () => {
+  describe.skipIf(!file)(name, { timeout: 60_000 }, () => {
     it('runs it at the first prompt, after the startup files, its words as given; ^Z and exiting go back to the prompt', async () => {
       const dir = home(name)
       const term = start(file!, ['show', '$(echo nope)', 'a b', '', "it's", '*', '\\n'], dir)

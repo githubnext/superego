@@ -7,7 +7,7 @@ import { BrowserWindow } from 'electron'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { openApp } from './harness.mjs'
+import { capture, openApp } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 const OUT = process.env.SUPEREGO_SHOWCASE_OUT
@@ -110,7 +110,7 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
   const shotBar = async (file) => {
     await t.settled()
     const rect = await run(`(() => { const r = document.querySelector('.app__titlebar').getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) } })()`)
-    writeFileSync(join(OUT, `${file}.png`), (await t.contents().capturePage(rect)).toPNG())
+    writeFileSync(join(OUT, `${file}.png`), (await capture(t.contents(), rect)).toPNG())
   }
 
   const failures = []
@@ -146,12 +146,12 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
     if (!rows.some((r) => r.startsWith('Profile: chief-of-staff'))) failures.push(`the menu has no profile row: ${rows.join(' | ')}`)
     await until(`!document.querySelector('[data-starting-style]')`, 'the menu open')
     await t.settled()
-    writeFileSync(join(OUT, `menu-${theme}.png`), (await t.contents().capturePage({ x: 300, y: 0, width: 600, height: 460 })).toPNG())
+    writeFileSync(join(OUT, `menu-${theme}.png`), (await capture(t.contents(), { x: 300, y: 0, width: 600, height: 460 })).toPNG())
     await t.mouse('.overflow-menu [data-item="view:mcp-servers.chip"]')
     await until(`Boolean(document.querySelector('.mcp-chip__popup'))`, 'the MCP popover, from the menu')
     await until(`!document.querySelector('[data-starting-style], [data-ending-style]')`, 'the popover open, the menu gone')
     await t.settled()
-    writeFileSync(join(OUT, `menu-mcp-popover-${theme}.png`), (await t.contents().capturePage({ x: 300, y: 0, width: 600, height: 300 })).toPNG())
+    writeFileSync(join(OUT, `menu-mcp-popover-${theme}.png`), (await capture(t.contents(), { x: 300, y: 0, width: 600, height: 300 })).toPNG())
     t.key('Escape', [])
     await until(`!document.querySelector('.mcp-chip__popup')`, 'the popover closed')
   }
@@ -176,7 +176,7 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
   const height = await sheet.webContents.executeJavaScript(`Promise.all([...document.images].map((i) => i.decode())).then(() => document.documentElement.scrollHeight)`)
   sheet.setContentSize(1840, Math.min(height, 16000))
   await new Promise((r) => setTimeout(r, 300))
-  writeFileSync(join(OUT, 'contact-sheet.png'), (await sheet.webContents.capturePage()).toPNG())
+  writeFileSync(join(OUT, 'contact-sheet.png'), (await capture(sheet.webContents)).toPNG())
   sheet.destroy()
 
   if (failures.length) t.fail(`${failures.length} problems:\n${failures.join('\n')}`)

@@ -31,10 +31,11 @@ export default async function settings(t, s) {
   await t.until(`[...document.querySelectorAll('.superego-menu__item')].some((item) => item.textContent === 'Remove')`, 'the machine\'s menu')
   await t.click('.superego-menu__item', 'Remove')
   await t.until(`![...document.querySelectorAll('.machine-row')].some((row) => row.querySelector('input')?.value === 'Nowhere')`, 'machine removed')
-  // A second machine: another daemon, reached through a command that pipes stdio to it (as docker exec would).
+  // A second machine: another daemon, reached through a command that pipes stdio to it (as docker exec would). Its start
+  // is a daemon's (from source here), given as long as one may take.
   const via = `SUPEREGO_HOME='${home}/second' SUPEREGO_MODEL=faux node '${new URL('../../bin/superego.ts', import.meta.url).pathname}' connect --start`
   await t.call('machine.add', { label: 'Second', via }, 'app')
-  await t.until(`[...document.querySelectorAll('.machine-row')].some((row) => row.querySelector('input')?.value === 'Second' && row.dataset.state === 'connected')`, 'second machine connected', 30_000)
+  await t.until(`[...document.querySelectorAll('.machine-row')].some((row) => row.querySelector('input')?.value === 'Second' && row.dataset.state === 'connected')`, 'second machine connected', 120_000)
   // All machines: a disagreement shows as Mixed, and one change reaches both.
   await t.call('settings.set', { key: 'agent.model', value: 'faux/faux-1' })
   await t.click('.settings__nav button', 'All machines')

@@ -21,6 +21,22 @@ import { join } from 'node:path'
 /** A failure the harness reports: thrown by `until`, `check` and `fail`, and caught by `openApp`. */
 export class Failure extends Error {}
 
+/**
+ * What a page has drawn (`rect` of it), as an image. Beside another run, its surface can be away for a moment ("Current
+ * display surface not available for capture"), which passes: tried again for a few seconds then. A window never on the
+ * screen has none at all: that fails after the tries.
+ */
+export async function capture(contents, rect) {
+  for (let wait = 100; ; wait *= 2) {
+    try {
+      return await contents.capturePage(rect)
+    } catch (error) {
+      if (wait > 1600 || !/display surface not available/i.test(error?.message ?? String(error))) throw error
+    }
+    await tick(wait)
+  }
+}
+
 const FONTS = ['Arial', 'Courier', 'Georgia', 'Helvetica', 'Menlo', 'Monaco', 'Times']
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -128,7 +144,7 @@ function driver(contentsOf, name, shotsDir) {
       await d.settled()
       const box = element && await run(`(() => { const r = ${element}?.getBoundingClientRect(); return r && { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) } })()`)
       const path = file.startsWith('/') ? file : `${shotsDir}/${file}.png`
-      writeFileSync(path, (await contents().capturePage(box?.width && box.height ? box : undefined)).toPNG())
+      writeFileSync(path, (await capture(contents(), box?.width && box.height ? box : undefined)).toPNG())
       return path
     },
     /** A call to a machine (`local` unless given) from the page, as the window makes it. */
@@ -302,7 +318,8 @@ export async function openApp(options, body) {
   // Not awaited: Electron's `ready` comes only once the entry module (the script awaiting this) has run.
   void (async () => {
     await app.whenReady()
-    if (connected) await t.until(`window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.state === 'connected')`, 'this machine connected', 60_000)
+    // As long as a daemon may take to start (STARTING, packages/daemon/src/paths.ts): the app starts one if none runs.
+    if (connected) await t.until(`window.superego.machines().then((list) => list.find((m) => m.id === 'local')?.state === 'connected')`, 'this machine connected', 120_000)
     if (size) await t.resize(...size)
     await body(t)
     if (ended) return

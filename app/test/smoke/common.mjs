@@ -48,7 +48,12 @@ export async function restartOntoNewCode(t, change, { atRest = false } = {}) {
   await openNotice(t, 'service', 'restart required')
   await t.until(`document.querySelector('.rail-notice__popup .service-notice')?.textContent.includes('Restart required')`, 'restart required, in full')
   await t.click('.rail-notice__popup .service-notice button', 'Restart now')
-  await t.until(`!document.querySelector('.rail-notice--service') && !document.querySelector('.rail-notice__popup')`, 'restart done', 40_000)
+  // Done once this computer is connected again, to a daemon of the new build: the notice goes as the old daemon does,
+  // before the new one listens (seconds on a busy machine; a daemon may take two minutes to start).
+  await t.until(`window.superego.machines().then((list) => {
+    const local = list.find((m) => m.id === 'local')
+    return local?.state === 'connected' && local.version?.build !== ${JSON.stringify(before.version?.build)} && !document.querySelector('.rail-notice--service') && !document.querySelector('.rail-notice__popup')
+  })`, 'restart done', 120_000)
   if (atRest) {
     t.key('/')
     await t.until(`Boolean(document.querySelector('.app__sidebar .threads-project'))`, 'the list again after the restart')
