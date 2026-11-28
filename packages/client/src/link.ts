@@ -112,6 +112,8 @@ export class Link {
       let final = false
       try {
         const transport = await this.#options.open()
+        // Stopped while it opened (an ssh slow to start): it's closed, not answered and kept.
+        if (this.#stopped) { transport.close(); return }
         this.#transport = transport
         // What it offers as this connection last heard, from before hello answers too: a change told right behind the
         // answer (a profile's extensions, loading as a restarted daemon starts) arrives before the answer is read. The

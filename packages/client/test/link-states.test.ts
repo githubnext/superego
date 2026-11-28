@@ -75,24 +75,45 @@ describe('a link whose transport opens but never answers', () => {
     expect(closes).toBeGreaterThanOrEqual(opens - 1)
     expect(seen[1]).toMatchObject({ state: 'disconnected', errorKind: 'timeout' })
   })
+
+  it('closes one that opens only after the link was stopped, without saying hello', async () => {
+    let opened!: (transport: Transport) => void
+    let closed = false
+    const peer = new RpcPeer(() => true)
+    const hello = vi.spyOn(peer, 'call')
+    const { link, seen } = states(() => new Promise((resolve) => { opened = resolve }))
+    link.start()
+    await vi.waitFor(() => expect(opened).toBeDefined())
+    link.stop()
+    opened({ peer, closed: new Promise(() => {}), close: () => { closed = true } })
+    await vi.waitFor(() => expect(closed).toBe(true))
+    expect(hello).not.toHaveBeenCalled()
+    expect(seen).toEqual(['connecting'])
+  })
 })
 
 describe('a link to a command that takes the connection and never answers', () => {
-  it('shows connecting, then the timeout, tries again, and leaves none of its processes behind', async () => {
+  it('shows connecting, then the timeout, tries again, and leaves none of its processes behind', { timeout: 60_000 }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'superego-mute-'))
     const pids = join(dir, 'pids')
     const seen: { state: string; errorKind?: string }[] = []
-    // A shell, and a child of its own holding the pipes: closing must take both. Each writes a line once both run.
+    const started = () => { try { return readFileSync(pids, 'utf8').trim().split(/\s+/).map(Number) } catch { return [] } }
+    // A shell, and a child of its own holding the pipes: closing must take both. Each writes a line once both run, and
+    // the link has it only then: its wait for hello starts once it's opened, so what it closes is always running, however
+    // slowly a busy machine starts them.
     const link = new Link({
       id: 'box', label: 'Box', helloTimeout: 200,
-      open: () => openVia(`sleep 300 & echo "$$ $!" >> '${pids}'; wait`),
+      open: async () => {
+        const before = started().length
+        const transport = await openVia(`sleep 300 & echo "$$ $!" >> '${pids}'; wait`)
+        await vi.waitFor(() => expect(started().length).toBeGreaterThan(before), { timeout: 30_000, interval: 20 })
+        return transport
+      },
       onEvent: (method, params) => { if (method === '$connection') seen.push(params as { state: string; errorKind?: string }) },
     })
     link.start()
-    // No file until a shell has started its child (one given up on sooner, on a busy machine, writes nothing).
-    const started = () => { try { return readFileSync(pids, 'utf8').trim().split(/\s+/).map(Number) } catch { return [] } }
-    // Given up on, and tried again; and some shell with its child running before it was closed.
-    await vi.waitFor(() => { expect(seen.length).toBeGreaterThanOrEqual(3); expect(started().length).toBeGreaterThanOrEqual(2) }, { timeout: 15_000 })
+    // Given up on, and tried again: each shell with its child running before it was closed.
+    await vi.waitFor(() => { expect(seen.length).toBeGreaterThanOrEqual(3); expect(started().length).toBeGreaterThanOrEqual(2) }, { timeout: 45_000 })
     link.stop()
     expect(seen.slice(0, 3)).toMatchObject([{ state: 'connecting' }, { state: 'disconnected', errorKind: 'timeout' }, { state: 'connecting' }])
     const alive = () => started().filter((pid) => { try { process.kill(pid, 0); return true } catch { return false } })

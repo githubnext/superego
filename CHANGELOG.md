@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
+- Fix a machine removed while it was still connecting staying connected.
+- Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
+- `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.
+
 ## 0.7.0
 
 ### Onboarding

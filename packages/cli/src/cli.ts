@@ -25,7 +25,7 @@ import {
   type MachineConfig, type Transport,
 } from '@superego/client'
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
-import { appEnv, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, startService, uninstallService } from '@superego/daemon/client'
+import { appEnv, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, consentRefused, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
   type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
@@ -115,9 +115,9 @@ function startDaemon(): () => boolean {
   const starting = () => daemonStarting(dataDir)
   if (starting()) return starting
   // A service, when one is installed, is what starts it: it then lives and restarts as the service says. Its daemon
-  // names itself only once it listens, so it's given ten seconds.
+  // names itself only once it listens, so it's given as long as a daemon may take to start.
   if (startService({ app })) {
-    const until = Date.now() + 10_000
+    const until = Date.now() + STARTING
     return () => Date.now() < until
   }
   const { command, env } = installedDaemon()
@@ -606,7 +606,8 @@ async function daemonCommand(sub: string | undefined, now: boolean) {
     })
   }
   if (sub === 'stop') {
-    if (!running) return print({ stopped: false }, () => console.log('Not running.'))
+    // One on its way (starting, or a restart's successor) is stopped once it listens, not left to start after this.
+    if (!running && !(await startedByThen())) return print({ stopped: false }, () => console.log('Not running.'))
     const { pid } = (await on(local, async (_call, hello) => hello)).machine
     process.kill(pid, 'SIGTERM')
     await gone(pid)
@@ -655,6 +656,15 @@ async function daemonCommand(sub: string | undefined, now: boolean) {
     return print({ removed }, () => console.log(removed ? 'Removed the service, and stopped the daemon it ran.' : 'No service is installed.'))
   }
   throw new RpcError('usage', `Unknown: ${app.id} daemon ${sub}`)
+}
+
+/** Whether the daemon on its way (see `daemonStarting`), if one is, listens by the time it's started or given up on. */
+async function startedByThen() {
+  while (daemonStarting(dataDir)) {
+    if (await isListening(socket)) return true
+    await new Promise((done) => setTimeout(done, 100))
+  }
+  return isListening(socket)
 }
 
 /** Until the daemon `pid` has exited (one that won't is given a minute). */

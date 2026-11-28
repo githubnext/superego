@@ -114,7 +114,11 @@ export type TestDaemon = {
   thread(prompt?: string, options?: { cwd?: string; profile?: string; title?: string }): Promise<ThreadInfo>
   /** Send a thread a message and wait for its run to end. */
   send(thread: ThreadRef, text: string): Promise<ThreadInfo>
-  /** Wait until a thread's run ended (or it's waiting on the user): its info then. */
+  /**
+   * Wait until a thread's run ended (or it's waiting on the user): its info then. A run is given a minute: one that starts
+   * an agent's own program (Claude Code) or a few processes takes that long on a busy machine. The test's own timeout
+   * (20s unless given) still bounds it.
+   */
   idle(thread: ThreadRef): Promise<ThreadInfo>
   /** A thread as the daemon lists it now (archived or hidden too). */
   info(thread: ThreadRef): Promise<ThreadInfo>
@@ -165,6 +169,8 @@ export type TestDaemon = {
 }
 
 let opened = 0
+/** How long a thread's run may take (`idle`, `send`). */
+const RUN_LIMIT = 60_000
 
 /** A restart as it goes: the daemon is `stopping`, then `started` again (on a new connection). */
 type Restarting = (phase: 'stopping' | 'started') => unknown
@@ -308,7 +314,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
   const idle = async (thread: ThreadRef) => {
     const id = idOf(thread)
     let info: ThreadInfo | undefined
-    await until(async () => { info = await find(id); return Boolean(info && info.status.state !== 'working') }, `thread ${id} to finish its run`)
+    await until(async () => { info = await find(id); return Boolean(info && info.status.state !== 'working') }, `thread ${id} to finish its run`, RUN_LIMIT)
     return info!
   }
   /** Every entry of a thread's transcript, oldest first: the watch's window, and what's before it. */

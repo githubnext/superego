@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { daemonStarting, pidPath, spawnDaemon } from '../src/paths.ts'
+import { daemonStarting, pidPath, spawnDaemon, STARTING } from '../src/paths.ts'
 
 let dir: string
 const started: number[] = []
@@ -40,8 +40,11 @@ it('starts one over a pid file naming a process that is gone, or one named too l
   started.push(pid)
   expect(pid).not.toBe(999999)
 
-  // Named a minute ago, though alive: not on its way any more.
-  await utimes(pidPath(dir), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
+  // Named longer ago than a start may take, though alive: not on its way any more. A minute ago, it still is.
+  const named = (ago: number) => utimes(pidPath(dir), new Date(Date.now() - ago), new Date(Date.now() - ago))
+  await named(60_000)
+  expect(daemonStarting(dir)).toBe(true)
+  await named(STARTING + 1000)
   expect(daemonStarting(dir)).toBe(false)
   spawnDaemon(dir, command(), process.env)
   started.push(Number(await readFile(pidPath(dir), 'utf8')))

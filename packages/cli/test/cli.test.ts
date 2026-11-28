@@ -396,4 +396,31 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     expect(await superegoJson(['daemon', 'stop'])).toMatchObject({ stopped: true })
     expect(await superegoJson(['daemon', 'status'])).toMatchObject({ running: false })
   })
+
+  it('stops a daemon still on its way, once it listens, rather than leave it to start after', async () => {
+    // A daemon named in the pid file that listens only after a while (as a busy machine starts one), answering hello.
+    const dir = join(home, 'starting')
+    mkdirSync(dir, { recursive: true })
+    const daemon = execFile(process.execPath, ['-e', `
+      const net = require('node:net')
+      process.on('SIGTERM', () => process.exit(0))
+      setTimeout(() => net.createServer((conn) => {
+        let buffer = ''
+        conn.setEncoding('utf8')
+        conn.on('error', () => {})
+        conn.on('data', (chunk) => {
+          buffer += chunk
+          for (let at; (at = buffer.indexOf('\\n')) >= 0;) {
+            const request = JSON.parse(buffer.slice(0, at))
+            buffer = buffer.slice(at + 1)
+            if (request.id !== undefined) conn.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { machine: { pid: process.pid } } }) + '\\n')
+          }
+        })
+      }).listen(${JSON.stringify(join(dir, 'superego.sock'))}), 3000)
+    `])
+    writeFileSync(join(dir, 'daemon.pid'), String(daemon.pid))
+    const exited = new Promise((resolve) => daemon.once('exit', resolve))
+    expect(JSON.parse(await superego(['daemon', 'stop', '--json'], undefined, undefined, { SUPEREGO_HOME: dir }))).toEqual({ stopped: true, pid: daemon.pid })
+    await exited
+  }, starting(0))
 })

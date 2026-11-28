@@ -37,14 +37,22 @@ export const pidPath = (dataDir: string) => join(dataDir, 'daemon.pid')
  * Whether a daemon is on its way: one restarting hands over to the successor it started, and a client starts one
  * (`spawnDaemon`), naming it in the pid file as they go. Meanwhile nothing answers on the socket, and a client starting
  * a daemon of its own would win the race with whatever environment the client has (no API keys, say), or two would
- * start, so it waits instead: for as long as that daemon lives, up to 30 seconds from when it was named.
+ * start, so it waits instead: for as long as that daemon lives, up to `STARTING` from when it was named.
  */
 export const daemonStarting = (dataDir: string) => names(pidPath(dataDir))
 
-/** Whether the pid file `file` names a process still on its way: alive, and named in the last 30 seconds. */
+/**
+ * How long a daemon may take to start listening: two minutes. Its start is loading its modules and opening its data,
+ * a second or so, but over thirty on a busy machine; a client that gave up sooner started a second daemon on the same
+ * data, or failed with no socket there. The limit is only for a pid file naming a process that isn't a daemon starting
+ * (its pid reused) or one that hangs.
+ */
+export const STARTING = 120_000
+
+/** Whether the pid file `file` names a process still on its way: alive, and named in the last `STARTING`. */
 function names(file: string) {
   try {
-    if (Date.now() - statSync(file).mtimeMs > 30_000) return false
+    if (Date.now() - statSync(file).mtimeMs > STARTING) return false
     process.kill(Number(readFileSync(file, 'utf8')), 0)
     return true
   } catch {
