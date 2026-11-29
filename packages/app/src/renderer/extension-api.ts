@@ -43,7 +43,7 @@ export type BehaviourSlot =
   | 'details.section'
   /** Beside a file being edited: a file tree, an outline. `open` shows another file there (`beside`: in a pane of its own). */
   | 'editor.side'
-  /** In a file editor's bar: small buttons. */
+  /** In a file editor's header (in a pane, its tab): small buttons. */
   | 'editor.bar'
   /** Always there, over everything: an extension's own dialogs (a quick open), drawn while it wants them. */
   | 'overlay'

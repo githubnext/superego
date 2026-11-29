@@ -69,9 +69,9 @@ await openApp({ name: 'images', timeout: 180_000, size: [1100, 760] }, async (t)
   await t.both('message-images-lightbox')
   await press('Escape')
   await until(`!document.querySelector('.lightbox')`, 'the lightbox closed')
-  // An image file in the editor pane: the picture, fitted, its size in the bar.
+  // An image file in the editor pane: the picture, fitted, its size in its tab.
   await t.call('pane.open', { thread: id, kind: 'editor', params: { path: `${S}/wide.png` } })
-  await until(`(() => { const img = document.querySelector('.image-file__img'); return Boolean(img?.complete && img.naturalWidth) && document.querySelector('.image-file .pane-bar__note')?.textContent === '1280 × 720' })()`, 'the image file in the editor pane')
+  await until(`(() => { const img = document.querySelector('.image-file__img'); return Boolean(img?.complete && img.naturalWidth) && document.querySelector('.image-file__size')?.textContent === '1280 × 720' })()`, 'the image file in the editor pane')
   await t.both('image-file')
   await run(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}').panes.find((p) => p.kind === 'editor')).then((pane) => window.superego.call('local', 'pane.close', { thread: '${id}', pane: pane.id }))`)
   await until(`!document.querySelector('.image-file')`, 'the editor pane closed')

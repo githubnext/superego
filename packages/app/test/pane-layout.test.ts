@@ -1,6 +1,6 @@
 // The pane row's arithmetic: column widths kept, scrolled and stacked, and which pane a stack shows.
 import { describe, expect, it } from 'vitest'
-import { arranged, columnShares, DEFAULT_SHARE, dropIndex, endShare, frontOf, GAP, keepInWindow, keptWidths, MIN_COLUMN, moved, PANE_WIDTH, placeAmong, roomFor, scrollWidths, slideOf, SNAP, stackWidths, windowFactor } from '../src/renderer/pane-layout.ts'
+import { arranged, columnShares, DEFAULT_SHARE, dropIndex, endShare, frontOf, GAP, keepInWindow, keptWidths, MIN_COLUMN, moved, PANE_WIDTH, placeAmong, roomFor, scrollWidths, slideOf, SNAP, stackWidths, thumbAt, windowFactor } from '../src/renderer/pane-layout.ts'
 
 describe('widths kept with the thread', () => {
   // A window 1400 wide, its row (the sidebar beside) leaving the columns 1000 between them.
@@ -222,5 +222,29 @@ describe('moving a pane', () => {
     // Last among the shown: after c, the last other shown.
     expect(placeAmong(['a', 'b', 'c', 'd'], ['a', 'c', 'd'], 'a', 2)).toBe(3)
     expect(placeAmong(['a', 'b', 'c'], ['a', 'b', 'c'], 'a', 2)).toBe(2)
+  })
+})
+
+describe("the phone's segmented control", () => {
+  // Thread, a.md and longer-name.md: tabs of different widths, each column 400 wide.
+  const slots = [{ left: 2, width: 60 }, { left: 62, width: 40 }, { left: 102, width: 140 }]
+
+  it('sits on the tab of the column in view', () => {
+    expect(thumbAt(slots, 0, 400)).toEqual(slots[0])
+    expect(thumbAt(slots, 400, 400)).toEqual(slots[1])
+    expect(thumbAt(slots, 800, 400)).toEqual(slots[2])
+  })
+
+  it('glides between two tabs as the row scrolls between their columns, taking on the next one’s width', () => {
+    expect(thumbAt(slots, 200, 400)).toEqual({ left: 32, width: 50 })
+    expect(thumbAt(slots, 100, 400)).toEqual({ left: 17, width: 55 })
+    expect(thumbAt(slots, 600, 400)).toEqual({ left: 82, width: 90 })
+  })
+
+  it('stays on the end tabs past either end (a rubber band), and on the first before the row is measured', () => {
+    expect(thumbAt(slots, -80, 400)).toEqual(slots[0])
+    expect(thumbAt(slots, 1100, 400)).toEqual(slots[2])
+    expect(thumbAt(slots, 300, 0)).toEqual(slots[0])
+    expect(thumbAt([], 300, 400)).toBeUndefined()
   })
 })

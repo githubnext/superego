@@ -160,6 +160,22 @@ export function dropIndex(slots: { left: number; width: number }[], from: number
   return to
 }
 
+/**
+ * On a phone, where the segmented control's thumb is (`left`, `width`) with the row of columns scrolled `scrollLeft`,
+ * each column `step` wide: between the tabs (`slots`, left to right) of the two columns in view, as far along as the row
+ * is between them, so it glides with the finger and takes each tab's width as it gets there. Past either end (iOS's
+ * rubber band) it stays on the end tab.
+ */
+export function thumbAt(slots: { left: number; width: number }[], scrollLeft: number, step: number): { left: number; width: number } | undefined {
+  if (!slots.length) return undefined
+  const progress = step > 0 ? Math.min(slots.length - 1, Math.max(0, scrollLeft / step)) : 0
+  const lo = Math.floor(progress)
+  const hi = Math.min(slots.length - 1, lo + 1)
+  const t = progress - lo
+  const a = slots[lo]!, b = slots[hi]!
+  return { left: a.left + (b.left - a.left) * t, width: a.width + (b.width - a.width) * t }
+}
+
 /** How far the tab at `i` slides aside while the one at `from` is over `to`, the dragged one `size` wide (and its gap). */
 export function slideOf(i: number, from: number, to: number, size: number): number {
   if (from < to && i > from && i <= to) return -size

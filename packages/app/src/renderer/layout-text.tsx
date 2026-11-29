@@ -90,9 +90,11 @@ export function LayoutNotice({ rail = false }: { rail?: boolean }) {
 function LayoutFileNote({ path }: EditorSlotProps) {
   const data = useLayoutData()
   if (!data || path !== data.file) return null
-  return data.problem
-    ? <span className="layout-note is-problem" role="status">Not applied, the last good layout stays: {data.problem}</span>
-    : <span className="layout-note">Applied as you save{data.missing ? `; not here now, kept for when they're back: ${data.missing.join(', ')}` : ''}</span>
+  // In a pane's tab, cut short to fit: all of it on hovering.
+  const text = data.problem
+    ? `Not applied, the last good layout stays: ${data.problem}`
+    : `Applied as you save${data.missing ? `; not here now, kept for when they're back: ${data.missing.join(', ')}` : ''}`
+  return <span className={`layout-note ${data.problem ? 'is-problem' : ''}`} role={data.problem ? 'status' : undefined} title={text}>{text}</span>
 }
 
 /** Whether a browser's layout dialog is open. */

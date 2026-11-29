@@ -20,6 +20,7 @@ import { folderOf } from './markdown-html.ts'
 import { filePath } from './short-path.ts'
 import { focusRegion } from './focus.ts'
 import { ImageFile, isImageFile } from './image-file.tsx'
+import { headerPath, PaneHeader, PaneNote, usePaneTitle } from './pane-header.tsx'
 import { isMarkdownPath, TEXT_MODES, TextEditor, type TextMode } from './text-editor.tsx'
 
 /** The file a `FileEditor` shows, and what goes around it. */
@@ -30,7 +31,7 @@ export type FileEditorProps = {
   path: string
   /** A line to show, with the cursor at its start: on opening, and whenever it changes. */
   line?: number
-  /** In the bar, after the file's name. */
+  /** In its header (in a pane, beside its title), after the file's folder. */
   actions?: ReactNode
   /** Below the text, scrolling with it: a note's backlinks, say. */
   children?: ReactNode
@@ -68,6 +69,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   const setConflict = (text: string | undefined) => { conflictRef.current = text; setConflictState(text) }
   const registry = useRegistry()
   const dispatch = registry.router.dispatch
+  const paneTitle = usePaneTitle()
   const take = (text: string) => { mine.current = text; setShown((was) => ({ text, rev: (was?.rev ?? 0) + 1 })) }
 
   const save = async () => {
@@ -175,9 +177,9 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   }
   return (
     <div className="file-editor" ref={root}>
-      <div className="pane-bar">
-        <code title={path}>{filePath(thread.cwd, path)}</code>
-        <span className={`pane-bar__note ${note?.error ? 'is-error' : ''}`}>{note?.text}</span>
+      <PaneHeader>
+        <PaneNote code title={path}>{headerPath(filePath(thread.cwd, path), paneTitle)}</PaneNote>
+        {note && <span className={`pane-bar__note ${note.error ? 'is-error' : ''}`}>{note.text}</span>}
         {actions}
         <Slot name="editor.bar" props={slot} />
         {isMarkdown && (
@@ -187,7 +189,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
             ))}
           </span>
         )}
-      </div>
+      </PaneHeader>
       {conflict !== undefined && (
         <div className="file-editor__conflict">
           <span>The file changed on disk while you were editing it.</span>

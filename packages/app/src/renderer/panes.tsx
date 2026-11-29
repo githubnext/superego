@@ -17,10 +17,10 @@
 // (pane.move, kept with the thread; ⌘⌥⇧←/→ too). On a phone each column is the screen's width, and a swipe moves between them.
 // Built in: editor and thread. Extensions and profiles add kinds with superego.pane(kind, …) (Changes is git's; a web
 // page or an HTML file, browser's). A pane of a kind only an extension the thread goes without draws isn't shown.
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { Pane, ThreadInfo } from '@superego/protocol'
-import { ArrowRightIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, PushPinIcon, SegmentedControl, usePortalAttributes, XIcon, type SegmentedOption } from '@superego/ui'
+import { ArrowRightIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
@@ -35,8 +35,9 @@ import { useAllThreads, useMachines } from './state.tsx'
 import { ThreadBody } from './thread-body.tsx'
 import { PaneMoveTo } from './view-menu.tsx'
 import { FileEditor } from './file-editor.tsx'
+import { HeaderSlot } from './pane-header.tsx'
 import { BRING_FORWARD, focusRegion } from './focus.ts'
-import { arranged, columnShares, dropIndex, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, windowFactor, keepInWindow, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, columnShares, dropIndex, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, thumbAt, windowFactor, keepInWindow, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { OverflowBox, OverflowRow, PRIORITY, useOverflowItem } from './overflow.tsx'
@@ -262,9 +263,37 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       onPointerDown={drag(index)} onDoubleClick={() => reset(index)} role="separator" aria-orientation="vertical"
       aria-label={`${index === 0 ? 'Thread' : title(panes[index - 1]!)} width`} title="Drag to resize, double-click to reset" />
   )
+  // On a phone, the segmented control's thumb follows the row as it scrolls (see thumbAt): under the finger as it swipes,
+  // gliding as a tab tapped scrolls it smoothly. Placed straight on the page, not drawn: as the row scrolls, after each
+  // drawing (tabs come and go, a tab's note changes its width), and as a tab or the row is resized.
+  const thumb = useRef<HTMLSpanElement>(null)
+  const placeThumb = () => {
+    const el = row.current
+    const pill = thumb.current
+    const track = pill?.parentElement
+    if (!el || !pill || !track) return
+    const tabs = [...track.querySelectorAll<HTMLElement>(':scope > .strip__tab:not([data-out])')]
+    const at = thumbAt(tabs.map((tab) => ({ left: tab.offsetLeft, width: tab.offsetWidth })), el.scrollLeft, el.clientWidth)
+    if (!at) return
+    pill.style.width = `${at.width}px`
+    pill.style.transform = `translate3d(${at.left}px, 0, 0)`
+    // With more tabs than fit, the track scrolls to keep it in view.
+    if (at.left < track.scrollLeft) track.scrollLeft = at.left
+    else if (at.left + at.width > track.scrollLeft + track.clientWidth) track.scrollLeft = at.left + at.width - track.clientWidth
+  }
+  useLayoutEffect(() => { if (narrow) placeThumb() })
+  useEffect(() => {
+    const pill = thumb.current
+    if (!narrow || !pill?.parentElement || !row.current) return
+    const observer = new ResizeObserver(() => placeThumb())
+    observer.observe(row.current)
+    for (const tab of pill.parentElement.querySelectorAll(':scope > .strip__tab')) observer.observe(tab)
+    return () => observer.disconnect()
+  }, [narrow, ids.join()])
   const onScroll = () => {
     const el = row.current
     if (!el) return
+    if (narrow) placeThumb()
     setScrolled(el.scrollLeft)
     if (restored.current === threadKey) rowScrolls.set(threadKey, { left: el.scrollLeft, view })
     // On a phone, a swipe that settles on a column gives it the focus.
@@ -304,7 +333,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
 
   return (
     <div className={`sheet ${panes.length ? 'has-panes' : ''}`}>
-      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} onShow={show} onClose={close}
+      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={thumb} onShow={show} onClose={close}
         {...(has(machine, 'pane-move') ? { onMove: (id: string, to: number) => { flushSync(() => move(id, to)); show(panes.find((p) => p.id === id)) } } : {})} />}
       {/* Stacked, a grid: the thread, its handle, the panes on top of each other, the room at the end. */}
       {/* Kept in view, the thread and its handle stand still at the start (sticky) and the panes pass under them: the
@@ -469,12 +498,15 @@ type StripTab = {
 }
 
 /**
- * The strip: a tab for the thread and each pane (`current` raised), bringing its column into view; wide, the row in
- * small (scrolled) and the switch between the layouts. In the title bar, where the window has a place for it. A pane's
- * tab drags along it to move the pane (`onMove`, its place among the panes; none where the machine can't).
+ * The strip: a tab for the thread and each pane (`current` raised; narrow, a thumb under them that follows the row as
+ * it scrolls), bringing its column into view; wide, the row in small (scrolled) and the switch between the layouts. In
+ * the title bar, where the window has a place for it. A pane's tab drags along it to move the pane (`onMove`, its place
+ * among the panes; none where the machine can't).
  */
-function PaneStrip({ tabs, current, stacked, kept, narrow, onShow, onClose, onMove }: {
+function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, onShow, onClose, onMove }: {
   tabs: StripTab[]; current: string | undefined; stacked: boolean; kept: boolean; narrow: boolean; onShow(pane: Pane | undefined): void; onClose(pane: Pane): void
+  /** Narrow, the segmented control's thumb, which the row places as it scrolls. */
+  thumb: RefObject<HTMLSpanElement | null>
   onMove?: (pane: string, to: number) => void
 }) {
   const dispatch = useRegistry().router.dispatch
@@ -491,6 +523,7 @@ function PaneStrip({ tabs, current, stacked, kept, narrow, onShow, onClose, onMo
       {/* Stacked, the thread stands on its own beside the stack's tabs: one tablist still, in the same order. */}
       {(stacked ? [tabs.filter((tab) => !tab.id), tabs.filter((tab) => tab.id)] : [tabs]).map((group, i) => (
         <div key={i} className={`strip__tabs ${stacked && i === 0 ? 'strip__tabs--thread' : ''}`}>
+          {narrow && <span className="strip__thumb" ref={thumb} aria-hidden />}
           {group.map((tab) => <StripTabButton key={tab.id ?? 'thread'} tab={tab} focused={tab.id === current} inBar={inBar} onShow={onShow} onClose={onClose}
             {...(onMove && tab.id ? { onDrag: (event: React.PointerEvent<HTMLButtonElement>) => dragTab(event, (to, shown) => onMove(tab.id!, placeAmong(paneIds, shown, tab.id!, to))) } : {})} />)}
         </div>
@@ -663,35 +696,14 @@ export function useTabGlyph(glyph: ReactNode, key: string) {
   useEffect(() => { set?.('glyph', glyph ?? undefined); return () => set?.('glyph', undefined) }, [key])
 }
 
-/** Where a pane's own header things go (a count, Refresh): beside its title, at the top of its column. */
-const HeaderSlot = createContext<HTMLElement | null>(null)
-
-/** Shown in the pane's header, beside its title, rather than in its body. */
-export function PaneHeader({ children }: { children: ReactNode }) {
-  const at = useContext(HeaderSlot)
-  // Portalled out of the pane's tree: still marked as what drew it is (a profile's), so its styles reach.
-  const marked = usePortalAttributes()
-  return at ? createPortal(Object.keys(marked).length ? <span className="profile-scope" {...marked}>{children}</span> : children, at) : <div className="pane-bar">{children}</div>
-}
-
-/**
- * In a `PaneHeader`: a note that takes the room left, cut short to fit (a count, a path). `code`: in the monospace face;
- * `href`: a link, opened outside the app.
- */
-export function PaneNote({ children, title, code, href }: { children: ReactNode; title?: string; code?: boolean; href?: string }) {
-  if (href) return <a className="pane-header__note pane-header__url" title={title} href={href} target="_blank" rel="noreferrer">{children}</a>
-  return code ? <code className="pane-header__note" title={title}>{children}</code> : <span className="pane-header__note" title={title}>{children}</span>
-}
-
-/** In a `PaneHeader`: a small button (Refresh, Reload). */
-export const PaneButton = (props: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'type'>) => <button type="button" className="pane-header__button" {...props} />
+export { PaneButton, PaneHeader, PaneNote } from './pane-header.tsx'
 
 /** What a pane says in place of what it shows: Loading…, nothing here, or what went wrong. Centred in the pane. */
 export const PaneMessage = ({ children }: { children: ReactNode }) => <div className="pane-empty">{children}</div>
 
 /**
- * Marks a pane's head `data-scrolled` while what's right under it is scrolled up beneath it, for its shadow: the tab,
- * or a bar of the pane's own under it (an editor's path and modes). Whatever scrolls in a pane is the pane kind's own
+ * Marks a pane's head `data-scrolled` while what's right under it is scrolled up beneath it, for its shadow: the tab
+ * (its `PaneHeader` in it), or a bar a pane kind draws of its own under it. Whatever scrolls in a pane is the pane kind's own
  * (an editor, a list, a terminal), so it listens for scroll events on the way down (they don't bubble) and minds only a
  * scroller whose top meets the bottom of one of those: one further down (a code block, a file's sideways scroll) has
  * something between. Reads layout only when a scroll has already laid out, and only touches an attribute React doesn't
@@ -762,7 +774,7 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
         )}
         <button className="panes__close" aria-label={`Close ${title}`} onClick={onClose}><XIcon size={12} aria-hidden /></button>
       </div>
-      <div className="panes__body"><HeaderSlot.Provider value={slot}>{children}</HeaderSlot.Provider></div>
+      <div className="panes__body"><HeaderSlot.Provider value={{ at: slot, title }}>{children}</HeaderSlot.Provider></div>
     </div>
   )
 }

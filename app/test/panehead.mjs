@@ -1,4 +1,4 @@
-// Panes' heads (run by `test/look.sh <dir> panehead`): an editor (its bar under its tab), a folder and a Browser pane (its
+// Panes' heads (run by `test/look.sh <dir> panehead`): an editor (its folder, modes and tree button in its tab), a folder and a Browser pane (its
 // toolbar), at rest and with what's under each scrolled up beneath it, light and dark, cropped to the window's top,
 // into $SUPEREGO_SHOWCASE_OUT. Checks on the way that a head shades only while what's right under it is scrolled.
 import { createServer } from 'node:http'
@@ -32,16 +32,18 @@ await openApp({ name: 'panehead', timeout: 240_000 }, async (t) => {
   await t.settled()
   const top = `({ getBoundingClientRect: () => ({ x: 0, y: 0, width: 2200, height: 200 }) })`
   const scroll = (y) => run(`[...document.querySelectorAll('.panes__column:not(.panes__column--thread) .panes__body *')].filter((s) => ['auto', 'scroll'].includes(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight + 10).forEach((s) => { s.scrollTop = ${y} })`)
-  const shaded = () => run(`[...document.querySelectorAll('[data-scrolled]')].map((el) => el.matches('.panes__tab') ? el.querySelector('.panes__label').textContent : 'editor bar').sort()`)
+  const shaded = () => run(`[...document.querySelectorAll('[data-scrolled]')].map((el) => el.matches('.panes__tab') ? el.querySelector('.panes__label').textContent : 'a bar under a tab').sort()`)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await scroll(0)
     await until(`!document.querySelector('[data-scrolled]')`, 'at rest')
     await t.shot(`panehead-rest-${theme}`, top)
+    // One head each: the editor's bar is in its tab, none under it.
+    if (await run(`!!document.querySelector('.panes__body .pane-bar') || !document.querySelector('.panes__tab .file-editor__mode')`)) t.fail('the editor has a bar of its own under its tab')
     await scroll(400)
-    // The folder's list meets its tab; the editor's text meets its bar, not its tab.
+    // The folder's list and the editor's text each meet their tab.
     await until(`document.querySelectorAll('[data-scrolled]').length === 2`, 'scrolled')
-    if (JSON.stringify(await shaded()) !== JSON.stringify(['editor bar', 'entries/'])) t.fail(`scrolled: the folder's tab and the editor's bar shaded, not ${await shaded()}`)
+    if (JSON.stringify(await shaded()) !== JSON.stringify(['entries/', 'long.md'])) t.fail(`scrolled: the folder's and the editor's tabs shaded, not ${await shaded()}`)
     await t.settled()
     await new Promise((r) => setTimeout(r, 200))
     await t.shot(`panehead-scrolled-${theme}`, top)
