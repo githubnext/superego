@@ -309,15 +309,18 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
 
   it('lists the machines that answer when one never does, leaving nothing of it running', async () => {
     // A machine whose command takes the connection and never answers: a shell, and a child of its own holding the pipes.
+    // The daemon links to it too, as it does to every machine, and keeps its own copy running: only the copy the CLI
+    // starts, given MUTE_PIDS, says where it runs. The daemon runs first, so it can't inherit that.
+    await superego(['threads'])
     const mute = join(home, 'mute.sh')
     const pids = join(home, 'mute.pids')
-    writeFileSync(mute, `echo $$ > '${pids}'\nsleep 300 &\necho $! >> '${pids}'\nwait\n`)
+    writeFileSync(mute, `[ -n "$MUTE_PIDS" ] && echo $$ > "$MUTE_PIDS"\nsleep 300 &\n[ -n "$MUTE_PIDS" ] && echo $! >> "$MUTE_PIDS"\nwait\n`)
     const file = join(home, 'machines.json')
     const before = existsSync(file) ? await readFile(file, 'utf8') : '[]'
     writeFileSync(file, JSON.stringify([...JSON.parse(before), { id: 'b1e55ed0-0000-4000-8000-000000000000', label: 'Mute', target: '', enabled: true, via: `sh '${mute}'` }]))
     onTestFinished(() => superego(['machines', 'rm', 'Mute']).then(() => {}, () => {}))
     const started = Date.now()
-    const listed = await superegoJson(['machines'])
+    const listed = JSON.parse(await superego(['machines', '--json'], undefined, undefined, { MUTE_PIDS: pids }))
     expect(Date.now() - started).toBeLessThan(25_000)
     expect(listed.find((m: any) => m.id === 'local')).toMatchObject({ state: 'answers' })
     expect(listed.find((m: any) => m.label === 'Mute')).toMatchObject({ state: 'not answering', kind: 'timeout' })
