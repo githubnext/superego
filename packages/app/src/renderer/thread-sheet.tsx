@@ -109,7 +109,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
               </div>
               {kinds.length > 0 && (
                 <>
-                  <div className="thread-sheet__header" id="thread-sheet-panes">Open beside</div>
+                  <div className="thread-sheet__header" id="thread-sheet-panes">Open in pane</div>
                   <div className="thread-sheet__group" role="group" aria-labelledby="thread-sheet-panes">
                     {kinds.map(({ kind, title, icon }) => <SheetItem key={kind} id={`pane:${kind}`} icon={icon} onClick={() => openPane(kind)}>{title}</SheetItem>)}
                   </div>

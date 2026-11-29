@@ -96,7 +96,7 @@ export function coreExtensions({ agentsDir, where, panesOf, openPane, images, no
       setup: (s) => s.agent(defineExtension({ name: 'where', sections: [section('where', () => where())] })),
     },
     {
-      name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Open panes beside a thread: files, other threads, and the kinds extensions add.',
+      name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
       // The window's built-in kinds (its panes.tsx); extensions describe their own (git's Changes, browser's).
       panes: { editor: '{ path }: a file, for the user to read and edit', thread: '{ thread }: another conversation' },
       setup: (s) => s.agent(panesPart),

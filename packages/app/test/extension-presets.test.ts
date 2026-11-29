@@ -77,7 +77,7 @@ it("says what each preset turns on: Core's own by name, Full's past Core's, coun
 
 it('groups them by what each is for, those that say none after, the experimental last', () => {
   expect(grouped(machine('full').rows).map((g) => [g.title, g.rows.map((r) => r.name)])).toEqual([
-    ['Beside a thread', ['panes', 'git', 'terminal', 'github', 'browser']],
+    ['Panes', ['panes', 'git', 'terminal', 'github', 'browser']],
     ['The agent', ['coding-tools', 'schedules', 'skills']],
     ['In the thread', ['images']],
     ['Getting around', ['ego']],

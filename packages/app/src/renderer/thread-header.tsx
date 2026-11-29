@@ -161,9 +161,9 @@ export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: T
   if (!kinds.length) return null
   const open = (kind: string) => void registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))
   return (
-    <OverflowBox id="panes" priority={PRIORITY.panes} row={<OverflowRow icon={PanePlusIcon}>Open a pane beside…</OverflowRow>}>
+    <OverflowBox id="panes" priority={PRIORITY.panes} row={<OverflowRow icon={PanePlusIcon}>Open in pane…</OverflowRow>}>
     <Menu.Root>
-      <Menu.Trigger render={<IconButton label="Open a pane beside" className="thread__panes" />}>
+      <Menu.Trigger render={<IconButton label="Open in pane" className="thread__panes" />}>
         <PanePlusIcon size={18} aria-hidden />
       </Menu.Trigger>
       <Menu.Popup align="end">

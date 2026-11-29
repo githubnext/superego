@@ -241,7 +241,7 @@ function PrLink({ href, children, title, attributes, open }: LinkProps) {
   const ref = parsePr(href)
   const where = useWhereIs(ref?.key)
   const pr = where[0]?.pr
-  const said = [title, pr && spell(pr), where.length ? `On ${where.map((w) => `“${w.thread.title}”`).join(', ')}` : undefined, '⌘-click to show it beside'].filter(Boolean).join('\n')
+  const said = [title, pr && spell(pr), where.length ? `On ${where.map((w) => `“${w.thread.title}”`).join(', ')}` : undefined, '⌘-click to open in pane'].filter(Boolean).join('\n')
   return (
     <a {...attributes} href={href} title={said} target="_blank" rel="noreferrer" className={['github-link', attributes?.className].filter(Boolean).join(' ')}
       onClick={(e) => { if (e.metaKey || e.ctrlKey) { e.preventDefault(); void open(true) } }}>

@@ -18,7 +18,7 @@ export function PanePicker({ machine, thread, onClose }: { machine: string; thre
     registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine, source: 'pane picker' }).catch((error) => console.error(`Opening ${title}`, error))
   }
   return (
-    <Picker<Kind> label="Open a pane" className="pane-picker" placeholder={`Open a pane beside ${thread.title}`} items={kinds} onClose={onClose}
+    <Picker<Kind> label="Open a pane" className="pane-picker" placeholder={`Open a pane for ${thread.title}`} items={kinds} onClose={onClose}
       filter={(all, query) => all.map((item) => ({ item, rank: score(item.title, query) })).filter((m) => m.rank > 0).sort((a, b) => b.rank - a.rank).map((m) => m.item)}
       row={({ kind, title }) => ({ key: kind, title })}
       empty={kinds.length ? 'No pane by that name' : 'No panes to open here'}

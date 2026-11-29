@@ -61,7 +61,7 @@ export function presetLine(preset: ExtensionPreset, rows: ExtensionRow[]): strin
 
 /** Settings → Extensions' groups, in order: the four of `ExtensionGroup`, then those that say none, then the experimental. */
 export const GROUPS: { id: ExtensionGroup | 'other' | 'experimental'; title: string }[] = [
-  { id: 'beside', title: 'Beside a thread' },
+  { id: 'beside', title: 'Panes' },
   { id: 'agent', title: 'The agent' },
   { id: 'thread', title: 'In the thread' },
   { id: 'around', title: 'Getting around' },

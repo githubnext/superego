@@ -52,7 +52,7 @@ export function ClaudeSection({ target, section }: SettingsComponentProps) {
         </>}
       <div className="claude-agent-settings__buttons">
         {found.installed && !found.loggedIn && (
-          <Button onClick={terminal} disabled={!host} title={host ? undefined : 'Start a thread on this machine first: the terminal opens beside it'}>Open a terminal</Button>
+          <Button onClick={terminal} disabled={!host} title={host ? undefined : 'Start a thread on this machine first: the terminal opens in one of its panes'}>Open a terminal</Button>
         )}
         <Button onClick={look} disabled={looking}>{looking ? 'Looking…' : 'Check again'}</Button>
       </div>

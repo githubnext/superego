@@ -409,7 +409,7 @@ function Menus() {
             <ContextMenu.Trigger><div className="pg-target">Right-click here</div></ContextMenu.Trigger>
             <ContextMenu.Popup>
               <Menu.Item hint="⌘C">Copy</Menu.Item>
-              <Menu.Item>Open beside</Menu.Item>
+              <Menu.Item>Open in pane</Menu.Item>
               <Menu.Separator />
               <Menu.Item>Delete</Menu.Item>
             </ContextMenu.Popup>
