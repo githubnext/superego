@@ -94,7 +94,7 @@ function Problems({ machine, act }: { machine: MachineEntry; act: ReturnType<typ
         .filter(([text]) => text)
         .map(([text, dismiss], i) => (
           <div key={i} className="processes-problem" role="alert">
-            <span>{text}</span>
+            <span className="superego-selectable">{text}</span>
             <IconButton label="Dismiss" onClick={dismiss}><XIcon size={12} aria-hidden /></IconButton>
           </div>
         ))}
@@ -264,8 +264,8 @@ function Selected({ machine, p, act }: { machine: MachineEntry; p: ProcessInfo; 
   return (
     <div className="processes-selected">
       <div className="processes-bar">
-        <span className="processes-bar__command" title={`${p.command}\n${p.cwd}`}>{p.command}</span>
-        <span className="processes-bar__cwd" title={p.cwd}><bdi dir="ltr">{home}</bdi></span>
+        <span className="processes-bar__command superego-selectable" title={`${p.command}\n${p.cwd}`}>{p.command}</span>
+        <span className="processes-bar__cwd superego-selectable" title={p.cwd}><bdi dir="ltr">{home}</bdi></span>
         <span className="processes-bar__buttons">
           <Button onClick={() => act('processes.restart', { id: p.id })}>
             {p.state === 'idle' ? <PlayIcon size={12} aria-hidden /> : <ArrowClockwiseIcon size={12} aria-hidden />}{p.state === 'idle' ? 'Start' : 'Restart'}
@@ -275,7 +275,7 @@ function Selected({ machine, p, act }: { machine: MachineEntry; p: ProcessInfo; 
             : p.state !== 'idle' && <Button onClick={() => act('processes.remove', { id: p.id })}>Remove</Button>}
         </span>
       </div>
-      {p.error && ended(p.state) && p.state !== 'lost' && p.exitCode === undefined && <div className="processes-problem" role="alert"><span>{p.error}</span></div>}
+      {p.error && ended(p.state) && p.state !== 'lost' && p.exitCode === undefined && <div className="processes-problem" role="alert"><span className="superego-selectable">{p.error}</span></div>}
       <Output machine={machine} p={p} />
     </div>
   )
@@ -386,7 +386,7 @@ function Output({ machine, p }: { machine: MachineEntry; p: ProcessInfo }) {
   if (empty) return <PaneMessage>{p.state === 'idle' ? 'Not started.' : t.have === undefined ? 'Loading…' : 'No output yet.'}</PaneMessage>
   return (
     <div className="processes-output-wrap">
-      <div className="processes-output" ref={scroller} onScroll={onScroll}>
+      <div className="processes-output superego-selectable" ref={scroller} onScroll={onScroll}>
         {t.earlier && <div className="processes-line processes-line--own">Earlier output is in its log</div>}
         {t.lines.map((runs, i) => <Line key={t.dropped + i} runs={runs} />)}
         {pending && <Line runs={pending} />}

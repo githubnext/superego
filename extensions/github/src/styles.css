@@ -167,8 +167,9 @@
 /* Its colours on the pane's own ground. */
 .github-diffs diffs-container { --diffs-light-bg: var(--superego-bg); --diffs-dark-bg: var(--superego-bg); }
 
-/* A file's row: drawn by us (its height the list's ROW, diff-list.tsx), sticky while its diff scrolls under it. */
-.github-file { box-sizing: border-box; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 var(--superego-space-4) 0 10px; border-bottom: 1px solid var(--superego-border); background: var(--superego-bg); font: var(--superego-text-sm) var(--superego-font); color: var(--superego-text); cursor: default; white-space: nowrap; }
+/* A file's row: drawn by us (its height the list's ROW, diff-list.tsx), sticky while its diff scrolls under it. A click
+   folds it, so only its path is text to select. */
+.github-file { -webkit-user-select: none; user-select: none; box-sizing: border-box; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 var(--superego-space-4) 0 10px; border-bottom: 1px solid var(--superego-border); background: var(--superego-bg); font: var(--superego-text-sm) var(--superego-font); color: var(--superego-text); cursor: default; white-space: nowrap; }
 .github-file__caret { flex: none; color: var(--superego-faint); transition: rotate .12s; }
 .github-file:not([data-open]) .github-file__caret { rotate: -90deg; }
 .github-file__change { flex: none; width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; font: 600 9.5px var(--superego-mono); color: var(--superego-bg); background: var(--superego-faint); }

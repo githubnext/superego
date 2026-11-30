@@ -22,7 +22,7 @@ function ShownImages({ machine, thread, call, result }: ToolCallProps) {
     return (
       <div className="images images--failed">
         <div className="images__failed"><ImageBrokenIcon size={14} aria-hidden /><span>Couldn’t show {Array.isArray(call.arguments.images) && call.arguments.images.length === 1 ? 'the image' : 'images'}</span></div>
-        <div className="images__error">{result.text}</div>
+        <div className="images__error superego-selectable">{result.text}</div>
       </div>
     )
   }
@@ -56,7 +56,7 @@ function Single({ image, index, ...props }: Props & { image: Shown; index: numbe
   return (
     <div className="images__item">
       <Picture {...props} image={image} index={index} fit="contain" className="images__frame--single" style={style} cropTall />
-      {image.caption && <div className="images__caption">{image.caption}</div>}
+      {image.caption && <div className="images__caption superego-selectable">{image.caption}</div>}
     </div>
   )
 }
@@ -70,7 +70,7 @@ function Grid(props: Props) {
       {images.map((image, index) => (
         <div key={index} className="images__item">
           <Picture {...props} image={image} index={index} fit="cover" className="images__frame--cell" />
-          {image.caption && <div className="images__caption">{image.caption}</div>}
+          {image.caption && <div className="images__caption superego-selectable">{image.caption}</div>}
         </div>
       ))}
     </div>
@@ -117,7 +117,7 @@ function Carousel(props: Props) {
         <button type="button" className="images__nav images__nav--next" aria-label="Next image" disabled={at === images.length - 1} onClick={() => go(at + 1)}><CaretRightIcon size={16} weight="bold" aria-hidden /></button>
       </div>
       <div className="images__under">
-        <div className="images__caption images__caption--carousel">{caption}</div>
+        <div className="images__caption images__caption--carousel superego-selectable">{caption}</div>
         {images.length <= 12 && (
           <div className="images__dots">
             {images.map((_, index) => (

@@ -185,7 +185,7 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
   void version
   return (
     <div className="github-files" data-more={source.more || source.listing === 'loading' ? '' : undefined}>
-      <div className="github-files__bar">
+      <div className="github-files__bar superego-selectable">
         <span>{source.head === undefined ? (source.listError ? '' : 'Loading files…') : `${source.total.toLocaleString()} file${source.total === 1 ? '' : 's'}`}</span>
         {source.head !== undefined && <span className="github-files__stat"><span className="stat--add">+{source.additions.toLocaleString()}</span> <span className="stat--del">−{source.deletions.toLocaleString()}</span></span>}
         {source.listing === 'loading' && source.files.length > 0 && <span>Listing more…</span>}
@@ -193,7 +193,7 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
         {newer && <button type="button" className="github-files__reload" onClick={reload}>Pushed to since: Reload</button>}
       </div>
       {source.listError && (
-        <div className="github-pane__problem github-files__problem">
+        <div className="github-pane__problem github-files__problem superego-selectable">
           Listing its files failed: {source.listError} <button type="button" className="github-files__retry" onClick={() => void source.loadMore(true)}>Retry</button>
         </div>
       )}

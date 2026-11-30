@@ -38,7 +38,7 @@ export function ServersSection({ target, section }: SettingsComponentProps) {
       {data.servers.length > 0 && <div className="mcp-servers__head" aria-hidden>Without a profile</div>}
       {data.servers.map((server) => row(server, true))}
       <div className="mcp-servers__add"><Button onClick={() => setEditing('new')}>Add server…</Button></div>
-      {error && <p className="setting__error">{error}</p>}
+      {error && <p className="setting__error superego-selectable">{error}</p>}
       {data.profiles.length > 0 && (
         <>
           <h3 className="mcp-servers__group">From profiles</h3>
@@ -74,7 +74,7 @@ export function ServerRow({ server, own, run, onEdit, onLog, onHelp, children }:
   return (
     <div className={`mcp-server is-${state}`}>
       <div className="mcp-server__main">
-        <div className="setting__label">
+        <div className="setting__label superego-selectable">
           <div className="mcp-server__name">
             <Glyph shape={DOT[state]} />
             <span>{name}</span>
@@ -119,7 +119,7 @@ export function ServerRow({ server, own, run, onEdit, onLog, onHelp, children }:
       {state === 'waiting' && (
         <div className="mcp-server__allow">
           <div className="settings__note">Added by Ego. It runs this command on this machine once you allow it:</div>
-          <pre className="mcp-server__line">{commandLine(config)}</pre>
+          <pre className="mcp-server__line superego-selectable">{commandLine(config)}</pre>
           <div className="mcp-server__allow-actions">
             <Button variant="primary" onClick={() => run(ACTIONS.allow, { name })}>Allow</Button>
             <Button onClick={() => run(ACTIONS.remove, { name })}>Remove</Button>
@@ -340,10 +340,10 @@ function LogDialog({ machine, server, onClose }: { machine: string; server: Serv
     <Dialog title={`${server.name}: log`} size="large" onClose={onClose} className="mcp-log"
       actions={<Button onClick={() => setAsked((n) => n + 1)}>Refresh</Button>}>
       {!log ? <p className="settings__note">Loading…</p>
-        : 'error' in log ? <p className="setting__error">{log.error}</p>
+        : 'error' in log ? <p className="setting__error superego-selectable">{log.error}</p>
         : <>
-          <p className="settings__note"><code>{log.path}</code></p>
-          <pre className="mcp-log__text">{log.text || 'Nothing logged yet.'}</pre>
+          <p className="settings__note superego-selectable"><code>{log.path}</code></p>
+          <pre className="mcp-log__text superego-selectable">{log.text || 'Nothing logged yet.'}</pre>
         </>}
     </Dialog>
   )

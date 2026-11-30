@@ -39,6 +39,14 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   await call('pane.open', { thread: id, kind: 'processes', params: { id: build.id } })
   await until(`[...document.querySelectorAll('.processes-line')].some((l) => l.textContent.includes('TS2322'))`, 'the build’s output')
   await until(`document.querySelectorAll('.processes-row').length >= 3`, 'its list')
+  // Its output, command and folder are text to select; the rows and buttons aren't.
+  await t.selectable([
+    ['its output', `document.querySelector('.processes-line')`, 'text'],
+    ['its command', `document.querySelector('.processes-bar__command')`, 'text'],
+    ['its folder', `document.querySelector('.processes-bar__cwd')`, 'text'],
+    ['a row', `document.querySelector('.processes-row__title')`, 'none'],
+    ['Restart', `document.querySelector('.processes-bar__buttons button')`, 'none'],
+  ])
   await t.both('processes-pane', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
 
   step('lost')

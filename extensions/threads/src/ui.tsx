@@ -725,7 +725,7 @@ function DetailsPane({ machine, thread }: { machine: MachineEntry; thread: Threa
   }, [view?.entries])
   const time = (at: number) => new Date(at).toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
   return (
-    <div className="threads-details">
+    <div className="threads-details superego-selectable">
       <h5>Thread</h5>
       <dl>
         <dt>Machine</dt><dd>{machine.label}</dd>

@@ -95,7 +95,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   return (
     <div className="github-pane">
       {header}
-      <div className="github-pane__body">
+      <div className="github-pane__body superego-selectable">
         <h1 className="github-pane__title">{pr.title || `${pr.repo}#${pr.number}`}</h1>
         <div className="github-pane__sub">
           <PrGlyph state={pr.state} size={13} />

@@ -324,7 +324,7 @@ export type MarkdownProps = {
   streaming?: boolean
 }
 
-/** `text` as Markdown, typeset as the transcript sets it (its size and leading too) wherever it's put. */
+/** `text` as Markdown, typeset as the transcript sets it (its size and leading too) wherever it's put; text to select. */
 export const Markdown = memo(function Markdown({ text, html = false, breaks = false, lines, compact = false, streaming = false }: MarkdownProps) {
   const registry = useOptionalRegistry()
   // Drawn again when extensions come or go: a profile's UI, loaded once its thread shows, claims links drawn before.
@@ -337,7 +337,7 @@ export const Markdown = memo(function Markdown({ text, html = false, breaks = fa
   const urlTransform = (url: string, key: string) => imageUrl(url, key) || (key === 'href' && claimed(url)) ? url : defaultUrlTransform(url)
   const set = useMemo(() => ({ compact, streaming }), [compact, streaming])
   const rendered = (
-    <div className={`md${compact ? ' md--compact' : ''}${lines ? ' md--clamped' : ''}`} {...(lines ? { style: { WebkitLineClamp: lines } } : {})}>
+    <div className={`md superego-selectable${compact ? ' md--compact' : ''}${lines ? ' md--clamped' : ''}`} {...(lines ? { style: { WebkitLineClamp: lines } } : {})}>
       <MarkdownContext.Provider value={set}>
         <ReactMarkdown remarkPlugins={breaks ? gfmWithBreaks : gfm} {...(html ? { rehypePlugins: htmlPlugins(registry ? linkSchemes(registry, where) : []), remarkRehypeOptions: noPrefix } : {})} components={components} urlTransform={urlTransform}>
           {claimed(`${WIKILINK}x`) ? wikilinks(text) : text}

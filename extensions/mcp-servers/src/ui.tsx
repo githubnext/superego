@@ -113,7 +113,7 @@ function SearchBody({ call, loaded }: { call: ToolRowCall; loaded: string[] }) {
 /** The servers and why any were left out, as a list: the chip's popover, and thread details. */
 export function ServerList({ servers }: { servers: ThreadServers }) {
   return (
-    <ul className="mcp-list">
+    <ul className="mcp-list superego-selectable">
       {servers.servers.map((s) => (
         <li key={s.id} className="mcp-list__item">
           <Glyph shape={DOT[s.state]} />

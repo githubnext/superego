@@ -95,6 +95,7 @@ export default function DiffList({ source, pr }: { source: FilesSource; pr: PrDe
     if (el && source.more && el.scrollTop + el.clientHeight > el.scrollHeight - NEAR_END) void source.loadMore()
   }, [source])
   useEffect(() => { const frame = requestAnimationFrame(nearEnd); return () => cancelAnimationFrame(frame) }, [nearEnd])
+  useEffect(() => { const el = box.current; if (el) return dropSelectionScrolledAway(el) }, [])
 
   const options = useMemo<CodeViewReactOptions<ReviewComment, undefined>>(() => ({
     theme: { light: 'pierre-light', dark: 'pierre-dark' }, themeType: dark ? 'dark' : 'light',
@@ -107,7 +108,7 @@ export default function DiffList({ source, pr }: { source: FilesSource; pr: PrDe
   const annotation = useCallback((...[at]: CodeViewAnnotationArgs<ReviewComment>) => <Comment comment={at.metadata} />, [])
 
   return (
-    <CodeView<ReviewComment, undefined> ref={view} className="github-diffs" initialItems={initialItems} options={options}
+    <CodeView<ReviewComment, undefined> ref={view} className="github-diffs superego-selectable" initialItems={initialItems} options={options}
       containerRef={box} onScroll={nearEnd} renderCustomHeader={header} renderAnnotation={annotation} />
   )
 }
@@ -141,10 +142,10 @@ function FileRow({ source, index, comments }: { source: FilesSource; index: numb
     : null
   const toggles = Boolean(patch?.patch) || !open
   return (
-    <div className={`github-file is-${file.change}`} data-open={open ? '' : undefined} onClick={toggles ? () => source.toggle(index) : undefined}>
+    <div className={`github-file is-${file.change}`} data-open={open ? '' : undefined} onClick={toggles ? (e) => { if (!selecting(e.currentTarget)) source.toggle(index) } : undefined}>
       <CaretDownIcon className="github-file__caret" size={11} weight="bold" aria-hidden />
       <span className="github-file__change" title={file.change}>{LETTER[file.change]}</span>
-      <span className="github-file__path" title={patch?.previous ? `${patch.previous} → ${file.path}` : file.path}>
+      <span className="github-file__path superego-selectable" title={patch?.previous ? `${patch.previous} → ${file.path}` : file.path}>
         {patch?.previous && <span className="github-file__dir">{patch.previous} → </span>}<span className="github-file__dir">{file.path.slice(0, slash)}</span>{file.path.slice(slash)}
       </span>
       {said > 0 && <span className="github-file__said" title={`${said} unresolved comment${said === 1 ? '' : 's'}`}><CommentGlyph size={12} tone="quiet" />{said}</span>}
@@ -152,6 +153,44 @@ function FileRow({ source, index, comments }: { source: FilesSource; index: numb
       <span className="github-file__stat"><span className="stat--add">+{file.additions}</span> <span className="stat--del">−{file.deletions}</span></span>
     </div>
   )
+}
+
+/**
+ * Text selected in the list, dropped once what it's in is taken out as the list scrolls (it keeps only what's on
+ * screen): left to itself, the selection would land on whatever is drawn there next, another file's lines. The nodes it
+ * ends in are noted as it changes (in a diff's shadow root, its `diffs-container`), and checked as the list scrolls.
+ */
+function dropSelectionScrolledAway(list: HTMLElement) {
+  const doc = list.ownerDocument
+  let held: Node[] = []
+  const note = () => {
+    const selection = doc.getSelection()
+    const inList = Boolean(selection && !selection.isCollapsed && selection.anchorNode && list.contains(selection.anchorNode))
+    const lost = held.some((node) => !node.isConnected)
+    held = []
+    if (!inList) return
+    if (lost) return selection!.removeAllRanges()
+    for (const node of [selection!.anchorNode, selection!.focusNode]) if (node && list.contains(node)) held.push(node)
+    for (const host of list.querySelectorAll('diffs-container')) {
+      const inner = (host.shadowRoot as (ShadowRoot & { getSelection?(): Selection | null }) | null)?.getSelection?.()
+      if (inner && !inner.isCollapsed) held.push(host, ...[inner.anchorNode, inner.focusNode].filter((n): n is Node => n !== null))
+    }
+  }
+  let frame = 0
+  const scrolled = () => { note(); cancelAnimationFrame(frame); frame = requestAnimationFrame(note) }
+  doc.addEventListener('selectionchange', note)
+  list.addEventListener('scroll', scrolled, { passive: true })
+  return () => {
+    doc.removeEventListener('selectionchange', note)
+    list.removeEventListener('scroll', scrolled)
+    cancelAnimationFrame(frame)
+  }
+}
+
+/** Whether a click on `row` ended selecting some of its text (its path), rather than asking to fold or unfold it. */
+function selecting(row: Element) {
+  const selection = row.ownerDocument.getSelection()
+  return Boolean(selection && !selection.isCollapsed && selection.anchorNode && row.contains(selection.anchorNode))
 }
 
 /** An unresolved review comment, at its line: who, what, and its thread on GitHub. */

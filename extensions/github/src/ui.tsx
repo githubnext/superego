@@ -360,7 +360,7 @@ function GhSection({ target, section }: SettingsComponentProps) {
     dispatch(REFRESH, {}, { machine: target }).catch((error: Error) => { console.error('github: checking gh failed:', error); setFailed(error.message) }).finally(() => setChecking(false))
   }
   return (
-    <div className="github-settings">
+    <div className="github-settings superego-selectable">
       {!status ? <p className="github-settings__line">Looking for gh…</p>
         : !status.installed ? <p className="github-settings__line is-problem">gh isn't installed here: install it (<a href="https://cli.github.com" target="_blank" rel="noreferrer">cli.github.com</a>), then run <code>gh auth login</code>.</p>
         : status.hosts.length === 0 ? <p className="github-settings__line is-problem">gh {status.version} isn't signed in: run <code>gh auth login</code>.</p>

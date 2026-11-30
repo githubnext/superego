@@ -55,6 +55,13 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await until(`Boolean([...document.querySelectorAll('.schedules-popup .schedules-row')].find((r) => r.textContent.includes("Review Mia's PR"))?.querySelector('[aria-label="Reminds you"]'))`, 'the reminder’s bell')
   await t.hover('.schedules-popup .schedules-row__label', 'Check CI')
   await t.both('schedules-popover')
+  // What a schedule says is text to select; its buttons aren't.
+  await t.selectable([
+    ['a schedule\'s message', `document.querySelector('.schedules-popup .schedules-row__label')`, 'text'],
+    ['when it runs', `document.querySelector('.schedules-popup .schedules-row__when')`, 'text'],
+    ['its Edit', `document.querySelector('.schedules-popup [aria-label="Edit"]')`, 'none'],
+    ['New schedule…', `document.querySelector('.schedules-popup__item')`, 'none'],
+  ])
 
   // Edit, from the popover: the form, what its time comes to under it.
   await run(`[...document.querySelectorAll('.schedules-popup .schedules-row')].find((r) => r.textContent.includes('Check CI')).querySelector('[aria-label="Edit"]').click()`)

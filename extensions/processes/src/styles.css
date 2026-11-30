@@ -61,7 +61,7 @@
 
 .processes-output-wrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
 .processes-output { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 12px 24px; font-family: var(--superego-mono);
-  font-size: var(--superego-text-mono, 12px); line-height: 1.5; color: var(--superego-text); user-select: text;
+  font-size: var(--superego-text-mono, 12px); line-height: 1.5; color: var(--superego-text);
   --processes-c0: light-dark(#1d1d1f, #48484a); --processes-c1: light-dark(#c9241b, #ff6961); --processes-c2: light-dark(#1a7f37, #4cd964); --processes-c3: light-dark(#946200, #ffd60a);
   --processes-c4: light-dark(#0a5fd6, #64a8ff); --processes-c5: light-dark(#a23ec4, #da8fff); --processes-c6: light-dark(#0a7c8c, #5ac8fa); --processes-c7: light-dark(#8e8e93, #d1d1d6);
   --processes-c8: light-dark(#636366, #8e8e93); --processes-c9: light-dark(#e0382d, #ff8f88); --processes-c10: light-dark(#24963f, #7ee08f); --processes-c11: light-dark(#b07800, #ffe066);

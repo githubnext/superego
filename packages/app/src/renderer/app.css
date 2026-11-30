@@ -192,8 +192,8 @@
 .transcript__working > span + span::before { content: '·'; margin-right: 6px; }
 .transcript__error { color: var(--superego-status-error); font-size: var(--superego-text-ui); border-left: 2px solid currentColor; padding-left: var(--superego-space-3); }
 .msg, .md { overflow-wrap: anywhere; }
-/* What's read and copied: messages, the agent's thinking and output, diffs, files, errors. */
-:is(.msg, .step__note, .step__thinking, .step__context, .step__output, .transcript__error, .composer__error, .diff-file__body, .file-editor .cm-editor, .file-editor__rendered, .service-notice__detail) { -webkit-user-select: text; user-select: text; }
+/* What's read and copied: messages, the agent's thinking and output, a tool call's body, diffs, files, errors. */
+:is(.msg, details.step > :not(summary), .step__note, .step__thinking, .step__context, .step__output, .transcript__error, .composer__error, .diff-file__body, .file-editor .cm-editor, .file-editor__rendered, .service-notice__detail, .setting__error) { -webkit-user-select: text; user-select: text; }
 /* Your turns: a bubble on the right, with clear air above; the agent's work reads down the column. */
 .msg--user { white-space: pre-wrap; align-self: flex-end; max-width: 78%; background: var(--superego-bubble); border-radius: 14px; padding: 8px 13px; line-height: 1.5; }
 /* A turn starts well clear of the last one (56px against 12px inside a turn). */

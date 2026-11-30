@@ -4,7 +4,8 @@
 // $SUPEREGO_SHOWCASE_OUT: the thread's notices; the window with the pull-request pane beside the thread; the title
 // bar's chip in each state; its menu; a row pointed at, with its card; the pane alone (its description, then scrolled to
 // its conversation); its Files (a diff with a review comment at its line, a folded lockfile and a huge file, then the
-// huge one shown); thread details; Settings → GitHub. Then a pull request of 10,000 files and 100,000 lines: its Files
+// huge one shown; what's text to select, a drag over a diff's lines, the selection dropped as they're scrolled away);
+// thread details; Settings → GitHub. Then a pull request of 10,000 files and 100,000 lines: its Files
 // scrolled through and its 20,000-line file shown, the window's long tasks measured (github-files-numbers.json).
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -74,6 +75,17 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`github-pane-conversation-${theme}`, pane)
   }
+  // What it says is text to select, its controls aren't.
+  await t.selectable([
+    ['its title', `document.querySelector('.github-pane__title')`, 'text'],
+    ['its description', `document.querySelector('.github-pane__description .md')`, 'text'],
+    ['a failing check', `document.querySelector('.github-todo__what')`, 'text'],
+    ['a review comment', `document.querySelector('.github-todo__comment .md')`, 'text'],
+    ['a remark', `document.querySelector('.github-talk__body .md')`, 'text'],
+    ['Show more', `document.querySelector('.github-folded__more')`, 'none'],
+    ['the passed checks\' fold', `document.querySelector('.github-fold summary')`, 'none'],
+    ['its tabs', `document.querySelector('.github-pane__tabs button')`, 'none'],
+  ])
   await run(`document.querySelector('.github-pane').scrollTop = 0`)
   await run(`document.querySelector('.github-fold summary').click()`)
   await t.shot('github-pane-passed-dark', pane)
@@ -87,6 +99,33 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   await run(tab('Files'))
   await until(`document.querySelectorAll('.github-file').length >= 4`, 'the files listed', 30_000)
   await until(`Boolean(document.querySelector('.github-annotation')) && ${highlighted}`, 'a diff highlighted, a comment at its line', 30_000)
+  // A diff's lines are text to select (in its shadow root), their numbers and the file's row aren't, its path is.
+  const diff = `[...document.querySelectorAll('.github-diffs diffs-container')].find((d) => d.shadowRoot?.querySelector('[data-line] span[style]'))`
+  await t.selectable([
+    ['a diff\'s line', `${diff}.shadowRoot.querySelector('[data-line]')`, 'text'],
+    ['a line\'s number', `${diff}.shadowRoot.querySelector('[data-column-number]')`, 'none'],
+    ['a file\'s row', `document.querySelector('.github-file')`, 'none'],
+    ['a file\'s path', `document.querySelector('.github-file__path')`, 'text'],
+    ['a comment at its line', `document.querySelector('.github-annotation .md')`, 'text'],
+  ])
+  // Dragged over from the start of its second line to the end of its fifth: those lines, without their numbers.
+  const drag = await run(`(() => {
+    const lines = [...${diff}.shadowRoot.querySelectorAll('[data-line]')]
+    const a = lines[1].getBoundingClientRect(), b = lines[4].getBoundingClientRect()
+    return { from: { x: Math.round(a.left + 2), y: Math.round(a.top + a.height / 2) }, to: { x: Math.round(b.right - 2), y: Math.round(b.top + b.height / 2) }, want: lines.slice(1, 5).map((l) => l.textContent.replace(/\\n$/, '')).join('\\n') }
+  })()`)
+  await run(`document.getSelection().removeAllRanges()`)
+  t.contents().sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...drag.from })
+  for (let i = 1; i <= 8; i++) t.contents().sendInputEvent({ type: 'mouseMove', button: 'left', modifiers: ['leftButtonDown'], x: Math.round(drag.from.x + (drag.to.x - drag.from.x) * i / 8), y: Math.round(drag.from.y + (drag.to.y - drag.from.y) * i / 8) })
+  t.contents().sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...drag.to })
+  const selected = await until(`document.getSelection().toString() || false`, 'lines selected by a drag')
+  if (selected.trim() !== drag.want.trim()) t.fail(`github: a drag over a diff's lines selected ${JSON.stringify(selected)}, not ${JSON.stringify(drag.want)}`)
+  // Scrolled away, the list takes those lines out: the selection goes with them rather than landing on other lines.
+  await run(`document.querySelector('.github-diffs').scrollTop = 1e9`)
+  await until(`document.getSelection().toString() === ''`, 'the selection dropped once its lines are scrolled away')
+  await run(`document.querySelector('.github-diffs').scrollTop = 0`)
+  await until(highlighted, 'highlighted at the top again')
+  await t.check(`document.getSelection().toString() === ''`, 'github: nothing selected back at the top')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await until(highlighted, 'highlighted again')

@@ -699,7 +699,7 @@ export function useTabGlyph(glyph: ReactNode, key: string) {
 export { PaneButton, PaneHeader, PaneNote } from './pane-header.tsx'
 
 /** What a pane says in place of what it shows: Loading…, nothing here, or what went wrong. Centred in the pane. */
-export const PaneMessage = ({ children }: { children: ReactNode }) => <div className="pane-empty">{children}</div>
+export const PaneMessage = ({ children }: { children: ReactNode }) => <div className="pane-empty superego-selectable">{children}</div>
 
 /**
  * Marks a pane's head `data-scrolled` while what's right under it is scrolled up beneath it, for its shadow: the tab

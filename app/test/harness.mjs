@@ -94,6 +94,14 @@ function driver(contentsOf, name, shotsDir) {
       if (!value) throw new Failure(`${name}: ${label}`)
       return value
     },
+    /**
+     * Fail unless each element is text to select or isn't, as `[what, element, 'text' | 'none']`: `element` an expression
+     * in the page (its computed user-select, as the window has it).
+     */
+    async selectable(list) {
+      const got = await run(`[${list.map(([, el]) => `(() => { const el = ${el}; return el ? getComputedStyle(el).userSelect : 'missing' })()`).join(', ')}]`)
+      list.forEach(([what, , want], i) => { if (got[i] !== want) throw new Failure(`${name}: ${what}: user-select ${got[i]}, not ${want}`) })
+    },
     /** A key pressed and let go, as the keyboard sends it: `key('k')` is ⌘K; give `[]` for none. */
     key(keyCode, modifiers = ['meta']) {
       contents().sendInputEvent({ type: 'keyDown', keyCode, modifiers })

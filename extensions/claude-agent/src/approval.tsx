@@ -55,9 +55,9 @@ function ApprovalCard({ machine, approval }: { machine: MachineEntry; approval: 
     <>
       {approval.plan && <div className="claude-agent-waiting__plan"><Markdown text={approval.plan} /></div>}
       <div className="claude-agent-approval dock__join">
-        <div className="claude-agent-approval__title">{plan ? 'Approve this plan?' : approval.title}</div>
+        <div className="claude-agent-approval__title superego-selectable">{plan ? 'Approve this plan?' : approval.title}</div>
         {approval.reason && <div className="claude-agent-approval__reason">{approval.reason}</div>}
-        {approval.preview && <pre className="claude-agent-approval__preview">{approval.preview}</pre>}
+        {approval.preview && <pre className="claude-agent-approval__preview superego-selectable">{approval.preview}</pre>}
         <div className="claude-agent-approval__options">
           {choices.map(({ label }, index) => (
             <button key={label} type="button" className={`claude-agent-approval__option ${index === highlighted ? 'is-active' : ''}`} onClick={() => pick(index)}>

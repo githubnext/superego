@@ -279,7 +279,7 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
         return (
           <div key={s.id} className={`schedules-row ${s.paused ? 'is-paused' : ''}`}>
             <ActionIcon action={s.action} />
-            <div className="schedules-row__text">
+            <div className="schedules-row__text superego-selectable">
               <div className="schedules-row__head">
                 <div className="schedules-row__label">{s.label}</div>
                 {/* Hover's icons, on the name's line: the lines under it keep the row's width. */}
@@ -294,7 +294,7 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
           </div>
         )
       })}
-      {error && <div className="schedules-list__error" role="alert">{error}</div>}
+      {error && <div className="schedules-list__error superego-selectable" role="alert">{error}</div>}
     </div>
   )
 }
@@ -456,7 +456,7 @@ function Grouped({ machine, list, threads, onEdit, onGo }: { machine: MachineEnt
 
 /** What's wrong with a machine's schedules (its file unreadable). */
 function Problem({ text }: { text: string }) {
-  return <div className="schedules-problem" role="alert">{text}</div>
+  return <div className="schedules-problem superego-selectable" role="alert">{text}</div>
 }
 
 // ── In the transcript ────────────────────────────────────────────────────────────────────────────────────────────
