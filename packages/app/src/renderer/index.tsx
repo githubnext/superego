@@ -8,6 +8,7 @@ import '@superego/ui/styles.css'
 import './app.css'
 import { bool, obj, opt, str, type AppConfig, type SettingsSnapshot } from '@superego/protocol'
 import { watched } from './client.ts'
+import { INTENTS_MODES, INTENTS_SETTING } from './intents.tsx'
 import type { UiExtension } from './extension-api.ts'
 import { createRegistry, extensionCommands, RegistryProvider, type Registry } from './registry.tsx'
 import { layoutOf, placeScope, scopedViews } from './placement.tsx'
@@ -109,6 +110,13 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
           { value: 'recent', label: 'Recently active' }, { value: 'created', label: 'Newest first' }, { value: 'status', label: 'Needs you first' }, { value: 'name', label: 'Alphabetical' },
         ] },
         { key: SHOW_PINNED, title: 'Show pinned', default: true, type: 'boolean' },
+      ],
+    })
+    core.appSettings({
+      id: 'diff', title: 'Changes', order: 63,
+      settings: [
+        { key: INTENTS_SETTING, title: 'Group changes by intent', default: 'off', type: 'choice', options: INTENTS_MODES,
+          description: "Offers By intent in Changes and a pull request's Files: its changes grouped by what each part is for, by the thread's model." },
       ],
     })
     // Changed by dragging the sidebar's edge, and by pinning threads, not in Settings.

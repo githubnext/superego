@@ -4,12 +4,14 @@
 // loaded with @pierre/diffs only once a pull request's files are first shown; it folds lockfiles, generated files and
 // large diffs until asked for. Its +N −N is the core files' (`DiffSizeStat`): the tests, lockfiles and generated files
 // listed are counted apart. Unresolved review comments sit at their lines. What fails says so where it belongs: the
-// list's, above it; a file's, on its row, with Retry.
+// list's, above it; a file's, on its row, with Retry. With the `diff.intents` setting on, its bar toggles By file ↔ By
+// intent: the pull request's whole diff, grouped by the thread's model and drawn as the setting says (cards, or an
+// outline beside it), once the user says to group it.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { call, DiffSizeStat, diffSize, Markdown, PaneMessage, secondary, type DiffSize } from '@superego/app/ui'
-import { DiffFiles, DiffFilesView, DiffWrapToggle, type DiffAnnotation, type DiffPatch } from '@superego/app/ui'
+import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, type DiffSize, type MachineEntry, type ThreadInfo } from '@superego/app/ui'
+import { DiffFiles, DiffFilesView, DiffWrapToggle, IntentDiff, IntentToggle, useIntents, useIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superego/app/ui'
 import { CommentGlyph } from './glyphs.tsx'
-import { FILES, FILES_CAP, FILES_PAGE, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
+import { FILES, FILES_CAP, FILES_PAGE, INTENTS, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
@@ -105,8 +107,15 @@ export function cutShort(file: ChangedFile, patch: string) {
  * The pane's Files: how many files, then each with its diff. Fetched afresh for the pull request's head, and again when
  * it's pushed to (Reload, so what's read isn't pulled away).
  */
-export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
+export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry; thread: ThreadInfo; pr: PrDetail }) {
+  const machine = entry.id
   const [source, setSource] = useState(() => new FilesSource(machine, pr.url, pr.head))
+  // By intent where the setting offers it (and the machine's github can), once the user chooses it.
+  const mode = useIntentsMode()
+  const offered = mode !== 'off' && has(entry, 'ext:github@^1.3')
+  const [chosen, setChosen] = useState<DiffView>('files')
+  const view: DiffView = offered ? chosen : 'files'
+  const intents = useIntents(machine, INTENTS, { url: pr.url, thread: thread.id }, { enabled: view === 'intents', refresh: pr.head })
   useEffect(() => {
     source.resume()
     if (source.head === undefined) void source.loadMore()
@@ -118,9 +127,13 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
   const [wrapFailed, setWrapFailed] = useState<string>()
   const newer = source.moved || (pr.head && source.head && pr.head !== source.head)
   void version
+  const list = source.head !== undefined && (source.diffs.files.length
+    ? <Diffs source={source} pr={pr} />
+    : <PaneMessage>No files changed.</PaneMessage>)
   return (
     <div className="github-files" data-more={source.more || source.listing === 'loading' ? '' : undefined}>
       <div className="github-files__bar superego-selectable">
+        {offered && <IntentToggle value={view} onChange={setChosen} />}
         <span>{source.head === undefined ? (source.listError ? '' : 'Loading files…') : `${source.total.toLocaleString()} file${source.total === 1 ? '' : 's'}`}</span>
         {source.head !== undefined && <span className="github-files__stat"><DiffSizeStat size={prSize({ files: source.diffs.files, total: source.total, additions: source.additions, deletions: source.deletions })} {...(source.diffs.files.length < source.total ? { note: 'of the files listed so far' } : {})} /></span>}
         {source.listing === 'loading' && source.diffs.files.length > 0 && <span>Listing more…</span>}
@@ -134,9 +147,9 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
           Listing its files failed: {source.listError} <button type="button" className="github-files__retry" onClick={() => void source.loadMore(true)}>Retry</button>
         </div>
       )}
-      {source.head !== undefined && (source.diffs.files.length
-        ? <Diffs source={source} pr={pr} />
-        : <PaneMessage>No files changed.</PaneMessage>)}
+      {view === 'intents' && mode !== 'off' && source.diffs.files.length > 0
+        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
+        : list}
     </div>
   )
 }

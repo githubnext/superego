@@ -2,13 +2,15 @@
 // repository's .gitattributes marks generated, patches only of the files asked for (a page of GitHub's files API at a
 // time, kept), a pull request pushed to meanwhile, the host's rate limit and failures, and none of it by the poller. Then
 // a pull request of 10,000 files and 100,000 lines: listed as GitHub does (its first 3,000), the daemon still answering.
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { IntentCache, intentModel } from '@superego/daemon'
+import type { IntentsAnswer } from '@superego/protocol'
 import { testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { githubExtension } from '../src/daemon.ts'
-import { ATTACH, FILES, FILES_CAP, FILES_PAGE, PATCH_CHUNK, PATCHES, PR, REFRESH, type FilesPage, type PatchesAnswer, type PrView } from '../src/shared.ts'
+import { ATTACH, FILES, FILES_CAP, INTENTS, FILES_PAGE, PATCH_CHUNK, PATCHES, PR, REFRESH, type FilesPage, type PatchesAnswer, type PrView } from '../src/shared.ts'
 import { fakeGh, prNode, type FakeFile, type FakeGitHub } from './fake-gh.ts'
 
 const URL = 'https://github.com/acme/app/pull/7'
@@ -149,4 +151,24 @@ it("lists no more files than GitHub gives the diffs of, and doesn't ask for thos
   const before = (await filesCalls(gh)).length
   await expect(daemon.call(PATCHES, { url: URL, head: HEAD, chunk: FILES_CAP / PATCH_CHUNK })).rejects.toThrow(`first ${FILES_CAP} files only`)
   expect((await filesCalls(gh)).length).toBe(before)
+})
+
+it("groups a pull request's whole diff by intent: fetched as git writes it, a grouping kept for it answered without a model", async () => {
+  const gh = await fakeGh(dir, world([file('src/app.ts'), file('test/app.test.ts')]))
+  daemon = await testDaemon({ extensions: [githubExtension({ env: gh.env, intervals: FAST })] })
+  const thread = await daemon.thread()
+  const diff = 'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,2 +1,3 @@\n a\n-b\n+B\n+c\ndiff --git a/test/app.test.ts b/test/app.test.ts\n--- a/test/app.test.ts\n+++ b/test/app.test.ts\n@@ -1,2 +1,3 @@\n a\n-b\n+B\n+c\n'
+  const intents = [{ title: 'Capitalise B', why: 'It shouts now.', hunks: ['f0h0', 'f1h0'] }]
+  // Where the daemon keeps github's groupings: its own folder's intents.
+  const folder = join(daemon.dataDir, 'extensions', 'github', 'intents')
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, `${IntentCache.key(intentModel(thread), diff)}.json`), JSON.stringify({ intents, model: 'anthropic/claude-haiku', at: 1 }))
+  expect(await daemon.call<IntentsAnswer>(INTENTS, { url: URL, thread: thread.id })).toEqual({ state: 'grouped', diff, intents, model: 'anthropic/claude-haiku', cached: true })
+  expect((await gh.calls()).filter((c) => c.args.includes('Accept: application/vnd.github.diff'))).toHaveLength(1)
+  // Pushed to: another diff, nothing kept, and no model asked until the user says to group (the test's scripted model
+  // then refusing a side call).
+  await gh.set(world([file('src/app.ts')]))
+  expect(await daemon.call<IntentsAnswer>(INTENTS, { url: URL, thread: thread.id })).toMatchObject({ state: 'ungrouped' })
+  await expect(daemon.call(INTENTS, { url: URL, thread: thread.id, group: true })).rejects.toMatchObject({ kind: 'scripted' })
+  await expect(daemon.call(INTENTS, { url: 'https://example.com/nope' })).rejects.toThrow("Not a pull request's URL")
 })

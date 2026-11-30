@@ -6,15 +6,18 @@
 // and generated files after the rest, each file's patch fetched only as it's scrolled to; those, and large diffs, folded
 // until asked for. Each file opens beside from its row; files git doesn't track yet are listed under them, to open too.
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
+// With the `diff.intents` setting on, its header toggles By file ↔ By intent (kept in its params): the changes' whole
+// diff grouped by the thread's model, drawn as the setting says (cards, or an outline beside it), once the user says to
+// group them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
-  useTabNote, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
+  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
+  useIntents, useIntentsMode, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superego/app/ui'
 import { ArrowClockwiseIcon, ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, Menu } from '@superego/ui'
 import './styles.css'
 import {
-  about, baseLabel, BASES, BASES_OF, CHANGES, changesLabel, DIFF, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type ChangesParams, type Patches,
+  about, baseLabel, BASES, BASES_OF, CHANGES, changesLabel, DIFF, INTENTS, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type ChangesParams, type Patches,
   type PatchesParams,
 } from './shared.ts'
 
@@ -80,8 +83,15 @@ let looks = 0
 function ChangesPane({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
   const dispatch = useDispatch()
-  const { base } = (pane.params ?? {}) as ChangesParams
-  const { data: changes, error, refetch } = useMethod<Changes>(machine.id, DIFF, { thread: thread.id, ...(base ? { base } : {}) }, { refresh: `${thread.activeAt}/${thread.status.state}` })
+  const params = (pane.params ?? {}) as ChangesParams
+  const { base } = params
+  const refresh = `${thread.activeAt}/${thread.status.state}`
+  const { data: changes, error, refetch } = useMethod<Changes>(machine.id, DIFF, { thread: thread.id, ...(base ? { base } : {}) }, { refresh })
+  // By intent where the setting offers it (and the machine's git can), once the user chooses it.
+  const mode = useIntentsMode()
+  const offered = mode !== 'off' && has(machine, 'ext:git@^2.1')
+  const view: DiffView = offered && params.view === 'intents' ? 'intents' : 'files'
+  const intents = useIntents(machine.id, INTENTS, { thread: thread.id, ...(base ? { base } : {}) }, { enabled: view === 'intents' && Boolean(changes?.repo), refresh })
   // What the patches are asked of: the list last given, its base and the commit it's against.
   const of = useRef<{ base: Base; ref: string } | undefined>(undefined)
   const shown = changes?.repo ? changes.base : undefined
@@ -130,19 +140,25 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   if (!changes) return <PaneMessage>Loading…</PaneMessage>
   if (!changes.repo) return <PaneMessage>{thread.cwd} isn't a git repository.</PaneMessage>
   const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
-  const pick = (next: Base) => act('pane.update', { thread: thread.id, pane: pane.id, params: { base: next } satisfies ChangesParams }, 'change what the changes are from')
+  const update = (next: ChangesParams, what: string) => act('pane.update', { thread: thread.id, pane: pane.id, params: { ...params, ...next } satisfies ChangesParams }, what)
+  const pick = (next: Base) => update({ base: next }, 'change what the changes are from')
+  const show = (next: DiffView) => update({ view: next }, 'change how the changes show')
+  const list = changes.files.length
+    ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} />
+    : footer ?? <PaneMessage>No changes.</PaneMessage>
   return (
     <div className="git-changes">
       <PaneHeader>
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
+        {offered && <IntentToggle value={view} onChange={show} />}
         <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}{sized && <> · <DiffSizeStat size={size} /></>}</PaneNote>
         <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
         {changes.files.length > 0 && <DiffWrapToggle onError={setFailed} />}
       </PaneHeader>
       {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
-      {changes.files.length
-        ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} />
-        : footer ?? <PaneMessage>No changes.</PaneMessage>}
+      {view === 'intents' && mode !== 'off' && changes.files.length > 0
+        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
+        : list}
     </div>
   )
 }

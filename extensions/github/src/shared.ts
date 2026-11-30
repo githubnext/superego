@@ -7,7 +7,7 @@ import { mentionRef, type ExtensionAbout } from '@superego/protocol'
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.2.0', api: '^5.28', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.3.0', api: '^5.33', title: 'GitHub', group: 'beside',
   description: "A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane. Uses this machine's gh.",
   panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
 } satisfies ExtensionAbout
@@ -25,6 +25,11 @@ export const PR = 'github.pr'
 /** Reads: a page of a pull request's files changed (`FilesPage`), and a few files' patches (`PatchesAnswer`). */
 export const FILES = 'github.files'
 export const PATCHES = 'github.patches'
+/**
+ * A read: a pull request's whole diff, grouped by intent by the thread's model (`IntentsAnswer`), for the Files' By intent.
+ * On the model of the thread it's beside, only when the user says to (`group: true`); else it's `ungrouped`.
+ */
+export const INTENTS = 'github.intents'
 /** A read: the open pull requests of the repository a folder is in, as `@pr:` offers them (`OpenPrs`). */
 export const OPEN_PRS = 'github.open'
 /** A live value: this machine's `gh`, as Settings says it (`GhStatus`). */

@@ -7,6 +7,7 @@ import { useAppSetting } from '../client.ts'
 import { Menu } from '@superego/ui'
 import { PaneMessage } from '../panes.tsx'
 import { PaneItem } from '../pane-header.tsx'
+import type { DiffFile } from '@superego/protocol'
 import { coreFirst, DiffFiles, foldedApart, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
 
 /**
@@ -79,14 +80,8 @@ export function DiffWrapToggle({ onError }: { onError(message: string | undefine
   )
 }
 
-/** One file's part of a diff: its path, how many lines it adds and removes, and its lines from the first hunk on. */
-export type DiffFile = { path: string; added: number; removed: number; lines: string[] }
-
-/** The files of a unified diff (`git diff`), in order. */
-export function parseDiff(diff: string): DiffFile[] {
-  const { files, patches } = splitDiff(diff)
-  return files.map((f, i) => ({ path: f.path, added: f.additions, removed: f.deletions, lines: patches[i]!.patch?.split('\n') ?? [] }))
-}
+// A diff's files as both halves read them (the daemon groups their hunks by intent): the protocol's.
+export { parseDiff, type DiffFile } from '@superego/protocol'
 
 let diffs = 0
 
@@ -98,7 +93,8 @@ export function Diff({ diff }: { diff: string | DiffFile[] }) {
   const files = useMemo(() => {
     const { files: listed, patches } = typeof diff === 'string' ? splitDiff(diff) : {
       files: diff.map((f): DiffEntry => ({ path: f.path, change: 'modified', additions: f.added, deletions: f.removed })),
-      patches: diff.map((f): DiffPatch => f.lines.length ? { patch: f.lines.join('\n') } : {}),
+      // Its hunks, from the first `@@` (none for a binary file, or a rename without changes).
+      patches: diff.map((f): DiffPatch => { const at = f.lines.findIndex((l) => l.startsWith('@@')); return at < 0 ? {} : { patch: f.lines.slice(at).join('\n') } }),
     }
     const patchOf = new Map(listed.map((f, i) => [f, patches[i]]))
     const made = new DiffFiles(async (_from, chunk) => chunk.map((f) => patchOf.get(f)), { chunk: 50, atOnce: 1, fold: foldedApart })

@@ -47,8 +47,19 @@ export const MAX_PATCH = 4_000_000
 export const BASES_OF = 'git.bases'
 /** Changes as a mention, `@changes:<base>` (`@changes:staged`): the agent's told which, and how to read them. */
 export const MENTION = 'changes'
-/** A Changes pane's params: the base it shows, once one is picked. */
-export type ChangesParams = { base?: Base }
+/**
+ * The changes from `base` (as `DIFF` picks it), their whole diff grouped by intent by the thread's model
+ * (`IntentsAnswer`): kept groupings answer at once; the model is asked only when the user says to (`group: true`), else
+ * it's `ungrouped`. Past `MAX_INTENTS_DIFF` characters, the diff isn't grouped.
+ */
+export const INTENTS = 'git.intents'
+export type IntentsParams = { thread: string; base?: Base; group?: boolean }
+/** Over this many characters, the changes' whole diff is too much to group by intent (or to send the window). */
+export const MAX_INTENTS_DIFF = 8_000_000
+/** How a Changes pane shows the changes: file by file, or by intent (when the `diff.intents` setting offers it). */
+export type ChangesView = 'files' | 'intents'
+/** A Changes pane's params: the base it shows, once one is picked; how it shows them, once the user picks. */
+export type ChangesParams = { base?: Base; view?: ChangesView }
 /** The kind of pane that shows them (Changes). */
 export const CHANGES = 'diff'
 
@@ -60,6 +71,6 @@ export const changesLabel = ({ base, branch }: BaseChoice) =>
   base === 'uncommitted' ? 'Uncommitted changes' : base === 'staged' ? 'Staged changes' : `Changes since ${branch}`
 
 export const about = {
-  name: 'git', version: '2.0.0', api: '^5.34', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '2.1.0', api: '^5.34', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: { [CHANGES]: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }` },
 } satisfies ExtensionAbout

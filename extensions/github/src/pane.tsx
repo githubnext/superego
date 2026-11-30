@@ -90,7 +90,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   )
   if (tab === 'files') {
     // A machine whose github is older than Files (1.1) has nothing to list them with.
-    const files = has(machine, 'ext:github@^1.1') ? <FilesTab key={pr.url} machine={machine.id} pr={pr} /> : <PaneMessage>{machine.label}'s Superego is too old to list a pull request's files: update it.</PaneMessage>
+    const files = has(machine, 'ext:github@^1.1') ? <FilesTab key={pr.url} machine={machine} thread={thread} pr={pr} /> : <PaneMessage>{machine.label}'s Superego is too old to list a pull request's files: update it.</PaneMessage>
     return <div className="github-pane is-files">{header}{files}</div>
   }
   // The verdict's tint: red while something fails, orange while changes are asked for.

@@ -97,6 +97,15 @@ if (args[0] === 'api' && args[1] === '-i' && /^repos\//.test(args[args.length - 
     out(head('200 OK') + JSON.stringify(files))
     process.exit(0)
   }
+  // The whole diff (GitHub's diff media type): each listed file's patch under git's headers.
+  m = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(url.pathname)
+  if (m && args.includes('Accept: application/vnd.github.diff')) {
+    const listed = filesOf(m[1] + '/' + m[2] + '#' + m[3])
+    if (!listed) { out(head('404 Not Found') + '{"message":"Not Found"}'); fail('gh: Not Found (HTTP 404)') }
+    const diff = listed.files.map((f) => `diff --git a/${f.path} b/${f.path}\n--- a/${f.path}\n+++ b/${f.path}\n${patchOf(f) ?? ''}`).join('\n') + '\n'
+    out(head('200 OK') + diff)
+    process.exit(0)
+  }
   m = /^\/repos\/([^/]+)\/([^/]+)\/contents\/\.gitattributes$/.exec(url.pathname)
   if (m) {
     const text = world.attributes?.[m[1] + '/' + m[2]]

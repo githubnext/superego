@@ -1,11 +1,15 @@
 // git, daemon half: what changed in a thread's folder, by git, for the Changes pane. The files changed are listed whole
 // (`git diff --raw --numstat`: how each changed and its counts, no patch), with what .gitattributes marks generated; a
-// file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time), never the whole diff. And
-// what `@changes:<base>` names, for the agent (which changes, and how to read them).
+// file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time); the whole diff only to
+// group it by intent (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for
+// the agent (which changes, and how to read them).
 import { execFile } from 'node:child_process'
-import { arr, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension } from '@superego/daemon'
-import { about, BASES, BASES_OF, DIFF, MAX_PATCH, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches } from './shared.ts'
+import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
+import { defineDaemonExtension, intentGrouper, intentModel } from '@superego/daemon'
+import { RpcError, type IntentsAnswer } from '@superego/protocol'
+import {
+  about, BASES, BASES_OF, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches,
+} from './shared.ts'
 
 /** How much a git command may print: past it, it fails (a patch past it is too large to show). */
 const MAX_OUTPUT = 64 * 1024 * 1024
@@ -142,6 +146,26 @@ function readGenerated(out: string) {
   return on
 }
 
+/**
+ * The whole diff of the changes in `cwd` from `asked` (or the folder's default base, as `changesIn` picks it), for
+ * grouping by intent. Refused past `MAX_INTENTS_DIFF` characters, or when it isn't a git repository.
+ */
+export async function wholeDiffIn(cwd: string, asked?: Base): Promise<string> {
+  const git = gitIn(cwd)
+  const found = await offeredIn(git)
+  if (!found) throw new RpcError('invalid', `${cwd} isn't a git repository`)
+  const { base, ref } = found.offered.find((o) => o.base === asked) ?? found.fallback
+  let diff: string
+  try {
+    diff = await git(['diff', ...(base === 'staged' ? ['--cached'] : []), '-M', '--no-color', '--no-ext-diff', ref])
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new RpcError('invalid', 'These changes are too large to group by intent')
+    throw error
+  }
+  if (diff.length > MAX_INTENTS_DIFF) throw new RpcError('invalid', 'These changes are too large to group by intent')
+  return diff
+}
+
 /** The patches of `files` of the changes from `base` against `ref`: each file's hunks, a few files read at once. */
 export async function patchesIn(cwd: string, base: Base, ref: string, files: { path: string; previous?: string }[]): Promise<Patches> {
   const git = gitIn(cwd)
@@ -220,6 +244,15 @@ export default defineDaemonExtension({
       const found = await offeredIn(gitIn((await superego.threads.get(thread)).cwd))
       return found?.offered.map(({ ref: _ref, ...choice }) => choice) ?? []
     }, { params: obj({ thread: str() }) })
+    // Grouped by the thread's model, only when the user says to (`group`); else a grouping kept for the diff, or none.
+    // The whole diff is read for it (the list above never reads it), one at a time for a folder and base.
+    const intents = intentGrouper({ complete: (request) => superego.complete(request), dir: superego.dir })
+    const reading = oneAtATime<string>()
+    superego.method(INTENTS, async ({ thread: id, base, group }): Promise<IntentsAnswer> => {
+      const thread = await superego.threads.get(id)
+      const diff = await reading(`${thread.cwd}\0${base ?? ''}`, () => wholeDiffIn(thread.cwd, base))
+      return intents.group({ diff, model: intentModel(thread), thread: id, group: group === true, signal: superego.signal })
+    }, { params: obj({ thread: str(), base: opt(oneOf(BASES)), group: opt(bool()) }) })
     superego.mention(MENTION, ({ id, thread }) => changesMention(thread.cwd, id), { noun: 'diff' })
   },
 })

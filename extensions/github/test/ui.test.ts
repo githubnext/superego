@@ -3,9 +3,10 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import type { IntentsAnswer } from '@superego/protocol'
 import github from '../src/ui.tsx'
 import { prSize } from '../src/files.tsx'
-import { FILES, PANE, PATCHES, PR, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type PrFact, type PrView } from '../src/shared.ts'
+import { FILES, INTENTS, PANE, PATCHES, PR, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type PrFact, type PrView } from '../src/shared.ts'
 
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined })
@@ -197,4 +198,40 @@ it("wraps a pull request's long lines from Wrap lines over its files, a comment 
   const at = rows.findIndex((r) => r.hasAttribute('data-line-annotation'))
   expect(at).toBeGreaterThan(0)
   expect(rows[at - 1]!.textContent).toBe(long)
+})
+
+it("offers a pull request's files by intent with the setting on: what it does first, its files listed while it groups, then an outline", async () => {
+  const head = 'a1f3c9e0000000000000000000000000000000ff'
+  const detail: PrDetail = { ...pr(), head, checkList: [], reviews: [], comments: [] }
+  const diff = ['diff --git a/src/app.ts b/src/app.ts', '--- a/src/app.ts', '+++ b/src/app.ts', '@@ -1,2 +1,3 @@', ' a', '-b', '+B', '+c'].join('\n')
+  let answer!: (got: IntentsAnswer) => void
+  const machine = fakeMachine({ threads: [thread(pr())], extensions: [{ name: 'github', version: '1.3.0' }], methods: {
+    [PR]: () => ({ pr: detail, threads: [] }),
+    [FILES]: (): FilesPage => ({ head, total: 1, additions: 2, deletions: 1, page: 0, files: [{ path: 'src/app.ts', additions: 2, deletions: 1, change: 'modified', url: `${URL}/files#diff-1` }], more: false }),
+    [PATCHES]: (): PatchesAnswer => ({ files: [{ path: 'src/app.ts', patch: '@@ -1,2 +1,3 @@\n a\n-b\n+B\n+c' }] }),
+    [INTENTS]: (params) => (params as { group?: boolean }).group ? new Promise<IntentsAnswer>((done) => { answer = done }) : { state: 'ungrouped', diff },
+  } })
+  ui = await mountUi({ extensions: [github], machines: [machine] })
+  await ui.dispatch('app.settings.set', { key: 'diff.intents', value: 'outline' }, { machine: 'app' })
+  const pane = await ui.render({ pane: { kind: PANE, params: { url: URL } }, thread: 't1' })
+  await pane.click('Files')
+  const rows = () => document.querySelectorAll('.github-files .diffs-file')
+  await ui.until(() => rows().length === 1, 'its files listed, By file', 10_000)
+  expect(pane.find('.intent-toggle')?.textContent).toBe('By fileBy intent')
+  expect(ui.calls.some((c) => c.method === INTENTS)).toBe(false)
+  await pane.click('By intent')
+  await ui.until(() => Boolean(pane.find('.intents-intro')), 'what it does, said')
+  expect(ui.calls.filter((c) => c.method === INTENTS).map((c) => c.params)).toEqual([{ url: URL, thread: 't1' }])
+  await pane.click('Group by intent')
+  await ui.until(() => pane.find('.intents-line')?.textContent === 'Grouping by intent…', 'grouping said')
+  expect(ui.calls.filter((c) => c.method === INTENTS).map((c) => c.params)).toEqual([{ url: URL, thread: 't1' }, { url: URL, thread: 't1', group: true }])
+  await ui.until(() => rows().length === 1, 'its files listed meanwhile', 10_000)
+  answer({ state: 'grouped', diff, model: 'anthropic/claude-opus-4-5', cached: false, intents: [{ title: 'Capitalise B', why: 'It shouts now.', hunks: ['f0h0'] }] })
+  await ui.until(() => Boolean(pane.find('.intent-outline')), 'the outline drawn')
+  expect(pane.find('.intent-outline__title')?.textContent).toBe('Capitalise B')
+  await ui.until(() => document.querySelectorAll('.intent-outline__diff .diffs-file').length === 1, 'its hunks drawn beside', 10_000)
+  expect(document.querySelector('.intent-outline__diff .diffs-file__stat')?.textContent).toBe('+2 −1')
+  // By file: the files again.
+  await pane.click('By file')
+  await ui.until(() => rows().length === 1 && !pane.find('.intent-outline'), 'the files again', 10_000)
 })

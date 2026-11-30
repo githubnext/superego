@@ -82,6 +82,25 @@ export async function fetchPatches(gh: Gh, ref: PrRef, chunk: number, size: numb
   return { files, heads, rate }
 }
 
+/** Over this many characters, a pull request's whole diff isn't grouped by intent: too much to read in one. */
+export const MAX_DIFF = 8_000_000
+
+/** A pull request's whole diff, as git writes it (GitHub's diff media type), with the rate limit left. */
+export async function fetchDiff(gh: Gh, ref: PrRef, signal?: AbortSignal): Promise<{ diff: string; rate: Rate }> {
+  const run = await gh(['api', '-i', '--hostname', ref.host, '-H', 'Accept: application/vnd.github.diff', `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`], signal ? { signal } : {})
+  const { status, headers, body } = splitResponse(run.stdout)
+  const rate: Rate = {
+    ...(headers['x-ratelimit-remaining'] !== undefined ? { remaining: Number(headers['x-ratelimit-remaining']) } : {}),
+    ...(Number(headers['x-ratelimit-reset']) ? { resetAt: Number(headers['x-ratelimit-reset']) * 1000 } : {}),
+  }
+  if (status === 404) throw new GhError({ kind: 'not-found', message: `No pull request ${ref.owner}/${ref.repo}#${ref.number}, or no access to it` })
+  // GitHub won't make a diff past its own limits (20,000 lines, 300 files): it answers 406 or 422.
+  if (status === 406 || status === 422) throw new GhError({ kind: 'failed', message: 'GitHub says this diff is too large to send whole' })
+  if (run.code !== 0 || !status || status >= 400) throw problemOf(run, headers)
+  if (body.length > MAX_DIFF) throw new GhError({ kind: 'failed', message: 'This diff is too large to group by intent' })
+  return { diff: body, rate }
+}
+
 /** The repository's own .gitattributes at `head` (its root's only), or '' when it has none. */
 export async function fetchAttributes(gh: Gh, ref: PrRef, head: string, signal?: AbortSignal): Promise<{ text: string; rate: Rate }> {
   const { body, rate } = await rest(gh, ref.host, `repos/${ref.owner}/${ref.repo}/contents/.gitattributes?ref=${head}`, signal)

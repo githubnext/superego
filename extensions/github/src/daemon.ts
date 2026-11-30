@@ -15,15 +15,15 @@ import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension } from '@superego/daemon'
-import { RpcError, type ThreadInfo } from '@superego/protocol'
+import { defineAction, defineDaemonExtension, intentGrouper, intentModel } from '@superego/daemon'
+import { RpcError, type IntentsAnswer, type ThreadInfo } from '@superego/protocol'
 import { digest, promptLine } from './digest.ts'
 import { eventsOf, fixText, NOTICED, noticeForAgent, said, wakes, wakeText, type PrEvent } from './events.ts'
-import { fetchAttributes, fetchFilesPage, fetchPatches, type Rate } from './files.ts'
+import { fetchAttributes, fetchDiff, fetchFilesPage, fetchPatches, type Rate } from './files.ts'
 import { fetchPrs, ghRunner, ghStatus, GhError, problemOf, prsOfBranch, type Gh } from './gh.ts'
 import { backoff, due, INTERVALS, type Entry, type Intervals } from './schedule.ts'
 import {
-  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_CAP, FILES_PAGE, generatedBy, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
+  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_CAP, FILES_PAGE, generatedBy, INTENTS, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
   SECTION, STATUS, UNWATCH, VIEW_TOOL, WATCH, WATCH_TOOL, watchWord, type ChangedFile, type Conversation, type FilePatch, type FilesPage, type PatchesAnswer, type PrRef, type GhProblem, type GhStatus, type GithubFacts, type GithubState, type How, type NoticeData, type PrDetail, type PrKey, type PrLink,
   type OpenPr, type OpenPrs, type PrSummary, type PrView, type Watch,
 } from './shared.ts'
@@ -754,6 +754,22 @@ export function githubExtension(options: GithubOptions = {}) {
         if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
         return patchesOf(ref, head, chunk, asked === true)
       }, { params: obj({ url: str(), head: str(), chunk: int({ minimum: 0 }), asked: opt(bool()) }) })
+
+      // A pull request's diff by intent: fetched whole (once at a time), grouped by the thread's model, kept by the diff.
+      const intents = intentGrouper({ complete: (request) => superego.complete(request), dir: superego.dir })
+      superego.method(INTENTS, async ({ url, thread: id, group }): Promise<IntentsAnswer> => {
+        const ref = parsePr(url)
+        if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
+        const thread = id ? await superego.threads.get(id) : undefined
+        const { diff } = await once(`diff ${ref.key}`, async () => {
+          await mayAsk(ref, group === true)
+          return counted(ref.host, fetchDiff(gh, ref, signal))
+        })
+        return intents.group({
+          diff, model: intentModel(thread), ...(id ? { thread: id } : {}),
+          group: group === true, signal,
+        })
+      }, { params: obj({ url: str(), thread: opt(str()), group: opt(bool()) }) })
 
       // ── The agent ────────────────────────────────────────────────────────────────────────────────────────────────
       const threadOfCall = (conversationId: unknown) => {

@@ -1,15 +1,17 @@
 // git's daemon half against a real daemon: the changes in a thread's folder as reads (the files listed, then the patches
-// of those asked for), and Changes told to the agent while the machine has git on. Then a folder of 2,000 changed files
-// and a 20,000-line one: listed and a file's patch read in a moment, the daemon answering all along.
+// of those asked for, and the whole diff grouped by intent), and Changes told to the agent while the machine has git
+// on. Then a folder of 2,000 changed files and a 20,000-line one: listed and a file's patch read in a moment, the
+// daemon answering all along.
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ActionInfo, Pane, ThreadInfo } from '@superego/protocol'
-import { defineDaemonExtension } from '@superego/daemon'
+import { defineDaemonExtension, IntentCache, intentModel } from '@superego/daemon'
+import type { IntentsAnswer } from '@superego/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import git from '../src/daemon.ts'
-import { baseLabel, BASES_OF, changesLabel, DIFF, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
+import { baseLabel, BASES_OF, changesLabel, DIFF, INTENTS, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
 
 /** What a thread's resolver of `@changes:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
 const asker = defineDaemonExtension({
@@ -72,6 +74,21 @@ describe("a thread's changes, by git, from the base asked for", () => {
     // Its hunks only: git's head left out.
     expect(branch.diff).not.toContain('+++ b/')
     expect(await changes('branch')).toEqual(branch)
+  })
+
+  it('groups the changes by intent, reading their whole diff: a grouping kept for it answers at once, without asking a model', async () => {
+    const whole = (...args: string[]) => run('diff', '-M', '--no-color', '--no-ext-diff', ...args).toString()
+    const branch = whole(at('main'))
+    const intents = [{ title: 'Edit the notes', why: 'They said too little.', hunks: ['f0h0'] }, { title: 'Other changes', why: '', hunks: ['f1h0', 'f2h0'] }]
+    const dir = join(daemon.dataDir, 'extensions', 'git', 'intents')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, `${IntentCache.key(intentModel(thread), branch)}.json`), JSON.stringify({ intents, model: 'anthropic/claude-haiku', at: 1 }))
+    expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id })).toEqual({ state: 'grouped', diff: branch, intents, model: 'anthropic/claude-haiku', cached: true })
+    // Another base is another diff: nothing kept, and no model asked until the user says to group (the test's scripted
+    // model then refusing a side call).
+    const staged = whole('--cached', at('HEAD'))
+    expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id, base: 'staged' })).toEqual({ state: 'ungrouped', diff: staged })
+    await expect(daemon.call(INTENTS, { thread: thread.id, base: 'staged', group: true })).rejects.toMatchObject({ kind: 'scripted' })
   })
 
   it('the uncommitted, the staged, and since the upstream', async () => {

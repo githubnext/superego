@@ -149,6 +149,11 @@ Bundled extensions get more than a profile's:
   them with `superego.channel(kind, accept)` (`<name>.<kind>`; `accept(channel, params)` throws an `RpcError` to
   refuse, reads with `channel.onData`, writes with `channel.write`), and the window opens one with `channel(machine.id,
   kind, params)` from `superego/unstable`. A channel ends with its connection. `extensions/terminal` does it.
+- **Changes by intent**, for a pane that shows changes: where the `diff.intents` app setting offers it, `IntentToggle`
+  (By file / By intent), `useIntentsMode()`, `useIntents(machine.id, method, params, { enabled, refresh })` and
+  `IntentDiff` from `superego/unstable`, over a daemon method answering `IntentsAnswer` (`@superego/protocol`) that
+  groups the whole diff with `intentGrouper` from `@superego/daemon`: on the thread's own model, and only when the user
+  says to (`group: true`). `extensions/git` (`git.intents`) and `extensions/github` (`github.intents`) do it.
 - Whether a machine has it: the daemon announces each extension set up and switched on there in `hello.extensions`
   (its manifest), and tells clients again whenever that changes, so `has(machine, 'ext:orders')` says whether a
   machine has it now (a profile's once the profile loads). Watching a value needs no check: it's null until the extension publishes it. The window draws

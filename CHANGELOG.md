@@ -43,6 +43,7 @@
 - Choose a **Quick model** in Settings → Model for quick side tasks, like suggesting what to send next. Left on Automatic, they use a light model of the thread's provider (Haiku, Flash, mini) when there is one.
 - Going back to a thread you had open lately shows it at once, without "Loading…", and pointing at one in the sidebar gets it ready.
 - Panes such as Changes, data views and pull requests reopen with what they showed last while it's brought up to date; Changes opens ready when pointed at in the pane picker, and no longer runs git on every step of a working thread.
+- Read changes by intent (turn it on in Settings → Changes): choose By intent in Changes or a pull request's Files, then Group by intent, and the thread's model sorts the hunks by what each part is for, as cards or as an outline beside the diff.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.

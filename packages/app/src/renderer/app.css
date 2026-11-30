@@ -1343,6 +1343,47 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .web-view--framed iframe { flex: 1; border: 0; width: 100%; background: #fff; }
 .web-view__framed { flex: none; margin: 0; padding: 6px var(--superego-space-3); border-top: 1px solid var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .web-view__framed a { color: var(--superego-link); text-decoration: none; }
+/* Changes by intent (intents.tsx). The quiet line over a diff while it's grouped, waits, or failed to. */
+.intents-line { flex: none; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 6px var(--superego-space-3); font-size: var(--superego-text-xs); color: var(--superego-muted); }
+.intents-line--problem { color: var(--superego-status-error-text); }
+.intents-line__act { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-link, var(--superego-accent)); cursor: default; }
+.intents-line__act:hover { text-decoration: underline; }
+/* Before the model is asked: what grouping does, and its button; centred in the pane, a short read. */
+.intents-intro { max-width: 46ch; margin: 48px auto; padding: 0 var(--superego-space-4); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.intents-intro__title { margin: 0; font-weight: 600; color: var(--superego-text); }
+.intents-intro__text { margin: 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.intents-intro__go { margin-top: 6px; }
+.intents-intro__model { margin: 0; font-size: var(--superego-text-xs); color: var(--superego-faint); }
+/* Grouped: filling the pane under its bar, as its files would. */
+.intent-diff { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+/* Cards: one per group, stacked, its number in its colour; opened, its hunks under it, as tall as they are. */
+.intent-cards { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.intent-card { flex: none; border: 1px solid var(--superego-line); border-radius: 8px; overflow: hidden; background: var(--superego-bg); }
+.intent-card__head { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.intent-card__head:hover { background: var(--superego-hover); }
+.intent-card__n { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--intent-color); color: #fff; font: 600 var(--superego-text-xs) var(--superego-font); font-variant-numeric: tabular-nums; }
+.intent-card__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.intent-card__title { font-weight: 600; color: var(--superego-text); }
+.intent-card__why { font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.intent-card__files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.intent-chip { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 4px; background: var(--superego-fill); font: calc(10.5px * var(--superego-text-scale))/18px var(--superego-mono); color: var(--superego-muted); }
+.intent-card__stat { flex: none; font: var(--superego-text-xs) var(--superego-mono); white-space: nowrap; padding-top: 2px; }
+.intent-card__diff { display: flex; flex-direction: column; border-top: 1px solid var(--superego-line); }
+/* Outline: the groups numbered in a narrow column beside the whole diff, which fills the rest (above it in a narrow pane). */
+.intent-outline { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.intent-outline__list { display: flex; flex-direction: column; gap: 1px; padding: 8px 4px 8px 8px; min-height: 0; overflow: auto; }
+.intent-outline__item { display: flex; align-items: flex-start; gap: 7px; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: var(--superego-text); font: var(--superego-text-sm) var(--superego-font); text-align: left; cursor: default; }
+.intent-outline__item:hover { background: var(--superego-hover); }
+.intent-outline__item[aria-pressed="true"] { background: var(--superego-selected); }
+.intent-outline__all { color: var(--superego-muted); }
+.intent-outline__n, .intent-mark__n { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--intent-color); color: #fff; font: 600 var(--superego-text-xs) var(--superego-font); font-variant-numeric: tabular-nums; }
+.intent-outline__title { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
+.intent-outline__stat { flex: none; font: var(--superego-text-xs)/18px var(--superego-mono); white-space: nowrap; }
+.intent-outline__why { margin: 6px 6px 0; font-size: var(--superego-text-xs); color: var(--superego-muted); }
+.intent-outline__diff { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+@container (max-width: 520px) { .intent-outline { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .intent-outline__list { max-height: 35vh; padding-right: 8px; } }
+/* Where a hunk starts, in the outline: its group's number and title, a stripe of its colour down the left. */
+.intent-mark { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-left: 3px solid var(--intent-color); background: color-mix(in oklab, var(--intent-color) 10%, transparent); font: var(--superego-text-xs) var(--superego-font); color: var(--superego-muted); }
 .thread-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* The file editor: source (monospace, line numbers) or, for Markdown, live preview (as it reads, Obsidian-like). */
