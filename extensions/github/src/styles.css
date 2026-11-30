@@ -152,3 +152,44 @@
 .github-talk__when a:hover, .github-talk__earlier:hover { text-decoration: underline; }
 .github-talk__earlier { color: var(--superego-link, var(--superego-accent)); font-size: var(--superego-text-sm); }
 .github-talk__body { padding-left: 22px; display: grid; }
+
+/* Files: a bar of counts, then every file and its diff in one scroll (@pierre/diffs' own, in its shadow DOM). */
+.github-pane.is-files { display: flex; flex-direction: column; overflow: hidden; }
+.github-pane__tabs { flex: none; }
+.github-files { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.github-files__bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 6px var(--superego-space-4); border-bottom: 1px solid var(--superego-border); font-size: var(--superego-text-sm); color: var(--superego-muted); font-variant-numeric: tabular-nums; }
+.github-files__stat { font-family: var(--superego-mono); font-size: 11px; }
+.github-files__cap, .github-files__reload, .github-files__retry { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-link, var(--superego-accent)); text-decoration: none; cursor: default; }
+.github-files__reload { margin-left: auto; }
+.github-files__cap:hover, .github-files__reload:hover, .github-files__retry:hover { text-decoration: underline; }
+.github-files__problem { margin: 8px var(--superego-space-4) 0; }
+.github-diffs { flex: 1; min-height: 0; overflow: auto; --diffs-font-family: var(--superego-mono); --diffs-header-font-family: var(--superego-font); --diffs-font-size: 12px; --diffs-line-height: 18px; --diffs-tab-size: 4; }
+/* Its colours on the pane's own ground. */
+.github-diffs diffs-container { --diffs-light-bg: var(--superego-bg); --diffs-dark-bg: var(--superego-bg); }
+
+/* A file's row: drawn by us (its height the list's ROW, diff-list.tsx), sticky while its diff scrolls under it. */
+.github-file { box-sizing: border-box; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 var(--superego-space-4) 0 10px; border-bottom: 1px solid var(--superego-border); background: var(--superego-bg); font: var(--superego-text-sm) var(--superego-font); color: var(--superego-text); cursor: default; white-space: nowrap; }
+.github-file__caret { flex: none; color: var(--superego-faint); transition: rotate .12s; }
+.github-file:not([data-open]) .github-file__caret { rotate: -90deg; }
+.github-file__change { flex: none; width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; font: 600 9.5px var(--superego-mono); color: var(--superego-bg); background: var(--superego-faint); }
+.github-file.is-added .github-file__change { background: var(--superego-diff-added); }
+.github-file.is-removed .github-file__change { background: var(--superego-diff-removed); }
+.github-file.is-modified .github-file__change, .github-file.is-changed .github-file__change { background: var(--github-pending); }
+.github-file.is-renamed .github-file__change, .github-file.is-copied .github-file__change { background: var(--github-merged); }
+.github-file__path { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-family: var(--superego-mono); font-size: 11.5px; }
+.github-file__dir { color: var(--superego-muted); }
+.github-file__said { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--superego-muted); font-size: 11px; }
+.github-file__note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--superego-muted); font-size: 11.5px; }
+.github-file__note a, .github-file__note button { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-link, var(--superego-accent)); text-decoration: none; cursor: default; }
+.github-file__note a:hover, .github-file__note button:hover { text-decoration: underline; }
+.github-file__show { padding: 1px 7px !important; border-radius: 5px !important; background: var(--superego-fill) !important; color: var(--superego-text) !important; }
+.github-file__show:hover { text-decoration: none !important; background: var(--superego-selected) !important; }
+.github-file__problem { color: var(--superego-status-error-text); }
+.github-file__stat { flex: none; font-family: var(--superego-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* An unresolved review comment at its line. */
+.github-annotation { margin: 4px 12px 6px; padding: 6px 10px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); background: var(--superego-bg); font: var(--superego-text-sm) var(--superego-font); color: var(--superego-text); white-space: normal; }
+.github-annotation__head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; color: var(--superego-muted); }
+.github-annotation__head b { font-weight: 500; color: var(--superego-text); }
+.github-annotation__head a { margin-left: auto; color: inherit; text-decoration: none; }
+.github-annotation__head a:hover { text-decoration: underline; }

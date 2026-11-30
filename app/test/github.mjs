@@ -3,8 +3,10 @@
 // for later, notices in the thread), and threads with one attached by hand in every state. Shot in light and dark, into
 // $SUPEREGO_SHOWCASE_OUT: the thread's notices; the window with the pull-request pane beside the thread; the title
 // bar's chip in each state; its menu; a row pointed at, with its card; the pane alone (its description, then scrolled to
-// its conversation); thread details; Settings → GitHub.
-import { copyFileSync } from 'node:fs'
+// its conversation); its Files (a diff with a review comment at its line, a folded lockfile and a huge file, then the
+// huge one shown); thread details; Settings → GitHub. Then a pull request of 10,000 files and 100,000 lines: its Files
+// scrolled through and its 20,000-line file shown, the window's long tasks measured (github-files-numbers.json).
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 
@@ -76,6 +78,39 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   await run(`document.querySelector('.github-fold summary').click()`)
   await t.shot('github-pane-passed-dark', pane)
 
+  // Its files changed: the Files tab, each file's diff as it's scrolled to, a review comment at its line; the huge file
+  // and the lockfile folded until asked for.
+  const files = `document.querySelector('.github-files').closest('[data-column]')`
+  const tab = (name) => `[...document.querySelectorAll('.github-pane__tabs button')].find((b) => b.textContent === ${JSON.stringify(name)}).click()`
+  const fileRow = (path) => `[...document.querySelectorAll('.github-file')].find((r) => r.querySelector('.github-file__path')?.title.endsWith(${JSON.stringify(path)}))`
+  const highlighted = `[...document.querySelectorAll('.github-diffs diffs-container')].some((d) => d.shadowRoot?.querySelector('[data-line] span[style]'))`
+  await run(tab('Files'))
+  await until(`document.querySelectorAll('.github-file').length >= 4`, 'the files listed', 30_000)
+  await until(`Boolean(document.querySelector('.github-annotation')) && ${highlighted}`, 'a diff highlighted, a comment at its line', 30_000)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await until(highlighted, 'highlighted again')
+    await t.shot(`github-files-${theme}`, files)
+  }
+  // Scrolled to its end: the lockfile, folded.
+  await run(`document.querySelector('.github-diffs').scrollTop = 1e9`)
+  await until(`${fileRow('pnpm-lock.yaml')}?.textContent.includes('Lockfile · Show diff')`, 'the lockfile folded')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-files-end-${theme}`, files)
+  }
+  // The huge file asked for: 12,000 lines, as plain text.
+  await run(`document.querySelector('.github-diffs').scrollTop = 0`)
+  await until(`${fileRow('emoji-data.ts')}?.textContent.includes('Large diff · Show diff')`, 'the huge file folded')
+  await run(`${fileRow('emoji-data.ts')}.querySelector('.github-file__show').click()`)
+  await until(`${fileRow('emoji-data.ts')}?.hasAttribute('data-open') && [...document.querySelectorAll('.github-diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('emoji_3'))`, 'the huge file shown', 30_000)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-files-huge-${theme}`, files)
+  }
+  await run(tab('Overview'))
+  await until(`Boolean(document.querySelector('.github-pane__body'))`, 'the Overview again')
+
   // The chip in each state: the title bar from the thread's title to its end.
   const bar = `({ getBoundingClientRect: () => { const c = document.querySelector('.github-chip').getBoundingClientRect(); const b = document.querySelector('.thread__title').getBoundingClientRect(); return { x: b.left - 12, y: c.top - 10, width: c.right - b.left + 40, height: c.height + 20 } } })`
   for (const [title, , state] of [...THREADS, [MAIN, 418, 'failing']]) {
@@ -113,6 +148,71 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.hover('.thread__title')
     await until(`!document.querySelector('.superego-hover-card')`, 'the card gone')
   }
+
+  // A pull request of 10,000 files and 100,000 lines: its Files listed as GitHub does (the first 3,000) and scrolled
+  // through to the end, then its 20,000-line file shown and scrolled through; the window's long tasks counted all along.
+  const big = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Every icon, generated' })}).then((t) => t.id)`)
+  await t.call('action.run', { id: 'github.attach', params: { thread: big, url: URL(430) } })
+  await run(`${row('Every icon, generated')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Every icon, generated'`, 'its thread shown')
+  await run(`window.__long = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push(e.duration) }).observe({ type: 'longtask', buffered: false })`)
+  const opened = Date.now()
+  await t.call('pane.open', { thread: big, kind: 'pull-request', params: { url: URL(430) } })
+  await until(`Boolean(document.querySelector('.github-pane__tabs'))`, 'its pane', 30_000)
+  await run(`[...document.querySelectorAll('.github-pane__tabs button')].find((b) => b.textContent === 'Files').click()`)
+  await until(`document.querySelectorAll('.github-file').length > 5`, 'its files listed', 30_000)
+  const firstRows = Date.now() - opened
+  // Scrolled to its end a screen a frame, the list fetched a page at a time as the end nears.
+  const scrolled = Date.now()
+  await run(`new Promise((done) => {
+    const box = document.querySelector('.github-diffs')
+    let frames = 0, last = performance.now(), worst = 0
+    const step = () => {
+      const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++
+      box.scrollTop += box.clientHeight
+      const end = box.scrollTop + box.clientHeight >= box.scrollHeight - 2 && !document.querySelector('.github-files[data-more]')
+      if (end || frames > 20000) { window.__scroll = { frames, worst }; done() } else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })`)
+  const scrollMs = Date.now() - scrolled
+  const scroll = JSON.parse(await run(`JSON.stringify(window.__scroll)`))
+  await until(`document.querySelector('.github-files__cap') !== null`, 'GitHub\'s cap said')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-files-10k-end-${theme}`, files)
+  }
+  // Its huge file (20,000 lines) shown, and scrolled through.
+  await run(`document.querySelector('.github-diffs').scrollTop = 0`)
+  await until(`${fileRow('src/huge.ts')}?.textContent.includes('Large diff · Show diff')`, 'the huge file folded', 30_000)
+  const asked = Date.now()
+  await run(`${fileRow('src/huge.ts')}.querySelector('.github-file__show').click()`)
+  await until(`[...document.querySelectorAll('.github-diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('value19'))`, 'the huge file drawn', 30_000)
+  const hugeMs = Date.now() - asked
+  await run(`new Promise((done) => {
+    const box = document.querySelector('.github-diffs')
+    let frames = 0, last = performance.now(), worst = 0
+    const step = () => {
+      const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++
+      box.scrollTop += box.clientHeight
+      if (frames >= 300) { window.__huge = { frames, worst }; done() } else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })`)
+  const huge = JSON.parse(await run(`JSON.stringify(window.__huge)`))
+  const long = JSON.parse(await run(`JSON.stringify(window.__long)`))
+  const calls = readFileSync(join(process.env.SUPEREGO_HOME, 'gh', 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).args)
+  const of430 = (a) => a.some((x) => x.includes('pulls/430/') || x.includes('number: 430'))
+  const numbers = {
+    files: 10_000, lines: 100_000,
+    firstRowsMs: firstRows, scrollToEndMs: scrollMs, scrollFrames: scroll.frames, worstScrollFrameMs: Math.round(scroll.worst),
+    hugeFileShownMs: hugeMs, hugeScrollFrames: huge.frames, worstHugeScrollFrameMs: Math.round(huge.worst),
+    longTasks: long.length, longestTaskMs: Math.round(Math.max(0, ...long)), longTaskMs: Math.round(long.reduce((a, b) => a + b, 0)),
+    listCalls: calls.filter((a) => of430(a) && a.some((x) => x.includes('files(first:'))).length,
+    patchCalls: calls.filter((a) => of430(a) && a.some((x) => x.includes('/files?'))).length,
+  }
+  console.log('github: a 10,000-file pull request:', JSON.stringify(numbers))
+  writeFileSync(join(process.env.SUPEREGO_SHOWCASE_OUT, 'github-files-numbers.json'), JSON.stringify(numbers, null, 2) + '\n')
 
   // Settings → GitHub: gh signed in.
   await t.click('.app__settings')

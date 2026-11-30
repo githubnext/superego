@@ -1,6 +1,6 @@
 // github, UI half: a thread's pull requests, drawn from its facts (so a phone or a browser sees what the desktop does,
 // never asking GitHub itself). In the title bar, a chip: the leading pull request's glyph, number and road to merge,
-// opening a menu (shown beside, on GitHub, in a Browser pane, its URL copied, asked about now, detached; on a phone,
+// opening a menu (shown beside, its files changed, on GitHub, in a Browser pane, its URL copied, asked about now, detached; on a phone,
 // rows of the thread's sheet). On its row in
 // the sidebar, its glyph with a dot for its checks, spelled out on the row's card with the road; in thread details,
 // every one with how it came. Its own pane (`pull-request`). A pull request's URL in a message drawn with its state,
@@ -13,9 +13,10 @@ import {
   useDispatch, useMachines, useNarrow, useSelection, type LinkProps, type MachineEntry, type SettingsComponentProps, type SlotProps, type Store, type ThreadInfo, type UiApi,
   type WindowContext,
 } from '@superego/app/ui'
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch } from '@superego/ui'
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch } from '@superego/ui'
 import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
 import { PullRequestPane } from './pane.tsx'
+import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
   about, ATTACH, DETACH, howWord, lead, NOTICE, PANE, parsePr, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
   type GhStatus, type GithubFacts, type NoticeData, type PrFact, type PrSummary, type Watch,
@@ -54,8 +55,10 @@ const reported = (work: Promise<unknown>, what: string) => {
 }
 
 /** Show a pull request beside a thread. */
-export const showPr = (machine: string, thread: string, url: string) =>
+export const showPr = (machine: string, thread: string, url: string, tab?: Tab) => {
+  if (tab) showTab(url, tab)
   reported(run('pane.open', { thread, kind: PANE, params: { url } }, machine), 'Showing the pull request')
+}
 const onGitHub = (url: string) => { window.open(url, '_blank', 'noopener,noreferrer') }
 
 export default defineUiExtension({
@@ -63,6 +66,7 @@ export default defineUiExtension({
   setup(superego) {
     api = superego
     asking = superego.store<Asking>('asking', {})
+    keepTabs(superego.store<Record<string, Tab>>('tabs', {}, { persist: true }))
     superego.pane(PANE, {
       title: (pane) => { const ref = parsePr(String((pane.params as { url?: string } | undefined)?.url ?? '')); return ref ? `#${ref.number}` : 'Pull request' },
       icon: GitPullRequestIcon, component: PullRequestPane,
@@ -155,7 +159,8 @@ function PrMenuHead({ pr, machine }: { pr: PrSummary; machine: MachineEntry }) {
 /** What to do with a pull request: the chip's menu (on a phone, rows of the thread's sheet). */
 function PrActions({ machine, thread, pr, separated }: { machine: MachineEntry; thread: ThreadInfo; pr: PrFact; separated: boolean }) {
   return <>
-    <ThreadMenuItem icon={GitPullRequestIcon} keys="github.show" onClick={() => showPr(machine.id, thread.id, pr.url)}>Show pull request</ThreadMenuItem>
+    <ThreadMenuItem icon={GitPullRequestIcon} keys="github.show" onClick={() => showPr(machine.id, thread.id, pr.url, 'overview')}>Show pull request</ThreadMenuItem>
+    <ThreadMenuItem icon={GitDiffIcon} onClick={() => showPr(machine.id, thread.id, pr.url, 'files')}>Show files changed</ThreadMenuItem>
     <ThreadMenuItem icon={ArrowSquareOutIcon} onClick={() => onGitHub(pr.url)}>Open on GitHub</ThreadMenuItem>
     {hasWebViews() && (
       <ThreadMenuItem icon={GlobeIcon} onClick={() => reported(run('pane.open', { thread: thread.id, kind: 'browser', params: { url: pr.url } }, machine.id), 'Opening it in a Browser pane')}>Open in Browser pane</ThreadMenuItem>

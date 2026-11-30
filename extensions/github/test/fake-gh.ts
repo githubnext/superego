@@ -16,7 +16,21 @@ export type FakeGitHub = {
   failing?: string
   /** Every `gh pr list` fails with this. */
   listFailing?: string
+  /**
+   * Pull requests' files changed, by `owner/repo#number`, at commit `head`: listed, or so many made up (`made`: a line
+   * each in most, with a lockfile, a generated file and a huge one among them). A file without a `patch`: GitHub left it out.
+   */
+  files?: Record<string, { head: string; files?: FakeFile[]; made?: { count: number; lines: number } }>
+  /** Repositories' .gitattributes, by `owner/repo`. */
+  attributes?: Record<string, string>
+  /** What's left of the rate limit, as each answer says. */
+  remaining?: number
+  /** Every listing of files, or every fetch of patches, fails with this. */
+  filesFailing?: string
+  patchesFailing?: string
 }
+
+export type FakeFile = { path: string; additions: number; deletions: number; status?: 'added' | 'removed' | 'modified' | 'renamed'; previous?: string; patch?: string }
 
 /** A fake gh in `dir/bin`: `env()` is an environment with only it on PATH; `set` changes what GitHub holds; `calls` what it was asked. */
 export async function fakeGh(dir: string, world: FakeGitHub = { login: 'octocat' }) {

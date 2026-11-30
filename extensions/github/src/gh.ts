@@ -122,7 +122,7 @@ export async function prsOfBranch(gh: Gh, cwd: string, branch: string, signal?: 
 const FIELDS = `number title url state isDraft mergeable reviewDecision headRefName baseRefName headRefOid
   author { login }
   latestReviews(first: 30) { nodes { author { login } state submittedAt url } }
-  reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine comments(first: 1) { nodes { author { login } body url } } } }
+  reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine diffSide comments(first: 1) { nodes { author { login } body url } } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
     __typename
     ... on CheckRun { name status conclusion startedAt completedAt detailsUrl }
@@ -183,7 +183,7 @@ export function detailOf(ref: PrRef, node: Node, now: number): PrDetail {
   const comments: ReviewComment[] = (node.reviewThreads?.nodes ?? []).filter((t: Node) => t && !t.isResolved).map((t: Node) => {
     const first = t.comments?.nodes?.[0] ?? {}
     const line = t.line ?? t.originalLine
-    return { path: String(t.path ?? ''), ...(line ? { line: Number(line) } : {}), body: String(first.body ?? ''), who: String(first.author?.login ?? 'someone'), ...(first.url ? { url: String(first.url) } : {}), outdated: Boolean(t.isOutdated) }
+    return { path: String(t.path ?? ''), ...(line ? { line: Number(line) } : {}), ...(t.diffSide === 'LEFT' || t.diffSide === 'RIGHT' ? { side: t.diffSide } : {}), body: String(first.body ?? ''), who: String(first.author?.login ?? 'someone'), ...(first.url ? { url: String(first.url) } : {}), outdated: Boolean(t.isOutdated) }
   })
   const reviews: ReviewBy[] = (node.latestReviews?.nodes ?? []).filter(Boolean).map((r: Node) => ({
     who: String(r.author?.login ?? 'someone'), verdict: VERDICT[String(r.state)] ?? 'commented',

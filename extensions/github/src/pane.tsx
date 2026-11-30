@@ -2,14 +2,18 @@
 // changes asked for, unresolved review comments, conflicts, in one list), then what's still running, with what's done
 // folded away (checks passed, reviews that ask nothing); then its conversation, as GitHub's Conversation tab has it
 // (comments and reviews with words, oldest first); and the threads that have it, on any machine. Its description under
-// its title. Long ones are folded to a few lines. Its tab carries the road to merge. Drawn from the daemon's snapshot
+// its title. Long ones are folded to a few lines. Its tab carries the road to merge. Overview, or Files: its files
+// changed with their diffs (files.tsx). Drawn from the daemon's snapshot
 // (`github.pr`, with the conversation), read again as the thread's summary of it changes.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  factsOf, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, useAllThreads, useDispatch, useMachines, useMethod, useSelection, useTabNote,
+  factsOf, has, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, useAllThreads, useDispatch, useMachines, useMethod, useSelection, useTabNote,
   type PaneProps, type ThreadInfo,
 } from '@superego/app/ui'
+import { SegmentedControl, type SegmentedOption } from '@superego/ui'
+import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
+import { showTab, useTab, type Tab } from './tabs.ts'
 import { about, parsePr, problemText, REFRESH, PR, type Check, type Conversation, type GithubFacts, type PrDetail, type PrView, type Remark, type ReviewBy } from './shared.ts'
 
 /** A check's time: "4m 41s", "38s". */
@@ -42,6 +46,9 @@ function Summary({ pr }: { pr: PrDetail }) {
   return <>{pr.checks === 'passing' ? 'Checks passing; ' : ''}waiting for review.</>
 }
 
+/** The pane's tabs: how it stands, and its files changed. */
+const TABS: SegmentedOption<Tab>[] = [{ value: 'overview', label: 'Overview' }, { value: 'files', label: 'Files' }]
+
 /** A reviewer's verdict, in words. */
 const verdictWord: Record<ReviewBy['verdict'], string> = { approved: 'Approved', changes: 'Changes requested', commented: 'Commented', dismissed: 'Dismissed', pending: 'Pending' }
 
@@ -53,6 +60,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const { data, error, refetch } = useMethod<PrView>(machine.id, PR, { url, conversation: true }, { enabled: Boolean(ref), refresh: JSON.stringify(summary ?? null) })
   const dispatch = useDispatch()
   const [refreshing, setRefreshing] = useState<string | false>(false)
+  const tab = useTab(ref?.url ?? url)
   const pr = data?.pr
   useTabNote(pr ? <Road pr={pr} small /> : null, pr ? `${pr.state}/${pr.checks}/${pr.review}/${pr.mergeable}` : '')
   if (!ref) return <PaneMessage>Not a pull request's URL: {url || '(none)'}</PaneMessage>
@@ -71,13 +79,22 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const todo = failing.length + asked.length + pr.comments.length + (pr.mergeable === 'conflicting' ? 1 : 0)
   const live = pr.state === 'open' || pr.state === 'draft'
   const where = machine.id === 'local' ? 'this machine' : machine.label
+  const header = (
+    <PaneHeader>
+      <SegmentedControl label="Show" className="github-pane__tabs" options={TABS} value={tab} onChange={(next) => showTab(pr.url, next)} />
+      <PaneNote>{pr.repo}</PaneNote>
+      <PaneButton onClick={refresh} disabled={refreshing === '…'}>{refreshing === '…' ? 'Refreshing…' : 'Refresh'}</PaneButton>
+      <PaneButton onClick={() => window.open(tab === 'files' ? `${pr.url}/files` : pr.url, '_blank', 'noopener,noreferrer')}>Open on GitHub</PaneButton>
+    </PaneHeader>
+  )
+  if (tab === 'files') {
+    // A machine whose github is older than Files (1.1) has nothing to list them with.
+    const files = has(machine, 'ext:github@^1.1') ? <FilesTab key={pr.url} machine={machine.id} pr={pr} /> : <PaneMessage>{machine.label}'s Superego is too old to list a pull request's files: update it.</PaneMessage>
+    return <div className="github-pane is-files">{header}{files}</div>
+  }
   return (
     <div className="github-pane">
-      <PaneHeader>
-        <PaneNote>{pr.repo}</PaneNote>
-        <PaneButton onClick={refresh} disabled={refreshing === '…'}>{refreshing === '…' ? 'Refreshing…' : 'Refresh'}</PaneButton>
-        <PaneButton onClick={() => window.open(pr.url, '_blank', 'noopener,noreferrer')}>Open on GitHub</PaneButton>
-      </PaneHeader>
+      {header}
       <div className="github-pane__body">
         <h1 className="github-pane__title">{pr.title || `${pr.repo}#${pr.number}`}</h1>
         <div className="github-pane__sub">

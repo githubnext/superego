@@ -1,11 +1,11 @@
 // github's pure parts: naming a pull request by its URL, saying its state (words, the road to merge), reading gh's
-// answers, and when it's next asked about.
+// answers, when it's next asked about, and which files' diffs are folded until asked for.
 import { expect, it } from 'vitest'
 import { conversationOf, detailOf, problemOf, prQuery, splitResponse } from '../src/gh.ts'
 import { digest, promptLine } from '../src/digest.ts'
 import { eventsOf, fixText, noticeForAgent, wakes, wakeText } from '../src/events.ts'
 import { backoff, due, INTERVALS } from '../src/schedule.ts'
-import { parsePr, prsIn, refOf, road, spell, word, type PrDetail, type PrSummary } from '../src/shared.ts'
+import { folded, generatedBy, parsePr, prsIn, refOf, road, spell, word, type PrDetail, type PrSummary } from '../src/shared.ts'
 import { failedCheck, prNode } from './fake-gh.ts'
 
 it('names a pull request by its URL, any host, whatever follows its number', () => {
@@ -212,4 +212,39 @@ it("names the thread's pull requests in its prompt the same whatever happens to 
   const b = parsePr('https://ghe.corp/team/svc/pull/12')!
   expect(promptLine([])).toBeUndefined()
   expect(promptLine([a, b])).toMatch(/^This thread's pull requests: acme\/app#7 \(https:\/\/github.com\/acme\/app\/pull\/7\), team\/svc#12 \(https:\/\/ghe.corp\/team\/svc\/pull\/12\)\. pr_view shows how it stands/)
+})
+
+it("folds lockfiles, generated and minified files and large diffs until they're asked for", () => {
+  const f = (path: string, lines = 10, generated = false) => folded({ path, additions: lines, deletions: 0, generated })
+  expect(f('pnpm-lock.yaml')).toBe('lockfile')
+  expect(f('web/package-lock.json')).toBe('lockfile')
+  expect(f('Gemfile.lock')).toBe('lockfile')
+  expect(f('flake.lock')).toBe('lockfile')
+  expect(f('go.sum')).toBe('lockfile')
+  expect(f('src/schema.ts', 10, true)).toBe('generated')
+  expect(f('public/app.min.js')).toBe('minified')
+  expect(f('dist/app.js.map')).toBe('minified')
+  expect(f('src/huge.ts', 900)).toBe('large')
+  expect(f('src/app.ts', 800)).toBeUndefined()
+  expect(f('src/lock.ts')).toBeUndefined()
+  expect(f('docs/sitemap.xml')).toBeUndefined()
+})
+
+it("reads which files a .gitattributes marks generated, as git matches its patterns", () => {
+  const generated = generatedBy([
+    '# generated code', '*.pb.go linguist-generated', 'src/gen/** linguist-generated=true', 'src/gen/keep.ts -linguist-generated',
+    '/vendor/*.js linguist-generated', 'docs/ linguist-generated', 'api.ts linguist-generated=false', '*.svg binary',
+  ].join('\n'))
+  expect(generated('api/x.pb.go')).toBe(true)
+  expect(generated('x.pb.go')).toBe(true)
+  expect(generated('src/gen/a/b.ts')).toBe(true)
+  expect(generated('src/gen/keep.ts')).toBe(false)
+  expect(generated('vendor/lib.js')).toBe(true)
+  expect(generated('vendor/deep/lib.js')).toBe(false)
+  expect(generated('lib/vendor/lib.js')).toBe(false)
+  // A pattern naming a folder doesn't reach its files, as in git.
+  expect(generated('docs/a.md')).toBe(false)
+  expect(generated('src/api.ts')).toBe(false)
+  expect(generated('icon.svg')).toBe(false)
+  expect(generatedBy('')('anything')).toBe(false)
 })

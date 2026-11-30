@@ -7,9 +7,9 @@ import type { ExtensionAbout } from '@superego/protocol'
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.0.0', api: '^5.21', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.1.0', api: '^5.21', title: 'GitHub', group: 'beside',
   description: "A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane. Uses this machine's gh.",
-  panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments. Params: { url }' },
+  panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
 } satisfies ExtensionAbout
 
 // ── Names ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -22,6 +22,9 @@ export const WATCH = 'github.watch'
 export const UNWATCH = 'github.unwatch'
 /** A read: one pull request as the pane shows it, and the threads on this machine that have it (`PrView`). */
 export const PR = 'github.pr'
+/** Reads: a page of a pull request's files changed (`FilesPage`), and a few files' patches (`PatchesAnswer`). */
+export const FILES = 'github.files'
+export const PATCHES = 'github.patches'
 /** A live value: this machine's `gh`, as Settings says it (`GhStatus`). */
 export const STATUS = 'github.status'
 /** Its settings section, drawn by the UI half. */
@@ -143,8 +146,11 @@ export function watchWord(watch: Watch): string {
 export type Check = { name: string; result: 'pass' | 'fail' | 'pending' | 'skipped'; url?: string; runId?: number; startedAt?: number; completedAt?: number }
 /** A reviewer's latest review. */
 export type ReviewBy = { who: string; verdict: 'approved' | 'changes' | 'commented' | 'dismissed' | 'pending'; at?: number; url?: string }
-/** An unresolved review thread: where, its first comment and who wrote it. `outdated`: on lines changed since. */
-export type ReviewComment = { path: string; line?: number; body: string; who: string; url?: string; outdated: boolean }
+/**
+ * An unresolved review thread: where (`side`: the old file's line, `LEFT`, or the new one's), its first comment and who
+ * wrote it. `outdated`: on lines changed since.
+ */
+export type ReviewComment = { path: string; line?: number; side?: 'LEFT' | 'RIGHT'; body: string; who: string; url?: string; outdated: boolean }
 
 /** A pull request, all the pane and `pr_view` show of it, as last fetched (`polledAt`). */
 export type PrDetail = PrSummary & {
@@ -183,6 +189,100 @@ export type GhStatus = {
   /** What else went wrong lately (saving what it knows, a poll, looking at a thread's branch), until it goes right. */
   troubles?: string[]
   checkedAt: number
+}
+
+// ── Its files changed ────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * A file a pull request changes, as listed (no patch: that's fetched apart, as it's looked at): how many lines it adds
+ * and removes, how, whether the repository's .gitattributes marks it `linguist-generated`, and where it is on GitHub.
+ */
+export type ChangedFile = {
+  path: string; additions: number; deletions: number
+  change: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
+  generated?: boolean
+  url: string
+}
+/** How many files a page of the list has (GraphQL's most). */
+export const FILES_PAGE = 100
+/** How many files GitHub lists at most, however many a pull request changes. */
+export const FILES_CAP = 3000
+/** How many files' patches are fetched at once: a page of GitHub's files API, those around the one looked at. */
+export const PATCH_CHUNK = 10
+
+/**
+ * `github.files`' answer: page `page` of the files changed at commit `head`. `total`: how many it changes (adding and
+ * removing so many lines), of which GitHub lists at most `FILES_CAP`. `more`: there's a next page. `moved`: its head isn't `head` asked for anymore (pushed
+ * to): ask again from the first page.
+ */
+export type FilesPage = { head: string; total: number; additions: number; deletions: number; page: number; files: ChangedFile[]; more: boolean; moved?: boolean }
+
+/**
+ * A file's patch, as GitHub's files API gives it: the hunks only (no `diff --git` head). None when GitHub leaves it out
+ * (a binary file, or a diff too large for it), or when it's too large to send (`tooLarge`). `previous`: its path before
+ * a rename.
+ */
+export type FilePatch = { path: string; previous?: string; patch?: string; tooLarge?: boolean }
+/** `github.patches`' answer: the patches of files `chunk * PATCH_CHUNK` on; `moved` as `FilesPage`'s. */
+export type PatchesAnswer = { files: FilePatch[]; moved?: boolean }
+
+/** Over this many lines added and removed, a file's diff is folded until asked for. */
+export const LARGE_DIFF = 800
+/** Lockfiles, by name: what a package manager writes. */
+const LOCKFILES = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|go\.sum|flake\.lock|mix\.lock|pubspec\.lock|Podfile\.lock|packages\.lock\.json|[^/]*\.lock)$/
+/** Minified and bundled code, and source maps. */
+const MINIFIED = /\.min\.(js|mjs|cjs|css)$|[.-]bundle\.js$|\.(js|mjs|cjs|css)\.map$/
+
+/**
+ * Why a file's diff is folded until the user asks for it (none: shown as it's scrolled to): a lockfile, generated (its
+ * .gitattributes says so), minified, or large.
+ */
+export function folded(file: Pick<ChangedFile, 'path' | 'additions' | 'deletions' | 'generated'>): 'lockfile' | 'generated' | 'minified' | 'large' | undefined {
+  if (LOCKFILES.test(file.path)) return 'lockfile'
+  if (file.generated) return 'generated'
+  if (MINIFIED.test(file.path)) return 'minified'
+  if (file.additions + file.deletions > LARGE_DIFF) return 'large'
+  return undefined
+}
+
+/**
+ * Which paths a .gitattributes marks `linguist-generated` (`-linguist-generated`, `!linguist-generated` or `=false`
+ * unmarking them again, the last line that matches a path deciding). Patterns as git reads them: one without a slash
+ * matches a name at any depth, one with a slash from the root; `*` within a name, `**` across folders. As in git, a
+ * pattern that names a folder doesn't reach the files in it (`dist/**` does).
+ */
+export function generatedBy(attributes: string): (path: string) => boolean {
+  const rules: { match: RegExp; on: boolean }[] = []
+  for (const raw of attributes.split('\n')) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const [pattern, ...attrs] = line.split(/\s+/)
+    const said = attrs.find((a) => /^[-!]?linguist-generated(=.*)?$/.test(a))
+    if (!pattern || !said || pattern.endsWith('/')) continue
+    const on = !/^[-!]/.test(said) && !/=(false|0)$/i.test(said)
+    rules.push({ match: globOf(pattern), on })
+  }
+  return (path) => {
+    let on = false
+    for (const rule of rules) if (rule.match.test(path)) on = rule.on
+    return on
+  }
+}
+
+/** A gitattributes pattern as a regular expression over a file's path from the repository's root. */
+function globOf(pattern: string): RegExp {
+  const anchored = pattern.includes('/')
+  const p = pattern.replace(/^\//, '')
+  let re = ''
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i]!
+    if (c === '*' && p[i + 1] === '*') {
+      // `**/` any folders (none too), a trailing `**` anything.
+      if (p[i + 2] === '/') { re += '(?:.*/)?'; i += 2 } else { re += '.*'; i += 1 }
+    } else if (c === '*') re += '[^/]*'
+    else if (c === '?') re += '[^/]'
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`^${anchored ? '' : '(?:.*/)?'}${re}$`)
 }
 
 // ── Saying it ────────────────────────────────────────────────────────────────────────────────────────────────────

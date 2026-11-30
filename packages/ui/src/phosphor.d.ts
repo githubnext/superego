@@ -63,6 +63,7 @@ declare module '@phosphor-icons/react/dist/csr/CornersOut' { export const Corner
 declare module '@phosphor-icons/react/dist/csr/DotsThree' { export const DotsThreeIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/File' { export const FileIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/FilePlus' { export const FilePlusIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/GitDiff' { export const GitDiffIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/FileText' { export const FileTextIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/FolderSimple' { export const FolderSimpleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/GearSix' { export const GearSixIcon: import('@phosphor-icons/react').Icon }

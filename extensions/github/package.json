@@ -12,18 +12,21 @@
   "dependencies": {
     "@earendil-works/pi-durable": "1.6.0",
     "@earendil-works/pi-schema": "1.6.0",
+    "@pierre/diffs": "1.7.1",
     "@superego/app": "workspace:*",
     "@superego/daemon": "workspace:*",
     "@superego/protocol": "workspace:*",
     "@superego/ui": "workspace:*"
   },
   "peerDependencies": {
-    "react": "^19"
+    "react": "^19",
+    "react-dom": "^19"
   },
   "devDependencies": {
     "@superego/sdk": "workspace:*",
     "@superego/worktrees": "workspace:*",
     "@types/react": "^19",
-    "react": "^19"
+    "react": "^19",
+    "react-dom": "^19"
   }
 }

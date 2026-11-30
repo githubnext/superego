@@ -4,7 +4,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import github from '../src/ui.tsx'
-import { PANE, PR, type PrDetail, type PrFact, type PrView } from '../src/shared.ts'
+import { FILES, PANE, PATCHES, PR, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type PrFact, type PrView } from '../src/shared.ts'
 
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined })
@@ -115,4 +115,38 @@ it("says when a pull request's description and conversation couldn't be fetched,
     await ui.unmount()
     ui = undefined
   }
+})
+
+it("shows a pull request's files changed: each file's row, its diff fetched as it's shown, a lockfile folded until asked for", async () => {
+  const head = 'a1f3c9e0000000000000000000000000000000ff'
+  const detail: PrDetail = { ...pr(), head, checkList: [], reviews: [], comments: [{ path: 'src/app.ts', line: 2, body: 'Why **B**?', who: 'alice', outdated: false }] }
+  const listed: ChangedFile[] = [
+    { path: 'src/app.ts', additions: 2, deletions: 1, change: 'modified', url: `${URL}/files#diff-1` },
+    { path: 'pnpm-lock.yaml', additions: 900, deletions: 40, change: 'modified', url: `${URL}/files#diff-2` },
+    { path: 'assets/logo.png', additions: 0, deletions: 0, change: 'added', url: `${URL}/files#diff-3` },
+  ]
+  const machine = fakeMachine({ threads: [thread(pr())], extensions: ['github'], methods: {
+    [PR]: () => ({ pr: detail, threads: [] }),
+    [FILES]: (): FilesPage => ({ head, total: 3, additions: 902, deletions: 41, page: 0, files: listed, more: false }),
+    [PATCHES]: (): PatchesAnswer => ({ files: [{ path: 'src/app.ts', patch: '@@ -1,2 +1,3 @@\n a\n-b\n+B\n+c' }, { path: 'pnpm-lock.yaml', patch: '@@ -1 +1 @@\n-x\n+y' }, { path: 'assets/logo.png' }] }),
+  } })
+  ui = await mountUi({ extensions: [github], machines: [machine] })
+  const pane = await ui.render({ pane: { kind: PANE, params: { url: URL } }, thread: 't1' })
+  expect(ui.calls.some((c) => c.method === FILES)).toBe(false)
+  await pane.click('Files')
+  await ui.until(() => pane.text().includes('3 files'), 'the files counted')
+  expect(pane.text()).toContain('+902')
+  expect(ui.calls.find((c) => c.method === FILES)?.params).toEqual({ url: URL, page: 0, head })
+  await ui.until(() => document.querySelectorAll('.github-file').length === 3, 'a row for each file', 10_000)
+  await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown files fetched')
+  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params)).toEqual([{ url: URL, head, chunk: 0 }])
+  await ui.until(() => document.querySelector('.github-file.is-added')?.textContent?.includes('Binary, or no changes to its text') ?? false, "what GitHub doesn't show, said")
+  const lock = [...document.querySelectorAll<HTMLElement>('.github-file')].find((r) => r.textContent?.includes('pnpm-lock.yaml'))!
+  expect(lock.textContent).toContain('Lockfile · Show diff')
+  expect(lock.hasAttribute('data-open')).toBe(false)
+  expect([...document.querySelectorAll('.github-file')].find((r) => r.textContent?.includes('src/app.ts'))!.querySelector('.github-file__said')?.textContent).toBe('1')
+  // Asked for, the lockfile's diff shows: its patch is here already, fetched with the others.
+  lock.querySelector<HTMLButtonElement>('.github-file__show')!.click()
+  await ui.until(() => [...document.querySelectorAll('.github-file')].some((r) => r.textContent?.includes('pnpm-lock.yaml') && r.hasAttribute('data-open')), 'the lockfile shown')
+  expect(ui.calls.filter((c) => c.method === PATCHES)).toHaveLength(1)
 })

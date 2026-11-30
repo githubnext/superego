@@ -72,12 +72,96 @@ const prs = {
   'acme/ledger#414': pr(414, 'Mermaid: ```mermaid blocks drawn by Pele', { isDraft: true, reviewDecision: null }, []),
   'acme/ledger#409': pr(409, "Phone: Commands from the drawer's foot", { state: 'CLOSED' }, []),
 }
+// #418's files changed (the pane's Files): a few with patches, review comments at their lines, a lockfile and a huge
+// generated-looking file folded until asked for. And #430: 10,000 files and 100,000 lines, made up by the fake gh.
+/** A hunk's head, its lines counted: `@@ -old,n +new,m @@ what`. */
+const hunk = (old, now, body, what = '') => {
+  const ctx = body.filter((l) => l[0] === ' ').length
+  return [`@@ -${old},${ctx + body.filter((l) => l[0] === '-').length} +${now},${ctx + body.filter((l) => l[0] === '+').length} @@${what ? ` ${what}` : ''}`, ...body].join('\n')
+}
+const lines = (from, to, line) => Array.from({ length: to - from + 1 }, (_, i) => line(from + i))
+const mentions = hunk(70, 70, [
+  '   const [items, setItems] = useState<MentionItem[]>([])',
+  '   const [active, setActive] = useState(0)',
+  '-  const cache = useRef(new Map<string, MentionItem[]>())',
+  '+  // Each source\'s list, kept while the composer is open: typing narrows it without asking again.',
+  '+  const cache = useRef(new Map<string, MentionItem[]>())',
+  '+  const pending = useRef<AbortController | null>(null)',
+  ' ',
+  '   useEffect(() => {',
+  '-    source.search(query).then(setItems)',
+  '+    pending.current?.abort()',
+  '+    const abort = new AbortController()',
+  '+    pending.current = abort',
+  '+    const cached = cache.current.get(source.kind)',
+  '+    if (cached) {',
+  '+      setItems(filter(cached, query))',
+  '+      return',
+  '+    }',
+  '+    const timer = setTimeout(() => {',
+  '+      source.search(query, { signal: abort.signal, limit: 50 })',
+  '+        .then((found) => { cache.current.set(source.kind, found); setItems(filter(found, query)) })',
+  '+        .catch((error: unknown) => { if (!abort.signal.aborted) console.error(\'mentions: searching failed:\', error) })',
+  '+    }, 120)',
+  '+    return () => clearTimeout(timer)',
+  '   }, [source, query])',
+  ' ',
+  '   useEffect(() => setActive(0), [items])',
+  ' ',
+  '   return (',
+  '     <ul className="mention-list" role="listbox">',
+  '-      {items.map((item, i) => <MentionRow key={item.id} item={item} active={i === active} />)}',
+  '+      {items.map((item, i) => (',
+  '+        <MentionRow key={`${item.kind}:${item.id}`} item={item} active={i === active} onPick={() => pick(item)} />',
+  '+      ))}',
+  '     </ul>',
+  '   )',
+  ' }',
+], 'export function MentionList({ source, query }: MentionListProps) {')
+const methods = hunk(205, 205, [
+  "   'composer.complete': { params: obj({ thread: str(), text: str(), at: int() }) },",
+  "   'composer.commands': { params: obj({ thread: str() }) },",
+  '+  /** Things an extension offers to mention, as the user types after `@`: the first `limit` matching `query`. */',
+  "+  'mention.search': {",
+  '+    params: obj({ kind: str(), query: str(), limit: opt(int({ minimum: 1, maximum: 200 })) }),',
+  '+  },',
+  "+  'mention.resolve': {",
+  '+    params: obj({ kind: str(), id: str() }),',
+  '+  },',
+  ' } as const',
+  ' ',
+  ' export type MethodName = keyof typeof METHODS',
+], 'export const METHODS = {')
+const changelog = hunk(4, 4, [
+  ' ',
+  ' ### Composer',
+  ' ',
+  '+- Mention an extension\'s things with `@`: a ticket, a page, a thread',
+  ' - Paste an image from the clipboard into a message',
+  ' - Drafts are kept per thread',
+])
+const emoji = ['@@ -0,0 +1,12000 @@', ...lines(1, 12000, (i) => `+  { name: 'emoji_${i}', char: '\\u{1F${String(300 + (i % 600)).padStart(3, '0')}}', keywords: ['k${i}', 'face', 'symbol'] },`)].join('\n')
+const lock = hunk(1, 1, [" lockfileVersion: '9.0'", ' ', ' importers:', '+  packages/mentions:', '+    dependencies:', "+      fuzzysort: { specifier: ^3.1.0, version: 3.1.0 }", ...lines(1, 1400, (i) => `+  /pkg-${i}@1.0.${i}: { resolution: { integrity: sha512-${'x'.repeat(40)} } }`)])
+const counted = (patch) => ({ additions: patch.split('\n').filter((l) => l[0] === '+').length, deletions: patch.split('\n').filter((l) => l[0] === '-').length })
+const files = {
+  'acme/ledger#418': { head: 'a1f3c9e5b2d4417a9c0e6f3b8d2a1c4e5f607182', files: [
+    { path: 'CHANGELOG.md', ...counted(changelog), patch: changelog },
+    { path: 'packages/app/src/renderer/emoji-data.ts', status: 'added', ...counted(emoji), patch: emoji },
+    { path: 'packages/app/src/renderer/mentions.tsx', ...counted(mentions), patch: mentions },
+    { path: 'packages/protocol/src/methods.ts', ...counted(methods), patch: methods },
+    { path: 'pnpm-lock.yaml', ...counted(lock), patch: lock },
+  ] },
+  'acme/ledger#430': { head: 'c0ffee5b2d4417a9c0e6f3b8d2a1c4e5f6071820', made: { count: 10000, lines: 100000 } },
+}
+const attributes = { 'acme/ledger': 'src/generated/** linguist-generated\n' }
+prs['acme/ledger#430'] = pr(430, 'Icons: every glyph, generated', { headRefOid: files['acme/ledger#430'].head })
+
 // #418 as it's first seen: checks running, not reviewed yet. Then (github.mjs swaps github-later.json in) two checks
 // failed and alice asked for changes: told in the thread as notices.
-writeFileSync(join(dir, 'github-later.json'), JSON.stringify({ login: 'mikker', prs }))
+writeFileSync(join(dir, 'github-later.json'), JSON.stringify({ login: 'mikker', prs, files, attributes }))
 const first = { ...prs['acme/ledger#418'], reviewDecision: 'REVIEW_REQUIRED', latestReviews: { nodes: [] }, reviewThreads: { nodes: [] },
   commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [run('test (ubuntu-latest)', null, 0, 0, 9101), run('smoke', null, 0, 0, 9103), ...passing] } } } }] } }
-writeFileSync(join(dir, 'github.json'), JSON.stringify({ login: 'mikker', prs: { ...prs, 'acme/ledger#418': first } }))
+writeFileSync(join(dir, 'github.json'), JSON.stringify({ login: 'mikker', prs: { ...prs, 'acme/ledger#418': first }, files, attributes }))
 
 // The thread that opens #418: pushes, runs `gh pr create` (its output stands in: the fake has no repository to push), says so.
 const text = (t) => ({ type: 'text', text: t })

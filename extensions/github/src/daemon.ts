@@ -8,20 +8,22 @@
 // and never asking a host gh isn't signed in to. The full snapshot of each (checks, reviews, comments) is kept once per
 // machine, in `<dir>/prs.json` (a `jsonFile`), for the pane and `pr_view`; the agent's prompt only names the thread's
 // pull requests. Its description and conversation aren't polled: the pane and `pr_view` have them fetched with the rest
-// as they look (the same query, with more), kept in memory. A watching agent is woken by a notice, within its thread's wake budget: at most `WAKES` an hour about
+// as they look (the same query, with more), kept in memory; so are its files changed, a page of the list or a few patches
+// at a time as the pane shows them (files.ts), never by the poller, minding the host's holds. A watching agent is woken by a notice, within its thread's wake budget: at most `WAKES` an hour about
 // one pull request.
 import { execFile } from 'node:child_process'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
-import { bool, lit, obj, opt, str } from '@earendil-works/pi-schema'
+import { bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superego/daemon'
 import { RpcError, type ThreadInfo } from '@superego/protocol'
 import { digest, promptLine } from './digest.ts'
 import { eventsOf, fixText, NOTICED, noticeForAgent, said, wakes, wakeText, type PrEvent } from './events.ts'
+import { fetchAttributes, fetchFilesPage, fetchPatches, type Rate } from './files.ts'
 import { fetchPrs, ghRunner, ghStatus, GhError, prsOfBranch, type Gh } from './gh.ts'
 import { backoff, due, INTERVALS, type Entry, type Intervals } from './schedule.ts'
 import {
-  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, lead, NOTICE, parsePr, PANE, PR, PROMPT_SECTION, prsIn, REFRESH, refOf, SECTION, STATUS, UNWATCH, VIEW_TOOL, WATCH,
-  WATCH_TOOL, watchWord, type Conversation, type GhProblem, type GhStatus, type GithubFacts, type GithubState, type How, type NoticeData, type PrDetail, type PrKey, type PrLink,
+  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_PAGE, generatedBy, lead, NOTICE, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
+  SECTION, STATUS, UNWATCH, VIEW_TOOL, WATCH, WATCH_TOOL, watchWord, type ChangedFile, type Conversation, type FilePatch, type FilesPage, type PatchesAnswer, type PrRef, type GhProblem, type GhStatus, type GithubFacts, type GithubState, type How, type NoticeData, type PrDetail, type PrKey, type PrLink,
   type PrSummary, type PrView, type Watch,
 } from './shared.ts'
 
@@ -226,8 +228,11 @@ export function githubExtension(options: GithubOptions = {}) {
       }
 
       // ── The poller ───────────────────────────────────────────────────────────────────────────────────────────────
-      /** Per host: failures in a row, and until when it's left alone (but for what the user asks about now). */
-      const holds = new Map<string, { failures: number; until: number }>()
+      /**
+       * Per host: failures in a row, and until when it's left alone (but for what the user asks about now); `limited`,
+       * waiting out its rate limit, which nothing asks it before.
+       */
+      const holds = new Map<string, { failures: number; until: number; limited?: boolean }>()
       /** What the user asked about now (Refresh): asked even of a host that's held, or while gh isn't to be rechecked yet. */
       const pressed = new Set<PrKey>()
       let ticking: Promise<void> | undefined
@@ -309,7 +314,7 @@ export function githubExtension(options: GithubOptions = {}) {
           for (const [key, talk] of found.conversations) entry(key).talk = talk
           holds.delete(host)
           if (found.remaining !== undefined && found.remaining < RESERVE && found.resetAt) {
-            holds.set(host, { failures: 0, until: found.resetAt })
+            holds.set(host, { failures: 0, until: found.resetAt, limited: true })
             console.error(`github: ${found.remaining} of the rate limit on ${host} left: waiting until ${new Date(found.resetAt).toISOString()}.`)
           }
           const news: [PrKey, PrDetail | undefined, PrDetail][] = []
@@ -325,7 +330,7 @@ export function githubExtension(options: GithubOptions = {}) {
           if (problem.kind === 'missing' || problem.kind === 'signed-out') { await checkGh(); return }
           const failures = (holds.get(host)?.failures ?? 0) + 1
           const until = error instanceof GhError && error.retryAt ? error.retryAt : now + backoff(failures, intervals)
-          holds.set(host, { failures, until })
+          holds.set(host, { failures, until, ...(problem.kind === 'rate-limited' ? { limited: true } : {}) })
           console.error(`github: asking ${host} about ${keys.length} pull request${keys.length === 1 ? '' : 's'} failed (${problem.message}); again at ${new Date(until).toISOString()}.`)
           for (const key of keys) { problems.set(key, problem); await publish(key) }
         }
@@ -554,6 +559,139 @@ export function githubExtension(options: GithubOptions = {}) {
           return status.get()
         },
       }))
+
+      // ── Its files changed (the pane's Files) ───────────────────────────────────────────────────────────────────────
+      // Asked for by the pane only, a page of the list or a few patches at a time, as it shows them: never by the poller.
+      // Kept in memory a while (a few pull requests' lists, so many megabytes of patches), each at the commit it was at.
+      /** A pull request's list as fetched so far: its pages, the cursor after each, and what's generated. */
+      type Listing = { head: string; total: number; additions: number; deletions: number; pages: ChangedFile[][]; cursors: (string | undefined)[]; generated: (path: string) => boolean }
+      const listings = new Map<PrKey, Listing>()
+      /** Patches by `<key>@<head>#<chunk>`, oldest first, so many characters at most. */
+      const patchCache = new Map<string, FilePatch[]>()
+      let patchChars = 0
+      /** What's being asked now, for whoever asks the same meanwhile. */
+      const inFlight = new Map<string, Promise<unknown>>()
+      const once = <T>(id: string, work: () => Promise<T>): Promise<T> => {
+        const going = inFlight.get(id)
+        if (going) return going as Promise<T>
+        const started = work().finally(() => inFlight.delete(id))
+        inFlight.set(id, started)
+        return started
+      }
+      const LISTINGS = 6
+      const PATCH_CHARS = 24_000_000
+      const remember = <K, V>(map: Map<K, V>, key: K, value: V) => { map.delete(key); map.set(key, value) }
+      const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+      /**
+       * Whether `ref`'s host may be asked for the pane's files now: gh there and signed in to it, and not held. A rate
+       * limit holds it for everyone; a host backing off after failures, all but what the user asked for now (`asked`).
+       */
+      async function mayAsk(ref: PrRef, asked: boolean) {
+        if (!ghNow) await checkGh()
+        if (ghProblem) throw new RpcError('unavailable', problemText(ghProblem))
+        if (!known(ref.host)) throw new RpcError('unavailable', `gh isn't signed in to ${ref.host}: run \`gh auth login --hostname ${ref.host}\`.`)
+        const hold = holds.get(ref.host)
+        if (hold && hold.until > Date.now() && (hold.limited || !asked)) {
+          throw new RpcError('unavailable', hold.limited ? `GitHub's rate limit on ${ref.host} is used up until ${timeOf(hold.until)}.` : `Asking ${ref.host} failed lately; it's asked again at ${timeOf(hold.until)}.`)
+        }
+      }
+      /** What a call to `host` came to, in its hold: the rate limit it said is left, or that it's used up. */
+      async function counted<T extends { rate: Rate }>(host: string, work: Promise<T>): Promise<T> {
+        try {
+          const done = await work
+          holds.delete(host)
+          if (done.rate.remaining !== undefined && done.rate.remaining < RESERVE && done.rate.resetAt) {
+            holds.set(host, { failures: 0, until: done.rate.resetAt, limited: true })
+            console.error(`github: ${done.rate.remaining} of the rate limit on ${host} left: waiting until ${new Date(done.rate.resetAt).toISOString()}.`)
+          }
+          return done
+        } catch (error) {
+          if (error instanceof GhError) {
+            if (error.problem.kind === 'rate-limited') {
+              const failures = (holds.get(host)?.failures ?? 0) + 1
+              holds.set(host, { failures, until: error.retryAt ?? Date.now() + backoff(failures, intervals), limited: true })
+            }
+            if (error.problem.kind === 'missing' || error.problem.kind === 'signed-out') await checkGh()
+            throw new RpcError('unavailable', problemText(error.problem))
+          }
+          throw error
+        }
+      }
+
+      /** Page `page` of `ref`'s files changed at `head` (the first page: as it is now, unless kept at `head`). */
+      async function filesPage(ref: PrRef, page: number, head: string | undefined, asked: boolean): Promise<FilesPage> {
+        let listing = listings.get(ref.key)
+        if (page === 0 && !(listing && head && listing.head === head)) {
+          listing = await once(`files ${ref.key} 0`, async () => {
+            await mayAsk(ref, asked)
+            const first = await counted(ref.host, fetchFilesPage(gh, ref, undefined, signal))
+            const attributes = await counted(ref.host, fetchAttributes(gh, ref, first.head, signal))
+            const generated = generatedBy(attributes.text)
+            const fresh: Listing = { head: first.head, total: first.total, additions: first.additions, deletions: first.deletions, pages: [mark(first.files, generated)], cursors: [first.next], generated }
+            remember(listings, ref.key, fresh)
+            while (listings.size > LISTINGS) listings.delete(listings.keys().next().value!)
+            return fresh
+          })
+        }
+        // The first page is the list as it is now, whatever head was known; a later one, of the list at `head` only.
+        if (!listing || (page > 0 && head && listing.head !== head)) return { head: listing?.head ?? '', total: listing?.total ?? 0, additions: 0, deletions: 0, page, files: [], more: false, moved: true }
+        remember(listings, ref.key, listing)
+        // A page after the first: those before it first, each after the one before it.
+        for (let at = listing.pages.length; at <= page; at++) {
+          const cursor = listing.cursors[at - 1]
+          if (!cursor) break
+          const kept = listing
+          const got = await once(`files ${ref.key}@${kept.head} ${at}`, async () => {
+            if (kept.pages[at]) return true
+            await mayAsk(ref, asked)
+            const next = await counted(ref.host, fetchFilesPage(gh, ref, cursor, signal))
+            if (next.head !== kept.head) { listings.delete(ref.key); return false }
+            kept.pages[at] = mark(next.files, kept.generated)
+            kept.cursors[at] = next.next
+            kept.total = next.total
+            return true
+          })
+          if (!got) return { head: listing.head, total: listing.total, additions: listing.additions, deletions: listing.deletions, page, files: [], more: false, moved: true }
+        }
+        return { head: listing.head, total: listing.total, additions: listing.additions, deletions: listing.deletions, page, files: listing.pages[page] ?? [], more: Boolean(listing.cursors[page]) }
+      }
+      const mark = (files: Omit<ChangedFile, 'generated'>[], generated: (path: string) => boolean): ChangedFile[] => files.map((f) => generated(f.path) ? { ...f, generated: true } : f)
+
+      /** The patches of `ref`'s files `chunk * PATCH_CHUNK` on, at `head`: `moved` when it's been pushed to since. */
+      async function patchesOf(ref: PrRef, head: string, chunk: number, asked: boolean): Promise<PatchesAnswer> {
+        const id = `${ref.key}@${head}#${chunk}`
+        const kept = patchCache.get(id)
+        if (kept) { remember(patchCache, id, kept); return { files: kept } }
+        return once(`patches ${id}`, async () => {
+          await mayAsk(ref, asked)
+          const got = await counted(ref.host, fetchPatches(gh, ref, chunk, PATCH_CHUNK, signal))
+          // Fetched at another commit (GitHub names it), or not the files listed there: pushed to since.
+          const listing = listings.get(ref.key)
+          const listed = (i: number) => listing?.head === head ? listing.pages[Math.floor(i / FILES_PAGE)]?.[i % FILES_PAGE]?.path : undefined
+          const moved = got.heads.some((h) => h !== head) || got.files.some((f, j) => { const path = listed(chunk * PATCH_CHUNK + j); return path !== undefined && path !== f.path })
+          if (moved) { if (listing?.head === head) listings.delete(ref.key); return { files: [], moved: true } }
+          remember(patchCache, id, got.files)
+          patchChars += got.files.reduce((n, f) => n + (f.patch?.length ?? 0), 0)
+          while (patchChars > PATCH_CHARS && patchCache.size > 1) {
+            const [oldest, files] = patchCache.entries().next().value!
+            patchCache.delete(oldest)
+            patchChars -= files.reduce((n, f) => n + (f.patch?.length ?? 0), 0)
+          }
+          return { files: got.files }
+        })
+      }
+
+      superego.method(FILES, async ({ url, page, head, asked }): Promise<FilesPage> => {
+        const ref = parsePr(url)
+        if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
+        return filesPage(ref, page ?? 0, head, asked === true)
+      }, { params: obj({ url: str(), page: opt(int({ minimum: 0 })), head: opt(str()), asked: opt(bool()) }) })
+      superego.method(PATCHES, async ({ url, head, chunk, asked }): Promise<PatchesAnswer> => {
+        const ref = parsePr(url)
+        if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
+        return patchesOf(ref, head, chunk, asked === true)
+      }, { params: obj({ url: str(), head: str(), chunk: int({ minimum: 0 }), asked: opt(bool()) }) })
 
       // ── The agent ────────────────────────────────────────────────────────────────────────────────────────────────
       const threadOfCall = (conversationId: unknown) => {
