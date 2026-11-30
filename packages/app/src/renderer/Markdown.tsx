@@ -5,7 +5,7 @@
 // Links are drawn by the handler that claims them (links.tsx: threads, files, web pages, and extensions' own), for the
 // place they're in (LinkPlace: a thread, a file beside one); any other opens in the browser. [[wikilinks]] are links
 // where something claims them.
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
@@ -17,7 +17,7 @@ import { Lightbox } from './lightbox.tsx'
 import { CheckIcon, CopyIcon } from '@superego/ui'
 import { copyText } from './copy-text.ts'
 import { useAppDark } from './appearance.ts'
-import { useOptionalRegistry } from './registry.tsx'
+import { useOptionalRegistry, useRegistryVersion } from './registry.tsx'
 import { codeBlockOwner, codeBlockView, linkHandler, linkSchemes } from './lookups.ts'
 import { Contained } from './contained.tsx'
 import { Claimed, LinkPlace, WIKILINK, wikilinks } from './links.tsx'
@@ -302,8 +302,6 @@ const cellClass = (className: string | undefined, node: TextNode | undefined) =>
 /** An image's data, blob or file:// address kept (read as the others, in a thread). */
 const imageUrl = (url: string, key: string) => key === 'src' && /^(data:image\/|blob:|file:)/i.test(url)
 
-const noSubscribe = () => () => {}
-
 /** Footnotes' ids are prefixed once, by the sanitizing, not again before it. */
 const noPrefix = { clobberPrefix: '' }
 
@@ -328,8 +326,7 @@ export type MarkdownProps = {
 export const Markdown = memo(function Markdown({ text, html = false, breaks = false, lines, compact = false, streaming = false }: MarkdownProps) {
   const registry = useOptionalRegistry()
   // Drawn again when extensions come or go: a profile's UI, loaded once its thread shows, claims links drawn before.
-  const version = () => registry?.version ?? 0
-  useSyncExternalStore(registry?.subscribe ?? noSubscribe, version, version)
+  useRegistryVersion(registry)
   const where = useContext(LinkPlace)
   const images = useContext(Images)
   // Links a handler claims keep their scheme (thread:, wikilink:); [[wikilinks]] are links where one claims them.

@@ -6,7 +6,7 @@
 // (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's spaces (and their links)
 // are its project's (`Owner.project`), seen in that project's threads and spaces only; the user's global profile's are the
 // app's; any other profile of the user's adds none.
-import { createContext, useContext, type ComponentType, type ReactNode } from 'react'
+import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { contractProblem, Lifetime, mentionKindProblem, parseVersion, UNVERSIONED } from '@superego/protocol'
 import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superego/protocol'
 import { createWindowRouter, type WindowAction, type WindowContext, type WindowRouter } from './actions.tsx'
@@ -537,6 +537,17 @@ export const scopeOfEntry = (entry: object | undefined) => (entry as { owner?: O
 
 /** The registry, where there is one (Markdown drawn outside the app has none). */
 export const useOptionalRegistry = () => useContext(RegistryContext)
+
+const noSubscribe = () => () => {}
+
+/**
+ * `registry`'s version, drawn again whenever extensions come or go. The same snapshot serves a server render
+ * (`renderToString`), which has no store to follow: what's registered now is what it draws.
+ */
+export function useRegistryVersion(registry: Registry | undefined): number {
+  const version = () => registry?.version ?? 0
+  return useSyncExternalStore(registry?.subscribe ?? noSubscribe, version, version)
+}
 
 /** The app this UI belongs to. */
 export const useApp = () => useRegistry().app

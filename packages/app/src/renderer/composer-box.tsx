@@ -3,11 +3,11 @@
 // completions extensions offer for the word at the caret (`$co` → a skill, see composer.ts), and one button at its end.
 // Under it, Attach at the left and what the caller adds at the right. On a phone, as Messages has it: Attach a + at the
 // box's leading edge instead, the box a capsule.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment } from '@superego/protocol'
 import { Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, TextArea } from '@superego/ui'
 import type { HeldItem } from './composer-items.ts'
-import { useRegistry } from './registry.tsx'
+import { useRegistry, useRegistryVersion } from './registry.tsx'
 import { completionsIn } from './lookups.ts'
 import { readAttachment } from './attachments.ts'
 import { askFor, complete, completing, menuFor, type Completion, type ComposerWhere, type Offered } from './composer.ts'
@@ -75,7 +75,7 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
 
   // Completing a word as it's typed, as extensions offer: ↑↓ pick, ⇥ or ⏎ takes one (⏎ runs a command), esc leaves the
   // word as typed.
-  useSyncExternalStore(registry.subscribe, () => registry.version)
+  useRegistryVersion(registry)
   const [caret, setCaret] = useState(0)
   // Wherever the text came from (typed, filled in, sent and emptied), the caret is where the box has it now.
   useLayoutEffect(() => { if (input.current) setCaret(input.current.selectionStart) }, [text])

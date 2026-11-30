@@ -6,7 +6,6 @@
 // blocks: `<Blocks>`, which draws blocks that fail as their first error), and a view that fails to draw says so in its
 // place, not in the shell's. The registry makes each a view (see `setDataViews`), and the layout places it as any other.
 import type { ComponentType, ReactNode } from 'react'
-import { useSyncExternalStore } from 'react'
 import type { Block, DataIcon, DataViewInfo, Json, ThreadInfo } from '@superego/protocol'
 import {
   ArchiveIcon, BellIcon, ChatsIcon, CheckIcon, ColumnsIcon, FileTextIcon, FolderSimpleIcon, GearSixIcon, GlobeIcon, ListIcon, Panel,
@@ -15,7 +14,7 @@ import {
 import type { MachineEntry } from '../shared/bridge.ts'
 import { Blocks, type BlocksHost } from './blocks/blocks.tsx'
 import { call, useMethod, useValue } from './client.ts'
-import { useRegistry, type Registry } from './registry.tsx'
+import { useRegistry, useRegistryVersion, type Registry } from './registry.tsx'
 import type { Place } from '../shared/layout.ts'
 import { useAllThreads, useMachines } from './state.tsx'
 
@@ -40,7 +39,7 @@ function declaredOn(registry: Registry, machine: string, id: string, thread?: Th
  */
 export function DataViewBody({ id, place, machine, thread }: { id: string; place: Place; machine?: MachineEntry; thread?: ThreadInfo }) {
   const registry = useRegistry()
-  useSyncExternalStore(registry.subscribe, () => registry.version)
+  useRegistryVersion(registry)
   const machines = useMachines()
   const view = registry.views.find((v) => v.id === id && v.owner.data)
   // In the sidebar, a panel under its title, as the sidebar's own are; beside the thread, a heading; a pane's tab says it already.

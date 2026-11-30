@@ -1,6 +1,6 @@
 // Where views are drawn: the layout resolved for the window or a thread (the views' defaults and the user's layout,
 // narrow on a phone), the views in a place drawn, a view moved in or out of one, and the slots behaviour fills.
-import { createContext, Fragment, useContext, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useMemo, type ComponentType, type ReactNode } from 'react'
 import type { Json, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useSelection } from './state.tsx'
@@ -12,12 +12,12 @@ import { Inspected, viewInfo } from './inspect.tsx'
 import { Contained } from './contained.tsx'
 import type { BehaviourSlot, SlotProps, View, ViewProps } from './extension-api.ts'
 import { paneKind } from './lookups.ts'
-import { scopeOf, seenIn, useRegistry, type Owned, type Registry, type Where } from './registry.tsx'
+import { scopeOf, seenIn, useRegistry, useRegistryVersion, type Owned, type Registry, type Where } from './registry.tsx'
 
 /** Draw every component in `slot`, with `props`; each in its `frame`, if given, by a key of its own. */
 export function Slot<S extends BehaviourSlot>({ name, props, frame }: { name: S; props: SlotProps[S]; frame?: (key: string, drawn: ReactNode) => ReactNode }) {
   const registry = useRegistry()
-  useSyncExternalStore(registry.subscribe, () => registry.version)
+  useRegistryVersion(registry)
   const { machine, thread } = props as { machine?: MachineEntry; thread?: ThreadInfo }
   const entries = seenIn(registry.slots[name] as Owned<{ component: ComponentType<SlotProps[S]> }>[], machine && thread ? { machine: machine.id, thread } : undefined)
   return <>{entries.map(({ component: Component, owner }, index) => {
@@ -55,7 +55,7 @@ export const placedFor = (registry: Registry, layout: Layout | undefined, { narr
 /** Where every view goes now for `where` (the window's, without), place by place: the views' defaults and the user's layout, narrow on a phone. */
 export function useLayout(where?: Where): { placed: Placed; narrow: boolean } {
   const registry = useRegistry()
-  const version = useSyncExternalStore(registry.subscribe, () => registry.version)
+  const version = useRegistryVersion(registry)
   const stored = useSettings(APP, true)?.values[LAYOUT]
   const narrow = useNarrow()
   const key = JSON.stringify(stored ?? null)

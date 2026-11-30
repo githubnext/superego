@@ -2,13 +2,13 @@
 // number of components show them), the section shown and what each holds (the selected thread or the space open: see
 // sections.ts), and the Settings dialog; those kept in the window across reloads; and where the window has been, to go
 // back and forward.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AUTH_REJECTED, DATA_VIEWS, GLOBAL_PROFILES, PROFILES_ALLOWED, type Json, type ProfileRef, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useThreads as useThreadsWatch, useValue } from './client.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
-import { drawsFor, useRegistry, type Owned } from './registry.tsx'
+import { drawsFor, useRegistry, useRegistryVersion, type Owned } from './registry.tsx'
 import type { SidebarFilter } from './extension-api.ts'
 import { spaceFor } from './lookups.ts'
 import { useImageRechecks } from './images.tsx'
@@ -274,7 +274,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // Extensions' narrowings of the list (`superego.sidebarFilter`), as their hooks say now (`FilterHost`): each
   // applies to the threads that have its extension. Narrowed, the Pinned section is left out.
   const registry = useRegistry()
-  useSyncExternalStore(registry.subscribe, () => registry.version)
+  useRegistryVersion(registry)
   const [filters, setFilters] = useState<ReadonlyMap<FilterEntry, SidebarFilter>>(new Map())
   const onFilter = useCallback((entry: FilterEntry, filter: SidebarFilter | undefined) => setFilters((all) => {
     if (all.get(entry) === filter) return all

@@ -24,7 +24,7 @@ import {
 import { machine as client } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import type { UiExtension } from './extension-api.ts'
-import { profileScope, scopeIsOn, useRegistry, type Registry } from './registry.tsx'
+import { profileScope, scopeIsOn, useRegistry, useRegistryVersion, type Registry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
 
 /** What a profile's modules import by name: built on first use, from this window's own modules. */
@@ -259,7 +259,7 @@ function ensureOnce(registry: Pick<Registry, 'installProfile'>, machine: string,
 /** Load the UI of `thread`'s profile into the registry (once per version of its files), and redraw when it lands. */
 export function useProfileUi(machine: string, thread: ThreadInfo) {
   const registry = useRegistry()
-  useSyncExternalStore(registry.subscribe, () => registry.version)
+  useRegistryVersion(registry)
   const profile = thread.profile
   useEffect(() => {
     if (profile) void ensureOnce(registry, machine, profile)

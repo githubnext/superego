@@ -2,7 +2,7 @@
 // bring), the pair chosen applied to the root (code, diffs, the terminal, the accent unless the user chose one, and
 // the window's own colours where it matches them),
 // and Settings → Appearance's parts: a picker for each, a sample of both, and importing.
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button, Select } from '@superego/ui'
 import {
   BUILTIN_THEMES, DEFAULT_THEME, THEMED_PROPERTIES, importTheme, superegoTheme, themeAccent, themeColor, themeStyle, type Appearance, type Theme,
@@ -11,7 +11,7 @@ import type { Json } from '@superego/protocol'
 import { ACCENT, APP, DEFAULT_ACCENT } from '../shared/app-settings.ts'
 import { THEME_DARK, THEME_LIGHT, THEME_WINDOW, type ImportedThemes } from '../shared/themes.ts'
 import { useSettings } from './client.ts'
-import { scopeIsOn, useRegistry, type Registry } from './registry.tsx'
+import { scopeIsOn, useRegistry, useRegistryVersion, type Registry } from './registry.tsx'
 
 /** A theme to choose, and the group the pickers list it in (none: the app's own). */
 export type ThemeChoice = { theme: Theme; group?: string }
@@ -30,7 +30,7 @@ function groupOf(registry: Registry, owner: Registry['themes'][number]['owner'])
 /** Every theme there is, the app's own first, then those imported, then the extensions'; and the imports that failed. */
 export function useThemes(): { choices: ThemeChoice[]; imported: ImportedThemes } {
   const registry = useRegistry()
-  useSyncExternalStore(registry.subscribe, () => registry.version)
+  useRegistryVersion(registry)
   const snapshot = useSettings(APP, true)
   const imported = (snapshot?.sections.find((s) => s.id === 'appearance')?.data as ImportedThemes | undefined) ?? NONE
   const choices: ThemeChoice[] = [
