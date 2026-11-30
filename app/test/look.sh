@@ -147,7 +147,7 @@ if [ "$2" = github ]; then
   node test/showcase/github-setup.mjs "$SUPEREGO_HOME" "$SUPEREGO_HOME/github-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/github-turns.jsonl"
   export PATH="$SUPEREGO_HOME/gh/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do
-    case "$d" in /bin|/usr/bin|/sbin|/usr/sbin) printf '%s:' "$d" ;; *) [ -e "$d/gh" ] || printf '%s:' "$d" ;; esac
+    case "$d" in (/bin|/usr/bin|/sbin|/usr/sbin) printf '%s:' "$d" ;; (*) [ -e "$d/gh" ] || printf '%s:' "$d" ;; esac
   done)"
 fi
 # `schedules`: its scene's turns.
