@@ -1,8 +1,9 @@
 // The kit's diffs, without drawing them: a unified diff split into its files, each with how it changed, its counts and
-// its hunks; which files are folded until asked for; and a list's patches fetched only for the files shown, kept by
-// path as the list is given again.
+// its hunks; what a changed file is (the change itself, a test, a lockfile, generated) and a change's size by its core
+// files; which files are folded until asked for; and a list's patches fetched only for the files shown, kept by path as
+// the list is given again.
 import { expect, it, vi } from 'vitest'
-import { DiffFiles, folded, splitDiff, type DiffEntry, type DiffPatch } from '../src/renderer/diffs/files.ts'
+import { coreFirst, describeSize, diffKind, DiffFiles, diffSize, folded, foldedApart, secondary, splitDiff, type DiffEntry, type DiffPatch } from '../src/renderer/diffs/files.ts'
 import { parseDiff } from '../src/renderer/diffs/view.tsx'
 
 const diff = [
@@ -51,7 +52,7 @@ it('splits a unified diff into its files: how each changed, what it adds and rem
   expect(parseDiff(diff)[1]!.lines).toEqual(['@@ -0,0 +1 @@', '+hello', '\\ No newline at end of file'])
 })
 
-it("folds lockfiles, generated and minified files and large diffs until they're asked for", () => {
+it("folds lockfiles, generated files and large diffs until they're asked for, but not tests; apart, tests too", () => {
   const f = (path: string, lines = 10, generated = false) => folded({ path, additions: lines, deletions: 0, generated })
   expect(f('pnpm-lock.yaml')).toBe('lockfile')
   expect(f('web/package-lock.json')).toBe('lockfile')
@@ -59,12 +60,61 @@ it("folds lockfiles, generated and minified files and large diffs until they're 
   expect(f('flake.lock')).toBe('lockfile')
   expect(f('go.sum')).toBe('lockfile')
   expect(f('src/schema.ts', 10, true)).toBe('generated')
-  expect(f('public/app.min.js')).toBe('minified')
-  expect(f('dist/app.js.map')).toBe('minified')
+  expect(f('public/app.min.js')).toBe('generated')
+  expect(f('dist/app.js.map')).toBe('generated')
+  expect(f('src/app.test.ts')).toBeUndefined()
+  expect(f('src/app.test.ts', 900)).toBe('large')
   expect(f('src/huge.ts', 900)).toBe('large')
   expect(f('src/app.ts', 800)).toBeUndefined()
   expect(f('src/lock.ts')).toBeUndefined()
   expect(f('docs/sitemap.xml')).toBeUndefined()
+  // Where what comes with a change is drawn apart (Changes, the kit's Diff), a test is folded too.
+  expect(foldedApart({ path: 'src/app.test.ts', additions: 1, deletions: 0 })).toBe('test')
+  expect(foldedApart({ path: 'yarn.lock', additions: 1, deletions: 0 })).toBe('lockfile')
+  expect(foldedApart({ path: 'src/app.ts', additions: 1, deletions: 0 })).toBeUndefined()
+  const apart = new DiffFiles(async () => undefined, { fold: foldedApart })
+  apart.set([{ path: 'src/a.ts', change: 'modified', additions: 1, deletions: 0 }, { path: 'src/a.test.ts', change: 'modified', additions: 1, deletions: 0 }], 'apart')
+  expect([apart.open(0), apart.why(1), apart.open(1)]).toEqual([true, 'test', false])
+})
+
+it('tells the change itself from the tests, lockfiles and generated files that come with it, by path', () => {
+  const lockfiles = ['pnpm-lock.yaml', 'web/package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'Cargo.lock', 'Gemfile.lock', 'poetry.lock', 'go.sum', 'flake.lock']
+  for (const p of lockfiles) expect([p, diffKind(p)]).toEqual([p, 'lockfile'])
+  for (const p of ['public/app.min.js', 'vendor/x.min.css', 'dist/index.js', 'packages/a/dist/b.d.ts', 'src/api.generated.ts', 'test/__snapshots__/x.ts.snap', 'out/app.js.map', 'app-bundle.js']) {
+    expect([p, diffKind(p)]).toEqual([p, 'generated'])
+  }
+  for (const p of ['src/app.test.ts', 'src/app.spec.tsx', 'src/__tests__/app.ts', 'test/helpers.ts', 'packages/cli/tests/run.ts', 'pkg/x_test.go', 'tests_py/test_parse.py', 'lib/parse_test.py', 'app/models/user_spec.rb']) {
+    expect([p, diffKind(p)]).toEqual([p, 'test'])
+  }
+  for (const p of ['src/app.ts', 'src/lock.ts', 'src/testing.ts', 'src/contest/x.ts', 'docs/spec.md', 'distill/x.ts', 'src/minimal.ts', 'README.md', 'src/test-utils.ts']) {
+    expect([p, diffKind(p)]).toEqual([p, 'core'])
+  }
+  // Marked generated otherwise (a .gitattributes), whatever its name; a lockfile is one still.
+  expect(diffKind('src/schema.ts', true)).toBe('generated')
+  expect(diffKind('pnpm-lock.yaml', true)).toBe('lockfile')
+  // Listed apart: the core first, then tests, lockfiles and generated files, each kind in its own order.
+  const listed = ['dist/a.js', 'src/b.test.ts', 'src/a.ts', 'yarn.lock', 'src/a.test.ts', 'README.md'].map((path) => ({ path }))
+  expect(coreFirst(listed).map((f) => f.path)).toEqual(['src/a.ts', 'README.md', 'src/b.test.ts', 'src/a.test.ts', 'yarn.lock', 'dist/a.js'])
+})
+
+it("sizes a change by its core files, the rest counted apart and said in words", () => {
+  const size = diffSize([
+    { path: 'src/fix.ts', additions: 80, deletions: 19 },
+    { path: 'src/other.ts', additions: 4, deletions: 0 },
+    ...[1, 2, 3, 4].map((n) => ({ path: `src/a${n}.test.ts`, additions: n === 1 ? 607 : 1, deletions: n === 1 ? 39 : 1 })),
+    { path: 'pnpm-lock.yaml', additions: 1240, deletions: 310 },
+  ])
+  expect(size.core).toEqual({ files: 2, additions: 84, deletions: 19 })
+  expect(size.test).toEqual({ files: 4, additions: 610, deletions: 42 })
+  expect(size.lockfile).toEqual({ files: 1, additions: 1240, deletions: 310 })
+  expect(size.generated).toEqual({ files: 0, additions: 0, deletions: 0 })
+  expect(secondary(size)).toEqual({ files: 5, additions: 1850, deletions: 352 })
+  expect(describeSize(size)).toBe('Core changes: +84 −19 · Excluded: 4 test files (+610 −42), 1 lockfile (+1,240 −310)')
+  // Nothing apart: its +N −N says it all.
+  expect(describeSize(diffSize([{ path: 'src/fix.ts', additions: 1, deletions: 1 }]))).toBeUndefined()
+  // Nothing but tests and generated files: said so, not "Core changes: +0 −0".
+  expect(describeSize(diffSize([{ path: 'test/a.ts', additions: 3, deletions: 0 }, { path: 'dist/a.js', additions: 1, deletions: 1 }, { path: 'dist/b.js', additions: 1, deletions: 0 }])))
+    .toBe('No core changes, only 1 test file (+3 −0), 2 generated files (+2 −1)')
 })
 
 const entry = (path: string, more: Partial<DiffEntry> = {}): DiffEntry => ({ path, change: 'modified', additions: 1, deletions: 1, ...more })

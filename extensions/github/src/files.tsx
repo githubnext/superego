@@ -1,11 +1,12 @@
 // github, UI half: a pull request's files changed, the pane's Files. What's fetched and when is here (`FilesSource`):
 // the list a page at a time as it's scrolled to its end, a file's patch only as its diff is scrolled into view (a few
 // files' at once, a moment after scrolling stops on them), or asked for. Drawing them is the kit's `DiffFilesView`,
-// loaded with @pierre/diffs only once a pull request's files are first shown; it folds lockfiles, generated and minified
-// files and large diffs until asked for. Unresolved review comments sit at their lines. What fails says so where it
-// belongs: the list's, above it; a file's, on its row, with Retry.
+// loaded with @pierre/diffs only once a pull request's files are first shown; it folds lockfiles, generated files and
+// large diffs until asked for. Its +N −N is the core files' (`DiffSizeStat`): the tests, lockfiles and generated files
+// listed are counted apart. Unresolved review comments sit at their lines. What fails says so where it belongs: the
+// list's, above it; a file's, on its row, with Retry.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { call, Markdown, PaneMessage } from '@superego/app/ui'
+import { call, DiffSizeStat, diffSize, Markdown, PaneMessage, secondary, type DiffSize } from '@superego/app/ui'
 import { DiffFiles, DiffFilesView, DiffWrapToggle, type DiffAnnotation, type DiffPatch } from '@superego/app/ui'
 import { CommentGlyph } from './glyphs.tsx'
 import { FILES, FILES_CAP, FILES_PAGE, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
@@ -83,6 +84,16 @@ export class FilesSource {
   }
 }
 
+/**
+ * A pull request's size, its core files' apart from the tests, lockfiles and generated files listed so far: the core
+ * is what's left of its whole +N −N once theirs is taken out (so files not listed yet count as core until they are).
+ */
+export function prSize({ files, total, additions, deletions }: { files: readonly ChangedFile[]; total: number; additions: number; deletions: number }): DiffSize {
+  const size = diffSize(files)
+  const apart = secondary(size)
+  return { ...size, core: { files: Math.max(0, total - apart.files), additions: Math.max(0, additions - apart.additions), deletions: Math.max(0, deletions - apart.deletions) } }
+}
+
 /** Whether GitHub cut a patch short: fewer lines in it than the file adds and removes. */
 export function cutShort(file: ChangedFile, patch: string) {
   let lines = 0
@@ -111,7 +122,7 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
     <div className="github-files" data-more={source.more || source.listing === 'loading' ? '' : undefined}>
       <div className="github-files__bar superego-selectable">
         <span>{source.head === undefined ? (source.listError ? '' : 'Loading files…') : `${source.total.toLocaleString()} file${source.total === 1 ? '' : 's'}`}</span>
-        {source.head !== undefined && <span className="github-files__stat"><span className="stat--add">+{source.additions.toLocaleString()}</span> <span className="stat--del">−{source.deletions.toLocaleString()}</span></span>}
+        {source.head !== undefined && <span className="github-files__stat"><DiffSizeStat size={prSize({ files: source.diffs.files, total: source.total, additions: source.additions, deletions: source.deletions })} {...(source.diffs.files.length < source.total ? { note: 'of the files listed so far' } : {})} /></span>}
         {source.listing === 'loading' && source.diffs.files.length > 0 && <span>Listing more…</span>}
         {source.total > FILES_CAP && <a className="github-files__cap" href={`${pr.url}/files`} target="_blank" rel="noreferrer">GitHub lists the first {FILES_CAP.toLocaleString()}: the rest on GitHub</a>}
         {newer && <button type="button" className="github-files__reload" onClick={reload}>Pushed to since: Reload</button>}

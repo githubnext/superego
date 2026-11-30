@@ -293,6 +293,10 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 .step--error > .row .row__label, .step--error > .row .row__icon { color: var(--superego-status-error); }
 .stat--add { color: var(--superego-diff-added); }
 .stat--del { color: var(--superego-diff-removed); }
+/* A change's headline +N −N: its core files' when others are counted apart, dotted underline (the breakdown on hover); theirs alone, dimmed. */
+.diff-size { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.diff-size--core { text-decoration: underline dotted var(--superego-muted); text-decoration-thickness: 1px; text-underline-offset: 2px; text-decoration-skip-ink: none; }
+.diff-size--secondary { opacity: .65; }
 .run__steps { margin: 0 0 var(--superego-space-1) 21px; }
 /* A task an agent reported: how it went, its title, and its outcome on a line of its own under the title. */
 .task__row { height: auto; min-height: 26px; align-items: flex-start; padding-top: 3px; padding-bottom: 3px; }

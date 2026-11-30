@@ -25,6 +25,7 @@
 - Changes stays quick on huge diffs, highlights code and folds lockfiles and large files until asked. Open a file from its row.
 - The app no longer stalls for seconds while the disk is busy (a huge Changes listing, say): threads, panes and the sidebar answer throughout.
 - A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
+- Changes and a pull request's files count only the change itself in their +N −N: tests, lockfiles and generated files are counted apart (hover for how much). Changes lists them last, folded.
 - A pull request's pane is easier to scan: how it stands sits right under its title, then its checks, reviews and threads a row each.
 - A pane's @ button adds what it shows (a file, folder, thread, pull request, process, terminal, browser page or changes) to your message. Type `@pr:`, `@terminal:`, `@browser:` or `@changes:` to mention one.
 - The agent can read what a terminal beside the thread printed lately, once you mention it (`@terminal:` or its pane's @), or one it opened itself.
@@ -46,6 +47,7 @@
 - Extensions (API 5.29): a pane kind's `defaultWidth` says how wide its panes open, in px or from the room.
 - Extensions (API 5.30): `asks(useAsks)` puts a question or permission into the thread, drawn and answered as the agent's questions are; `Question` draws one answered.
 - Extensions (API 5.31): a pane's header items give way short of room: `PaneAction`, `PaneItem` and `PaneTabs`, each with a `priority`; `PaneToolbar` for a bar of a pane's own.
+- Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.

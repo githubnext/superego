@@ -10,7 +10,7 @@ import { CaretDownIcon } from '@superego/ui'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppDark } from '../appearance.ts'
 import { useAppSetting } from '../client.ts'
-import { folded, type DiffChange, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
+import { type DiffChange, type FoldReason, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
 import type { DiffFilesViewProps, DiffNote } from './view.tsx'
 import './diffs.css'
 
@@ -24,7 +24,7 @@ const NEAR_END = 2_000
 
 const CHANGE: Record<FileChange, ChangeTypes> = { added: 'new', removed: 'deleted', renamed: 'rename-changed', copied: 'change', modified: 'change', changed: 'change' }
 const LETTER: Record<FileChange, string> = { added: 'A', removed: 'D', renamed: 'R', copied: 'C', modified: 'M', changed: 'M' }
-const FOLDED_WORD = { lockfile: 'Lockfile', generated: 'Generated', minified: 'Minified', large: 'Large diff' } as const
+const FOLDED_WORD: Record<FoldReason, string> = { test: 'Test', lockfile: 'Lockfile', generated: 'Generated', large: 'Large diff' }
 
 /** A file before its patch is here: no lines, its row only. */
 const empty = (file: DiffEntry): FileDiffMetadata => ({
@@ -182,7 +182,7 @@ function FileRow<F extends DiffEntry>({ files, path, note, extra }: { files: Dif
   if (!file) return null
   const state = files.state(index)
   const open = files.open(index)
-  const why = folded(file)
+  const why = files.why(index)
   const patch = state.patch
   const previous = patch?.previous ?? file.previous
   const slash = file.path.lastIndexOf('/') + 1

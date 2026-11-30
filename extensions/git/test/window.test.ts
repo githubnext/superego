@@ -41,9 +41,9 @@ it("lists a folder's changes, fetches the patches of the files shown, opens a fi
   expect(pane.text()).toContain('Uncommitted')
   expect(pane.text()).toContain('2 files · 1 new')
   expect(row('src/app.ts')!.textContent).toContain('+2 −1')
-  // Only the file shown is fetched; the lockfile is folded until asked for.
+  // Only the file shown is fetched; the lockfile, listed after it, is folded until asked for.
   await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown file fetched')
-  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'pnpm-lock.yaml' }, { path: 'src/app.ts' }]])
+  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'src/app.ts' }, { path: 'pnpm-lock.yaml' }]])
   const lock = row('pnpm-lock.yaml')!
   expect(lock.textContent).toContain('Lockfile · Show diff')
   expect(lock.hasAttribute('data-open')).toBe(false)

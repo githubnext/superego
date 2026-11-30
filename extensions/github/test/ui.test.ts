@@ -4,6 +4,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import github from '../src/ui.tsx'
+import { prSize } from '../src/files.tsx'
 import { FILES, PANE, PATCHES, PR, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type PrFact, type PrView } from '../src/shared.ts'
 
 let ui: TestWindow | undefined
@@ -123,6 +124,15 @@ it("says when a pull request's description and conversation couldn't be fetched,
   }
 })
 
+it("sizes a pull request by its core files: its whole +N −N less the tests, lockfiles and generated files listed so far", () => {
+  const file = (path: string, additions: number, deletions: number, generated = false) => ({ path, additions, deletions, change: 'modified' as const, url: '', ...(generated ? { generated } : {}) })
+  const size = prSize({ total: 5, additions: 1_000, deletions: 100, files: [file('src/a.ts', 10, 5), file('pnpm-lock.yaml', 700, 60), file('src/a.test.ts', 200, 20), file('src/schema.ts', 40, 0, true)] })
+  expect(size.core).toEqual({ files: 2, additions: 60, deletions: 20 })
+  expect(size.lockfile).toEqual({ files: 1, additions: 700, deletions: 60 })
+  expect(size.test).toEqual({ files: 1, additions: 200, deletions: 20 })
+  expect(size.generated).toEqual({ files: 1, additions: 40, deletions: 0 })
+})
+
 it("shows a pull request's files changed: each file's row, its diff fetched as it's shown, a lockfile folded until asked for", async () => {
   const head = 'a1f3c9e0000000000000000000000000000000ff'
   const detail: PrDetail = { ...pr(), head, checkList: [], reviews: [], comments: [{ path: 'src/app.ts', line: 2, body: 'Why **B**?', who: 'alice', outdated: false }] }
@@ -141,7 +151,10 @@ it("shows a pull request's files changed: each file's row, its diff fetched as i
   expect(ui.calls.some((c) => c.method === FILES)).toBe(false)
   await pane.click('Files')
   await ui.until(() => pane.text().includes('3 files'), 'the files counted')
-  expect(pane.text()).toContain('+902')
+  // Its +N −N is its core files': the lockfile counted apart, said on hover.
+  const stat = document.querySelector('.github-files__stat .diff-size')!
+  expect(stat.textContent).toBe('+2 −1')
+  expect(stat.getAttribute('aria-label')).toBe('Core changes: +2 −1 · Excluded: 1 lockfile (+900 −40)')
   expect(ui.calls.find((c) => c.method === FILES)?.params).toEqual({ url: URL, page: 0, head })
   await ui.until(() => document.querySelectorAll('.diffs-file').length === 3, 'a row for each file', 10_000)
   await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown files fetched')

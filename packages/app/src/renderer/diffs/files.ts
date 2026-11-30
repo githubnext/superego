@@ -2,7 +2,9 @@
 // changes (git's Changes, a pull request's Files) gives the list, a page at a time or whole (`set`, `append`), and a way
 // to fetch a few files' patches; `DiffFiles` asks for the patches of only the files on screen that are to show, once
 // scrolling rests on them (or one is asked for), and keeps what came. Drawing it is the lazily loaded list.tsx's, by way
-// of `DiffFilesView` (view.tsx). Lockfiles, generated and minified files and large diffs are folded until asked for.
+// of `DiffFilesView` (view.tsx). Lockfiles, generated files and large diffs are folded until asked for. What a change
+// amounts to is its core files': tests, lockfiles and generated files (`diffKind`) are counted apart (`diffSize`), and
+// where a pane says so (Changes, the kit's `Diff`) listed after the rest, folded (`coreFirst`, `foldedApart`).
 // No React and no @pierre/diffs here: what's loaded with the window stays small.
 
 /** How a file changed. */
@@ -36,22 +38,87 @@ export type PatchFetcher<F extends DiffEntry> = (from: number, files: F[], asked
 
 /** Over this many lines added and removed, a file's diff is folded until asked for. */
 export const LARGE_DIFF = 800
+
+// ── What a change amounts to ─────────────────────────────────────────────────────────────────────────────────────────
+/** What a changed file is: the change itself (`core`), or what comes with it: a test, a lockfile, a generated file. */
+export type DiffKind = 'core' | 'test' | 'lockfile' | 'generated'
+
 /** Lockfiles, by name: what a package manager writes. */
-const LOCKFILES = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|go\.sum|flake\.lock|mix\.lock|pubspec\.lock|Podfile\.lock|packages\.lock\.json|[^/]*\.lock)$/
-/** Minified and bundled code, and source maps. */
-const MINIFIED = /\.min\.(js|mjs|cjs|css)$|[.-]bundle\.js$|\.(js|mjs|cjs|css)\.map$/
+const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|go\.sum|flake\.lock|mix\.lock|pubspec\.lock|Podfile\.lock|packages\.lock\.json|[^/]*\.lock)$/
+/** Generated: minified and bundled code, source maps, `*.generated.*`, snapshots, and what's built into `dist/`. */
+const GENERATED = /\.min\.[^/]+$|[.-]bundle\.js$|\.(js|mjs|cjs|css)\.map$|\.generated\.[^/]+$|\.snap$|(^|\/)(__snapshots__|dist)\//
+/** Tests: `*.test.*` and `*.spec.*`, what's in a `test/`, `tests/` or `__tests__/` folder, Go's and Python's by name. */
+const TEST = /\.(test|spec)\.[^/]+$|(^|\/)(__tests__|tests?)\/|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|_spec\.rb$/
 
+/** What a file is, by its path; `generated`: marked so otherwise (a .gitattributes' `linguist-generated`). */
+export function diffKind(path: string, generated = false): DiffKind {
+  if (LOCKFILE.test(path)) return 'lockfile'
+  if (generated || GENERATED.test(path)) return 'generated'
+  if (TEST.test(path)) return 'test'
+  return 'core'
+}
+
+/** How many files, adding and removing how many lines. */
+export type DiffCount = { files: number; additions: number; deletions: number }
+/** A change's size, kind by kind: its core files' apart from the tests, lockfiles and generated files that come with it. */
+export type DiffSize = Record<DiffKind, DiffCount>
+/** The kinds counted apart from the core, in the order they're named (and listed, after the core). */
+export const SECONDARY = ['test', 'lockfile', 'generated'] as const satisfies readonly DiffKind[]
+
+const none = (): DiffCount => ({ files: 0, additions: 0, deletions: 0 })
+const plus = (a: DiffCount, b: DiffCount): DiffCount => ({ files: a.files + b.files, additions: a.additions + b.additions, deletions: a.deletions + b.deletions })
+
+/** The size of a change of `files`, each counted as its kind (`diffKind`). */
+export function diffSize(files: Iterable<Pick<DiffEntry, 'path' | 'additions' | 'deletions' | 'generated'>>): DiffSize {
+  const size: DiffSize = { core: none(), test: none(), lockfile: none(), generated: none() }
+  for (const file of files) {
+    const kind = diffKind(file.path, file.generated)
+    size[kind] = plus(size[kind], { files: 1, additions: file.additions, deletions: file.deletions })
+  }
+  return size
+}
+/** What the tests, lockfiles and generated files of a change add up to. */
+export const secondary = (size: DiffSize) => SECONDARY.reduce((sum, kind) => plus(sum, size[kind]), none())
+
+const signed = ({ additions, deletions }: DiffCount) => `+${additions.toLocaleString('en-US')} −${deletions.toLocaleString('en-US')}`
+const NOUN: Record<(typeof SECONDARY)[number], [string, string]> = { test: ['test file', 'test files'], lockfile: ['lockfile', 'lockfiles'], generated: ['generated file', 'generated files'] }
+
+/**
+ * A change's size in words, its core first: "Core changes: +84 −19 · Excluded: 4 test files (+610 −42), 1 lockfile
+ * (+1,240 −310)"; with no core lines, what it is instead. None when nothing's counted apart (its +N −N says it all).
+ */
+export function describeSize(size: DiffSize): string | undefined {
+  const apart = SECONDARY.filter((kind) => size[kind].files > 0)
+  if (!apart.length) return undefined
+  const parts = apart.map((kind) => `${size[kind].files} ${NOUN[kind][size[kind].files === 1 ? 0 : 1]} (${signed(size[kind])})`).join(', ')
+  return size.core.additions || size.core.deletions ? `Core changes: ${signed(size.core)} · Excluded: ${parts}` : `No core changes, only ${parts}`
+}
+
+/** `files` with their tests, lockfiles and generated files after the rest, in that order, each kind's own order kept. */
+export function coreFirst<F extends Pick<DiffEntry, 'path' | 'generated'>>(files: readonly F[]): F[] {
+  const order: readonly DiffKind[] = ['core', ...SECONDARY]
+  const kinds = files.map((f) => order.indexOf(diffKind(f.path, f.generated)))
+  return files.map((file, i) => ({ file, i })).sort((a, b) => kinds[a.i]! - kinds[b.i]! || a.i - b.i).map(({ file }) => file)
+}
+
+// ── Folded until asked for ───────────────────────────────────────────────────────────────────────────────────────────
 /** Why a file's diff is folded until the user asks for it (none: shown as it's scrolled to). */
-export type FoldReason = 'lockfile' | 'generated' | 'minified' | 'large'
+export type FoldReason = 'test' | 'lockfile' | 'generated' | 'large'
 
-/** Why a file's diff is folded until asked for: a lockfile, generated, minified, or large. */
+/**
+ * Why a file's diff is folded until asked for: a lockfile, generated (by its name, or its .gitattributes says so), or
+ * large. Tests aren't: they're read.
+ */
 export function folded(file: Pick<DiffEntry, 'path' | 'additions' | 'deletions' | 'generated'>): FoldReason | undefined {
-  if (LOCKFILES.test(file.path)) return 'lockfile'
-  if (file.generated) return 'generated'
-  if (MINIFIED.test(file.path)) return 'minified'
+  const kind = diffKind(file.path, file.generated)
+  if (kind === 'lockfile' || kind === 'generated') return kind
   if (file.additions + file.deletions > LARGE_DIFF) return 'large'
   return undefined
 }
+
+/** Why a file's diff is folded where what comes with the change is drawn apart (`coreFirst`): as `folded`, and tests too. */
+export const foldedApart = (file: Pick<DiffEntry, 'path' | 'additions' | 'deletions' | 'generated'>): FoldReason | undefined =>
+  folded(file) ?? (diffKind(file.path, file.generated) === 'test' ? 'test' : undefined)
 
 /** How long scrolling rests before the patches of the files shown are fetched: none for files merely scrolled past. */
 const SETTLE = 150
@@ -80,13 +147,18 @@ export class DiffFiles<F extends DiffEntry = DiffEntry> {
   private readonly chunk: number
   private readonly atOnce: number
   private readonly missing: string
+  private readonly fold: (file: F) => FoldReason | undefined
 
-  /** `missing`: what a file says when its patch didn't come with the others'. */
-  constructor(fetch: PatchFetcher<F>, { chunk = 10, atOnce = 2, missing = "Its diff didn't come" }: { chunk?: number; atOnce?: number; missing?: string } = {}) {
+  /**
+   * `missing`: what a file says when its patch didn't come with the others'. `fold`: why a file is folded until asked
+   * for (`folded`, by default; `foldedApart` to fold tests too).
+   */
+  constructor(fetch: PatchFetcher<F>, { chunk = 10, atOnce = 2, missing = "Its diff didn't come", fold = folded }: { chunk?: number; atOnce?: number; missing?: string; fold?(file: F): FoldReason | undefined } = {}) {
     this.fetch = fetch
     this.chunk = chunk
     this.atOnce = atOnce
     this.missing = missing
+    this.fold = fold
   }
 
   subscribe(listener: (change: DiffChange) => void) {
@@ -132,8 +204,10 @@ export class DiffFiles<F extends DiffEntry = DiffEntry> {
     this.states[index] = { ...was, ...next, version: was.version + 1 }
     this.emit({ kind: 'file', index })
   }
+  /** Why a file's diff is folded until asked for (none: it shows). */
+  why(index: number) { const file = this.files[index]; return file && this.fold(file) }
   /** Whether a file's diff shows: as the user left it, else unless it's folded until asked for. */
-  open(index: number) { return this.state(index).open ?? !folded(this.files[index]!) }
+  open(index: number) { return this.state(index).open ?? !this.why(index) }
 
   /** A file's row is on screen (or not anymore): its patch fetched once scrolling rests there, if it's to show. */
   seen(path: string, on: boolean) {

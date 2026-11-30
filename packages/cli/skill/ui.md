@@ -291,7 +291,7 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 |---|---|
 | `<PaneHeader>` | small things beside the pane's title: a `<PaneNote>` (a count, a path; `code`, `href`), `<PaneAction>`s, `<PaneItem>`s, `<PaneTabs>`, giving way short of room ([how](window.md#a-panes-header)); `<PaneToolbar>`, a bar of its own |
 | `<PaneMessage>` | stands in while there's nothing to show (Loading…, an error) |
-| `useTabNote(note, key)` | a note on its tab (Changes: `<DiffStat added removed />`) |
+| `useTabNote(note, key)` | a note on its tab (Changes: `<DiffSizeStat size={diffSize(files)} />`) |
 | `useTabGlyph(glyph, key)` | a glyph in place of its kind's (`<Glyph shape="working" quiet />`); null for its kind's |
 | `usePaneMention({ kind, id, title? })` | (API ^5.23) what it shows, as a mention: [A pane's mention](#a-panes-mention) |
 
@@ -368,7 +368,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `Question` | (API ^5.30) an ask answered, as its card drew it: `<Question context question detail options picked>` ([Asking the user](window.md#asking-the-user)) |
 | `FileEditor` | the file editor, Markdown in live preview: `<FileEditor machine={machine} thread={thread} path={path} actions={…} />` |
 | `TextEditor` | the same editor for text kept anywhere: `<TextEditor value={text} onChange={save} mode="live" />`. `mode`: one of `TEXT_MODES` (`rendered`, `live`, `source`). A new `value` from outside goes in as the least change, cursor kept, without `onChange`; `revision` takes the same `value` again; `place` keeps cursor and scroll; `links`, where its links are from; `readOnly` |
-| `Diff` | a unified diff, file by file, as the Changes pane draws it (highlighted, folding lockfiles and large diffs, only what's on screen in the page): `<Diff diff={text} />`. It fills what it's in: give that a height. `parseDiff(text)` for its files and counts |
+| `Diff` | a unified diff, file by file, as the Changes pane draws it (highlighted, tests, lockfiles, generated files and large diffs folded, only what's on screen in the page): `<Diff diff={text} />`. It fills what it's in: give that a height. `parseDiff(text)` for its files and counts. `diffKind(path)`: `core`, `test`, `lockfile` or `generated`; `diffSize(files)` counts by kind, `<DiffSizeStat size />` the core's +N −N, the rest in its tooltip (`describeSize`) |
 | `Picker` | a narrowing list, like ⌘K: `<Picker label placeholder items={list} filter={(items, query) => …} row={(item) => ({ key, title, glyph?, detail?, keys? })} onPick={(item, { beside }) => …} onClose digits? empty? footer? />`. ↑↓, ⏎ picks, ⌘⏎ beside, `digits`: ⌃1–⌃9 |
 | `ThreadRef` | a thread named as itself, kept current: `<ThreadRef machine={id} id={thread} />` |
 | `SignInFlow` | a sign-in flow as Settings → Providers draws one, for an action answering `auth.flow`'s `{ flow }`: `<SignInFlow machine={id} title="Signing in to Linear" start={() => dispatch('x.signIn', { … }, { machine: id })} onClose={…} />`. Starts on mount, opens the browser, asks what the flow asks, has Cancel. On the desktop, a remote flow's loopback `callback` is caught here |

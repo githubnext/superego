@@ -1,13 +1,14 @@
 // git, UI half: Changes, a pane beside the thread (from its pane menu, ⌘⇧D, or the agent's pane_open "diff") with what
 // changed in its folder, file by file, refreshed as the thread moves on. Its header picks what they're measured from
 // (uncommitted, staged, since the branch left main, since its upstream), kept in the pane's params. Its tab in the strip
-// says how much: +N −N. Drawn by the kit's `DiffFilesView` (loaded with @pierre/diffs only once shown): the files are
-// listed whole, each file's patch fetched only as it's scrolled to; lockfiles, generated files and large diffs folded
+// says how much: its core files' +N −N, the tests, lockfiles and generated files counted apart (in its tooltip). Drawn by
+// the kit's `DiffFilesView` (loaded with @pierre/diffs only once shown): the files are listed whole, the tests, lockfiles
+// and generated files after the rest, each file's patch fetched only as it's scrolled to; those, and large diffs, folded
 // until asked for. Each file opens beside from its row; files git doesn't track yet are listed under them, to open too.
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffStat, DiffWrapToggle, fileKind, has, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
+  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
   useTabNote, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superego/app/ui'
 import { ArrowClockwiseIcon, ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, Menu } from '@superego/ui'
@@ -62,7 +63,7 @@ function useChangesSuggestion({ machine, thread }: { machine: MachineEntry; thre
   const files = `${data.files.length.toLocaleString()} file${data.files.length === 1 ? '' : 's'}`
   return {
     kind: CHANGES, title: 'Changes', icon: ArrowsLeftRightIcon,
-    detail: data.additions || data.deletions ? <>{files} <DiffStat added={data.additions} removed={data.deletions} /></> : files,
+    detail: data.additions || data.deletions ? <>{files} <DiffSizeStat size={diffSize(data.files)} /></> : files,
   }
 }
 
@@ -85,16 +86,17 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
     if (!of.current) return undefined
     const params: PatchesParams = { thread: thread.id, ...of.current, files: chunk.map((f) => ({ path: f.path, ...(f.previous ? { previous: f.previous } : {}) })) }
     return (await call<Patches>(machine.id, PATCHES, params)).patches
-  }, { chunk: CHUNK, missing: "git didn't give its diff" }), [machine.id, thread.id, shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, { chunk: CHUNK, missing: "git didn't give its diff", fold: foldedApart }), [machine.id, thread.id, shown]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (!changes?.repo) return
     of.current = { base: changes.base, ref: changes.ref }
-    files.set(changes.files, `${changes.ref}:${++looks}`)
+    // The change itself first; its tests, lockfiles and generated files after it, folded.
+    files.set(coreFirst(changes.files), `${changes.ref}:${++looks}`)
   }, [changes, files])
 
-  const added = changes?.repo ? changes.additions : 0
-  const removed = changes?.repo ? changes.deletions : 0
-  useTabNote(added || removed ? <DiffStat added={added} removed={removed} /> : null, `${added}/${removed}`)
+  const size = useMemo(() => diffSize(changes?.repo ? changes.files : []), [changes])
+  const sized = changes?.repo && (changes.additions > 0 || changes.deletions > 0)
+  useTabNote(sized ? <DiffSizeStat size={size} /> : null, `${size.core.additions}/${size.core.deletions}/${describeSize(size) ?? ''}`)
   const choice = changes?.repo ? changes.bases.find((b) => b.base === changes.base) : undefined
   usePaneMention(choice ? { kind: MENTION, id: choice.base, title: changesLabel(choice) } : undefined)
   // What a button here asked that failed (a file's pane, another base, Wrap lines), said under the header.
@@ -129,7 +131,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
     <div className="git-changes">
       <PaneHeader>
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
-        <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}</PaneNote>
+        <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}{sized && <> · <DiffSizeStat size={size} /></>}</PaneNote>
         <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
         {changes.files.length > 0 && <DiffWrapToggle onError={setFailed} />}
       </PaneHeader>

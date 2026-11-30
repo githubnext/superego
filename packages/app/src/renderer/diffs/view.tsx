@@ -7,7 +7,7 @@ import { useAppSetting } from '../client.ts'
 import { Menu } from '@superego/ui'
 import { PaneMessage } from '../panes.tsx'
 import { PaneItem } from '../pane-header.tsx'
-import { DiffFiles, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
+import { coreFirst, DiffFiles, foldedApart, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
 
 /**
  * What a file's row says once its patch is here, in place of what the list says itself ("Binary, or no changes to its
@@ -39,7 +39,8 @@ const DiffList = lazy(() => import('./list.tsx')) as unknown as <F extends DiffE
 /**
  * Changed files and their diffs in one virtualized scroll that fills what it's in: each file's row (how it changed, its
  * path, +N −N), its diff fetched as it's scrolled to, highlighted (as plain text past 2,000 lines); lockfiles, generated
- * and minified files and large diffs folded until asked for. Its text is selectable; a diff's line numbers aren't copied.
+ * files and large diffs folded until asked for (as its `DiffFiles` says). Its text is selectable; a diff's line numbers
+ * aren't copied.
  */
 export function DiffFilesView<F extends DiffEntry, A = undefined>(props: DiffFilesViewProps<F, A>) {
   useEffect(() => {
@@ -91,7 +92,7 @@ let diffs = 0
 
 /**
  * A unified diff's files (`git diff`'s text, or `parseDiff`'s files), drawn as `DiffFilesView` draws them, filling what
- * it's in.
+ * it's in: its core files first, then its tests, lockfiles and generated files, folded until asked for.
  */
 export function Diff({ diff }: { diff: string | DiffFile[] }) {
   const files = useMemo(() => {
@@ -99,8 +100,9 @@ export function Diff({ diff }: { diff: string | DiffFile[] }) {
       files: diff.map((f): DiffEntry => ({ path: f.path, change: 'modified', additions: f.added, deletions: f.removed })),
       patches: diff.map((f): DiffPatch => f.lines.length ? { patch: f.lines.join('\n') } : {}),
     }
-    const made = new DiffFiles(async (from, chunk) => chunk.map((_, j) => patches[from + j]), { chunk: 50, atOnce: 1 })
-    made.set(listed, `diff-${++diffs}`)
+    const patchOf = new Map(listed.map((f, i) => [f, patches[i]]))
+    const made = new DiffFiles(async (_from, chunk) => chunk.map((f) => patchOf.get(f)), { chunk: 50, atOnce: 1, fold: foldedApart })
+    made.set(coreFirst(listed), `diff-${++diffs}`)
     return made
   }, [diff])
   if (!files.files.length) return <PaneMessage>No changes.</PaneMessage>
