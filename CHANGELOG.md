@@ -35,6 +35,7 @@
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
+- Fix your message's text spilling out of its bubble when it names a thread with a long title and a skill.
 - Fix Settings sometimes staying out of date after a quick change, such as a provider still showing Sign out after its API key was refused.
 - Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
 - Extensions (API 5.23): `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent.
