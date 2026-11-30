@@ -45,6 +45,10 @@ Panes sit beside the thread, as columns or stacked as tabs (Settings → Appeara
 with the thread, so every client shows the same ones; the agent opens them too (`pane_open`). Maximize one with its
 tab's button, a double click on its title or `⌘⇧↩`; `Esc` restores it.
 
+Beside its panes the thread keeps its reading width (narrower only when the window is); one pane fills the rest, and
+several share it, the row scrolling once they'd be too narrow. Drag the gap after a column to resize it, or the last
+pane's edge back to where it fills the rest; a double click on a gap puts it back.
+
 | Pane | From |
 |---|---|
 | File editor (Markdown in live preview, or source), another thread | built in |

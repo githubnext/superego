@@ -396,11 +396,12 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
 
 /**
  * Each column's width in px, from the widths kept (`saved`, by `keys`: the thread's, then each pane's; see
- * columnShares), and the dragging of the handle after each. Until it's dragged, a column takes its default: the
- * thread's half of the room, a pane's its kind's (`kindShares`). The last one's is kept apart (`lastWidth`): dragged
- * from its own handle at the end, it's its width while it is last; never dragged, it takes what's left over. With the
- * thread kept in view (`kept`), no pane is wider than what's in view beside it (see keptWidths). Stacked, the thread's
- * is the only one: its panes' column takes the rest. On a phone each is the row's width.
+ * columnShares), and the dragging of the handle after each. Until it's dragged, a column takes its default: the thread
+ * its reading width (its text column and margins, threadDefault), the panes sharing the rest equally (paneWidths). The
+ * last one's is kept apart (`lastWidth`): dragged from its own handle at the end, it's its width while it is last;
+ * dragged back to where it fills the rest, it does again. With the thread kept in view (`kept`), no pane is wider than
+ * what's in view beside it (see keptWidths). Stacked, the thread's is the only one: its panes' column takes the rest.
+ * On a phone each is the row's width.
  *
  * A drag is shown as it goes and handed to `save` as it ends (a factor of the window's width; none: the default
  * again), shown so until `saved` has it (or saving fails). `scope` names the thread: a drag shows only on its own.
@@ -411,6 +412,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
 }) {
   const [rowWidth, setRowWidth] = useState(0)
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
+  const [reading, setReading] = useState<number>()
   const hasPanes = keys.length > 1
   useLayoutEffect(() => {
     const el = row.current
@@ -422,6 +424,11 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
       const style = getComputedStyle(el)
       setRowWidth(el.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0))
       setWindowWidth(window.innerWidth)
+      // The thread's reading width beside its panes: its text column and the margins either side, as the stylesheet
+      // has them. Without one (a test's window) there's none, and the thread takes half (threadDefault).
+      const root = getComputedStyle(document.documentElement)
+      const px = parseFloat(root.getPropertyValue('--superego-column')) + 2 * parseFloat(root.getPropertyValue('--superego-column-margin'))
+      setReading(Number.isFinite(px) ? px : undefined)
     }
     const observer = new ResizeObserver(measure)
     observer.observe(el)
@@ -448,10 +455,11 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
   // The room the columns share: the row less the gap after each (stacked, the thread's and the stack's).
   const room = narrow ? rowWidth : roomFor(rowWidth, stacked ? 2 : keys.length)
   const shares = columnShares(keys.map((_, i) => savedOf(i)), last, windowWidth, room)
-  const [threadWidth, stackWidth] = stackWidths(room, shares[0])
+  const [threadWidth, stackWidth] = stackWidths(room, shares[0], reading)
+  const layout = kept ? keptWidths : scrollWidths
   const widths = narrow ? keys.map(() => rowWidth)
     : stacked ? [threadWidth, ...keys.slice(1).map(() => stackWidth)]
-    : (kept ? keptWidths : scrollWidths)(room, shares)
+    : layout(room, shares, reading)
 
   // Kept with the thread, a factor of the window's width; shown so meanwhile. Saving failed, what the thread keeps again.
   const keep = (index: number, width: number | undefined) => {
@@ -461,13 +469,14 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     save(index, next.last, width).catch(() => setDraft((now) => now === next ? undefined : now))
   }
   // The gap after a column resizes it (`index`), kept for next time as a factor of the window's width. The last one's,
-  // dragged to about its default (lastDefault), takes that again; past it, it's wider and the row scrolls. Shown as it's
+  // dragged to about where it fills the rest, does again; past it, it's wider and the row scrolls. Shown as it's
   // dragged, kept once it's let go. A double click puts any back as it was.
   const drag = (index: number) => (event: React.PointerEvent) => {
     if (event.button !== 0) return
     const startX = event.clientX
     const start = widths[index]!
-    const used = widths.slice(0, last).reduce((sum, w) => sum + w, 0)
+    // Where the last one fills the rest: as it's shown with no width of its own.
+    const fill = layout(room, [...shares.slice(0, last), undefined], reading)[last]!
     const column = keys[index]!
     const isLast = index === last
     let width: number | undefined = savedOf(index)[isLast ? 'lastWidth' : 'width']
@@ -475,7 +484,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     dragging.current = true
     const move = (e: PointerEvent) => {
       const px = start + e.clientX - startX
-      const share = isLast ? endShare(px, room, used, last > 0) : Math.min(0.85, Math.max(0.15, px / Math.max(1, room)))
+      const share = isLast ? endShare(px, room, fill) : Math.min(0.85, Math.max(0.15, px / Math.max(1, room)))
       width = share === undefined ? undefined : windowFactor(share * room, windowWidth)
       moved = true
       setDraft({ scope, column, last: isLast, width })

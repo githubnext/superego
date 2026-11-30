@@ -145,6 +145,8 @@
   --superego-space-7: 52px;
   /* The reading column, the sidebar, and what floats over content. */
   --superego-column: 640px;
+  /* Air either side of the reading column where something's beside it: a thread beside its panes is the two together. */
+  --superego-column-margin: 60px;
   --superego-sidebar: 232px;
   --superego-rail: 48px;
   --superego-titlebar: 48px;

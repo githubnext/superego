@@ -38,26 +38,33 @@ await openApp({ name: 'panes', timeout: 240_000 }, async (t) => {
   const key = (init) => run(`window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${JSON.stringify(init)} }))`)
   const shownPanes = () => run(`[...document.querySelectorAll('.panes > [data-column]:not([data-column="thread"])')].filter((c) => getComputedStyle(c).visibility !== 'hidden').map((c) => c.dataset.column)`)
 
-  // A pane opens PANE_WIDTH (760) wide, the last one too, clamped to what's beside the thread: shown in this window and
-  // a wide one, with one pane and with two. Light only.
+  // Beside its panes the thread opens at its reading width (760: its column and margins), short of room giving way
+  // to the least pane; one pane fills the rest, two share it equally, the last one's handle at the row's end (or, at
+  // their least, the row scrolls). Shown and logged in a 1440 and a 1920 window, with one pane and with two. Light only.
+  const columnWidths = () => run(`[...document.querySelectorAll('.panes > [data-column]')].map((c) => c.offsetWidth)`)
+  const filled = `(() => { const p = document.querySelector('.panes'), cs = [...p.querySelectorAll(':scope > [data-column]')]
+    const panes = cs.slice(1).map((c) => c.offsetWidth), gap = [...p.querySelectorAll(':scope > .panes__gap')].at(-1).getBoundingClientRect()
+    const least = Math.min(...panes) === 380
+    return (cs[0].offsetWidth === 760 || least) && Math.max(...panes) - Math.min(...panes) <= 1 && (least || Math.abs(p.getBoundingClientRect().right - gap.right) <= 1) })()`
   const opened = async (name) => {
-    for (const [width, height] of [[1300, 820], [2100, 1000]]) {
+    for (const [width, height] of [[1440, 900], [1920, 1080]]) {
       await t.resize(width, height)
+      await t.settled()
+      await until(filled, `${name} at ${width}: the thread 760 (or the panes their least), the panes filling the rest equally`)
+      console.log(`panes: ${name} at ${width} wide:`, JSON.stringify(await columnWidths()))
       await t.settled()
       await t.theme('light')
       await t.shot(`panes-${name}-${width}-light`)
     }
+    // Too narrow for 760 and the least pane beside it: the thread gives way, as far as half.
+    await t.resize(1000, 820)
+    await until(`(() => { const [thread, pane] = [...document.querySelectorAll('.panes > [data-column]')].map((c) => c.offsetWidth); return thread < 760 && thread <= pane + 8 })()`, `${name} in a narrow window: the thread half or less`)
+    console.log(`panes: ${name} at 1000 wide:`, JSON.stringify(await columnWidths()))
     await t.resize(1300, 820)
   }
-  const columnWidths = () => run(`[...document.querySelectorAll('.panes > [data-column]')].map((c) => c.offsetWidth)`)
   await open('diff', {}, `!!document.querySelector('.diff-file, .pane-empty')`)
-  await t.resize(2100, 1000)
-  await until(`document.querySelector('.panes > [data-column]:not([data-column="thread"])')?.offsetWidth === 760`, 'a wide window: the pane 760 wide')
   await opened('one')
   await open('editor', { path: 'README.md' }, `!!document.querySelector('.file-editor .cm-content')`)
-  await t.resize(2100, 1000)
-  await until(`[...document.querySelectorAll('.panes > [data-column]:not([data-column="thread"])')].every((c) => c.offsetWidth <= 760)`, 'a wide window: each pane no wider than 760')
-  console.log('panes: two panes at 2100 wide:', JSON.stringify(await columnWidths()))
   await opened('two')
   await open('folder', { path: '' }, `!!document.querySelector('.files-tree__row')`)
   const [diff, editor, folder] = await paneIds()
@@ -76,14 +83,24 @@ await openApp({ name: 'panes', timeout: 240_000 }, async (t) => {
   await t.settled()
   await both('scroll-end')
   const lastWidth = () => run(`document.querySelector('[data-column="${folder}"]').offsetWidth`)
+  // Wide enough that it can grow and still show whole beside the thread kept in view.
+  await t.resize(1600, 820)
+  await t.settled()
   const before = await lastWidth()
-  await run(`(() => { const h = ${handle}; const r = h.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2
+  const dragLast = (by) => run(`(() => { const h = ${handle}; const r = h.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2
     h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))
-    window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + 100, clientY: y }))
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: x + 100, clientY: y })) })()`)
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + ${by}, clientY: y }))
+    window.dispatchEvent(new PointerEvent('pointerup', { clientX: x + ${by}, clientY: y })) })()`)
+  await dragLast(100)
   await until(`document.querySelector('[data-column="${folder}"]').offsetWidth >= ${before} + 90`, 'the last pane dragged wider')
+  // Dragged back to about where it fills the rest: it snaps to that again.
+  await dragLast(-95)
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${before}`, 'the last pane dragged back: it fills the rest again')
+  await dragLast(100)
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth >= ${before} + 90`, 'the last pane dragged wider again')
   await run(`${handle}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${before}`, 'the last pane put back')
+  await t.resize(1300, 820)
   // Kept in view: the thread still at the start with the last pane focused, the pane whole beside it, the first pane
   // scrolled under it (away, on the strip), the thread's tab not.
   const rect = (column) => `document.querySelector('[data-column="${column}"]').getBoundingClientRect()`

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **The agent can use a Browser pane's page** (local pages for now): read it, click, type and take screenshots, in your sight. Click in the page or press Take over to take it back.
+- Beside its panes, a thread keeps its reading width, and the panes fill the rest of the window.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
 - A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
