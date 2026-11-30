@@ -41,7 +41,8 @@ function outputs(): string {
   if (!existsSync(out)) return ''
   const hash = createHash('sha256')
   for (const entry of readdirSync(out, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort()) {
-    if (entry === STAMP || entry === join(out, 'main/commit.json')) continue
+    // Rewritten on their own: the commit on every run; the build (of the files hashed here) as smoke changes it and puts it back.
+    if (entry === STAMP || entry === join(out, 'main/commit.json') || entry === join(out, 'main/build.txt')) continue
     const { size, mtimeMs } = statSync(entry)
     hash.update(`${relative(out, entry)}\0${size}\0${mtimeMs}\0`)
   }

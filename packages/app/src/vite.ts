@@ -9,7 +9,7 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
-import { writeCommit } from '@superego/daemon/client'
+import { writeBuild, writeCommit } from '@superego/daemon/client'
 import { newPackages } from './dev-packages.ts'
 import { buildStamp } from './main-build.ts'
 
@@ -36,6 +36,8 @@ export function superegoConfig(root: string) {
         { name: 'superego-app-config', resolveId: (id) => id === 'superego:app-config' ? resolve(root, 'superego.config.ts') : undefined },
         // The commit it's built from, written in: a packaged app has no checkout to ask.
         { name: 'superego-commit', writeBundle: (options) => writeCommit(root, options.dir!) },
+        // Which build it is, written in once: what the app reads to tell the daemon is out of date (see build.ts).
+        { name: 'superego-build', writeBundle: (options) => writeBuild(options.dir!) },
         { name: 'superego-native', writeBundle: (options) => copyNative(root, resolve(options.dir!, '../node_modules'), existsSync(cli)) },
         // The `superego` skill (the CLI prints it, the daemon offers it to threads), where both look for it: out/skill.
         { name: 'superego-cli-skill', writeBundle: (options) => { if (existsSync(cli)) cpSync(skill(root), resolve(options.dir!, '../skill'), { recursive: true }) } },

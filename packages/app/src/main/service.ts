@@ -3,7 +3,7 @@
 // the app it runs from.
 import { readFileSync } from 'node:fs'
 import { app } from 'electron'
-import { pidPath, readBuild } from '@superego/daemon/client'
+import { pidPath, readBundledBuild } from '@superego/daemon/client'
 import type { AppConfig } from '@superego/protocol'
 import type { ServiceState } from '../shared/service.ts'
 import { agentsAre, confirm } from './dialogs.ts'
@@ -55,8 +55,9 @@ export function createService({ app: appConfig, dataDir, headless, restartsAfter
       const hello = link?.state === 'connected' ? link.hello : undefined
       if (!hello && !refused()) throw new Error('The daemon is not connected.')
       return {
-        // The daemon the app would start now is the code next to it on disk.
-        installedBuild: readBuild(import.meta.dirname),
+        // The daemon the app would start now is the code next to it on disk: as its build wrote it in, read without
+        // holding up the window's calls, which all pass through here.
+        installedBuild: await readBundledBuild(import.meta.dirname),
         ...(hello ? { runningBuild: hello.machine.build } : {}),
         refused: !hello,
         // One that refused can't say whether agents are working: they're taken to be, so stopping it asks first.

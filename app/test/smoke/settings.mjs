@@ -1,6 +1,6 @@
 // Settings as only the desktop app has them: the installed fonts, machines over ssh and through a command, the menu bar
 // and the Dock, and a restart onto new daemon code. (Hotkeys, the accent, a provider's key: window-settings.test.ts.)
-import { home, restartOntoNewCode, STRAY } from './common.mjs'
+import { home, rebuilt, restartOntoNewCode, STRAY } from './common.mjs'
 import { writeFileSync } from 'node:fs'
 
 export default async function settings(t, s) {
@@ -66,7 +66,7 @@ export default async function settings(t, s) {
 
   // Restart: new daemon code on disk (faked with an extra file in the build) shows "Restart required"; restarting
   // brings up a daemon of that build, with the threads still there.
-  await restartOntoNewCode(t, () => writeFileSync(STRAY, '// smoke\n'))
+  await restartOntoNewCode(t, rebuilt(() => writeFileSync(STRAY, '// smoke\n')))
   // The dialog: Escape in the font picker closes only the picker; the next Escape closes Settings.
   await t.click('.settings__nav button', 'Appearance')
   await t.until(`Boolean(document.querySelector('[data-key="app.font.mono"]'))`, 'Appearance')

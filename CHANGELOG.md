@@ -13,6 +13,7 @@
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
 - Changes stays quick on huge diffs, highlights code and folds lockfiles and large files until asked. Open a file from its row.
+- The app no longer stalls for seconds while the disk is busy (a huge Changes listing, say): threads, panes and the sidebar answer throughout.
 - A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
 - A pull request's pane is easier to scan: how it stands sits right under its title, then its checks, reviews and threads a row each.
 - A pane's @ button adds what it shows (a file, folder, thread, pull request, process, terminal, browser page or changes) to your message. Type `@pr:`, `@terminal:`, `@browser:` or `@changes:` to mention one.

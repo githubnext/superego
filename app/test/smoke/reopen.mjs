@@ -4,7 +4,7 @@
 import { app, BrowserWindow, net } from 'electron'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { home, openNotice, openRow, restartOntoNewCode, row, STRAY } from './common.mjs'
+import { home, openNotice, openRow, rebuilt, restartOntoNewCode, row, STRAY } from './common.mjs'
 
 export default async function reopen(t) {
   await t.until(`Boolean(${row('hello from smoke')})`, 'thread after reopen')
@@ -56,7 +56,7 @@ export default async function reopen(t) {
   execFileSync('node', [cli, home, '-p', 'from the cli'], { env: { ...process.env, SUPEREGO_APP: new URL('../..', import.meta.url).pathname } })
   await t.until(`document.querySelector('.thread__title')?.textContent === 'from the cli' && document.querySelector('.transcript')?.textContent.includes('echo: from the cli')`, 'thread opened from the command line', 30_000)
   // The extra file is gone again: the daemon is out of date once more, and restarts back.
-  await restartOntoNewCode(t, () => rmSync(STRAY, { force: true }), { atRest: true })
+  await restartOntoNewCode(t, rebuilt(() => rmSync(STRAY, { force: true })), { atRest: true })
   // App settings persisted in the app's own file.
   await t.until(`document.documentElement.style.getPropertyValue('--superego-mono').includes('Menlo')`, 'font after reopen')
   await windowOfAnotherBuild(t)

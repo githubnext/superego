@@ -98,7 +98,12 @@ TURNS
 . test/run-app.sh
 cleanup() {
   stop_started
-  rm -rf "$SUPEREGO_HOME" out/main/zz-smoke-restart.js
+  rm -rf "$SUPEREGO_HOME"
+  # The build as it was: the extra file gone, its build written in again (a failure may have left it in).
+  if [ -e out/main/zz-smoke-restart.js ]; then
+    rm out/main/zz-smoke-restart.js
+    node -e "import('../packages/daemon/src/build.ts').then((b) => b.writeBuild('out/main'))"
+  fi
 }
 trap cleanup EXIT
 ELECTRON=node_modules/.bin/electron

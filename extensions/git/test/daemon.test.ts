@@ -2,7 +2,7 @@
 // of those asked for), and Changes told to the agent while the machine has git on. Then a folder of 2,000 changed files
 // and a 20,000-line one: listed and a file's patch read in a moment, the daemon answering all along.
 import { execFileSync } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ActionInfo, Pane, ThreadInfo } from '@superego/protocol'
@@ -234,6 +234,56 @@ it('lists 2,000 changed files and reads a 20,000-line one in a moment, the daemo
   expect(hugeMs).toBeLessThan(5_000)
   expect(slowest).toBeLessThan(1_000)
   await daemon.close()
+})
+
+it('answers other calls while git lists slowly, and lists a folder one at a time: those asked meanwhile share the next', { timeout: 60_000 }, async () => {
+  const daemon = await testDaemon({ extensions: [git] })
+  const repo = join(daemon.dataDir, 'slow')
+  await mkdir(repo)
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
+  run('init', '-q', '-b', 'main')
+  await writeFile(join(repo, 'a.md'), 'a\n')
+  run('add', '.'); run('commit', '-qm', 'a')
+  await writeFile(join(repo, 'a.md'), 'b\n')
+  // A git whose listing takes a second and a half, as a huge folder's does from a cold disk; each listing logged.
+  const bin = join(daemon.dataDir, 'bin')
+  const log = join(daemon.dataDir, 'listings.log')
+  await mkdir(bin)
+  await writeFile(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" --raw "*) echo listed >> '${log}'; sleep 1.5;; esac\nexec '${execFileSync('which', ['git']).toString().trim()}' "$@"\n`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  try {
+    const thread = await daemon.thread(undefined, { cwd: repo })
+    let slowest = 0
+    let pings = 0
+    let pinging = true
+    const pinger = (async () => {
+      while (pinging) {
+        const at = performance.now()
+        await daemon.call('thread.list')
+        slowest = Math.max(slowest, performance.now() - at)
+        pings++
+        await new Promise((done) => setTimeout(done, 20))
+      }
+    })()
+    const list = () => daemon.call<Changes>(DIFF, { thread: thread.id })
+    const first = list()
+    await new Promise((done) => setTimeout(done, 500))
+    // Asked while the first runs: both wait for it, then share one listing.
+    const [a, b, c] = await Promise.all([first, list(), list()])
+    pinging = false
+    await pinger
+    expect(a).toMatchObject({ repo: true, files: [{ path: 'a.md', change: 'modified' }] })
+    expect(b).toEqual(a)
+    expect(c).toEqual(a)
+    expect((await readFile(log, 'utf8')).trim().split('\n')).toHaveLength(2)
+    // The daemon answered all along, its slowest answer under 100 ms.
+    expect(pings).toBeGreaterThan(50)
+    expect(slowest).toBeLessThan(100)
+  } finally {
+    process.env.PATH = path
+    await daemon.close()
+  }
 })
 
 /** A repository with `files` small files changed and a 20,000-line file each of whose lines changed, uncommitted. */

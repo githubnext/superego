@@ -1,5 +1,6 @@
 // What smoke's areas share: the sidebar's rows, the rail's notices, a pane's web page, and a restart onto new code.
 import { webContents } from 'electron'
+import { writeBuild } from '../../../packages/daemon/src/build.ts'
 
 export const home = process.env.SUPEREGO_HOME
 
@@ -13,6 +14,9 @@ export function clickInto(t, page, { x = 200, y = 200 } = {}) {
 }
 /** An extra file in the build: the daemon's code on disk changed, as an update would change it. */
 export const STRAY = new URL('../../out/main/zz-smoke-restart.js', import.meta.url).pathname
+const MAIN = new URL('../../out/main', import.meta.url).pathname
+/** The build changed by `change` (STRAY added or taken away), its build written in again, as building writes it. */
+export const rebuilt = (change) => () => { change(); writeBuild(MAIN) }
 
 /** The sidebar's row whose text has `text` (an expression). */
 export const row = (text) => `[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(text)}))`

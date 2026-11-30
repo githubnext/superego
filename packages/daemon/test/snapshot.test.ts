@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { readBuild } from '../src/build.ts'
+import { readBuild, writeBuild } from '../src/build.ts'
 import { snapshotsDir, sweepSnapshots } from '../src/snapshot.ts'
 
 let dir: string
@@ -26,7 +26,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** Build the app: out/ emptied and written anew, with its lazy chunk named `hash`, saying `says`. */
+/** Build the app: out/ emptied and written anew, with its lazy chunk named `hash`, saying `says`, and its build written in. */
 function build(hash: string, says: string) {
   rmSync(out, { recursive: true, force: true })
   mkdirSync(join(out, 'main'), { recursive: true })
@@ -41,6 +41,7 @@ createInterface({ input: process.stdin }).on('line', async () => {
   try { console.log((await import('./provider-${hash}.js')).says) } catch (error) { console.log('error ' + error.message) }
 })\n`)
   writeFileSync(join(out, 'main', `provider-${hash}.js`), `export const says = ${JSON.stringify(says)}\n`)
+  writeBuild(join(out, 'main'))
 }
 
 /** Start the daemon from the build, as the app does; what it says, line by line. */

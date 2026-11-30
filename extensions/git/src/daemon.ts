@@ -181,10 +181,35 @@ async function defaultBranch(maybe: (args: string[]) => Promise<string | undefin
   return undefined
 }
 
+/**
+ * Runs one at a time by key, each asked while one runs sharing the next: never two at once (two gits reading a huge
+ * folder only slow each other), yet every answer begun after it was asked (a listing begun before a change can miss it).
+ */
+export function oneAtATime<T>() {
+  const lanes = new Map<string, { running: Promise<T>; next?: Promise<T> }>()
+  const begin = (key: string, run: () => Promise<T>) => {
+    const running = run()
+    lanes.set(key, { running })
+    const end = () => { if (lanes.get(key)?.running === running) lanes.delete(key) }
+    running.then(end, end)
+    return running
+  }
+  return (key: string, run: () => Promise<T>): Promise<T> => {
+    const lane = lanes.get(key)
+    if (!lane) return begin(key, run)
+    // The one running failing is its askers' to hear; the next runs all the same.
+    return lane.next ??= lane.running.then(() => begin(key, run), () => begin(key, run))
+  }
+}
+
 export default defineDaemonExtension({
   ...about,
   setup(superego) {
-    superego.method(DIFF, async ({ thread, base }) => changesIn((await superego.threads.get(thread)).cwd, base), {
+    const listing = oneAtATime<Changes>()
+    superego.method(DIFF, async ({ thread, base }) => {
+      const { cwd } = await superego.threads.get(thread)
+      return listing(`${cwd}\0${base ?? ''}`, () => changesIn(cwd, base))
+    }, {
       params: obj({ thread: str(), base: opt(oneOf(BASES)) }),
     })
     superego.method(PATCHES, async ({ thread, base, ref, files }) => patchesIn((await superego.threads.get(thread)).cwd, base, ref, files), {

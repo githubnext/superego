@@ -1,21 +1,50 @@
-// Which build of the daemon's code something is, as a short hash of that code on disk. The daemon records it when it
-// starts; a client hashes what is on disk now; when they differ, the running daemon is out of date and wants a restart.
+// Which build of the daemon's code something is, as a short hash of that code. The daemon records it when it starts; a
+// client reads what is on disk now; when they differ, the running daemon is out of date and wants a restart. A bundled
+// build has it written in as it's built (writeBuild), so reading it is one small file: the app looks every few seconds,
+// and hashing the whole build each time (tens of megabytes, hundreds of files) held up everything else it did whenever
+// the disk was busy.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+/** Where a bundled build's hash is written in (see writeBuild). */
+const BUILD_FILE = 'build.txt'
+
 /**
- * The build of the daemon code in `dir`. Bundled (the app's `out/main`): its JavaScript, without the app's own
- * `main.js`. From source (`packages/daemon/src`): the TypeScript of the packages the daemon is made of.
+ * The build of the daemon code in `dir`. Bundled (the app's `out/main`): as written in when it was built. From source
+ * (`packages/daemon/src`): a hash of the TypeScript of the packages the daemon is made of.
  */
 export function readBuild(dir: string): string {
-  const hash = createHash('sha256')
-  const bundled = readdirSync(dir).filter((name) => name.endsWith('.js') && name !== 'main.js').sort()
-  if (bundled.length) {
-    for (const name of bundled) hash.update(name).update(readFileSync(join(dir, name)))
-    return hash.digest('hex').slice(0, 12)
+  let written: string
+  try {
+    written = readFileSync(join(dir, BUILD_FILE), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return sourceBuild(dir)
   }
+  return written.trim()
+}
+
+/** A bundled build in `dir`, as written in (see writeBuild), read without holding up the caller: for the app's look every few seconds. */
+export async function readBundledBuild(dir: string): Promise<string> {
+  return (await readFile(join(dir, BUILD_FILE), 'utf8')).trim()
+}
+
+/**
+ * Write the build of the bundle in `dir` into it, once it's built: a hash of its JavaScript, without the app's own
+ * `main.js` (the window's main process, not the daemon).
+ */
+export function writeBuild(dir: string) {
+  const hash = createHash('sha256')
+  for (const name of readdirSync(dir).filter((name) => name.endsWith('.js') && name !== 'main.js').sort()) hash.update(name).update(readFileSync(join(dir, name)))
+  writeFileSync(join(dir, BUILD_FILE), `${hash.digest('hex').slice(0, 12)}\n`)
+}
+
+/** The daemon's code from source, in `dir` (`packages/daemon/src`): its packages' TypeScript, hashed. */
+function sourceBuild(dir: string) {
+  const hash = createHash('sha256')
   for (const pkg of ['protocol', 'settings', 'daemon']) {
     const root = join(dir, '..', '..', pkg, 'src')
     for (const file of walk(root)) hash.update(file.slice(root.length)).update(readFileSync(file))
