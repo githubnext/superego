@@ -11,7 +11,7 @@
 // refused, and its live values' `set` and `update` do nothing.
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superego/protocol'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, Pane, SettingsSnapshot, Static, ThreadInfo } from '@superego/protocol'
+import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageSite, Pane, SettingsSnapshot, Static, ThreadInfo } from '@superego/protocol'
 import type { SectionSpec } from '@superego/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { DaemonContext } from './host.ts'
@@ -744,8 +744,10 @@ export type DaemonApi = {
   }
   /**
    * (API ^5.24; bundled extensions only) The page of a thread's Browser pane, in the app on this computer that shows it,
-   * to drive with DevTools commands (`PAGE_COMMANDS`; script only in worlds the session makes). The app holds the rules:
-   * local pages only, and the user's take-over, which ends the session (its `signal` aborts, `reason.kind`
+   * to drive with DevTools commands (`PAGE_COMMANDS`; script in worlds the session makes, or for a value in the page's
+   * own). The app holds the rules: local pages, and the sites the user let the agent use (a page or frame of another
+   * is refused, `site_not_allowed` with `{ site }`: ask the user, then `allow`); files for a file field only from the
+   * thread's folder; and the user's take-over, which ends the session (its `signal` aborts, `reason.kind`
    * `taken_over`) until they hand the page back. Throws an `RpcError` saying why there's no page (`PageErrorKind`).
    * Sessions still held are let go of at teardown.
    */
@@ -753,6 +755,13 @@ export type DaemonApi = {
     attach(pane: { thread: string; pane: string }): Promise<PageSession>
     /** End the user's take-over of `thread`'s pages (or `pane`'s): they said to go on. */
     handBack(thread: string, pane?: string): Promise<void>
+    /** (API ^5.25) Whether the agent may use a page at `url` in `thread`, and the site to ask the user about if not. */
+    site(thread: string, url: string): Promise<PageSite>
+    /**
+     * (API ^5.25) The user let the agent use `site` in `thread`, or `always` (kept in Settings → Site permissions). Only
+     * ever what the user answered, in a way only they can (a question in the thread a window or phone answers).
+     */
+    allow(thread: string, site: string, always?: boolean): Promise<void>
   }
 }
 

@@ -26,7 +26,9 @@ export const mentionTitle = ({ url, path }: BrowserParams) => (url !== undefined
 /** The agent's tools for a Browser pane's page. */
 export const TOOLS = {
   snapshot: 'browser_snapshot', click: 'browser_click', type: 'browser_type', press: 'browser_press',
-  navigate: 'browser_navigate', screenshot: 'browser_screenshot',
+  navigate: 'browser_navigate', screenshot: 'browser_screenshot', select: 'browser_select', hover: 'browser_hover',
+  scroll: 'browser_scroll', upload: 'browser_upload', dialog: 'browser_dialog', wait: 'browser_wait',
+  console: 'browser_console', network: 'browser_network', eval: 'browser_eval',
 } as const
 export type BrowserTool = (typeof TOOLS)[keyof typeof TOOLS]
 export const TOOL_NAMES: readonly string[] = Object.values(TOOLS)
@@ -51,8 +53,22 @@ export type StepDetails = {
   count?: number
 }
 
+/**
+ * What the agent waits on, published in the thread's scope (oldest first): may it use a site's pages (`site`), asked
+ * before its first step there in the thread, the page it would use at `url` (in `pane`, when it opened one there).
+ * Answered from any window or phone (`ANSWER`): Allow (this thread), Always allow, Don't allow.
+ */
+export const ASKS = 'browser.asks'
+export type SiteAsk = { id: string; thread: string; site: string; url?: string; pane?: string; at: number }
+export const ANSWER = 'browser.answer'
+export const SITE_ANSWERS = ['allow', 'always', 'deny'] as const
+export type SiteAnswer = (typeof SITE_ANSWERS)[number]
+/** The question, as the thread's status and the card say it. */
+export const askQuestion = (site: string) => `Let the agent use ${site}?`
+export const ASK_DETAIL = 'It would act as you there, with your sign-ins.'
+
 export const about = {
-  name: 'browser', version: '1.5.0', api: '^5.24', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.6.0', api: '^5.25', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     [BROWSER]: '{ url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder; write it first); optional viewport: { width, height? } in px, to show it at that size',
   },

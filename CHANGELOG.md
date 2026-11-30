@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- **The agent can use a Browser pane's page** (local pages for now): read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
-- The agent never touches another site framed in a local page, password, code or card fields, or your clipboard, and opens no windows in your browser.
+- **The agent can use a Browser pane's page**: read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
+- The agent asks before using a site beyond your computer, once per thread: Allow, Always allow or Don't allow, from the app or your phone. Remove an Always in Settings → Site permissions.
+- The agent can also answer a page's dialogs, wait for it, choose in lists, hover, scroll, put files from the thread's folder into it, read its console and requests, and run script in it.
+- The agent never touches a site you haven't allowed (a framed one included), password, code or card fields, or your clipboard, and opens no windows in your browser.
+- A page's alerts, confirms and prompts show in its Browser pane, where you or the agent answer them. Prompts now work, and a page asking you to stay lets you leave anyway.
 - Beside its panes, a thread keeps its reading width, and the panes fill the rest of the window.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
@@ -21,6 +24,7 @@
 - Fix Settings sometimes staying out of date after a quick change, such as a provider still showing Sign out after its API key was refused.
 - Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
+- Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
 - Extensions: `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent (API 5.23).

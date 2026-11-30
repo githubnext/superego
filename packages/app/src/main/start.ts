@@ -92,7 +92,7 @@ export function startApp(appConfig: AppConfig) {
   // the machines), so each is made from those before it, and its callbacks may name those after it: none calls one
   // while it's being made (each Options type says so), and nothing starts before every part is made (app.whenReady).
   /** The pane pages the agent may drive (pages.ts): served to this computer's daemon, registered by the web views. */
-  const pages = createPages()
+  const pages = createPages({ sites: { always: (site) => sites.agentAllowed(site), allowAlways: (site) => sites.allowAgent(site) } })
   const machines = createMachines({
     app: appConfig, dataDir, headless,
     servePages: (machine, peer) => pages.serve(machine, peer),

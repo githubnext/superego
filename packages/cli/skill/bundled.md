@@ -115,9 +115,13 @@ Bundled extensions get more than a profile's:
   work in the transcript (as `tasks` does).
 - **A Browser pane's page** (API ^5.24), from the daemon half: `superego.pages.attach({ thread, pane })` attaches to it
   in the app on this computer that shows it, `{ host, page, send(method, params), on(event, fn), detach(), signal }`, for
-  DevTools commands the app passes on (`PAGE_COMMANDS`: reading, input, navigation, screenshots; script only in worlds
-  the session makes). The app keeps the rules: local pages only, and the user's take-over, which aborts `signal`
-  (`reason.kind` `taken_over`) until `pages.handBack(thread)`. `browser` drives it.
+  DevTools commands the app passes on (`PAGE_COMMANDS`: reading, input, navigation, screenshots, files for a file field,
+  a request's body; script in worlds the session makes, or for a value in the page's own). The app keeps the rules:
+  local pages, and the sites the user allowed (a page or frame of another is refused, `site_not_allowed` with
+  `RpcError.data` `{ site }`: ask the user, then `pages.allow(thread, site, always?)`, API ^5.25; `pages.site(thread, url)`
+  says whether one is allowed); files only from the thread's folder; and the user's take-over, which aborts `signal`
+  (`reason.kind` `taken_over`) until `pages.handBack(thread)`. `browser` drives it, and asks the user (its thread
+  question).
 - **New thread fields**: `superego.newThreadField({ component, from })`. `component` gets `{ machine, cwd, value,
   onChange }` and draws a field in the dialog (a checkbox, say); its value goes to
   `thread.start` as `options.<name>`, for the daemon half's `starting` hook. `from(thread)` is its value for a thread

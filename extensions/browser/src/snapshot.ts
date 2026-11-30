@@ -3,7 +3,8 @@
 // children taking their place; text folds into the element it names (a button's label) or stands as `text`. States
 // worth knowing stay (`checked`, `expanded`, `disabled`, `level`, a field's value; a secret field's as `•••`: a
 // password's, as Chromium gives it, and a one-time code's or a card's, as the Driver says which they are). What can be acted on or is named gets a ref, `e<backendDOMNodeId>`: stable for the document (the same node
-// keeps its ref across snapshots, so diffs read), and gone with it on navigation.
+// keeps its ref across snapshots, so diffs read), and gone with it on navigation. A frame of the page's process is read
+// too, under its `<iframe>` as `frame "<host>"` (its refs act as the page's do); one the agent may not read says why.
 //
 // A snapshot is capped (SNAPSHOT_CAP characters): past it, the tree is cut at a depth, each cut subtree saying how
 // much is under it and how to read it (`browser_snapshot { scope }`). After an action the agent gets what changed, not
@@ -22,6 +23,12 @@ export type AXNode = {
   parentId?: string
   backendDOMNodeId?: number
 }
+
+/** A frame as DevTools' `Page.getFrameTree` gives it (the parts read here). */
+export type FrameTree = { frame: { id: string; url: string; parentId?: string }; childFrames?: FrameTree[] }
+
+/** A frame of the page as a read has it, by its `<iframe>`'s DOM id: its tree, or why it wasn't read. */
+export type FrameRead = { url: string; nodes?: AXNode[]; why?: string }
 
 /** A line of the page: how deep it is, what it says, and its ref if it has one. */
 export type Line = { depth: number; text: string; ref?: string; children: Line[] }
@@ -64,15 +71,30 @@ export const MASKED = '•••'
  * The tree, pruned, as lines; `url` turns links' addresses into paths when they're on the page's own origin; the
  * values of `secrets` (fields by their DOM ids: a one-time code's, a card's) are said as `•••`.
  */
-export function treeOf(nodes: readonly AXNode[], options: { url?: string; root?: number; secrets?: ReadonlySet<number> } = {}): Line[] {
+export function treeOf(nodes: readonly AXNode[], options: { url?: string; root?: number; secrets?: ReadonlySet<number>; frames?: ReadonlyMap<number, FrameRead>; depth?: number } = {}): Line[] {
   const byId = new Map(nodes.map((n) => [n.nodeId, n]))
   const origin = options.url ? URL.parse(options.url)?.origin : undefined
   const start = options.root !== undefined ? nodes.find((n) => n.backendDOMNodeId === options.root) : nodes.find((n) => !n.parentId) ?? nodes[0]
-  if (!start) return []
+  if (!start) {
+    // A part asked for that's in a frame: read from there.
+    if (options.root === undefined) return []
+    for (const frame of options.frames?.values() ?? []) {
+      if (frame.nodes?.some((n) => n.backendDOMNodeId === options.root)) return treeOf(frame.nodes, { ...options, url: frame.url })
+    }
+    return []
+  }
 
   const walk = (node: AXNode, depth: number, parentName: string): Line[] => {
     const role = str(node.role?.value)
     if (DROPPED.has(role)) return []
+    // An <iframe>: its frame's own tree under it, or why there's none.
+    const frame = node.backendDOMNodeId !== undefined ? options.frames?.get(node.backendDOMNodeId) : undefined
+    if (frame) {
+      const host = URL.parse(frame.url)?.host || frame.url || 'about:blank'
+      const name = clean(str(node.name?.value))
+      const inner = frame.nodes ? treeOf(frame.nodes, { ...options, url: frame.url, root: undefined, depth: depth + 2 }) : []
+      return [{ depth, text: name ? `iframe ${quote(name)}` : 'iframe', children: [{ depth: depth + 1, text: frame.why ? `frame ${quote(host)} (${frame.why}: not read)` : `frame ${quote(host)}`, children: inner }] }]
+    }
     const kids = (node.childIds ?? []).flatMap((id) => { const child = byId.get(id); return child ? [child] : [] })
     const name = clean(str(node.name?.value))
     if (node.ignored) return kids.flatMap((k) => walk(k, depth, parentName))
@@ -106,7 +128,7 @@ export function treeOf(nodes: readonly AXNode[], options: { url?: string; root?:
     if (role === 'link' && href) parts.push(`→ ${origin && href.startsWith(origin) ? href.slice(origin.length) || '/' : href}`)
     return [{ depth, text: parts.join(' '), ...(ref ? { ref } : {}), children }]
   }
-  return walk(start, 0, '')
+  return walk(start, options.depth ?? 0, '')
 }
 
 /** Every ref in the tree, of its document. */

@@ -2,9 +2,10 @@
 // on, and opened for it, at a web page or an HTML file; not once it's off. Its tools say plainly when there's no page to
 // use (no app here to show one).
 import { expect, it } from 'vitest'
-import type { ThreadInfo } from '@superego/protocol'
+import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type Pane, type ThreadInfo } from '@superego/protocol'
 import { callTool, say, testDaemon } from '@superego/sdk/testing'
 import browser from '../src/daemon.ts'
+import { ANSWER, ASKS, type SiteAsk } from '../src/shared.ts'
 
 type Result = { role?: string; isError?: boolean }
 
@@ -66,5 +67,113 @@ it('tells the agent it can use the page, and says why it cannot when no app show
   // Opened all the same, and said why it can't be used yet.
   expect(results[1]!.content?.[0]?.text).toContain('No Superego app is open on this computer to show the page.')
   expect((await daemon.info(thread)).panes).toMatchObject([{ kind: 'browser', params: { url: 'http://localhost:5173' }, by: 'agent' }])
+  await daemon.close()
+})
+
+/** An app on this computer that shows pages (`page.drive`): one page per pane, at `pages[pane]`, of the sites allowed. */
+async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string } = {}) {
+  const { peer, close } = await daemon.connect()
+  await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages'], ...(options.from ? { from: options.from } : {}) })
+  const allowed = new Map<string, Set<string>>()
+  const always = new Set<string>()
+  const drives: PageDrive[] = []
+  const urls = new Map<string, string>()
+  const may = (thread: string, url: string) => { const site = siteOf(url); return !site || always.has(site) || Boolean(allowed.get(thread)?.has(site)) }
+  peer.handle('page.drive', async (drive: PageDrive) => {
+    drives.push(drive)
+    switch (drive.op) {
+      case 'site': { const site = siteOf(drive.url); return { ...(site ? { site } : {}), allowed: may(drive.thread, drive.url) } }
+      case 'allow':
+        if (drive.always) always.add(drive.site)
+        else allowed.set(drive.thread, new Set([...allowed.get(drive.thread) ?? [], drive.site]))
+        return null
+      case 'attach': {
+        const url = urls.get(drive.pane) ?? ''
+        if (!may(drive.thread, url)) throw new RpcError('site_not_allowed', `The page is on ${siteOf(url)}, which the user hasn't let the agent use in this thread.`, { data: { site: siteOf(url)! } })
+        return { url, title: 'Ledger' }
+      }
+      case 'send': {
+        if (drive.method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: 'r', role: { value: 'RootWebArea' }, childIds: ['h'] }, { nodeId: 'h', parentId: 'r', role: { value: 'heading' }, name: { value: 'Issues' }, backendDOMNodeId: 4 }] }
+        if (drive.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: 'https://github.com/' } } }
+        if (drive.method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
+        if (drive.method === 'Page.getLayoutMetrics') return { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } }
+        if (drive.method === 'Page.captureScreenshot') throw new RpcError('not_allowed', 'No stills here.')
+        return {}
+      }
+      default: return null
+    }
+  })
+  return { peer, close, drives, urls, allowed, always }
+}
+
+const results = async (daemon: Awaited<ReturnType<typeof testDaemon>>, thread: string) =>
+  (JSON.parse(await daemon.transcript(thread)) as { model?: (Result & { content?: { text?: string }[] })[] }[]).flatMap((e) => e.model ?? []).filter((m) => m.role === 'toolResult')
+
+it("asks the user before the agent uses another site, once in the thread: allowed, the page it opened loads and is used", async () => {
+  const daemon = await testDaemon({ extensions: [browser], model: [callTool('browser_navigate', { url: 'https://github.com/mikker/ledger/issues' }), callTool('browser_snapshot', {}), say('Read it.')] })
+  const app = await fakeApp(daemon)
+  const thread = await daemon.thread()
+  const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'read the issues' })
+  await asks.until((list) => list.length === 1, 'the ask')
+  const [ask] = asks.value
+  const pane = ((await daemon.info(thread)).panes ?? [])[0]!
+  expect(ask).toMatchObject({ thread: thread.id, site: 'github.com', url: 'https://github.com/mikker/ledger/issues', pane: pane.id })
+  // Behind its gate meanwhile, and the thread waits on the user.
+  expect(pane).toMatchObject({ by: 'agent' })
+  expect((await daemon.info(thread)).status).toMatchObject({ state: 'blocked', kind: 'question', msg: 'Let the agent use github.com?' })
+  app.urls.set(pane.id, 'https://github.com/mikker/ledger/issues')
+  await daemon.dispatch(ANSWER, { id: ask!.id, answer: 'allow' })
+  await asks.until((list) => list.length === 0, 'answered')
+  for (let i = 0; i < 100 && (await results(daemon, thread.id)).length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 20))
+  const [opened, read] = await results(daemon, thread.id)
+  expect(opened!.isError).toBeFalsy()
+  expect(opened!.content?.[0]?.text).toContain('Opened https://github.com/mikker/ledger/issues in a Browser pane')
+  expect(read!.content?.[0]?.text).toContain('heading "Issues"')
+  // Let through its gate, and the app told the user's answer, for this thread.
+  expect(((await daemon.info(thread)).panes ?? [])[0]!.by).toBeUndefined()
+  expect(app.drives).toContainEqual({ op: 'allow', thread: thread.id, site: 'github.com' })
+  expect(app.drives.filter((d) => d.op === 'allow')).toHaveLength(1)
+  app.close()
+  await daemon.close()
+})
+
+it("doesn't use a site the user said no to, nor asks again in the thread; Always allow is kept for every thread", async () => {
+  const daemon = await testDaemon({ extensions: [browser], model: [callTool('browser_snapshot', {}), callTool('browser_snapshot', {}), say('No.'), callTool('browser_snapshot', {}), say('Read.')] })
+  const app = await fakeApp(daemon)
+  const thread = await daemon.thread()
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://example.com/' } })
+  app.urls.set(pane.id, 'https://example.com/')
+  const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'read it' })
+  await asks.until((list) => list.length === 1, 'the ask')
+  // The site the user opened themselves is asked about too.
+  expect(asks.value[0]).toMatchObject({ site: 'example.com', pane: pane.id })
+  // Only the user answers: not an agent's command line.
+  const shell = await daemon.connect()
+  await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+  await expect(shell.peer.call('action.run', { id: ANSWER, params: { id: asks.value[0]!.id, answer: 'always' } })).rejects.toMatchObject({ kind: 'not_allowed' })
+  shell.close()
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny' })
+  await daemon.idle(thread.id)
+  const [first, second] = await results(daemon, thread.id)
+  expect(first).toMatchObject({ isError: true })
+  expect(first!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  expect(second!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  expect(asks.seen.filter((list) => list.length).length).toBe(1)
+  // Always, in another thread: kept, and asked no more.
+  const other = await daemon.thread()
+  const pane2 = await daemon.call<Pane>('pane.open', { thread: other.id, kind: 'browser', params: { url: 'https://example.com/' } })
+  app.urls.set(pane2.id, 'https://example.com/')
+  const asks2 = await daemon.watch<SiteAsk[]>(ASKS, { scope: other.id })
+  await daemon.call('thread.send', { thread: other.id, text: 'read it' })
+  await asks2.until((list) => list.length === 1, 'the ask')
+  await daemon.dispatch(ANSWER, { id: asks2.value[0]!.id, answer: 'always' })
+  await daemon.idle(other.id)
+  expect(app.drives).toContainEqual({ op: 'allow', thread: other.id, site: 'example.com', always: true })
+  // Answered, the run goes on (the thread no longer waits).
+  for (let i = 0; i < 100 && !(await results(daemon, other.id)).length; i++) await new Promise((resolve) => setTimeout(resolve, 20))
+  expect((await results(daemon, other.id))[0]!.content?.[0]?.text).toContain('heading "Issues"')
+  app.close()
   await daemon.close()
 })

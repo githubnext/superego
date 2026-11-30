@@ -85,6 +85,7 @@ function webView(url: string, partition: WebViewPartition, pane: WebViewPane | u
     focus: (on) => op('focus', on),
     reveal: (path) => op('reveal', path),
     answer: (allow) => op('answer', allow === true),
+    answerDialog: (dialog, answer) => op('answerDialog', dialog, { accept: answer?.accept === true, ...(typeof answer?.value === 'string' ? { value: answer.value } : {}) }),
     drive: (to) => op('drive', to),
     snapshot: () => ipcRenderer.invoke(CHANNEL.viewSnapshot, id) as Promise<Uint8Array | null>,
     run: (code) => ipcRenderer.invoke(CHANNEL.viewRun, id, code),

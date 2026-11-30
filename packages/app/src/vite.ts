@@ -45,8 +45,8 @@ export function superegoConfig(root: string) {
       ],
     },
     preload: {
-      // Sandboxed preloads must be CommonJS.
-      build: { externalizeDeps: false, rolldownOptions: { external: ['electron'] }, lib: { entry: fileURLToPath(new URL('./preload/preload.ts', import.meta.url)), formats: ['cjs'] } },
+      // Sandboxed preloads must be CommonJS: the window's (preload.ts), and a pane's page's (page.ts).
+      build: { externalizeDeps: false, rolldownOptions: { external: ['electron'] }, lib: { entry: { preload: fileURLToPath(new URL('./preload/preload.ts', import.meta.url)), page: fileURLToPath(new URL('./preload/page.ts', import.meta.url)) }, formats: ['cjs'] } },
       plugins: [stamp.preload],
     },
     renderer: {

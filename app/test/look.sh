@@ -62,8 +62,9 @@
 #   sidebar's clock, a firing, a run that went late while Superego wasn't running, a schedule that runs a command (its
 #   row, its form, its failing run waking the agent), and the phone's sheet; light and dark.
 # - `browser-drive`: the agent using a Browser pane's page on a dev server: its steps as rows (a crop, a screenshot),
-#   the bar over the page while it holds it, the page taken over by a click, and a run's steps as a filmstrip; light
-#   and dark.
+#   the bar over the page while it holds it, the page taken over by a click, and a run's steps as a filmstrip; then the
+#   ask before it uses a site beyond this computer, a confirm there it answers, and one the user answers by hand, drawn
+#   in the pane over the page; light and dark.
 # - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page
 #   open, Threads again as it was, a rail button's board alone; one button lit in each, light and dark.
 set -e

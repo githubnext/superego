@@ -44,8 +44,21 @@ a.superego-icon-button { text-decoration: none; }
   max-width: 100%; max-height: 8lh; overflow: auto; overflow-wrap: anywhere; padding: 6px 10px; border-radius: var(--superego-radius);
   background: var(--superego-surface); box-shadow: inset 0 0 0 .5px var(--superego-line); font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); text-align: left;
 }
-.browser-agent-page .superego-button { margin-top: var(--superego-space-1); }
+.browser-agent-page > .superego-button { margin-top: var(--superego-space-1); }
 .browser-agent-page__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
+.browser-agent-page__question { margin-top: var(--superego-space-2) !important; color: var(--superego-text); font-weight: 600; font-size: var(--superego-text-body); }
+/* Whether the agent may use a site (site-ask.tsx): a card joining the composer, as the agent's questions do; its three
+   answers at its end. In a pane's gate, the same answers under the question. */
+.browser-site-ask { display: flex; flex-direction: column; background: var(--superego-bg); box-shadow: 0 -24px 24px var(--superego-bg); }
+.browser-site-ask__label { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.browser-site-ask__card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 10px; padding: 14px 14px 12px; }
+.browser-site-ask__icon { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: var(--superego-surface); box-shadow: inset 0 0 0 .5px var(--superego-line); color: var(--superego-muted); }
+.browser-site-ask__question { font-size: var(--superego-text-body); font-weight: 600; line-height: 1.35; }
+.browser-site-ask__detail { margin-top: 2px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.browser-site-ask__url { margin-top: 4px; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-site-ask__answers { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.browser-agent-page .browser-site-ask__answers { justify-content: center; margin-top: var(--superego-space-1); }
+.browser-site-ask__error { grid-column: 1 / -1; color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 /* What the page asks for: a line under the toolbar, its question as text and its two answers, until one's chosen. */
 .browser-ask { flex: none; display: flex; align-items: center; gap: var(--superego-space-1); min-height: 32px; padding: 0 var(--superego-space-2) 0 var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm); }
 .browser-ask > span { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; }
@@ -138,3 +151,16 @@ a.superego-icon-button { text-decoration: none; }
 .browser-strip__frame.is-working .browser-strip__still { box-shadow: 0 0 0 2px var(--superego-accent); }
 .browser-strip__frame.is-failed .browser-strip__still { box-shadow: 0 0 0 1.5px var(--superego-status-error); }
 .browser-strip__label { font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A page's dialog (page-dialog.tsx): a sheet at the top of the page, over a still of it, dimmed a little. */
+.browser-dialog { position: absolute; inset: 0; z-index: 5; display: flex; justify-content: center; align-items: flex-start; padding: var(--superego-space-5) var(--superego-space-3); background: light-dark(rgb(255 255 255 / .35), rgb(0 0 0 / .3)); }
+.browser-dialog__sheet {
+  width: min(400px, 100%); display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 12px; border-radius: 14px;
+  background: var(--superego-raised, var(--superego-bg)); color: var(--superego-text);
+  box-shadow: 0 0 0 .5px var(--superego-line), 0 12px 32px rgb(0 0 0 / .18);
+}
+.browser-dialog__who { font-size: var(--superego-text-sm); font-weight: 600; }
+.browser-dialog__message { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
+.browser-dialog__field { font: inherit; font-size: var(--superego-text-body); padding: 6px 10px; border-radius: 8px; border: 0; box-shadow: inset 0 0 0 1px var(--superego-line); background: var(--superego-bg); color: var(--superego-text); }
+.browser-dialog__field:focus { outline: 2px solid var(--superego-accent); outline-offset: -1px; }
+.browser-dialog__answers { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }

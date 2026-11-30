@@ -5,8 +5,12 @@
 // it draws above the window's page, so the page hides it, and shows a still of it instead, while something of its own is
 // over it. The page is told when a view has come to rest after changing (`settled`), to keep a still of it on hand.
 //
-// What a page in one may do: what a browser tab may, short of the app's powers (no Node, no preload, sandboxed,
-// isolated). A web page asks the user, in its pane, for the local network, the camera, the microphone and to
+// What a page in one may do: what a browser tab may, short of the app's powers (no Node, sandboxed, isolated; its
+// preload, preload/page.ts, only takes its dialogs). Its dialogs (alert, confirm, prompt, and asking to stay as it's
+// left) are drawn by its pane over it, in place of Electron's native sheets, which nothing closes once the agent has
+// answered (page-dialogs.ts): the user answers there, or the agent driving the page (pages.ts). A page asking to stay
+// is left at once when the agent takes it elsewhere; the user's own leaving waits on their answer and, if they leave
+// after all, is done again. A web page asks the user, in its pane, for the local network, the camera, the microphone and to
 // show notifications, as a browser does, and has them once they allow it (site-permissions.ts); anything else is
 // refused, and its pane says so. An artifact is the agent's file, not a website: it's refused everything.
 // A link that opens a window opens in the user's browser (not while the agent uses the page: pages.ts); a file it
@@ -15,7 +19,9 @@
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { app, ipcMain, session, shell, systemPreferences, WebContentsView, type Input, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
-import { CHANNEL, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
+import { CHANNEL, type PageDialogAnswer, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
+import { PAGE_DIALOG } from '../shared/page-dialog.ts'
+import { createPageDialogs, type PageDialogs } from './page-dialogs.ts'
 import type { AppWindow } from './app-windows.ts'
 import { attachContextMenu } from './context-menu.ts'
 import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
@@ -28,6 +34,14 @@ export const PARTITIONS: Record<WebViewPartition, string> = { browser: 'persist:
 
 /** The world the window's scripts run in, in a page (`BridgeWebView.run`): its own, apart from the page's (0) and Electron's (999). */
 const APP_WORLD = 1001
+/** A pane's page's preload: its dialogs are its pane's (preload/page.ts). */
+const PAGE_PRELOAD = join(import.meta.dirname, '../preload/page.cjs')
+/** How long after the user (or the pane) sends a page somewhere that a page asking to stay can have that done again. */
+const INTENT_MS = 3_000
+/** How long after the user says to leave a page that asked them to stay it may be left without asking again. */
+const LEAVE_MS = 10_000
+/** What the pane says when a page asks to stay as it's left: browsers word it so, the page's own words being ignored. */
+const STAY_MESSAGE = 'This page asks you to stay. Changes you made may not be saved.'
 
 /**
  * How long a page is left alone (loaded, scrolled, typed in) before it's said to have settled: a still taken then is of
@@ -79,6 +93,12 @@ type Held = AskingView & {
   shown?: boolean
   /** Its pane's page, as the agent may drive it (pages.ts); none for a view that isn't a pane's page. */
   page?: PageHandle
+  /** Its dialogs, drawn by its pane (page-dialogs.ts). */
+  dialogs: PageDialogs
+  /** What the user (or the pane) last sent it to do, to do again once a page that asked to stay is left after all. */
+  intent?: { at: number; redo(): void }
+  /** Until when it may be left without asking: the user said to leave. */
+  leaving?: number
 }
 
 /** A load's milestones, as its progress: started, its response in (the page committed), its document parsed. */
@@ -112,8 +132,21 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
       canGoBack: contents.navigationHistory.canGoBack(), canGoForward: contents.navigationHistory.canGoForward(),
       ...(view.error ? { error: view.error } : {}),
       ...(view.ask ? { ask: view.ask } : {}),
+      ...(view.dialogs.first() ? { dialog: view.dialogs.first()!.dialog } : {}),
     }
   }
+
+  // A page's dialog (preload/page.ts): the page waits on the answer, drawn by its pane. Not a pane's page's: no.
+  ipcMain.on(PAGE_DIALOG, (event: IpcMainEvent, asked: { type?: unknown; message?: unknown; value?: unknown } | undefined) => {
+    const entry = held.get(event.sender.id)
+    const type = asked?.type
+    if (!entry || (type !== 'alert' && type !== 'confirm' && type !== 'prompt')) { event.returnValue = { accept: false }; return }
+    const url = event.senderFrame?.url ?? event.sender.getURL()
+    entry.dialogs.open({ type, message: String(asked?.message ?? ''), ...(type === 'prompt' ? { value: String(asked?.value ?? '') } : {}), origin: originOf(url) ?? url }, url, (answer) => {
+      // The page that asked gone (crashed, closed) has nobody to hear it: said, as it shouldn't happen otherwise.
+      try { event.returnValue = answer } catch (error) { console.error('Answering a page\'s dialog:', error) }
+    })
+  })
 
   for (const [partition, name] of Object.entries(PARTITIONS) as [WebViewPartition, string][]) {
     const ses = session.fromPartition(name)
@@ -197,7 +230,11 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
   function open(window: AppWindow, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | undefined) {
     if (window.views.has(id) || !PARTITIONS[partition] || !mayNavigate(partition, url)) throw new Error(`No web view for ${url}`)
     const view = new WebContentsView({
-      webPreferences: { partition: PARTITIONS[partition], sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
+      webPreferences: {
+        partition: PARTITIONS[partition], sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+        // Its dialogs its pane's, in every frame (no Node in any: the name's older than sandboxing).
+        preload: PAGE_PRELOAD, nodeIntegrationInSubFrames: true,
+      },
     })
     const contents = view.webContents
     const entry: Held = {
@@ -206,6 +243,12 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
         entry.ask = ask
         changed()
       },
+      dialogs: createPageDialogs({
+        changed() {
+          changed()
+          entry.page?.dialogChanged()
+        },
+      }),
     }
     view.setVisible(false)
     view.setBackgroundColor('#ffffff')
@@ -216,11 +259,14 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
         contents, pane, placed: () => Boolean(entry.placed) && !window.browser.isDestroyed(),
         shown: () => Boolean(entry.placed && entry.shown) && !window.browser.isDestroyed(),
         artifact: (at) => at.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`), tell: (event) => tell(entry, event),
+        dialog: () => entry.dialogs.first(),
+        answerDialog: (dialog, answer) => entry.dialogs.answer(dialog, answer),
       })
     }
     window.views.set(id, {
       close() {
         clearTimeout(entry.settling)
+        entry.dialogs.clear()
         entry.page?.close()
         window.views.delete(id)
         held.delete(contents.id)
@@ -281,6 +327,8 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     }
     contents.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
+      // The page goes: what it asked goes unanswered (no).
+      entry.dialogs.clear()
       entry.error = undefined
       // A new load, in place of any under way.
       entry.progress = PROGRESS.started
@@ -306,7 +354,26 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
       entry.error = { code, description, url: failed }
       changed()
     })
+    // The page asks to stay as it's left (`beforeunload`). Left at once when the agent takes it elsewhere, or the user
+    // just said to; else it stays (Electron's way), and its pane asks the user whether to leave after all: if so, what
+    // they did is done again (one of the pane's: going somewhere, back, reloading), or, for the page's own (a link),
+    // done again by them without asking.
+    contents.on('will-prevent-unload', (event) => {
+      if (entry.page?.mayLeave() || (entry.leaving ?? 0) > Date.now()) {
+        entry.leaving = undefined
+        return event.preventDefault()
+      }
+      if (entry.dialogs.has('beforeunload')) return
+      const intent = entry.intent && Date.now() - entry.intent.at < INTENT_MS ? entry.intent : undefined
+      const url = contents.getURL()
+      entry.dialogs.open({ type: 'beforeunload', message: STAY_MESSAGE, origin: originOf(url) ?? url }, url, (answer: PageDialogAnswer) => {
+        if (!answer.accept) return
+        entry.leaving = Date.now() + LEAVE_MS
+        intent?.redo()
+      })
+    })
     contents.on('render-process-gone', (_event, details) => {
+      entry.dialogs.clear()
       console.error(`Web view ${contents.getURL()} gone: ${details.reason}`)
       entry.error = { code: details.exitCode, description: `The page ${details.reason === 'oom' ? 'ran out of memory' : 'crashed'}`, url: contents.getURL() }
       changed()
@@ -319,11 +386,17 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
 
   function load(view: Held, url: string) {
     if (!mayNavigate(view.partition, url)) throw new Error(`Not a page to show: ${url}`)
+    view.intent = { at: Date.now(), redo: () => load(view, url) }
     // A load that fails says so through did-fail-load, to the pane; this only repeats it.
     view.view.webContents.loadURL(url).catch(() => {})
   }
-  const reload = (view: Held) => view.error ? load(view, view.error.url) : view.view.webContents.reload()
+  const reload = (view: Held) => {
+    if (view.error) return load(view, view.error.url)
+    view.intent = { at: Date.now(), redo: () => reload(view) }
+    view.view.webContents.reload()
+  }
   const go = (view: Held, by: -1 | 1) => {
+    view.intent = { at: Date.now(), redo: () => go(view, by) }
     const history = view.view.webContents.navigationHistory
     if (by < 0 ? history.canGoBack() : history.canGoForward()) by < 0 ? history.goBack() : history.goForward()
   }
@@ -383,6 +456,13 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
         case 'reveal': if (saved.has(args[0] as string)) shell.showItemInFolder(args[0] as string); break
         // The user's click in the pane's ask: only a window's page gets here, never an agent.
         case 'answer': sites.answer(view, args[0] === true); break
+        // The user's answer to the page's dialog, in its pane: their hand on the page, which takes it from the agent.
+        case 'answerDialog': {
+          const answer = args[1] as Partial<PageDialogAnswer> | undefined
+          view.page?.input('toolbar')
+          view.dialogs.answer(Number(args[0]), { accept: answer?.accept === true, ...(typeof answer?.value === 'string' ? { value: answer.value } : {}) })
+          break
+        }
         // The user's Take over and Hand back, in the pane's driving bar.
         case 'drive':
           if (args[0] === 'take') view.page?.take()

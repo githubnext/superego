@@ -116,13 +116,25 @@ export type WebViewState = {
   error?: { code: number; description: string; url: string }
   /** What the page asks the user for now (a web page's), until they answer (`BridgeWebView.answer`). */
   ask?: PermissionAsk
+  /** A dialog of the page's open now (the first, if several frames have one), until it's answered (`BridgeWebView.answerDialog`). */
+  dialog?: PageDialog
 }
 
 /**
- * What a web page in a Browser pane may ask the user for: to reach apps on this computer (its loopback addresses) or devices on
- * its network, the camera, the microphone, to show notifications. Anything else is refused.
+ * A page's dialog, drawn by its pane over the page in place of a native one: `alert`, `confirm`, `prompt` (its
+ * `value` the answer so far), or `beforeunload` (the page asks to stay as it's left: answered yes, it's left). `origin`
+ * is the frame's that opened it, as the pane says who asks. Answered by the user, or the agent driving the page.
  */
-export type SitePermission = 'loopback-network' | 'local-network' | 'camera' | 'microphone' | 'notifications'
+export type PageDialog = { id: number; type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; value?: string; origin: string }
+/** A dialog's answer: OK (`accept`) or Cancel, and a prompt's text. */
+export type PageDialogAnswer = { accept: boolean; value?: string }
+
+/**
+ * What a web page in a Browser pane may ask the user for: to reach apps on this computer (its loopback addresses) or devices on
+ * its network, the camera, the microphone, to show notifications. Anything else is refused. And `agent`: the agent may use
+ * the site's pages, in every thread (kept by site, `github.com`, not origin; asked by the agent's browser tools).
+ */
+export type SitePermission = 'loopback-network' | 'local-network' | 'camera' | 'microphone' | 'notifications' | 'agent'
 /** A site asking for one or more permissions at once (the camera and the microphone, say). */
 export type PermissionAsk = { origin: string; kinds: SitePermission[] }
 export type SiteAnswer = 'granted' | 'denied'
@@ -177,6 +189,8 @@ export type BridgeWebView = {
   reveal(path: string): void
   /** The user's answer to what the page asks now (its state's `ask`). */
   answer(allow: boolean): void
+  /** The user's answer to the page's dialog `id` (its state's `dialog`): it takes the page from the agent driving it. */
+  answerDialog(id: number, answer: PageDialogAnswer): void
   /** The user takes the page from the agent driving it (`take`), or hands it back (`handBack`). */
   drive(op: 'take' | 'handBack'): void
   onEvent(listener: (event: WebViewEvent) => void): void

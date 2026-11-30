@@ -206,7 +206,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   /** Who is connected, for `clients.watch` and the action log (see clients.ts). */
   const clients = new Clients({ hostname: machine.hostname, windowKinds: [`${options.app.id}-app`, 'web'] })
   /** The pages the apps here host, for extensions to drive (see pages.ts). */
-  const pages = new Pages(clients)
+  const pages = new Pages(clients, async (thread) => (await threads.get(thread)).meta.cwd)
   /** The daemon's own: what it set up for its life (the bundled extensions), undone as it closes. */
   const daemonLife = new Lifetime('The daemon')
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.

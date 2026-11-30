@@ -330,7 +330,9 @@ on the desktop (own cookies), a frame in a browser (`sandbox` is the frame's); `
 - `ref`: `go(-1)`, `reload()`, `stop()`, `load(url)`, `focus()`; `run(fn, ...args)` runs a self-contained function in
   the page (`(window, ...args) => …`, only its source goes; on the desktop in the app's own world, framed only on the
   window's origin) and returns its result; `capture(rect)` a PNG of part of the page (not framed).
-- `onEvent`: where it is, `state.loading`, `state.progress`, a file it saved, what it was refused.
+- `onEvent`: where it is, `state.loading`, `state.progress`, a file it saved, what it was refused, and `state.dialog`
+  (`PageDialog`: the page's `alert`, `confirm`, `prompt` or asking to stay, which no native sheet shows on the desktop:
+  draw it and answer with `ref.answerDialog(id, { accept, value? })`, or the page waits).
 - Focused, the pane keeps the keyboard until Return (or a click) passes it in; `onWaiting(waiting)` says when, for a
   hint.
 

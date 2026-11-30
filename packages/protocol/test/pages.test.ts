@@ -1,6 +1,6 @@
 // What counts as a page on this computer or its network (driven without asking), and which keys reach the clipboard.
-import { expect, it } from 'vitest'
-import { clipboardKey, localPage } from '../src/pages.ts'
+import { describe, expect, it } from 'vitest'
+import { clipboardKey, localPage, siteOf } from '../src/pages.ts'
 
 it('knows a local page from one elsewhere', () => {
   const local = [
@@ -27,4 +27,32 @@ it('knows the keys that copy, cut or paste on any platform', () => {
   const no = [{ key: 'v' }, { key: 'v', modifiers: SHIFT }, { key: 'a', code: 'KeyA', modifiers: META }, { key: 'Delete' }, { key: 'Insert' }, { key: 'Enter', modifiers: CTRL }]
   for (const event of yes) expect(clipboardKey(event), JSON.stringify(event)).toBe(true)
   for (const event of no) expect(clipboardKey(event), JSON.stringify(event)).toBe(false)
+})
+
+describe('siteOf', () => {
+  it('is what the user is asked about: a registrable domain, a shared host\'s own name, an address', () => {
+    const table: [string, string | undefined][] = [
+      ['https://github.com/mikker', 'github.com'],
+      ['https://gist.github.com/x', 'github.com'],
+      ['https://api.v2.stripe.com/', 'stripe.com'],
+      ['https://www.bbc.co.uk/news', 'bbc.co.uk'],
+      ['https://shop.example.com.au/', 'example.com.au'],
+      ['https://alice.github.io/blog', 'alice.github.io'],
+      ['https://preview-123.vercel.app/', 'preview-123.vercel.app'],
+      ['https://github.io/', 'github.io'],
+      ['https://deep.my-app.pages.dev/', 'my-app.pages.dev'],
+      ['https://GitHub.COM./', 'github.com'],
+      ['https://93.184.216.34/', '93.184.216.34'],
+      ['https://[2606:2800:220:1::248]/', '[2606:2800:220:1::248]'],
+      ['http://example.com:8080/', 'example.com'],
+      // Local pages are used without asking; what isn't a web page isn't a site.
+      ['http://localhost:5173/', undefined],
+      ['http://192.168.1.4/', undefined],
+      ['http://workbox:3000/', undefined],
+      ['file:///etc/passwd', undefined],
+      ['chrome://settings', undefined],
+      ['not a url', undefined],
+    ]
+    for (const [url, site] of table) expect(siteOf(url), url).toBe(site)
+  })
 })

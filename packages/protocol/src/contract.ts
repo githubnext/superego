@@ -112,11 +112,16 @@ import type { ExtensionAbout } from './app.ts'
  * 5.24: browser driving: the daemon half's `pages` (bundled extensions only), `attach({ thread, pane })` to a Browser
  * pane's page in the app that shows it, sending it DevTools commands (`PAGE_COMMANDS`), and `handBack`; the UI half's
  * `tool(name, view, { group })`, a run's calls of a kind drawn together once there are more than `group.after`.
+ * 5.25: browser driving beyond this computer: the daemon half's `pages.site(thread, url)` (whether the agent may use a
+ * page there, and the site to ask the user about) and `pages.allow(thread, site, always?)` (the user's answer); a page
+ * refused for its site says so (`site_not_allowed`, `RpcError.data` `{ site }`); `PageSession.answer` for the page's
+ * dialog (`PAGE_EVENTS.dialog`); `RpcError`'s `data`; the UI half's `WebView`: the page's dialogs (`state.dialog`,
+ * `PageDialog`), drawn by the extension and answered with `answerDialog`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.24.0'
+export const EXTENSION_API = '5.25.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

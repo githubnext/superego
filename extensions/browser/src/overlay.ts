@@ -1,16 +1,20 @@
 // What the user sees of the agent in the page it drives: a pointer that glides to each target and rings on a click, and
 // an outline on the element being acted on. Drawn in a world of the session's own (`Page.createIsolatedWorld`), as the
 // element picker draws its own (picker.ts): a host in a closed shadow root, `aria-hidden` (so the accessibility tree
-// leaves it out), never taking the pointer, above everything. Hidden while a screenshot is taken; the pointer fades two
-// seconds after the agent's last step. The host is an element in the page's own DOM all the same: its scripts can see
-// it (a framework's hydration, a test counting `body`'s children) and so can DevTools. Accepted for now; a layer outside
-// the page's DOM (the Overlay domain's highlight) would leave the page as it was.
+// leaves it out), never taking the pointer, above everything. Hidden while a screenshot is taken. The outline fades two
+// seconds after the step; the pointer stays where it last acted while the agent has the page, so the user (and a still
+// of the page) sees where it is, and goes with the session: the app removes the host as it ends (the run over, the page
+// taken over: main/pages.ts), or after IDLE without a step. The host is an element in the page's own DOM all the same:
+// its scripts can see it (a framework's hydration, a test counting `body`'s children) and so can DevTools. Accepted for
+// now; a layer outside the page's DOM (the Overlay domain's highlight) would leave the page as it was.
 
 /** The script, run once per world: it leaves `__superegoAgent` in the world's globals, for the calls below. */
+import { AGENT_MARKS } from '@superego/protocol'
+
 export const OVERLAY_SCRIPT = String.raw`(() => {
   if (globalThis.__superegoAgent) return true
   const ACCENT = '#2f7cf6'
-  const host = document.createElement('superego-agent')
+  const host = document.createElement('${AGENT_MARKS}')
   host.setAttribute('aria-hidden', 'true')
   host.style.cssText = 'all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647; contain: strict;'
   const root = host.attachShadow({ mode: 'closed' })
@@ -30,7 +34,13 @@ export const OVERLAY_SCRIPT = String.raw`(() => {
   const outline = root.querySelector('.outline')
   let fade
   const attach = () => { if (!host.isConnected) (document.body || document.documentElement).append(host) }
-  const later = () => { clearTimeout(fade); fade = setTimeout(() => { pointer.classList.remove('on'); outline.classList.remove('on') }, 2000) }
+  let idle
+  const later = () => {
+    clearTimeout(fade)
+    fade = setTimeout(() => outline.classList.remove('on'), 2000)
+    clearTimeout(idle)
+    idle = setTimeout(() => pointer.classList.remove('on'), 300000)
+  }
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   globalThis.__superegoAgent = {
     /** Glide to (x, y): resolves once it's there. */

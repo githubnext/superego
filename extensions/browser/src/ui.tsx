@@ -15,19 +15,23 @@
 // pane's tab and in the address; Reload is Stop. None of it for a load done within SHOW_AFTER, so a quick one doesn't
 // flash. A page that doesn't load says why, in its place (the app's WebView).
 //
+// The page's dialogs (alert, confirm, prompt, asking to stay) are drawn over it as a sheet of the pane's (page-dialog.tsx),
+// in place of the native ones: the user answers there, or the agent (browser_dialog).
+//
 // Select element (⌘⇧C, pick.tsx): the element clicked in the page, in a card at the pane's foot, to add to the thread's
 // composer or copy the selector of.
 //
 // A page the agent opened (the pane's `by`) beyond this computer and its network waits for the user: its address in
 // full, and Open page (AgentPage). It's the agent's to choose and could carry what it read, so loading it unasked would
-// send that out. A dev server here or near loads at once.
+// send that out. A dev server here or near loads at once. While the agent asks whether it may use that site (its
+// browser tools, the thread's question: site-ask.tsx), the gate is that question: allowed, the page loads.
 //
 // While the agent uses the page (its browser_ tools, daemon.ts), a bar under the toolbar says so, with Take over and
 // Stop (DrivingBar), and the address can't be edited; a pointer in the page shows where it acts. A click or key in the
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, Chip, defineAction, defineUiExtension, has, hasWebViews, PaneMessage, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
+import { askText, call, Chip, defineAction, defineUiExtension, has, hasWebViews, PaneMessage, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
 import type { Pane } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superego/ui'
 import './styles.css'
@@ -36,6 +40,8 @@ import { fit, isViewport, parseViewport, PRESETS, presetOf, viewportText, type F
 import { PickButton, PickedCard, usePicking } from './pick.tsx'
 import { readElement, type SentElement } from './element.ts'
 import { DrivingBar, registerSteps } from './steps.tsx'
+import { SiteAskCard, SiteAskGate, useSiteAsks } from './site-ask.tsx'
+import { PageDialogSheet } from './page-dialog.tsx'
 import { asksFirst, DEFAULT_SEARCH_ENGINE, destination, SEARCH_ENGINE, SEARCH_ENGINES, webAddress, type Destination, type SearchEngine } from './address.ts'
 
 const params = (pane: Pane) => (pane.params ?? {}) as BrowserParams
@@ -66,6 +72,8 @@ export default defineUiExtension({
       },
       target: () => 'Browser',
     })
+    // Whether the agent may use a site: the thread's question, on its composer.
+    superego.slot('composer.above', SiteAskCard)
     superego.appSettings({
       id: 'browser', title: 'Browser', order: 62,
       settings: [{
@@ -128,14 +136,18 @@ function AgentPage({ machine, thread, pane, url }: PaneProps & { url: string }) 
   const open = () => dispatch('pane.update', { thread: thread.id, pane: pane.id, params: pane.params }, { machine: machine.id, source: 'browser' })
     .then(() => setError(undefined), (e: Error) => { console.error(`Opening ${url}:`, e); setError(e.message) })
   const host = URL.parse(url)?.host ?? url
+  // The agent asks whether it may use this site: answered here, it loads once allowed.
+  const ask = useSiteAsks(machine, thread.id).find((a) => a.pane === pane.id)
   return (
     <div className="browser-frame">
       <div className="browser-agent-page" role="group" aria-label={`The agent opened a page on ${host}`}>
         <GlobeIcon size={24} aria-hidden />
         <p>The agent opened a page on <strong>{host}</strong></p>
-        <code className="browser-agent-page__url">{url}</code>
-        <Button variant="primary" onClick={() => void open()}>Open page</Button>
-        {error && <p className="browser-agent-page__error" role="alert">{error}</p>}
+        <code className="browser-agent-page__url superego-selectable">{url}</code>
+        {ask
+          ? <SiteAskGate machine={machine} ask={ask} />
+          : <Button variant="primary" onClick={() => void open()}>Open page</Button>}
+        {error && <p className="browser-agent-page__error superego-selectable" role="alert">{error}</p>}
       </div>
     </div>
   )
@@ -155,7 +167,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
 
   const view = useRef<WebViewHandle>(null)
   const frame = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<{ url: string; loading: boolean; progress?: number; canGoBack: boolean; canGoForward: boolean; ask?: PermissionAsk }>()
+  const [state, setState] = useState<{ url: string; loading: boolean; progress?: number; canGoBack: boolean; canGoForward: boolean; ask?: PermissionAsk; dialog?: PageDialog }>()
   // Sent somewhere from here (Return, Back, Reload): loading from then, until the page says it is, or for STARTING if it
   // never does (where it went was refused, or the pane's still finding it).
   const [starting, setStarting] = useState(0)
@@ -325,6 +337,9 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
                 onEvent={onEvent} onWaiting={setWaiting} sized={Boolean(fitted)} />
             </div>
           : !blank && <PaneMessage>{target?.message ?? 'Loading…'}</PaneMessage>}
+        {state?.dialog && target && 'src' in target && (
+          <PageDialogSheet key={state.dialog.id} dialog={state.dialog} answer={(answer) => view.current?.answerDialog(state.dialog!.id, answer)} />
+        )}
       </div>
       {picking.selection && (
         <PickedCard selection={picking.selection} address={addressOf(picking.selection.picked.url)} where={{ machine: machine.id, thread: thread.id }}

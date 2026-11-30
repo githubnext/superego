@@ -1,13 +1,17 @@
 // Pages the app hosts, for this daemon's extensions to drive (`superego.pages`, bundled extensions only): a thread's
 // Browser pane's page, in the app that shows it. The daemon finds an app that offers `pages` (its hello says so), asks
 // it to attach to the pane's page (`page.drive`), and passes DevTools commands on to it; what the page does comes back
-// as `page.event`s. The app holds the page and its rules (protocol/pages.ts): which commands pass, local pages only, and
-// the user's take-over, which ends a session (its signal aborts) until they hand the page back.
+// as `page.event`s. The app holds the page and its rules (protocol/pages.ts): which commands pass, which sites (local
+// pages, and those the user allowed: `site`, `allow`), and the user's take-over, which ends a session (its signal
+// aborts) until they hand the page back. The daemon keeps one rule itself, as only it knows the thread's folder: files
+// go into a page's file field only from there (`DOM.setFileInputFiles`).
 //
 // Phase 1 of the browser-driving plan: an app on this computer only (not one reaching this daemon from elsewhere, whose
 // `localhost` isn't this machine's).
 import { randomUUID } from 'node:crypto'
-import { PAGE_EVENTS, RpcError, type Json, type PageDrive, type PageEvent, type PageInfo } from '@superego/protocol'
+import { realpath } from 'node:fs/promises'
+import { isAbsolute, relative, resolve } from 'node:path'
+import { PAGE_EVENTS, RpcError, type Json, type PageDrive, type PageEvent, type PageInfo, type PageSite } from '@superego/protocol'
 import type { Clients } from './clients.ts'
 
 /** How long the app has to answer a command: past it, the call fails (`timeout`), the page possibly wedged. */
@@ -23,6 +27,11 @@ export type PageSession = {
   send<T = Json>(method: string, params?: Json): Promise<T>
   /** Hear a DevTools event of a domain enabled (`Page.enable`…), or the app's own (`PAGE_EVENTS`). */
   on(method: string, listener: (params: Json | undefined) => void): () => void
+  /**
+   * (API ^5.25) Answer the dialog the page's pane shows (`PAGE_EVENTS.dialog`): `dialog`, its id, if it must be that
+   * one. Refused for another site's frame's: that's the user's.
+   */
+  answer(answer: { accept: boolean; value?: string; dialog?: number }): Promise<void>
   /** Let go of the page. Again does nothing. */
   detach(): Promise<void>
   /**
@@ -41,10 +50,37 @@ type Session = {
 
 export class Pages {
   #clients: Clients
+  #folderOf: (thread: string) => Promise<string | undefined>
   #sessions = new Map<string, Session>()
 
-  constructor(clients: Clients) {
+  /** `folderOf`: a thread's folder, what files may be put into a page from. */
+  constructor(clients: Clients, folderOf: (thread: string) => Promise<string | undefined> = async () => undefined) {
     this.#clients = clients
+    this.#folderOf = folderOf
+  }
+
+  #hosts() {
+    return this.#clients.offering('pages').filter(({ info }) => !info.elsewhere && !info.from)
+  }
+
+  /**
+   * Whether the agent may use a page at `url` in `thread`, as the app showing pages here says: the site to ask the user
+   * about, if any. No app: the site isn't known, and isn't allowed.
+   */
+  async site(thread: string, url: string): Promise<PageSite> {
+    const host = this.#hosts()[0]
+    if (!host) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
+    return within(host.call<PageSite>('page.drive', { op: 'site', thread, url } satisfies PageDrive))
+  }
+
+  /**
+   * The user let the agent use `site` in `thread` (or `always`), answering its ask: every app showing pages here is
+   * told. Only ever what the user answered (a thread's question): the caller's to make sure of.
+   */
+  async allow(thread: string, site: string, always = false): Promise<void> {
+    const hosts = this.#hosts()
+    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
+    await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'allow', thread, site, ...(always ? { always } : {}) } satisfies PageDrive))))
   }
 
   /**
@@ -52,7 +88,7 @@ export class Pages {
    * shows it. Throws an `RpcError` saying why there's none (`PageErrorKind`).
    */
   async attach({ thread, pane }: { thread: string; pane: string }): Promise<PageSession> {
-    const hosts = this.#clients.offering('pages').filter(({ info }) => !info.elsewhere && !info.from)
+    const hosts = this.#hosts()
     if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
     let refused: RpcError | undefined
     for (const host of hosts) {
@@ -61,7 +97,7 @@ export class Pages {
       this.#sessions.set(id, session)
       try {
         const page = await within(host.call<PageInfo>('page.drive', { op: 'attach', session: id, thread, pane } satisfies PageDrive))
-        return this.#session(session, host, page)
+        return this.#session(session, host, page, thread)
       } catch (error) {
         this.#sessions.delete(id)
         const rpc = error instanceof RpcError ? error : new RpcError('error', error instanceof Error ? error.message : String(error))
@@ -75,7 +111,7 @@ export class Pages {
 
   /** The user's take-over of `thread`'s pages (or `pane`'s) ends: a message they sent says go on. */
   async handBack(thread: string, pane?: string): Promise<void> {
-    await Promise.all(this.#clients.offering('pages').filter(({ info }) => !info.elsewhere && !info.from).map((host) =>
+    await Promise.all(this.#hosts().map((host) =>
       within(host.call('page.drive', { op: 'handBack', thread, ...(pane ? { pane } : {}) } satisfies PageDrive)).catch((error: Error) => {
         console.error(`Handing ${thread}'s page back on ${host.info.label}:`, error)
       })))
@@ -105,7 +141,24 @@ export class Pages {
     session.abort.abort(reason)
   }
 
-  #session(session: Session, host: ReturnType<Clients['offering']>[number], page: PageInfo): PageSession {
+  /** Files to put into a page's file field: each in the thread's folder (symbolic links followed), as real paths. */
+  async #files(thread: string, params: Json | undefined): Promise<Json> {
+    const given = (params as { files?: unknown } | undefined)?.files
+    if (!Array.isArray(given) || !given.length || given.some((f) => typeof f !== 'string')) throw new RpcError('invalid_params', 'Files are a list of paths.')
+    const folder = await this.#folderOf(thread)
+    if (!folder) throw new RpcError('not_allowed', 'The thread has no folder to take files from.')
+    const root = await realpath(folder)
+    const files = await Promise.all((given as string[]).map(async (file) => {
+      const real = await realpath(resolve(folder, file)).catch(() => { throw new RpcError('not_found', `No file ${file} in the thread's folder.`) })
+      const inside = relative(root, real)
+      if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new RpcError('not_allowed', `${file} isn't in the thread's folder: only files there go into a page.`, { hint: 'Let the user choose it: click the file field so their file picker opens.' })
+      return real
+    }))
+    return { ...(params as Record<string, Json>), files }
+  }
+
+  #session(session: Session, host: ReturnType<Clients['offering']>[number], page: PageInfo, thread: string): PageSession {
+    const files = (params: Json | undefined) => this.#files(thread, params)
     const ended = () => {
       const reason = session.abort.signal.reason
       return reason instanceof RpcError ? reason : new RpcError('detached', 'The page was let go of.')
@@ -116,6 +169,7 @@ export class Pages {
       signal: session.abort.signal,
       async send<T>(method: string, params?: Json): Promise<T> {
         if (session.abort.signal.aborted) throw ended()
+        if (method === 'DOM.setFileInputFiles') params = await files(params)
         // The session ending meanwhile (the user took over) answers at once, whatever the app does with the command.
         let onAbort: (() => void) | undefined
         try {
@@ -127,6 +181,10 @@ export class Pages {
             }),
           ])
         } finally { if (onAbort) session.abort.signal.removeEventListener('abort', onAbort) }
+      },
+      async answer({ accept, value, dialog }) {
+        if (session.abort.signal.aborted) throw ended()
+        await within(host.call('page.drive', { op: 'answer', session: session.id, accept, ...(value !== undefined ? { value } : {}), ...(dialog !== undefined ? { dialog } : {}) } satisfies PageDrive))
       },
       on(method, listener) {
         let set = session.listeners.get(method)

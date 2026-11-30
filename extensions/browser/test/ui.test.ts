@@ -7,6 +7,7 @@ import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk
 import { act } from 'react'
 import browser, { FINISH, SHOW_AFTER } from '../src/ui.tsx'
 import { BROWSER } from '../src/shared.ts'
+import { stripCount } from '../src/steps.tsx'
 
 const profile = { scope: 'user' as const, name: 'default', dir: '/home/me/.superego/profiles/default' }
 const View = () => null
@@ -85,7 +86,7 @@ it('shows a page in a view of its own on the desktop: placed over the pane, its 
     views.push(view)
     const op = (name: string) => (...args: unknown[]) => { view.ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (listener) => { view.listener = listener }, close: () => { view.closed = true },
     }
   }
@@ -149,7 +150,7 @@ it("asks for what the page asks for, under its toolbar, until the user answers; 
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -228,7 +229,7 @@ it('shows a page loading: a line under the toolbar, from a moment in, at its pro
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -300,7 +301,7 @@ it('starts the line at once when sent somewhere from the pane, before the page s
   window.superego.webView = () => {
     const op = () => () => {}
     return {
-      place: op(), load: op(), go: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(), drive: op(),
+      place: op(), load: op(), go: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(), answerDialog: op(), drive: op(),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -332,7 +333,7 @@ it('says while the agent uses the page, with Take over and Stop; and while the u
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -369,4 +370,106 @@ it("draws the agent's steps on the page as rows: what it acted on, what it read,
   expect(read.text()).toContain('58 elements')
   const tool = ui.registry.tools.find((t) => t.name === 'browser_click')!
   expect(tool).toMatchObject({ fold: false, group: { after: 3 } })
+})
+
+it("asks whether the agent may use a site on the composer, and in the gate of the page it opened there; either answers", async () => {
+  const ask = { id: 'a1', thread: 't1', site: 'github.com', url: 'https://github.com/mikker/ledger/issues/new', pane: 'p7', at: 1 }
+  const m = fakeMachine({ threads: [testThread({ id: 't1' })], values: { 'browser.asks': { t1: [ask] } }, methods: { 'action.run': () => null } })
+  ui = await mountUi({ extensions: [browser], machines: [m] })
+  window.superego.webView = undefined
+  window.superego.forward = undefined
+  const card = await ui.render({ slot: 'composer.above', thread: 't1' })
+  expect(card.text()).toContain('Let the agent use github.com?')
+  expect(card.text()).toContain('It would act as you there, with your sign-ins.')
+  await card.click('Always allow')
+  expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'browser.answer', params: { id: 'a1', answer: 'always' } }) })
+  await card.unmount()
+  // The page the agent opened there: the same question where it would load, not Open page.
+  const gate = await ui.render({ thread: 't1', pane: { id: 'p7', kind: BROWSER, params: { url: ask.url }, by: 'agent' } })
+  expect(gate.text()).toContain('Let the agent use github.com?')
+  expect(gate.text()).not.toContain('Open page')
+  await gate.click("Don't allow")
+  expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'browser.answer', params: { id: 'a1', answer: 'deny' } }) })
+  await gate.unmount()
+  // Nothing asked: nothing on the composer, and the gate's Open page.
+  m.setValue('browser.asks', [], 't1')
+  await expect(ui.render({ slot: 'composer.above', thread: 't1' }).then((drawn) => drawn.text())).resolves.toBe('')
+  const plain = await ui.render({ thread: 't1', pane: { id: 'p7', kind: BROWSER, params: { url: ask.url }, by: 'agent' } })
+  expect(plain.text()).toContain('Open page')
+})
+
+it("says a filmstrip's failures in its head, and draws the new tools' rows", async () => {
+  ui = await mountUi({ extensions: [browser] })
+  const details = { pane: 'p1', host: 'mac', url: 'http://localhost:5173/', title: 'Ledger' }
+  const calls = ['browser_snapshot', 'browser_click', 'browser_type', 'browser_hover', 'browser_scroll'].map((name, i) => ({
+    name, arguments: { ref: 'e6' }, result: { text: i % 2 ? 'Failed' : 'Done', isError: i % 2 === 1, details },
+  }))
+  expect(stripCount(calls)).toBe('5 steps · 2 failed')
+  expect(stripCount(calls.map((c) => ({ ...c, result: { ...c.result, isError: false } })))).toBe('5 steps')
+  const rows: [string, Record<string, unknown>, string][] = [
+    ['browser_dialog', { accept: true }, 'Accepted a dialog'],
+    ['browser_dialog', { accept: true, text: 'Books' }, '"Books"'],
+    ['browser_wait', { text: '3 rows' }, 'Waitedfor "3 rows"'],
+    ['browser_select', { ref: 'e8', values: ['February'] }, 'Chose"February"'],
+    ['browser_upload', { ref: 'e7' }, 'Opened the file picker for'],
+    ['browser_upload', { ref: 'e7', paths: ['out/a.csv'] }, 'Put files in'],
+    ['browser_eval', { js: 'store.state' }, 'Ran scriptstore.state'],
+    ['browser_network', { failed: true }, 'Read the requestsfailed'],
+    ['browser_console', {}, 'Read the console'],
+  ]
+  for (const [name, args, text] of rows) {
+    const row = await ui.render({ tool: { name, arguments: args, result: { text: 'ok', isError: false, details } } })
+    expect(row.text(), name).toContain(text)
+    await row.unmount()
+  }
+})
+
+it("draws the page's dialogs over it in place of native ones, answered by the user: OK, Cancel, a prompt's text, staying", async () => {
+  ui = await mountUi({ extensions: [browser] })
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never
+  const ops: unknown[][] = []
+  let listener: ((event: WebViewEvent) => void) | undefined
+  window.superego.forward = undefined
+  window.superego.webView = () => {
+    const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
+    return {
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
+    }
+  }
+  const pane = await ui.render({ pane: { kind: BROWSER, params: { url: 'http://localhost:5173/' } } })
+  await vi.waitFor(() => expect(listener).toBeDefined())
+  const state = { url: 'http://localhost:5173/', title: 'Ledger', loading: false, canGoBack: false, canGoForward: false }
+  const open = (dialog: Record<string, unknown>) => listener!({ type: 'state', state: { ...state, dialog: { origin: 'http://localhost:5173', ...dialog } as never } })
+  const sheet = () => pane.find('.browser-dialog')
+  open({ id: 1, type: 'confirm', message: 'Delete 3 rows?' })
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('localhost:5173 saysDelete 3 rows?'))
+  // Over the page, as something of the window's: the page shows as a still under it.
+  expect(sheet()?.hasAttribute('data-superego-overlay')).toBe(true)
+  await pane.click('OK')
+  expect(ops).toContainEqual(['answerDialog', 1, { accept: true }])
+  open({ id: 2, type: 'confirm', message: 'Really?' })
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('Really?'))
+  await pane.click('Cancel')
+  expect(ops).toContainEqual(['answerDialog', 2, { accept: false }])
+  // A prompt: its answer so far, changed, then Return.
+  open({ id: 3, type: 'prompt', message: 'Name?', value: 'Ledger' })
+  await vi.waitFor(() => expect(pane.find('.browser-dialog__field')).toBeTruthy())
+  const field = pane.find('.browser-dialog__field') as HTMLInputElement
+  expect(field.value).toBe('Ledger')
+  const press = (key: string) => act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+  await press('Enter')
+  expect(ops).toContainEqual(['answerDialog', 3, { accept: true, value: 'Ledger' }])
+  await press('Escape')
+  expect(ops).toContainEqual(['answerDialog', 3, { accept: false }])
+  // An alert has OK alone; leaving a page that asks to stay, Stay or Leave.
+  open({ id: 4, type: 'alert', message: 'Saved' })
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('Saved'))
+  expect(pane.find('.browser-dialog')?.querySelectorAll('button')).toHaveLength(1)
+  open({ id: 5, type: 'beforeunload', message: 'This page asks you to stay. Changes you made may not be saved.' })
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain('Leave this page?'))
+  await pane.click('Stay')
+  expect(ops).toContainEqual(['answerDialog', 5, { accept: false }])
+  listener!({ type: 'state', state })
+  await vi.waitFor(() => expect(sheet()).toBeFalsy())
 })

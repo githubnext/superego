@@ -5,7 +5,10 @@
 // the page after each step (Filmstrip), its rows a click away.
 import { useState, type ReactNode } from 'react'
 import { ImageFrame, Lightbox, Output, ToolSteps, useImageSource, type Driving, type ImageItem, type MachineEntry, type ToolCallProps, type ToolGroupProps, type ToolRow, type ToolRowCall, type UiApi } from '@superego/app/ui'
-import { Button, CameraIcon, CaretRightIcon, CursorClickIcon, GlobeIcon, HandIcon, KeyboardIcon, ListBulletsIcon, StopIcon, XIcon } from '@superego/ui'
+import {
+  ArrowsDownUpIcon, Button, CameraIcon, CaretRightIcon, ChatTextIcon, ClockIcon, CodeIcon, CursorClickIcon, CursorIcon, GlobeIcon, HandIcon,
+  KeyboardIcon, ListBulletsIcon, ListChecksIcon, PulseIcon, StopIcon, TerminalIcon, UploadSimpleIcon, XIcon,
+} from '@superego/ui'
 import { TOOLS, type StepDetails, type StepImage } from './shared.ts'
 
 /** How many steps a run shows as rows before they become a filmstrip. */
@@ -88,6 +91,78 @@ function rows(): Record<string, ToolRow> {
       subject: (c) => typeof arg(c, 'url') === 'string' ? String(arg(c, 'url')) : where(detailsOf(c)) ?? null,
       phrase: (n) => n === 1 ? 'went to a page' : `went to ${n} pages`,
     },
+    [TOOLS.select]: {
+      icon: ListChecksIcon, verbs: ['Chose', 'Choosing', "Couldn't choose"], weight: 2,
+      subject: (c) => {
+        const values = arg(c, 'values')
+        const into = nameOf(detailsOf(c)?.target)
+        return <span className="row__arg">{Array.isArray(values) ? values.map((v) => JSON.stringify(String(v))).join(', ') : ''}{into ? <span className="browser-row__into"> in {into}</span> : null}</span>
+      },
+      meta: crop,
+      phrase: (n) => n === 1 ? 'chose in a list' : `chose in ${n} lists`,
+    },
+    [TOOLS.hover]: {
+      icon: CursorIcon, verbs: ['Hovered over', 'Hovering over', "Couldn't hover"], weight: 1,
+      subject: (c) => nameOf(detailsOf(c)?.target) ?? String(arg(c, 'ref') ?? ''),
+      phrase: (n) => n === 1 ? 'hovered once' : `hovered ${n} times`,
+    },
+    [TOOLS.scroll]: {
+      icon: ArrowsDownUpIcon, verbs: ['Scrolled', 'Scrolling', "Couldn't scroll"], weight: 1,
+      subject: (c) => [arg(c, 'direction'), nameOf(detailsOf(c)?.target)].filter(Boolean).map(String).join(' in ') || null,
+      phrase: (n) => n === 1 ? 'scrolled' : `scrolled ${n} times`,
+    },
+    [TOOLS.upload]: {
+      icon: UploadSimpleIcon, verbs: ['Put files in', 'Putting files in', "Couldn't put files in"], weight: 2,
+      verb: (c) => {
+        const paths = arg(c, 'paths')
+        const picker = !Array.isArray(paths) || !paths.length
+        const [done, working, failed] = picker ? ['Opened the file picker for', 'Opening the file picker for', "Couldn't open the file picker for"] : ['Put files in', 'Putting files in', "Couldn't put files in"]
+        return c.state === 'error' ? failed : c.state === 'working' ? working : done
+      },
+      subject: (c) => {
+        const paths = arg(c, 'paths')
+        const into = nameOf(detailsOf(c)?.target) ?? String(arg(c, 'ref') ?? '')
+        return Array.isArray(paths) && paths.length ? <span className="row__arg">{into}<span className="browser-row__into">: {paths.map((p) => String(p).split('/').at(-1)).join(', ')}</span></span> : into
+      },
+      phrase: (n) => n === 1 ? 'uploaded once' : `uploaded ${n} times`,
+    },
+    [TOOLS.dialog]: {
+      icon: ChatTextIcon, weight: 1,
+      verb: (c) => {
+        const accept = arg(c, 'accept') === true
+        const [done, working, failed] = accept ? ['Accepted a dialog', 'Accepting a dialog', "Couldn't answer a dialog"] : ['Dismissed a dialog', 'Dismissing a dialog', "Couldn't answer a dialog"]
+        return c.state === 'error' ? failed : c.state === 'working' ? working : done
+      },
+      subject: (c) => typeof arg(c, 'text') === 'string' ? JSON.stringify(String(arg(c, 'text'))) : null,
+      phrase: (n) => n === 1 ? 'answered a dialog' : `answered ${n} dialogs`,
+    },
+    [TOOLS.wait]: {
+      icon: ClockIcon, verbs: ['Waited', 'Waiting', 'Waited in vain'], weight: 1,
+      subject: (c) => {
+        const text = arg(c, 'text'), gone = arg(c, 'gone'), url = arg(c, 'url'), ref = arg(c, 'ref'), time = arg(c, 'time')
+        return typeof text === 'string' ? `for ${JSON.stringify(text)}` : typeof gone === 'string' ? `for ${JSON.stringify(gone)} to go`
+          : typeof url === 'string' ? `for ${url}` : typeof ref === 'string' ? `for ${ref}` : arg(c, 'load') ? 'for the page to load'
+          : typeof time === 'number' ? `${time}ms` : null
+      },
+      phrase: (n) => n === 1 ? 'waited' : `waited ${n} times`,
+    },
+    [TOOLS.console]: {
+      icon: TerminalIcon, verbs: ['Read the console', 'Reading the console', "Couldn't read the console"], subject: () => null, weight: 1,
+      body: (c) => c.result && !c.result.isError ? <Output text={c.result.text} className="superego-selectable" /> : undefined,
+      phrase: (n) => n === 1 ? 'read the console' : `read the console ${n} times`,
+    },
+    [TOOLS.network]: {
+      icon: PulseIcon, verbs: ['Read the requests', 'Reading the requests', "Couldn't read the requests"], weight: 1,
+      subject: (c) => typeof arg(c, 'request') === 'number' ? `#${String(arg(c, 'request'))}` : typeof arg(c, 'match') === 'string' ? String(arg(c, 'match')) : arg(c, 'failed') ? 'failed' : null,
+      body: (c) => c.result && !c.result.isError ? <Output text={c.result.text} className="superego-selectable" /> : undefined,
+      phrase: (n) => n === 1 ? 'read the requests' : `read the requests ${n} times`,
+    },
+    [TOOLS.eval]: {
+      icon: CodeIcon, verbs: ['Ran script', 'Running script', 'Script failed'], weight: 1,
+      subject: (c) => { const js = String(arg(c, 'js') ?? '').replace(/\s+/g, ' ').trim(); return <span className="row__arg">{js.length > 80 ? `${js.slice(0, 79)}…` : js}</span> },
+      body: (c) => c.result ? <><Output text={String(arg(c, 'js') ?? '')} className="superego-selectable" /><Output text={c.result.text} className={`superego-selectable ${c.result.isError ? 'is-error' : ''}`} /></> : undefined,
+      phrase: (n) => n === 1 ? 'ran script' : `ran script ${n} times`,
+    },
   }
 }
 
@@ -115,6 +190,14 @@ function Screenshot({ machine, thread, call, result, live }: ToolCallProps) {
 /** What a step is called under its still in the filmstrip. */
 const FRAME_LABELS: Record<string, string> = {
   [TOOLS.snapshot]: 'Read', [TOOLS.click]: 'Click', [TOOLS.type]: 'Typed', [TOOLS.press]: 'Key', [TOOLS.navigate]: 'Opened', [TOOLS.screenshot]: 'Screenshot',
+  [TOOLS.select]: 'Chose', [TOOLS.hover]: 'Hover', [TOOLS.scroll]: 'Scroll', [TOOLS.upload]: 'Upload', [TOOLS.dialog]: 'Dialog', [TOOLS.wait]: 'Wait',
+  [TOOLS.console]: 'Console', [TOOLS.network]: 'Network', [TOOLS.eval]: 'Script',
+}
+
+/** A filmstrip's count, as its head says it: "5 steps", and its failures when there are any ("5 steps · 1 failed"). */
+export function stripCount(calls: readonly { result?: { isError?: boolean } | undefined }[]): string {
+  const failed = calls.filter((c) => c.result?.isError).length
+  return `${calls.length} steps${failed ? ` · ${failed} failed` : ''}`
 }
 
 /** A run's browser steps past three: where it was, how many, and a still of the page after each; the rows under a fold. */
@@ -133,7 +216,7 @@ function Filmstrip({ machine, thread, calls }: ToolGroupProps) {
         <GlobeIcon className="row__icon" size={14} aria-hidden />
         <span className="row__label">{working ? 'Using' : 'Used'}</span>
         {lastHost && <span className="row__arg">{lastHost}</span>}
-        <span className="row__meta">{calls.length} steps</span>
+        <span className="row__meta">{stripCount(calls)}</span>
       </button>
       <ol className="browser-strip__frames">
         {all.map(({ call, details }, index) => {

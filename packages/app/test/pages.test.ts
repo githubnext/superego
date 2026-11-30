@@ -5,8 +5,9 @@
 // what the session hears of other sites, and the user's hand on the page winning over the agent's.
 import { describe, expect, it } from 'vitest'
 import { PAGE_EVENTS, RpcError, type PageDrive, type PageEvent, type RpcPeer } from '@superego/protocol'
-import { createPages, type PageHandle } from '../src/main/pages.ts'
-import type { WebViewEvent } from '../src/shared/bridge.ts'
+import { BODY_CAP, createPages, type PageHandle } from '../src/main/pages.ts'
+import { createPageDialogs } from '../src/main/page-dialogs.ts'
+import type { PageDialog, PageDialogAnswer, WebViewEvent } from '../src/shared/bridge.ts'
 
 type Params = Record<string, any>
 type Handler = (params: Params) => unknown
@@ -25,6 +26,9 @@ function fakePage(url: string, handlers: Record<string, Handler> = {}) {
     getTitle: () => 'Ledger',
     isDestroyed: () => false,
     getZoomFactor: () => contents.zoom,
+    /** Script the app runs in the page itself (clearing the agent's marks). */
+    ran: [] as string[],
+    async executeJavaScriptInIsolatedWorld(_world: number, scripts: { code: string }[]) { contents.ran.push(...scripts.map((s) => s.code)) },
     debugger: {
       attaches: 0,
       isAttached: () => attached,
@@ -58,15 +62,22 @@ const DEFAULTS: Record<string, Handler> = {
 }
 
 /** An app serving one daemon (`page.drive`), with a pane's page in it; what the daemon hears, and what the pane is told. */
-function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () => boolean; platform?: NodeJS.Platform } = {}) {
-  const pages = createPages({ revealMs: 120, ...(options.platform ? { platform: options.platform } : {}) })
+function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () => boolean; platform?: NodeJS.Platform; always?: string[] } = {}) {
+  const always = new Set(options.always ?? [])
+  const pages = createPages({ revealMs: 120, ...(options.platform ? { platform: options.platform } : {}), sites: { always: (site) => always.has(site), allowAlways: (site) => { always.add(site) } } })
   const told: WebViewEvent[] = []
   const heard: PageEvent[] = []
+  // The page's dialogs, as its pane draws them; what each was answered.
+  const replies: PageDialogAnswer[] = []
+  const dialogs = createPageDialogs({ changed: () => handle.dialogChanged() })
+  const ask = (dialog: { type: PageDialog['type']; message: string; value?: string }, url = 'http://localhost:5173/') =>
+    dialogs.open({ ...dialog, origin: URL.parse(url)!.origin }, url, (answer) => replies.push(answer))
   let placed = true
   const handle: PageHandle = pages.add({
     contents: page as never, pane: { machine: 'local', thread: 't1', pane: 'p1' },
     placed: () => placed, shown: options.shown ?? (() => placed),
     artifact: (url) => url.startsWith('superego-artifact:'), tell: (event) => told.push(event),
+    dialog: () => dialogs.first(), answerDialog: (id, answer) => dialogs.answer(id, answer),
   })
   let handler: ((drive: PageDrive) => Promise<unknown>) | undefined
   const closers: (() => void)[] = []
@@ -79,12 +90,18 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
   const drive = (op: PageDrive) => handler!(op)
   const attach = (session = 's1') => drive({ op: 'attach', session, thread: 't1', pane: 'p1' })
   const send = (method: string, params?: Params, session = 's1') => drive({ op: 'send', session, method, ...(params ? { params } : {}) }) as Promise<any>
-  return { pages, page, handle, told, heard, drive, attach, send, unplace: () => { placed = false }, close: () => closers.forEach((fn) => fn()) }
+  const allow = (site: string, extra: { always?: boolean; thread?: string } = {}) => drive({ op: 'allow', thread: extra.thread ?? 't1', site, ...(extra.always ? { always: true } : {}) })
+  return { pages, page, handle, told, heard, drive, attach, send, allow, always, ask, replies, dialogs, unplace: () => { placed = false }, close: () => closers.forEach((fn) => fn()) }
 }
 
 const kindOf = async (work: Promise<unknown>) => {
   try { await work } catch (error) { return error instanceof RpcError ? error.kind : `not an RpcError: ${String(error)}` }
   return 'passed'
+}
+/** The site a refusal names, to ask the user about. */
+const siteOfRefusal = async (work: Promise<unknown>) => {
+  try { await work } catch (error) { return error instanceof RpcError ? error.data?.site : undefined }
+  return undefined
 }
 const sentOf = (page: ReturnType<typeof fakePage>, method: string) => page.sent.filter(([m]) => m === method).map(([, p]) => p)
 
@@ -117,7 +134,7 @@ describe('the commands a session may send', () => {
     // The app's own world, or one in a frame of another site's: never.
     expect(await kindOf(app.send('Page.createIsolatedWorld', { frameId: 'main', worldName: 'superego-pages' }))).toBe('not_allowed')
     app.page.handlers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', url: 'http://localhost:5173/' }, childFrames: [{ frame: { id: 'f2', url: 'about:blank' } }] } })
-    expect(await kindOf(app.send('Page.createIsolatedWorld', { frameId: 'gone', worldName: 'mine' }))).toBe('not_local')
+    expect(await kindOf(app.send('Page.createIsolatedWorld', { frameId: 'gone', worldName: 'mine' }))).toBe('not_allowed')
     // The document went: its worlds with it.
     app.page.emit('Runtime.executionContextsCleared', {})
     expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: executionContextId }))).toBe('not_allowed')
@@ -132,29 +149,86 @@ describe('the commands a session may send', () => {
   })
 })
 
-describe('local pages only', () => {
+describe('local pages, and the sites the user allowed', () => {
   it('goes only to local pages, and does nothing on a page elsewhere', async () => {
     const app = setup()
     await app.attach()
-    expect(await kindOf(app.send('Page.navigate', { url: 'https://github.com/settings' }))).toBe('not_local')
+    expect(await kindOf(app.send('Page.navigate', { url: 'https://github.com/settings' }))).toBe('site_not_allowed')
+    expect(await siteOfRefusal(app.send('Page.navigate', { url: 'https://gist.github.com/x' }))).toBe('github.com')
+    expect(await kindOf(app.send('Page.navigate', { url: 'chrome://settings' }))).toBe('not_allowed')
+    expect(await kindOf(app.send('Page.navigate', { url: 'file:///etc/passwd' }))).toBe('not_allowed')
     await app.send('Page.navigate', { url: 'http://localhost:5173/next', frameId: 'f2', transitionType: 'link' })
     expect(sentOf(app.page, 'Page.navigate')).toEqual([{ url: 'http://localhost:5173/next' }])
     app.page.handlers['Page.getNavigationHistory'] = () => ({ currentIndex: 1, entries: [{ id: 1, url: 'https://github.com/settings/tokens?new=ghp_x', title: 'Tokens', userTypedURL: 'https://github.com/settings/tokens?new=ghp_x' }, { id: 2, url: 'http://localhost:5173/', title: 'Ledger' }] })
-    expect(await kindOf(app.send('Page.navigateToHistoryEntry', { entryId: 1 }))).toBe('not_local')
+    expect(await kindOf(app.send('Page.navigateToHistoryEntry', { entryId: 1 }))).toBe('site_not_allowed')
     // Its history says where it's been elsewhere only as far as the site.
     expect((await app.send('Page.getNavigationHistory', {})).entries[0]).toEqual({ id: 1, url: 'https://github.com', title: '', userTypedURL: 'https://github.com' })
     app.page.url = 'https://github.com/'
-    expect(await kindOf(app.send('Accessibility.getFullAXTree', {}))).toBe('not_local')
-    expect(await kindOf(app.send('Page.captureScreenshot', {}))).toBe('not_local')
+    expect(await kindOf(app.send('Accessibility.getFullAXTree', {}))).toBe('site_not_allowed')
+    expect(await kindOf(app.send('Page.captureScreenshot', {}))).toBe('site_not_allowed')
   })
 
-  it("doesn't attach to a page elsewhere", async () => {
+  it("doesn't attach to a page elsewhere, saying which site to ask about, even one the user opened", async () => {
     const app = setup(fakePage('https://mail.google.com/'))
-    expect(await kindOf(app.attach())).toBe('not_local')
+    expect(await kindOf(app.attach())).toBe('site_not_allowed')
+    expect(await siteOfRefusal(app.attach())).toBe('google.com')
     expect(app.page.debugger.isAttached()).toBe(false)
   })
 
-  it('keeps the page on local pages while the agent has it: links, redirects, scripts, refreshes; told', async () => {
+  it('uses a site the user allowed in the thread: its pages, not another thread\'s, nor another site', async () => {
+    const app = setup(fakePage('https://github.com/mikker/ledger'))
+    expect(await app.drive({ op: 'site', thread: 't1', url: 'https://github.com/x' })).toEqual({ site: 'github.com', allowed: false })
+    await app.allow('github.com', { thread: 't2' })
+    expect(await kindOf(app.attach())).toBe('site_not_allowed')
+    await app.allow('github.com')
+    expect(await app.drive({ op: 'site', thread: 't1', url: 'https://api.github.com/x' })).toEqual({ site: 'github.com', allowed: true })
+    expect(await kindOf(app.attach())).toBe('passed')
+    expect(await kindOf(app.send('Accessibility.getFullAXTree', {}))).toBe('passed')
+    expect(await kindOf(app.send('Page.navigate', { url: 'https://gist.github.com/new' }))).toBe('passed')
+    expect(await siteOfRefusal(app.send('Page.navigate', { url: 'https://github.io.evil.com/' }))).toBe('evil.com')
+    expect(app.handle.mayGo('https://github.com/settings')).toBe(true)
+    expect(app.handle.mayGo('https://gitlab.com/')).toBe(false)
+    expect(app.heard.at(-1)).toEqual({ session: 's1', method: PAGE_EVENTS.blocked, params: { what: 'navigation', url: 'https://gitlab.com', site: 'gitlab.com' } })
+    // A local page needs no asking.
+    expect(await app.drive({ op: 'site', thread: 't1', url: 'http://localhost:5173/' })).toEqual({ allowed: true })
+  })
+
+  it('uses a site allowed always, in every thread, kept with the app\'s site permissions', async () => {
+    const app = setup(fakePage('https://linear.app/team'))
+    await app.allow('linear.app', { always: true })
+    expect(app.always.has('linear.app')).toBe(true)
+    expect(await kindOf(app.attach())).toBe('passed')
+    expect(await app.drive({ op: 'site', thread: 'other', url: 'https://linear.app/' })).toEqual({ site: 'linear.app', allowed: true })
+    // Removed in Settings: asked again.
+    app.always.delete('linear.app')
+    expect(await kindOf(app.send('Accessibility.getFullAXTree', {}))).toBe('site_not_allowed')
+  })
+
+  it('takes only a site as one, to allow', async () => {
+    const app = setup()
+    for (const site of ['', 'gist.github.com', 'https://github.com', 'localhost', 'a b']) expect(await kindOf(app.allow(site)), site).toBe('invalid_params')
+  })
+
+  it("keeps each shared host's names apart: one person's pages aren't another's", async () => {
+    const app = setup(fakePage('https://alice.github.io/'))
+    await app.allow('alice.github.io')
+    expect(await kindOf(app.attach())).toBe('passed')
+    expect(await siteOfRefusal(app.send('Page.navigate', { url: 'https://mallory.github.io/' }))).toBe('mallory.github.io')
+  })
+
+  it("treats a frame of another site in an allowed page as that site's: allowed only if it is", async () => {
+    const app = setup(fakePage('https://github.com/'))
+    await app.allow('github.com')
+    await app.attach()
+    app.page.handlers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', url: 'https://github.com/' }, childFrames: [{ frame: { id: 'f2', url: 'https://js.stripe.com/v3' }, childFrames: [{ frame: { id: 'f3', url: 'about:blank' } }] }] } })
+    app.page.handlers['DOM.getNodeForLocation'] = () => ({ backendNodeId: 9, frameId: 'f3' })
+    const click = () => app.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 5, button: 'left', clickCount: 1 })
+    expect(await siteOfRefusal(click())).toBe('stripe.com')
+    await app.allow('stripe.com')
+    expect(await kindOf(click())).toBe('passed')
+  })
+
+  it('keeps the page on pages it may use while the agent has it: links, redirects, scripts, refreshes; told', async () => {
     const app = setup()
     // Nobody driving: the user's page goes anywhere.
     expect(app.handle.mayGo('https://github.com/')).toBe(true)
@@ -162,7 +236,7 @@ describe('local pages only', () => {
     expect(app.handle.mayGo('http://localhost:5173/after-redirect')).toBe(true)
     // A redirect (or a meta refresh, a script setting location) to another site: not while the agent has the page.
     expect(app.handle.mayGo('https://github.com/login/oauth/authorize?code=secret')).toBe(false)
-    expect(app.heard.at(-1)).toEqual({ session: 's1', method: PAGE_EVENTS.blocked, params: { what: 'navigation', url: 'https://github.com' } })
+    expect(app.heard.at(-1)).toEqual({ session: 's1', method: PAGE_EVENTS.blocked, params: { what: 'navigation', url: 'https://github.com', site: 'github.com' } })
   })
 
   it("opens no window in the user's browser for the agent; told", async () => {
@@ -184,12 +258,18 @@ describe('local pages only', () => {
     // Another site's frame runs apart: the point lands on its <iframe>, whose frame the page doesn't have.
     app.page.handlers['DOM.getNodeForLocation'] = (p) => ({ backendNodeId: p.x === 50 ? 40 : 3, frameId: 'main' })
     app.page.handlers['DOM.describeNode'] = (p) => ({ node: p.backendNodeId === 40 ? { backendNodeId: 40, nodeName: 'IFRAME', frameId: 'oopif' } : { backendNodeId: 3, nodeName: 'BUTTON' } })
-    expect(await kindOf(click(50))).toBe('not_local')
+    expect(await kindOf(click(50))).toBe('not_allowed')
     expect(await kindOf(click(10))).toBe('passed')
+    // Electron knows the one frame of another site's there: its site is asked about.
+    app.page.mainFrame.frames = [{ url: 'https://accounts.google.com/frame', frames: [] }]
+    expect(await siteOfRefusal(click(50))).toBe('google.com')
+    app.page.mainFrame.frames = []
     // A frame in its process that went elsewhere (data: in another site's, say): the point is inside it.
     app.page.handlers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', url: 'http://localhost:5173/' }, childFrames: [{ frame: { id: 'f2', url: 'https://bank.example/' }, childFrames: [{ frame: { id: 'f3', url: 'about:blank' } }] }] } })
     app.page.handlers['DOM.getNodeForLocation'] = () => ({ backendNodeId: 9, frameId: 'f3' })
-    expect(await kindOf(click(70))).toBe('not_local')
+    expect(await kindOf(click(70))).toBe('site_not_allowed')
+    // A blank frame of another site's frame is that site's.
+    expect(await siteOfRefusal(click(70))).toBe('bank.example')
     expect(sentOf(app.page, 'Input.dispatchMouseEvent')).toHaveLength(1)
   })
 
@@ -211,10 +291,10 @@ describe('local pages only', () => {
     app.page.handlers['DOM.getContentQuads'] = () => ({ quads: [[100, 1000, 400, 1000, 400, 1200, 100, 1200]] })
     // Below the viewport: the viewport's shot doesn't show it; one of the whole page, or a clip over it, would.
     expect(await kindOf(app.send('Page.captureScreenshot', { format: 'jpeg' }))).toBe('passed')
-    expect(await kindOf(app.send('Page.captureScreenshot', { format: 'jpeg', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 800, height: 3000, scale: 1 } }))).toBe('not_local')
+    expect(await siteOfRefusal(app.send('Page.captureScreenshot', { format: 'jpeg', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 800, height: 3000, scale: 1 } }))).toBe('google.com')
     expect(await kindOf(app.send('Page.captureScreenshot', { format: 'jpeg', clip: { x: 0, y: 0, width: 100, height: 100, scale: 1 } }))).toBe('passed')
     app.page.handlers['DOM.getContentQuads'] = () => ({ quads: [[100, 100, 400, 100, 400, 300, 100, 300]] })
-    expect(await kindOf(app.send('Page.captureScreenshot', { format: 'jpeg' }))).toBe('not_local')
+    expect(await kindOf(app.send('Page.captureScreenshot', { format: 'jpeg' }))).toBe('site_not_allowed')
   })
 })
 
@@ -273,7 +353,7 @@ describe('no secrets, no clipboard', () => {
     expect(await type()).toBe('passed')
     // The focus in a frame of another site's (it runs apart: the page has only its <iframe>).
     app.page.handlers['DOM.describeNode'] = () => ({ node: { backendNodeId: 40, nodeName: 'IFRAME', frameId: 'oopif' } })
-    expect(await type()).toBe('not_local')
+    expect(await kindOf(app.send('Input.insertText', { text: 'hunter2' }))).toBe('not_allowed')
     // In a frame of the page's own, at a password field there.
     app.page.handlers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', url: 'http://localhost:5173/' }, childFrames: [{ frame: { id: 'f2', url: 'http://localhost:5173/inner' } }] } })
     app.page.handlers['Runtime.evaluate'] = (p) => ({ result: { objectId: p.contextId === 901 ? 'inner' : 'focused' } })
@@ -320,10 +400,9 @@ describe('what the session hears', () => {
     app.page.emit('Page.javascriptDialogOpening', { url: 'https://bank.example/', message: 'Your code is 123456', type: 'alert' })
     app.page.emit('Log.entryAdded', { entry: { level: 'error', text: 'from elsewhere', url: 'https://bank.example/x.js' } })
     const heard = app.heard.filter((e) => !e.method.startsWith('superego.'))
-    expect(heard.map((e) => e.method)).toEqual(['Network.requestWillBeSent', 'Network.requestWillBeSent', 'Runtime.executionContextCreated', 'Runtime.consoleAPICalled', 'Page.javascriptDialogOpening'])
+    expect(heard.map((e) => e.method)).toEqual(['Network.requestWillBeSent', 'Network.requestWillBeSent', 'Runtime.executionContextCreated', 'Runtime.consoleAPICalled'])
     expect(heard[0]!.params).toEqual({ requestId: 'r1', type: 'Fetch', request: { url: 'https://api.github.com', method: 'GET' } })
     expect(heard[1]!.params).toEqual({ requestId: 'r2', type: 'Fetch', request: { url: 'http://localhost:5173/api?q=1', method: 'GET' } })
-    expect(heard[4]!.params).toMatchObject({ url: 'https://bank.example', message: '' })
   })
 
   it('hears only that the page loads while it is elsewhere', async () => {
@@ -417,5 +496,131 @@ describe('who has the page', () => {
     expect(await kindOf(app.send('Accessibility.getFullAXTree', {}, 's1'))).toBe('detached')
     app.close()
     expect(app.heard.at(-1)).toMatchObject({ session: 's2', method: PAGE_EVENTS.detached, params: { reason: 'The daemon went.' } })
+  })
+})
+
+describe("the page's own world, files, bodies, dialogs", () => {
+  /** The page's own world in its main frame (context 11) and in a frame of another site's (context 12). */
+  const worlds = (app: ReturnType<typeof setup>) => {
+    app.page.handlers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', url: 'http://localhost:5173/' }, childFrames: [{ frame: { id: 'f2', url: 'https://bank.example/' } }] } })
+    app.page.emit('Runtime.executionContextCreated', { context: { id: 11, origin: 'http://localhost:5173', name: '', auxData: { frameId: 'main', isDefault: true } } })
+    app.page.emit('Runtime.executionContextCreated', { context: { id: 12, origin: 'https://bank.example', name: '', auxData: { frameId: 'f2', isDefault: true } } })
+    app.page.emit('Runtime.executionContextCreated', { context: { id: 13, origin: 'http://localhost:5173', name: 'theirs', auxData: { frameId: 'main', isDefault: false } } })
+  }
+
+  it("evaluates in the page's own world for a value, with no powers beyond the page's", async () => {
+    const app = setup()
+    await app.attach()
+    worlds(app)
+    await app.send('Runtime.evaluate', { expression: 'store.getState()', contextId: 11, awaitPromise: true, includeCommandLineAPI: true, userGesture: true, allowUnsafeEvalBlockedByCSP: true, objectGroup: 'x', returnByValue: false, uniqueContextId: 'elsewhere', replMode: true })
+    expect(sentOf(app.page, 'Runtime.evaluate').at(-1)).toEqual({ expression: 'store.getState()', contextId: 11, awaitPromise: true, returnByValue: true })
+    // Another site's frame's world, another extension's world, none.
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: 12 }))).toBe('site_not_allowed')
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: 13 }))).toBe('not_allowed')
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1' }))).toBe('not_allowed')
+    // Nothing to call on in it: its answer is a value.
+    expect(await kindOf(app.send('Runtime.callFunctionOn', { objectId: 'focused', functionDeclaration: 'function () {}' }))).toBe('not_allowed')
+    // Allowed, the other site's frame is the agent's too.
+    await app.allow('bank.example')
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: 12 }))).toBe('passed')
+    // The page loaded anew: its worlds went.
+    app.page.emit('Runtime.executionContextsCleared', {})
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: 11 }))).toBe('not_allowed')
+  })
+
+  it('puts files only into a file field, named by its backend id', async () => {
+    const app = setup()
+    await app.attach()
+    const put = (params: Params) => kindOf(app.send('DOM.setFileInputFiles', params))
+    app.page.handlers['DOM.describeNode'] = (p) => ({ node: { backendNodeId: p.backendNodeId, nodeName: 'INPUT', attributes: p.backendNodeId === 5 ? ['type', 'file'] : ['type', 'text'] } })
+    expect(await put({ files: ['/tmp/a.csv'], backendNodeId: 6 })).toBe('not_allowed')
+    expect(await put({ files: ['/tmp/a.csv'], nodeId: 5 })).toBe('invalid_params')
+    expect(await put({ files: [], backendNodeId: 5 })).toBe('invalid_params')
+    expect(await put({ files: ['/tmp/a.csv'], backendNodeId: 5, objectId: 'other' })).toBe('passed')
+    expect(sentOf(app.page, 'DOM.setFileInputFiles')).toEqual([{ files: ['/tmp/a.csv'], backendNodeId: 5 }])
+  })
+
+  it("reads a request's body only of a request to a page it may use, capped", async () => {
+    const app = setup()
+    await app.attach()
+    app.page.emit('Network.requestWillBeSent', { requestId: 'r1', type: 'Fetch', request: { url: 'http://localhost:5173/api', method: 'GET' } })
+    app.page.emit('Network.requestWillBeSent', { requestId: 'r2', type: 'Fetch', request: { url: 'https://api.github.com/user', method: 'GET' } })
+    app.page.handlers['Network.getResponseBody'] = () => ({ body: 'x'.repeat(BODY_CAP + 10), base64Encoded: false })
+    expect(await app.send('Network.getResponseBody', { requestId: 'r1' })).toEqual({ body: 'x'.repeat(BODY_CAP), base64Encoded: false, truncated: BODY_CAP + 10 })
+    expect(await kindOf(app.send('Network.getResponseBody', { requestId: 'r2' }))).toBe('site_not_allowed')
+    expect(await kindOf(app.send('Network.getResponseBody', { requestId: 'r9' }))).toBe('not_allowed')
+    expect(sentOf(app.page, 'Network.getResponseBody')).toEqual([{ requestId: 'r1' }])
+  })
+
+  it("hears a request's headers to a page it may use, but none with the user's sign-in or secrets", async () => {
+    const app = setup()
+    await app.attach()
+    const headers = { 'Content-Type': 'application/json', Cookie: 'sid=1', Authorization: 'Bearer x', 'X-CSRF-Token': 't', 'X-Api-Key': 'k', Accept: '*/*' }
+    app.page.emit('Network.requestWillBeSent', { requestId: 'r1', type: 'Fetch', request: { url: 'http://localhost:5173/api', method: 'POST', headers } })
+    app.page.emit('Network.responseReceived', { requestId: 'r1', type: 'Fetch', response: { url: 'http://localhost:5173/api', status: 201, statusText: 'Created', mimeType: 'application/json', headers: { 'Set-Cookie': 'sid=2', 'Cache-Control': 'no-store' } } })
+    app.page.emit('Network.requestWillBeSent', { requestId: 'r2', type: 'Fetch', request: { url: 'https://api.github.com/user', method: 'GET', headers: { Accept: '*/*' } } })
+    const heard = app.heard.filter((e) => e.method.startsWith('Network.')).map((e) => e.params)
+    expect(heard[0]).toMatchObject({ request: { headers: { 'Content-Type': 'application/json', Accept: '*/*' } } })
+    expect(heard[1]).toMatchObject({ response: { status: 201, statusText: 'Created', headers: { 'Cache-Control': 'no-store' } } })
+    expect(heard[2]).toEqual({ requestId: 'r2', type: 'Fetch', request: { url: 'https://api.github.com', method: 'GET' } })
+  })
+
+  it("hears the dialog its pane shows and answers it, but not one another site's frame asked: that's the user's", async () => {
+    const app = setup()
+    // One open before the agent came: heard as it attaches.
+    app.ask({ type: 'confirm', message: 'Delete 3 rows?' })
+    await app.attach()
+    const dialogsHeard = () => app.heard.filter((e) => e.method === PAGE_EVENTS.dialog).map((e) => (e.params as { dialog: unknown }).dialog)
+    expect(dialogsHeard()).toEqual([{ id: 1, type: 'confirm', message: 'Delete 3 rows?', url: 'http://localhost:5173/' }])
+    await app.drive({ op: 'answer', session: 's1', accept: true, dialog: 1 })
+    expect(app.replies).toEqual([{ accept: true }])
+    expect(dialogsHeard().at(-1)).toBeNull()
+    expect(await kindOf(app.drive({ op: 'answer', session: 's1', accept: true }))).toBe('no_dialog')
+    // A prompt, answered with text.
+    app.ask({ type: 'prompt', message: 'Name?', value: 'Ledger' })
+    expect(dialogsHeard().at(-1)).toEqual({ id: 2, type: 'prompt', message: 'Name?', value: 'Ledger', url: 'http://localhost:5173/' })
+    await app.drive({ op: 'answer', session: 's1', accept: true, value: 'Books' })
+    expect(app.replies.at(-1)).toEqual({ accept: true, value: 'Books' })
+    // Another site's frame's: heard without its words, and refused.
+    app.ask({ type: 'confirm', message: 'Transfer 1,000?' }, 'https://bank.example/frame')
+    expect(dialogsHeard().at(-1)).toEqual({ id: 3, type: 'confirm', message: '', url: 'https://bank.example' })
+    expect(await siteOfRefusal(app.drive({ op: 'answer', session: 's1', accept: true }))).toBe('bank.example')
+    expect(app.replies).toHaveLength(2)
+    // An answer meant for one answered meanwhile isn't given to the next.
+    app.dialogs.answer(3, { accept: false })
+    app.ask({ type: 'confirm', message: 'Again?' })
+    expect(await kindOf(app.drive({ op: 'answer', session: 's1', accept: true, dialog: 3 }))).toBe('no_dialog')
+    // Taken over: only the user answers.
+    app.handle.take()
+    expect(await kindOf(app.drive({ op: 'answer', session: 's1', accept: true }))).toBe('detached')
+  })
+
+  it("never answers the page's dialogs through DevTools, nor tells of them that way", async () => {
+    const app = setup()
+    await app.attach()
+    expect(await kindOf(app.send('Page.handleJavaScriptDialog', { accept: true }))).toBe('not_allowed')
+    app.page.emit('Page.javascriptDialogOpening', { url: 'http://localhost:5173/', message: 'x', type: 'confirm' })
+    expect(app.heard.filter((e) => e.method.startsWith('Page.javascriptDialog'))).toEqual([])
+  })
+
+  it('leaves a page asking to stay as the agent takes it elsewhere, telling it; the user is asked', async () => {
+    const app = setup()
+    expect(app.handle.mayLeave()).toBe(false)
+    await app.attach()
+    expect(app.handle.mayLeave()).toBe(true)
+    expect(app.heard.at(-1)).toEqual({ session: 's1', method: PAGE_EVENTS.left, params: { url: 'http://localhost:5173/' } })
+    app.handle.take()
+    expect(app.handle.mayLeave()).toBe(false)
+  })
+
+  it("takes the agent's pointer off the page as its session ends: let go of, or taken over", async () => {
+    const app = setup()
+    await app.attach()
+    await app.drive({ op: 'detach', session: 's1' })
+    expect(app.page.ran).toHaveLength(1)
+    expect(app.page.ran[0]).toContain('superego-agent')
+    await app.attach('s2')
+    app.handle.input('key')
+    expect(app.page.ran).toHaveLength(2)
   })
 })

@@ -32,6 +32,8 @@ export const OFFERED = new Set([
   'process_start', 'process_list', 'process_logs', 'process_wait', 'process_stop', 'process_restart',
   'schedule', 'schedule_list', 'schedule_cancel',
   'browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_navigate', 'browser_screenshot',
+  'browser_select', 'browser_hover', 'browser_scroll', 'browser_upload', 'browser_dialog', 'browser_wait',
+  'browser_console', 'browser_network', 'browser_eval',
 ])
 
 /**

@@ -5,16 +5,26 @@
 // - Which page: the one of the thread's pane on the machine asking, in a window, placed. Acting in it or taking it
 //   somewhere also needs it in the user's sight (nothing of the window's over it, not scrolled partly away): asked to
 //   be brought into view first (its pane brought forward and scrolled to, in the thread shown), refused if it isn't.
-// - Which commands: PAGE_COMMANDS. Script only in worlds the session made (`Page.createIsolatedWorld`), on objects it
-//   was handed there: never the page's own world. A world of the session's own still reads what script in the page
-//   can (its DOM, field values, storage of its origin, cookies without HttpOnly): the site rule below is what bounds
-//   that. `Page.reload` takes no script to run (`scriptToEvaluateOnLoad` would, in the page's world).
-// - Which sites: local pages only (`localPage`: this computer and its network) and the thread's HTML files, and that
-//   for each frame a command reaches, not only the page's: a click lands, a key types, a screenshot shows only in
-//   frames of local pages (a local page can frame a site the user is signed in to). While the agent has the page it
-//   doesn't leave them (a link, a redirect, a script), nor opens windows in the user's browser; it's told so instead.
-//   What the page does elsewhere (a request's address, a frame's, a dialog's or the console's words from another site)
-//   reaches the session as the address's origin at most.
+// - Which commands: PAGE_COMMANDS. Script in worlds the session made (`Page.createIsolatedWorld`), on objects it was
+//   handed there; and, deliberately, `Runtime.evaluate` in a page's own world (its default context, in a frame the
+//   agent may use) for a value alone, with nothing beyond the page's own powers (PAGE_WORLD_PARAMS: no command line
+//   API, no user gesture, no CSP bypass). Script either way reads what the page's can (its DOM, field values, storage
+//   of its origin, cookies without HttpOnly): the site rule below is what bounds that. `Page.reload` takes no script to
+//   run (`scriptToEvaluateOnLoad` would, in the page's world). Files go into a file field only (`DOM.setFileInputFiles`;
+//   the daemon keeps them to the thread's folder). A request's body only of a request to a page the agent may use,
+//   capped (BODY_CAP).
+// - Which sites: local pages (`localPage`: this computer and its network), the thread's HTML files, and the sites
+//   (`siteOf`) the user let the agent use, in that thread (`allow`) or always (Settings → Site permissions, `sites`);
+//   and that for each frame a command reaches, not only the page's: a click lands, a key types, a screenshot shows only
+//   in frames of those (a page can frame a site the user is signed in to; a frame of another site is its own). One
+//   not allowed is refused saying which (`site_not_allowed`, `{ site }`), for the daemon to ask the user. While the
+//   agent has the page it doesn't leave them (a link, a redirect, a script), nor opens windows in the user's browser;
+//   it's told so instead. What the page does elsewhere (a request's address, a frame's, a dialog's or the console's
+//   words from another site) reaches the session as the address's origin at most, and a request's headers never
+//   carry its cookies or credentials (SECRET_HEADER).
+// - Dialogs: the page's are drawn by its pane (page-dialogs.ts), not answered through DevTools. The session hears of
+//   the one shown (PAGE_EVENTS.dialog; another site's frame's without its words) and answers it (`answer`), unless it's
+//   another site's frame's: that's the user's. A page asking to stay as the agent takes it elsewhere is left (told).
 // - Never the user's secrets or clipboard: no typing (a key, inserted text) while the focus is in a password, one-time
 //   code or card field (`secretField`), looked for where the focus really is (through frames and shadow roots), nor in
 //   a frame of another site's; no key that copies, cuts or pastes on any platform (`clipboardKey`), no editing command
@@ -28,10 +38,10 @@
 // session's, and a still's (`hold` / `release`, for web-views.ts's screenshot fallback). DevTools itself coexists.
 import type { WebContents } from 'electron'
 import {
-  attributesOf, clipboardKey, KEY_COMMANDS, localPage, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, RpcError, secretField,
-  type Json, type PageBlocked, type PageDrive, type PageEvent, type PageInfo, type RpcPeer,
+  AGENT_MARKS, attributesOf, clipboardKey, KEY_COMMANDS, localPage, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, secretField, siteOf,
+  type Json, type PageBlocked, type PageDialogInfo, type PageDrive, type PageEvent, type PageInfo, type PageSite, type RpcPeer,
 } from '@superego/protocol'
-import type { Driving, WebViewEvent, WebViewPane } from '../shared/bridge.ts'
+import type { Driving, PageDialog, PageDialogAnswer, WebViewEvent, WebViewPane } from '../shared/bridge.ts'
 
 /** How long a page has to answer a command before it's given up on: a hidden or wedged page never answers input. */
 export const COMMAND_TIMEOUT = 10_000
@@ -41,8 +51,14 @@ const ECHO_MS = 100
 export const REVEAL_MS = 1_500
 /** The world the app reads the page from itself (where the focus is): never a session's. */
 const APP_WORLD = 'superego-pages'
+/** The isolated world (Electron's numbering) the app clears a session's marks from. */
+const MARKS_WORLD = 1002
 /** The commands that act in the page or take it somewhere: only in the user's sight. */
-const IN_SIGHT = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText', 'Page.navigate', 'Page.reload', 'Page.navigateToHistoryEntry'])
+const IN_SIGHT = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText', 'Page.navigate', 'Page.reload', 'Page.navigateToHistoryEntry', 'DOM.setFileInputFiles'])
+/** How much of a request's body a session is given (characters): past it, cut, and said to be. */
+export const BODY_CAP = 64_000
+/** A request's or response's header that carries the user's sign-in or other secrets: never told. */
+const SECRET_HEADER = /cookie|authori[sz]ation|auth|token|secret|session|api-?key|csrf|xsrf|signature|password|credential/i
 /** The key events that do something (an up only ends one). */
 const KEY_DOWNS = new Set(['keyDown', 'rawKeyDown', 'char'])
 /** The fields of an event or result that are addresses: said as their origin when they're beyond the local pages. */
@@ -62,6 +78,10 @@ export type HostedPage = {
   /** Whether a URL is one of the app's own HTML files' (an artifact's), which the agent may drive too. */
   artifact(url: string): boolean
   tell(event: WebViewEvent): void
+  /** The dialog its pane shows now, and the address of the frame that asked it. */
+  dialog(): { dialog: PageDialog; url: string } | undefined
+  /** Answer dialog `id`: false if it isn't waiting. */
+  answerDialog(id: number, answer: PageDialogAnswer): boolean
 }
 
 /** What web-views.ts tells the broker of a page, and asks of it. */
@@ -78,6 +98,10 @@ export type PageHandle = {
   /** The user's Take over and Hand back, from the pane. */
   take(): void
   handBack(): void
+  /** The dialog its pane shows changed (one opened, or was answered): the session hears it. */
+  dialogChanged(): void
+  /** The page asks to stay as it's left: whether it's left, as the agent has it (told so). */
+  mayLeave(): boolean
   /** The page is gone: its session ends. */
   close(): void
 }
@@ -89,8 +113,10 @@ type Session = {
   /** The execution contexts it made (`Page.createIsolatedWorld`), and the remote objects it was handed in them. */
   worlds: Set<number>
   objects: Set<string>
-  /** The page's execution contexts, by id: their origin, to tell what the console says from where. */
-  contexts: Map<number, string>
+  /** The page's execution contexts, by id: their origin (to tell what the console says from where), their frame, whether it's the frame's own world. */
+  contexts: Map<number, { origin: string; frameId?: string; page: boolean }>
+  /** The requests the page made, by id: where to (whether their bodies may be read). */
+  requests: Map<string, string>
 }
 
 type Entry = HostedPage & {
@@ -116,15 +142,33 @@ type Box = { x: number; y: number; width: number; height: number }
 
 export type Pages = ReturnType<typeof createPages>
 
+/** The sites the user let the agent use in every thread (Settings → Site permissions), kept with the app's. */
+export type AgentSites = {
+  always(site: string): boolean
+  /** "Always allow": kept. */
+  allowAlways(site: string): void
+}
+
 export type PagesOptions = {
   /** The platform the pages run on: a middle click pastes the selection on Linux. */
   platform?: NodeJS.Platform
   /** How long a page out of sight has to come into it (REVEAL_MS). */
   revealMs?: number
+  /** The sites the agent may use always. None: none. */
+  sites?: AgentSites
 }
 
-export function createPages({ platform = process.platform, revealMs = REVEAL_MS }: PagesOptions = {}) {
+export function createPages({ platform = process.platform, revealMs = REVEAL_MS, sites }: PagesOptions = {}) {
   const pages = new Set<Entry>()
+  /** The sites the user let the agent use in a thread (`allow`), by machine and thread: until the app quits. */
+  const grants = new Map<string, Set<string>>()
+  const threadKey = (machine: string, thread: string) => `${machine}\n${thread}`
+  /** Whether the agent may use a page at `url` in `machine`'s `thread`, without asking: local, or of a site allowed. */
+  const allowedIn = (machine: string, thread: string, url: string) => {
+    if (localPage(url)) return true
+    const site = siteOf(url)
+    return Boolean(site && (grants.get(threadKey(machine, thread))?.has(site) || sites?.always(site)))
+  }
 
   /** Hold the page's one DevTools attachment (attaching it if nobody does). */
   function hold(contents: WebContents) {
@@ -144,15 +188,27 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
     entry.tell({ type: 'driving', driving })
   }
 
-  /** End `entry`'s session, telling its daemon why (`PAGE_EVENTS`). */
-  function end(entry: Entry, method: string, params?: Json) {
-    const session = entry.session
-    if (!session) return
+  /** Let go of `entry`'s session: what it drew in the page goes with it (AGENT_MARKS). */
+  function letGo(entry: Entry) {
     entry.session = undefined
     entry.pressed = undefined
     entry.offMessage?.()
     entry.offMessage = undefined
-    if (!entry.contents.isDestroyed()) release(entry.contents)
+    if (entry.contents.isDestroyed()) return
+    release(entry.contents)
+    entry.contents.executeJavaScriptInIsolatedWorld(MARKS_WORLD, [{ code: `document.querySelectorAll(${JSON.stringify(AGENT_MARKS)}).forEach((mark) => mark.remove())` }])
+      .catch((error: unknown) => {
+        // A page going elsewhere (or gone) meanwhile takes them with it: nothing left to clear.
+        if (contentsGone(entry.contents, error)) return
+        console.error('Clearing the agent\'s pointer from the page:', error)
+      })
+  }
+
+  /** End `entry`'s session, telling its daemon why (`PAGE_EVENTS`). */
+  function end(entry: Entry, method: string, params?: Json) {
+    const session = entry.session
+    if (!session) return
+    letGo(entry)
     session.notify({ session: session.id, method, ...(params !== undefined ? { params } : {}) })
     telling(entry)
   }
@@ -169,8 +225,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
     telling(entry)
   }
 
-  /** Whether the page at `url` is one the agent may drive. */
-  const drivable = (entry: Entry, url: string) => localPage(url) || entry.artifact(url)
+  /** Whether the page at `url` is one the agent may drive: local, the thread's file, a site allowed, or blank. */
+  const drivable = (entry: Entry, url: string) => url === 'about:blank' || entry.artifact(url) || allowedIn(entry.pane.machine, entry.pane.thread, url)
   /** Whether a frame at `url` may be: a local page's, or one its parent made (blank, `srcdoc`, `data:`) in one. */
   const frameOk = (entry: Entry, url: string, parentOk: boolean) => {
     const scheme = URL.parse(url)?.protocol ?? ''
@@ -180,8 +236,15 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
   }
   /** An address as the session may hear it: whole if it's a local page's, else only its origin. */
   const said = (entry: Entry, url: string) => !url || frameOk(entry, url, true) ? url : originOf(url)
-  const notLocal = (url: string) => new RpcError('not_local', `Not yet: only pages on this computer or its network can be driven, and the page is at ${hostOf(url)}.`, { hint: 'Ask the user to use it, or go to a local page (browser_navigate).' })
-  const notLocalFrame = (url: string | undefined, what: string) => new RpcError('not_local', `${what} a frame of another site's${url ? ` (${hostOf(url)})` : ''}, which can't be driven: only pages on this computer or its network can.`, { hint: 'Ask the user to use it.' })
+  const notLocal = (url: string) => refusal(url, 'The page is')
+  /**
+   * A frame the agent may not use, said by its address; one whose address the page's process doesn't know (another
+   * site's, run apart) by the only such frame's, if there's one, so the user can be asked about its site.
+   */
+  const notLocalFrame = (url: string | undefined, what: string, entry?: Entry) => {
+    const foreign = entry && !url ? foreignFrames(entry) : []
+    return refusal(url || (foreign.length === 1 ? foreign[0] : undefined), `${what} a frame`)
+  }
 
   /** A command to the page, as the app sends it: no rules (the app's own), within COMMAND_TIMEOUT. */
   async function command(entry: Entry, method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
@@ -203,13 +266,15 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
   async function framesOf(entry: Entry): Promise<Map<string, FrameInfo>> {
     const { frameTree } = await command(entry, 'Page.getFrameTree', {}) as { frameTree: FrameTree }
     const out = new Map<string, FrameInfo>()
-    const walk = (tree: FrameTree, parentOk: boolean | undefined) => {
+    // A frame its parent made (blank, `srcdoc`, `data:`) is said by its parent's address.
+    const walk = (tree: FrameTree, parentOk: boolean | undefined, parentUrl: string) => {
       const url = tree.frame.url ?? ''
       const ok = parentOk === undefined ? drivable(entry, url) : frameOk(entry, url, parentOk)
-      out.set(tree.frame.id, { id: tree.frame.id, url, ok })
-      for (const child of tree.childFrames ?? []) walk(child, ok)
+      const said = parentOk !== undefined && (!url || /^(about|data):/.test(url)) ? parentUrl : url
+      out.set(tree.frame.id, { id: tree.frame.id, url: said, ok })
+      for (const child of tree.childFrames ?? []) walk(child, ok, said)
     }
-    walk(frameTree, undefined)
+    walk(frameTree, undefined, '')
     return out
   }
 
@@ -243,10 +308,10 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
     if (backendNodeId === undefined) return
     const frames = await framesOf(entry)
     const frame = frameId ? frames.get(frameId) : undefined
-    if (!frame?.ok) throw notLocalFrame(frame?.url, 'That point is in')
+    if (!frame?.ok) throw notLocalFrame(frame?.url, 'That point is in', entry)
     const { node } = await command(entry, 'DOM.describeNode', { backendNodeId }) as { node: DomNode }
     // A frame itself, run apart from the page (another site's), or of a site not to drive.
-    if (node.frameId && !frames.get(node.frameId)?.ok) throw notLocalFrame(frames.get(node.frameId)?.url, 'That point is in')
+    if (node.frameId && !frames.get(node.frameId)?.ok) throw notLocalFrame(frames.get(node.frameId)?.url, 'That point is in', entry)
   }
 
   /**
@@ -269,7 +334,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
         }
         if (node.frameId) {
           const frame = frames.get(node.frameId)
-          if (!frame?.ok) throw notLocalFrame(frame?.url, 'The focus is in')
+          if (!frame?.ok) throw notLocalFrame(frame?.url, 'The focus is in', entry)
           context = await worldOf(frame.id)
           ;({ result } = await command(entry, 'Runtime.evaluate', { expression: 'document.activeElement', contextId: context, ...group }) as { result?: { objectId?: string } })
           continue
@@ -315,7 +380,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
       for (const quad of quads) {
         const xs = [quad[0]!, quad[2]!, quad[4]!, quad[6]!], ys = [quad[1]!, quad[3]!, quad[5]!, quad[7]!]
         const box = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }
-        if (box.width > 0 && box.height > 0 && overlaps(box, area)) throw notLocalFrame(owner.url || undefined, 'The screenshot would show')
+        if (box.width > 0 && box.height > 0 && overlaps(box, area)) throw notLocalFrame(owner.url || undefined, 'The screenshot would show', entry)
       }
     }
   }
@@ -350,7 +415,20 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
       const to = entries.find((e) => e.id === params?.entryId)?.url
       if (!to || !drivable(entry, to)) throw notLocal(to ?? 'another page')
     } else if (method !== 'Page.getNavigationHistory' && !drivable(entry, url)) throw notLocal(url)
-    if (PAGE_SCRIPT_COMMANDS.has(method)) checkWorld(session, method, params)
+    let pageWorld = false
+    if (PAGE_SCRIPT_COMMANDS.has(method)) {
+      const world = await checkWorld(session, method, params)
+      pageWorld = world === 'page'
+      // The page's own world: the script and how to wait for it, answered by value.
+      if (world === 'page') args = { ...Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => PAGE_WORLD_PARAMS.has(key))), returnByValue: true }
+    }
+    if (method === 'DOM.setFileInputFiles') args = await checkFiles(entry, params)
+    if (method === 'Network.getResponseBody' || method === 'Network.getRequestPostData') {
+      const to = session.requests.get(String(params?.requestId ?? ''))
+      if (!to) throw new RpcError('not_allowed', 'No request of the page\'s by that id (or it was another site\'s).')
+      if (!frameOk(entry, to, true)) throw refusal(to, 'That request went to')
+      args = { requestId: params?.requestId }
+    }
     // Loaded again as it is: no script of the session's in the page's own world (`scriptToEvaluateOnLoad`).
     if (method === 'Page.reload') args = params?.ignoreCache === true ? { ignoreCache: true } : {}
     if (method === 'Page.createIsolatedWorld') {
@@ -387,10 +465,12 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
       // What it did, it did on the page as it was: one that went elsewhere meanwhile (a click just sent, a redirect)
       // isn't answered for.
       if ((method.startsWith('Input.') || method === 'Page.captureScreenshot') && !drivable(entry, entry.contents.getURL())) throw notLocal(entry.contents.getURL())
-      if (method === 'Page.captureScreenshot' && foreignFrames(entry).length > before) throw notLocalFrame(undefined, 'The screenshot may show')
+      if (method === 'Page.captureScreenshot' && foreignFrames(entry).length > before) throw notLocalFrame(undefined, 'The screenshot may show', entry)
       if (method === 'Page.createIsolatedWorld' && typeof result?.executionContextId === 'number') session.worlds.add(result.executionContextId)
       const object = (method === 'DOM.resolveNode' ? result?.object : method.startsWith('Runtime.') ? result?.result : undefined) as { objectId?: string } | undefined
-      if (object?.objectId) session.objects.add(object.objectId)
+      // An object of the page's own world is never the session's to call on.
+      if (object?.objectId && !pageWorld) session.objects.add(object.objectId)
+      if (method === 'Network.getResponseBody' || method === 'Network.getRequestPostData') return capBody(result)
       // The page's own answers that say where it's been (its history, its frames): beyond the local pages, an origin.
       return result ? method.startsWith('Page.') ? redact(entry, result) : result : null
     } finally {
@@ -409,15 +489,33 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
     if (clipboardKey(params ?? {})) throw new RpcError('not_allowed', 'Keys that copy, cut or paste aren\'t sent: the clipboard is the user\'s.', { hint: 'Type the text itself (browser_type).' })
   }
 
-  /** Script runs only in the session's own worlds, on objects it was handed there. */
-  function checkWorld(session: Session, method: string, params: Record<string, unknown> | undefined) {
+  /**
+   * Script runs in the session's own worlds, on objects it was handed there (`'own'`); or, `Runtime.evaluate` alone, in
+   * the page's own world of a frame the agent may use (`'page'`), answered by value.
+   */
+  async function checkWorld(session: Session, method: string, params: Record<string, unknown> | undefined): Promise<'own' | 'page'> {
     const context = method === 'Runtime.evaluate' ? params?.contextId : method === 'DOM.resolveNode' ? params?.executionContextId : params?.executionContextId
     const object = method === 'Runtime.callFunctionOn' ? params?.objectId : undefined
     const args = method === 'Runtime.callFunctionOn' ? (params?.arguments as { objectId?: string }[] | undefined) ?? [] : []
     const ours = (typeof context === 'number' && session.worlds.has(context)) || (typeof object === 'string' && session.objects.has(object) && context === undefined)
-    if (!ours || args.some((a) => a.objectId !== undefined && !session.objects.has(a.objectId))) {
-      throw new RpcError('not_allowed', `${method} runs only in a world the session made (Page.createIsolatedWorld).`)
+    if (ours && !args.some((a) => a.objectId !== undefined && !session.objects.has(a.objectId))) return 'own'
+    const page = method === 'Runtime.evaluate' && typeof context === 'number' ? session.contexts.get(context) : undefined
+    if (page?.page && page.frameId) {
+      const frame = (await framesOf(session.page)).get(page.frameId)
+      if (!frame?.ok) throw notLocalFrame(frame?.url, 'That world is in')
+      return 'page'
     }
+    throw new RpcError('not_allowed', `${method} runs only in a world the session made (Page.createIsolatedWorld), or for a value in a page's own world (its frame's default context).`)
+  }
+
+  /** Files for a file field (`DOM.setFileInputFiles`): only an `<input type=file>`, named by its backend id; the files as given. */
+  async function checkFiles(entry: Entry, params: Record<string, unknown> | undefined): Promise<Record<string, unknown>> {
+    const files = params?.files
+    if (!Array.isArray(files) || !files.length || files.some((f) => typeof f !== 'string')) throw new RpcError('invalid_params', 'Files are a list of paths.')
+    if (typeof params?.backendNodeId !== 'number') throw new RpcError('invalid_params', 'A file field is named by its backendNodeId.')
+    const { node } = await command(entry, 'DOM.describeNode', { backendNodeId: params.backendNodeId }) as { node: DomNode }
+    if (node.nodeName !== 'INPUT' || attributesOf(node.attributes).type?.toLowerCase() !== 'file') throw new RpcError('not_allowed', 'Files go only into a file field (<input type=file>).')
+    return { files, backendNodeId: params.backendNodeId }
   }
 
   /** `value` with every address beyond the local pages said as its origin (and a history entry's title left out). */
@@ -445,10 +543,20 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
    */
   function heard(entry: Entry, session: Session, method: string, params: Record<string, unknown>): Record<string, unknown> | undefined {
     if (method === 'Runtime.executionContextCreated') {
-      const context = params.context as { id?: number; origin?: string; name?: string } | undefined
-      if (typeof context?.id === 'number') session.contexts.set(context.id, context.origin ?? '')
+      const context = params.context as { id?: number; origin?: string; name?: string; auxData?: { frameId?: string; isDefault?: boolean } } | undefined
+      if (typeof context?.id === 'number') {
+        session.contexts.set(context.id, { origin: context.origin ?? '', page: context.auxData?.isDefault === true, ...(context.auxData?.frameId ? { frameId: context.auxData.frameId } : {}) })
+      }
       // The app's own world isn't the session's to know of.
       if (context?.name === APP_WORLD) return undefined
+    }
+    if (method === 'Network.requestWillBeSent') {
+      const to = (params.request as { url?: string } | undefined)?.url
+      if (typeof params.requestId === 'string' && to) {
+        session.requests.set(params.requestId, to)
+        // The newest only: a page polling for hours doesn't grow it without end.
+        if (session.requests.size > 2000) session.requests.delete(session.requests.keys().next().value!)
+      }
     }
     if (method === 'Runtime.executionContextDestroyed') session.contexts.delete(params.executionContextId as number)
     if (method === 'Runtime.executionContextsCleared') session.contexts.clear()
@@ -457,18 +565,18 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
     if (!drivable(entry, entry.contents.getURL()) && !ELSEWHERE.has(method)) return undefined
     if (method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown') {
       const context = (method === 'Runtime.consoleAPICalled' ? params.executionContextId : (params.exceptionDetails as { executionContextId?: number } | undefined)?.executionContextId) as number | undefined
-      const origin = context === undefined ? undefined : session.contexts.get(context)
+      const origin = context === undefined ? undefined : session.contexts.get(context)?.origin
       if (origin && origin !== 'null' && !frameOk(entry, origin, true)) return undefined
     }
     if (method === 'Log.entryAdded') {
       const url = (params.entry as { url?: string } | undefined)?.url
       if (url && !frameOk(entry, url, true)) return undefined
     }
-    if (method === 'Page.javascriptDialogOpening' && typeof params.url === 'string' && !frameOk(entry, params.url, true)) {
-      return redact(entry, { ...params, message: '', defaultPrompt: '' }) as Record<string, unknown>
-    }
+    // The page's dialogs are its pane's (PAGE_EVENTS.dialog), never DevTools' to answer.
+    if (method.startsWith('Page.javascriptDialog')) return undefined
     if (method.startsWith('Network.')) {
-      const told = network(method, params)
+      const to = typeof params.requestId === 'string' ? session.requests.get(params.requestId) : undefined
+      const told = network(method, params, Boolean(to && frameOk(entry, to, true)))
       return told && redact(entry, told) as Record<string, unknown>
     }
     return redact(entry, params) as Record<string, unknown>
@@ -493,11 +601,21 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
     }
   }
 
+  /** The dialog its pane shows now, as the session hears of it: another site's frame's without its words. */
+  function dialogInfo(entry: Entry): PageDialogInfo | null {
+    const shown = entry.dialog()
+    if (!shown) return null
+    const { dialog, url } = shown
+    const ok = frameOk(entry, url, true)
+    return { id: dialog.id, type: dialog.type, message: ok ? dialog.message : '', ...(ok && dialog.value !== undefined ? { value: dialog.value } : {}), url: said(entry, url) }
+  }
+
   /** Tell the session what the page tried and wasn't let. */
   function blocked(entry: Entry, what: PageBlocked['what'], url: string) {
     const session = entry.session
     if (!session) return
-    session.notify({ session: session.id, method: PAGE_EVENTS.blocked, params: { what, url: said(entry, url) } satisfies PageBlocked })
+    const site = what === 'navigation' ? siteOf(url) : undefined
+    session.notify({ session: session.id, method: PAGE_EVENTS.blocked, params: { what, url: said(entry, url), ...(site ? { site } : {}) } satisfies PageBlocked })
   }
 
   return {
@@ -532,6 +650,16 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
         },
         take: () => take(entry),
         handBack: () => handBack(entry),
+        dialogChanged() {
+          const session = entry.session
+          if (session) session.notify({ session: session.id, method: PAGE_EVENTS.dialog, params: { dialog: dialogInfo(entry) } as Json })
+        },
+        mayLeave() {
+          const session = entry.session
+          if (!session || entry.taken) return false
+          session.notify({ session: session.id, method: PAGE_EVENTS.left, params: { url: said(entry, entry.contents.getURL()) } })
+          return true
+        },
         close() {
           end(entry, PAGE_EVENTS.detached, { reason: 'The page closed.' })
           pages.delete(entry)
@@ -561,11 +689,14 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
             // Another session (the agent's from before its daemon restarted) gives way.
             end(entry, PAGE_EVENTS.detached, { reason: 'Another session took the page.' })
             hold(entry.contents)
-            const session: Session = { id: drive.session, page: entry, notify, worlds: new Set(), objects: new Set(), contexts: new Map() }
+            const session: Session = { id: drive.session, page: entry, notify, worlds: new Set(), objects: new Set(), contexts: new Map(), requests: new Map() }
             entry.session = session
             sessions.set(session.id, session)
             listen(entry, session)
             telling(entry)
+            // A dialog already open: the session hears of it at once.
+            const open = dialogInfo(entry)
+            if (open) notify({ session: session.id, method: PAGE_EVENTS.dialog, params: { dialog: open } as Json })
             return { url, title: entry.contents.getTitle() } satisfies PageInfo
           }
           case 'send': {
@@ -577,17 +708,42 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
             const session = sessions.get(drive.session)
             sessions.delete(drive.session)
             if (session && session.page.session === session) {
-              session.page.session = undefined
-              session.page.pressed = undefined
-              session.page.offMessage?.()
-              session.page.offMessage = undefined
-              if (!session.page.contents.isDestroyed()) release(session.page.contents)
+              letGo(session.page)
               telling(session.page)
             }
             return null
           }
+          case 'answer': {
+            const session = sessions.get(drive.session)
+            if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
+            const entry = session.page
+            if (entry.taken) throw takenOver()
+            const shown = entry.dialog()
+            if (!shown) throw new RpcError('no_dialog', 'No dialog is open on the page.')
+            if (!frameOk(entry, shown.url, true)) throw refusal(shown.url, 'That dialog is from a frame')
+            if (drive.dialog !== undefined && drive.dialog !== shown.dialog.id) throw new RpcError('no_dialog', 'That dialog was answered already.')
+            entry.answerDialog(shown.dialog.id, { accept: drive.accept === true, ...(typeof drive.value === 'string' ? { value: drive.value } : {}) })
+            return null
+          }
           case 'handBack': {
             for (const entry of pages) if (entry.pane.machine === machine && entry.pane.thread === drive.thread && (!drive.pane || entry.pane.pane === drive.pane)) handBack(entry)
+            return null
+          }
+          case 'site': {
+            const site = siteOf(String(drive.url ?? ''))
+            return { ...(site ? { site } : {}), allowed: allowedIn(machine, drive.thread, String(drive.url ?? '')) } satisfies PageSite
+          }
+          case 'allow': {
+            // The user's answer to the daemon's ask (the thread's question): theirs to give, never an extension's.
+            const site = String(drive.site ?? '')
+            if (!site || siteOf(`https://${site}/`) !== site) throw new RpcError('invalid_params', `Not a site: ${site}`)
+            if (drive.always) {
+              if (!sites) throw new RpcError('not_allowed', 'Sites can\'t be allowed always here.')
+              sites.allowAlways(site)
+            } else {
+              const key = threadKey(machine, drive.thread)
+              grants.set(key, new Set([...grants.get(key) ?? [], site]))
+            }
             return null
           }
           default: throw new RpcError('invalid_params', `No page.drive op ${String((drive as { op?: unknown })?.op)}`)
@@ -600,20 +756,46 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS 
 /** What a session hears while the page itself is elsewhere: that it loads, and where to (an origin). */
 const ELSEWHERE = new Set(['Page.frameNavigated', 'Page.frameStartedLoading', 'Page.frameStoppedLoading', 'Page.loadEventFired', 'Page.domContentEventFired', 'Runtime.executionContextsCleared'])
 
+/** Whether `error` is the page's document (or the page) going while the app ran script in it. */
+const contentsGone = (contents: WebContents, error: unknown) => contents.isDestroyed() || /disposed|destroyed|navigat/i.test(error instanceof Error ? error.message : String(error))
 const takenOver = () => new RpcError('taken_over', 'The user took over the page.', { hint: 'Wait for them (ask_user) before going on.' })
+/**
+ * Why the agent can't use what's at `url` (`what` it is: "The page is"): a site the user hasn't let it use, said so
+ * the daemon can ask them (`site_not_allowed`, `{ site }`); or what isn't a web page at all.
+ */
+function refusal(url: string | undefined, what: string): RpcError {
+  const site = url ? siteOf(url) : undefined
+  if (site) return new RpcError('site_not_allowed', `${what} on ${site}, which the user hasn't let the agent use in this thread.`, { hint: 'Ask them to allow it.', data: { site } })
+  return new RpcError('not_allowed', `${what} ${url ? `at ${hostOf(url)}` : 'of another site'}, which the agent can't use.`, { hint: 'Ask the user to use it.' })
+}
+/** A request's body as a session is given it: within BODY_CAP. */
+function capBody(result: Record<string, unknown> | undefined) {
+  const body = typeof result?.body === 'string' ? result.body : typeof result?.postData === 'string' ? result.postData : ''
+  const key = typeof result?.postData === 'string' ? 'postData' : 'body'
+  return { [key]: body.length > BODY_CAP ? body.slice(0, BODY_CAP) : body, base64Encoded: result?.base64Encoded === true, ...(body.length > BODY_CAP ? { truncated: body.length } : {}) }
+}
+/** Headers as a session hears them: none that carry the user's sign-in or other secrets. */
+function safeHeaders(headers: unknown): Record<string, string> | undefined {
+  if (!headers || typeof headers !== 'object') return undefined
+  return Object.fromEntries(Object.entries(headers as Record<string, unknown>).filter(([name, value]) => typeof value === 'string' && !SECRET_HEADER.test(name)).map(([name, value]) => [name, String(value).slice(0, 500)]))
+}
 const notShown = () => new RpcError('not_shown', "The page isn't showing in a window now, so it can't be used.", { hint: 'Ask the user to open the thread in the app.' })
 const hostOf = (url: string) => URL.parse(url)?.host || url
 /** An address's origin (`https://github.com`), or nothing for one without (a `mailto:`). */
 const originOf = (url: string) => { const origin = URL.parse(url)?.origin; return origin && origin !== 'null' ? origin : '' }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
-/** A network event as a session hears it: which request, where to, how it went; no headers, cookies or bodies. */
-function network(method: string, params: Record<string, unknown>): Record<string, unknown> | undefined {
-  const request = params.request as { url?: string; method?: string } | undefined
-  const response = params.response as { url?: string; status?: number; mimeType?: string } | undefined
+/**
+ * A network event as a session hears it: which request, where to, how it went; its headers (`ok`: to a page the agent
+ * may use) but none with a secret (`safeHeaders`), never a body.
+ */
+function network(method: string, params: Record<string, unknown>, ok: boolean): Record<string, unknown> | undefined {
+  const request = params.request as { url?: string; method?: string; headers?: unknown } | undefined
+  const response = params.response as { url?: string; status?: number; statusText?: string; mimeType?: string; headers?: unknown } | undefined
+  const headers = (given: unknown) => { const safe = ok ? safeHeaders(given) : undefined; return safe && Object.keys(safe).length ? { headers: safe } : {} }
   switch (method) {
-    case 'Network.requestWillBeSent': return { requestId: params.requestId, type: params.type, timestamp: params.timestamp, request: { url: request?.url, method: request?.method } }
-    case 'Network.responseReceived': return { requestId: params.requestId, type: params.type, timestamp: params.timestamp, response: { url: response?.url, status: response?.status, mimeType: response?.mimeType } }
+    case 'Network.requestWillBeSent': return { requestId: params.requestId, type: params.type, timestamp: params.timestamp, request: { url: request?.url, method: request?.method, ...headers(request?.headers) } }
+    case 'Network.responseReceived': return { requestId: params.requestId, type: params.type, timestamp: params.timestamp, response: { url: response?.url, status: response?.status, statusText: response?.statusText, mimeType: response?.mimeType, ...headers(response?.headers) } }
     case 'Network.loadingFinished': return { requestId: params.requestId, timestamp: params.timestamp }
     case 'Network.loadingFailed': return { requestId: params.requestId, timestamp: params.timestamp, errorText: params.errorText, canceled: params.canceled }
     default: return undefined

@@ -5,7 +5,7 @@
 // chunks, see channels.ts) waits in its source and is pulled only while the transport takes more, so a control message
 // never queues behind more than the one chunk already handed over.
 
-type RpcErrorData = { kind: string; hint?: string }
+type RpcErrorData = { kind: string; hint?: string; data?: Record<string, unknown> }
 type RpcErrorObject = { code: number; message: string; data?: RpcErrorData }
 
 type Request = { jsonrpc: '2.0'; id: number; method: string; params?: unknown }
@@ -23,11 +23,14 @@ export class RpcError extends Error {
   readonly code: number
   /** What to do about it, in a line. */
   readonly hint?: string
-  constructor(kind: string, message: string, options: { code?: number; hint?: string } = {}) {
+  /** What the caller may act on, as data (JSON): which site wasn't allowed, say. */
+  readonly data?: Record<string, unknown>
+  constructor(kind: string, message: string, options: { code?: number; hint?: string; data?: Record<string, unknown> } = {}) {
     super(message)
     this.kind = kind
     this.code = options.code ?? -32000
     this.hint = options.hint
+    if (options.data) this.data = options.data
   }
 }
 
@@ -173,7 +176,7 @@ export class RpcPeer {
     this.#pending.delete(response.id)
     if (response.error) {
       const { data, message, code } = response.error
-      pending.reject(new RpcError(data?.kind ?? 'error', message, { code, hint: data?.hint }))
+      pending.reject(new RpcError(data?.kind ?? 'error', message, { code, hint: data?.hint, ...(data?.data ? { data: data.data } : {}) }))
     } else pending.resolve(response.result ?? null)
   }
 
@@ -186,7 +189,7 @@ export class RpcPeer {
     } catch (error) {
       if (this.#closed) return
       const rpc = error instanceof RpcError ? error : new RpcError('internal', error instanceof Error ? error.message : String(error))
-      this.#write({ jsonrpc: '2.0', id: request.id, error: { code: rpc.code, message: rpc.message, data: { kind: rpc.kind, hint: rpc.hint } } })
+      this.#write({ jsonrpc: '2.0', id: request.id, error: { code: rpc.code, message: rpc.message, data: { kind: rpc.kind, hint: rpc.hint, ...(rpc.data ? { data: rpc.data } : {}) } } })
     }
   }
 }

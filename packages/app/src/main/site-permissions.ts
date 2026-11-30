@@ -1,6 +1,8 @@
 // What a web page in a Browser pane may use, as the user said: per site (its origin), per permission. Asked in the
 // page's pane (the browser extension's), answered there by the user alone, never by an agent: a window's click comes over the IPC, and
-// no action grants anything (Settings → Site permissions only forgets). Nothing is granted until then.
+// no action grants anything (Settings → Site permissions only forgets). Nothing is granted until then. And which sites
+// the agent may use in every thread (`agent`, by site: `github.com`), as the user answered the agent's ask "Always
+// allow" (its daemon passing the answer on: pages.ts).
 //
 // A page asks in two ways. A request (Notification.requestPermission, getUserMedia) waits for the answer. A check
 // (navigator.permissions.query, Notification.permission) can only be told yes or no: Electron has no "not asked yet",
@@ -177,6 +179,12 @@ export function createSitePermissions<V>({ store, asking, changed }: SitePermiss
       if (left.length) waiting.set(view, left)
       else waiting.delete(view)
       if (!all && left[0] !== before) asking(view, head(view))
+    },
+    /** Whether the agent may use `site`'s pages in every thread ("Always allow", asked by its browser tools). */
+    agentAllowed: (site: string) => answerOf(site, 'agent') === 'granted',
+    /** The user said the agent may use `site` always: kept, until they remove it in Settings. */
+    allowAgent(site: string) {
+      if (answerOf(site, 'agent') !== 'granted') record(site, ['agent'], 'granted')
     },
     /** What `view` asks now. */
     asking: head,

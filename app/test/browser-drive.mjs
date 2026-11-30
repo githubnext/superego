@@ -1,13 +1,16 @@
 // The agent using a Browser pane's page (run by `test/look.sh <dir> browser-drive`): a dev server here (the scene's
-// own), opened and searched by the agent, its steps as rows; then exported, read, refused a site elsewhere and a
-// password, its steps as a filmstrip; meanwhile the bar over the page, the user taking the page over with a click and
-// handing it back. Light and dark, into $SUPEREGO_SHOWCASE_OUT. On the way it checks what only the app can: the agent's
-// typing reaches the page (its search asked the server), its pointer is drawn there, a real click takes the page from
-// it, the agent is refused another site and the password field, and handed back it drives again.
-import { webContents } from 'electron'
+// own), opened and searched by the agent, its steps as rows; then exported, read, refused a password, its steps as a
+// filmstrip; meanwhile the bar over the page, the user taking the page over with a click and handing it back. Then a
+// site beyond this computer (the docs, served inside the app): the agent asks first, the user allows it, and a confirm
+// there the agent answers. Light and dark, into $SUPEREGO_SHOWCASE_OUT. On the way it checks what only the app can:
+// the agent's typing reaches the page (its search asked the server), its pointer is drawn there and stays while it has
+// the page, a real click takes the page from it, the password field is refused, handed back it drives again, the other
+// site isn't touched until allowed, its confirm is answered by the agent in the pane, and one the user opens they answer
+// there by hand (the page's dialogs are the pane's, not native sheets).
+import { net, session, webContents } from 'electron'
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
-import { FIRST, PORT, SECOND } from './showcase/browser-drive-setup.mjs'
+import { DOCS, FIRST, PORT, SECOND, THIRD } from './showcase/browser-drive-setup.mjs'
 
 const ROWS = [
   ['Nov 28', 'Netto', 'Groceries', '−214.50'], ['Nov 27', 'DSB', 'Transport', '−48.00'], ['Nov 26', 'Irma', 'Groceries', '−89.95'],
@@ -55,6 +58,11 @@ const REPORTS = `<!doctype html><title>Reports · Ledger</title>${STYLE}${nav('R
   <form onsubmit="event.preventDefault()"><label>Email <input type="email" name="email" autocomplete="email"></label>
   <label>Password <input type="password" name="password" autocomplete="current-password"></label><button class="primary">Sign in</button></form></main>`
 
+const DOCS_PAGE = `<!doctype html><title>Export · Ledger docs</title>${STYLE}<header><strong>Ledger docs</strong></header><main>
+  <h1>Exporting</h1><p>Export CSV writes date, payee, category and amount, one row per transaction shown.</p>
+  <button class="primary" id="reset">Reset sample data</button><p role="status"></p>
+  <script>document.querySelector('#reset').addEventListener('click', () => { document.querySelector('[role=status]').textContent = confirm('Reset the sample data? Your 8 transactions go.') ? 'Sample data reset' : 'Kept your data' })</script></main>`
+
 const asked = []
 const server = createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost')
@@ -70,6 +78,13 @@ const server = createServer((request, response) => {
 
 await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   const { run, until } = t
+  // The docs, a site beyond this computer: served here, so the scene needs no network (and asked for, it's seen).
+  const docsAsked = []
+  session.fromPartition('persist:browser').protocol.handle('https', (request) => {
+    if (!request.url.startsWith('https://docs.ledger.example/')) return net.fetch(request, { bypassCustomProtocolHandlers: true })
+    docsAsked.push(request.url)
+    return new Response(DOCS_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+  })
   await t.resize(1400, 860)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Check search and export' })`)
@@ -80,10 +95,11 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
 
   const pageUrl = `http://localhost:${PORT}/transactions`
   /** The pane's page: its view, once the agent opened it. */
-  const viewOf = () => webContents.getAllWebContents().find((w) => w.getURL().startsWith(`http://localhost:${PORT}/`) && !w.isLoading())
+  const ours = (w) => w.getURL().startsWith(`http://localhost:${PORT}/`) || w.getURL().startsWith('https://docs.ledger.example/')
+  const viewOf = () => webContents.getAllWebContents().find((w) => ours(w) && !w.isLoading())
   // A headless window is never on the screen, so its pages count as hidden, and a hidden page takes no input: on the
   // screen, the user's is shown. Kept drawing, as a shown one is.
-  const shown = setInterval(() => { for (const w of webContents.getAllWebContents()) if (w.getURL().startsWith(`http://localhost:${PORT}/`)) w.setBackgroundThrottling(false) }, 20)
+  const shown = setInterval(() => { for (const w of webContents.getAllWebContents()) if (ours(w)) w.setBackgroundThrottling(false) }, 20)
 
   const send = (text) => run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
   const results = () => t.call('thread.history', { thread: id, before: Number.MAX_SAFE_INTEGER, limit: 200 }).then((h) => JSON.stringify(h))
@@ -107,12 +123,13 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await until(`document.body.textContent.includes('Search works')`, 'the run done', 30_000)
   if (!asked.includes('groceries')) t.fail(`the page's search wasn't asked for "groceries" (asked: ${JSON.stringify(asked)})`)
   if (await viewOf().executeJavaScript(`document.querySelector('input[type=search]').value`) !== 'groceries') t.fail('the search field doesn\'t hold what the agent typed')
-  if (!await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`)) t.fail("the agent's pointer isn't in the page")
   await until(`document.querySelector('.browser-shot__img')?.naturalWidth > 0`, 'the screenshot shown')
   await until(`[...document.querySelectorAll('.step')].some((s) => s.textContent.includes('Typed') && s.querySelector('.browser-crop'))`, "the typing row's crop")
   if (await run(`Boolean(document.querySelector('.browser-strip'))`)) t.fail('three steps drawn as a filmstrip, not rows')
-  // The run over, the page is the user's alone again.
+  // The run over, the page is the user's alone again, the agent's pointer gone with it (it stayed until then: drawn).
   await until(`!document.querySelector('.browser-driving')`, 'the bar gone with the run')
+  for (let i = 0; i < 50 && await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`); i++) await new Promise((resolve) => setTimeout(resolve, 50))
+  if (await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`)) t.fail("the agent's pointer stayed after its run")
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await drawPage()
@@ -123,7 +140,6 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await send(SECOND)
   await until(`document.querySelector('.agent-ui-waiting')?.textContent.includes('Reports needs you signed in')`, 'the question', 60_000)
   if (!(await viewOf().executeJavaScript(`location.pathname`)).startsWith('/reports')) t.fail('the agent didn\'t go to Reports')
-  if (!(await results()).includes('Not yet: only pages on this computer or its network can be driven')) t.fail('the site elsewhere wasn\'t refused')
   await until(`document.querySelector('.browser-driving')?.textContent.includes('Agent is using this page')`, 'the bar')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
@@ -155,6 +171,53 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
     await drawPage()
     await t.shot(`browser-drive-strip-${theme}`, window)
   }
+  // Its run over, its pointer goes with it.
+  await until(`!document.querySelector('.browser-driving')`, 'the bar gone with the second run')
+  for (let i = 0; i < 50 && await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`); i++) await new Promise((resolve) => setTimeout(resolve, 50))
+  if (await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`)) t.fail("the agent's pointer stayed after its run")
+
+  // The third run: the docs, a site beyond this computer. Asked first, on the composer: nothing of it loads until then.
+  await send(THIRD)
+  await until(`document.querySelector('.browser-site-ask')?.textContent.includes('Let the agent use ledger.example?')`, 'the ask', 60_000)
+  if (docsAsked.length) t.fail(`the docs loaded before the user allowed the site (${docsAsked.join(', ')})`)
+  if ((await t.call('thread.list', {})).find((th) => th.id === id)?.status?.state !== 'blocked') t.fail("the thread doesn't wait on the user")
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await drawPage()
+    await t.shot(`browser-drive-ask-${theme}`, window)
+  }
+  await run(`[...document.querySelectorAll('.browser-site-ask button')].find((b) => b.textContent === 'Allow').click()`)
+  await until(`!document.querySelector('.browser-site-ask')`, 'the ask answered')
+  // Allowed: it goes there, reads it, and its click opens a confirm, which it answers.
+  await until(`document.body.textContent.includes('Sample data reset.')`, 'the third run done', 60_000)
+  if (!docsAsked.length) t.fail("the docs weren't loaded once allowed")
+  if (await viewOf().executeJavaScript(`document.querySelector('[role=status]')?.textContent`) !== 'Sample data reset') t.fail("the docs' confirm wasn't accepted")
+  const said = await results()
+  if (!said.includes('A confirm dialog is open: \\"Reset the sample data? Your 8 transactions go.\\"')) t.fail("the click's outcome didn't say a confirm opened")
+  if (!said.includes('Accepted the confirm dialog')) t.fail("the confirm wasn't answered with browser_dialog")
+  // The run's steps open, its dialog answered among them.
+  await run(`document.querySelectorAll('.browser-strip__head')[1]?.click()`)
+  await until(`[...document.querySelectorAll('.step')].some((s) => s.textContent.includes('Accepted a dialog'))`, "the dialog's row")
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await run(`[...document.querySelectorAll('.step')].find((s) => s.textContent.includes('Accepted a dialog'))?.scrollIntoView({ block: 'center' })`)
+    await drawPage()
+    await t.shot(`browser-drive-dialog-${theme}`, window)
+  }
+  // The user's own: a click in the page opens the confirm, drawn in the pane over the page (nothing native), and they
+  // answer it there.
+  await until(`!document.querySelector('.browser-driving')`, 'the bar gone with the third run')
+  await t.on(viewOf, 'page').mouse('#reset')
+  await until(`document.querySelector('.browser-dialog')?.textContent.includes('Reset the sample data? Your 8 transactions go.')`, "the page's confirm in the pane")
+  if (!await run(`document.querySelector('.browser-dialog__sheet') && document.activeElement?.textContent === 'OK'`)) t.fail("the confirm's OK doesn't have the keyboard")
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`browser-drive-page-dialog-${theme}`, pane)
+  }
+  await run(`[...document.querySelectorAll('.browser-dialog button')].find((b) => b.textContent === 'Cancel').click()`)
+  await until(`!document.querySelector('.browser-dialog')`, 'the confirm answered')
+  for (let i = 0; i < 50 && await viewOf()?.executeJavaScript(`document.querySelector('[role=status]')?.textContent`) !== 'Kept your data'; i++) await new Promise((resolve) => setTimeout(resolve, 50))
+  if (await viewOf()?.executeJavaScript(`document.querySelector('[role=status]')?.textContent`) !== 'Kept your data') t.fail("the user's Cancel didn't reach the page")
   clearInterval(shown)
   server.close()
 })
