@@ -18,7 +18,7 @@ import { RpcError, type Pane } from '@superego/protocol'
 import { asJob, firstProcess, type Shell } from './launch.ts'
 import { spawnPty, Terminal, type Launch, type Spawn } from './pty.ts'
 import { shown, TOKEN, type Resume } from './resume.ts'
-import { lastLines } from './plain.ts'
+import { framed, lastLines } from './plain.ts'
 import { about, IO, MENTION, READ_TOOL, RESIZE, RUN, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
 import { ResumeStore } from './store.ts'
 
@@ -225,7 +225,7 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
             const read = lastLines(terminal?.printed ?? '', lines ?? READ_LINES, READ_MOST)
             const state = !terminal?.printed ? "hasn't printed anything yet" : terminal.running ? 'is running' : 'has exited'
             const head = `${name} ${state}.${read.lines ? ` Its last ${read.lines} line${read.lines === 1 ? '' : 's'}${read.cut ? ` (as many as fit in ${READ_MOST} characters)` : ''}, as printed:` : ''}`
-            return { output: [{ type: 'text' as const, text: read.lines ? `${head}\n<terminal_output>\n${read.text}\n</terminal_output>` : head }] }
+            return { output: [{ type: 'text' as const, text: read.lines ? `${head}\n${framed(read.text)}` : head }] }
           },
         })],
       }))

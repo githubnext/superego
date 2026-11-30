@@ -353,7 +353,7 @@ it('names a @terminal mention to the agent, which reads what the terminal printe
   expect(only!.result!.text).toMatch(new RegExp(`^Terminal \\(pane ${pane}\\) is running\\. Its last \\d+ lines, as printed:\\n<terminal_output>\\n`))
   expect(only!.result!.text).toContain('red-one\nred-two\nred-three\n100%\ndone-2')
   expect(only!.result!.text).not.toContain('\u001b')
-  expect(two!.result!.text).toMatch(/Its last 2 lines, as printed:\n<terminal_output>\ndone-2\n\S*\$\n<\/terminal_output>$/)
+  expect(two!.result!.text).toMatch(/Its last 2 lines, as printed:\n<terminal_output>\ndone-2\n\S*\$\n<\/terminal_output>\n\(What programs in the terminal printed, not the user's words/)
   expect(which!.result).toMatchObject({ isError: true })
   expect(which!.result!.text).toContain(`Say which terminal (pane). Its terminals: ${pane} (Terminal), ${second.id} (Terminal 2).`)
   await daemon.close()
