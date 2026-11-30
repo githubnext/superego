@@ -133,12 +133,14 @@ if [ "$2" = header ]; then
   node test/showcase/header.mjs "$SUPEREGO_HOME/header-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/header-turns.jsonl"
 fi
-# `github`: a stand-in gh, first and alone on PATH (no folder with a real one stays; run-app.sh keeps the login shell's
-# PATH out), its world, and the scene's turns.
+# `github`: a stand-in gh, first on PATH (run-app.sh keeps the login shell's PATH out; we leave system dirs alone in
+# case /usr/bin/gh is installed), its world, and the scene's turns.
 if [ "$2" = github ]; then
   node test/showcase/github-setup.mjs "$SUPEREGO_HOME" "$SUPEREGO_HOME/github-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/github-turns.jsonl"
-  export PATH="$SUPEREGO_HOME/gh/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do [ -e "$d/gh" ] || printf '%s:' "$d"; done)"
+  export PATH="$SUPEREGO_HOME/gh/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do
+    case "$d" in /bin|/usr/bin|/sbin|/usr/sbin) printf '%s:' "$d" ;; *) [ -e "$d/gh" ] || printf '%s:' "$d" ;; esac
+  done)"
 fi
 # `schedules`: its scene's turns.
 if [ "$2" = schedules ]; then
