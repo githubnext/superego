@@ -2,7 +2,7 @@
 // iPhone's (402×874 CSS px at 3×, a finger, the status bar's and home indicator's safe areas), paired by Web access to
 // this home. The drawer open (its rows' states dressed on their way to the phone: one working on a branch of its own,
 // one asking, one done, the rest quiet at their times); its search in use, empty, with matches and with none, the keyboard up; a thread with markdown, a code block and tool calls, words in the composer; the same with
-// the keyboard up; the thread's menu; the New thread sheet, swiped down part way and asking to discard a name typed
+// the keyboard up; the thread's menu; the New thread sheet, swiped down part way and asking to discard a file attached
 // in (after checking the swipe: it follows the finger, springs back, closes past 30%, leaves a scrolled body to
 // scroll, ends at the keyboard); the Diff pane's tab; Settings' list and a page of it (checked to keep its page, scroll
 // and controls as the window widens and narrows again). In light and dark, into
@@ -168,8 +168,8 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     await p.settled()
   }
   // Swiping the New thread sheet down: it follows the finger (and resists going up), the app behind steps forward as
-  // it goes; let go short of 30% of its height, it springs back; past it, or flicked, it closes. Holding a name typed
-  // in, it only tugs and asks; the prompt is a draft and doesn't hold it.
+  // it goes; let go short of 30% of its height, it springs back; past it, or flicked, it closes. Holding a file
+  // attached, it only tugs and asks; the prompt is a draft and doesn't hold it.
   const swipes = async () => {
     const rest = await sheet()
     if (!rest.open || !(rest.scale < 0.95)) t.fail(`the New thread sheet at rest, the app stepped back: ${JSON.stringify(rest)}`)
@@ -232,13 +232,15 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     if (Math.abs(above.bottom - above.height) > 1 || above.height > PHONE.height - KEYBOARD + 1) t.fail(`the sheet ending at the keyboard: ${JSON.stringify(above)}`)
     await metrics(PHONE.height)
     await p.until(`!document.documentElement.hasAttribute('data-keyboard')`, 'the keyboard down')
-    // A name typed in: a swipe asks; Keep Editing keeps it, Discard Changes closes it.
+    // A file attached: a swipe asks; Keep Editing keeps it, Discard Changes closes it.
     await p.run(`(() => {
-      const field = document.querySelector('.new-thread [data-field="name"] input')
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'Parse the bank’s dates')
-      field.dispatchEvent(new Event('input', { bubbles: true }))
+      const picker = document.querySelector('.new-thread input[type=file]')
+      const files = new DataTransfer()
+      files.items.add(new File(['the bank’s dates'], 'dates.txt', { type: 'text/plain' }))
+      picker.files = files.files
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
     })()`)
-    await p.until(`document.querySelector('.superego-dialog--sheet')?.hasAttribute('data-unsaved')`, 'the sheet holding a name')
+    await p.until(`document.querySelector('.superego-dialog--sheet')?.hasAttribute('data-unsaved')`, 'the sheet holding a file')
     await pull(await bar(), rest.height * 0.5, { release: false })
     const tugged = await sheet()
     if (!(tugged.top - rest.top < rest.height * 0.15)) t.fail(`the sheet only tugging, holding changes: ${JSON.stringify({ rest, tugged })}`)
@@ -246,7 +248,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     await p.until(`Boolean(document.querySelector('.superego-action-sheet'))`, 'asked whether to discard')
     await both('new-thread-discard')
     await p.run(`document.querySelector('.superego-action-sheet__cancel').click()`)
-    await p.until(`!document.querySelector('.superego-action-sheet') && document.querySelector('.new-thread [data-field="name"] input')?.value === 'Parse the bank’s dates'`, 'kept editing')
+    await p.until(`!document.querySelector('.superego-action-sheet') && document.querySelector('.new-thread .attachment__name')?.textContent === 'dates.txt'`, 'kept editing')
     await pull(await bar(), rest.height * 0.5)
     await p.until(`Boolean(document.querySelector('.superego-action-sheet__button--danger'))`, 'asked again')
     await p.run(`document.querySelector('.superego-action-sheet__button--danger').click()`)

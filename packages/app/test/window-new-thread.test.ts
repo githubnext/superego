@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// ⌘N's dialog drawn whole over real daemons: the machine first, then a folder on it from those its threads worked in
-// (archived ones' too), each field a ⌃digit away, and the prompt the composer it is in a thread, files and all.
+// ⌘N's dialog drawn whole over real daemons: the prompt, the composer it is in a thread, files and all, then the machine,
+// a folder on it from those its threads worked in (archived ones' too), the profile, model and thinking; each field a
+// ⌃digit away.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +31,7 @@ const folders = async (...names: string[]) => Promise.all(names.map(async (name)
   return join(dir, name)
 }))
 
-it('goes field to field by ⌃1–⌃7, and offers the folders each machine worked in, archived threads’ too', async () => {
+it('goes field to field by ⌃1–⌃6, and offers the folders each machine worked in, archived threads’ too', async () => {
   const [ledger, notes, garden] = await folders('ledger', 'notes', 'garden')
   const local = await testDaemon({ model: 'echo' })
   const box = await testDaemon({ model: 'echo' })
@@ -48,7 +49,7 @@ it('goes field to field by ⌃1–⌃7, and offers the folders each machine work
   expect(folder()).toBe(notes)
   // Each field's key, shown beside its name.
   expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(
-    ['Machine⌃1', 'Folder⌃2', 'Profile⌃3', 'Model⌃4', 'Thinking⌃5', 'Prompt⌃6', 'Name⌃7'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Ctrl+')))
+    ['Prompt⌃6', 'Machine⌃1', 'Folder⌃2', 'Profile⌃3', 'Model⌃4', 'Thinking⌃5'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Ctrl+')))
 
   await ui.key('ctrl+2')
   expect(focused()).toBe('Folder')
@@ -67,7 +68,7 @@ it('goes field to field by ⌃1–⌃7, and offers the folders each machine work
   machine.dispatchEvent(new (machine.ownerDocument.defaultView as unknown as typeof globalThis).Event('change', { bubbles: true }))
   await ui.until(() => folder() === garden, "the other machine's last folder")
 
-  for (const [key, field] of [['ctrl+6', 'Prompt'], ['ctrl+7', 'Name'], ['ctrl+3', 'Profile']] as const) {
+  for (const [key, field] of [['ctrl+6', 'Prompt'], ['ctrl+3', 'Profile']] as const) {
     await ui.until(() => !$<HTMLSelectElement>(`.new-thread [aria-label="${field}"]`)?.disabled, `${field} ready`)
     await ui.key(key)
     expect(focused()).toBe(field)
@@ -107,4 +108,18 @@ it('sends the files picked in the prompt with the first message', async () => {
     .find((e) => e.kind === MESSAGE_ENTRY)!.model![0]!.content
   expect(sent[0]?.text).toBe('read this')
   expect(sent.some((block) => block.text?.startsWith('<attachment name="note.txt"'))).toBe(true)
+})
+
+it('starts beside the thread shown: in its folder, on the prompt', async () => {
+  const [ledger] = await folders('ledger')
+  const local = await testDaemon({ model: 'echo' })
+  const box = await testDaemon({ model: 'echo' })
+  daemons = [local, box]
+  const shown = await local.thread(undefined, { cwd: ledger })
+  ui = await mountUi({ window: true, machines: [local, daemonMachine(box, 'box')], select: { thread: shown.id } })
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Prompt"]')), 'the dialog')
+  expect(focused()).toBe('Prompt')
+  expect(folder()).toBe(ledger)
+  expect($<HTMLSelectElement>('.new-thread [aria-label="Machine"]')!.value).toBe('local')
 })

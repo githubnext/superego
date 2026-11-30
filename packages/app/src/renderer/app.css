@@ -712,7 +712,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* Each field's name, and the key that goes to it at its end. */
 .new-thread__label { display: flex; align-items: baseline; gap: var(--superego-space-2); font-size: var(--superego-text-sm); font-weight: 500; }
 .new-thread__label kbd { font: var(--superego-text-xs) var(--superego-mono); font-weight: 400; color: var(--superego-faint); }
-/* Where (the machine, then the folder, wider), and how (profile, model, thinking), each a row. */
+/* Under the prompt, where (the machine, then the folder, wider), and how (profile, model, thinking), each a row. */
 .new-thread__where { display: grid; grid-template-columns: minmax(140px, 1fr) 2.6fr; gap: var(--superego-space-3); }
 .new-thread__how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--superego-space-3); }
 .new-thread__where .superego-select, .new-thread__how .superego-select { width: 100%; }
@@ -725,8 +725,9 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__composer:focus-within .dock__box { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
 .new-thread__composer .composer .superego-textarea { min-height: calc(4 * 22px + 6px); }
 .new-thread__composer .dock__footer { margin-top: 2px; }
-/* Completions open over the fields above, within the dialog. */
-.new-thread__composer .completions { max-height: 180px; }
+/* Completions open down over the fields under the prompt, within the dialog (the prompt is at its top). */
+.new-thread__field[data-field="prompt"] { position: relative; z-index: 2; }
+.new-thread__composer .completions { top: calc(100% + 8px); bottom: auto; max-height: 220px; }
 .new-thread__note { color: var(--superego-muted); margin: 0; }
 .new-thread__problem { color: var(--superego-status-error); margin: calc(-1 * var(--superego-space-2)) 0 0; font-size: var(--superego-text-sm); }
 .new-thread__error { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-ui); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
@@ -1072,17 +1073,16 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .new-thread { background: var(--phone-grouped); }
   .new-thread__body { padding: var(--superego-space-2) var(--superego-space-4) var(--superego-space-6); gap: 22px; font-size: calc(17px * var(--superego-text-size)); }
   .new-thread__where, .new-thread__how { display: flex; flex-direction: column; gap: 0; border-radius: var(--phone-card-radius); background: var(--phone-cell); overflow: hidden; }
-  :is(.new-thread__where, .new-thread__how) > .new-thread__field, .new-thread__body > .new-thread__field[data-field="name"] {
+  :is(.new-thread__where, .new-thread__how) > .new-thread__field {
     position: relative; flex-direction: row; align-items: center; gap: var(--superego-space-3); min-height: 48px; padding: 0 var(--superego-space-4); }
-  .new-thread__body > .new-thread__field[data-field="name"] { border-radius: var(--phone-card-radius); background: var(--phone-cell); }
   :is(.new-thread__where, .new-thread__how) > .new-thread__field + .new-thread__field::before { content: ''; position: absolute; top: 0; right: 0; left: var(--superego-space-4); border-top: .5px solid var(--phone-separator); }
   .new-thread__field > .new-thread__label { flex: none; font-size: inherit; font-weight: 400; }
   .new-thread__field[data-field="prompt"] > .new-thread__label { margin: 0 var(--superego-space-4); font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); }
   .new-thread__field > :not(.new-thread__label) { flex: 1; min-width: 0; }
   /* A value at the row's end, as iOS's menus in a form show theirs: no box, the muted value and its chevrons. */
   :is(.new-thread__where, .new-thread__how) :is(.superego-select, .model-picker__button) { width: 100%; min-height: 44px; padding-left: 0; text-align: right; text-align-last: right; direction: ltr; border: 0; border-radius: 0; background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); }
-  .new-thread__body :is(.new-thread__folder, [data-field="name"]) .superego-field { min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: right; }
-  .new-thread__body :is(.new-thread__folder, [data-field="name"]) .superego-field:focus { outline: none; }
+  .new-thread__body .new-thread__folder .superego-field { min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: right; }
+  .new-thread__body .new-thread__folder .superego-field:focus { outline: none; }
   /* A checkbox there (an extension's: "In a worktree of its own") is iOS's switch, on a row of its own in a group: what
      it says at the leading edge, the switch at the trailing, an aside under it quieter. */
   .new-thread__body label:has(> input[type="checkbox"]) { flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: var(--superego-space-3); min-height: 48px; padding: 10px var(--superego-space-4); border-radius: var(--phone-card-radius); background: var(--phone-cell); font-size: inherit; }

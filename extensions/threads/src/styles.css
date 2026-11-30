@@ -63,6 +63,15 @@
 
 /* In the rail: Threads, with a dot when something unread is out of sight; the sidebar hidden, the threads as dots under it. */
 .threads-rail__button { position: relative; }
+/* While it's the button that hides or shows the sidebar, pointed at (or focused) it shows the sidebar as it stands: its
+   column out, or in to a sliver, sliding as it changes. */
+.threads-rail__sidebar { position: absolute; inset: 0; margin: auto; opacity: 0; transition: opacity .12s; }
+.threads-rail__icon { transition: opacity .12s; }
+.threads-rail__button.is-toggle:is(:hover, :focus-visible) .threads-rail__icon { opacity: 0; }
+.threads-rail__button.is-toggle:is(:hover, :focus-visible) .threads-rail__sidebar { opacity: 1; }
+.threads-rail__sidebar-column { transform: translateX(-48px); transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.threads-rail__sidebar.is-open .threads-rail__sidebar-column { transform: none; }
+@media (prefers-reduced-motion: reduce) { .threads-rail__sidebar, .threads-rail__icon, .threads-rail__sidebar-column { transition: none; } }
 .threads-rail__badge { position: absolute; right: 9px; top: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--superego-status-done); box-shadow: 0 0 0 2px var(--superego-chrome); }
 .threads-rail__badge--blocked { background: var(--superego-status-blocked); }
 .threads-rail__badge--error { background: var(--superego-status-error); }

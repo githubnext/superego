@@ -18,7 +18,7 @@
 // - the model (`threads.model`), in the title bar: its provider's mark, a button that shows or hides the details, and
 //   pointed at, a card of the model (whose it is, its thinking, whose choice, what the thread has spent)
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   call, defineAction, defineUiExtension, fold, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
@@ -572,6 +572,29 @@ function Options() {
  * dots here (the pinned first, as the list has them), and shows the list again; with another sidebar open (or none: Settings, Ego's thread), it shows the list.
  * Something unread you can't see from here shows as a dot on the button, in the most pressing one's colour.
  */
+/**
+ * The sidebar as it stands, for the button that hides or shows it: a frame with the sidebar's column in it, which slides
+ * out as it shows and in as it hides (styles.css). Like the window's own, it shows how things are; the tooltip says what
+ * a click does.
+ */
+function SidebarGlyph({ open }: { open: boolean }) {
+  // An id for the clip, as an SVG url() takes it.
+  const clip = `threads-sidebar-${useId().replace(/[^\w-]/g, '')}`
+  return (
+    <svg className={`threads-rail__sidebar ${open ? 'is-open' : ''}`} viewBox="0 0 256 256" width={18} height={18} aria-hidden
+      fill="none" stroke="currentColor" strokeWidth={16} strokeLinejoin="round">
+      <clipPath id={clip}><rect x={32} y={48} width={192} height={160} rx={16} /></clipPath>
+      <g clipPath={`url(#${clip})`}>
+        <g className="threads-rail__sidebar-column">
+          <rect x={24} y={40} width={72} height={176} fill="currentColor" stroke="none" opacity={0.3} />
+          <line x1={96} y1={40} x2={96} y2={216} />
+        </g>
+      </g>
+      <rect x={32} y={48} width={192} height={160} rx={16} />
+    </svg>
+  )
+}
+
 function ThreadsRail({ open, sidebarHidden, show }: SidebarRailProps) {
   const { projects, sidebar } = useProjects()
   const { selection, select } = useSelection()
@@ -593,8 +616,9 @@ function ThreadsRail({ open, sidebarHidden, show }: SidebarRailProps) {
   return (
     <>
       <RailButton label="Threads" tooltip={!open ? 'Show Threads' : hidden ? 'Show sidebar' : 'Hide sidebar'} keys={!open ? tabKeys : toggleKeys}
-        className="threads-rail__button" on={open} onClick={click}>
-        <ChatsIcon size={18} aria-hidden />
+        className={`threads-rail__button ${open ? 'is-toggle' : ''}`} on={open} onClick={click}>
+        <ChatsIcon className="threads-rail__icon" size={18} aria-hidden />
+        {open && <SidebarGlyph open={!hidden} />}
         {badge && <span className={`threads-rail__badge threads-rail__badge--${badge}`} />}
       </RailButton>
       {hidden && (

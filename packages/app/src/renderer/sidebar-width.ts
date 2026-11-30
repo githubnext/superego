@@ -13,6 +13,12 @@ export const MAX_SHARE = 0.4
 /** Let go with its edge short of this and it hides; dragged out from the rail past it, it shows. */
 export const HIDE_AT = 140
 
+/** Let go of its edge before moving it further than this, in pixels either way, and it's a click: it hides or shows. */
+export const CLICK_SLOP = 3
+
+/** Whether a press on the edge, moved by `dx`, `dy` so far, is still a click (not yet a drag). */
+export const isClick = (dx: number, dy: number) => Math.abs(dx) <= CLICK_SLOP && Math.abs(dy) <= CLICK_SLOP
+
 /** The most it shows in a window `windowWidth` wide (none given: MAX_WIDTH). */
 export const widest = (windowWidth = Infinity) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor(windowWidth * MAX_SHARE)))
 

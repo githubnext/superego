@@ -36,6 +36,10 @@
 - The sidebar and rail are a notch quieter than the thread, and their lit rows and buttons a shade of the sidebar itself.
 - Tooltips on the title bar's, the rail's and panes' buttons show their shortcut as keys, and once one shows, the next along the bar shows at once.
 - What says more about something you've read, like the project's folder in the title bar or a chip's details, shows as soon as you point at it.
+- New thread puts the prompt first, with where and how it runs under it. It no longer asks for a name: a thread is named from its prompt, and you can rename it.
+- Click the sidebar's edge to hide or show the sidebar. Dragging still resizes it, and a double click still resets its width.
+- Point at the Threads button to see whether the sidebar is shown or hidden.
+- Starring a model in a model menu no longer moves it while the menu is open, so a misclick is undone in place.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.

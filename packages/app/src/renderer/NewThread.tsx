@@ -1,6 +1,7 @@
-// The New thread dialog, in the order it's decided: where (the machine, then a folder on it), how (the profile, model and
-// thinking; unset, the folder's default profile and that machine's settings), then what to work on, in the composer a
-// thread has (files, skills, mentions). ⌃1–⌃7 go to each field, as labelled; ⏎ in the prompt or ⌘⏎ anywhere starts it.
+// The New thread dialog: what to work on first, in the composer a thread has (files, skills, mentions), then where
+// (the machine, then a folder on it) and how (the profile, model and thinking; unset, the folder's default profile and
+// that machine's settings), each taken from the thread shown. A thread is named from its prompt, and renamed later.
+// ⌃1–⌃6 go to each field, as labelled; ⏎ in the prompt or ⌘⏎ anywhere starts it.
 // A project's profile that isn't allowed yet (it runs that repo's code) can be allowed here, and started. Extensions
 // add fields of their own (worktrees' checkbox), each sent as `options[<extension>]`. Another kind of agent's model
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
@@ -9,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Attachment, Json, ModelCatalog, ProfileInfo, ThreadInfo } from '@superego/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
-import { autoFocusOnOpen, Button, Dialog, Select, TextField } from '@superego/ui'
+import { autoFocusOnOpen, Button, Dialog, Select } from '@superego/ui'
 import { has, machine as client } from './client.ts'
 import { ProfileSelect } from './profile-pick.tsx'
 import { useLocalState } from './local-state.ts'
@@ -26,7 +27,7 @@ import { useNarrow } from './media.ts'
 type Last = { machine?: string }
 
 /** Each field's key: ⌃ and its number, in the order they're shown. */
-const KEYS = { machine: 1, folder: 2, profile: 3, model: 4, thinking: 5, prompt: 6, name: 7 } as const
+const KEYS = { machine: 1, folder: 2, profile: 3, model: 4, thinking: 5, prompt: 6 } as const
 type FieldName = keyof typeof KEYS
 
 /**
@@ -99,7 +100,6 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   const [cwd, setCwd] = useState(start.machine === machineId && start.cwd ? start.cwd : foldersOn(machineId)[0] ?? '')
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
   const [files, setFiles] = useState<Attachment[]>([])
-  const [title, setTitle] = useState('')
   const [model, setModel] = useState<string | null>(null)
   const [thinking, setThinking] = useState<string | null>(null)
   const [catalog, setCatalog] = useState<ModelCatalog | Failure>()
@@ -116,13 +116,13 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   const prompt = useRef<HTMLTextAreaElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const folderField = useRef<FolderFieldHandle>(null)
-
   /** Go to a field, as its key does: the folder with its list open. */
   const focus = (name: FieldName) => name === 'folder' ? folderField.current?.open()
     : body.current?.querySelector<HTMLElement>(`[data-field="${name}"] :is(input:not([type=file]), select, textarea, [role=combobox]):not(:disabled)`)?.focus()
-  // It opens where it's still to be decided: the machine (where there's a choice), else the folder; asked for a
-  // project (the sidebar's +), what to work on there. Under a finger none takes it (no keyboard over the dialog).
-  const [first] = useState<FieldName | null>(() => !autoFocusOnOpen() ? null : asked.cwd ? 'prompt' : machines.length > 1 ? 'machine' : 'folder')
+  // It opens where it's still to be decided: with a folder already (the thread shown's, or the project the sidebar's +
+  // was for), what to work on there; else the machine (where there's a choice), then the folder. Under a finger none
+  // takes it (no keyboard over the dialog).
+  const [first] = useState<FieldName | null>(() => !autoFocusOnOpen() ? null : start.cwd ? 'prompt' : machines.length > 1 ? 'machine' : 'folder')
 
   // Each machine has its own models and default; what was picked on another doesn't carry over.
   useEffect(() => {
@@ -217,7 +217,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
       if (allow && picked) await dispatch('profile.allow', { ...(cwd.trim() ? { cwd: cwd.trim() } : {}), name: picked.name }, { machine: machine.id, source: 'new thread' })
       const created = await dispatch('thread.start', {
         ...(profile ? { profile } : {}),
-        ...(cwd.trim() ? { cwd: cwd.trim() } : {}), ...(title.trim() ? { title: title.trim() } : {}),
+        ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
         ...(model ? { model } : {}), ...(thinking && levels.length ? { thinking } : {}),
         ...(text ? { prompt: text } : {}), ...(files.length ? { attachments: files } : {}),
         ...(Object.keys(fieldOptions).length ? { options: fieldOptions } : {}),
@@ -255,12 +255,26 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
 
   return (
     // On a phone, Start at the bar's trailing edge, as iOS puts a sheet's confirming action, and no foot.
-    // The prompt is kept as a draft however it's closed (`newThread.draft`); a name and attached files aren't, so with
-    // either a phone's swipe asks before throwing them away.
-    <Dialog onClose={onClose} title="New thread" size="medium" flush className="new-thread" unsaved={files.length > 0 || title.trim() !== ''}
+    // The prompt is kept as a draft however it's closed (`newThread.draft`); attached files aren't, so with any a
+    // phone's swipe asks before throwing them away.
+    <Dialog onClose={onClose} title="New thread" size="medium" flush className="new-thread" unsaved={files.length > 0}
       actions={narrow && <Button variant="primary" className="new-thread__start" disabled={!machine || busy} onClick={() => void create()}>Start</Button>}>
       <div ref={body} className="new-thread__body" onKeyDown={onKeyDown}>
         {!machine ? <p className="new-thread__note">No machine is connected.</p> : <>
+          <div className="new-thread__field" data-field="prompt">
+            <span className="new-thread__label" onClick={() => focus('prompt')}>Prompt<kbd>{keyLabel(`ctrl+${KEYS.prompt}`)}</kbd></span>
+            <ComposerBox className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={draft} setText={setDraft} files={files} setFiles={setFiles}
+              inputRef={prompt} aria-label="Prompt" autoFocus={first === 'prompt'} placeholder="What should it work on? (optional)" disabled={busy}
+              onError={(message) => setError({ message })}
+              onKeyDown={(event) => {
+                // ⏎ starts it, as the composer sends; with nothing to send, only ⌘⏎ (or Start) does.
+                if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                  event.preventDefault()
+                  if (event.currentTarget.value.trim() || files.length) void create()
+                }
+              }} />
+          </div>
+
           <div className="new-thread__where">
             <Field name="machine" label="Machine">
               <Select aria-label="Machine" autoFocus={first === 'machine'} options={machines.map((m) => ({ value: m.id, label: m.label }))} value={machine.id}
@@ -273,11 +287,6 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
               </div>
             </Field>
           </div>
-
-          {fields.map(({ name, component: Extra }) => (
-            <Contained key={name} name={name}><Extra machine={machine} cwd={cwd.trim()} value={options[name]}
-              onChange={(value) => setOptions(({ [name]: _was, ...rest }) => value === undefined ? rest : { ...rest, [name]: value })} /></Contained>
-          ))}
 
           <div className="new-thread__how">
             <Field name="profile" label="Profile">
@@ -301,26 +310,13 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
                 nullLabel={!models ? (catalog ? 'Unavailable' : 'Loading…') : !levels.length ? 'Not offered' : models.default.thinking && !agentModel ? `Default · ${models.default.thinking}` : 'Default'} onChange={setThinking} />
             </Field>
           </div>
+
+          {fields.map(({ name, component: Extra }) => (
+            <Contained key={name} name={name}><Extra machine={machine} cwd={cwd.trim()} value={options[name]}
+              onChange={(value) => setOptions(({ [name]: _was, ...rest }) => value === undefined ? rest : { ...rest, [name]: value })} /></Contained>
+          ))}
           {profilesFailed && <p className="new-thread__problem">Couldn't list the profiles here: {profilesFailed.message}</p>}
           {modelsFailed && <p className="new-thread__problem">Couldn't list {machine.label}'s models: {modelsFailed.message}</p>}
-
-          <div className="new-thread__field" data-field="prompt">
-            <span className="new-thread__label" onClick={() => focus('prompt')}>Prompt<kbd>{keyLabel(`ctrl+${KEYS.prompt}`)}</kbd></span>
-            <ComposerBox className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={draft} setText={setDraft} files={files} setFiles={setFiles}
-              inputRef={prompt} aria-label="Prompt" autoFocus={first === 'prompt'} placeholder="What should it work on? (optional)" disabled={busy}
-              onError={(message) => setError({ message })}
-              onKeyDown={(event) => {
-                // ⏎ starts it, as the composer sends; with nothing to send, only ⌘⏎ (or Start) does.
-                if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
-                  event.preventDefault()
-                  if (event.currentTarget.value.trim() || files.length) void create()
-                }
-              }} />
-          </div>
-
-          <Field name="name" label="Name">
-            <TextField aria-label="Name" placeholder="From the prompt (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
-          </Field>
         </>}
         {picked && !picked.allowed && !error && (
           <p className="new-thread__note">The {picked.name} profile runs this project's own code. Starting will ask to allow it.</p>

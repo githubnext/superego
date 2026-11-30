@@ -12,7 +12,7 @@ export default async function layout(t) {
   await t.until(`document.querySelector('.thread__title')?.textContent === 'unread elsewhere'`, 'went to the unread thread')
 
   // The sidebar's edge: dragged, a width kept for every window; let go short, hidden, then ⌘/ brings it back as wide as
-  // it was; dragged out from the rail, the list again; a double click puts its width back.
+  // it was; dragged out from the rail, the list again; a double click puts its width back; a click hides and shows it.
   const edge = (dx) => t.run(`(() => { const h = document.querySelector('.app__edge'); const r = h.getBoundingClientRect(); const x = r.left, y = r.top + r.height / 2
     h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + ${dx}, clientY: y }))
@@ -30,6 +30,11 @@ export default async function layout(t) {
   await t.until(`Boolean(document.querySelector('.threads-project')) && ${sidebarIs(250)}`, 'dragged out from the rail')
   await t.run(`document.querySelector('.app__edge').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await t.until(sidebarIs(232), 'width put back')
+  // Clicked (let go where it was pressed), the edge hides the sidebar, and clicked again shows it, as wide as it was.
+  await edge(0)
+  await t.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('.threads-rail'))`, 'clicked, hidden')
+  await edge(0)
+  await t.until(sidebarIs(232), 'clicked again, shown')
 
   // The details beside the thread. A view that draws nothing takes no room beside the thread, nor its ···; with only
   // such views, there's no beside.

@@ -1,6 +1,6 @@
 // The sidebar's width as kept, and as its edge is dragged: held within its bounds, and hiding when let go short.
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_WIDTH, dragSidebar, HIDE_AT, MAX_WIDTH, MIN_WIDTH, release, sidebarWidth, widest } from '../src/renderer/sidebar-width.ts'
+import { CLICK_SLOP, DEFAULT_WIDTH, dragSidebar, HIDE_AT, isClick, MAX_WIDTH, MIN_WIDTH, release, sidebarWidth, widest } from '../src/renderer/sidebar-width.ts'
 
 describe('the width kept', () => {
   it('is the default until one is kept', () => {
@@ -67,5 +67,14 @@ describe('letting go', () => {
 
   it('does nothing after a drag from the rail that never brought the sidebar out', () => {
     expect(release(undefined, 300)).toBeUndefined()
+  })
+})
+
+describe('a press on the edge', () => {
+  it('is a click until it moves further than CLICK_SLOP either way, then a drag', () => {
+    expect(isClick(0, 0)).toBe(true)
+    expect(isClick(CLICK_SLOP, -CLICK_SLOP)).toBe(true)
+    expect(isClick(CLICK_SLOP + 1, 0)).toBe(false)
+    expect(isClick(0, -(CLICK_SLOP + 1))).toBe(false)
   })
 })

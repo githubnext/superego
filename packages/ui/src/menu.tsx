@@ -1,5 +1,9 @@
 // Menus (Base UI): portalled and positioned, so a menu opened from a scrolling sidebar is never cut off; arrow keys,
-// type-ahead, Escape and focus return work as in any native menu. Styled through Base UI's data attributes.
+// type-ahead, Escape and focus return work as in any native menu. Styled through Base UI's data attributes. As a native
+// menu, it opens as the pointer goes down on its trigger (not on the click after), so a press, drag to an item and release
+// picks it; a submenu opens once the pointer rests on its item (100ms), and stays open while the pointer heads for it
+// across the items between (Base UI's safe polygon). Keep a trigger uncontrolled, or opened from `onOpenChange`: opened
+// from an `onClick`, it waits for the release.
 import type { ComponentProps, ReactNode } from 'react'
 import { Menu as Base } from '@base-ui/react/menu'
 import { ContextMenu as BaseContext } from '@base-ui/react/context-menu'

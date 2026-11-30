@@ -596,7 +596,10 @@ function Chosen({ machine, provider, name, detail, catalog, onCatalog, onTalks }
   const starred = (catalog?.favourites ?? []).map((f) => f.value)
   const star = (model: string) => change('agent.favourites', starred.includes(model) ? starred.filter((v) => v !== model) : [...starred, model])
   const own: { value: string; label: string; recommended?: boolean }[] = kind ? kind.models : (catalog?.models ?? []).filter((m) => m.value.startsWith(`${provider}/`))
-  const order = (m: (typeof own)[number]) => m.value === value ? 0 : m.recommended ? 1 : starred.includes(m.value) ? 2 : 3
+  // The starred come first as they were when the list showed: a star doesn't move its row, so a misclick is undone in place.
+  const placed = useRef<string[]>(undefined)
+  if (catalog && !placed.current) placed.current = starred
+  const order = (m: (typeof own)[number]) => m.value === value ? 0 : m.recommended ? 1 : (placed.current ?? starred).includes(m.value) ? 2 : 3
   const listed = kind ? own : [...own].sort((a, b) => order(a) - order(b)).slice(0, LISTED)
   const failed = test && test !== 'trying' && 'message' in test
   return (
