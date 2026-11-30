@@ -225,9 +225,10 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
     }))
     // Running a command an agent wrote, where its shell would ask first: the user's consent, never an agent's.
     superego.action(defineAction({
-      id: ACTIONS.allow, title: "Allow a schedule's command", expose: ['ui', 'cli'], consent: true, params: obj(ID),
+      id: ACTIONS.allow, title: "Allow a schedule's command", expose: ['ui', 'cli'], consent: true,
+      params: obj({ ...ID, asked: opt(int({ minimum: 1, description: 'The ask this answers (its notice says): refused if the command changed since.' })) }),
       description: 'Let a command the agent scheduled run, in a thread whose shell asks before it runs one.',
-      run: async ({ id }) => await sched.allow(id) as unknown as Json,
+      run: async ({ id, asked }) => await sched.allow(id, asked) as unknown as Json,
     }))
     superego.action(defineAction({
       id: ACTIONS.pause, title: 'Pause a schedule', expose: ['ui', 'cli'], params: obj(ID),

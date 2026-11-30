@@ -66,6 +66,8 @@ export type Command = {
    */
   asks?: boolean
   ok?: boolean
+  /** Which ask an OK answers (each counts one more): one for an older ask is refused, the command having changed since. */
+  asked?: number
 }
 
 /** How a command's last run went: its process, exit (null: killed, or timed out), last line, and whether it matched. */

@@ -83,6 +83,7 @@ span.schedules-row__icon { display: inline-flex; }
 /* A schedule's command: its line, when it acts and how it last went, its output's last line; Allow, when it asks. */
 .schedules-row__command, .schedules-row__line { font: var(--superego-text-xs) var(--superego-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedules-row__command { margin-top: 2px; color: var(--superego-text); }
+.schedules-row__command.is-whole { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }
 .schedules-row__line { color: var(--superego-faint); }
 .schedules-row__result { font-size: var(--superego-text-sm); color: var(--superego-muted); font-variant-numeric: tabular-nums; }
 .schedules-row__result.is-matched { color: var(--superego-text); }

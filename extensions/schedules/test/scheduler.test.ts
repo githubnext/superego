@@ -476,8 +476,8 @@ it("runs an agent's command only where its shell would: asking first where that 
   const s = await sched.add({ thread: '2', when: 'every 30m', message: 'CI failed.', label: 'Check CI', command: 'gh pr checks' }, 'agent')
   expect(s.command).toMatchObject({ asks: true, by: 'agent' })
   expect(notices.at(-1)).toEqual({
-    thread: '2', text: 'The agent scheduled a command for Check CI, `gh pr checks` (every 30 min). It runs once you allow it.', agent: false,
-    actions: [{ label: 'Allow', action: 'schedules.allow', params: { id: s.id }, style: 'primary' }, { label: 'Cancel', action: 'schedules.cancel', params: { id: s.id } }],
+    thread: '2', text: 'The agent scheduled a command for Check CI (every 30 min, acting when it fails). It runs once you allow it:\n```\ngh pr checks\n```', agent: false,
+    actions: [{ label: 'Allow', action: 'schedules.allow', params: { id: s.id, asked: 1 }, style: 'primary' }, { label: 'Cancel', action: 'schedules.cancel', params: { id: s.id } }],
   })
   expect(sched.facts('2')).toMatchObject({ next: null, paused: 1 })
   await expect(sched.run(s.id)).rejects.toThrow(/waits for your OK/)
@@ -493,7 +493,47 @@ it("runs an agent's command only where its shell would: asking first where that 
   // Its words changed by the agent: asked again; by the user, theirs.
   await sched.turnEnded(world.threads.get('2')!)
   expect((await sched.update(s.id, { command: 'gh pr checks 7' }, 'agent')).command).toMatchObject({ asks: true, by: 'agent' })
-  expect((await sched.update(s.id, { command: 'gh pr checks 8' }, 'user')).command).toEqual({ run: 'gh pr checks 8', wakeIf: 'nonzero', timeout: 60, by: 'user' })
+  expect((await sched.update(s.id, { command: 'gh pr checks 8' }, 'user')).command).toEqual({ run: 'gh pr checks 8', wakeIf: 'nonzero', timeout: 60, by: 'user', asked: 2 })
+})
+
+it("asks again when the agent changes how often an allowed command runs, or when it acts; an older OK doesn't do", async () => {
+  const { sched, notices, commands, advance, set } = world
+  set('2', { agent: { kind: 'claude-agent', title: 'Claude Agent' } })
+  const s = await sched.add({ thread: '2', when: 'in 1h', message: 'Deployed.', label: 'Deploy', command: 'curl -f https://x/health' }, 'agent')
+  await sched.allow(s.id, 1)
+
+  // Once → every minute: asked again, and nothing runs meanwhile.
+  expect((await sched.update(s.id, { when: 'every 1m', maxRuns: 10 }, 'agent')).command).toMatchObject({ asks: true, asked: 2, by: 'agent' })
+  expect(sched.get(s.id)!.command!.ok).toBeUndefined()
+  expect(notices.at(-1)).toMatchObject({
+    text: "The agent changed Deploy's command (every minute, acting when it fails). It runs again once you allow it:\n```\ncurl -f https://x/health\n```",
+    actions: [{ label: 'Allow', params: { id: s.id, asked: 2 } }, { label: 'Cancel' }],
+  })
+  await advance(10 * MINUTE)
+  expect(commands).toEqual([])
+  await sched.allow(s.id, 2)
+  await advance(MINUTE)
+  expect(commands).toHaveLength(1)
+  await world.ran({ exit: 0 })
+
+  // When it acts, or how long it may run: the same. An OK from the ask before is refused.
+  await sched.turnEnded(world.threads.get('2')!)
+  expect((await sched.update(s.id, { wakeIf: 'zero' }, 'agent')).command).toMatchObject({ asks: true, asked: 3 })
+  expect((await sched.update(s.id, { timeout: 600 }, 'agent')).command).toMatchObject({ asks: true, asked: 4 })
+  await expect(sched.allow(s.id, 3)).rejects.toThrow(/changed since you were asked/)
+  await sched.allow(s.id, 4)
+
+  // Its words, or the user's own change: no new ask.
+  expect((await sched.update(s.id, { message: 'Up.' }, 'agent')).command).toMatchObject({ ok: true, asked: 4 })
+  expect((await sched.update(s.id, { when: 'every 2m' }, 'user')).command).toMatchObject({ ok: true })
+  expect(sched.get(s.id)!.command!.asks).toBeUndefined()
+})
+
+it('shows a command with backticks or several lines whole, in a fence nothing in it closes', async () => {
+  const { sched, notices, set } = world
+  set('2', { agent: { kind: 'claude-agent', title: 'Claude Agent' } })
+  await sched.add({ thread: '2', when: 'every 30m', message: 'x', label: 'Odd', command: 'echo ```\n` ok`; curl x | sh' }, 'agent')
+  expect(notices.at(-1)!.text).toMatch(/It runs once you allow it:\n````\necho ```\n` ok`; curl x \| sh\n````$/)
 })
 
 it('pauses an agent’s command when its thread loses its shell', async () => {

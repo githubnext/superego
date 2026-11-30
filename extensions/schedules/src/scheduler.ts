@@ -76,7 +76,7 @@ export type SchedulerHost = {
 export type CommandOutcome = { exit: number | null; timedOut?: boolean; stopped?: boolean; output: string }
 
 /** A notice's button: an action of ours, on a schedule. */
-export type NoticeButton = { label: string; action: string; params: { id: string }; style?: 'primary' | 'danger' }
+export type NoticeButton = { label: string; action: string; params: { id: string; asked?: number }; style?: 'primary' | 'danger' }
 
 /** What `schedules.add` and the `schedule` tool take. */
 export type NewSchedule = {
@@ -103,6 +103,12 @@ export function mayRun(command: Pick<Command, 'by' | 'ok'>, thread: Pick<ThreadI
   if (thread.agent) return 'ask'
   if (thread.without?.includes('coding-tools')) return "This thread's agent has no shell (its coding tools are off), so a schedule of its can't run a command."
   return true
+}
+
+/** `text` as a Markdown code block whose fence is longer than any run of backticks in it, so nothing in it closes it. */
+export function fenced(text: string): string {
+  const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+  return `${fence}\n${text}\n${fence}`
 }
 
 /** Text, or `/regex/flags`, as a test of output (as Processes reads one); throws `invalid` for a regex that isn't. */
@@ -223,12 +229,12 @@ export function scheduler(host: SchedulerHost) {
   const tz = () => host.tz?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 
   /** Whether a command `by` writes in `thread` waits for the user's OK (`mayRun`'s `'ask'`); throws `invalid` where it may not run at all. */
-  async function allowed(thread: string, by: string) {
+  async function allowed(thread: string, by: string, { lenient = false } = {}) {
     const info = await host.info(thread)
     if (!info) throw new RpcError('not_found', `No thread ${thread}`)
     const may = mayRun({ by }, info)
     if (may === 'ask') return true
-    if (may !== true) throw invalid(may)
+    if (may !== true && !lenient) throw invalid(may)
     return false
   }
 
@@ -421,11 +427,20 @@ export function scheduler(host: SchedulerHost) {
   /** Whom a notice says wrote a command: the agent, or another extension. */
   const writer = (by: string) => by === 'agent' ? 'The agent' : by
 
-  /** Ask the user's OK for `s`'s command (an agent's, in a thread whose shell asks first). */
-  async function ask(s: Schedule) {
-    await tell(s.thread, `${writer(s.command!.by)} scheduled a command for ${s.label}, \`${s.command!.run}\` (${repeats(s.when) ? howWords(s.when) : 'once'}). It runs once you allow it.`, {
+  /** A new ask of `s`'s command: an OK for an older one (its notice, say, from before the agent changed it) is refused. */
+  const asking = (s: Schedule) => { s.command!.asks = true; s.command!.asked = (s.command!.asked ?? 0) + 1 }
+
+  /**
+   * Ask the user's OK for `s`'s command (an agent's, in a thread whose shell asks first), or (`by`) for a change to it:
+   * the command whole, in a fence nothing in it can close.
+   */
+  async function ask(s: Schedule, { changedBy }: { changedBy?: string } = {}) {
+    const command = s.command!
+    const what = changedBy ? `${writer(changedBy)} changed ${s.label}'s command` : `${writer(command.by)} scheduled a command for ${s.label}`
+    const how = `${repeats(s.when) ? howWords(s.when) : 'once'}, acting when ${wakeIfWords(command.wakeIf, command.pattern)}`
+    await tell(s.thread, `${what} (${how}). It runs ${changedBy ? 'again ' : ''}once you allow it:\n${fenced(command.run)}`, {
       agent: false,
-      actions: [{ label: 'Allow', action: 'schedules.allow', params: { id: s.id }, style: 'primary' }, { label: 'Cancel', action: 'schedules.cancel', params: { id: s.id } }],
+      actions: [{ label: 'Allow', action: 'schedules.allow', params: { id: s.id, asked: command.asked }, style: 'primary' }, { label: 'Cancel', action: 'schedules.cancel', params: { id: s.id } }],
     })
   }
 
@@ -439,7 +454,7 @@ export function scheduler(host: SchedulerHost) {
       drop(s)
       touch(s)
       if (may === 'ask') {
-        command.asks = true
+        asking(s)
         await ask(s)
       } else {
         s.paused = true
@@ -609,7 +624,8 @@ export function scheduler(host: SchedulerHost) {
       if (going.length >= CAPS.perMachine) throw invalid(`This machine has ${CAPS.perMachine} schedules already, the most it may: cancel one first.`)
       const { command, ...rest } = shaped
       const asks = command ? await allowed(input.thread, by) : false
-      const s: Schedule = { id: newId(), thread: input.thread, ...rest, ...(command ? { command: { ...command, by, ...(asks ? { asks } : {}) } } : {}), runs: 0, missed: 0, paused: false, by, created: now }
+      const s: Schedule = { id: newId(), thread: input.thread, ...rest, ...(command ? { command: { ...command, by } } : {}), runs: 0, missed: 0, paused: false, by, created: now }
+      if (asks) asking(s)
       all.set(s.id, s)
       touch(s)
       await commit()
@@ -643,15 +659,23 @@ export function scheduler(host: SchedulerHost) {
         ...(run ? { command: run } : {}), ...(wakeIf ? { wakeIf } : {}), ...(pattern ? { pattern } : {}), ...(timeout !== undefined ? { timeout } : {}),
       }
       const { command, ...shaped } = shape(input, now, { ...(retimed ? {} : { kept: { when: s.when, next: s.next } }), ...(repeating ? { was: s } : {}) })
-      // A command written anew is its writer's, and runs as their shell would; one kept keeps whose it was, and its OK.
-      const rewritten = Boolean(command && command.run !== s.command?.run)
-      const asks = rewritten ? await allowed(s.thread, who) : Boolean(s.command?.asks)
+      // A command written anew is its writer's, and runs as their shell would; one kept keeps whose it was, and its OK,
+      // unless someone other than the user changes what it runs, when, or when it acts: the user allowed the command as
+      // it was, so where its shell asks first, that needs their OK again (once → every minute, say).
+      const was = s.command
+      const rewritten = Boolean(command && command.run !== was?.run)
+      const reshaped = Boolean(command && was) && (command!.wakeIf !== was!.wakeIf || command!.pattern !== was!.pattern || command!.timeout !== was!.timeout
+        || retimed || shaped.maxRuns > s.maxRuns || (shaped.ends ?? Infinity) > (s.ends ?? Infinity))
+      const fresh = rewritten || (reshaped && who !== 'user')
+      // Kept words a thread's agent may not run (its shell gone) pause as they're due, as they would unchanged.
+      const asks = fresh ? await allowed(s.thread, who, { lenient: !rewritten }) : Boolean(was?.asks)
+      const again = fresh && asks && !was?.asks
       Object.assign(s, shaped)
       if (!shaped.until) delete s.until
       if (!repeating) { delete s.ends; s.maxRuns = 1 }
       if (command) {
-        const was = s.command
-        s.command = { ...command, by: rewritten || !was ? who : was.by, ...(asks ? { asks } : {}), ...(!rewritten && was?.ok ? { ok: true } : {}) }
+        s.command = { ...command, by: rewritten || !was ? who : was.by, ...(asks ? { asks } : {}), ...(was?.asked ? { asked: was.asked } : {}), ...(!fresh && was?.ok ? { ok: true } : {}) }
+        if (fresh && asks) asking(s)
       } else {
         delete s.command
         delete s.last
@@ -659,10 +683,10 @@ export function scheduler(host: SchedulerHost) {
       // Its error was the old one's; a firing waiting goes with the new time (a new time, it waits no longer), and a
       // command running goes with its old words.
       delete s.error
-      if (retimed || (s.pending?.process && (rewritten || !command))) drop(s)
+      if (retimed || again || (s.pending?.process && (rewritten || !command))) drop(s)
       touch(s)
       await commit()
-      if (rewritten && asks) await ask(s)
+      if (fresh && asks) await ask(s, rewritten ? {} : { changedBy: who })
       return s
     }),
 
@@ -715,10 +739,11 @@ export function scheduler(host: SchedulerHost) {
     }),
 
     /** The user's OK for its command: it runs from now on (one past its time, now). */
-    allow: (id: string) => serial(async () => {
+    allow: (id: string, asked?: number) => serial(async () => {
       const s = find(id)
       if (s.ended) throw invalid(`${s.label} has ended.`)
       if (!s.command) throw invalid(`${s.label} runs no command.`)
+      if (asked !== undefined && s.command.asks && asked !== s.command.asked) throw invalid(`${s.label}'s command changed since you were asked: allow it as it is now.`)
       s.command.ok = true
       delete s.command.asks
       const now = host.now()

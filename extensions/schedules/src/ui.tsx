@@ -268,9 +268,9 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
   const dispatch = useDispatch()
   const now = useNow()
   const [error, setError] = useState<string>()
-  const act = (id: string, action: string) => {
+  const act = (id: string, action: string, params: Record<string, unknown> = {}) => {
     setError(undefined)
-    dispatch(action, { id }, { machine: machine.id }).catch((e: unknown) => {
+    dispatch(action, { id, ...params }, { machine: machine.id }).catch((e: unknown) => {
       console.error(`schedules: ${action} failed:`, e)
       setError(e instanceof Error ? e.message : String(e))
     })
@@ -299,7 +299,8 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
               </div>
               <div className="schedules-row__when">{when}</div>
               {s.command && <>
-                <div className="schedules-row__command" title={s.command.run}><span aria-hidden>$ </span>{s.command.run}</div>
+                {/* Asking, it shows whole: what the user allows is all there to read. */}
+                <div className={`schedules-row__command ${asks ? 'is-whole' : ''}`} title={s.command.run}><span aria-hidden>$ </span>{s.command.run}</div>
                 <div className={`schedules-row__result ${s.last?.matched ? 'is-matched' : ''}`}>{commandResult(s, now)}</div>
                 {s.last?.line && <div className="schedules-row__line" title={s.last.line}>{s.last.line}</div>}
               </>}
@@ -307,7 +308,7 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
               {asks && (
                 <div className="schedules-row__ask">
                   <span>{s.command!.by === 'agent' ? 'The agent' : s.command!.by} wrote this command. Run it on this schedule?</span>
-                  <Button variant="primary" onClick={() => act(s.id, ACTIONS.allow)}>Allow</Button>
+                  <Button variant="primary" onClick={() => act(s.id, ACTIONS.allow, { asked: s.command!.asked })}>Allow</Button>
                 </div>
               )}
               {s.error && <div className="schedules-row__error">{s.command && !s.pending?.found ? 'Couldn’t run' : 'Couldn’t send'}: {s.error}</div>}

