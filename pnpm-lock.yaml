@@ -808,6 +808,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
+      '@superego/processes':
+        specifier: workspace:*
+        version: link:../processes
       '@superego/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
