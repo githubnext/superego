@@ -290,6 +290,16 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 | `useTabNote(note, key)` | a note on its tab (Changes: `<DiffStat added removed />`) |
 | `useTabGlyph(glyph, key)` | a glyph in place of its kind's (`<Glyph shape="working" quiet />`); null for its kind's |
 
+### Selecting text
+
+Selection is off by default, as in a native app: a pane, view or slot isn't a web page, and its labels, titles, rows
+and controls aren't for copying. Turn it on only for what's there to be read or copied (a description, a log, output,
+code, a path, an error): `superego-selectable` on it, or on a box around it (`<pre className="board-log
+superego-selectable">`). Buttons, `summary`, labels and elements with a control's role (`button`, `tab`, `option`,
+`menuitem`, `switch`, …) in it stay unselectable, so clicking or dragging them doesn't select. A row you click with
+`onClick` isn't one: keep it out of the box, or give it `user-select: none`. `Markdown`, tool rows' bodies, notices and
+`PaneMessage` are selectable already.
+
 **A web page:** `<WebView src partition="browser" title sandbox onEvent ref>` shows one as Browser does: a browser tab
 on the desktop (own cookies), a frame in a browser (`sandbox` is the frame's); `hasWebViews()` says which.
 
@@ -472,12 +482,7 @@ extension (`board-lane`); get the window's look from its components, not its cla
 
 A pane can be narrow (a whole screen on a phone): fill the parent with flex, and let it scroll.
 
-Text isn't selectable in the window, as in a native app: labels, titles and rows aren't for copying. What's written to
-be read or copied (a description, a log, output, a path, an error) is: put `superego-selectable` on it, or on a box
-around it, as `<pre className="board-log superego-selectable">`. Buttons, `summary`, labels and elements with a
-control's role (`button`, `tab`, `option`, `menuitem`, `switch`, …) in it stay unselectable, so clicking or dragging
-them doesn't select. A row you click with `onClick` isn't one: keep such rows out of the box, or give the row
-`user-select: none`. `Markdown`, tool rows' bodies, notices and `PaneMessage` are selectable already.
+Text to select: `superego-selectable` ([Selecting text](#selecting-text)).
 
 ## Themes
 

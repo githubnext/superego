@@ -22,6 +22,12 @@ A note says what the user can now do or what's fixed, in a line: "Fix pasting in
 every way to reach it. Users' changes first, then extension authors'. At release they're grouped by area
 (`docs/releasing.md`).
 
+## Selecting text
+
+Selection is off by default: the app should feel like an app, not a web page. Turn it on only where reading or copying
+text matters (output, logs, code, descriptions, paths, errors), with `superego-selectable` (`packages/ui`; see
+`packages/cli/skill/ui.md`, Selecting text); never on rows, tabs or controls you click.
+
 ## House rules
 
 - Work in your own worktree. Never reset, stash or overwrite anything in the main checkout.
