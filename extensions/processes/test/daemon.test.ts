@@ -20,7 +20,7 @@ const asker = defineDaemonExtension({
   setup(superego) {
     superego.method('asker.process', async ({ thread, id }) => {
       const resolve = superego.mentionResolver('process', await superego.threads.get(String(thread)))
-      return resolve ? (await resolve({ ref: `@process:${String(id)}`, id: String(id) })) ?? null : 'no resolver'
+      return resolve ? `${resolve.noun}: ${(await resolve({ ref: `@process:${String(id)}`, id: String(id) })) ?? 'nothing'}` : 'no resolver'
     })
   },
 })
@@ -94,10 +94,10 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     const other = await daemon.thread()
     const started = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command: 'exit 2', name: 'build' })
     await daemon.call('processes.wait', { id: started.id, for: 'exit', timeout: 10 })
-    const said = (from: string, id: string) => daemon.call<string | null>('asker.process', { thread: from, id })
-    expect(await said(thread.id, started.id)).toBe(`"build", this thread's, failed (exit code 2). Read its output with process_logs (id: "${started.id}").`)
-    expect(await said(other.id, started.id)).toBe(`"build", thread ${thread.id}'s, failed (exit code 2). Read its output with process_logs (id: "${started.id}").`)
-    expect(await said(thread.id, 'p_00000000')).toBeNull()
+    const said = (from: string, id: string) => daemon.call<string>('asker.process', { thread: from, id })
+    expect(await said(thread.id, started.id)).toBe(`process: "build", this thread's, failed (exit code 2). Read its output with process_logs (id: "${started.id}").`)
+    expect(await said(other.id, started.id)).toBe(`process: "build", thread ${thread.id}'s, failed (exit code 2). Read its output with process_logs (id: "${started.id}").`)
+    expect(await said(thread.id, 'p_00000000')).toBe('process: nothing')
     await daemon.close()
   })
 

@@ -107,7 +107,8 @@ import type { ExtensionAbout } from './app.ts'
  * `extensions.preset`, and each other switch follows it until the user changes it.
  * 5.23: a pane's mention: the UI half's `usePaneMention({ kind, id, title? })` (`PaneMention`) says what a pane shows,
  * and its header shows Add to message, putting `@<kind>:<id>` in the thread's composer; `mentionRef` writes the Mentions
- * extension's own kinds as `@` does (`file` and `folder` by path, `thread` by id).
+ * extension's own kinds as `@` does (`file` and `folder` by path, `thread` by id); the daemon half's `mention`'s
+ * `noun` (what one is called, to the agent: `'pull request'`), and `mentionResolver`'s answer's.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

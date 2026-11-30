@@ -387,7 +387,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           : 'folder' in record.owner ? (record.owner.folder === thread.cwd ? "this thread's folder's" : `the folder ${record.owner.folder}'s`) : "the machine's"
         return `${JSON.stringify(titleOf(record))}, ${whose}, ${record.state}${record.exitCode !== undefined && record.exitCode !== null && ended(record.state) ? ` (exit code ${record.exitCode})` : ''}. `
           + `Read its output with process_logs (id: ${JSON.stringify(record.id)}).`
-      })
+      }, { noun: 'process' })
       superego.method('processes.list', async ({ thread, folder, all }) => {
         await fromLoaded
         if (all) return [...runner.records.values()].map(infoOf)

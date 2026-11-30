@@ -24,6 +24,10 @@ it('resolves a kind for threads that have its extension, within its time, and re
       for (const kind of ['Canvas', 'thread', 'file', 'folder', 'canvas']) {
         try { superego.mention(kind, () => 'x') } catch (error) { refused.push((error as Error).message) }
       }
+      superego.mention('ink', () => 'x', { noun: ' ink drawing ' })
+      for (const noun of ['', 'a: b', 'two\nlines']) {
+        try { superego.mention('sketch', () => 'x', { noun }) } catch (error) { refused.push((error as Error).message) }
+      }
     },
   })
   const daemon = await openDaemon({ app: defineApp({ name: 'superego', id: 'superego' }), dataDir: dir, defaultCwd: dir, agentsDir: join(dir, 'agents'), extensions: [canvas], mentionLimit: 100 })
@@ -34,7 +38,13 @@ it('resolves a kind for threads that have its extension, within its time, and re
       "Extension canvas: mention kind file is the Mentions extension's own",
       "Extension canvas: mention kind folder is the Mentions extension's own",
       "Mention kind canvas is canvas's already",
+      'Extension canvas: mention kind sketch\'s noun "" must be a few words, with no colon or line break',
+      'Extension canvas: mention kind sketch\'s noun "a: b" must be a few words, with no colon or line break',
+      'Extension canvas: mention kind sketch\'s noun "two\\nlines" must be a few words, with no colon or line break',
     ])
+    // What one's called, as given (trimmed); none given, none.
+    expect(api.mentionResolver('ink', thread())!.noun).toBe('ink drawing')
+    expect(api.mentionResolver('canvas', thread())!.noun).toBeUndefined()
     const resolve = api.mentionResolver('canvas', thread())!
     expect(await resolve({ ref: '@canvas:fox', id: 'fox' })).toBe('canvas fox (@canvas:fox) in 1')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

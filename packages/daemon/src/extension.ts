@@ -549,15 +549,16 @@ export type DaemonApi = {
    * links. Answering nothing leaves the mention as written. Asked for threads that don't go without this extension (a
    * profile's: its own threads), and given 2s: a slower answer, or a throw, counts as nothing (logged). `kind` is
    * lowercase letters, digits and dashes; one resolver of each among the app's extensions and each profile's, and not
-   * `thread`, `file` or `folder`.
+   * `thread`, `file` or `folder`. `options.noun` (API ^5.23): what one is called, in the agent's line in its place
+   * (`'pull request'`: `@pr:acme/app#7 is a pull request: …`); the kind itself unless given.
    */
-  mention(kind: string, resolve: MentionResolve): void
+  mention(kind: string, resolve: MentionResolve, options?: { noun?: string }): void
   /**
    * (API ^5.16) The resolver of `kind` that `thread` has (its profile's first, else the app's): undefined where there's
    * none. Asked, it answers within 2s, a late or failing answer as undefined (logged). For an extension that reads
-   * mentions (the Mentions extension's).
+   * mentions (the Mentions extension's). Its `noun` (API ^5.23): what one is called, as `mention` was given it.
    */
-  mentionResolver(kind: string, thread: ThreadInfo): ((mention: Omit<MentionTarget, 'kind' | 'thread'>) => Promise<string | undefined>) | undefined
+  mentionResolver(kind: string, thread: ThreadInfo): (((mention: Omit<MentionTarget, 'kind' | 'thread'>) => Promise<string | undefined>) & { noun?: string }) | undefined
   /**
    * Byte streams of kind `<name>.<kind>` that clients open (the protocol's channels: base64 chunks within credit the
    * receiver grants, behind every control message): a terminal's output and keystrokes, say. `accept` gets each one and

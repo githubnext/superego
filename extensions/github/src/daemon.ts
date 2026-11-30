@@ -537,9 +537,9 @@ export function githubExtension(options: GithubOptions = {}) {
         const kept = await keptOf(thread.id)
         const attached = kept?.prs.some((p) => p.key === ref.key)
         const prState = kept?.summaries[ref.key]?.state ?? entries.get(ref.key)?.detail?.state
-        return `pull request #${ref.number} in ${ref.owner}/${ref.repo}${ref.host === 'github.com' ? '' : ` on ${ref.host}`}`
+        return `#${ref.number} in ${ref.owner}/${ref.repo}${ref.host === 'github.com' ? '' : ` on ${ref.host}`}`
           + `${attached ? ', attached to this thread' : ''}${prState ? `, ${prState} when last checked` : ''}. Read it with ${VIEW_TOOL} (pr: ${JSON.stringify(ref.url)}).`
-      })
+      }, { noun: 'pull request' })
       // The open pull requests of a folder's repository, as `@pr:` offers them: asked of gh at most once a minute a
       // folder, what was found before answered meanwhile. The first time, gh is waited on only a moment (the menu
       // can't wait long), and what it finds is there the next time `@` is typed.

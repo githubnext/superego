@@ -41,7 +41,7 @@ async function describeOther(superego: DaemonApi, thread: ThreadInfo, mention: E
   const resolve = superego.mentionResolver(mention.type, thread)
   if (!resolve) return mention.quoted ? undefined : fileLine(thread.cwd, { ref: mention.ref, path: mention.ref.slice(1) })
   const said = await resolve({ ref: mention.ref, id: mention.id })
-  return said?.trim() ? otherLine(mention.ref, mention.type, said) : undefined
+  return said?.trim() ? otherLine(mention.ref, resolve.noun ?? mention.type, said) : undefined
 }
 
 /** What a file mention names, as a line of the block: nothing when it names nothing in `cwd`. */

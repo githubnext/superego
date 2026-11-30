@@ -46,6 +46,16 @@ const canvas = defineDaemonExtension({
   },
 })
 
+/** An extension of support tickets, called so: the agent's told `@tk:42 is a support ticket: …`. */
+const tickets = defineDaemonExtension({
+  name: 'tickets',
+  setup(superego) {
+    superego.mention('tk', ({ id }) => id === '42' ? 'Printer jam. Read it with ticket_read (id: "42").' : undefined, { noun: 'support ticket' })
+  },
+})
+
+const ticketsUi = defineUiExtension({ name: 'tickets', setup: (superego) => superego.link({ match: 'tk:', open: () => {} }) })
+
 let dir: string
 let daemon: TestDaemon
 let ui: TestWindow | undefined
@@ -54,7 +64,7 @@ beforeEach(async () => {
   await mkdir(join(dir, 'src'))
   await writeFile(join(dir, 'src', 'dates.ts'), 'export {}\n')
   await writeFile(join(dir, 'notes.md'), '# notes\n')
-  daemon = await testDaemon({ model: 'echo', extensions: [files, mentions, canvas], mentionLimit: 300 })
+  daemon = await testDaemon({ model: 'echo', extensions: [files, mentions, canvas, tickets], mentionLimit: 300 })
 })
 afterEach(async () => { await ui?.unmount(); await daemon.close(); await rm(dir, { recursive: true, force: true }) })
 
@@ -217,4 +227,14 @@ it("sends a mention whose resolver is slow, fails or isn't there as written, and
   // A thread that goes without the extension: its mentions name nothing.
   await daemon.call('settings.set', { key: 'extensions.canvas', value: false })
   expect(await send('@canvas:fox-and-rhino')).toEqual(['@canvas:fox-and-rhino'])
+})
+
+it("tells the agent what an extension calls its things, and still draws them as its links", async () => {
+  const here = await daemon.thread(undefined, { title: 'Here', cwd: dir })
+  ui = await mountUi({ window: true, extensions: [threads, filesUi, mentionsUi, ticketsUi], machines: [daemon], select: { thread: here.id } })
+  await ui.until(() => $('.thread__title')?.textContent === 'Here', 'the thread shown')
+  await daemon.call('thread.send', { thread: here.id, text: 'Close @tk:42' })
+  await daemon.idle(here.id)
+  expect((await lastSent(here.id))[1]).toContain('@tk:42 is a support ticket: Printer jam. Read it with ticket_read (id: "42").')
+  await ui.until(() => $$('.msg a').some((a) => a.textContent === '@tk:42'), 'drawn as a link')
 })

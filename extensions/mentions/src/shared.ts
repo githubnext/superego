@@ -85,12 +85,26 @@ export const threadRef = (id: string, machine?: string) => mentionRef('thread', 
 /** The block sent with a message that mentions something: opens with this line. */
 const OPEN = '<mentions>'
 const CLOSE = '</mentions>'
-/** A line of it: the mention as written, then what it is: a thread, a file, a folder, or an extension's kind of thing. */
-const LINE = /^(@thread:\S+|@[a-z][a-z0-9-]*:"[^"\n]+"|@"[^"\n]+"|@\S+) is an? ([a-z][a-z0-9-]*)\b/
+/**
+ * A line of it: the mention as written, then what it is: a thread, a file, a folder (`is a file,`), or an extension's
+ * kind of thing, called what its resolver calls it (`is a pull request: …`).
+ */
+const LINE = /^(@thread:\S+|@[a-z][a-z0-9-]*:"[^"\n]+"|@"[^"\n]+"|@\S+) is an? (.+)$/
 
-/** A line of the block for an extension's thing: what its resolver said of it, kept to a line. */
-export const otherLine = (ref: string, type: string, said: string) =>
-  `${ref} is ${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}: ${said.trim().replace(/\s*\n\s*/g, ' ')}`
+/** The kind a line of the block says a mention is: a thread by its ref, a file or folder by its words, else the ref's kind. */
+function kindOf(ref: string, rest: string): string | undefined {
+  if (ref.startsWith('@thread:')) return 'thread'
+  const path = /^(file|folder)[,.]/.exec(rest)
+  if (path) return path[1]
+  return /^@([a-z][a-z0-9-]*):/.exec(ref)?.[1]
+}
+
+/**
+ * A line of the block for an extension's thing: what its resolver said of it, kept to a line, after what one is called
+ * (`noun`, as its extension says: `pull request`; else its kind).
+ */
+export const otherLine = (ref: string, noun: string, said: string) =>
+  `${ref} is ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}: ${said.trim().replace(/\s*\n\s*/g, ' ')}`
 
 /** The block for a message's mentions, a line each (`line`: what it is, after the mention). */
 export const mentionsBlock = (lines: string[]) => [
@@ -106,7 +120,8 @@ export function sentMentions(blocks: readonly { type: string; text?: string }[])
   if (index < 0) return undefined
   const items = blocks[index]!.text!.split('\n').flatMap((line): SentMention[] => {
     const match = LINE.exec(line)
-    return match ? [{ ref: match[1]!, kind: match[2]! }] : []
+    const kind = match && kindOf(match[1]!, match[2]!)
+    return kind ? [{ ref: match[1]!, kind }] : []
   })
   return { items, blocks: [index] }
 }

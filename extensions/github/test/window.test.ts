@@ -66,13 +66,13 @@ it('draws a notice of failed checks, its Fix it asking the agent; Watch… from 
   await ui.until(() => $$('.superego-menu__item').some((i) => i.textContent === 'Watching checks…'), 'its menu, watching')
 })
 
-/** What a thread's resolver of `@pr:` says of a mention (the Mentions extension asks it so as a message is sent). */
+/** What a thread's resolver of `@pr:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
 const asker = defineDaemonExtension({
   name: 'asker',
   setup(superego) {
     superego.method('asker.pr', async ({ thread, id }) => {
       const resolve = superego.mentionResolver('pr', await superego.threads.get(String(thread)))
-      return resolve ? (await resolve({ ref: `@pr:${String(id)}`, id: String(id) })) ?? null : 'no resolver'
+      return resolve ? `${resolve.noun}: ${(await resolve({ ref: `@pr:${String(id)}`, id: String(id) })) ?? 'nothing'}` : 'no resolver'
     })
   },
 })
@@ -104,11 +104,11 @@ it("puts the pane's pull request in the composer from its header's @, and names 
   expect(box().value).toBe('Look at @pr:acme/app#7 and fix it')
 
   // What the agent's told: which pull request, whether it's the thread's, how it stood; never its title.
-  const said = (id: string) => daemon!.call<string | null>('asker.pr', { thread: thread.id, id })
-  expect(await said('acme/app#7')).toBe('pull request #7 in acme/app, attached to this thread, open when last checked. Read it with pr_view (pr: "https://github.com/acme/app/pull/7").')
-  expect(await said('acme/app#9')).toBe('pull request #9 in acme/app. Read it with pr_view (pr: "https://github.com/acme/app/pull/9").')
-  expect(await said('ghe.example.com/acme/app#3')).toBe('pull request #3 in acme/app on ghe.example.com. Read it with pr_view (pr: "https://ghe.example.com/acme/app/pull/3").')
-  expect(await said('acme')).toBeNull()
+  const said = (id: string) => daemon!.call<string>('asker.pr', { thread: thread.id, id })
+  expect(await said('acme/app#7')).toBe('pull request: #7 in acme/app, attached to this thread, open when last checked. Read it with pr_view (pr: "https://github.com/acme/app/pull/7").')
+  expect(await said('acme/app#9')).toBe('pull request: #9 in acme/app. Read it with pr_view (pr: "https://github.com/acme/app/pull/9").')
+  expect(await said('ghe.example.com/acme/app#3')).toBe('pull request: #3 in acme/app on ghe.example.com. Read it with pr_view (pr: "https://ghe.example.com/acme/app/pull/3").')
+  expect(await said('acme')).toBe('pull request: nothing')
 
   // `@pr:` offers the repository's open ones too: asked of gh once, then answered from what it found.
   await daemon.until(async () => (await daemon!.call<OpenPrs>(OPEN_PRS, { cwd: dir })).prs.length === 2, 'the open ones listed', 30_000)

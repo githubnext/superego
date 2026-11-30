@@ -149,7 +149,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   /** Extensions' send transforms, in the order registered. */
   const transforms: Owned<SendTransform>[] = []
   /** What mentions of each kind name (`mention`): one per kind among the app's, and among each profile's. */
-  const mentionKinds: Owned<{ kind: string; resolve: MentionResolve }>[] = []
+  const mentionKinds: Owned<{ kind: string; resolve: MentionResolve; noun?: string }>[] = []
   /** Extensions' read methods, `<name>.<method>`: plain requests, looked up when called (a profile's come and go). */
   const methods = new Map<string, (params: unknown) => Promise<Json>>()
   /** Extensions' channels, by kind (`<name>.<kind>`): byte streams a client opens, accepted by their extension. */
@@ -762,13 +762,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       },
       status(contribute) { own(contributors, contribute, 'a status'); note('status', 'a status') },
       beforeSend(transform) { own(transforms, transform, 'a send transform'); note('beforeSend', 'a send transform') },
-      mention(kind, resolve) {
+      mention(kind, resolve, options = {}) {
         life.live(`the mention kind ${kind}`)
         const problem = mentionKindProblem(kind)
         if (problem) throw new Error(`Extension ${extension.name}: ${problem}`)
+        const noun = options.noun?.trim()
+        if (options.noun !== undefined && (!noun || /[\n:]/.test(noun))) throw new Error(`Extension ${extension.name}: mention kind ${kind}'s noun ${JSON.stringify(options.noun)} must be a few words, with no colon or line break`)
         const taken = mentionKinds.find((m) => m.value.kind === kind && m.profiles === profiles)
         if (taken) throw new Error(`Mention kind ${kind} is ${taken.owner}'s already`)
-        own(mentionKinds, { kind, resolve }, `the mention kind ${kind}`)
+        own(mentionKinds, { kind, resolve, ...(noun ? { noun } : {}) }, `the mention kind ${kind}`)
         note('mention kinds', kind)
       },
       mentionResolver: (kind, thread) => mentionResolver(kind, thread),
@@ -873,7 +875,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const seen = mentionKinds.filter((m) => m.value.kind === kind && !without.has(m.owner) && (!m.profiles || Boolean(thread.profile && m.profiles.has(thread.profile.dir))))
     const found = seen.find((m) => m.profiles) ?? seen[0]
     if (!found) return undefined
-    return async ({ ref, id }: { ref: string; id: string }): Promise<string | undefined> => {
+    const resolve = async ({ ref, id }: { ref: string; id: string }): Promise<string | undefined> => {
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
         const said = await Promise.race([
@@ -890,6 +892,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         clearTimeout(timer)
       }
     }
+    return found.value.noun ? Object.assign(resolve, { noun: found.value.noun }) : resolve
   }
 
   /** Extensions' teardowns still finishing (a write landing, a process exiting), each given `setupTimeout` at most. */

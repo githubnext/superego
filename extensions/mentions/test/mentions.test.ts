@@ -135,12 +135,16 @@ describe("an extension's things, as written", () => {
       otherLine('@canvas:"Fox & Rhino"', 'canvas', 'the same,\n  quoted.'),
       otherLine('@note:2026/plan', 'note', 'a plan.'),
       otherLine('@ink:x', 'ink', 'an ink.'),
+      // Called what its extension calls it: read back by its kind all the same, a noun starting "file" too.
+      otherLine('@pr:acme/app#7', 'pull request', 'pull request #7 in acme/app.'),
+      otherLine('@share:x', 'file share', 'a share.'),
     ])
     expect(block).toContain('@canvas:"Fox & Rhino" is a canvas: the same, quoted.')
     expect(block).toContain('@ink:x is an ink: an ink.')
+    expect(block).toContain('@pr:acme/app#7 is a pull request: pull request #7 in acme/app.')
     const { items } = sentMentions([{ type: 'text', text: 'hi' }, { type: 'text', text: block }])!
     expect(items.map((i) => `${i.kind} ${i.ref}`)).toEqual([
-      'thread @thread:12', 'folder @src', 'file @a.md', 'canvas @canvas:fox-and-rhino', 'canvas @canvas:"Fox & Rhino"', 'note @note:2026/plan', 'ink @ink:x',
+      'thread @thread:12', 'folder @src', 'file @a.md', 'canvas @canvas:fox-and-rhino', 'canvas @canvas:"Fox & Rhino"', 'note @note:2026/plan', 'ink @ink:x', 'pr @pr:acme/app#7', 'share @share:x',
     ])
     const text = 'See @thread:12, @src, @a.md, @canvas:fox-and-rhino, @canvas:"Fox & Rhino", @note:2026/plan, @ink:x and @canvas:missing. `@canvas:fox-and-rhino`'
     // By default `<kind>:<id>`, the id URI-encoded.
