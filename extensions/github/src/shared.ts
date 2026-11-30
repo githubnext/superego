@@ -233,7 +233,7 @@ export type ChangedFile = {
 }
 /** How many files a page of the list has (GraphQL's most). */
 export const FILES_PAGE = 100
-/** How many files GitHub lists at most, however many a pull request changes. */
+/** How many files GitHub lists, and gives the diffs of, at most, however many a pull request changes: the rest are on GitHub only. */
 export const FILES_CAP = 3000
 /** How many files' patches are fetched at once: a page of GitHub's files API, those around the one looked at. */
 export const PATCH_CHUNK = 10

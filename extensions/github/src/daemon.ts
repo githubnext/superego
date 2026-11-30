@@ -23,7 +23,7 @@ import { fetchAttributes, fetchFilesPage, fetchPatches, type Rate } from './file
 import { fetchPrs, ghRunner, ghStatus, GhError, problemOf, prsOfBranch, type Gh } from './gh.ts'
 import { backoff, due, INTERVALS, type Entry, type Intervals } from './schedule.ts'
 import {
-  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_PAGE, generatedBy, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
+  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_CAP, FILES_PAGE, generatedBy, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
   SECTION, STATUS, UNWATCH, VIEW_TOOL, WATCH, WATCH_TOOL, watchWord, type ChangedFile, type Conversation, type FilePatch, type FilesPage, type PatchesAnswer, type PrRef, type GhProblem, type GhStatus, type GithubFacts, type GithubState, type How, type NoticeData, type PrDetail, type PrKey, type PrLink,
   type OpenPr, type OpenPrs, type PrSummary, type PrView, type Watch,
 } from './shared.ts'
@@ -544,10 +544,20 @@ export function githubExtension(options: GithubOptions = {}) {
       // folder, what was found before answered meanwhile. The first time, gh is waited on only a moment (the menu
       // can't wait long), and what it finds is there the next time `@` is typed.
       const open = new Map<string, { at: number; prs: OpenPr[]; asking?: Promise<void> }>()
+      /** `key` set to `value` as the map's newest (a map kept oldest first). */
+      const remember = <K, V>(map: Map<K, V>, key: K, value: V) => { map.delete(key); map.set(key, value) }
+      const OPEN_FOLDERS = 20
       superego.method(OPEN_PRS, async ({ cwd: given }): Promise<OpenPrs> => {
         const cwd = given.replace(/^~(?=$|\/)/, homedir())
         if (ghProblem) return { prs: [] }
-        const held = open.get(cwd) ?? open.set(cwd, { at: 0, prs: [] }).get(cwd)!
+        const held = open.get(cwd) ?? { at: 0, prs: [] }
+        // The folders asked about lately, most recent last: so many at most.
+        remember(open, cwd, held)
+        while (open.size > OPEN_FOLDERS) {
+          const oldest = open.keys().next().value!
+          open.delete(oldest)
+          trouble(`open ${oldest}`)
+        }
         if (!held.asking && Date.now() - held.at > OPEN_FRESH) {
           held.asking = (async () => {
             const run = await gh(['pr', 'list', '--state', 'open', '--json', 'number,title,url,isDraft', '--limit', String(OPEN_MOST)], { cwd })
@@ -627,7 +637,6 @@ export function githubExtension(options: GithubOptions = {}) {
       }
       const LISTINGS = 6
       const PATCH_CHARS = 24_000_000
-      const remember = <K, V>(map: Map<K, V>, key: K, value: V) => { map.delete(key); map.set(key, value) }
       const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
       /**
@@ -675,7 +684,7 @@ export function githubExtension(options: GithubOptions = {}) {
             const first = await counted(ref.host, fetchFilesPage(gh, ref, undefined, signal))
             const attributes = await counted(ref.host, fetchAttributes(gh, ref, first.head, signal))
             const generated = generatedBy(attributes.text)
-            const fresh: Listing = { head: first.head, total: first.total, additions: first.additions, deletions: first.deletions, pages: [mark(first.files, generated)], cursors: [first.next], generated }
+            const fresh: Listing = { head: first.head, total: first.total, additions: first.additions, deletions: first.deletions, pages: [mark(first.files, generated)], cursors: [within(0, first.next)], generated }
             remember(listings, ref.key, fresh)
             while (listings.size > LISTINGS) listings.delete(listings.keys().next().value!)
             return fresh
@@ -695,7 +704,7 @@ export function githubExtension(options: GithubOptions = {}) {
             const next = await counted(ref.host, fetchFilesPage(gh, ref, cursor, signal))
             if (next.head !== kept.head) { listings.delete(ref.key); return false }
             kept.pages[at] = mark(next.files, kept.generated)
-            kept.cursors[at] = next.next
+            kept.cursors[at] = within(at, next.next)
             kept.total = next.total
             return true
           })
@@ -703,6 +712,11 @@ export function githubExtension(options: GithubOptions = {}) {
         }
         return { head: listing.head, total: listing.total, additions: listing.additions, deletions: listing.deletions, page, files: listing.pages[page] ?? [], more: Boolean(listing.cursors[page]) }
       }
+      /**
+       * The cursor after page `at`, unless the next page would be past the files GitHub gives diffs of (its files API,
+       * the patches, stops at `FILES_CAP`): the rest are on GitHub only.
+       */
+      const within = (at: number, next: string | undefined) => (at + 1) * FILES_PAGE < FILES_CAP ? next : undefined
       const mark = (files: Omit<ChangedFile, 'generated'>[], generated: (path: string) => boolean): ChangedFile[] => files.map((f) => generated(f.path) ? { ...f, generated: true } : f)
 
       /** The patches of `ref`'s files `chunk * PATCH_CHUNK` on, at `head`: `moved` when it's been pushed to since. */
@@ -710,6 +724,7 @@ export function githubExtension(options: GithubOptions = {}) {
         const id = `${ref.key}@${head}#${chunk}`
         const kept = patchCache.get(id)
         if (kept) { remember(patchCache, id, kept); return { files: kept } }
+        if (chunk * PATCH_CHUNK >= FILES_CAP) throw new RpcError('invalid', `GitHub gives the diffs of a pull request's first ${FILES_CAP} files only`)
         return once(`patches ${id}`, async () => {
           await mayAsk(ref, asked)
           const got = await counted(ref.host, fetchPatches(gh, ref, chunk, PATCH_CHUNK, signal))

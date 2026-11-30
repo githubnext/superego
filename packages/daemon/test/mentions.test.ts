@@ -25,7 +25,7 @@ it('resolves a kind for threads that have its extension, within its time, and re
         try { superego.mention(kind, () => 'x') } catch (error) { refused.push((error as Error).message) }
       }
       superego.mention('ink', () => 'x', { noun: ' ink drawing ' })
-      for (const noun of ['', 'a: b', 'two\nlines']) {
+      for (const noun of ['', 'a: b', 'two\nlines', 'folder.x', 'file, of sorts']) {
         try { superego.mention('sketch', () => 'x', { noun }) } catch (error) { refused.push((error as Error).message) }
       }
     },
@@ -38,9 +38,11 @@ it('resolves a kind for threads that have its extension, within its time, and re
       "Extension canvas: mention kind file is the Mentions extension's own",
       "Extension canvas: mention kind folder is the Mentions extension's own",
       "Mention kind canvas is canvas's already",
-      'Extension canvas: mention kind sketch\'s noun "" must be a few words, with no colon or line break',
-      'Extension canvas: mention kind sketch\'s noun "a: b" must be a few words, with no colon or line break',
-      'Extension canvas: mention kind sketch\'s noun "two\\nlines" must be a few words, with no colon or line break',
+      'Extension canvas: mention kind sketch\'s noun "" must be a few words, with no colon, comma, full stop or line break',
+      'Extension canvas: mention kind sketch\'s noun "a: b" must be a few words, with no colon, comma, full stop or line break',
+      'Extension canvas: mention kind sketch\'s noun "two\\nlines" must be a few words, with no colon, comma, full stop or line break',
+      'Extension canvas: mention kind sketch\'s noun "folder.x" must be a few words, with no colon, comma, full stop or line break',
+      'Extension canvas: mention kind sketch\'s noun "file, of sorts" must be a few words, with no colon, comma, full stop or line break',
     ])
     // What one's called, as given (trimmed); none given, none.
     expect(api.mentionResolver('ink', thread())!.noun).toBe('ink drawing')

@@ -775,7 +775,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         const problem = mentionKindProblem(kind)
         if (problem) throw new Error(`Extension ${extension.name}: ${problem}`)
         const noun = options.noun?.trim()
-        if (options.noun !== undefined && (!noun || /[\n:]/.test(noun))) throw new Error(`Extension ${extension.name}: mention kind ${kind}'s noun ${JSON.stringify(options.noun)} must be a few words, with no colon or line break`)
+        if (options.noun !== undefined && (!noun || /[\n:,.]/.test(noun))) throw new Error(`Extension ${extension.name}: mention kind ${kind}'s noun ${JSON.stringify(options.noun)} must be a few words, with no colon, comma, full stop or line break`)
         const taken = mentionKinds.find((m) => m.value.kind === kind && m.profiles === profiles)
         if (taken) throw new Error(`Mention kind ${kind} is ${taken.owner}'s already`)
         own(mentionKinds, { kind, resolve, ...(noun ? { noun } : {}) }, `the mention kind ${kind}`)

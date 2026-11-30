@@ -248,7 +248,8 @@ value, and contributes `status` so the thread shows blocked; an action (`<name>.
 (`@note:roadmap`, `@canvas:"Fox & Rhino"`: your UI half offers them, `composer.mention`, [ui.md](ui.md#mentions)).
 The bundled Mentions extension asks `resolve` with `{ ref, kind, id, thread }` (the id unquoted) and tells the agent
 in the block that goes with the message, a line each: `<ref> is a <kind>: <what resolve said>`, or what one is called
-in place of the kind, given `mention(kind, resolve, { noun })` (API ^5.23: `'pull request'`). Say what it is and how
+in place of the kind, given `mention(kind, resolve, { noun })` (API ^5.23: `'pull request'`, a few words with no colon,
+comma or full stop). Say what it is and how
 to read it, in a line; nothing inlined. Answer `undefined` for one that names nothing: it stays as typed, and isn't
 drawn as a link. Each answer gets 2s: a slower one, or a throw, counts as nothing (logged), and never holds up the
 send. `kind` is lowercase letters, digits and dashes, one resolver per kind (not `thread`, `file` or `folder`).

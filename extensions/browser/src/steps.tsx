@@ -105,7 +105,7 @@ function Screenshot({ machine, thread, call, result, live }: ToolCallProps) {
         {typeof call.arguments.ref === 'string' && details?.target && <span className="row__arg">{nameOf(details.target)}</span>}
         {details && <span className="row__meta">{where(details)}</span>}
       </div>
-      {state === 'error' && result && <Output text={result.text} className="is-error" />}
+      {state === 'error' && result && <Output text={result.text} className="is-error superego-selectable" />}
       {image && <ImageFrame machine={machine} thread={thread.id} image={image} onOpen={() => setOpen(true)} className="browser-shot__frame" imgClassName="browser-shot__img" />}
       {open && image && <Lightbox machine={machine} thread={thread.id} images={[image]} start={0} onClose={() => setOpen(false)} />}
     </div>

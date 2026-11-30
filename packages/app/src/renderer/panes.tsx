@@ -20,7 +20,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { mentionRef, type Pane, type ThreadInfo } from '@superego/protocol'
-import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
+import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
@@ -934,11 +934,23 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
   )
 }
 
-/** A pane's Add to message: its mention put in the thread's composer. Disabled, saying why, for one no mention holds. */
+/**
+ * A pane's Add to message: its mention put in the thread's composer. For one no mention holds, dimmed (not disabled,
+ * which shows no tooltip on some platforms), and a click says why.
+ */
 function AddToMessage({ title, onAdd, problem }: { title: string; onAdd?: () => void; problem?: string }) {
+  if (!onAdd) {
+    const why = problem ? `Can't add it to the message: ${problem}` : "Can't add it to the message"
+    return (
+      <Popover side="bottom" align="end" className="panes__mention-problem superego-selectable"
+        trigger={<button type="button" className="panes__mention" aria-label={`Add ${title} to message`} aria-disabled title={why} onClick={(event) => event.stopPropagation()}><AtIcon size={14} aria-hidden /></button>}>
+        {why}
+      </Popover>
+    )
+  }
   return (
-    <button type="button" className="panes__mention" aria-label={`Add ${title} to message`} title={problem ? `Can't add it to the message: ${problem}` : `Add ${title} to message`}
-      disabled={!onAdd} onClick={(event) => { event.stopPropagation(); onAdd?.() }}>
+    <button type="button" className="panes__mention" aria-label={`Add ${title} to message`} title={`Add ${title} to message`}
+      onClick={(event) => { event.stopPropagation(); onAdd() }}>
       <AtIcon size={14} aria-hidden />
     </button>
   )

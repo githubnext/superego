@@ -133,3 +133,20 @@ it('lists a pull request of 10,000 files and 100,000 lines as GitHub does, its f
   expect(files[3]!.patch!.split('\n')).toHaveLength(20_001)
   console.log(`10k-file PR: first page ${Math.round(firstMs)}ms, the other ${pages - 1} pages ${Math.round(listMs)}ms, a read while patches came ${Math.round(pingMs)}ms`)
 })
+
+it("lists no more files than GitHub gives the diffs of, and doesn't ask for those past them", async () => {
+  // GitHub's GraphQL listing every file, its files API (the patches) stopping at FILES_CAP.
+  const files = Array.from({ length: FILES_CAP + 150 }, (_, i) => file(`f${i}.ts`))
+  const gh = await fakeGh(dir, { login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7) }, files: { 'acme/app#7': { head: HEAD, files, listsAll: true } } })
+  daemon = await testDaemon({ extensions: [githubExtension({ env: gh.env, intervals: FAST })] })
+  let page = await daemon.call<FilesPage>(FILES, { url: URL })
+  expect(page.total).toBe(FILES_CAP + 150)
+  let listed = page.files.length
+  for (let at = 1; page.more; at++) { page = await daemon.call<FilesPage>(FILES, { url: URL, page: at, head: HEAD }); listed += page.files.length }
+  expect(listed).toBe(FILES_CAP)
+  const last = await daemon.call<PatchesAnswer>(PATCHES, { url: URL, head: HEAD, chunk: FILES_CAP / PATCH_CHUNK - 1 })
+  expect(last.files.at(-1)!.path).toBe(`f${FILES_CAP - 1}.ts`)
+  const before = (await filesCalls(gh)).length
+  await expect(daemon.call(PATCHES, { url: URL, head: HEAD, chunk: FILES_CAP / PATCH_CHUNK })).rejects.toThrow(`first ${FILES_CAP} files only`)
+  expect((await filesCalls(gh)).length).toBe(before)
+})

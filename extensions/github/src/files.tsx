@@ -147,7 +147,13 @@ export class FilesSource {
       const got = await call<PatchesAnswer>(this.machine, PATCHES, { url: this.url, head, chunk, ...(asked ? { asked } : {}) })
       if (this.closed) return
       if (got.moved) { this.moved = true; this.emit({ kind: 'list' }) }
-      for (const i of indexes) this.change(i, { loading: false, ...(got.files[i - from] ? { patch: got.files[i - from] } : {}) })
+      for (const i of indexes) {
+        const patch = got.files[i - from]
+        if (patch || got.moved) { this.change(i, { loading: false, ...(patch ? { patch } : {}) }); continue }
+        // One GitHub left out: said (else it's asked for again each time it's scrolled to), to ask again.
+        console.error(`github: ${this.url}'s patches left out ${this.files[i]?.path}`)
+        this.change(i, { loading: false, error: "GitHub didn't send its diff" })
+      }
     } catch (error) {
       console.error(`github: fetching ${this.url}'s patches failed:`, error)
       for (const i of indexes) this.change(i, { loading: false, error: message(error) })

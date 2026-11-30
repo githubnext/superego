@@ -14,7 +14,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `view('x.y', { title, icon, context, fits, default, value \| method })` | a view drawn from blocks, no UI code ([Data-only views](window.md#data-only-views)); its buttons have that machine's authority |
 | `status((thread) => ({ kind: 'question' }))`, `invalidate()` | show a thread as needing you |
 | `beforeSend(({ thread, text, attachments, content, by, exposure }) => [...content, block])` | add to what a message gives the agent; return nothing to leave it. `by`: the sending extension (absent for the user); `exposure`: `outside`, `cli` |
-| `mention('note', ({ ref, id, thread }) => 'a line, or undefined')` | (API ^5.16) what `@note:<id>` names in a message sent, told to the agent; 2s each ([Mentions](daemon.md#mentions)) |
+| `mention('note', ({ ref, id, thread }) => 'a line, or undefined', { noun })` | (API ^5.16) what `@note:<id>` names in a message sent, told to the agent; 2s each; `noun` (^5.23): what one is called ([Mentions](daemon.md#mentions)) |
 | `settings.register({ id: 'x', settings })`, `settings.get`, `settings.snapshot`, `settings.onChange` | machine settings of its own (`x.…`); read any |
 | `secrets.get('x.token')`, `secrets.onChange('x.token', fn)` | a `type: 'secret'` setting the user sets; clients see only set or not ([Secrets](daemon.md#secrets)) |
 | `dir` | its folder, `<dataDir>/extensions/x` (0700): JSON, `node:sqlite`, a cache; kept through teardown |

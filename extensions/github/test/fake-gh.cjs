@@ -40,12 +40,12 @@ if (args[0] === 'pr' && args[1] === 'list') {
 }
 /** A pull request's files changed (`world.files[owner/repo#number]`): `{ head, files }`, or `{ head, made: { count, lines } }`
  * for that many made up (a line each in most, a lockfile, a generated file and a huge one among them), as GitHub lists them:
- * the first 3000 only. Each `{ path, additions, deletions, status, patch }` (no patch: GitHub left it out). */
-function filesOf(key) {
+ * the first 3000 only (`listsAll`: GraphQL's list all of them, past what the files API gives). Each `{ path, additions, deletions, status, patch }` (no patch: GitHub left it out). */
+function filesOf(key, graphql = false) {
   const spec = world.files?.[key]
   if (!spec) return undefined
   const files = spec.files ?? made(spec.made)
-  return { head: spec.head, total: files.length, files: files.slice(0, 3000) }
+  return { head: spec.head, total: files.length, files: graphql && spec.listsAll ? files : files.slice(0, 3000) }
 }
 function made({ count, lines }) {
   const each = Math.max(1, Math.floor(lines / count))
@@ -64,7 +64,7 @@ if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('f
   const number = /pullRequest\(number: (\d+)\)/.exec(query)[1]
   const first = Number(/files\(first: (\d+)/.exec(query)[1])
   const after = /after: "([^"]+)"/.exec(query)?.[1]
-  const listed = filesOf(owner + '/' + repo + '#' + number)
+  const listed = filesOf(owner + '/' + repo + '#' + number, true)
   if (!listed) fail('gh: Could not resolve to a PullRequest with the number of ' + number + '.')
   const from = after ? Number(Buffer.from(after, 'base64').toString()) : 0
   const nodes = listed.files.slice(from, from + first).map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions, changeType: (f.status ?? 'modified').toUpperCase().replace('REMOVED', 'DELETED') }))

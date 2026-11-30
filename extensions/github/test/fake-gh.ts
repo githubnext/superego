@@ -19,8 +19,9 @@ export type FakeGitHub = {
   /**
    * Pull requests' files changed, by `owner/repo#number`, at commit `head`: listed, or so many made up (`made`: a line
    * each in most, with a lockfile, a generated file and a huge one among them). A file without a `patch`: GitHub left it out.
+   * GitHub lists the first 3000 (`listsAll`: its GraphQL list all of them, its files API still the first 3000).
    */
-  files?: Record<string, { head: string; files?: FakeFile[]; made?: { count: number; lines: number } }>
+  files?: Record<string, { head: string; files?: FakeFile[]; made?: { count: number; lines: number }; listsAll?: boolean }>
   /** Repositories' .gitattributes, by `owner/repo`. */
   attributes?: Record<string, string>
   /** What's left of the rate limit, as each answer says. */

@@ -2,7 +2,9 @@
 // an outline on the element being acted on. Drawn in a world of the session's own (`Page.createIsolatedWorld`), as the
 // element picker draws its own (picker.ts): a host in a closed shadow root, `aria-hidden` (so the accessibility tree
 // leaves it out), never taking the pointer, above everything. Hidden while a screenshot is taken; the pointer fades two
-// seconds after the agent's last step.
+// seconds after the agent's last step. The host is an element in the page's own DOM all the same: its scripts can see
+// it (a framework's hydration, a test counting `body`'s children) and so can DevTools. Accepted for now; a layer outside
+// the page's DOM (the Overlay domain's highlight) would leave the page as it was.
 
 /** The script, run once per world: it leaves `__superegoAgent` in the world's globals, for the calls below. */
 export const OVERLAY_SCRIPT = String.raw`(() => {

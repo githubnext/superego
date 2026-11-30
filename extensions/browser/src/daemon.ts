@@ -248,7 +248,11 @@ export default defineDaemonExtension({
     // A message from the user says go on: a page they took over is handed back.
     superego.beforeSend(({ thread, by, from }) => {
       if (by || from || !taken.delete(thread.id)) return
-      superego.pages.handBack(thread.id).catch((error: Error) => console.error(`Handing ${thread.id}'s page back:`, error))
+      superego.pages.handBack(thread.id).catch((error: Error) => {
+        console.error(`Handing ${thread.id}'s page back:`, error)
+        superego.threads.notice(thread.id, { text: `The page wasn't handed back to the agent: ${error.message}` })
+          .catch((failed: unknown) => console.error(`Telling ${thread.id} its page wasn't handed back:`, failed))
+      })
     })
     superego.signal.addEventListener('abort', () => { for (const driver of drivers.values()) void driver.page.detach() })
   },

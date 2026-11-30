@@ -551,7 +551,8 @@ export type DaemonApi = {
    * profile's: its own threads), and given 2s: a slower answer, or a throw, counts as nothing (logged). `kind` is
    * lowercase letters, digits and dashes; one resolver of each among the app's extensions and each profile's, and not
    * `thread`, `file` or `folder`. `options.noun` (API ^5.23): what one is called, in the agent's line in its place
-   * (`'pull request'`: `@pr:acme/app#7 is a pull request: …`); the kind itself unless given.
+   * (`'pull request'`: `@pr:acme/app#7 is a pull request: …`), a few words with no colon, comma or full stop; the kind
+   * itself unless given.
    */
   mention(kind: string, resolve: MentionResolve, options?: { noun?: string }): void
   /**
