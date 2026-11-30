@@ -72,7 +72,8 @@
 .threads-rail__dot:hover { background: var(--superego-hover); }
 .threads-rail__dot.is-on { background: var(--superego-selected); }
 .threads-rail__dot.is-stale { opacity: .4; }
-.threads-rail__sep { width: 12px; height: 1px; background: var(--superego-line); margin: 3px 0; }
+/* Between groups (the pinned, each project's): room, not a line; the dots within one sit closer. */
+.threads-rail__sep { height: 0; margin: 4px 0; }
 /* Between the dots and the tabs under them; with no dots, the tabs need none. */
 .threads-rail__rule { display: none; align-self: center; width: 18px; height: 1px; background: var(--superego-line); margin: 4px 0; }
 .threads-rail + .threads-rail__rule:not(:last-child) { display: block; }

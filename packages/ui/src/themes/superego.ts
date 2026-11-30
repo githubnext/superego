@@ -18,7 +18,7 @@ export const DEFAULTS: Partial<Record<ColourToken, Pair>> = {
   // The window's own (palette.ts derives a theme's).
   '--superego-bg': ['#ffffff', '#1d1d1f'],
   '--superego-text': ['rgb(0 0 0 / .85)', 'rgb(255 255 255 / .88)'],
-  '--superego-chrome': ['#f2f2f4', '#262628'],
+  '--superego-chrome': ['#efeff2', '#232325'],
   '--superego-sidebar-bg': ['#f2f2f4', '#262628'],
   '--superego-ground': ['#ebebef', '#141416'],
   '--superego-surface': ['#f3f3f6', '#262629'],

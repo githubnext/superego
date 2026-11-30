@@ -33,6 +33,7 @@
 - The ◎ in the Threads sidebar turns focus mode on and off in one click; Focus for 1 hour is gone.
 - A schedule can run a command (`gh pr checks`, a health check) and wake the agent or remind you only when it fails, succeeds, its output changes or shows something. Its clock shows the last result.
 - Where Claude Agent's shell asks before running a command, so does a schedule's: you see the command whole, and the agent's changes to it, how often it runs or when it acts ask you again.
+- The sidebar and rail are a notch quieter than the thread, and their lit rows and buttons a shade of the sidebar itself.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.

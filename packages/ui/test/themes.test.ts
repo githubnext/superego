@@ -115,7 +115,7 @@ describe('the window matching the theme', () => {
     const palette = uiPalette(night)!
     expect(palette['--superego-bg']).toBe('#101018')
     expect(palette['--superego-text']).toBe('#d0d0e0')
-    expect(palette['--superego-chrome']).toBe('color-mix(in srgb, #d0d0e0 5%, #101018)')
+    expect(palette['--superego-chrome']).toBe('color-mix(in srgb, #d0d0e0 3%, #101018)')
     expect(palette['--superego-hover']).toBe('color-mix(in srgb, #d0d0e0 5%, transparent)')
     expect(palette['--superego-link']).toBe('#88aaff')
     expect(uiPalette(superegoTheme('dark'))).toBeUndefined()

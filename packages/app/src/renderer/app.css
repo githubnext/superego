@@ -3,7 +3,7 @@
    The title bar runs on across the sheet with no line under it. */
 /* What holds the app (index.tsx): what steps back behind a phone's sheet. */
 .app__indent { height: 100%; }
-.app { position: relative; display: flex; flex-direction: column; height: 100%; background: var(--superego-bg); overflow: hidden; }
+.app { position: relative; display: flex; flex-direction: column; height: 100%; background: var(--behind); overflow: hidden; --behind: var(--superego-bg); }
 .app__drag { height: 38px; -webkit-app-region: drag; flex: none; }
 .app__drag :is(button, a, input, select, textarea, summary, [role="button"], [contenteditable]) { -webkit-app-region: no-drag; }
 .app__body { flex: 1; display: flex; min-height: 0; }
@@ -30,6 +30,18 @@
   box-shadow: var(--side-shadow); transition: box-shadow .15s;
 }
 .app__titlebar, .app__body > * { position: relative; z-index: 1; }
+/* The side is quieter than the sheet: its words a notch under the sheet's. Its fills, and the title bar's, are steps of
+   the surface they're on (`--on`), in OKLCH: a step toward the middle grey, its hue and chroma kept, so a row lit on a
+   tinted theme's side is the side's tint, not a grey wash over it. The same step either way, darker on a light ground
+   and lighter on a dark one. */
+.app:not(.is-narrow) :is(.app__rail, .app__sidebar) { --on: var(--superego-chrome); --superego-text: var(--superego-chrome-text); color: var(--superego-text); }
+.app:not(.is-narrow) :is(.app__titlebar, .app__history) { --on: var(--behind); }
+.app.has-sidebar:not(.is-narrow):has(.app__sidebar > :not(template)) .app__history { --on: var(--superego-chrome); }
+.app:not(.is-narrow) :is(.app__rail, .app__sidebar, .app__titlebar, .app__history) {
+  --superego-hover: oklch(from var(--on) calc(l + clamp(-.028, (.5 - l) * .2, .028)) c h);
+  --superego-fill: oklch(from var(--on) calc(l + clamp(-.036, (.5 - l) * .2, .036)) c h);
+  --superego-selected: oklch(from var(--on) calc(l + clamp(-.048, (.5 - l) * .3, .048)) c h);
+}
 .app__rail { position: relative; flex: none; width: var(--superego-rail); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0 18px var(--side-inset); -webkit-app-region: drag; }
 .app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
 /* In the rail: the sidebars and Settings (RailButton), the open one lit in the accent on a quiet fill, as a sidebar's
@@ -242,7 +254,9 @@
 .msg--user .md :is(p, ul, ol, blockquote, .md__table, .md__code) { margin-bottom: var(--superego-space-2); }
 .msg--user .md :is(p, ul, ol, blockquote, .md__table, .md__code):last-child { margin-bottom: 0; }
 .msg--user .md :is(h1, h2, h3, h4) { font-size: 1em; margin: var(--superego-space-2) 0 var(--superego-space-1); }
-.msg--user .md pre { background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06)); }
+.msg--user .md pre { background: var(--superego-code-chip); }
+/* On your message's tint, code is a step of the tint itself (OKLCH), not grey over it: crisp, the bubble's hue. */
+.msg--user { --superego-code-chip: oklch(from var(--superego-bubble) calc(l + clamp(-.045, (.5 - l) * .2, .045)) calc(c * 1.5) h); }
 .msg--user .md .md__copy { background: var(--superego-bubble); }
 .msg--user .md a { color: light-dark(var(--superego-link), color-mix(in oklab, var(--superego-link) 55%, #fff)); }
 /* Narration leads straight into the work it announces. */
@@ -1132,7 +1146,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    and start the side's inset; its top just the focus ring's, --sheet-top, under the title bar), and after each column (GAP in
    pane-layout.ts) the same room, its handle, with a grip that's quiet until it's pointed at or dragged. Each column's
    corners are the panel's, concentric with the window's (--side-radius). Past the last column, the row's ground. */
-.app:not(.is-narrow):has(.sheet) { background: var(--superego-ground); }
+.app:not(.is-narrow):has(.sheet) { --behind: var(--superego-ground); }
 .panes:not(.panes--narrow) { padding: var(--sheet-top) 0 var(--side-inset) var(--side-inset); scroll-padding-inline: var(--side-inset); }
 .panes:not(.panes--narrow) > .panes__column { border-radius: var(--side-radius); }
 .panes__gap { flex: none; width: 8px; cursor: col-resize; position: relative; display: grid; place-items: center; }
@@ -1342,7 +1356,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .file-editor__host .cm-editor { font-size: calc(13px * var(--superego-text-scale)); }
 .file-editor__host .cm-editor.cm-focused { outline: none; }
 .file-editor__host .cm-scroller { font-family: var(--superego-mono); overflow: visible; }
-.file-editor__host .cm-gutters { background: var(--superego-sidebar-bg); border-right: 1px solid var(--superego-line); color: var(--superego-faint); }
+/* The gutter's own ground sets it apart from the text: no line between. */
+.file-editor__host .cm-gutters { background: var(--superego-sidebar-bg); border-right: 0; color: var(--superego-faint); }
 .text-editor--source { background: var(--superego-bg); }
 .file-editor__after { padding: 0 var(--superego-space-5) 48px; max-width: 720px; margin: 0 auto; }
 :is(.text-editor--live, .text-editor--rendered) .file-editor__after { box-sizing: content-box; }
@@ -1639,7 +1654,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
    thread docked beside it as another (or, floating, a card over its right side). */
 .space { flex: 1; display: flex; min-height: 0; min-width: 0; gap: 8px; position: relative; }
 .app:not(.is-narrow) .space { padding: var(--sheet-top) var(--side-inset) var(--side-inset) var(--side-inset); }
-.app:not(.is-narrow):has(.space) { background: var(--superego-ground); }
+.app:not(.is-narrow):has(.space) { --behind: var(--superego-ground); }
 .space__body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; background: var(--superego-bg); }
 .space__body > * { flex: 1; min-height: 0; }
 .app:not(.is-narrow) .space__body, .app:not(.is-narrow) .space__agent { border-radius: var(--side-radius); box-shadow: 0 0 0 .5px var(--superego-line); }

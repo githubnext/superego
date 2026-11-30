@@ -46,7 +46,7 @@ type Step = { percent: number; least?: number; most?: number }
 /** How far each token steps from the ground to the text, in light and in dark: Superego's own, measured. */
 const STEPS: Partial<Record<ColourToken, [light: Step, dark: Step]>> = {
   // The window's side, and side lists in dialogs.
-  '--superego-chrome': [{ percent: 6, least: 1.08 }, { percent: 5, least: 1.08 }],
+  '--superego-chrome': [{ percent: 7, least: 1.1 }, { percent: 3, least: 1.04 }],
   '--superego-sidebar-bg': [{ percent: 6, least: 1.08 }, { percent: 5, least: 1.08 }],
   // Wells (code, output), a pane's tab, what stands off its ground.
   '--superego-surface': [{ percent: 5, least: 1.07 }, { percent: 5, least: 1.08 }],

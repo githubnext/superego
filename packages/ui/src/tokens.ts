@@ -18,6 +18,7 @@ export const colourTokens = {
     '--superego-raised': 'What stands off its ground: notices, small lists, a chosen segment.',
     '--superego-border': 'Frames: fields, menus.',
     '--superego-text': 'Text.',
+    '--superego-chrome-text': "Text on the window's side: a notch quieter than the sheet's (the text's, by default).",
     '--superego-muted': 'Secondary text.',
     '--superego-faint': 'Tertiary text: meta, placeholders.',
     '--superego-accent-base': 'The accent as chosen (Settings → Appearance), or the theme\'s.',
