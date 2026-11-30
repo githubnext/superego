@@ -1,7 +1,7 @@
 // What a thread's Claude Code waits on the user for, as agent-ui draws what its agent waits on: each approval in full at
 // the end of the transcript, oldest first, and above the composer a line about the one it answers, the oldest. A tool
 // call: Allow, Deny, and "Always allow …" when Claude Code offers to remember it. A plan: Approve plan, Keep planning.
-// ⌃1–⌃3 pick them, as for a question's options; what's typed in the composer denies it, saying why or what to do instead.
+// ⌃1–⌃3 pick them, as for a question's options, and ↑ from an empty composer highlights Allow (never Always); what's typed in the composer denies it, saying why or what to do instead.
 import { useState } from 'react'
 import { Markdown, STATUS_WORDS, useDispatch, useValue, type MachineEntry } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
@@ -18,6 +18,12 @@ export function choicesOf(approval: Approval): { label: string; choice: Choice }
   if (approval.tool === 'ExitPlanMode') return [{ label: 'Approve plan', choice: 'allow' }, { label: 'Keep planning', choice: 'deny' }]
   return [{ label: 'Allow', choice: 'allow' }, { label: 'Deny', choice: 'deny' }, ...approval.always ? [{ label: approval.always, choice: 'always' as const }] : []]
 }
+
+/**
+ * ↑ from an empty composer lands on the first answer (Allow, Approve plan: once, never for good), and ↑/↓ go through
+ * the first two only: "Always allow …" is ⌃3 or a click, never ↑⏎ out of the habit of recalling the last message.
+ */
+const ARROWS = { first: 0, reach: 2 }
 
 /** Answer an approval: its error, if it fails, for where it was answered to say. */
 function useAnswerApproval(machine: MachineEntry, approval: Approval) {
@@ -76,6 +82,6 @@ function ApprovingOne({ machine, approval, count }: { machine: MachineEntry; app
   useAnswerKeys(`${machine.id}:${approval.id}`, choicesOf(approval).length, {
     placeholder: plan ? 'Or say what to change in the plan…' : 'Or tell Claude what to do instead…',
     submit: (typed) => answer('deny', typed),
-  }, pick)
+  }, pick, ARROWS)
   return <AnsweringLine id={approval.id} text={plan ? 'Approve this plan?' : approval.title} count={count} error={error} />
 }

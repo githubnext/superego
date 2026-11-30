@@ -34,4 +34,11 @@ it('picks with ⌃digit, and moves a highlight with ↑/↓ while nothing is typ
   expect(keyMove(key('Enter', { shiftKey: true }), '', 1, 3)).toBeUndefined()
   expect(keyMove(key('ArrowUp'), 'some text', undefined, 3)).toBeUndefined()
   expect(keyMove(key('Escape'), '', 1, 3)).toEqual({ active: undefined })
+  // An approval's: ↑ lands on the first (Allow), and the highlight goes through the first two only (never Always).
+  const approval = { first: 0, reach: 2 }
+  expect(keyMove(key('ArrowUp'), '', undefined, 3, approval)).toEqual({ active: 0 })
+  expect(keyMove(key('ArrowUp'), '', 0, 3, approval)).toEqual({ active: 0 })
+  expect(keyMove(key('ArrowDown'), '', 0, 3, approval)).toEqual({ active: 1 })
+  expect(keyMove(key('ArrowDown'), '', 1, 3, approval)).toEqual({ active: undefined })
+  expect(keyMove(key('3', { code: 'Digit3', ctrlKey: true }), '', undefined, 3, approval)).toEqual({ pick: 2 })
 })

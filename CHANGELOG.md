@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The agent's questions, forms and Claude Agent's permission requests show in the thread, after its last message, rather than over it. A line above the message box says which one you're answering and takes you to it.
+- In a Claude Agent permission request, ↑ from an empty message box highlights Allow; Always allow is ⌃3 or a click.
 - **The agent can use a Browser pane's page**: read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
 - The agent asks before using a site beyond your computer, once per thread: Allow, Always allow or Don't allow, from the app or your phone. Remove an Always in Settings → Site permissions.
 - The agent can also answer a page's dialogs, wait for it, choose in lists, hover, scroll, put files from the thread's folder into it, read its console and requests, and run script in it.

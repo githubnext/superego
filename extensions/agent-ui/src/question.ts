@@ -24,16 +24,19 @@ export type KeyMove = { pick: number } | { active: number | undefined } | undefi
 /**
  * ⌃1–⌃9 pick that option (by the key's place, as ⌃ may change what it types). With nothing typed, ↑/↓ move a highlight
  * through the options above the box (↑ from the box to the nearest, ↓ past the last back to it), ⏎ picks it, esc drops it.
+ * `first`: where ↑ from the box lands instead (an approval's safe answer); `reach`: how many of the options, from the
+ * first, the highlight goes through (an approval's "Always allow …" is left to ⌃ or a click, a deliberate pick).
  */
-export function keyMove(event: Key, text: string, active: number | undefined, count: number): KeyMove {
+export function keyMove(event: Key, text: string, active: number | undefined, count: number, { first = count - 1, reach = count }: { first?: number; reach?: number } = {}): KeyMove {
   if (!count) return undefined
   if (event.ctrlKey && !event.altKey && !event.metaKey && /^Digit[1-9]$/.test(event.code)) {
     const index = Number(event.code.slice(5)) - 1
     return index < count ? { pick: index } : undefined
   }
   if (text.trim() || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return undefined
-  if (event.key === 'ArrowUp') return { active: active === undefined ? count - 1 : Math.max(active - 1, 0) }
-  if (event.key === 'ArrowDown' && active !== undefined) return { active: active + 1 < count ? active + 1 : undefined }
+  const last = Math.min(reach, count) - 1
+  if (event.key === 'ArrowUp') return { active: active === undefined ? Math.min(first, last) : Math.max(active - 1, 0) }
+  if (event.key === 'ArrowDown' && active !== undefined) return { active: active < last ? active + 1 : undefined }
   if (event.key === 'Enter' && active !== undefined) return { pick: active }
   if (event.key === 'Escape' && active !== undefined) return { active: undefined }
   return undefined

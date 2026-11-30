@@ -91,9 +91,10 @@ export function AnsweringLine({ id, text, count, error }: { id: string; text: st
 
 /**
  * Take the composer for what waits (`key`), with `count` options: what's typed goes to `submit`, ⌃1–⌃9 and ↑/↓ ⏎
- * to `pick` (the highlight shown on its card, `useHighlight(key)`).
+ * to `pick` (the highlight shown on its card, `useHighlight(key)`). `arrows`: where ↑ lands and how far ↑/↓ go
+ * (`keyMove`'s `first` and `reach`).
  */
-export function useAnswerKeys(key: string, count: number, claim: Omit<ComposerClaim, 'keyDown'>, pick: (index: number) => void) {
+export function useAnswerKeys(key: string, count: number, claim: Omit<ComposerClaim, 'keyDown'>, pick: (index: number) => void, arrows: { first?: number; reach?: number } = {}) {
   const [active, setActive] = useState<number>()
   // Typing a free answer drops it: ⏎ then sends what's typed.
   const highlighted = useComposer().text.trim() ? undefined : active
@@ -102,7 +103,7 @@ export function useAnswerKeys(key: string, count: number, claim: Omit<ComposerCl
   useComposerClaim({
     ...claim,
     keyDown(event, typed) {
-      const move = keyMove(event, typed, highlighted, count)
+      const move = keyMove(event, typed, highlighted, count, arrows)
       if (!move) return false
       if ('pick' in move) pick(move.pick)
       else setActive(move.active)
