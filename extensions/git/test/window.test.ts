@@ -8,10 +8,10 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import type { Pane, ThreadInfo } from '@superego/protocol'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import git from '../src/daemon.ts'
 import gitUi from '../src/ui.tsx'
-import { CHANGES, PATCHES } from '../src/shared.ts'
+import { CHANGES, DIFF, PATCHES } from '../src/shared.ts'
 
 let daemon: TestDaemon | undefined
 let ui: TestWindow | undefined
@@ -84,4 +84,15 @@ it("puts the changes the pane shows in the composer from its header's @, by thei
   await ui.type('.composer textarea', 'Review')
   await ui.window!.click('.panes__mention')
   await ui.until(() => box().value === 'Review @changes:staged ', 'the mention put in')
+})
+
+it("says why a button in the pane failed: a file it couldn't open", async () => {
+  const changes = { repo: true, base: 'uncommitted', ref: 'abc', files: [], additions: 0, deletions: 0, untracked: ['notes.md'], bases: [{ base: 'uncommitted' }] }
+  const machine = fakeMachine({ methods: { [DIFF]: () => changes, 'pane.open': () => { throw new Error('The thread is archived.') } } as never })
+  ui = await mountUi({ extensions: [gitUi], machines: [machine] })
+  await ui.render({ pane: { kind: 'diff', id: 'changes' } })
+  await ui.until(() => $$('.git-untracked__file').length === 1, 'the file not tracked')
+  $$('.git-untracked__file')[0]!.click()
+  await ui.until(() => Boolean($('.git-failed')), 'why it failed')
+  expect($('.git-failed')!.textContent).toBe("Couldn't open notes.md: The thread is archived.")
 })

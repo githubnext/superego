@@ -128,3 +128,14 @@ it('says what failed on the files it was for, to retry; drops what comes for a l
   await new Promise((done) => setTimeout(done, 10))
   expect(files.state(0)).toEqual({ version: 0 })
 })
+
+it("keys a file's diff by its list, path and patch: a refresh with the same patch reuses its highlighting, a change doesn't", async () => {
+  const { diffOf } = await import('../src/renderer/diffs/list.tsx')
+  const file: DiffEntry = { path: 'src/app.ts', change: 'modified', additions: 2, deletions: 1 }
+  const patch: DiffPatch = { patch: '@@ -1,2 +1,3 @@\n kept\n-gone\n+new\n+also new' }
+  const key = (p: DiffPatch, list = 'main') => diffOf(file, p, list)!.cacheKey
+  expect(key(patch)).toBe(key({ ...patch }))
+  expect(key(patch)).not.toBe(key({ patch: patch.patch!.replace('also new', 'also newer') }))
+  expect(key(patch)).not.toBe(key(patch, 'other'))
+  expect(key(patch)).toMatch(/^main:src\/app\.ts:/)
+})

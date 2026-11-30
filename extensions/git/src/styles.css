@@ -8,3 +8,5 @@
 .git-untracked__file { font: var(--superego-text-sm) var(--superego-mono); color: var(--superego-accent); background: none; border: 0; padding: 0; cursor: default; }
 /* The header's base picker: a small button saying what the changes are from, a caret for its menu. */
 .git-base { display: inline-flex; align-items: center; gap: 4px; }
+/* A button here that failed (a file not opened, the base not changed): why, under the header. */
+.git-failed { padding: 6px var(--superego-space-3); font-size: var(--superego-text-sm); color: var(--superego-status-error); overflow-wrap: anywhere; }

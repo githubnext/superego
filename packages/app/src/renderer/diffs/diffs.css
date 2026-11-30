@@ -6,8 +6,9 @@
   --diffs-addition-color-override: var(--superego-diff-added-text); --diffs-deletion-color-override: var(--superego-diff-removed-text);
   --diffs-modified: light-dark(#c98a00, #ffcc00); --diffs-renamed: light-dark(#7a4cc2, #b89cf6);
 }
-/* Its colours on the pane's own ground. */
-.diffs diffs-container { --diffs-light-bg: var(--superego-bg); --diffs-dark-bg: var(--superego-bg); }
+/* Its colours on the pane's own ground. Each file's diff is text to read and copy (superego-selectable's rule, as the
+   list's rows are not). */
+.diffs diffs-container { --diffs-light-bg: var(--superego-bg); --diffs-dark-bg: var(--superego-bg); -webkit-user-select: text; user-select: text; }
 
 /* A file's row: drawn by us (its height the list's ROW), sticky while its diff scrolls under it. A click folds it, so
    only its path is text to select. */

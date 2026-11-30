@@ -5,7 +5,7 @@
 // listed whole, each file's patch fetched only as it's scrolled to; lockfiles, generated files and large diffs folded
 // until asked for. Each file opens beside from its row; files git doesn't track yet are listed under them, to open too.
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   call, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffStat, fileKind, has, PaneButton, PaneHeader, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
   useTabNote, type PaneProps,
@@ -79,10 +79,19 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   useTabNote(added || removed ? <DiffStat added={added} removed={removed} /> : null, `${added}/${removed}`)
   const choice = changes?.repo ? changes.bases.find((b) => b.base === changes.base) : undefined
   usePaneMention(choice ? { kind: MENTION, id: choice.base, title: changesLabel(choice) } : undefined)
+  // What a button here asked that failed (a file's pane, another base), said under the header.
+  const [failed, setFailed] = useState<string>()
+  const act = useCallback((action: string, params: Record<string, unknown>, what: string) => {
+    setFailed(undefined)
+    dispatch(action, params, { machine: machine.id, source: 'git' }).catch((e: unknown) => {
+      console.error(`git: ${what} failed:`, e)
+      setFailed(`Couldn't ${what}: ${e instanceof Error ? e.message : String(e)}`)
+    })
+  }, [dispatch, machine.id])
   const open = useCallback((path: string) => {
     const kind = fileKind(registry, { machine: machine.id, thread }, path)
-    if (kind) void dispatch('pane.open', { thread: thread.id, kind, params: { path } }, { machine: machine.id, source: 'git' })
-  }, [registry, machine.id, thread, dispatch])
+    if (kind) act('pane.open', { thread: thread.id, kind, params: { path } }, `open ${path}`)
+  }, [registry, machine.id, thread, act])
   const extra = useCallback((file: ChangedFile) => file.change === 'removed' ? null : (
     <button type="button" className="git-open" title={`Open ${file.path}`} aria-label={`Open ${file.path}`} onClick={(e) => { e.stopPropagation(); open(file.path) }}><FileTextIcon size={13} aria-hidden /></button>
   ), [open])
@@ -97,8 +106,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   if (!changes) return <PaneMessage>Loading…</PaneMessage>
   if (!changes.repo) return <PaneMessage>{thread.cwd} isn't a git repository.</PaneMessage>
   const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
-  const pick = (next: Base) =>
-    void dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { base: next } satisfies ChangesParams }, { machine: machine.id, source: 'git' })
+  const pick = (next: Base) => act('pane.update', { thread: thread.id, pane: pane.id, params: { base: next } satisfies ChangesParams }, 'change what the changes are from')
   return (
     <div className="git-changes">
       <PaneHeader>
@@ -106,6 +114,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
         <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}</PaneNote>
         <PaneButton onClick={refetch}>Refresh</PaneButton>
       </PaneHeader>
+      {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
       {changes.files.length
         ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} />
         : footer ?? <PaneMessage>No changes.</PaneMessage>}

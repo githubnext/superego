@@ -30,11 +30,24 @@ const empty = (file: DiffEntry): FileDiffMetadata => ({
   deletionLines: [], additionLines: [], deletionCharacterCount: 0, additionCharacterCount: 0,
 })
 
-/** Each diff made from a patch gets a key of its own: what the library caches its highlighting by. */
-let made = 0
+/**
+ * A short hash of `text` (cyrb53): with its list and path, the key the library caches a diff's highlighting by, so a
+ * refresh that brings the same patch reuses it, and a changed one doesn't.
+ */
+function hashOf(text: string) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
 
 /** A file's diff from its patch (its hunks only): given the head git's diff would have, to say how it changed. */
-function diffOf(file: DiffEntry, patch: DiffPatch, key: string): FileDiffMetadata | undefined {
+export function diffOf(file: DiffEntry, patch: DiffPatch, key: string): FileDiffMetadata | undefined {
   if (!patch.patch) return undefined
   const was = patch.previous ?? file.previous ?? file.path
   const lines = [`diff --git a/${was} b/${file.path}`]
@@ -44,7 +57,8 @@ function diffOf(file: DiffEntry, patch: DiffPatch, key: string): FileDiffMetadat
     if (was !== file.path) lines.push(`rename from ${was}`, `rename to ${file.path}`)
     lines.push(`--- a/${was}`, `+++ b/${file.path}`)
   }
-  return processFile(`${lines.join('\n')}\n${patch.patch}\n`, { cacheKey: `${key}:${file.path}:${++made}`, isGitDiff: true })
+  const text = `${lines.join('\n')}\n${patch.patch}\n`
+  return processFile(text, { cacheKey: `${key}:${file.path}:${text.length}:${hashOf(text)}`, isGitDiff: true })
 }
 
 /** What an item was last made of, so it's given to the list again only as it changes. */
@@ -139,7 +153,7 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   const end = useCallback(() => footer ?? null, [footer])
 
   return (
-    <CodeView<A, undefined> ref={view} className={`diffs superego-selectable${className ? ` ${className}` : ''}`} initialItems={initialItems} options={options}
+    <CodeView<A, undefined> ref={view} className={`diffs${className ? ` ${className}` : ''}`} initialItems={initialItems} options={options}
       containerRef={box} onScroll={nearEnd} renderCustomHeader={header} renderAnnotation={annotation} {...(footer ? { renderCodeViewFooter: end } : {})} />
   )
 }
