@@ -143,8 +143,8 @@ export type ThreadInfo = {
   pane?: string
   /**
    * How wide its own column is, as the user left it (`pane.resize`): a factor of the window's width (0.42), so it's the
-   * same proportion in any window. `width` beside its panes, `lastWidth` with none (which, left as it is, takes the
-   * row). Unset: the default.
+   * same proportion in any window. `width` beside its panes (or the mat), `lastWidth` alone (which, left as it is,
+   * takes the row). Unset: the default.
    */
   width?: number; lastWidth?: number
   /** The profile it runs with: one of the project's, or one of the user's. Absent: plain Superego. */
@@ -250,11 +250,10 @@ export type AgentKindMenu = {
 export type Pane = {
   id: string; kind: string; title?: string; params?: Json; by?: 'agent'
   /**
-   * How wide its column is, as the user left it (`pane.resize`), a factor of the window's width (0.42): `width` with
-   * panes after it, `lastWidth` while it's the last (which, left as it is, takes the room the others leave). Unset: its
+   * How wide its column is, as the user left it (`pane.resize`), a factor of the window's width (0.42). Unset: its
    * kind's default.
    */
-  width?: number; lastWidth?: number
+  width?: number
 }
 
 /**

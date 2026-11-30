@@ -208,12 +208,13 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
   }))
   router.register(defineAction({
     id: 'pane.resize', title: 'Resize a pane', expose: ['ui', 'cli'], ...thread,
-    description: "Set how wide the thread's own column (no `pane`) or a pane's is, as a factor of the window's width (0.42): the same proportion in any window. `last`: its width while it's the last column (the thread with no panes); left as it is, that one takes the room the others leave. No `width`: back to its default.",
+    description: "Set how wide the thread's own column (no `pane`) or a pane's is, as a factor of the window's width (0.42): the same proportion in any window. `last`: the thread's width alone (no panes beside it), which left as it is takes the row; not for a pane. No `width`: back to its default.",
     params: obj({ thread: str(), pane: opt(str()), width: opt(num({ exclusiveMinimum: 0, maximum: 1 })), last: opt(bool()) }),
     async run({ thread: id, pane, width, last }) {
+      if (pane && last) throw new RpcError('invalid', "`last` is the thread's own width alone: a pane has one width")
       let found = !pane
       await threads.updateMeta(id, (meta) => {
-        const target = pane ? meta.panes?.find((p) => p.id === pane) : meta
+        const target: { width?: number; lastWidth?: number } | undefined = pane ? meta.panes?.find((p) => p.id === pane) : meta
         if (!target) return
         found = true
         const key = last ? 'lastWidth' : 'width'

@@ -156,6 +156,13 @@ export type PaneKind = {
   folders?: boolean
   /** It shows web pages, given `{ url }`: a web link a thread names opens in it, when asked to open beside. */
   urls?: boolean
+  /**
+   * (API ^5.29) How wide its panes start, in px: a width (`900`), or one worked out from the room the row has for
+   * columns (`(room) => Math.min(900, room * 0.6)`; the room is the row beside the sidebar, less the handles of two
+   * columns and the room past them: the thread and a pane at half each fill it). Unset: half the room, no wider than 760, no narrower than 640
+   * where there's that. Never under 380 either way; a pane dragged keeps its own.
+   */
+  defaultWidth?: number | ((room: number) => number)
 }
 
 /** What a space gets: where and what it was opened with, the thread docked to it, and a way to show another of its kind. */

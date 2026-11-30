@@ -409,21 +409,21 @@ describe('record and replay', () => {
     expect(await order()).toEqual([diff.id, folder.id])
     expect((await threads(peer)).find((s) => s.id === thread.id)!.pane).toBe(diff.id)
     await expect(peer.call('pane.move', { thread: thread.id, pane: 'nope', to: 0 })).rejects.toMatchObject({ kind: 'not_found' })
-    // Resized: the thread's column and each pane's, as a factor of the window's width, a pane's apart while it's last;
-    // kept as it moves, and back to the default without a width.
+    // Resized: the thread's column (apart when alone) and each pane's, as a factor of the window's width; kept as it
+    // moves, and back to the default without a width. A pane has one width: none apart when it's last.
     const current = async () => (await threads(peer)).find((s) => s.id === thread.id)!
     await peer.call('pane.resize', { thread: thread.id, width: 0.42 })
     await peer.call('pane.resize', { thread: thread.id, width: 0.6, last: true })
     await peer.call('pane.resize', { thread: thread.id, pane: folder.id, width: 0.3 })
-    await peer.call('pane.resize', { thread: thread.id, pane: folder.id, width: 0.25, last: true })
+    await expect(peer.call('pane.resize', { thread: thread.id, pane: folder.id, width: 0.25, last: true })).rejects.toMatchObject({ kind: 'invalid' })
     await peer.call('pane.move', { thread: thread.id, pane: folder.id, to: 0 })
     expect(await current()).toMatchObject({ width: 0.42, lastWidth: 0.6 })
-    expect((await current()).panes?.find((p) => p.id === folder.id)).toMatchObject({ width: 0.3, lastWidth: 0.25 })
-    await peer.call('pane.resize', { thread: thread.id, pane: folder.id, last: true })
+    expect((await current()).panes?.find((p) => p.id === folder.id)).toEqual(expect.objectContaining({ width: 0.3 }))
+    await peer.call('pane.resize', { thread: thread.id, pane: folder.id })
     await peer.call('pane.resize', { thread: thread.id })
     expect((await current()).width).toBeUndefined()
-    expect((await current()).panes?.find((p) => p.id === folder.id)).toMatchObject({ width: 0.3 })
-    expect((await current()).panes?.find((p) => p.id === folder.id)?.lastWidth).toBeUndefined()
+    expect((await current()).lastWidth).toBe(0.6)
+    expect((await current()).panes?.find((p) => p.id === folder.id)?.width).toBeUndefined()
     await expect(peer.call('pane.resize', { thread: thread.id, pane: 'nope', width: 0.3 })).rejects.toMatchObject({ kind: 'not_found' })
     await expect(peer.call('pane.resize', { thread: thread.id, width: 1.5 })).rejects.toBeDefined()
     await peer.call('pane.close', { thread: thread.id, pane: folder.id })

@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 // A column dragged wider is kept: with the thread, where its machine can (`pane.resize`), else in the window, by
-// thread, as a factor of the window's width; shown again as the thread is shown again.
+// thread, as a factor of the window's width; shown again as the thread is shown again. Where a pane starts, as its
+// kind says, and the mat past the panes in a row they leave room in.
 import { afterEach, expect, it, vi } from 'vitest'
+import { createElement } from 'react'
 import { FEATURES } from '@superego/protocol'
-import { windowFactor } from '../src/renderer/pane-layout.ts'
+import { defineUiExtension, type PaneKind } from '../src/renderer/extension-api.ts'
+import { MAT_END, windowFactor } from '../src/renderer/pane-layout.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -18,11 +21,12 @@ afterEach(async () => {
   localStorage.clear()
 })
 
-/** A window 1400 wide whose pane row has 1000 for its columns, showing `paned` (a thread with a pane) on `machine`. */
-async function shown(machine: ReturnType<typeof fakeMachine>) {
-  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1400)
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? 1000 : 0 })
-  ui = await mountUi({ window: true, machines: [machine], select: { thread: 'paned' } })
+/** A window 2000 wide whose pane row has `row` for its columns, showing `paned` (a thread with a pane) on `machine`. */
+async function shown(machine: ReturnType<typeof fakeMachine>, { row = 1600, kinds }: { row?: number; kinds?: Record<string, Partial<PaneKind>> } = {}) {
+  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(2000)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? row : 0 })
+  const extensions = kinds ? [defineUiExtension({ name: 'kinds', setup: (superego) => { for (const [kind, about] of Object.entries(kinds)) superego.pane(kind, { title: kind, component: Nothing, ...about }) } })] : []
+  ui = await mountUi({ window: true, machines: [machine], extensions, select: { thread: 'paned' } })
   await ui.until(() => threadWidth() > 0, 'the thread beside its pane')
   return ui
 }
@@ -34,6 +38,10 @@ function drag(by: number) {
   window.dispatchEvent(new PointerEvent('pointermove', { clientX: 500 + by }))
   window.dispatchEvent(new PointerEvent('pointerup', { clientX: 500 + by }))
 }
+
+const Nothing = () => createElement('div')
+/** A pane's column, as wide as it's drawn. */
+const paneWidth = (id = 'p1') => parseFloat($(`.panes > [data-column="${id}"]`)?.style.width ?? '')
 
 const threads = () => [
   testThread({ id: 'paned', title: 'paned', panes: [{ id: 'p1', kind: 'nothing-drawn' }] }),
@@ -48,7 +56,7 @@ it("keeps a dragged width in the window, by thread, where the machine can't keep
   await ui!.until(() => threadWidth() === before + 100, 'the thread dragged wider')
   expect(machine.calls.some((c) => c.params?.id === 'pane.resize')).toBe(false)
   const kept = JSON.parse(Object.entries({ ...localStorage }).find(([key]) => key.endsWith('pane.columnWidths'))![1] as string)
-  expect(kept).toEqual({ 'local/paned': { thread: { width: windowFactor(before + 100, 1400) } } })
+  expect(kept).toEqual({ 'local/paned': { thread: { width: windowFactor(before + 100, 2000) } } })
 
   await ui!.select({ thread: 'other' })
   await ui!.until(() => $('.thread__title')?.textContent === 'other' && threadWidth() === before, 'another thread, at its default')
@@ -68,6 +76,30 @@ it('keeps a dragged width with the thread where the machine can, not in the wind
   drag(100)
   await ui!.until(() => threadWidth() === before + 100, 'the thread dragged wider')
   await ui!.until(() => machine.calls.some((c) => c.params?.id === 'pane.resize'), 'kept with the thread')
-  expect(machine.calls.find((c) => c.params?.id === 'pane.resize')!.params.params).toEqual({ thread: 'paned', width: windowFactor(before + 100, 1400) })
+  expect(machine.calls.find((c) => c.params?.id === 'pane.resize')!.params.params).toEqual({ thread: 'paned', width: windowFactor(before + 100, 2000) })
   expect(Object.keys({ ...localStorage }).some((key) => key.endsWith('pane.columnWidths'))).toBe(false)
 })
+
+it('starts a pane as its kind says, a width or a formula over the room, and shows the mat past it', async () => {
+  const machine = fakeMachine({ threads: threads(), features: [...FEATURES] })
+  // A row of 2400: the room for columns 2384.
+  await shown(machine, { row: 2400, kinds: { 'nothing-drawn': { defaultWidth: (room) => Math.min(900, room * 0.6) } } })
+  await ui!.until(() => paneWidth() === 900, 'the pane as its kind says')
+  expect(threadWidth()).toBe(760)
+  // Past it, what it leaves of the row: the mat, bare.
+  await ui!.until(() => Boolean($('.pane-mat')), 'the mat past the pane')
+  expect(parseFloat($('.pane-mat')!.style.width)).toBe(2400 - 760 - 900 - 2 * 8 - MAT_END)
+  expect($('.pane-mat__on')).toBeNull()
+})
+
+it('starts a pane the usual way where its kind says something that is not a width, saying so on its tab', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const machine = fakeMachine({ threads: threads(), features: [...FEATURES] })
+  await shown(machine, { kinds: { 'nothing-drawn': { defaultWidth: () => Number.NaN } } })
+  await ui!.until(() => paneWidth() > 0, 'the pane')
+  // A row of 1600: each its reading width.
+  expect([threadWidth(), paneWidth()]).toEqual([760, 760])
+  expect($('.strip__tab[data-pane="p1"]')?.getAttribute('title')).toContain("Its kind's default width failed")
+  expect(error).toHaveBeenCalled()
+})
+

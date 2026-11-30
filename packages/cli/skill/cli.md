@@ -66,7 +66,7 @@ superego actions log                            # the latest runs, from anywhere
 | `pane.open` `thread kind title? params?` | open a pane: `editor`, `thread`; `diff` (git); `browser` (`{ url }` or `{ path }`); a profile's own |
 | `pane.close` `thread pane`, `pane.focus` `thread pane?` | |
 | `pane.move` `thread pane to` | move a pane (`to`: 0 is first) |
-| `pane.resize` `thread pane? width? last?` | the thread's column (no `pane`) or a pane's width, a share of the window (no `width`: the default) |
+| `pane.resize` `thread pane? width? last?` | the thread's column (no `pane`) or a pane's width, a share of the window (no `width`: the default; `last`: the thread's alone) |
 | `profile.list` `cwd? user?`, `profile.allow` `cwd? name?` | `user`: yours only |
 | `profile.sources`, `profile.install` `source`, `profile.remove` `source`, `profile.update` `source?` | profile sources (`install` is the user's consent) |
 | `ego.ask` `prompt?` | ask Ego, Superego's own agent (one hidden thread per machine) |

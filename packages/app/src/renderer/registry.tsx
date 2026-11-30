@@ -400,6 +400,10 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         }
       },
       pane(kind, pane) {
+        const width = pane.defaultWidth
+        if (width !== undefined && typeof width !== 'function' && !(typeof width === 'number' && Number.isFinite(width) && width > 0)) {
+          throw new Error(`Extension ${extension.name}: pane kind ${kind}'s defaultWidth is a width in px or a function of the room, not ${JSON.stringify(width)}`)
+        }
         unique(registry.panes, 'kind', { ...pane, kind }, 'pane kind')
         // Offered in the pane menu: a view of the pane menu, of the kind's name, placed there by default.
         if (pane.menu) {

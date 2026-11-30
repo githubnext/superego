@@ -3,8 +3,9 @@
 // suggestion leads: what the thread has of its own to show, as extensions suggest it (`superego.paneSuggestion`, by
 // order: its pull request, a dev server's page, its changes); the rest of its pane menu as a quiet row of names; and
 // last, a way to ask the agent to show its work there. With nothing of the thread's own to suggest: the mat, the ask,
-// and the pane picker's key. The ruler's corner hides it for every thread (Settings → Appearance brings it back). Quiet:
-// it never competes with the thread.
+// and the pane picker's key. Past the last pane, what the panes leave of a wide window is the mat too, bare: they're
+// what's being worked on, and what it'd offer is the pane menu's anyway. The ruler's corner hides it for every thread
+// (Settings → Appearance brings it back). Quiet: it never competes with the thread.
 import { isValidElement, useEffect, useState, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
 import { CaretRightIcon, SparkleIcon, Tooltip, XIcon } from '@superego/ui'
@@ -26,8 +27,25 @@ type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 /** Something the mat offers: a suggestion, or a kind from the pane menu. */
 type Offer = { key: string; kind: string; params?: PaneSuggestion['params']; title: string; detail?: PaneSuggestion['detail']; icon?: Icon | undefined }
 
-/** The mat beside `thread`, `width` wide, at `order` in the row; `onHide` turns it off. */
-export function PaneMat({ machine, thread, width, order, onHide }: { machine: MachineEntry; thread: ThreadInfo; width: number; order: number; onHide(): void }) {
+/** The mat beside `thread`, `width` wide, at `order` in the row (`bare`: past its panes, offering nothing); `onHide` turns it off. */
+export function PaneMat({ machine, thread, width, order, bare = false, onHide }: { machine: MachineEntry; thread: ThreadInfo; width: number; order: number; bare?: boolean; onHide(): void }) {
+  return (
+    <div className="pane-mat" style={{ width, order }} aria-label="Room for a pane" role="region">
+      <div className="pane-mat__grid" aria-hidden />
+      <div className="pane-mat__ruler pane-mat__ruler--top" aria-hidden><i /></div>
+      <div className="pane-mat__ruler pane-mat__ruler--left" aria-hidden><i /></div>
+      <div className="pane-mat__corner">
+        <Tooltip content="Hide the mat" side="bottom">
+          <button type="button" className="pane-mat__hide" aria-label="Hide the mat" onClick={onHide}><XIcon size={10} weight="bold" aria-hidden /></button>
+        </Tooltip>
+      </div>
+      {!bare && <MatOffers machine={machine} thread={thread} />}
+    </div>
+  )
+}
+
+/** What the mat offers beside a thread with no pane open: its lead, the rest of the pane menu, the ask. */
+function MatOffers({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const registry = useRegistry()
   // Drawn again as extensions come or go (a profile's UI loading with its own suggestions).
   useRegistryVersion(registry)
@@ -65,20 +83,12 @@ export function PaneMat({ machine, thread, width, order, onHide }: { machine: Ma
   const pick = () => void dispatch('pane.pick', {}, { source: 'mat' }).catch((error) => console.error('Opening the pane picker', error))
 
   return (
-    <div className="pane-mat" style={{ width, order }} aria-label="Room for a pane" role="region">
+    <>
       {hosts.map((entry) => (
         <Contained key={hostKey(entry)} name={entry.owner.extension} scope={entry.owner.profile}>
           <SuggestionHost entry={entry} machine={machine} thread={thread} onSuggest={onSuggest} />
         </Contained>
       ))}
-      <div className="pane-mat__grid" aria-hidden />
-      <div className="pane-mat__ruler pane-mat__ruler--top" aria-hidden><i /></div>
-      <div className="pane-mat__ruler pane-mat__ruler--left" aria-hidden><i /></div>
-      <div className="pane-mat__corner">
-        <Tooltip content="Hide the mat" side="bottom">
-          <button type="button" className="pane-mat__hide" aria-label="Hide the mat" onClick={onHide}><XIcon size={10} weight="bold" aria-hidden /></button>
-        </Tooltip>
-      </div>
       <div className={`pane-mat__on ${lead ? '' : 'is-bare'}`}>
         {lead && (
           <button type="button" className="pane-mat__lead" onClick={() => open(lead)}>
@@ -104,7 +114,7 @@ export function PaneMat({ machine, thread, width, order, onHide }: { machine: Ma
           <button type="button" className="pane-mat__pick" onClick={pick}>Open a pane{keys && <kbd>{keys}</kbd>}</button>
         )}
       </div>
-    </div>
+    </>
   )
 }
 

@@ -56,6 +56,17 @@ describe('the UI registry', () => {
     expect([registry.tools, registry.entries, registry.settings, registry.panes].map((list) => list.length)).toEqual([0, 0, 0, 0])
   })
 
+  it("keeps a pane kind's default width, and refuses one that is neither a width nor a formula", () => {
+    const wide = (room: number) => Math.min(900, room * 0.6)
+    const sized = defineUiExtension({ name: 'sized', setup(superego) { superego.pane('wide', { title: 'Wide', component: Order, defaultWidth: wide }) } })
+    const registry = createRegistry(app, [sized], () => {})
+    expect(paneKind(registry, 'wide', { machine: 'local', thread: thread(false) })?.defaultWidth).toBe(wide)
+    for (const width of [0, -1, Number.NaN, '700']) {
+      const bad = defineUiExtension({ name: 'bad', setup(superego) { superego.pane('bad', { title: 'Bad', component: Order, defaultWidth: width as number }) } })
+      expect(() => createRegistry(app, [bad], () => {})).toThrow("Extension bad: pane kind bad's defaultWidth is a width in px or a function of the room")
+    }
+  })
+
   it('refuses a second extension of a name, and keeps the first of two renderers for one tool', () => {
     expect(() => createRegistry(app, [orders(), orders()], () => {})).toThrow(/already set up/)
     const twice = defineUiExtension({ name: 'more', setup(superego) { superego.tool('find_order', Other) } })
@@ -66,7 +77,7 @@ describe('the UI registry', () => {
   it("refuses an extension that needs an extension API this window isn't, before it runs, and tells machines each one's version", () => {
     let ran = false
     const future = defineUiExtension({ name: 'future', version: '6.0.0', api: '^6', setup() { ran = true } })
-    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.28.0: update Superego')
+    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.29.0: update Superego')
     // A profile's is left out, and the rest of the profile set up.
     const registry = createRegistry(app, [defineUiExtension({ name: 'mine', version: '1.2.0', api: '^5', setup() {} })], () => {})
     const errors = console.error

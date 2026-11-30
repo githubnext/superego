@@ -2,12 +2,12 @@
 
 /** Wide, the room after each column (the last too): its handle, to drag it wider or narrower. */
 export const GAP = 8
-/** No column narrower than this, however many: the row scrolls instead (stacked, it's shared out). */
+/** No column narrower than this, dragged or fitted: the row scrolls instead (stacked, it's shared out). */
 export const MIN_COLUMN = 380
 
 /** Scrolled, room past the last column's handle: so the handle is never at the window's edge, and can be dragged out. */
 export const END = 20
-/** The last column's handle dragged within this of where it fills the rest: it does again (no width of its own). */
+/** A column's handle let go within this of where the column starts (its default): it does again (no width of its own). */
 export const SNAP = 12
 
 /** A handle dragged to within this of the scrolling part of the row's edge (or past it): the row scrolls on, as selecting text does. */
@@ -31,11 +31,13 @@ export function edgeScroll(x: number, from: number, left: number, right: number)
 export const rowLength = (widths: number[]) => widths.reduce((sum, width) => sum + width + GAP, 0)
 
 /**
- * The room past the last handle: END; while a column is dragged, also what the row has lost since it was longest
- * (`held`; its `length` now), so it never gets shorter under the pointer: at the end of its scroll, the scroll would
- * give way and every column jump under the handle.
+ * The room past the last handle, in a row `rowWidth` wide whose columns are `length` long: what they leave of the row
+ * (the mat's, see restMat), and never less than END; while a column is dragged, also what the row has lost since it
+ * was longest (`held`), so it never gets shorter under the pointer: at the end of its scroll, the scroll would give
+ * way and every column jump under the handle.
  */
-export const tailWidth = (length: number, held: number | undefined) => END + Math.max(0, (held ?? length) - length)
+export const tailWidth = (rowWidth: number, length: number, held: number | undefined) =>
+  Math.max(rowWidth - length, END + Math.max(0, (held ?? length) - length))
 
 /**
  * Where the row, scrolled `scrollLeft`, eases to as a drag ends and the room it held past the end (`slack`) goes: as it
@@ -44,32 +46,63 @@ export const tailWidth = (length: number, held: number | undefined) => END + Mat
 export const settledScroll = (scrollLeft: number, scrollWidth: number, clientWidth: number, slack: number) =>
   Math.min(scrollLeft, Math.max(0, scrollWidth - slack - clientWidth))
 
-/**
- * The thread's width beside its panes until it's dragged: `reading`, its text column and the margins either side (from
- * the stylesheet, see useColumnWidths). Short of room for that and a pane MIN_COLUMN wide, it gives way to the pane, as
- * far as half the room (so a window narrowing shrinks the pane to the least, then both alike). No stylesheet to say: half.
- */
-export const threadDefault = (room: number, reading: number | undefined) =>
-  reading === undefined ? Math.floor(room / 2) : Math.min(reading, Math.max(Math.floor(room / 2), room - MIN_COLUMN))
-
-/** The room `columns` columns share in a row `rowWidth` wide: the row less the gap after each. */
-export const roomFor = (rowWidth: number, columns: number) => Math.max(0, rowWidth - GAP * columns)
-
-/** The mat's column among the row's keys (pane ids, THREAD_COLUMN): no pane's id. */
-export const MAT_COLUMN = '(mat)'
+/** A thread's reading width beside its panes: its text column (`--superego-column`) and the margins either side. */
+export const WIDE = 760
+/** The narrowest a column starts, where the row has the room: the thread's text column. */
+export const FLOOR = 640
 
 /**
- * Whether the mat (see pane-mat.tsx) fits beside a thread alone in a row `rowWidth` wide: a pane MIN_COLUMN wide past
- * the thread at its reading width (`reading`; none known: half the room), as if one were open.
+ * The room a row `rowWidth` wide has for columns, as their defaults reckon it: the row less the room after two (the
+ * thread and a pane) and past the last (END), so two at half of it fill the row, the last handle clear of its edge.
  */
-export function matFits(rowWidth: number, reading: number | undefined): boolean {
-  const room = roomFor(rowWidth, 2)
-  return rowWidth > 0 && room - (reading ?? Math.floor(room / 2)) >= MIN_COLUMN
+export const roomOf = (rowWidth: number) => Math.max(0, rowWidth - 2 * GAP - END)
+
+/** A column alone in a row `rowWidth` wide (the thread with nothing beside it): the whole row, less its handle. */
+export const wholeOf = (rowWidth: number) => Math.max(0, rowWidth - GAP)
+
+/**
+ * Where the thread beside its panes starts, and a pane whose kind doesn't say: half the room, no wider than WIDE, and
+ * no narrower than FLOOR where the room has that (else all of it).
+ */
+export const sideDefault = (room: number) => Math.max(Math.min(FLOOR, room), Math.min(WIDE, Math.floor(room / 2)))
+
+/** A pane kind's own default width (`PaneKind.defaultWidth`): px, or px from the room (see roomOf). */
+export type DefaultWidth = number | ((room: number) => number)
+
+/**
+ * Where a pane starts, in a row of room `room`: as its kind says (`own`), else sideDefault. Throws where the kind's
+ * says something that isn't a width (or its formula throws), for the pane to say so.
+ */
+export function paneDefault(room: number, own: DefaultWidth | undefined): number {
+  if (own === undefined) return sideDefault(room)
+  const width = typeof own === 'function' ? own(room) : own
+  if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0) throw new Error(`its default width is ${String(width)}, not a width in px`)
+  return Math.round(width)
 }
 
 /**
+ * The thread beside the room for a pane (its panes kept in view, stacked, or the mat): `width` (its own, or its
+ * default), leaving at least a pane's least beside it in the room `room`; short of room for both at their least, half.
+ */
+export function besideThread(room: number, width: number): number {
+  const least = Math.min(MIN_COLUMN, Math.floor(room / 2))
+  return Math.min(room - least, Math.max(least, width))
+}
+
+/**
+ * Whether the mat (see pane-mat.tsx) fits beside a thread alone in a row `rowWidth` wide: a pane MIN_COLUMN wide past
+ * the thread at its default, as if one were open. The thread doesn't give way to make room for it.
+ */
+export const matFits = (rowWidth: number) => rowWidth > 0 && roomOf(rowWidth) - sideDefault(roomOf(rowWidth)) >= MIN_COLUMN
+
+/** The least the room past the last pane (less the mat's end, MAT_END) is to show as the mat: a few of its cells. */
+export const REST_MAT = 64
+/** Past the mat, the room to the window's edge: the side's inset. */
+export const MAT_END = 8
+
+/**
  * How wide a column is, as the thread keeps it (`pane.resize`): factors of the window's width, so it's the same
- * proportion in any window. A pane's `lastWidth` is its own while it's the last one.
+ * proportion in any window. The thread's `lastWidth` is its own while it's alone (no pane, no mat beside it).
  */
 export type SavedWidth = { width?: number | undefined; lastWidth?: number | undefined }
 
@@ -80,8 +113,8 @@ export type SavedWidth = { width?: number | undefined; lastWidth?: number | unde
 export type WindowWidths = Record<string, SavedWidth>
 
 /**
- * A thread's widths kept in the window once `column`'s (its `last` one's, or its own) is `width` (none: its default
- * again): only the columns it has now (`keys`), and none at all once nothing's left to keep.
+ * A thread's widths kept in the window once `column`'s (the thread's alone, `last`, or its own) is `width` (none: its
+ * default again): only the columns it has now (`keys`), and none at all once nothing's left to keep.
  */
 export function keepInWindow(kept: WindowWidths | undefined, keys: string[], column: string, last: boolean, width: number | undefined): WindowWidths | undefined {
   const next: WindowWidths = {}
@@ -95,78 +128,51 @@ export function keepInWindow(kept: WindowWidths | undefined, keys: string[], col
   return Object.keys(next).length ? next : undefined
 }
 
-/**
- * Each column's share of the room `room` (what the layouts take), from the widths the thread keeps (`saved`: the
- * thread's, then each pane's), factors of the window's width `windowWidth`. The last (at `last`) takes its own width
- * while it's last (`lastWidth`), else (a pane) the one it was dragged to beside others. One not kept is undefined, for
- * the layout to give it its default: the thread threadDefault (alone, the whole row), a pane its part of what's left
- * (see paneWidths). What doesn't fit is the layout's to clamp: what's kept stays as it is.
- */
-export function columnShares(saved: SavedWidth[], last: number, windowWidth: number, room: number): (number | undefined)[] {
-  const share = (factor: number | undefined) => factor === undefined ? undefined : factor * windowWidth / Math.max(1, room)
-  return saved.map((column, i) => share(i === last ? column.lastWidth ?? (i > 0 ? column.width : undefined) : column.width))
-}
+/** A width kept as a factor of the window's width (`windowWidth`), in px; none kept, undefined. */
+export const keptPx = (factor: number | undefined, windowWidth: number) => factor === undefined ? undefined : Math.round(factor * windowWidth)
 
 /** A column `width` px wide, as the factor of the window's width the thread keeps: rounded, so what's kept and what's shown agree. */
 export const windowFactor = (width: number, windowWidth: number) => Math.min(1, Math.max(0.0001, Math.round((width / Math.max(1, windowWidth)) * 10_000) / 10_000))
 
 /**
- * The panes' widths, from their shares of the room `room` (`shares`, undefined for one not dragged), with `rest` left
- * beside the thread: each dragged one its own; the rest share what that leaves equally (one alone fills it), the last
- * always among them, so dragging its edge moves only it (its own width shown in place of its part). Each through `fit`.
+ * Scrolled: each column as wide as it was dragged (`kept`, px), else its default (`defaults`, px): no narrower than
+ * MIN_COLUMN nor wider than the row. Nothing gives way to fit: the row scrolls.
  */
-function paneWidths(rest: number, room: number, shares: (number | undefined)[], fit: (width: number) => number): number[] {
-  const last = shares.length - 1
-  const own = shares.map((share) => share === undefined ? undefined : fit(Math.round(share * room)))
-  const sharing = own.filter((width, i) => i === last || width === undefined).length
-  const left = rest - own.reduce<number>((sum, width, i) => i === last ? sum : sum + (width ?? 0), 0)
-  const part = Math.floor(left / sharing)
-  // The last takes what rounding leaves, so together they fill it to the pixel.
-  return own.map((width, i) => i !== last ? width ?? fit(part) : width ?? fit(left - part * (sharing - 1)))
-}
-
-/**
- * Scrolled: the thread alone the whole row (or its own width); beside panes, its default (threadDefault) or its share,
- * and the panes theirs (paneWidths). No column narrower than MIN_COLUMN nor wider than the room: the row may be wider
- * than the room, and scrolls.
- */
-export function scrollWidths(room: number, shares: (number | undefined)[], reading: number | undefined): number[] {
-  const fit = (width: number) => Math.min(room, Math.max(MIN_COLUMN, width))
-  if (shares.length < 2) return shares.map((share) => fit(share === undefined ? room : Math.round(share * room)))
-  const thread = fit(shares[0] === undefined ? threadDefault(room, reading) : Math.round(shares[0] * room))
-  return [thread, ...paneWidths(room - thread, room, shares.slice(1), fit)]
+export function scrollWidths(rowWidth: number, kept: (number | undefined)[], defaults: number[]): number[] {
+  const most = wholeOf(rowWidth)
+  return kept.map((width, i) => Math.min(most, Math.max(MIN_COLUMN, width ?? defaults[i]!)))
 }
 
 /**
  * Scrolled with the thread kept in view (the first column, standing still while the rest scroll beside it): the thread
- * its default or its share, leaving its panes at least MIN_COLUMN (else half); the panes theirs (paneWidths), each no
- * wider than what's in view beside the thread (the room it leaves, and the room after every pane but one).
+ * as dragged or its default, leaving its panes at least MIN_COLUMN (besideThread); each pane as dragged or its default,
+ * no wider than what's in view beside the thread, so it can show whole there.
  */
-export function keptWidths(room: number, shares: (number | undefined)[], reading: number | undefined): number[] {
-  if (shares.length < 2) return scrollWidths(room, shares, reading)
-  const least = Math.min(MIN_COLUMN, Math.floor(room / 2))
-  const thread = Math.min(room - least, Math.max(least, shares[0] === undefined ? threadDefault(room, reading) : Math.round(shares[0] * room)))
-  const beside = room - thread + GAP * (shares.length - 2)
-  const fit = (width: number) => Math.min(beside, Math.max(MIN_COLUMN, width))
-  return [thread, ...paneWidths(room - thread, room, shares.slice(1), fit)]
+export function keptWidths(rowWidth: number, kept: (number | undefined)[], defaults: number[]): number[] {
+  if (kept.length < 2) return scrollWidths(rowWidth, kept, defaults)
+  const room = roomOf(rowWidth)
+  const thread = besideThread(room, kept[0] ?? defaults[0]!)
+  const beside = room - thread
+  return [thread, ...kept.slice(1).map((width, i) => Math.min(beside, Math.max(MIN_COLUMN, width ?? defaults[i + 1]!)))]
 }
 
 /**
- * The last column's share once its handle is dragged to `width`: none (its default again) within SNAP of `fill`, what
- * it's shown at not dragged (no `fill`: no snapping, as while the row scrolls on); else its own, wider (the row
- * scrolls) or narrower.
+ * The width a column dragged to `width` keeps: none (its default again) within SNAP of where it shows with none
+ * (`unset`; none given, no snapping, as while the row scrolls on); else its own, no narrower than MIN_COLUMN nor wider
+ * than the row (`rowWidth`).
  */
-export function endShare(width: number, room: number, fill: number | undefined): number | undefined {
-  return fill !== undefined && Math.abs(width - fill) <= SNAP ? undefined : Math.min(1, Math.max(0.15, width / Math.max(1, room)))
+export function draggedWidth(width: number, rowWidth: number, unset: number | undefined): number | undefined {
+  if (unset !== undefined && Math.abs(width - unset) <= SNAP) return undefined
+  return Math.round(Math.min(wholeOf(rowWidth), Math.max(MIN_COLUMN, width)))
 }
 
 /**
- * Stacked: the thread its default (threadDefault) or its share of the room, the panes' column the rest; together never
- * more than the room. Neither is narrower than MIN_COLUMN while there's room for both, else than half.
+ * Stacked: the thread as dragged or its default (besideThread), the panes' column the rest of the row; together never
+ * more than the row.
  */
-export function stackWidths(room: number, threadShare: number | undefined, reading: number | undefined): [thread: number, stack: number] {
-  const least = Math.min(MIN_COLUMN, Math.floor(room / 2))
-  const thread = Math.min(room - least, Math.max(least, threadShare === undefined ? threadDefault(room, reading) : Math.round(threadShare * room)))
+export function stackWidths(rowWidth: number, kept: number | undefined, unset: number): [thread: number, stack: number] {
+  const room = roomOf(rowWidth)
+  const thread = besideThread(room, kept ?? unset)
   return [thread, room - thread]
 }
 

@@ -1,42 +1,148 @@
-// The pane row's arithmetic: column widths kept, scrolled and stacked, and which pane a stack shows.
+// The pane row's arithmetic: where columns start, as dragged, kept in view, scrolled and stacked, and which pane a
+// stack shows.
 import { describe, expect, it } from 'vitest'
-import { arranged, columnShares, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, endShare, frontOf, GAP, keepInWindow, keptWidths, MIN_COLUMN, moved, placeAmong, rowLength, scrollWidths, settledScroll, slideOf, SNAP, stackWidths, tailWidth, thumbAt, windowFactor } from '../src/renderer/pane-layout.ts'
+import { arranged, besideThread, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
 
-describe('widths kept with the thread', () => {
-  // A window 1400 wide, its row (the sidebar beside) leaving the columns 1000 between them.
-  const windowWidth = 1400
-  const room = 1000
+/**
+ * The pane row in a window `width` wide: the window less the side (the rail, 48, and with the sidebar shown its 232)
+ * and the room at the row's start (the side's inset, 8).
+ */
+const rowOf = (width: number, sidebar: boolean) => width - (sidebar ? 280 : 48) - 8
 
-  it('takes each kept width as a factor of the window, leaving the rest to their defaults', () => {
-    expect(columnShares([{ width: 0.3 }, {}, {}], 2, windowWidth, room)).toEqual([0.42, undefined, undefined])
-    expect(scrollWidths(room, [0.42, undefined, undefined], READING)).toEqual([420, 380, 380])
+/**
+ * Where a thread and `panes` panes start in a row `rowWidth` wide, nothing dragged, the thread kept in view (`kept`)
+ * or not, each pane's kind saying its own default (`own`) or not; and what's past the last: the mat (its width) where
+ * there's room for it, else the tail's room.
+ */
+function opened(rowWidth: number, panes: number, { kept = true, own = [] as (DefaultWidth | undefined)[] } = {}) {
+  const room = roomOf(rowWidth)
+  const defaults = [sideDefault(room), ...Array.from({ length: panes }, (_, i) => paneDefault(room, own[i]))]
+  const widths = (kept ? keptWidths : scrollWidths)(rowWidth, defaults.map(() => undefined), defaults)
+  const tail = tailWidth(rowWidth, rowLength(widths), undefined)
+  return { widths, mat: tail - MAT_END >= REST_MAT ? tail - MAT_END : 0, scrolls: rowLength(widths) + tail > rowWidth }
+}
+
+describe('where columns start', () => {
+  it('starts the thread and a pane at half the room, no wider than its reading width, no narrower than its text column', () => {
+    expect(WIDE).toBe(760)
+    expect(FLOOR).toBe(640)
+    expect(sideDefault(2000)).toBe(WIDE)
+    expect(sideDefault(1400)).toBe(700)
+    expect(sideDefault(1000)).toBe(FLOOR)
+    // A row with less than the text column: all of it.
+    expect(sideDefault(600)).toBe(600)
+    // Two at half the room, with the room after each and past the last, fill the row.
+    expect(2 * sideDefault(roomOf(1400)) + 2 * GAP + END).toBe(1400)
   })
 
-  it('keeps a pane its width while it is last apart from the one beside others', () => {
-    const saved = [{}, { width: 0.2, lastWidth: 0.3 }]
-    expect(columnShares(saved, 1, windowWidth, room)).toEqual([undefined, 0.42])
-    expect(columnShares([...saved, {}], 2, windowWidth, room)).toEqual([undefined, 0.28, undefined])
-    // With no panes the thread is the last: it takes the row unless its own was kept.
-    expect(columnShares([{ width: 0.25 }], 0, windowWidth, room)).toEqual([undefined])
-    expect(scrollWidths(room, [undefined], READING)).toEqual([room])
+  // Every window size, the sidebar shown: [thread, ...panes], and the mat past them (0: none, the row scrolls).
+  const shown: [width: number, one: number[], two: number[], three: number[], mats: [number, number, number]][] = [
+    // 1280: a row of 992. Kept in view, the thread gives a pane its least beside it; the rest scroll.
+    [1280, [576, 380], [576, 380, 380], [576, 380, 380, 380], [0, 0, 0]],
+    // 1440: a row of 1152. The thread its text column; a pane what's in view beside it.
+    [1440, [640, 476], [640, 476, 476], [640, 476, 476, 476], [0, 0, 0]],
+    // 1600: a row of 1312: half its room is under the text column, so the thread takes that and a pane the rest.
+    [1600, [640, 636], [640, 636, 636], [640, 636, 636, 636], [0, 0, 0]],
+    // 1920: a row of 1632: each its reading width, the mat past one.
+    [1920, [760, 760], [760, 760, 760], [760, 760, 760, 760], [88, 0, 0]],
+    [2560, [760, 760], [760, 760, 760], [760, 760, 760, 760], [728, 0, 0]],
+  ]
+  for (const [width, one, two, three, mats] of shown) {
+    it(`opens one, two and three panes in a ${width} window, the sidebar shown`, () => {
+      const row = rowOf(width, true)
+      expect([1, 2, 3].map((n) => opened(row, n).widths)).toEqual([one, two, three])
+      expect([1, 2, 3].map((n) => opened(row, n).mat)).toEqual(mats)
+      // Two or more panes never fit: the row scrolls rather than squeeze them.
+      expect(opened(row, 2).scrolls).toBe(true)
+    })
+  }
+
+  it('opens them as wide with the sidebar hidden, the room it leaves going to the mat', () => {
+    expect([1280, 1440, 1600, 1920, 2560].map((width) => opened(rowOf(width, false), 1).widths)).toEqual([[640, 548], [674, 674], [754, 754], [760, 760], [760, 760]])
+    expect([1280, 1440, 1600, 1920, 2560].map((width) => opened(rowOf(width, false), 1).mat)).toEqual([0, 0, 0, 320, 960])
+    expect(opened(rowOf(2560, false), 2)).toEqual({ widths: [760, 760, 760], mat: 192, scrolls: false })
+    expect(opened(rowOf(2560, false), 3).scrolls).toBe(true)
+  })
+
+  it('lets the row scroll, the thread not kept in view, rather than make any column narrower than it starts', () => {
+    expect(opened(rowOf(1280, true), 1, { kept: false })).toEqual({ widths: [640, 640], mat: 0, scrolls: true })
+    expect(opened(rowOf(1440, true), 3, { kept: false }).widths).toEqual([640, 640, 640, 640])
+    expect(opened(rowOf(1920, true), 1, { kept: false })).toEqual({ widths: [760, 760], mat: 88, scrolls: false })
+  })
+
+  it('starts a pane as its kind says: a width, or a formula over the room', () => {
+    const row = rowOf(1920, true)
+    const room = roomOf(row)
+    const wide = (r: number) => Math.min(900, r * 0.6)
+    expect(paneDefault(room, wide)).toBe(900)
+    expect(paneDefault(roomOf(rowOf(1440, true)), wide)).toBe(670)
+    expect(opened(row, 1, { own: [500] })).toEqual({ widths: [760, 500], mat: 348, scrolls: false })
+    expect(opened(row, 2, { own: [wide, undefined], kept: false }).widths).toEqual([760, 900, 760])
+    // Kept in view, no wider than what shows beside the thread.
+    expect(opened(row, 1, { own: [wide] }).widths).toEqual([760, 836])
+    // Never under the least, nor wider than the row.
+    expect(opened(row, 1, { own: [100], kept: false }).widths).toEqual([760, MIN_COLUMN])
+    expect(opened(row, 1, { own: [9000], kept: false }).widths).toEqual([760, wholeOf(row)])
+  })
+
+  it('refuses a kind\'s default that is not a width', () => {
+    expect(() => paneDefault(1000, () => Number.NaN)).toThrow('not a width in px')
+    expect(() => paneDefault(1000, () => -5)).toThrow('not a width in px')
+    expect(() => paneDefault(1000, (() => '700') as unknown as DefaultWidth)).toThrow('not a width in px')
+    expect(() => paneDefault(1000, () => { throw new Error('no room') })).toThrow('no room')
+    expect(paneDefault(1000, 700.4)).toBe(700)
+  })
+
+  it('shows the mat beside a thread alone only where a pane\'s least fits past the thread at its default', () => {
+    expect(matFits(rowOf(1280, true))).toBe(false)
+    expect(matFits(rowOf(1440, true))).toBe(true)
+    expect(matFits(rowOf(1280, false))).toBe(true)
+    expect(matFits(0)).toBe(false)
+  })
+
+  it('gives way to the least pane beside the thread kept in view, as far as half, in a row too narrow for both', () => {
+    expect(besideThread(roomOf(992), 640)).toBe(roomOf(992) - MIN_COLUMN)
+    expect(besideThread(600, 640)).toBe(300)
+    expect(keptWidths(636, [undefined, undefined], [600, 600])).toEqual([300, 300])
+    expect(scrollWidths(636, [undefined, undefined], [600, 600])).toEqual([600, 600])
+  })
+})
+
+describe('widths dragged', () => {
+  // A window 1920 wide, the sidebar shown: a row of 1632.
+  const windowWidth = 1920
+  const row = rowOf(windowWidth, true)
+  const defaults = [760, 760, 760]
+
+  it('keeps each as a factor of the window, the others where they start', () => {
+    const kept = [windowFactor(600, windowWidth), undefined, windowFactor(1200, windowWidth)].map((f) => keptPx(f, windowWidth))
+    expect(kept).toEqual([600, undefined, 1200])
+    expect(scrollWidths(row, kept, defaults)).toEqual([600, 760, 1200])
+    // Kept in view, a pane no wider than shows beside the thread.
+    expect(keptWidths(row, kept, defaults)).toEqual([600, 760, roomOf(row) - 600])
   })
 
   it('holds its proportions as the window resizes, and in another window', () => {
-    // Dragged to 420 in the 1400 window: 0.3 of it, kept.
-    const kept = windowFactor(420, windowWidth)
-    expect(kept).toBe(0.3)
-    const at = (width: number, columns: number) => scrollWidths(columns, columnShares([{ width: kept }, {}], 1, width, columns), READING)[0]!
-    expect(at(1400, 1000)).toBe(420)
-    expect(at(2000, 1600)).toBe(600)
-    expect(at(2000, 1600) / 2000).toBe(420 / 1400)
+    const kept = windowFactor(600, 1920)
+    expect(keptPx(kept, 1920)).toBe(600)
+    expect(keptPx(kept, 2560)).toBe(800)
+    expect(keptPx(kept, 1440)).toBe(450)
   })
 
-  it('clamps what does not fit a smaller window for show, the kept factor as it was', () => {
-    const saved = [{ width: 0.9 }, {}]
-    // 0.9 of a 900 window is 810, more than a room of 600: shown no wider than the room allows beside a pane.
-    const shares = columnShares(saved, 1, 900, 600)
-    expect(keptWidths(600, shares, READING)[0]).toBe(600 - Math.min(MIN_COLUMN, 300))
-    expect(saved[0]!.width).toBe(0.9)
+  it('shows what does not fit a smaller window clamped, the factor kept as it was', () => {
+    const saved = { width: 0.9 }
+    expect(keptWidths(rowOf(1280, true), [keptPx(saved.width, 1280), undefined], [640, 640])).toEqual([roomOf(992) - MIN_COLUMN, MIN_COLUMN])
+    expect(saved.width).toBe(0.9)
+  })
+
+  it('takes its default again let go within SNAP of where it starts, unless the row is scrolling on', () => {
+    expect(draggedWidth(760 + SNAP, row, 760)).toBeUndefined()
+    expect(draggedWidth(760 - SNAP, row, 760)).toBeUndefined()
+    expect(draggedWidth(760 + SNAP + 1, row, 760)).toBe(773)
+    expect(draggedWidth(760 + SNAP, row, undefined)).toBe(772)
+    // No narrower than the least, nor wider than the row.
+    expect(draggedWidth(100, row, 760)).toBe(MIN_COLUMN)
+    expect(draggedWidth(5000, row, 760)).toBe(wholeOf(row))
   })
 
   it('rounds the factor kept, never to nothing nor past the window', () => {
@@ -47,105 +153,19 @@ describe('widths kept with the thread', () => {
 })
 
 describe('widths kept in the window, where the machine cannot keep them', () => {
-  it('keeps a column its own width and its width while last apart, for the columns it has now', () => {
+  it('keeps a column its own width and the thread its width alone apart, for the columns it has now', () => {
     const one = keepInWindow(undefined, ['thread', 'p1'], 'thread', false, 0.3)
     expect(one).toEqual({ thread: { width: 0.3 } })
-    const two = keepInWindow(one, ['thread', 'p1'], 'p1', true, 0.4)
-    expect(two).toEqual({ thread: { width: 0.3 }, p1: { lastWidth: 0.4 } })
+    const two = keepInWindow(one, ['thread', 'p1'], 'thread', true, 0.8)
+    expect(two).toEqual({ thread: { width: 0.3, lastWidth: 0.8 } })
     // p1 closed: only what's there now is kept.
-    expect(keepInWindow({ ...two, gone: { width: 0.2 } }, ['thread', 'p2'], 'p2', false, 0.25)).toEqual({ thread: { width: 0.3 }, p2: { width: 0.25 } })
+    expect(keepInWindow({ ...two, gone: { width: 0.2 } }, ['thread', 'p2'], 'p2', false, 0.25)).toEqual({ thread: { width: 0.3, lastWidth: 0.8 }, p2: { width: 0.25 } })
   })
 
   it('forgets a width put back to its default, and the thread once none is left', () => {
-    const kept = { thread: { width: 0.3 }, p1: { width: 0.2, lastWidth: 0.4 } }
-    expect(keepInWindow(kept, ['thread', 'p1'], 'p1', true, undefined)).toEqual({ thread: { width: 0.3 }, p1: { width: 0.2 } })
+    const kept = { thread: { width: 0.3 }, p1: { width: 0.2 } }
+    expect(keepInWindow(kept, ['thread', 'p1'], 'p1', false, undefined)).toEqual({ thread: { width: 0.3 } })
     expect(keepInWindow({ thread: { width: 0.3 } }, ['thread'], 'thread', false, undefined)).toBeUndefined()
-  })
-})
-
-// The thread's reading width beside its panes: its 640 column and 60 either side, as the stylesheet has them.
-const READING = 760
-/** Each layout's widths for columns none of which was dragged. */
-const fresh = (layout: typeof scrollWidths, room: number, columns: number) => layout(room, Array<undefined>(columns).fill(undefined), READING)
-
-describe('defaults', () => {
-  for (const [name, layout] of [['scrolled', scrollWidths], ['kept in view', keptWidths]] as const) {
-    describe(name, () => {
-      it('opens the thread at its reading width, one pane filling the rest', () => {
-        expect(fresh(layout, 2000, 2)).toEqual([READING, 1240])
-        expect(fresh(layout, 1200, 2)).toEqual([READING, 440])
-        // Just room for the least beside it.
-        expect(fresh(layout, READING + MIN_COLUMN, 2)).toEqual([READING, MIN_COLUMN])
-      })
-
-      it('gives several panes equal parts of the rest, to the pixel', () => {
-        expect(fresh(layout, 2000, 3)).toEqual([READING, 620, 620])
-        expect(fresh(layout, 2000, 4)).toEqual([READING, 413, 413, 414])
-        expect(fresh(layout, 2000, 4).reduce((sum, w) => sum + w, 0)).toBe(2000)
-      })
-
-      it('lets the row run past the window rather than squeeze a pane under the least', () => {
-        // Two panes beside the thread in 1200: 220 each would be too narrow.
-        const widths = fresh(layout, 1200, 3)
-        expect(widths).toEqual([READING, MIN_COLUMN, MIN_COLUMN])
-        expect(widths.reduce((sum, w) => sum + w, 0)).toBeGreaterThan(1200)
-      })
-
-      it('gives way to the least pane in a room too narrow for both, as far as half', () => {
-        // A 1440 window's room, 4 short: the thread gives the pane its least.
-        expect(fresh(layout, 1136, 2)).toEqual([1136 - MIN_COLUMN, MIN_COLUMN])
-        expect(fresh(layout, 2 * MIN_COLUMN + 40, 2)).toEqual([MIN_COLUMN + 40, MIN_COLUMN])
-        // Narrower than two at their least: half each.
-        expect(fresh(layout, 2 * MIN_COLUMN, 2)).toEqual([MIN_COLUMN, MIN_COLUMN])
-        expect(fresh(layout, 700, 2)).toEqual(name === 'scrolled' ? [MIN_COLUMN, MIN_COLUMN] : [350, 350])
-        // No stylesheet to say: half.
-        expect(layout(2000, [undefined, undefined], undefined)).toEqual([1000, 1000])
-      })
-
-      it('keeps dragged widths: the others share what they leave', () => {
-        // The thread dragged to 0.3 of a room of 2000: the pane fills the rest.
-        expect(layout(2000, [0.3, undefined], READING)).toEqual([600, 1400])
-        // A pane dragged beside others to 0.2: the last fills the rest.
-        expect(layout(2000, [undefined, 0.2, undefined], READING)).toEqual([READING, 400, 840])
-        // The last dragged: only it; the others keep their parts.
-        expect(layout(2000, [undefined, undefined, undefined, 0.3], READING)).toEqual([READING, 413, 413, 600])
-        expect(layout(2000, [undefined, 0.5], READING)).toEqual([READING, 1000])
-      })
-    })
-  }
-
-  it('scrolled, lets a pane be dragged wider than in view beside the thread; kept in view, no wider', () => {
-    expect(scrollWidths(2000, [undefined, 0.9], READING)).toEqual([READING, 1800])
-    expect(keptWidths(2000, [undefined, 0.9], READING)).toEqual([READING, 1240])
-  })
-
-  it('kept in view, halves a room too narrow for the least on both sides', () => {
-    expect(fresh(keptWidths, 600, 2)).toEqual([300, 300])
-    expect(fresh(scrollWidths, 600, 2)).toEqual([MIN_COLUMN, MIN_COLUMN])
-  })
-})
-
-describe('scrolled', () => {
-  it('lets the last column be dragged wider than where it fills the rest, and fills it again near there', () => {
-    // It fills 600: dragged out to 900, it's its own width and the row scrolls; back near 600, it fills again.
-    expect(endShare(900, 1200, 600)).toBe(0.75)
-    expect(endShare(600 + SNAP, 1200, 600)).toBeUndefined()
-    expect(endShare(500, 1200, 600)).toBeCloseTo(500 / 1200)
-    // Where it fills, as the layout has it: the rest beside the thread.
-    const fill = fresh(scrollWidths, 2000, 2)[1]!
-    expect(endShare(fill - SNAP, 2000, fill)).toBeUndefined()
-    expect(endShare(fill + 100, 2000, fill)).toBe(0.67)
-    // The thread alone fills the row by default; never wider than the row as a share.
-    expect(endShare(1200 - SNAP, 1200, 1200)).toBeUndefined()
-    expect(endShare(5000, 1200, 1200)).toBe(1)
-  })
-
-  it('never makes a column wider than the room', () => {
-    expect(scrollWidths(300, [0.5, undefined], READING)).toEqual([300, 300])
-  })
-
-  it('does not snap the last column while the row scrolls on', () => {
-    expect(endShare(600 + SNAP, 1200, undefined)).toBe(0.51)
   })
 })
 
@@ -179,11 +199,14 @@ describe('dragging a handle along a scrolling row', () => {
   it('keeps the row from getting shorter while a handle is dragged, and lets it go after', () => {
     const widths = [760, 380, 380, 380]
     expect(rowLength(widths)).toBe(1900 + 4 * GAP)
-    // Not dragging: the room past the last handle, END.
-    expect(tailWidth(1000, undefined)).toBe(END)
+    // Not dragging: the room past the last handle, END, in a row the columns pass; else what they leave of it.
+    expect(tailWidth(1500, 1600, undefined)).toBe(END)
+    expect(tailWidth(1500, 1000, undefined)).toBe(500)
     // Dragged 120 narrower than the row was at its longest: as much more, so its scroll doesn't give way.
-    expect(tailWidth(1880, 2000)).toBe(END + 120)
-    expect(tailWidth(2100, 2000)).toBe(END)
+    expect(tailWidth(1500, 1880, 2000)).toBe(END + 120)
+    expect(tailWidth(1500, 2100, 2000)).toBe(END)
+    // In a row they leave room in, as much as that.
+    expect(tailWidth(2400, 1880, 2000)).toBe(520)
     // Let go with 120 held at the end of the scroll: it eases back by that; with some of it out of view, by what's in view.
     expect(settledScroll(1000, 2600, 1480, 120)).toBe(1000)
     expect(settledScroll(1120, 2600, 1480, 120)).toBe(1000)
@@ -195,34 +218,33 @@ describe('dragging a handle along a scrolling row', () => {
 
 describe('scrolled, the thread kept in view', () => {
   it('keeps every pane narrow enough to show whole beside the thread', () => {
-    // Four columns' room of 1200 (the row 1232): the thread 600; in view beside it, 1232 less it and two gaps.
-    const room = 1200
-    const [thread, ...panes] = keptWidths(room, [0.5, 0.9, 0.8, undefined], READING)
+    const row = 1236
+    const [thread, ...panes] = keptWidths(row, [600, 1100, 900, undefined], [640, 640, 640, 640])
     expect(thread).toBe(600)
-    for (const pane of panes) expect(pane).toBeLessThanOrEqual(room + 4 * GAP - thread! - 2 * GAP)
-    expect(panes.at(-1)).toBe(MIN_COLUMN)
+    for (const pane of panes) expect(pane).toBeLessThanOrEqual(roomOf(row) - thread!)
+    expect(panes.at(-1)).toBe(roomOf(row) - thread!)
   })
 
   it('leaves the panes room however wide the thread is dragged', () => {
-    expect(keptWidths(1200, [0.85, undefined], READING)).toEqual([1200 - MIN_COLUMN, MIN_COLUMN])
-    expect(keptWidths(600, [0.85, undefined], READING)).toEqual([300, 300])
+    expect(keptWidths(1236, [1100, undefined], [640, 640])).toEqual([1200 - MIN_COLUMN, MIN_COLUMN])
+    expect(keptWidths(636, [1100, undefined], [640, 640])).toEqual([300, 300])
   })
 })
 
 describe('stacked', () => {
-  it('gives the thread its reading width, the stack the rest; giving way to the stack where that leaves too little', () => {
-    expect(stackWidths(2000, undefined, READING)).toEqual([READING, 1240])
-    expect(stackWidths(1000, undefined, READING)).toEqual([1000 - MIN_COLUMN, MIN_COLUMN])
-    expect(stackWidths(700, undefined, READING)).toEqual([350, 350])
-    expect(stackWidths(1200, 0.4, READING)).toEqual([480, 720])
+  it('gives the thread where it starts, the stack the rest; giving way to the stack where that leaves too little', () => {
+    expect(stackWidths(2036, undefined, 760)).toEqual([760, 1240])
+    expect(stackWidths(1036, undefined, 640)).toEqual([1000 - MIN_COLUMN, MIN_COLUMN])
+    expect(stackWidths(736, undefined, 640)).toEqual([350, 350])
+    expect(stackWidths(1236, 480, 640)).toEqual([480, 720])
   })
 
   it('never passes the window, however the thread was dragged', () => {
-    for (const room of [500, 900, 1600]) {
-      for (const share of [undefined, 0.15, 0.5, 0.85]) {
-        const [thread, stack] = stackWidths(room, share, READING)
-        expect(thread + stack).toBe(room)
-        expect(Math.min(thread, stack)).toBeGreaterThanOrEqual(Math.min(MIN_COLUMN, Math.floor(room / 2)))
+    for (const row of [536, 936, 1636]) {
+      for (const width of [undefined, 100, 700, 1500]) {
+        const [thread, stack] = stackWidths(row, width, sideDefault(roomOf(row)))
+        expect(thread + stack).toBe(roomOf(row))
+        expect(Math.min(thread, stack)).toBeGreaterThanOrEqual(Math.min(MIN_COLUMN, Math.floor(roomOf(row) / 2)))
       }
     }
   })

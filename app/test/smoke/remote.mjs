@@ -28,7 +28,7 @@ export default async function remote(t, s) {
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: x - 80, clientY: 300 }))
     window.dispatchEvent(new PointerEvent('pointerup', { clientX: x - 80, clientY: 300 }))
   })()`)
-  await t.until(async () => (await t.call('thread.list', {}, s.second)).find((x) => x.id === onSecond).panes.find((p) => p.id === previewPane).lastWidth > 0, "the pane's width kept on the second machine")
+  await t.until(async () => (await t.call('thread.list', {}, s.second)).find((x) => x.id === onSecond).panes.find((p) => p.id === previewPane).width > 0, "the pane's width kept on the second machine")
   await t.call('pane.close', { thread: onSecond, pane: previewPane }, s.second)
   devServer.close()
   await t.until(`document.querySelector('.profile-ui-notice')?.textContent.includes('Second’s profile default has UI code')`, 'asked to allow the remote profile UI')

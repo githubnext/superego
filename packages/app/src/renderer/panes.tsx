@@ -2,11 +2,12 @@
 // so they follow it to every client; the agent opens them too (pane_open). Wide, they're laid out one of two ways (the
 // app setting `app.panes.layout`, switched from the strip):
 // - Scroll: the thread and its panes are a row of columns with room between, scrolled as Dinky's (and niri's)
-//   scrolling layout is. Each column has its own width: the thread's half the row to start, a pane's its kind's share;
-//   the room after a column (the last one's too, at the row's end) is its handle, and the last column takes what's
-//   left over until it's dragged. Dragged, a width is kept with the thread (pane.resize), as a factor of the window's
-//   width: the same proportions in any window, on any client. Past the edge the row scrolls, and the focused column
-//   scrolls just far enough to show whole. The row runs a little past the last handle, so it's never at the window's edge. Unless it's turned
+//   scrolling layout is. Each column has its own width: to start, the thread and a pane half the row (no wider than
+//   760, no narrower than 640 where there's room), or as a pane's kind says (`defaultWidth`); the room after a column
+//   (the last one's too) is its handle. Nothing fills what they leave: on a wide screen it's the mat, past the last.
+//   Dragged, a width is kept with the thread (pane.resize), as a factor of the window's width: the same proportions in
+//   any window, on any client. Past the edge the row scrolls, and the focused column scrolls just far enough to show
+//   whole. The row runs a little past the last handle, so it's never at the window's edge. Unless it's turned
 //   off (`app.panes.keepThread`, the strip's pin), the thread is kept in view: its column and handle stand still at the
 //   row's start (sticky) while its panes scroll beside it, and a pane is brought into view beside it.
 // - Stack: the thread, and beside it one column its panes share, one in front at a time; the row never passes the
@@ -38,7 +39,7 @@ import { FileEditor } from './file-editor.tsx'
 import { HeaderSlot } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion } from './focus.ts'
-import { arranged, columnShares, MAT_COLUMN, matFits, dropIndex, edgeScroll, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, thumbAt, windowFactor, keepInWindow, rowLength, settledScroll, tailWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { OverflowBox, OverflowRow, PRIORITY, useOverflowItem } from './overflow.tsx'
@@ -139,10 +140,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   )
   const hideMat = () => void turnMat(false)
   const showMat = () => void turnMat(true)
-  const { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, mat } = useColumnWidths(row, {
+  const { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, mat, problems } = useColumnWidths(row, {
     scope: threadKey, keys, stacked, narrow, kept, matWanted,
+    own: panes.map((pane) => paneKind(registry, pane.kind, where)?.defaultWidth),
     saved: withThread
-      ? [{ width: thread.width, lastWidth: thread.lastWidth }, ...panes.map((pane) => ({ width: pane.width, lastWidth: pane.lastWidth }))]
+      ? [{ width: thread.width, lastWidth: thread.lastWidth }, ...panes.map((pane) => ({ width: pane.width }))]
       : keys.map((key) => keptHere[key] ?? {}),
     save: withThread ? resize : keepHere,
   })
@@ -343,7 +345,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       ...(failed?.column === THREAD_COLUMN ? { failed: failed.message } : {}) },
     ...panes.map((pane, i) => ({
       id: pane.id, label: title(pane), kind: paneKind(registry, pane.kind, where), pane, note: marks[pane.id]?.note, glyph: marks[pane.id]?.glyph, width: widths[i + 1]!, shown: shown[i + 1]!, away: side(i + 1),
-      ...(failed?.column === pane.id ? { failed: failed.message } : {}),
+      ...(failed?.column === pane.id ? { failed: failed.message } : problems[i] ? { failed: problems[i] } : {}),
     })),
   ]
   // What a pane stands for, put in the thread's composer from its header: the thread shown (a maximized pane restored),
@@ -404,10 +406,15 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           </Fragment>
           )
         })}
-        {mat && <PaneMat machine={machine} thread={thread} width={widths[1]!} order={orderOf(1)} onHide={hideMat} />}
-        {mat && <div className="panes__mat-end" style={{ order: orderOf(1, 2) }} aria-hidden />}
         {stacked && <div className="panes__end" aria-hidden />}
-        {!stacked && !narrow && panes.length > 0 && <div className="panes__tail" style={{ width: tail, order: orderOf(panes.length + 1) }} aria-hidden />}
+        {/* Past the last column, what the columns leave of the row: the mat, where it's room for one (with no pane open,
+            where one would open; past the panes, bare); else a little room, so the last handle isn't at the edge. */}
+        {!stacked && !narrow && (panes.length > 0 || mat) && (mat || (matOn !== false && tail - MAT_END >= REST_MAT)
+          ? <>
+            <PaneMat machine={machine} thread={thread} width={tail - MAT_END} order={orderOf(panes.length + 1)} bare={panes.length > 0} onHide={hideMat} />
+            <div className="panes__mat-end" style={{ order: orderOf(panes.length + 1, 1) }} aria-hidden />
+          </>
+          : <div className="panes__tail" style={{ width: tail, order: orderOf(panes.length + 1) }} aria-hidden />)}
       </div>
       {matHidden && <MatHidden failed={matHidden.failed} onUndo={showMat} onDone={() => setMatHidden(undefined)} />}
     </div>
@@ -415,30 +422,27 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
 }
 
 /**
- * Each column's width in px, from the widths kept (`saved`, by `keys`: the thread's, then each pane's; see
- * columnShares), and the dragging of the handle after each. Until it's dragged, a column takes its default: the thread
- * its reading width (its text column and margins, threadDefault), the panes sharing the rest equally (paneWidths). The
- * last one's is kept apart (`lastWidth`): dragged from its own handle at the end, it's its width while it is last;
- * dragged back to where it fills the rest, it does again. With the thread kept in view (`kept`), no pane is wider than
- * what's in view beside it (see keptWidths). Stacked, the thread's is the only one: its panes' column takes the rest.
- * On a phone each is the row's width.
+ * Each column's width in px, from the widths kept (`saved`, by `keys`: the thread's, then each pane's; factors of the
+ * window's width), and the dragging of the handle after each. Until it's dragged, a column takes its default: the
+ * thread beside its panes (or the mat) and each pane sideDefault, unless its kind says otherwise (`own`, see
+ * paneDefault); the thread alone, the whole row (its `lastWidth` once dragged so). Nothing fills the rest: what the
+ * columns leave of the row is the room past the last (the tail, the mat's: see restMat). With the thread kept in view
+ * (`kept`), no pane is wider than what's in view beside it (see keptWidths). Stacked, the thread's is the only one: its
+ * panes' column takes the rest. On a phone each is the row's width.
  *
  * A drag is shown as it goes and handed to `save` as it ends (a factor of the window's width; none: the default
  * again), shown so until `saved` has it (or saving fails). `scope` names the thread: a drag shows only on its own.
  */
-function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: columns, saved: savedColumns, stacked, narrow, kept, matWanted, save }: {
+function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, saved, own, stacked, narrow, kept, matWanted, save }: {
   scope: string; keys: string[]; saved: SavedWidth[]; stacked: boolean; narrow: boolean; kept: boolean
+  /** Each pane's kind's own default width (`PaneKind.defaultWidth`), if it says. */
+  own: (DefaultWidth | undefined)[]
   /** The thread is alone and the mat may show beside it (see pane-mat.tsx): it does where it fits. */
   matWanted: boolean
   save: (index: number, last: boolean, width: number | undefined) => Promise<unknown>
 }) {
   const [rowWidth, setRowWidth] = useState(0)
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
-  const [reading, setReading] = useState<number>()
-  // The mat is laid out as a pane would be: a column after the thread's, of no width of its own (it fills the rest).
-  const mat = matWanted && !narrow && matFits(rowWidth, reading)
-  const keys = mat ? [...columns, MAT_COLUMN] : columns
-  const saved = mat ? [...savedColumns, {}] : savedColumns
   const hasPanes = keys.length > 1
   useLayoutEffect(() => {
     const el = row.current
@@ -450,11 +454,6 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
       const style = getComputedStyle(el)
       setRowWidth(el.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0))
       setWindowWidth(window.innerWidth)
-      // The thread's reading width beside its panes: its text column and the margins either side, as the stylesheet
-      // has them. Without one (a test's window) there's none, and the thread takes half (threadDefault).
-      const root = getComputedStyle(document.documentElement)
-      const px = parseFloat(root.getPropertyValue('--superego-column')) + 2 * parseFloat(root.getPropertyValue('--superego-column-margin'))
-      setReading(Number.isFinite(px) ? px : undefined)
     }
     const observer = new ResizeObserver(measure)
     observer.observe(el)
@@ -462,7 +461,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
     return () => observer.disconnect()
   }, [hasPanes])
 
-  // The width being dragged, or dragged and on its way to the thread: by column, and whether it's the last one's.
+  // The width being dragged, or dragged and on its way to the thread: by column, and whether it's the thread's alone.
   const [draft, setDraft] = useState<{ scope: string; column: string; last: boolean; width: number | undefined }>()
   const dragging = useRef(false)
   const live = draft?.scope === scope ? draft : undefined
@@ -477,16 +476,41 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
     if (draft && !dragging.current && (!live || !keys.includes(live.column) || arrived)) setDraft(undefined)
   }, [draft, live, arrived, keys.join()])
 
-  const last = stacked ? 1 : keys.length - 1
-  // The room the columns share: the row less the gap after each (stacked, the thread's and the stack's).
-  const room = narrow ? rowWidth : roomFor(rowWidth, stacked ? 2 : keys.length)
-  const shares = columnShares(keys.map((_, i) => savedOf(i)), last, windowWidth, room)
-  const [threadWidth, stackWidth] = stackWidths(room, shares[0], reading)
-  // Beside the mat, the thread no wider than leaves it a pane's least, as beside panes kept in view.
-  const layout = kept || mat ? keptWidths : scrollWidths
-  const widths = narrow ? keys.map(() => rowWidth)
-    : stacked ? [threadWidth, ...keys.slice(1).map(() => stackWidth)]
-    : layout(room, shares, reading)
+  // The room the columns' defaults reckon with, and each one's default: a pane's kind may say its own, and one that
+  // says something that isn't a width takes the usual one, saying why on its tab.
+  const room = roomOf(rowWidth)
+  const problems: (string | undefined)[] = []
+  const paneDefaults = own.map((width, i) => {
+    // Not measured yet: nothing to work it out from.
+    if (!rowWidth) return sideDefault(room)
+    try {
+      return paneDefault(room, width)
+    } catch (error) {
+      problems[i] = `Its kind's default width failed: ${(error as Error).message}`
+      reportOnce(keys[i + 1]!, problems[i]!, error)
+      return sideDefault(room)
+    }
+  })
+  // Beside the mat, the thread as beside a pane (dragged, never so wide the mat's left less than a pane's least);
+  // alone, the whole row.
+  const mat = matWanted && !narrow && matFits(rowWidth)
+  const alone = !hasPanes && !mat
+  const defaults = [alone ? wholeOf(rowWidth) : sideDefault(room), ...paneDefaults]
+  /** The widths shown with each column kept at `px` (none: its default). */
+  const widthsFor = (px: (number | undefined)[]) => {
+    if (narrow) return keys.map(() => rowWidth)
+    if (stacked) {
+      const [thread, stack] = stackWidths(rowWidth, px[0], defaults[0]!)
+      return [thread, ...keys.slice(1).map(() => stack)]
+    }
+    if (mat) return [besideThread(room, px[0] ?? defaults[0]!)]
+    return (kept ? keptWidths : scrollWidths)(rowWidth, px, defaults)
+  }
+  // The thread's own width alone is kept apart (`lastWidth`).
+  const keyOf = (index: number) => index === 0 && alone ? 'lastWidth' as const : 'width' as const
+  const px = keys.map((_, i) => keptPx(savedOf(i)[keyOf(i)], windowWidth))
+  const widths = widthsFor(px)
+  const [threadWidth, stackWidth] = stacked ? [widths[0]!, widths[1] ?? 0] : [widths[0]!, 0]
 
   // While a column is dragged, the row never gets shorter (see tailWidth): the room past the end holds what it's lost
   // since it was longest, until the drag ends and the row eases back to its end.
@@ -496,22 +520,24 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
   const settling = useRef(0)
   const length = rowLength(widths)
   const holds = holding === scope && !stacked && !narrow
-  const tail = holds ? tailWidth(length, held.current) : END
+  const tail = tailWidth(rowWidth, length, holds ? held.current : undefined)
   useLayoutEffect(() => { if (holds) held.current = Math.max(held.current, length) })
-  // What's shown, for a drag to see what its last step did.
+  // What's shown, for a drag to see what its last step did; and the room past the end held for it (see settle).
   const shown = useRef(widths)
   shown.current = widths
+  const slack = useRef(0)
+  slack.current = tail - tailWidth(rowWidth, length, undefined)
 
   // Kept with the thread, a factor of the window's width; shown so meanwhile. Saving failed, what the thread keeps again.
   const keep = (index: number, width: number | undefined) => {
-    const next = { scope, column: keys[index]!, last: index === last, width }
+    const next = { scope, column: keys[index]!, last: keyOf(index) === 'lastWidth', width }
     setDraft(next)
     // `save` says what went wrong itself (on the column's tab): here, only what's shown goes back.
     save(index, next.last, width).catch(() => setDraft((now) => now === next ? undefined : now))
   }
-  // The gap after a column resizes it (`index`), kept for next time as a factor of the window's width. The last one's,
-  // dragged to about where it fills the rest, does again; past it, it's wider and the row scrolls. Shown as it's
-  // dragged, kept once it's let go. A double click puts any back as it was.
+  // The gap after a column resizes it (`index`), kept for next time as a factor of the window's width; let go about
+  // where it starts (its default), it takes that again. Shown as it's dragged, kept once it's let go. A double click
+  // puts any back as it was.
   //
   // The handle stays under the pointer: a column that scrolls with the row (all but the thread kept in view) is as wide
   // as the pointer's way along the row says, the row's scroll counted in. Dragged to the edge of what's in view (or
@@ -523,10 +549,10 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
     if (event.button !== 0 || !el) return
     const startX = event.clientX
     const start = widths[index]!
-    // Where the last one fills the rest: as it's shown with no width of its own.
-    const fill = layout(room, [...shares.slice(0, last), undefined], reading)[last]!
+    // Where it starts: as it's shown with no width of its own.
+    const unset = widthsFor(px.map((width, i) => i === index ? undefined : width))[index]!
     const column = keys[index]!
-    const isLast = index === last
+    const key = keyOf(index)
     const follows = !stacked && !narrow && !(kept && index === 0)
     const startScroll = el.scrollLeft
     // The part of the row that scrolls: beside the thread kept in view (its handle stands still), else all of it.
@@ -534,21 +560,20 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
     const left = kept ? el.querySelector('.panes__gap--thread')?.getBoundingClientRect().right ?? box.left : box.left
     let x = startX
     let scroll = startScroll
-    let width: number | undefined = savedOf(index)[isLast ? 'lastWidth' : 'width']
+    let width: number | undefined = savedOf(index)[key]
     let moved = false
     let frame = 0
-    // The width for the pointer where it is and the row scrolled `to`: snapping to where the last fills the rest,
-    // unless the row's scrolling on (it'd stop it there).
+    // The width for the pointer where it is and the row scrolled `to`: snapping to where it starts, unless the row's
+    // scrolling on (it'd stop it there).
     const widthAt = (to: number, snap: boolean) => {
-      const px = start + x - startX + (follows ? to - startScroll : 0)
-      const share = isLast ? endShare(px, room, snap ? fill : undefined) : Math.min(0.85, Math.max(0.15, px / Math.max(1, room)))
-      return share === undefined ? undefined : windowFactor(share * room, windowWidth)
+      const dragged = draggedWidth(start + x - startX + (follows ? to - startScroll : 0), rowWidth, snap ? unset : undefined)
+      return dragged === undefined ? undefined : windowFactor(dragged, windowWidth)
     }
     const show = (next: number | undefined) => {
       if (moved && next === width) return
       width = next
       moved = true
-      setDraft({ scope, column, last: isLast, width })
+      setDraft({ scope, column, last: key === 'lastWidth', width })
     }
     // A frame of scrolling on, while the pointer's at the edge: the column a step wider (or narrower) and the row
     // scrolled by as much, drawn together. Once the column goes no further, it waits for the pointer to move.
@@ -583,14 +608,13 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
       el.removeEventListener('scroll', scrolled)
       cancelAnimationFrame(frame)
       dragging.current = false
-      // Drawn before the row settles, which measures it: let go within SNAP of where it fills the rest, it does.
+      // Drawn before the row settles, which measures it: let go within SNAP of where it starts, it does again.
       if (moved) flushSync(() => { show(widthAt(scroll, true)); keep(index, width) })
       settle()
     }
     // Let go, the room held past the end goes; in view, the row eases back to its end first.
     const settle = () => {
-      const slack = Math.max(0, (el.querySelector<HTMLElement>(':scope > .panes__tail')?.offsetWidth ?? END) - END)
-      const to = settledScroll(el.scrollLeft, el.scrollWidth, el.clientWidth, slack)
+      const to = settledScroll(el.scrollLeft, el.scrollWidth, el.clientWidth, Math.max(0, slack.current))
       const mine = ++settling.current
       const done = () => { if (!dragging.current && settling.current === mine) setHolding((now) => now === scope ? undefined : now) }
       if (to >= el.scrollLeft - 0.5) return done()
@@ -613,7 +637,16 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: c
     event.stopPropagation()
   }
   const reset = (index: number) => keep(index, undefined)
-  return { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, mat }
+  return { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, mat, problems }
+}
+
+/** A kind's default width that failed, said once (by pane and what it said): it's worked out each time the row draws. */
+const reported = new Set<string>()
+function reportOnce(pane: string, message: string, error: unknown) {
+  const key = `${pane}\u0000${message}`
+  if (reported.has(key)) return
+  reported.add(key)
+  console.error(`Pane ${pane}: ${message}`, error)
 }
 
 /** Whether a pane's title is a file's name, as its kind says. */

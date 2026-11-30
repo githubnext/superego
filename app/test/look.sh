@@ -71,7 +71,7 @@
 #   in the pane over the page; light and dark.
 # - `mat`: the mat beside a thread with no pane open: its changes, a dev server's page and a pull request each leading
 #   it in turn, a thread with nothing of its own (and the ask in its composer), a window too narrow for it, the sidebar
-#   hidden, and the mat hidden from its corner; light and dark.
+#   hidden, the mat bare past a pane in a wide window, and the mat hidden from its corner; light and dark.
 # - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page
 #   open, Threads again as it was, a rail button's board alone; one button lit in each, light and dark.
 set -e

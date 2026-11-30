@@ -73,9 +73,9 @@ it('leads with the pull request, then names the rest and the pane menu’s other
   // A suggestion of a kind the thread can't open isn't offered; one suggested isn't named again from the menu.
   expect(rest()).toEqual(['Browser', 'Changes', 'Files'])
   expect($('.pane-mat__lead .pane-mat__detail')?.textContent).toBe('Approved')
-  // Beside it, the thread as beside a pane: here (no stylesheet to say its reading width) half the room.
-  expect(width('.panes > [data-column="thread"]')).toBe(Math.floor((1300 - 16) / 2))
-  expect(width('.pane-mat')).toBe(1300 - 16 - Math.floor((1300 - 16) / 2))
+  // Beside it, the thread as beside a pane: half the room, no narrower than 640; the mat the rest of the row.
+  expect(width('.panes > [data-column="thread"]')).toBe(640)
+  expect(width('.pane-mat')).toBe(1300 - 640 - 2 * 8)
 
   await ui!.window!.click('.pane-mat__lead')
   await ui!.until(() => machine.calls.some((c) => c.method === 'action.run' && c.params.id === 'pane.open'), 'the pull request opened')

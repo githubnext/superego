@@ -2,9 +2,9 @@
 // one thread in the ledger project as it grows things of its own to show (its changes once it fixed the dates, then a dev
 // server it runs, then a pull request attached), each time leading the mat; a thread with nothing of its own (the bare
 // mat: the ask and the pane picker's key) and the ask put in its composer; a window too narrow for it (the thread fills
-// it), then the mat back with the sidebar hidden; and the mat hidden from its corner ("Mat hidden · Undo"). Checks on
-// the way that the thread keeps its reading width (760) beside it and the mat stands where a pane would open. Light and
-// dark, into $SUPEREGO_SHOWCASE_OUT.
+// it), then the mat back with the sidebar hidden; a pane open in a wide window, the mat bare past it; and the mat hidden
+// from its corner ("Mat hidden · Undo"). Checks on the way that the thread stands beside it as beside a pane (half the
+// room, 640 to 760) and the mat where a pane would open. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
@@ -38,8 +38,9 @@ await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   await until(`${lead} === 'Changes' && /\\d+ files?/.test(document.querySelector('.pane-mat__detail')?.textContent ?? '')`, 'its changes leading, counted', 30_000)
   const beside = await widths()
   console.log('mat: beside the mat at 1600 wide:', JSON.stringify(beside))
-  if (beside.thread !== 760) t.fail(`the thread is ${beside.thread} wide beside the mat, not its reading width (760)`)
-  if (!(beside.mat >= 380)) t.fail(`the mat is ${beside.mat} wide, less than a pane's least`)
+  // A row of 1312: the thread its text column (half the room is less), the mat the rest of the row.
+  if (beside.thread !== 640) t.fail(`the thread is ${beside.thread} wide beside the mat, not as beside a pane (640)`)
+  if (beside.mat !== 656) t.fail(`the mat is ${beside.mat} wide, not the rest of the row (656)`)
   await t.both('mat-changes')
 
   // A dev server it runs: its page leads, the changes join the row.
@@ -59,13 +60,19 @@ await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.github-pane'))`, 'the pull request opened beside', 30_000)
   const paneLeft = await run(`document.querySelector('.github-pane').closest('[data-column]').getBoundingClientRect().left`)
   if (Math.abs(paneLeft - matLeft) > 1) t.fail(`the pane opened at ${paneLeft}, not where the mat was (${matLeft})`)
+  // In a wide window, what the thread and the pane leave is the mat, bare: nothing offered past a pane.
+  await t.resize(2560, 1100)
+  await until(`Boolean(document.querySelector('.pane-mat')) && !document.querySelector('.pane-mat__on')`, 'the mat bare past the pane at 2560')
+  console.log('mat: past a pane at 2560 wide:', JSON.stringify(await run(`({ columns: [...document.querySelectorAll('.panes > [data-column]')].map((c) => c.offsetWidth), mat: document.querySelector('.pane-mat').offsetWidth })`)))
+  await t.both('mat-past-pane')
+  await t.resize(1600, 900)
   const [pane] = (await t.call('thread.list')).find((x) => x.id === id).panes
   await t.call('pane.close', { thread: id, pane: pane.id })
-  await until(`Boolean(document.querySelector('.pane-mat'))`, 'the mat back once the pane closed')
+  await until(`Boolean(document.querySelector('.pane-mat__on'))`, 'the mat back once the pane closed')
 
   // Too narrow for a pane past the thread: it fills the window, as without the mat; the sidebar hidden, room again.
-  await t.resize(1400, 900)
-  await until(`!document.querySelector('.pane-mat')`, 'no mat at 1400 with the sidebar')
+  await t.resize(1280, 900)
+  await until(`!document.querySelector('.pane-mat')`, 'no mat at 1280 with the sidebar')
   await t.both('mat-narrow')
   t.key('/')
   await until(`Boolean(document.querySelector('.pane-mat'))`, 'the mat back with the sidebar hidden')

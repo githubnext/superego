@@ -136,6 +136,28 @@ list). A rail button that opens something no sidebar holds (Ego's thread, a spac
 sidebar and only that button lit: `<RailButton on>` while it's shown. A view about the thread shown isn't a section: it
 goes beside the thread or in a pane.
 
+### Pane widths
+
+Beside its panes, the thread and each pane start at half the row's room, no wider than 760px and no narrower than 640
+where the room has that; panes don't fill what's left, and on a wide screen the room past the last stays open (the
+mat). The user drags any of them from there, and a pane keeps the width it's dragged to.
+
+(API ^5.29) A pane kind says where its panes start with `defaultWidth`: a width in px, or a function of the room
+`(room) => px` (the row beside the sidebar less the handles of two columns and the room past them: the thread and a
+pane at half each fill it), worked out again as the window resizes. Whatever it says, a pane is never narrower than 380 nor wider than the
+row, and with the thread kept in view no wider than shows beside it. Anything but a positive width is refused as the
+extension sets up; a function answering one, or throwing, leaves the pane at the usual width and says why on its tab.
+
+```tsx
+import { defineUiExtension } from 'superego/ui'
+
+const Board = () => null
+export default defineUiExtension({
+  name: 'board', api: '^5.29',
+  setup: (superego) => superego.pane('board', { title: 'Board', component: Board, menu: true, defaultWidth: (room) => Math.min(1100, room * 0.6) }),
+})
+```
+
 ### Spaces
 
 A **space** fills the main area where a thread otherwise shows: a notes page, a canvas. An app extension's UI half,

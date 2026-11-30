@@ -1,8 +1,9 @@
 // Screenshots of a thread with three panes in each layout (run by `test/look.sh <dir> panes`): scrolled (the thread kept
 // in view, and not), then stacked
 // from the strip's switch, a pane brought to the front by ⌃Tab and one opened from outside the window, then scrolled again
-// by its shortcut; a pane's tab mid-drag; a pane maximized in each, and restored (Esc, a double click, another pane opening). Checks on the way that a stack never passes the window's edge, and that the last pane's handle is
-// clear of it and drags the pane wider. Changes in a worktree thread, highlighted, from each base; then on a huge diff
+// by its shortcut; a pane's tab mid-drag; a pane maximized in each, and restored (Esc, a double click, another pane opening). Checks on the way where
+// the thread and one or two panes open in windows 1280 to 2560 wide (and the mat past them), that a stack never passes
+// the window's edge, and that the last pane's handle is clear of it and drags the pane wider. Changes in a worktree thread, highlighted, from each base; then on a huge diff
 // (10,000 files, a 20,000-line file), its numbers in changes-numbers.json. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, writeFileSync } from 'node:fs'
@@ -38,28 +39,34 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   const key = (init) => run(`window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${JSON.stringify(init)} }))`)
   const shownPanes = () => run(`[...document.querySelectorAll('.panes > [data-column]:not([data-column="thread"])')].filter((c) => getComputedStyle(c).visibility !== 'hidden').map((c) => c.dataset.column)`)
 
-  // Beside its panes the thread opens at its reading width (760: its column and margins), short of room giving way
-  // to the least pane; one pane fills the rest, two share it equally, the last one's handle at the row's end (or, at
-  // their least, the row scrolls). Shown and logged in a 1440 and a 1920 window, with one pane and with two. Light only.
-  const columnWidths = () => run(`[...document.querySelectorAll('.panes > [data-column]')].map((c) => c.offsetWidth)`)
-  const filled = `(() => { const p = document.querySelector('.panes'), cs = [...p.querySelectorAll(':scope > [data-column]')]
-    const panes = cs.slice(1).map((c) => c.offsetWidth), gap = [...p.querySelectorAll(':scope > .panes__gap')].at(-1).getBoundingClientRect()
-    const least = Math.min(...panes) === 380
-    return (cs[0].offsetWidth === 760 || least) && Math.max(...panes) - Math.min(...panes) <= 1 && (least || Math.abs(p.getBoundingClientRect().right - gap.right) <= 1) })()`
+  // Beside its panes the thread and each pane open at half the room, no wider than 760 nor narrower than 640 (the thread
+  // giving a pane its least beside it, kept in view, and a pane no wider than shows beside it); nothing fills what they
+  // leave: past the last, the mat, where it's room for one. Checked, logged and shown (light) in windows 1280 to 2560
+  // wide, the sidebar shown, with one pane and with two.
+  const columnWidths = () => run(`(() => { const p = document.querySelector('.panes'), s = getComputedStyle(p)
+    return { row: p.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), columns: [...p.querySelectorAll(':scope > [data-column]')].map((c) => c.offsetWidth),
+      mat: document.querySelector('.pane-mat')?.offsetWidth ?? 0, matOffers: !!document.querySelector('.pane-mat__on'), scrolls: p.scrollWidth > p.clientWidth } })()`)
+  // As pane-layout.test.ts has them: [thread, ...panes], and the mat past them.
+  const expected = {
+    one: { 1280: [[576, 380], 0], 1440: [[640, 476], 0], 1600: [[640, 636], 0], 1920: [[760, 760], 88], 2560: [[760, 760], 728] },
+    two: { 1280: [[576, 380, 380], 0], 1440: [[640, 476, 476], 0], 1600: [[640, 636, 636], 0], 1920: [[760, 760, 760], 0], 2560: [[760, 760, 760], 0] },
+  }
   const opened = async (name) => {
-    for (const [width, height] of [[1440, 900], [1920, 1080]]) {
-      await t.resize(width, height)
+    for (const width of [1280, 1440, 1600, 1920, 2560]) {
+      await t.resize(width, 900)
       await t.settled()
-      await until(filled, `${name} at ${width}: the thread 760 (or the panes their least), the panes filling the rest equally`)
-      console.log(`panes: ${name} at ${width} wide:`, JSON.stringify(await columnWidths()))
-      await t.settled()
-      await t.theme('light')
-      await t.shot(`panes-${name}-${width}-light`)
+      const [columns, mat] = expected[name][width]
+      await until(`(() => { const p = document.querySelector('.panes'), cs = [...p.querySelectorAll(':scope > [data-column]')].map((c) => c.offsetWidth)
+        return JSON.stringify(cs) === ${JSON.stringify(JSON.stringify(columns))} && (document.querySelector('.pane-mat')?.offsetWidth ?? 0) === ${mat} })()`,
+        `${name} at ${width}: ${columns.join(' / ')}, the mat ${mat}`).catch(async (e) => t.fail(`${e.message}: ${JSON.stringify(await columnWidths())}`))
+      const at = await columnWidths()
+      console.log(`panes: ${name} at ${width} wide:`, JSON.stringify(at))
+      if (at.matOffers) t.fail(`${name} at ${width}: the mat past the panes offers nothing`)
+      if (width >= 1920 || width === 1440) {
+        await t.theme('light')
+        await t.shot(`panes-${name}-${width}-light`)
+      }
     }
-    // Too narrow for 760 and the least pane beside it: the thread gives way, as far as half.
-    await t.resize(1000, 820)
-    await until(`(() => { const [thread, pane] = [...document.querySelectorAll('.panes > [data-column]')].map((c) => c.offsetWidth); return thread < 760 && thread <= pane + 8 })()`, `${name} in a narrow window: the thread half or less`)
-    console.log(`panes: ${name} at 1000 wide:`, JSON.stringify(await columnWidths()))
     await t.resize(1300, 820)
   }
   await open('diff', {}, `!!document.querySelector('.diffs-file, .pane-empty')`)
@@ -83,27 +90,28 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await t.settled()
   await both('scroll-end')
   const lastWidth = () => run(`document.querySelector('[data-column="${folder}"]').offsetWidth`)
-  // Wide enough that it can grow and still show whole beside the thread kept in view.
-  await t.resize(1600, 820)
+  // Wide enough that it can grow and still show whole beside the thread kept in view (760 beside it, 836 in view).
+  await t.resize(1920, 820)
   await t.settled()
   const before = await lastWidth()
+  if (before !== 760) t.fail(`the last pane starts at ${before}, not 760`)
   const dragLast = (by) => run(`(() => { const h = ${handle}; const r = h.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2
     h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + ${by}, clientY: y }))
     window.dispatchEvent(new PointerEvent('pointerup', { clientX: x + ${by}, clientY: y })) })()`)
-  await dragLast(100)
-  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth >= ${before} + 90`, 'the last pane dragged wider')
-  // Dragged back to about where it fills the rest: it snaps to that again.
-  await dragLast(-95)
-  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${before}`, 'the last pane dragged back: it fills the rest again')
-  await dragLast(100)
-  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth >= ${before} + 90`, 'the last pane dragged wider again')
+  await dragLast(80)
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth >= ${before} + 70`, 'the last pane dragged wider')
+  // Dragged back to about where it starts: it snaps to that again.
+  await dragLast(-75)
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${before}`, 'the last pane dragged back: where it starts again')
+  await dragLast(80)
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth >= ${before} + 70`, 'the last pane dragged wider again')
   await run(`${handle}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${before}`, 'the last pane put back')
   await t.settled()
   // One long drag of the last handle out to the window's edge and held there: the row scrolls on as the pane grows, the
   // handle under the pointer all the way, every frame (no jitter, no long frames). Then back the same way, let go near
-  // where it fills the rest: it does, and the row eases back to its end.
+  // where it starts: it does again, and the row eases back to its end.
   const longDrag = (to, stop, fills = -1) => run(`(async () => {
     const p = document.querySelector('.panes'), col = document.querySelector('[data-column="${folder}"]'), h = ${handle}
     const frame = () => new Promise(requestAnimationFrame)
@@ -123,7 +131,7 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
       await frame(); await frame(); frames++
       const now = performance.now(); gap = Math.max(gap, now - last); last = now
       // Under the pointer while it grows or shrinks: not once it's as wide as it goes (the pointer past it), nor where
-      // it snaps to filling the rest (\`fills\`, within SNAP of the pointer).
+      // it snaps to where it starts (\`fills\`, within SNAP of the pointer).
       if (col.offsetWidth !== was && !(${stop}) && col.offsetWidth !== ${fills}) off = Math.max(off, Math.abs(at() - x))
       still = col.offsetWidth === was ? still + 1 : 0
       was = col.offsetWidth
@@ -134,13 +142,17 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
     observer.disconnect()
     return { start, end, frames, off: Math.round(off * 10) / 10, gap: Math.round(gap), long, edge: p.getBoundingClientRect().right }
   })()`)
+  // The thread narrower (as if dragged), so a pane in view beside it has the room to grow a long way.
   await t.resize(1920, 1000)
+  await run(`window.superego.call('local', 'pane.resize', { thread: '${id}', width: 0.2 })`)
+  await until(`document.querySelector('[data-column="thread"]').offsetWidth === 384`, 'the thread at 0.2 of the window')
   await t.settled()
   const atEnd = `(() => { const p = document.querySelector('.panes'), h = ${handle}.getBoundingClientRect(); return Math.abs(p.scrollLeft - (p.scrollWidth - p.clientWidth)) < 1 && document.querySelector('.panes__tail').offsetWidth === 20 && p.getBoundingClientRect().right - h.right >= 16 })()`
   await until(atEnd, 'the row at its end, the last handle in view')
   // Out to the window's edge and held there, until it's as wide as it goes: what's in view beside the thread.
   const edge = await run(`document.querySelector('.panes').getBoundingClientRect().right - 2`)
-  const widest = await run(`Math.round(document.querySelector('.panes').getBoundingClientRect().right - document.querySelector('.panes__gap--thread').getBoundingClientRect().right - 8)`)
+  // What's in view beside the thread, less its handle and the room past it.
+  const widest = await run(`Math.round(document.querySelector('.panes').getBoundingClientRect().right - document.querySelector('.panes__gap--thread').getBoundingClientRect().right - 8 - 20)`)
   const out = await longDrag(edge, `col.offsetWidth >= ${widest}`)
   console.log('panes: one long drag out:', JSON.stringify(out), 'widest', widest)
   if (out.end.width !== widest || widest < out.start.width + 300) t.fail(`one long drag: the last pane ${out.start.width} → ${out.end.width}, not ${widest}`)
@@ -151,13 +163,14 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await t.settled()
   if (await lastWidth() !== out.end.width) t.fail(`one long drag: kept ${await lastWidth()}, not ${out.end.width}`)
   await both('scroll-end-dragged')
-  // Back, to within a few px of where it fills the rest: the handle under the pointer, room opening past the end.
+  // Back, to within a few px of where it starts: the handle under the pointer, room opening past the end.
   const back = await longDrag(out.end.handle - (out.end.width - out.start.width) - 6, 'false', out.start.width)
   console.log('panes: one long drag back:', JSON.stringify(back))
   if (back.off > 2) t.fail(`dragged back: the handle ${back.off}px from the pointer at worst`)
   if (back.long.some((ms) => ms > 100)) t.fail(`dragged back: long frames ${back.long}`)
-  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${out.start.width}`, 'dragged back: it fills the rest again')
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${out.start.width}`, 'dragged back: where it starts again')
   await until(atEnd, 'dragged back: the row eased back to its end')
+  await run(`window.superego.call('local', 'pane.resize', { thread: '${id}' })`)
   await t.resize(1300, 820)
   // Kept in view: the thread still at the start with the last pane focused, the pane whole beside it, the first pane
   // scrolled under it (away, on the strip), the thread's tab not.
@@ -180,6 +193,8 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await run(`document.querySelector('.strip__keep').click()`)
   await until(`!document.querySelector('.panes--keep')`, 'the thread let scroll')
   await until(`${rect('thread')}.right <= document.querySelector('.panes').getBoundingClientRect().left + 1`, 'not kept: the thread scrolled off with the last pane focused')
+  // Its smooth scroll done: at the row's end.
+  await until(`(() => { const p = document.querySelector('.panes'); return Math.abs(p.scrollLeft - (p.scrollWidth - p.clientWidth)) < 1 })()`, 'not kept: the row at its end')
   await t.settled()
   await both('scroll-end-unkept')
   // Maximized and restored, not kept: the row scrolled as it was.
@@ -188,7 +203,8 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await until(`document.querySelector('.panes > .is-maximized')?.dataset.column === '${folder}'`, 'not kept: maximized')
   await key({ key: 'Enter', code: 'Enter', metaKey: true, shiftKey: true })
   await until(`!document.querySelector('.panes.has-maximized')`, 'not kept: restored')
-  if (await run(`document.querySelector('.panes').scrollLeft`) !== unkeptScroll) t.fail('not kept, restored: the row scrolled as it was')
+  const unkeptNow = await run(`(() => { const p = document.querySelector('.panes'); return [p.scrollLeft, p.scrollWidth, p.clientWidth, [...p.children].map((c) => c.className.split(' ')[0] + ':' + c.offsetWidth).join(' ')] })()`)
+  if (unkeptNow[0] !== unkeptScroll) t.fail(`not kept, restored: the row scrolled as it was (${unkeptScroll}), not ${JSON.stringify(unkeptNow)}`)
   await run(`document.querySelector('.strip__keep').click()`)
   await until(`!!document.querySelector('.panes--keep')`, 'the thread kept again')
   await until(beside(folder), 'kept again: the thread in view')
