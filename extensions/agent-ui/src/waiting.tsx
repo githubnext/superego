@@ -100,7 +100,12 @@ function AnsweringQuestion({ machine, entry, count }: { machine: MachineEntry; e
 }
 
 function AnsweringForm({ machine, entry, count }: { machine: MachineEntry; entry: Extract<Entry, { tool: 'ask_ui' }>; count: number }) {
-  const answer = useAnswer(machine, entry.id)
-  useAnswerKeys(`${machine.id}:${entry.id}`, 0, { placeholder: 'Or answer in your own words…', submit: (text) => answer({ text }) }, () => {})
-  return <AnsweringLine id={entry.id} text={entry.title ?? 'The form above'} count={count} />
+  const [error, setError] = useState<string>()
+  const send = useAnswer(machine, entry.id)
+  const answer = (text: string) => {
+    setError(undefined)
+    return send({ text }).catch((e: Error) => { setError(e.message); throw e })
+  }
+  useAnswerKeys(`${machine.id}:${entry.id}`, 0, { placeholder: 'Or answer in your own words…', submit: answer }, () => {})
+  return <AnsweringLine id={entry.id} text={entry.title ?? 'The form above'} count={count} error={error} />
 }
