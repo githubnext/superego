@@ -28,7 +28,7 @@ export const WAKES = 5
 
 /** What a process shows: its record less what stays on the machine. */
 export function infoOf(record: ProcessRecord): ProcessInfo {
-  const { env: _env, base: _base, start: _start, pidStart: _pidStart, createdAt: _createdAt, learnt: _learnt, ...info } = record
+  const { env: _env, base: _base, start: _start, stop: _stop, pidStart: _pidStart, createdAt: _createdAt, learnt: _learnt, ...info } = record
   return info
 }
 
@@ -281,10 +281,12 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         return records.length
       }
 
-      async function read(record: ProcessRecord, { since, lines, plain, all }: { since?: number; lines?: number; plain?: boolean; all?: boolean }): Promise<OutputSlice> {
+      async function read(record: ProcessRecord, { since, lines, plain, all, own }: { since?: number; lines?: number; plain?: boolean; all?: boolean; own?: boolean }): Promise<OutputSlice> {
         const log = runner.logOf(record)
         const from = since ?? (all || lines ? 0 : record.start)
         const slice = await log.read(Math.max(from, all ? 0 : lines ? record.start : from), all ? 4 * READ_AT_MOST : READ_AT_MOST)
+        // Its own: what it wrote, up to where it ended, not the closing line Processes adds.
+        if (own && record.stop !== undefined && slice.end > record.stop) slice.text = Buffer.from(slice.text).subarray(0, Math.max(0, record.stop - slice.from)).toString('utf8')
         const text = lines ? tail(slice.text, lines) : plain ? tail(slice.text, Number.MAX_SAFE_INTEGER) : slice.text
         return { text, from: slice.from, end: slice.end, start: record.start, first: slice.first }
       }
@@ -398,9 +400,9 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         if (folder) return [...runner.records.values()].filter((p) => 'folder' in p.owner && p.owner.folder === folder).map(infoOf)
         throw new RpcError('invalid', 'Say whose: `thread`, `folder` or `all`.')
       }, { params: obj({ thread: opt(str()), folder: opt(str()), all: opt(bool()) }) })
-      superego.method(READ, async ({ id, since, lines, plain }) => (await fromLoaded, read(find({ id }), {
-        ...(since !== undefined ? { since } : {}), ...(lines !== undefined ? { lines } : {}), ...(plain !== undefined ? { plain } : {}),
-      })), { params: obj({ id: str(), since: opt(int({ minimum: 0 })), lines: opt(int({ minimum: 1 })), plain: opt(bool()) }) })
+      superego.method(READ, async ({ id, since, lines, plain, own }) => (await fromLoaded, read(find({ id }), {
+        ...(since !== undefined ? { since } : {}), ...(lines !== undefined ? { lines } : {}), ...(plain !== undefined ? { plain } : {}), ...(own ? { own } : {}),
+      })), { params: obj({ id: str(), since: opt(int({ minimum: 0 })), lines: opt(int({ minimum: 1 })), plain: opt(bool()), own: opt(bool()) }) })
       superego.method('processes.wait', async ({ id, for: what, timeout }) => (await fromLoaded, wait(find({ id }), what, timeout)),
         { params: obj({ id: str(), for: str(), timeout: int({ minimum: 0, maximum: MOST_WAIT }) }) })
       superego.method('processes.output', async ({ id }) => (await fromLoaded, runner.mark(find({ id }))), { params: obj({ id: str() }) })

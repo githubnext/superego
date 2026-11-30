@@ -8,13 +8,18 @@
 // actions (`schedules.*`, from the window, `superego do`, another extension's `dispatch`) reach any, and change them
 // (`schedules.update`). A wake is the user's words sent by the clock (`threads.send`, with what the agent alone is told
 // as its `context`, within the thread's wake budget); a reminder, and what happened around a firing (late, stopped,
-// paused), a notice in the thread (`threads.notice`: unread, notified, no run).
+// paused), a notice in the thread (`threads.notice`: unread, notified, no run). A schedule's command runs through
+// Processes (`processes.start`, `processes.wait`), as a process of its thread named for the schedule, so the Processes
+// pane shows it and its output, and its thread's archiving stops it.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
-import { int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
+import { bool, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, type DaemonApi } from '@superego/daemon'
 import { RpcError, stuck, WAKES_PER_HOUR, type Json } from '@superego/protocol'
-import { scheduler, upcoming, type Limits, type NewSchedule, type ScheduleChange } from './scheduler.ts'
-import { about, ACTIONS, ALL_VALUE, CAPS, DEFAULTS, LIST_METHOD, PROBLEM_VALUE, SECTION, SETTINGS, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD, type Schedule, type ScheduleDetails } from './shared.ts'
+import { scheduler, upcoming, type CommandOutcome, type Limits, type NewSchedule, type ScheduleChange } from './scheduler.ts'
+import {
+  about, ACTIONS, ALL_VALUE, CAPS, COMMAND_TIMEOUT, DEFAULTS, LIST_METHOD, PROBLEM_VALUE, SECTION, SETTINGS, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD, WAKE_IFS, wakeIfWords,
+  type Command, type Schedule, type ScheduleDetails,
+} from './shared.ts'
 import { clockTime, dayWord, FORMS, howWords, localWords, repeats, splitSaid, timezone } from './when.ts'
 
 /** The time, and a way to be called back: the real ones, or a test's. */
@@ -32,22 +37,33 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** A one-shot's time, as a date that doesn't move: "2026-05-06 09:00". */
 const dateTime = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${clockTime(at)}` }
 
+/** What a schedule does when due, for the agent: ", runs `gh pr checks` and wakes you when it fails". */
+function doesWords(s: Pick<Schedule, 'action' | 'command'>) {
+  const does = s.action === 'notify' ? 'reminds the user' : s.action === 'both' ? 'reminds the user and wakes you' : s.command ? 'wakes you' : ''
+  if (!s.command) return does ? `, ${does}` : ''
+  return `, runs \`${s.command.run}\` and ${does} when ${wakeIfWords(s.command.wakeIf, s.command.pattern)}`
+}
+
 /** A schedule as the prompt has it: what it is, which stays put while it runs. */
 export function stableLine(s: Schedule) {
   const when = 'at' in s.when ? `once, ${dateTime(s.when.at)}` : howWords(s.when)
-  const does = s.action === 'notify' ? ', reminds the user' : s.action === 'both' ? ', reminds the user and wakes you' : ''
-  return `- ${s.id} "${s.label}": ${when}${does}${s.until ? `, until: ${s.until}` : ''}`
+  return `- ${s.id} "${s.label}": ${when}${doesWords(s)}${s.until ? `, until: ${s.until}` : ''}`
 }
 
 /** A schedule as the agent reads it, in a line. */
 function line(s: Schedule, now: number) {
-  const when = `${howWords(s.when)}${s.action === 'notify' ? ', reminds the user' : s.action === 'both' ? ', reminds the user and wakes you' : ''}`
+  const when = `${howWords(s.when)}${doesWords(s)}`
   const next = s.ended ? `ended (${s.ended.why}${s.ended.reason ? `: ${s.ended.reason}` : ''})`
-    : s.paused ? 'paused' : s.pending ? 'due, waiting for this thread to be free'
+    : s.command?.asks ? "waiting for the user's OK to run its command"
+    : s.paused ? 'paused' : s.pending?.process ? 'its command is running' : s.pending ? 'due, waiting for this thread to be free'
     : s.next !== null ? `next ${dayWord(s.next, now)} ${clockTime(s.next)}` : ''
   const runs = repeats(s.when) ? `, run ${s.runs} of up to ${s.maxRuns}` : ''
-  return `- ${s.id} "${s.label}": ${when}, ${next}${runs}${s.until ? `, until: ${s.until}` : ''}`
+  const last = s.last ? `, last run ${clockTime(s.last.at)}: ${s.last.timedOut ? 'timed out' : s.last.exit === null ? 'killed' : `exit ${s.last.exit}`}${s.last.matched ? '' : ' (quiet)'}` : ''
+  return `- ${s.id} "${s.label}": ${when}, ${next}${runs}${last}${s.until ? `, until: ${s.until}` : ''}`
 }
+
+/** A schedule's command's process's name, unique to it among its thread's: the pane shows it. */
+const processName = (s: Pick<Schedule, 'id' | 'label'>) => `${s.label} (${s.id})`
 
 const SCHEDULE_DESCRIPTION = `Schedule something for this thread: once ("in 30m", "tomorrow 9am"), repeating ("every 30m") or on the calendar ("every weekday at 9", cron). ` +
   `\`action\` says what it does when due. "wake" (default): you're sent the message as a new turn, to do something ("check CI", "look at the deploy"). ` +
@@ -57,7 +73,9 @@ const SCHEDULE_DESCRIPTION = `Schedule something for this thread: once ("in 30m"
   `and the answer says what was understood, so check it. Accepted: ${FORMS}. ` +
   `A repeating one needs a way to stop: give \`until\` (a condition you check on each run, then call ${TOOLS.cancel} once it holds), ` +
   `and it stops anyway after maxRuns (default ${DEFAULTS.maxRuns}) or at \`ends\` (default ${DEFAULTS.days} days). ` +
-  `A wake runs at most every ${DEFAULTS.minIntervalMinutes} minutes, a one-shot wake is at least that far ahead, and a thread is woken ${WAKES_PER_HOUR} times an hour at most: to repeat, use "every …", not one-shot after one-shot.`
+  `A wake runs at most every ${DEFAULTS.minIntervalMinutes} minutes, a one-shot wake is at least that far ahead, and a thread is woken ${WAKES_PER_HOUR} times an hour at most: to repeat, use "every …", not one-shot after one-shot. ` +
+  `To watch something cheaply ("tell me when CI fails", "wake me if the health check stops answering"), give \`command\`: a shell command run each time in this thread's folder, as a process of this thread (every ${CAPS.minIntervalMinutes} min at most), ` +
+  `that does \`action\` only when \`wakeIf\` holds, with its exit code and last lines; otherwise it stays quiet.`
 
 /** The extension, on `clock` (the real one unless a test gives its own; `id`, its schedules' ids, for a test too). */
 export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: () => string } = {}) => defineDaemonExtension({
@@ -125,6 +143,14 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
       },
       limits,
       ...(id ? { id } : {}),
+      async start(s) {
+        const started = await superego.dispatch('processes.start', {
+          thread: s.thread, name: processName(s), command: s.command.run, notify: 'never', ifRunning: 'restart',
+        }).catch(processesError) as { id: string }
+        return started.id
+      },
+      finish: (process, seconds) => finish(superego, process, seconds),
+      async stop(process) { await superego.dispatch('processes.stop', { id: process }).catch(processesError) },
     })
     const failed = (what: string) => (error: unknown) => console.error(`schedules: ${what} failed:`, error)
     /** The timer, to the soonest run or the minute's tick, whichever is sooner. */
@@ -166,6 +192,7 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
     const byOf = (context: { from?: string; by?: string }) => context.from ? 'agent' : context.by ?? 'user'
 
     const ACTION_PARAM = oneOf(['wake', 'notify', 'both'] as const, { description: 'wake: a message that starts a run; notify: a reminder for the user, no run; both' })
+    const COMMAND_PARAMS = commandParams()
     const NEW_PARAMS = {
       when: str({ minLength: 1, description: `When, in words: ${FORMS}` }),
       message: str({ minLength: 1, description: 'What the agent is told (wake), or the user reminded of (notify), when it fires' }),
@@ -174,6 +201,7 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
       until: opt(str({ description: 'Repeating: a condition the agent checks each run, cancelling it once it holds ("CI is green")' })),
       maxRuns: opt(int({ minimum: 1, maximum: CAPS.maxRuns, description: `Repeating: how many runs at most (default ${DEFAULTS.maxRuns})` })),
       ends: opt(str({ description: `Repeating: when it stops, in words ("in 8h", "friday 17:00"; default ${DEFAULTS.days} days)` })),
+      ...COMMAND_PARAMS,
     }
     const ID = { id: str({ minLength: 1 }) }
     superego.action(defineAction({
@@ -191,8 +219,15 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
       params: obj({
         ...ID, when: opt(str({ minLength: 1 })), message: opt(str({ minLength: 1 })), label: opt(str({ maxLength: 60 })), action: opt(ACTION_PARAM),
         until: opt(str({ description: 'Empty: no condition' })), maxRuns: opt(int({ minimum: 1, maximum: CAPS.maxRuns })), ends: opt(str({ minLength: 1 })),
+        ...COMMAND_PARAMS, command: opt(str({ description: 'Empty: it runs no command' })),
       }),
-      run: async ({ id, ...change }) => await sched.update(id, change as ScheduleChange) as unknown as Json,
+      run: async ({ id, ...change }, context) => await sched.update(id, change as ScheduleChange, byOf(context)) as unknown as Json,
+    }))
+    // Running a command an agent wrote, where its shell would ask first: the user's consent, never an agent's.
+    superego.action(defineAction({
+      id: ACTIONS.allow, title: "Allow a schedule's command", expose: ['ui', 'cli'], consent: true, params: obj(ID),
+      description: 'Let a command the agent scheduled run, in a thread whose shell asks before it runs one.',
+      run: async ({ id }) => await sched.allow(id) as unknown as Json,
     }))
     superego.action(defineAction({
       id: ACTIONS.pause, title: 'Pause a schedule', expose: ['ui', 'cli'], params: obj(ID),
@@ -212,7 +247,7 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
       run: async ({ id, reason }, context) => await sched.cancel(id, { ...(reason ? { reason } : {}), who: byOf(context) }) as unknown as Json,
     }))
     superego.method(LIST_METHOD, ({ thread }) => sched.list(thread) as unknown as Json, { params: obj({ thread: opt(str()) }) })
-    superego.method(UNDERSTAND_METHOD, ({ when, action }) => sched.understand(when, action ?? 'wake') as unknown as Json, { params: obj({ when: str({ minLength: 1 }), action: opt(ACTION_PARAM) }) })
+    superego.method(UNDERSTAND_METHOD, ({ when, action, command }) => sched.understand(when, action ?? 'wake', Boolean(command)) as unknown as Json, { params: obj({ when: str({ minLength: 1 }), action: opt(ACTION_PARAM), command: opt(bool()) }) })
     superego.method(SPLIT_METHOD, ({ text }) => (splitSaid(text, clock.now()) ?? null) as Json, { params: obj({ text: str() }) })
 
     superego.agent(agentPart(superego, sched, () => clock.now()))
@@ -226,6 +261,29 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
     }
   },
 })
+
+/** Processes' failure, said for a schedule's row: that it's off (or missing), plainly. */
+function processesError(error: unknown): never {
+  if (error instanceof RpcError && (error.kind === 'unknown_action' || error.kind === 'not_found') && /processes\./.test(error.message)) {
+    throw new RpcError('failed', "Processes isn't on here, and a schedule's command runs as one of its processes (Settings → Extensions).")
+  }
+  throw error
+}
+
+/** A process Processes runs for a schedule, heard to its end: waited for up to `seconds`, stopped then. */
+async function finish(superego: DaemonApi, process: string, seconds: number): Promise<CommandOutcome> {
+  type Info = { state: string; exitCode?: number | null; stopped?: boolean }
+  const waited = await superego.call('processes.wait', { id: process, for: 'exit', timeout: Math.min(seconds, COMMAND_TIMEOUT.most) }).catch(processesError) as { outcome: string; process: Info }
+  let info = waited.process
+  const timedOut = waited.outcome === 'timeout'
+  if (timedOut) info = await superego.dispatch('processes.stop', { id: process }).catch(processesError) as Info
+  const { text } = await superego.call('processes.read', { id: process, plain: true, own: true }).catch(processesError) as { text: string }
+  // Its failure is the schedule's to say (its row, its wake): not marked on the thread's row as a process's would be.
+  if (info.state === 'failed') {
+    await superego.dispatch('processes.seen', { id: process }).catch((error: unknown) => console.error(`schedules: marking ${process} seen failed:`, error))
+  }
+  return { exit: typeof info.exitCode === 'number' ? info.exitCode : null, ...(timedOut ? { timedOut } : {}), ...(!timedOut && info.stopped ? { stopped: true } : {}), output: text }
+}
 
 /** The agent's tools, for its own thread's schedules, and what it's told of them. */
 function agentPart(superego: DaemonApi, sched: ReturnType<typeof scheduler>, now: () => number) {
@@ -253,6 +311,7 @@ function agentPart(superego: DaemonApi, sched: ReturnType<typeof scheduler>, now
           until: opt(str({ description: 'Repeating: a condition you check on each run, cancelling it once it holds ("CI is green")' })),
           maxRuns: opt(int({ minimum: 1, maximum: CAPS.maxRuns, description: `Repeating: how many runs at most (default ${DEFAULTS.maxRuns}, at most ${CAPS.maxRuns})` })),
           ends: opt(str({ description: `Repeating: when it stops, in words ("in 8h", "friday 17:00"; default ${DEFAULTS.days} days, at most ${CAPS.days})` })),
+          ...commandParams(),
         }),
         executionMode: 'sequential',
         async execute(args, api) {
@@ -262,6 +321,7 @@ function agentPart(superego: DaemonApi, sched: ReturnType<typeof scheduler>, now
           const details: ScheduleDetails = {
             id: s.id, label: s.label, said: s.said, action: s.action, next: s.next, times, how: howWords(s.when), maxRuns: s.maxRuns,
             ...('every' in s.when ? { every: s.when.every } : {}), ...(s.until ? { until: s.until } : {}), ...(s.ends !== undefined ? { ends: s.ends } : {}),
+            ...(s.command ? { command: { run: s.command.run, when: wakeIfWords(s.command.wakeIf, s.command.pattern), ...(s.command.asks ? { asks: true } : {}) } } : {}),
           }
           const does = s.action === 'notify' ? 'a reminder for the user' : s.action === 'both' ? 'a reminder for the user that wakes you too' : 'a wake'
           const zone = 'cron' in s.when && s.when.tz !== timezone() ? s.when.tz : timezone()
@@ -269,7 +329,8 @@ function agentPart(superego: DaemonApi, sched: ReturnType<typeof scheduler>, now
             ? `Scheduled ${s.id} "${s.label}", ${does}: ${howWords(s.when)}, first ${localWords(s.next!, at)}; then ${times.slice(1).map(clockTime).join(', ')}. ` +
               `At most ${plural(s.maxRuns, 'run')}, until ${localWords(s.ends!, at)}${s.until ? `, or until: ${s.until}` : ''}.`
             : `Scheduled ${s.id} "${s.label}", ${does}: once, ${localWords(s.next!, at)}.`
-          return { output: [{ type: 'text', text: `${text} Times are ${zone}. If that's not what was meant, cancel it and schedule again.` }], details: details as unknown as Json }
+          const ran = s.command ? ` ${commandSaid(s.command)}` : ''
+          return { output: [{ type: 'text', text: `${text}${ran} Times are ${zone}. If that's not what was meant, cancel it and schedule again.` }], details: details as unknown as Json }
         },
       }),
       defineTool({
@@ -304,6 +365,22 @@ function agentPart(superego: DaemonApi, sched: ReturnType<typeof scheduler>, now
       return `This thread's schedules (times are ${timezone()}; ${TOOLS.list} says when each runs next and how it stands):\n${[...list].sort((a, b) => a.created - b.created).map(stableLine).join('\n')}`
     })],
   })
+}
+
+/** What the agent is told of a schedule's command it made: where it runs, when it acts, and if it waits for an OK. */
+function commandSaid(command: Command) {
+  const acts = `Each run runs \`${command.run}\` in this thread's folder (stopped after ${command.timeout}s), and does that only when ${wakeIfWords(command.wakeIf, command.pattern)}; otherwise it stays quiet.`
+  return command.asks ? `${acts} This thread's shell asks the user before running a command, so it waits for their OK (they were asked) before its first run.` : acts
+}
+
+/** The `command` a schedule runs, and when it acts on it: the tool's and the actions' parameters. */
+function commandParams() {
+  return {
+    command: opt(str({ minLength: 1, description: "A shell command run each time, in this thread's folder (as a process of this thread), instead of acting every time: it acts only when `wakeIf` holds" })),
+    wakeIf: opt(oneOf(WAKE_IFS, { description: 'With `command`, when it acts: "nonzero" (default): it exits non-zero or times out; "zero": it exits 0; "changed": its output differs from the last run\'s; "appears": `pattern` is in its output; "disappears": `pattern` isn\'t' })),
+    pattern: opt(str({ minLength: 1, description: 'For wakeIf "appears"/"disappears": text, or /regex/, in its output' })),
+    timeout: opt(int({ minimum: 1, maximum: COMMAND_TIMEOUT.most, description: `With \`command\`: seconds it may run before it's stopped (and counts as failed); default ${COMMAND_TIMEOUT.default}` })),
+  }
 }
 
 export default schedulesExtension()

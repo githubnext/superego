@@ -1,11 +1,13 @@
 // schedules, UI half: a thread's schedules where the user looks for them, and ways to make and change them.
 // - a chip in the header (`schedules.chip`): a clock whose hands show the next run, and when ("in 21m", "17:01"),
 //   opening to the thread's schedules, each with Run now, Pause/Resume, Edit and Cancel, and New schedule…; on a phone
-//   the same list as a sheet
+//   the same list as a sheet. One that runs a command shows it, when it acts, and how its last run went; one an agent
+//   wrote where its shell asks first, Allow
 // - a mark on the thread's row in the sidebar: the same clock, its tooltip the next run
 // - the list again in thread details (⌘I)
 // - the form (Edit, New schedule…, "Schedule…" in the thread's menu and ⌘K): what it says, when (and what that comes to,
-//   as it's typed), until, and what it does: wake the agent, remind you, or both
+//   as it's typed), until, and what it does: wake the agent, remind you, or both; and a command to run first, doing
+//   that only when it fails, succeeds, its output changes, or shows (or lacks) a pattern
 // - every schedule on the machine, by thread (⌘K "All schedules", or a view placed in the rail)
 // - `/schedule in 30m check the deploy` in the composer; what it can't find a time in goes to the agent
 // - a reminder's notice (a bell, the words, which schedule and run), and the agent's calls as rows
@@ -14,15 +16,15 @@
 import { useEffect, useState } from 'react'
 import {
   ArrowClockwiseIcon, BellIcon, Button, call, ChatCircleIcon, Chip, defineAction, defineUiExtension, Dialog, factsOf, IconButton, PauseIcon,
-  PencilSimpleIcon, PlusIcon, Popover, TextArea, TextField, ThreadBadge, ThreadMenuItem, useDispatch, useMachines, useMethod, useNarrow,
+  PencilSimpleIcon, PlusIcon, Popover, Select, TextArea, TextField, ThreadBadge, ThreadMenuItem, useDispatch, useMachines, useMethod, useNarrow,
   useSelection, useThreads, useValue, XIcon,
   type EntryProps, type MachineEntry, type SettingsComponentProps, type SentBlock, type SlotProps, type Store, type ThreadInfo, type ToolRowCall, type ViewProps,
 } from '@superego/app/ui'
 import { SegmentedControl } from '@superego/ui'
 import { ClockFace, PlayGlyph } from './clock.tsx'
 import {
-  about, ACTION_WORDS, ACTIONS, ALL_VALUE, PROBLEM_VALUE, readFiring, REMINDER, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD,
-  type Action, type Facts, type Reminder, type Schedule, type ScheduleDetails, type Understood,
+  about, ACTION_WORDS, ACTIONS, ALL_VALUE, PROBLEM_VALUE, readFiring, REMINDER, runWords, SCHEDULED, SECTION, SPLIT_METHOD, THREAD_VALUE, TOOLS, UNDERSTAND_METHOD,
+  wakeIfWords, type Action, type Facts, type Reminder, type Schedule, type ScheduleDetails, type Understood, type WakeIf,
 } from './shared.ts'
 import { clockTime, dayWord, howWords, relative, repeats, shortWhen, HOUR } from './when.ts'
 import './styles.css'
@@ -233,12 +235,21 @@ export function describe(s: Schedule, thread: Pick<ThreadInfo, 'status'>, now: n
   const how = repeats(s.when)
     ? `${howOf(s)}${s.until ? ` until ${s.until}` : ''}`
     : capital(sheet ? dayWord(onceAt(s), now) : `${dayWord(onceAt(s), now)} ${clockTime(onceAt(s))}`)
-  const state = s.paused ? 'paused'
+  const state = s.command?.asks ? 'waiting for your OK' : s.paused ? 'paused'
+    : s.pending?.process ? 'running'
     : s.pending ? thread.status.state === 'blocked' ? 'waiting for your answer' : 'waiting for the thread'
     : repeats(s.when) && s.next !== null && !sheet ? `next ${shortWhen(s.next, now)}` : undefined
   const runs = repeats(s.when) ? s.runs ? `Run ${s.runs} of ${s.maxRuns}` : `Up to ${s.maxRuns} runs` : undefined
   const by = s.by === 'agent' ? 'made by the agent' : s.by !== 'user' ? `made by ${s.by}` : undefined
   return { when: [how, sheet && s.paused ? undefined : state].filter(Boolean).join(' · '), more: [runs, by].filter(Boolean).join(' · ') }
+}
+
+/** A command's row under its command line: when it acts, and how its last run went ("When it fails · last 14:30: exit 1"). */
+export function commandResult(s: Schedule, now: number) {
+  if (!s.command) return undefined
+  const when = `When ${wakeIfWords(s.command.wakeIf, s.command.pattern)}`
+  const last = s.last ? `last ${dayWord(s.last.at, now) === 'today' ? '' : `${dayWord(s.last.at, now)} `}${clockTime(s.last.at)}: ${runWords(s.last, s.command.timeout)}` : 'not run yet'
+  return `${when} · ${last}`
 }
 /** A one-shot's time. */
 const onceAt = (s: Schedule) => 'at' in s.when ? s.when.at : s.next ?? 0
@@ -268,8 +279,9 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
     <div className={`schedules-list ${sheet ? 'schedules-list--sheet' : ''}`}>
       {list.map((s) => {
         const { when, more } = describe(s, thread(s), now, { sheet })
+        const asks = Boolean(s.command?.asks)
         const buttons = [
-          { label: 'Run now', icon: <PlayGlyph size={13} />, run: () => act(s.id, ACTIONS.run) },
+          ...asks ? [] : [{ label: 'Run now', icon: <PlayGlyph size={13} />, run: () => act(s.id, ACTIONS.run) }],
           s.paused
             ? { label: 'Resume', icon: <ArrowClockwiseIcon size={13} aria-hidden />, run: () => act(s.id, ACTIONS.resume) }
             : { label: 'Pause', icon: <PauseIcon size={13} aria-hidden />, run: () => act(s.id, ACTIONS.pause) },
@@ -286,8 +298,19 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
                 {!sheet && <div className="schedules-row__actions">{buttons.map((b) => <IconButton key={b.label} label={b.label} variant="ghost" onClick={b.run}>{b.icon}</IconButton>)}</div>}
               </div>
               <div className="schedules-row__when">{when}</div>
+              {s.command && <>
+                <div className="schedules-row__command" title={s.command.run}><span aria-hidden>$ </span>{s.command.run}</div>
+                <div className={`schedules-row__result ${s.last?.matched ? 'is-matched' : ''}`}>{commandResult(s, now)}</div>
+                {s.last?.line && <div className="schedules-row__line" title={s.last.line}>{s.last.line}</div>}
+              </>}
               {more && <div className="schedules-row__more">{more}</div>}
-              {s.error && <div className="schedules-row__error">Couldn’t send: {s.error}</div>}
+              {asks && (
+                <div className="schedules-row__ask">
+                  <span>{s.command!.by === 'agent' ? 'The agent' : s.command!.by} wrote this command. Run it on this schedule?</span>
+                  <Button variant="primary" onClick={() => act(s.id, ACTIONS.allow)}>Allow</Button>
+                </div>
+              )}
+              {s.error && <div className="schedules-row__error">{s.command && !s.pending?.found ? 'Couldn’t run' : 'Couldn’t send'}: {s.error}</div>}
             </div>
             {sheet && <div className="schedules-row__time">{s.paused ? 'Paused' : s.next !== null ? clockTime(s.next) : ''}</div>}
             {sheet && <div className="schedules-row__buttons">{buttons.map((b) => <Button key={b.label} onClick={b.run}>{b.label}</Button>)}</div>}
@@ -302,6 +325,12 @@ function Rows({ machine, list, thread, sheet, onEdit }: { machine: MachineEntry;
 // ── The form ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const ACTION_OPTIONS = (['wake', 'notify', 'both'] as const).map((value) => ({ value, label: ACTION_WORDS[value] }))
+/** When a command's run acts, as the form offers it. */
+const WAKE_IF_OPTIONS: { value: WakeIf; label: string }[] = [
+  { value: 'nonzero', label: 'It fails' }, { value: 'zero', label: 'It succeeds' }, { value: 'changed', label: 'Its output changes' },
+  { value: 'appears', label: 'Its output shows…' }, { value: 'disappears', label: 'Its output no longer shows…' },
+]
+const needsPattern = (wakeIf: WakeIf) => wakeIf === 'appears' || wakeIf === 'disappears'
 
 /** `value`, once it's stayed so for `ms`: what's typed, asked about when typing pauses. */
 function useSettled<T>(value: T, ms = 250) {
@@ -327,18 +356,24 @@ function FormOverlay({ open }: { open: Open }) {
 export function ScheduleForm({ machine, thread, id, onClose }: { machine: MachineEntry; thread: string; id?: string | undefined; onClose(): void }) {
   const list = useValue<Schedule[]>(machine, THREAD_VALUE, { scope: thread })
   const was = id ? list?.find((s) => s.id === id) : undefined
-  const [fields, setFields] = useState<{ label: string; message: string; when: string; until: string; action: Action } | undefined>(
-    id ? undefined : { label: '', message: '', when: '', until: '', action: 'wake' })
+  const [fields, setFields] = useState<{ label: string; message: string; when: string; until: string; action: Action; command: string; wakeIf: WakeIf; pattern: string } | undefined>(
+    id ? undefined : { label: '', message: '', when: '', until: '', action: 'wake', command: '', wakeIf: 'nonzero', pattern: '' })
   // Changing one: its fields, once it's come.
   useEffect(() => {
-    if (was && !fields) setFields({ label: was.label, message: was.message, when: was.said, until: was.until ?? '', action: was.action })
+    if (was && !fields) {
+      setFields({
+        label: was.label, message: was.message, when: was.said, until: was.until ?? '', action: was.action,
+        command: was.command?.run ?? '', wakeIf: was.command?.wakeIf ?? 'nonzero', pattern: was.command?.pattern ?? '',
+      })
+    }
   }, [was, fields])
   const dispatch = useDispatch()
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
   const said = useSettled(fields?.when.trim() ?? '')
   const action = fields?.action ?? 'wake'
-  const understood = useMethod<Understood>(machine.id, UNDERSTAND_METHOD, { when: said, action }, { enabled: Boolean(said) })
+  const runs = Boolean(fields?.command.trim())
+  const understood = useMethod<Understood>(machine.id, UNDERSTAND_METHOD, { when: said, action, ...(runs ? { command: true } : {}) }, { enabled: Boolean(said) })
   const now = useNow()
   if (id && list !== undefined && !was) {
     return <Dialog title="Edit schedule" onClose={onClose} size="small"><div className="schedules-form__gone">This schedule has ended or is gone.</div></Dialog>
@@ -350,8 +385,11 @@ export function ScheduleForm({ machine, thread, id, onClose }: { machine: Machin
     setError(undefined)
     setSaving(true)
     try {
-      const params = { when: fields.when.trim(), message: fields.message.trim(), label: fields.label.trim(), action: fields.action, ...(repeating || was?.until ? { until: fields.until.trim() } : {}) }
-      if (was) await dispatch(ACTIONS.update, { id: was.id, ...params }, { machine: machine.id })
+      const command = fields.command.trim()
+      const ran = command ? { command, wakeIf: fields.wakeIf, ...(needsPattern(fields.wakeIf) ? { pattern: fields.pattern.trim() } : {}) } : {}
+      const params = { when: fields.when.trim(), message: fields.message.trim(), label: fields.label.trim(), action: fields.action, ...(repeating || was?.until ? { until: fields.until.trim() } : {}), ...ran }
+      // Its command taken away: said so (an empty one), as `until`.
+      if (was) await dispatch(ACTIONS.update, { id: was.id, ...params, ...(!command && was.command ? { command: '' } : {}) }, { machine: machine.id })
       else await dispatch(ACTIONS.add, { thread, ...params, ...(params.until ? {} : { until: undefined }) }, { machine: machine.id })
       onClose()
     } catch (e) {
@@ -368,7 +406,7 @@ export function ScheduleForm({ machine, thread, id, onClose }: { machine: Machin
     <>
       {was && <span className="schedules-form__by">{[was.by === 'agent' ? 'Made by the agent' : was.by !== 'user' ? `Made by ${was.by}` : '', repeats(was.when) ? was.runs ? `run ${was.runs} of ${was.maxRuns}` : `up to ${was.maxRuns} runs` : ''].filter(Boolean).join(' · ')}</span>}
       <Button onClick={onClose}>Cancel</Button>
-      <Button variant="primary" disabled={saving || !fields.message.trim() || !fields.when.trim()} onClick={() => void save()}>{was ? 'Save' : 'Schedule'}</Button>
+      <Button variant="primary" disabled={saving || !fields.message.trim() || !fields.when.trim() || (runs && needsPattern(fields.wakeIf) && !fields.pattern.trim())} onClick={() => void save()}>{was ? 'Save' : 'Schedule'}</Button>
     </>
   )
   return (
@@ -385,6 +423,19 @@ export function ScheduleForm({ machine, thread, id, onClose }: { machine: Machin
         {(repeating || fields.until) && <>
           <label htmlFor="schedules-until">Until</label>
           <TextField id="schedules-until" value={fields.until} placeholder="CI is green (the agent checks each run)" onChange={(e) => set({ until: e.target.value })} />
+        </>}
+        <label htmlFor="schedules-command">Runs</label>
+        <TextField id="schedules-command" className="schedules-form__command" value={fields.command} spellCheck={false} autoComplete="off"
+          placeholder="A command first, optional: gh pr checks 212" onChange={(e) => set({ command: e.target.value })} />
+        {runs && <>
+          <label htmlFor="schedules-wake-if">Only if</label>
+          <div className="schedules-form__if">
+            <Select id="schedules-wake-if" options={WAKE_IF_OPTIONS} value={fields.wakeIf} onChange={(next) => { if (next) set({ wakeIf: next as WakeIf }) }} />
+            {needsPattern(fields.wakeIf) && (
+              <TextField id="schedules-pattern" aria-label="Text, or /regex/" className="schedules-form__pattern" value={fields.pattern} spellCheck={false}
+                placeholder="text, or /regex/" onChange={(e) => set({ pattern: e.target.value })} />
+            )}
+          </div>
         </>}
         <label>Then</label>
         <SegmentedControl label="What it does" options={ACTION_OPTIONS} value={fields.action} onChange={(next) => set({ action: next })} />
@@ -464,6 +515,7 @@ function Problem({ text }: { text: string }) {
 /** Under a reminder's words: its name (when its own), how it repeats and its run, how late. */
 export const reminderCaption = (r: Reminder) => [
   !r.message.startsWith(r.label) && r.label,
+  r.result && r.result.said,
   r.how && `${r.how}, run ${r.run}${r.maxRuns ? ` of ${r.maxRuns}` : ''}`,
   r.late !== undefined && `due ${clockTime(r.late)}, late`,
 ].filter(Boolean).join(' · ')
@@ -478,6 +530,7 @@ function ReminderNotice({ entry }: EntryProps) {
       <BellIcon size={15} aria-hidden className="schedules-reminder__bell" />
       <div>
         <div className="schedules-reminder__text">{r.message}</div>
+        {r.result?.line && <div className="schedules-reminder__line superego-selectable">{r.result.line}</div>}
         {caption && <div className="schedules-reminder__caption">{caption}</div>}
       </div>
     </div>
@@ -517,6 +570,7 @@ function ScheduledMeta({ call }: { call: ToolRowCall }) {
       {how && <span>{how}</span>}
       {details.times.map((at) => <span key={at} className="schedules-times__time">{shortWhen(at, now)}</span>)}
       {repeating && <span>at most {details.maxRuns}</span>}
+      {details.command && <span className="schedules-times__command" title={details.command.run}>{details.command.asks ? 'asks to run' : 'runs'} <code>{details.command.run}</code>, acts when {details.command.when}</span>}
     </span>
   )
 }

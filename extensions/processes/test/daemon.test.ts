@@ -73,7 +73,7 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     await daemon.close()
   })
 
-  it('reads its output from a position, past a rotation, with its runs set apart', async () => {
+  it('reads its output from a position, past a rotation, with its runs set apart, or a run’s own', async () => {
     const daemon = await testDaemon({ extensions: [processes] })
     const thread = await daemon.thread()
     const started = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command: 'echo one', name: 'x' })
@@ -85,6 +85,9 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     expect(plain(all.text)).toMatch(/^one\n── done in \d+s ──\n\n── run 2 · \d\d:\d\d ──\none\n── done in \d+s ──$/)
     const run = await daemon.call<{ text: string }>('processes.read', { id: started.id, lines: 5 })
     expect(plain(run.text)).toMatch(/^one\n── done in \d+s ──$/)
+    // Its own output alone: the line Processes adds as it ends left out.
+    const own = await daemon.call<{ text: string }>('processes.read', { id: started.id, plain: true, own: true })
+    expect(plain(own.text)).toBe('one')
     await daemon.close()
   })
 

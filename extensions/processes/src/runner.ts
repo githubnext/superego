@@ -21,6 +21,8 @@ export type ProcessRecord = ProcessInfo & {
   base: number
   /** Where its current (or last) run's output begins. */
   start: number
+  /** Where its last run's own output ended, once it has: what follows is Processes' closing line ("exited with 1"). */
+  stop?: number
   /** Its leader's start time, as the machine says: a pid is the same process only while this matches. */
   pidStart?: string
   createdAt: number
@@ -389,6 +391,7 @@ export class Runner {
     record.run++
     if (record.run > 1) await log.note(`\n${line(`run ${record.run} · ${clock(Date.now())}`)}`)
     record.start = await log.end()
+    delete record.stop
     for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt'] as const) delete record[key]
     record.startedAt = Date.now()
     const boot = await this.bootNow()
@@ -474,6 +477,7 @@ export class Runner {
     if (how.whileAway) record.whileAway = true
     delete record.pid
     delete record.pidStart
+    record.stop = await this.logOf(record).end()
     await this.logOf(record).note(line(endedHow(record))).catch((error) => this.host.error(`couldn't write ${record.id}'s output`, error))
     this.host.output(record, await this.mark(record))
     if (failed && record.restart === 'on-failure') this.retry(record)

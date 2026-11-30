@@ -3,7 +3,7 @@
 // and a firing's context read back out of its message.
 import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import schedules, { describe, nextWords, readFirings, reminderCaption } from '../src/ui.tsx'
+import schedules, { commandResult, describe, nextWords, readFirings, reminderCaption } from '../src/ui.tsx'
 import type { Facts, Schedule } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'
 
@@ -99,4 +99,18 @@ it('makes a schedule in the form, saying what its time comes to as it’s typed'
 it("says under a reminder which schedule and run it is, and how late", () => {
   expect(reminderCaption({ id: 's_1', label: 'Stretch', message: 'Stretch your legs.', run: 3, maxRuns: 48, how: 'every 2 h', late: NOW })).toBe('every 2 h, run 3 of 48 · due 14:00, late')
   expect(reminderCaption({ id: 's_1', label: "Review Mia's PR", message: "Review Mia's PR", run: 1 })).toBe('')
+  expect(reminderCaption({ id: 's_1', label: 'Staging health', message: 'Staging health is down.', run: 2, result: { said: 'exit 22', line: '503' } })).toBe('exit 22')
+})
+
+it("says what a command's row stands at: when it acts, how its last run went, and if it waits for an OK", () => {
+  const thread = testThread({ id: 't1' })
+  const command = { run: 'gh pr checks 212', wakeIf: 'nonzero' as const, timeout: 60, by: 'agent' }
+  expect(commandResult(schedule({ command }), NOW)).toBe('When it fails · not run yet')
+  const last = { at: NOW - 10 * MINUTE, process: 'p_1', exit: 1, hash: 'x', of: command.run, matched: true }
+  expect(commandResult(schedule({ command, last }), NOW)).toBe('When it fails · last 13:50: exit 1')
+  expect(commandResult(schedule({ command: { ...command, wakeIf: 'appears', pattern: 'ready' }, last: { ...last, at: NOW - 20 * HOUR, exit: null, timedOut: true } }), NOW))
+    .toBe('When "ready" shows · last yesterday 18:00: timed out after 60s')
+  expect(commandResult(schedule({}), NOW)).toBeUndefined()
+  expect(describe(schedule({ command: { ...command, asks: true } }), thread, NOW).when).toBe('Every 30 min · waiting for your OK')
+  expect(describe(schedule({ command, pending: { since: NOW, due: NOW, missed: 0, process: 'p_2' } }), thread, NOW).when).toBe('Every 30 min · running')
 })

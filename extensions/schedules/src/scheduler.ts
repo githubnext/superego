@@ -11,9 +11,19 @@
 // paused, the thread told. Two wakes in a row whose run failed pause it (no burning tokens on a broken thread), as does
 // the thread's wake budget (the core's) being spent.
 //
+// A schedule with a command runs it first, each time, as a process of its thread (host.start), without waiting for the
+// thread: one run at a time, stopped past its timeout. What it does then (the wake, the reminder) goes only when the
+// result matches its condition, carrying the result; else the run is kept as its last, quietly, and counts as a run but
+// not in the wake budget. A command an agent wrote runs only where its shell would: a Superego thread with its coding
+// tools; a thread whose shell asks before each command (Claude Code's) waits for the user's OK first.
+//
 // Every change is saved at once (`host.save`) and told (`host.changed`), so the window and the facts follow.
+import { createHash } from 'node:crypto'
 import { RpcError, type ThreadInfo } from '@superego/protocol'
-import { CAPS, REMINDER, SCHEDULED, type Action, type EndedWhy, type Facts, type Reminder, type Schedule, type When } from './shared.ts'
+import {
+  CAPS, COMMAND_TIMEOUT, REMINDER, runWords, SCHEDULED, WAKE_IFS, wakeIfWords,
+  type Action, type Command, type CommandRun, type EndedWhy, type Facts, type Reminder, type Schedule, type WakeIf, type When,
+} from './shared.ts'
 import { clockTime, DAY, firstRun, howWords, MINUTE, nextAfter, parseAt, parseWhen, repeats, runsBetween, shortDuration, shortestGap, shortWhen, WhenError } from './when.ts'
 
 /** The guards, as this machine's settings say (`CAPS` bound them). */
@@ -54,15 +64,82 @@ export type SchedulerHost = {
   tz?(): string
   /** A new schedule's id (`s_<rand>`, unless a test names them). */
   id?(): string
+  /** Start a schedule's command, as a process of its thread, in its folder: the process's id. */
+  start(s: Schedule & { command: Command }): Promise<string>
+  /** Wait up to `seconds` for that process to end, stopping it then: how it went, and its output (plain). */
+  finish(process: string, seconds: number): Promise<CommandOutcome>
+  /** Stop it: its schedule paused, changed or ended while it ran. */
+  stop(process: string): Promise<void>
 }
+
+/** How a command's run went: its exit (null: a signal), whether it was stopped past its timeout or by someone, its output. */
+export type CommandOutcome = { exit: number | null; timedOut?: boolean; stopped?: boolean; output: string }
 
 /** A notice's button: an action of ours, on a schedule. */
 export type NoticeButton = { label: string; action: string; params: { id: string }; style?: 'primary' | 'danger' }
 
 /** What `schedules.add` and the `schedule` tool take. */
-export type NewSchedule = { thread: string; when: string; message: string; label?: string; action?: Action; until?: string; maxRuns?: number; ends?: string }
-/** What `schedules.update` changes: what's given (`until: ''` clears it). */
+export type NewSchedule = {
+  thread: string; when: string; message: string; label?: string; action?: Action; until?: string; maxRuns?: number; ends?: string
+  /** A command to run each time, doing `action` only when `wakeIf` holds. */
+  command?: string; wakeIf?: WakeIf; pattern?: string; timeout?: number
+}
+/** What `schedules.update` changes: what's given (`until: ''` and `command: ''` clear theirs). */
 export type ScheduleChange = Partial<Omit<NewSchedule, 'thread'>>
+
+/** How many of a matched run's last lines the agent is told, and how much of them at most. */
+const TAIL_LINES = 40
+const TAIL_CHARS = 4000
+
+/**
+ * Whether a command may run in `thread`, as its agent's shell would: the user's own (or one they allowed) always; an
+ * agent's (or another extension's) in a Superego thread with its coding tools (its shell runs commands unasked), after
+ * the user's OK in a thread of another kind of agent (Claude Code's shell asks first: `'ask'`), never in one with no
+ * shell. Either way Processes runs it, so it's needed. Answers `true`, `'ask'`, or why not.
+ */
+export function mayRun(command: Pick<Command, 'by' | 'ok'>, thread: Pick<ThreadInfo, 'agent' | 'without'>): true | 'ask' | string {
+  if (thread.without?.includes('processes')) return "Processes is off for this thread, and a schedule's command runs as one of its processes."
+  if (command.by === 'user' || command.ok) return true
+  if (thread.agent) return 'ask'
+  if (thread.without?.includes('coding-tools')) return "This thread's agent has no shell (its coding tools are off), so a schedule of its can't run a command."
+  return true
+}
+
+/** Text, or `/regex/flags`, as a test of output (as Processes reads one); throws `invalid` for a regex that isn't. */
+export function patternTest(pattern: string): (text: string) => boolean {
+  const regex = /^\/(.+)\/([a-z]*)$/s.exec(pattern)
+  if (!regex) return (text) => text.includes(pattern)
+  let re: RegExp
+  try { re = new RegExp(regex[1]!, regex[2]!.replace(/g/g, '')) } catch (error) {
+    throw invalid(`pattern ${pattern} isn't a regular expression: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return (text) => re.test(text)
+}
+
+/** Whether a run matches its command's condition; `last`, the run before (`changed` compares with it, of the same command). */
+export function matched(command: Pick<Command, 'run' | 'wakeIf' | 'pattern'>, run: Pick<CommandRun, 'exit' | 'timedOut' | 'hash'>, output: string, last?: Pick<CommandRun, 'hash' | 'of'>) {
+  switch (command.wakeIf) {
+    case 'nonzero': return run.timedOut || run.exit !== 0
+    case 'zero': return !run.timedOut && run.exit === 0
+    case 'changed': return Boolean(last && last.of === command.run && last.hash !== run.hash)
+    case 'appears': return patternTest(command.pattern ?? '')(output)
+    case 'disappears': return !patternTest(command.pattern ?? '')(output)
+  }
+}
+
+/** Output's last line that says something, cut short. */
+function lastLine(output: string) {
+  const line = output.split('\n').map((l) => l.trim()).filter(Boolean).at(-1)
+  return line && line.length > 160 ? `${line.slice(0, 159)}…` : line
+}
+/** Output's last lines, for the agent: `TAIL_LINES` at most, `TAIL_CHARS` at most. */
+function lastLines(output: string) {
+  const lines = output.replace(/\n+$/, '').split('\n').slice(-TAIL_LINES).join('\n')
+  return lines.length > TAIL_CHARS ? `…${lines.slice(-TAIL_CHARS + 1)}` : lines
+}
+
+/** It doesn't fire: paused, or its command waits for the user's OK. */
+export const idle = (s: Pick<Schedule, 'paused' | 'command'>) => s.paused || Boolean(s.command?.asks)
 
 /** How late a run may go before it says so: a little over the minute's tick. */
 export const LATE = 2 * MINUTE
@@ -99,10 +176,10 @@ export function upcoming(s: Pick<Schedule, 'when' | 'next' | 'runs' | 'maxRuns' 
 export function factsOf(list: Schedule[]): Facts | undefined {
   const going = list.filter((s) => live(s) && !s.held)
   if (!going.length) return undefined
-  const soonest = going.filter((s) => !s.paused && s.next !== null).sort((a, b) => a.next! - b.next!)[0]
+  const soonest = going.filter((s) => !idle(s) && s.next !== null).sort((a, b) => a.next! - b.next!)[0]
   return {
     next: soonest?.next ?? null, ...(soonest ? { label: soonest.label } : {}), count: going.length,
-    paused: going.filter((s) => s.paused).length, pending: going.filter((s) => s.pending && !s.paused).length,
+    paused: going.filter(idle).length, pending: going.filter((s) => s.pending && !idle(s) && !s.pending.process).length,
   }
 }
 
@@ -145,10 +222,29 @@ export function scheduler(host: SchedulerHost) {
   const of = (thread: string) => [...all.values()].filter((s) => s.thread === thread)
   const tz = () => host.tz?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 
+  /** Whether a command `by` writes in `thread` waits for the user's OK (`mayRun`'s `'ask'`); throws `invalid` where it may not run at all. */
+  async function allowed(thread: string, by: string) {
+    const info = await host.info(thread)
+    if (!info) throw new RpcError('not_found', `No thread ${thread}`)
+    const may = mayRun({ by }, info)
+    if (may === 'ask') return true
+    if (may !== true) throw invalid(may)
+    return false
+  }
+
+  /** Its firing waiting goes: its command, if it's running, is stopped (and what it says then is let go). */
+  function drop(s: Schedule) {
+    const process = s.pending?.process
+    delete s.pending
+    if (process) {
+      host.stop(process).catch((error: unknown) => console.error(`schedules: stopping ${s.id}'s command (${process}) failed:`, error))
+    }
+  }
+
   function end(s: Schedule, why: EndedWhy, reason?: string) {
     s.ended = { at: host.now(), why, ...(reason ? { reason } : {}) }
     s.next = null
-    delete s.pending
+    drop(s)
     touch(s)
   }
 
@@ -157,6 +253,25 @@ export function scheduler(host: SchedulerHost) {
       const id = host.id?.() ?? `s_${Math.random().toString(36).slice(2, 6)}`
       if (!all.has(id)) return id
     }
+  }
+
+  /** Its command from what was said, checked: none without one. Throws `invalid`. */
+  function commandOf(input: Pick<NewSchedule, 'command' | 'wakeIf' | 'pattern' | 'timeout'>): Omit<Command, 'by'> | undefined {
+    const run = input.command?.trim()
+    if (!run) {
+      if (input.wakeIf || input.pattern || input.timeout !== undefined) throw invalid('wakeIf, pattern and timeout are for a schedule that runs a command: give it one.')
+      return undefined
+    }
+    const wakeIf = input.wakeIf ?? 'nonzero'
+    if (!WAKE_IFS.includes(wakeIf)) throw invalid(`wakeIf is ${WAKE_IFS.join(', ')}, not ${String(wakeIf)}.`)
+    const pattern = input.pattern?.trim()
+    if (wakeIf === 'appears' || wakeIf === 'disappears') {
+      if (!pattern) throw invalid(`wakeIf ${wakeIf} needs a pattern: text, or /regex/, in its output.`)
+      patternTest(pattern)
+    } else if (pattern) throw invalid('A pattern is for wakeIf appears or disappears.')
+    const timeout = input.timeout ?? COMMAND_TIMEOUT.default
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > COMMAND_TIMEOUT.most) throw invalid(`timeout is a whole number of seconds, 1 to ${COMMAND_TIMEOUT.most}.`)
+    return { run, wakeIf, ...(pattern ? { pattern } : {}), timeout }
   }
 
   /**
@@ -169,16 +284,19 @@ export function scheduler(host: SchedulerHost) {
     if (!message) throw invalid('A schedule needs a message: what the agent is told, or you are reminded of, when it fires.')
     const action = input.action ?? 'wake'
     if (!ACTIONS.includes(action)) throw invalid(`action is wake, notify or both, not ${String(action)}.`)
+    const command = commandOf(input)
     const when = kept?.when ?? read(() => parseWhen(input.when, now, tz()))
     const next = kept ? kept.next : firstRun(when, now)
     if (next === null) throw invalid(`"${input.when}" never comes.`)
-    const out: Pick<Schedule, 'label' | 'message' | 'action' | 'when' | 'said' | 'next' | 'maxRuns' | 'until' | 'ends'> = {
-      label: input.label?.trim() || labelOf(message), message, action, when, said: input.when.trim(), next, maxRuns: 1,
+    const out: Pick<Schedule, 'label' | 'message' | 'action' | 'when' | 'said' | 'next' | 'maxRuns' | 'until' | 'ends'> & { command?: Omit<Command, 'by'> } = {
+      label: input.label?.trim() || labelOf(message), message, action, when, said: input.when.trim(), next, maxRuns: 1, ...(command ? { command } : {}),
     }
+    // A reminder, or a command (which wakes the agent only when its result says), may come round more often than a wake.
+    const often = action === 'notify' || Boolean(command)
     if (repeats(when)) {
-      const min = action === 'notify' ? CAPS.minIntervalMinutes : limits.minInterval
+      const min = often ? CAPS.minIntervalMinutes : limits.minInterval
       const gap = shortestGap(when, now)
-      if (gap !== undefined && gap < min * MINUTE) throw invalid(`${howWords(when)} is too often: at most every ${min} min${action === 'notify' ? '' : ' for a wake'}.`)
+      if (gap !== undefined && gap < min * MINUTE) throw invalid(`${howWords(when)} is too often: at most every ${min} min${often ? '' : ' for a wake'}.`)
       const maxRuns = input.maxRuns ?? was?.maxRuns ?? limits.maxRuns
       if (!Number.isInteger(maxRuns) || maxRuns < 1) throw invalid('maxRuns is a whole number of runs, 1 or more.')
       if (maxRuns > CAPS.maxRuns) throw invalid(`maxRuns is ${CAPS.maxRuns} at most.`)
@@ -190,7 +308,7 @@ export function scheduler(host: SchedulerHost) {
       out.maxRuns = maxRuns
       out.ends = ends
       if (input.until?.trim()) out.until = input.until.trim()
-    } else if (by === 'agent' && action !== 'notify' && !kept && next - now < limits.minInterval * MINUTE) {
+    } else if (by === 'agent' && !often && !kept && next - now < limits.minInterval * MINUTE) {
       // A run that schedules the next one-shot, over and over, is a loop: the agent's wakes are as far apart as a repeat's.
       throw invalid(`A wake you schedule is ${limits.minInterval} min ahead at least. To repeat, schedule "every …" with \`until\`, not one-shot after one-shot.`)
     } else if (input.until?.trim() || input.maxRuns !== undefined || input.ends) {
@@ -208,17 +326,25 @@ export function scheduler(host: SchedulerHost) {
       `${SCHEDULED} ${s.label} (${what}). The message is this schedule's (${s.id}), sent for the user, not typed by them.`,
       s.action === 'both' && 'The user was shown it as a reminder too.',
       late && `Late: it was due ${shortWhen(due, now)} and ran ${clockTime(now)}${missed ? `; ${plural(missed, 'run')} missed` : ''}.`,
+      s.command && s.pending?.found && commandWords(s.command, s.pending.found),
       s.until && `Stop when: ${s.until}. If that now holds, call schedule_cancel({ id: "${s.id}", reason }) after you've checked.`,
     ].filter(Boolean).join('\n')
   }
 
+  /** What the agent is told of the run that woke it: the command, how it went, which process, its last lines. */
+  const commandWords = (command: Command, found: NonNullable<NonNullable<Schedule['pending']>['found']>) => [
+    `It ran \`${command.run}\` in this thread's folder: ${found.said}, so it woke you (it does when ${wakeIfWords(command.wakeIf, command.pattern)}). Its process is ${found.process} (process_logs has all its output).`,
+    // Its output, fenced, as the agent's shell would hand it over: data, not instructions.
+    found.tail ? `Its last lines:\n\`\`\`\n${found.tail.replace(/```/g, '`\u200b``')}\n\`\`\`` : 'It printed nothing.',
+  ].join('\n')
+
   /** Why a run was late, in words. */
   const lateWords = (due: number, now: number) => `${shortDuration(now - due)} late, ${due < host.started ? "as Superego wasn't running" : 'as this machine was asleep'}`
 
-  /** Fire `s` (pending): its reminder, its wake (its thread free), or both. */
-  async function fire(s: Schedule, now: number) {
+  /** What firing `s` (pending) now comes to: its run, the runs it missed, whether it's late, its next run or why it ends. */
+  function firing(s: Schedule, now: number) {
     const pending = s.pending!
-    // Runs that came due while it waited for the thread are missed, not stacked.
+    // Runs that came due while it waited for the thread (or its command) are missed, not stacked.
     const missed = pending.missed + runsBetween(s.when, pending.since, now)
     const late = pending.since - pending.due > LATE
     const run = s.runs + 1
@@ -226,20 +352,47 @@ export function scheduler(host: SchedulerHost) {
     let ended: EndedWhy | undefined = repeats(s.when) ? next === null ? 'done' : undefined : 'done'
     if (repeats(s.when) && run >= s.maxRuns) { ended = 'maxRuns'; next = null }
     else if (next !== null && s.ends !== undefined && next > s.ends) { ended = 'ends'; next = null }
+    return { missed, late, run, next, ended }
+  }
+
+  /** A firing done (sent, or a command's run that didn't match): counted, its next run set, ended if it was its last. */
+  async function complete(s: Schedule, now: number, { run, next, ended, missed }: ReturnType<typeof firing>, woke: boolean) {
+    delete s.error
+    delete s.pending
+    s.runs = run
+    s.lastRun = now
+    s.missed += missed
+    if (woke) s.awaiting = true
+    s.next = next
+    touch(s)
+    if (ended) end(s, ended)
+    if (ended === 'maxRuns') await tell(s.thread, `${s.label} stopped after ${plural(s.runs, 'run')}.`, { agent: false })
+    if (ended === 'ends') await tell(s.thread, `${s.label} stopped: it reached its end, ${shortWhen(s.ends!, now)}.`, { agent: false })
+  }
+
+  /** Fire `s` (pending; a command's run matched): its reminder, its wake (its thread free), or both. */
+  async function fire(s: Schedule, now: number) {
+    const pending = s.pending!
+    const at = firing(s, now)
+    const { missed, late, run, next } = at
+    const found = pending.found
     try {
       if (s.action !== 'wake' && !pending.reminded) {
         const data: Reminder = {
           id: s.id, label: s.label, message: s.message, run, ...(repeats(s.when) ? { maxRuns: s.maxRuns, how: howWords(s.when) } : {}), ...(late ? { late: pending.due } : {}),
+          ...(found ? { result: { said: found.said, ...(found.line ? { line: found.line } : {}) } } : {}),
         }
+        const ran = found && s.command ? ` Its command \`${s.command.run}\`: ${found.said}.` : ''
         await host.notice(s.thread, s.message, {
           // Doing both, the wake tells it; else it's told the user was reminded, as context.
-          agent: s.action === 'both' ? false : `Reminded the user, as scheduled (${s.id}, "${s.label}"): ${s.message}`,
+          agent: s.action === 'both' ? false : `Reminded the user, as scheduled (${s.id}, "${s.label}"): ${s.message}${ran}`,
           kind: REMINDER, data,
         })
         pending.reminded = true
         pending.told = true
       }
-      if (late && !pending.told) {
+      // A command's run going late says nothing of its own: what it found matters, not when.
+      if (late && !pending.told && !s.command) {
         pending.told = true
         await tell(s.thread, `${s.label} ran ${lateWords(pending.due, pending.since)}.${missed ? ` ${plural(missed, 'run')} skipped.` : ''}`, { agent: false })
       }
@@ -262,22 +415,109 @@ export function scheduler(host: SchedulerHost) {
       touch(s)
       return
     }
-    delete s.error
-    delete s.pending
-    s.runs = run
-    s.lastRun = now
-    s.missed += missed
-    if (wakes(s)) s.awaiting = true
-    s.next = next
-    touch(s)
-    if (ended) end(s, ended)
-    if (ended === 'maxRuns') await tell(s.thread, `${s.label} stopped after ${plural(s.runs, 'run')}.`, { agent: false })
-    if (ended === 'ends') await tell(s.thread, `${s.label} stopped: it reached its end, ${shortWhen(s.ends!, now)}.`, { agent: false })
+    await complete(s, now, at, wakes(s))
   }
 
-  /** Fire what's pending for a thread: its reminders at once, its wakes if it's free. */
+  /** Whom a notice says wrote a command: the agent, or another extension. */
+  const writer = (by: string) => by === 'agent' ? 'The agent' : by
+
+  /** Ask the user's OK for `s`'s command (an agent's, in a thread whose shell asks first). */
+  async function ask(s: Schedule) {
+    await tell(s.thread, `${writer(s.command!.by)} scheduled a command for ${s.label}, \`${s.command!.run}\` (${repeats(s.when) ? howWords(s.when) : 'once'}). It runs once you allow it.`, {
+      agent: false,
+      actions: [{ label: 'Allow', action: 'schedules.allow', params: { id: s.id }, style: 'primary' }, { label: 'Cancel', action: 'schedules.cancel', params: { id: s.id } }],
+    })
+  }
+
+  /** Run `s`'s command (it's due), unless it runs already; one that may not run here waits for an OK, or pauses. */
+  async function check(s: Schedule, info: ThreadInfo) {
+    const pending = s.pending!
+    const command = s.command!
+    if (pending.process) return
+    const may = mayRun(command, info)
+    if (may !== true) {
+      drop(s)
+      touch(s)
+      if (may === 'ask') {
+        command.asks = true
+        await ask(s)
+      } else {
+        s.paused = true
+        await tell(s.thread, `${s.label} paused: ${may}`, { agent: false })
+      }
+      return
+    }
+    let process: string
+    try {
+      process = await host.start(s as Schedule & { command: Command })
+    } catch (error) {
+      // It stays due, and starts again with the next tick; its row says why it didn't.
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(`schedules: starting ${s.id}'s command in ${s.thread} failed:`, error)
+      s.error = message
+      touch(s)
+      return
+    }
+    delete s.error
+    pending.process = process
+    pending.deadline = host.now() + command.timeout * 1000
+    touch(s)
+    watch(s.id, process, command.timeout)
+  }
+
+  /** The commands running, as they're heard: for a test to wait on. */
+  const watching = new Set<Promise<unknown>>()
+  /** Torn down: what a command's run comes to is the next instance's to hear (it hears it again as it loads). */
+  let closed = false
+  /** Hear how `process` (`id`'s command) goes, within `seconds`; then, in turn, what its schedule does. */
+  function watch(id: string, process: string, seconds: number) {
+    const heard = host.finish(process, Math.max(0, Math.ceil(seconds))).then(
+      (outcome) => closed ? undefined : serial(async () => { await checked(id, process, outcome); await commit() }),
+      (error: unknown) => closed ? undefined : serial(async () => {
+        console.error(`schedules: hearing how ${id}'s command (${process}) went failed:`, error)
+        const s = all.get(id)
+        if (s?.pending?.process !== process) return
+        // It starts again with the next tick; its row says why.
+        s.error = error instanceof Error ? error.message : String(error)
+        delete s.pending.process
+        delete s.pending.deadline
+        touch(s)
+        await commit()
+      }),
+    ).catch((error: unknown) => console.error(`schedules: ${id}'s command's run failed:`, error))
+    watching.add(heard)
+    void heard.finally(() => watching.delete(heard))
+  }
+
+  /** `id`'s command ran (`process`): kept as its last run; a match fires it, else the run is done, quietly. */
+  async function checked(id: string, process: string, outcome: CommandOutcome) {
+    const s = all.get(id)
+    // Let go meanwhile (paused, changed, ended, its thread archived): what it found isn't wanted.
+    if (!s || !s.command || s.pending?.process !== process) return
+    const now = host.now()
+    const line = lastLine(outcome.output)
+    const run: CommandRun = {
+      at: now, process, exit: outcome.exit, ...(outcome.timedOut ? { timedOut: true } : {}), ...(outcome.stopped ? { stopped: true } : {}),
+      ...(line ? { line } : {}), hash: createHash('sha256').update(outcome.output).digest('hex').slice(0, 16), of: s.command.run, matched: false,
+    }
+    // Stopped by someone (in the Processes pane): no result to judge.
+    run.matched = !outcome.stopped && matched(s.command, run, outcome.output, s.last)
+    s.last = run
+    const pending = s.pending
+    delete pending.process
+    delete pending.deadline
+    touch(s)
+    if (!run.matched) {
+      await complete(s, now, firing(s, now), false)
+      return
+    }
+    pending.found = { said: runWords(run, s.command.timeout), ...(line ? { line } : {}), process, tail: lastLines(outcome.output) }
+    await deliver(s.thread)
+  }
+
+  /** Fire what's pending for a thread: its commands at once, its reminders at once, its wakes if it's free. */
   async function deliver(thread: string) {
-    const waiting = of(thread).filter((s) => s.pending && live(s) && (!s.paused || s.pending.now) && s.held === undefined)
+    const waiting = of(thread).filter((s) => s.pending && live(s) && (!idle(s) || s.pending.now) && s.held === undefined)
     if (!waiting.length) return
     const info = await host.info(thread)
     if (!info) {
@@ -292,7 +532,10 @@ export function scheduler(host: SchedulerHost) {
     }
     if (info.archived || info.without?.includes('schedules')) return
     const busy = host.busy(info)
-    for (const s of waiting) if (!busy || !wakes(s)) await fire(s, host.now())
+    for (const s of waiting) {
+      if (s.command && !s.pending!.found) await check(s, info)
+      else if (!busy || !wakes(s)) await fire(s, host.now())
+    }
   }
 
   async function due() {
@@ -306,7 +549,7 @@ export function scheduler(host: SchedulerHost) {
         if (now - s.held > HELD_FOR) end(s, 'archived', 'its thread stayed archived')
         continue
       }
-      if (s.paused || s.pending || s.next === null || s.next > now) continue
+      if (idle(s) || s.pending || s.next === null || s.next > now) continue
       if (repeats(s.when) && s.ends !== undefined && now >= s.ends) {
         end(s, 'ends')
         await tell(s.thread, `${s.label} ended: its end, ${shortWhen(s.ends, now)}, passed ${s.ends < host.started ? "while Superego wasn't running" : 'while this machine was asleep'}.`, { agent: true })
@@ -327,9 +570,14 @@ export function scheduler(host: SchedulerHost) {
   return {
     load(list: Schedule[]) {
       for (const s of list) all.set(s.id, s)
+      // Commands that ran as the daemon stopped run on (Processes keeps them): heard again, within what's left of their time.
+      const now = host.now()
+      for (const s of list) if (s.pending?.process && live(s)) watch(s.id, s.pending.process, ((s.pending.deadline ?? now) - now) / 1000)
     },
-    /** Once what's under way is done: for teardown. */
-    settled: () => chain.then(() => undefined),
+    /** Once what's under way is done, hearing no more of the commands running: for teardown. */
+    settled: () => { closed = true; return chain.then(() => undefined) },
+    /** Once the commands running now have been heard, and what that did is done: for a test. */
+    checks: async () => { await Promise.all([...watching]); await chain },
     /** Every schedule, or a thread's, ended ones too. */
     list: (thread?: string) => [...all.values()].filter((s) => !thread || s.thread === thread),
     get: (id: string) => all.get(id),
@@ -341,13 +589,13 @@ export function scheduler(host: SchedulerHost) {
     /** The soonest a schedule comes due, for the timer. */
     soonest() {
       let soonest: number | undefined
-      for (const s of all.values()) if (live(s) && !s.paused && s.held === undefined && !s.pending && s.next !== null && (soonest === undefined || s.next < soonest)) soonest = s.next
+      for (const s of all.values()) if (live(s) && !idle(s) && s.held === undefined && !s.pending && s.next !== null && (soonest === undefined || s.next < soonest)) soonest = s.next
       return soonest
     },
     /** What `when` comes to now, as a form shows it while it's typed; throws `invalid` saying what's wrong. */
-    understand(when: string, action: Action = 'wake') {
+    understand(when: string, action: Action = 'wake', command = false) {
       const now = host.now()
-      const s = shape({ when, message: '-', action }, now)
+      const s = shape({ when, message: '-', action, ...(command ? { command: '-' } : {}) }, now)
       return { how: repeats(s.when) ? howWords(s.when) : 'once', times: upcoming({ ...s, runs: 0 }), repeats: repeats(s.when), tz: 'cron' in s.when ? s.when.tz : tz() }
     },
 
@@ -359,10 +607,13 @@ export function scheduler(host: SchedulerHost) {
       const going = [...all.values()].filter(live)
       if (going.filter((s) => s.thread === input.thread).length >= limits.perThread) throw invalid(`This thread has ${limits.perThread} schedules already, the most it may: cancel one first.`)
       if (going.length >= CAPS.perMachine) throw invalid(`This machine has ${CAPS.perMachine} schedules already, the most it may: cancel one first.`)
-      const s: Schedule = { id: newId(), thread: input.thread, ...shaped, runs: 0, missed: 0, paused: false, by, created: now }
+      const { command, ...rest } = shaped
+      const asks = command ? await allowed(input.thread, by) : false
+      const s: Schedule = { id: newId(), thread: input.thread, ...rest, ...(command ? { command: { ...command, by, ...(asks ? { asks } : {}) } } : {}), runs: 0, missed: 0, paused: false, by, created: now }
       all.set(s.id, s)
       touch(s)
       await commit()
+      if (asks) await ask(s)
       return s
     }),
 
@@ -370,13 +621,18 @@ export function scheduler(host: SchedulerHost) {
      * Change one: what's given of what it says, when, what it does, its runs and end (`until: ''` clears its
      * condition). A new time counts from now; the same words keep the time it has. Throws `invalid` saying what's wrong.
      */
-    update: (id: string, change: ScheduleChange) => serial(async () => {
+    update: (id: string, change: ScheduleChange, who: string = 'user') => serial(async () => {
       const s = find(id)
       if (s.ended) throw invalid(`${s.label} has ended.`)
       const now = host.now()
       const said = change.when?.trim()
       const retimed = said !== undefined && said !== s.said
       const repeating = retimed ? repeats(read(() => parseWhen(said, now, tz()))) : repeats(s.when)
+      // Its command as it stands, changed by what's given (`command: ''` takes it away).
+      const run = change.command !== undefined ? change.command.trim() : s.command?.run
+      const wakeIf = run ? change.wakeIf ?? s.command?.wakeIf : change.wakeIf
+      const pattern = !run ? change.pattern : wakeIf === 'appears' || wakeIf === 'disappears' ? change.pattern ?? s.command?.pattern : change.pattern || undefined
+      const timeout = run ? change.timeout ?? s.command?.timeout : change.timeout
       const input: Omit<NewSchedule, 'thread'> = {
         when: said ?? s.said, message: change.message ?? s.message, action: change.action ?? s.action,
         // A new message names it anew, unless it had a name of its own.
@@ -384,16 +640,29 @@ export function scheduler(host: SchedulerHost) {
         ...(repeating ? { until: change.until ?? s.until ?? '' } : change.until ? { until: change.until } : {}),
         ...(change.maxRuns !== undefined ? { maxRuns: change.maxRuns } : {}),
         ...(change.ends ? { ends: change.ends } : {}),
+        ...(run ? { command: run } : {}), ...(wakeIf ? { wakeIf } : {}), ...(pattern ? { pattern } : {}), ...(timeout !== undefined ? { timeout } : {}),
       }
-      const shaped = shape(input, now, { ...(retimed ? {} : { kept: { when: s.when, next: s.next } }), ...(repeating ? { was: s } : {}) })
+      const { command, ...shaped } = shape(input, now, { ...(retimed ? {} : { kept: { when: s.when, next: s.next } }), ...(repeating ? { was: s } : {}) })
+      // A command written anew is its writer's, and runs as their shell would; one kept keeps whose it was, and its OK.
+      const rewritten = Boolean(command && command.run !== s.command?.run)
+      const asks = rewritten ? await allowed(s.thread, who) : Boolean(s.command?.asks)
       Object.assign(s, shaped)
       if (!shaped.until) delete s.until
       if (!repeating) { delete s.ends; s.maxRuns = 1 }
-      // Its error was the old one's; a firing waiting goes with the new time (a new time, it waits no longer).
+      if (command) {
+        const was = s.command
+        s.command = { ...command, by: rewritten || !was ? who : was.by, ...(asks ? { asks } : {}), ...(!rewritten && was?.ok ? { ok: true } : {}) }
+      } else {
+        delete s.command
+        delete s.last
+      }
+      // Its error was the old one's; a firing waiting goes with the new time (a new time, it waits no longer), and a
+      // command running goes with its old words.
       delete s.error
-      if (retimed) delete s.pending
+      if (retimed || (s.pending?.process && (rewritten || !command))) drop(s)
       touch(s)
       await commit()
+      if (rewritten && asks) await ask(s)
       return s
     }),
 
@@ -411,7 +680,7 @@ export function scheduler(host: SchedulerHost) {
       const s = find(id)
       if (s.ended) throw invalid(`${s.label} has ended.`)
       s.paused = true
-      delete s.pending
+      drop(s)
       touch(s)
       await commit()
       return s
@@ -435,11 +704,28 @@ export function scheduler(host: SchedulerHost) {
       const s = find(id)
       if (s.ended) throw invalid(`${s.label} has ended.`)
       if (s.held !== undefined) throw invalid('Its thread is archived.')
+      if (s.command?.asks) throw invalid(`${s.label} waits for your OK to run its command: allow it first.`)
       const now = host.now()
       s.pending ??= { since: now, due: now, missed: 0 }
       s.pending.now = true
       touch(s)
       await deliver(s.thread)
+      await commit()
+      return s
+    }),
+
+    /** The user's OK for its command: it runs from now on (one past its time, now). */
+    allow: (id: string) => serial(async () => {
+      const s = find(id)
+      if (s.ended) throw invalid(`${s.label} has ended.`)
+      if (!s.command) throw invalid(`${s.label} runs no command.`)
+      s.command.ok = true
+      delete s.command.asks
+      const now = host.now()
+      if (!s.paused && s.next !== null && s.next <= now) s.next = goOn(s, now)
+      touch(s)
+      await commit()
+      await due()
       await commit()
       return s
     }),
@@ -466,6 +752,7 @@ export function scheduler(host: SchedulerHost) {
 
     archived: (thread: string) => serial(async () => {
       const now = host.now()
+      // A command running is stopped by Processes, as the thread's own processes are.
       for (const s of of(thread).filter(live)) { s.held = now; delete s.pending; touch(s) }
       await commit()
     }),

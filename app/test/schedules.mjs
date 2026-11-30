@@ -3,9 +3,10 @@
 // times; the clock chip in its header and its popover, a paused schedule among them; Edit, and New schedule… with a
 // calendar time and what it comes to; `/schedule` in the composer; the clock on its row and another thread's in the
 // sidebar; a firing (Run now from the popover); a run missed while Superego wasn't running, fired once it's back, late;
-// the reminder, a notice with no run; every schedule on the machine; and the phone's sheet. Light and dark, into
-// $SUPEREGO_SHOWCASE_OUT.
-import { readFileSync, writeFileSync } from 'node:fs'
+// the reminder, a notice with no run; every schedule on the machine; and the phone's sheet. A schedule that runs a
+// command (a staging health check): its row, its form, and its run failing, which wakes the agent with its output.
+// Light and dark, into $SUPEREGO_SHOWCASE_OUT.
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 
@@ -40,6 +41,13 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   // One of the user's own, paused.
   const paused = await call('schedules.add', { thread: id, when: 'every 2h', message: 'Check the error rate on staging.', label: 'Check the error rate' })
   await call('schedules.pause', { id: paused.id })
+  // One that runs a command, a stand-in health check that fails, and wakes the agent only then.
+  mkdirSync(join(project, 'scripts'), { recursive: true })
+  writeFileSync(join(project, 'scripts', 'health'), '#!/bin/sh\necho "GET https://$1.ledger.dev/health"\necho "503 Service Unavailable (412 ms)"\nexit 1\n')
+  chmodSync(join(project, 'scripts', 'health'), 0o755)
+  await call('schedules.add', {
+    thread: id, when: 'every 15m', label: 'Staging health', message: "Staging's health check failed: find out why.", command: './scripts/health staging', wakeIf: 'nonzero',
+  })
 
   const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row(TITLE)}?.querySelector('.schedules-clock'))`, 'the sidebar’s clock')
@@ -51,7 +59,7 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
 
   // The popover.
   await run(`document.querySelector('.schedules-chip').click()`)
-  await until(`document.querySelectorAll('.schedules-popup .schedules-row').length === 3`, 'the popover')
+  await until(`document.querySelectorAll('.schedules-popup .schedules-row').length === 4`, 'the popover')
   await until(`Boolean([...document.querySelectorAll('.schedules-popup .schedules-row')].find((r) => r.textContent.includes("Review Mia's PR"))?.querySelector('[aria-label="Reminds you"]'))`, 'the reminder’s bell')
   await t.hover('.schedules-popup .schedules-row__label', 'Check CI')
   await t.both('schedules-popover')
@@ -111,6 +119,29 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await until(`document.querySelector('.transcript')?.textContent.includes('3 of 5 checks pass')`, 'its answer')
   await t.both('schedules-firing', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
 
+  // The command's schedule, run now: its health check fails, which wakes the agent with its output.
+  const stagingRow = `[...document.querySelectorAll('.schedules-popup .schedules-row')].find((r) => r.textContent.includes('Staging health'))`
+  await run(`document.querySelector('.schedules-chip').click()`)
+  await until(`Boolean(${stagingRow})`, 'the popover, for the command')
+  await run(`${stagingRow}.querySelector('[aria-label="Run now"]').click()`)
+  await until(`[...document.querySelectorAll('.transcript .msg--user')].some((m) => m.textContent.includes("Staging's health check failed"))`, 'the command’s firing')
+  await run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await settle(id)
+  await until(`document.querySelector('.transcript')?.textContent.includes('crash-looping')`, 'its answer')
+  await t.both('schedules-command-firing', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
+  // Its row: the command, when it acts and how it last went, its output's last line.
+  await run(`document.querySelector('.schedules-chip').click()`)
+  await until(`/last \\d\\d:\\d\\d: exit 1/.test(${stagingRow}?.querySelector('.schedules-row__result')?.textContent ?? '')`, 'its last run in the popover')
+  await t.hover('.schedules-popup .schedules-row__label', 'Staging health')
+  await t.both('schedules-command-row')
+  await t.selectable([['its command', `${stagingRow}.querySelector('.schedules-row__command')`, 'text']])
+  // Its form: the command, and when it acts.
+  await run(`${stagingRow}.querySelector('[aria-label="Edit"]').click()`)
+  await until(`document.querySelector('#schedules-command')?.value === './scripts/health staging' && document.querySelector('#schedules-wake-if')?.value === 'nonzero' && /^Every 15 min: /.test(document.querySelector('.schedules-form__hint')?.textContent ?? '')`, 'the command’s form')
+  await t.both('schedules-command-edit')
+  await t.click('.schedules-form-dialog .superego-button', 'Cancel')
+  await until(`!document.querySelector('.schedules-form')`, 'the command’s form closed')
+
   // Missed while Superego wasn't running: its next run set two hours back, and the daemon restarted.
   const file = join(process.env.SUPEREGO_HOME, 'extensions', 'schedules', 'schedules.json')
   const stored = JSON.parse(readFileSync(file, 'utf8'))
@@ -152,6 +183,6 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.thread-sheet'))`, 'the thread’s menu')
   await t.both('schedules-phone-menu')
   await run(`[...document.querySelectorAll('.thread-sheet .thread-sheet__item')].find((i) => i.textContent.includes('Schedules'))?.click()`)
-  await until(`document.querySelectorAll('.schedules-sheet .schedules-row').length === 3`, 'the schedules’ sheet')
+  await until(`document.querySelectorAll('.schedules-sheet .schedules-row').length === 4`, 'the schedules’ sheet')
   await t.both('schedules-phone-sheet')
 })

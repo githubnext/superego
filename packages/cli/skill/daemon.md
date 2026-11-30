@@ -390,7 +390,7 @@ one an extension started by its command, tagged with the extension's name.
 | `processes.define` | the same, without starting it: an idle one to start later, or a known one's next run changed |
 | `processes.restart`, `processes.stop`, `processes.remove` | by `id`, or `name` and its owner; `remove` forgets one that ended, and its output |
 | `processes.list` | `{ thread }` (its own and its folder's), `{ folder }` or `{ all: true }`: `ProcessInfo[]` |
-| `processes.read` | `{ id, since?, lines?, plain? }`: its output (ANSI colours kept unless `plain`) from a byte position, or its last `lines`: `{ text, from, end, start, first }` |
+| `processes.read` | `{ id, since?, lines?, plain?, own? }`: its output (ANSI colours kept unless `plain`) from a byte position, or its last `lines`; `own`, without the line Processes adds as a run ends ("exited with 1"): `{ text, from, end, start, first }` |
 | `processes.wait` | `{ id, for, timeout }`: `for` is `'ready'`, `'exit'`, or text or `/regex/` in this run's output; `timeout` in seconds (600 at most): `{ outcome: 'matched' \| 'ready' \| 'exited' \| 'timeout', process, tail }` |
 
 <!-- check: daemon -->

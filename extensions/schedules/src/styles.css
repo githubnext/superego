@@ -79,3 +79,18 @@ span.schedules-row__icon { display: inline-flex; }
 .schedules-reminder__caption { margin-top: 2px; font-size: var(--superego-text-xs); color: var(--superego-muted); font-variant-numeric: tabular-nums; }
 .schedules-form__says { min-height: calc(3em + 8px); line-height: 1.5; }
 .schedules-problem { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--superego-radius); background: var(--superego-hover); color: var(--superego-status-error); font-size: var(--superego-text-sm); overflow-wrap: anywhere; }
+
+/* A schedule's command: its line, when it acts and how it last went, its output's last line; Allow, when it asks. */
+.schedules-row__command, .schedules-row__line { font: var(--superego-text-xs) var(--superego-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedules-row__command { margin-top: 2px; color: var(--superego-text); }
+.schedules-row__line { color: var(--superego-faint); }
+.schedules-row__result { font-size: var(--superego-text-sm); color: var(--superego-muted); font-variant-numeric: tabular-nums; }
+.schedules-row__result.is-matched { color: var(--superego-text); }
+.schedules-row__ask { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-text); }
+.schedules-row__ask > span { flex: 1; min-width: 0; }
+.schedules-form__command, .schedules-form__pattern { font-family: var(--superego-mono); }
+.schedules-form__if { display: flex; gap: 6px; min-width: 0; }
+.schedules-form__if .superego-select { flex: none; }
+.schedules-form__pattern { flex: 1; min-width: 0; }
+.schedules-times__command code { font: var(--superego-text-xs) var(--superego-mono); }
+.schedules-reminder__line { margin-top: 2px; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); overflow-wrap: anywhere; }

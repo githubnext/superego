@@ -59,7 +59,8 @@
 #   request scrolled through, its numbers in github-files-numbers.json), a PR link in a message, notices of failed
 #   checks and a review, Settings → GitHub; light and dark.
 # - `schedules`: a thread's schedules: the agent's `schedule` row with its next times, the clock chip and its popover, the
-#   sidebar's clock, a firing, a run that went late while Superego wasn't running, and the phone's sheet; light and dark.
+#   sidebar's clock, a firing, a run that went late while Superego wasn't running, a schedule that runs a command (its
+#   row, its form, its failing run waking the agent), and the phone's sheet; light and dark.
 # - `browser-drive`: the agent using a Browser pane's page on a dev server: its steps as rows (a crop, a screenshot),
 #   the bar over the page while it holds it, the page taken over by a click, and a run's steps as a filmstrip; light
 #   and dark.

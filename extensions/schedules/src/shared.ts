@@ -1,17 +1,22 @@
 // schedules: what both halves agree on. A schedule belongs to one thread and, when due, wakes it with a message, reminds
 // the user (a notice, no run), or both: once ("in 30m", "tomorrow 9:00"), every so often ("every 30m") or on the
-// calendar ("every weekday at 9", cron), until the agent cancels it, a number of runs or an end time. The daemon half keeps them (a file of its own, per machine) and fires them; the UI half draws a thread's.
+// calendar ("every weekday at 9", cron), until the agent cancels it, a number of runs or an end time. Or it runs a
+// command each time (`gh pr checks`, `curl -f …/health`), as a process of its thread, and does that only when the
+// result says so: the command failed, succeeded, its output changed, or shows (or lacks) a pattern. The daemon half
+// keeps them (a file of its own, per machine) and fires them; the UI half draws a thread's.
 import type { ExtensionAbout } from '@superego/protocol'
 
 export const about = {
-  name: 'schedules', version: '1.1.0', api: '^5.21', title: 'Schedules', group: 'agent',
-  description: 'Wake a thread or remind you at a time, every so often or on the calendar: "check CI every 30 minutes", "remind me tomorrow at 9".',
+  name: 'schedules', version: '1.2.0', api: '^5.21', title: 'Schedules', group: 'agent',
+  description: 'Wake a thread or remind you at a time, every so often or on the calendar: "check CI every 30 minutes", "remind me tomorrow at 9". Or run a command then, and wake it only when the result matters.',
 } satisfies ExtensionAbout
 
 export const TOOLS = { schedule: 'schedule', list: 'schedule_list', cancel: 'schedule_cancel' } as const
 
 export const ACTIONS = {
   add: 'schedules.add', update: 'schedules.update', pause: 'schedules.pause', resume: 'schedules.resume', run: 'schedules.run', cancel: 'schedules.cancel',
+  /** The user's OK for a command an agent scheduled in a thread whose shell asks first (their consent: never an agent's). */
+  allow: 'schedules.allow',
   /** The window's: the form for a new schedule in the shown thread, and the machine's every schedule. */
   new: 'schedules.new', all: 'schedules.all',
 } as const
@@ -22,8 +27,70 @@ export const ACTION_WORDS: Record<Action, string> = { wake: 'Wake the agent', no
 
 /** The kind of a reminder's notice (`threads.notice`), drawn by the window. */
 export const REMINDER = 'schedules.reminder'
-/** A reminder's notice's data: which schedule, its run (of how many, repeating), and when it was due if it went late. */
-export type Reminder = { id: string; label: string; message: string; run: number; maxRuns?: number; how?: string; late?: number }
+/**
+ * A reminder's notice's data: which schedule, its run (of how many, repeating), and when it was due if it went late;
+ * a command's, how it went (`exit 1`, `timed out after 60s`) and its last line.
+ */
+export type Reminder = { id: string; label: string; message: string; run: number; maxRuns?: number; how?: string; late?: number; result?: { said: string; line?: string } }
+
+/**
+ * When a command's run does what its schedule does (wakes the agent, reminds the user): it exits non-zero (or times
+ * out), it exits 0, its output differs from the last run's, or `pattern` is in its output (`appears`) or isn't
+ * (`disappears`). Otherwise the run is kept as its last, quietly.
+ */
+export type WakeIf = 'nonzero' | 'zero' | 'changed' | 'appears' | 'disappears'
+export const WAKE_IFS: readonly WakeIf[] = ['nonzero', 'zero', 'changed', 'appears', 'disappears']
+/** A condition, as a row says it after "when": "it fails", "\"ready\" shows". */
+export function wakeIfWords(wakeIf: WakeIf, pattern?: string) {
+  const p = JSON.stringify(pattern ?? '')
+  return wakeIf === 'nonzero' ? 'it fails' : wakeIf === 'zero' ? 'it succeeds' : wakeIf === 'changed' ? 'its output changes'
+    : wakeIf === 'appears' ? `${p} shows` : `${p} is gone`
+}
+/** The command's timeout, unless it says, and at most (seconds). */
+export const COMMAND_TIMEOUT = { default: 60, most: 600 } as const
+
+/** A schedule's command: run on each firing as a process of its thread, in its folder. */
+export type Command = {
+  /** The shell line. */
+  run: string
+  wakeIf: WakeIf
+  /** Text, or `/regex/`, for `appears` and `disappears`. */
+  pattern?: string
+  /** Seconds it may run before it's stopped (and counts as failed). */
+  timeout: number
+  /** Who wrote it: the user, the thread's agent, or another extension (its name). */
+  by: string
+  /**
+   * It waits for the user's OK before it runs: an agent wrote it in a thread whose shell asks before it runs a command
+   * (Claude Code's). `ok`: they gave it.
+   */
+  asks?: boolean
+  ok?: boolean
+}
+
+/** How a command's last run went: its process, exit (null: killed, or timed out), last line, and whether it matched. */
+export type CommandRun = {
+  at: number
+  process: string
+  exit: number | null
+  timedOut?: boolean
+  /** It was stopped (its thread archived, say) before it ended. */
+  stopped?: boolean
+  /** Its output's last line that says something, cut short. */
+  line?: string
+  /** Its output's hash, and the command it was of: `changed` compares the next run's with it. */
+  hash: string
+  of: string
+  /** Its condition held: it woke the agent (or reminded the user). */
+  matched: boolean
+}
+
+/** How a run went, in words: "exit 1", "exit 0", "timed out after 60s", "stopped". */
+export function runWords(r: Pick<CommandRun, 'exit' | 'timedOut' | 'stopped'>, timeout?: number) {
+  if (r.timedOut) return `timed out${timeout ? ` after ${timeout}s` : ''}`
+  if (r.stopped) return 'stopped'
+  return r.exit === null ? 'killed' : `exit ${r.exit}`
+}
 
 /** How the context a firing gives the agent starts (`⏰ Scheduled: Check CI (run 1 of up to 48, …).`), for the window to find it. */
 export const SCHEDULED = '⏰ Scheduled:'
@@ -94,6 +161,10 @@ export type Schedule = {
   said: string
   /** Recurring: a condition the agent checks each run, and cancels it once it holds ("CI is green"). */
   until?: string
+  /** A command it runs each time, doing what it does only when the result says so. */
+  command?: Command
+  /** How its command's last run went. */
+  last?: CommandRun
   maxRuns: number
   /** Recurring: when it stops, whatever else (epoch ms). */
   ends?: number
@@ -115,7 +186,13 @@ export type Schedule = {
    * `due` the time it was due, `missed` the runs it skipped to get here; `now`, run now by the user (paused or not);
    * `told`, its lateness said already; `reminded`, its reminder given already (one that does both, its wake yet to go).
    */
-  pending?: { since: number; due: number; missed: number; now?: boolean; told?: boolean; reminded?: boolean }
+  pending?: {
+    since: number; due: number; missed: number; now?: boolean; told?: boolean; reminded?: boolean
+    /** Its command runs, as this process, until `deadline` (epoch ms): then it's stopped. */
+    process?: string; deadline?: number
+    /** Its command's run matched: how (for the agent's words and the reminder), and its last lines. */
+    found?: { said: string; line?: string; process: string; tail: string }
+  }
   /** Why its last firing couldn't be sent, if it couldn't: it's tried again with the next tick. */
   error?: string
   /** Wakes in a row whose run failed: two pause it. */
@@ -129,4 +206,7 @@ export type Schedule = {
 export type Facts = { next: number | null; label?: string; count: number; paused: number; pending: number }
 
 /** A `schedule` call's details, for its row: what was understood. */
-export type ScheduleDetails = { id: string; label: string; said: string; action: Action; next: number | null; times: number[]; how: string; every?: number; until?: string; maxRuns: number; ends?: number }
+export type ScheduleDetails = {
+  id: string; label: string; said: string; action: Action; next: number | null; times: number[]; how: string; every?: number; until?: string; maxRuns: number; ends?: number
+  command?: { run: string; when: string; asks?: boolean }
+}

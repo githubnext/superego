@@ -5,6 +5,7 @@ import { afterEach, expect, it } from 'vitest'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { processesExtension } from '@superego/processes/daemon'
 import { schedulesExtension, stableLine, type Clock } from '../src/daemon.ts'
 import type { Facts, Schedule, ScheduleDetails } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'
@@ -149,7 +150,47 @@ it("keeps the prompt's line for a schedule the same as it runs: where it stands 
   const line = stableLine(s)
   expect(line).toBe('- s_1 "Check CI": every 30 min, until: CI is green')
   expect(stableLine({ ...s, next: 90 * MINUTE, runs: 3, missed: 1, lastRun: HOUR, paused: true, pending: { since: 1, due: 1, missed: 0 }, awaiting: true })).toBe(line)
+  const command: Schedule = { ...s, command: { run: 'gh pr checks', wakeIf: 'nonzero', timeout: 60, by: 'agent' } }
+  expect(stableLine(command)).toBe('- s_1 "Check CI": every 30 min, runs `gh pr checks` and wakes you when it fails, until: CI is green')
+  expect(stableLine({ ...command, last: { at: 1, process: 'p_1', exit: 1, hash: 'x', of: 'gh pr checks', matched: true }, pending: { since: 1, due: 1, missed: 0, process: 'p_2' } })).toBe(stableLine(command))
 })
+
+it("runs a schedule's command as a process of its thread, quietly until it succeeds, then wakes the agent with its output", async () => {
+  const clock = testClock()
+  daemon = await testDaemon({
+    extensions: [processesExtension({ shell: '/bin/sh' }), schedulesExtension({ clock, id: () => 's_ci' })],
+    model: [
+      callTool('schedule', {
+        when: 'every 10m', label: 'CI green', message: 'CI is green on #212: merge it.', command: 'if [ -f green ]; then echo "all checks pass"; else echo "e2e running"; (exit 8); fi', wakeIf: 'zero',
+      }),
+      say("I'll hear when CI is green."),
+      say('Merged.'),
+    ],
+  })
+  const thread = await daemon.thread('Tell me when CI is green')
+  const [call] = await daemon.toolCalls(thread)
+  expect(call!.result!.text).toContain("Each run runs `if [ -f green ]; then echo \"all checks pass\"; else echo \"e2e running\"; (exit 8); fi` in this thread's folder (stopped after 60s), and does that only when it succeeds; otherwise it stays quiet.")
+  const list = async () => (await daemon!.call<Schedule[]>('schedules.list', { thread: thread.id }))[0]!
+
+  clock.advance(10 * MINUTE)
+  await daemon.until(async () => (await list()).last !== undefined, 'the first run', 10_000)
+  expect(await list()).toMatchObject({ runs: 1, last: { exit: 8, line: 'e2e running', matched: false } })
+  expect((await said(thread.id)).filter((m) => m.by === 'schedules')).toEqual([])
+  // Its process: the thread's, named for the schedule, started by Schedules; its failure not marked on the row.
+  const [process] = await daemon.call<{ id: string; name: string; owner: unknown; by: unknown; state: string }[]>('processes.list', { thread: thread.id })
+  expect(process).toMatchObject({ name: 'CI green (s_ci)', owner: { thread: thread.id }, by: { extension: 'schedules' }, state: 'failed' })
+  await daemon.until(async () => (await daemon!.facts(thread)).processes === undefined, 'no failure marked')
+
+  await writeFile(join((await daemon.info(thread)).cwd, 'green'), '')
+  clock.advance(10 * MINUTE)
+  await daemon.until(async () => (await daemon!.info(thread)).status.msg === 'Merged.', 'the wake answered', 10_000)
+  const firing = (await said(thread.id)).find((m) => m.by === 'schedules')
+  expect(firing?.message).toContain('CI is green on #212: merge it.⏰ Scheduled: CI green (run 2 of up to 48, every 10 min; ')
+  expect(firing?.message).toContain(`: exit 0, so it woke you (it does when it succeeds). Its process is ${process!.id} (process_logs has all its output).\nIts last lines:\n\`\`\`\n`)
+  // Its output, without what an interactive `sh` with no terminal says first.
+  expect(firing?.message).toMatch(/\nall checks pass\n```$/)
+  expect(await list()).toMatchObject({ runs: 2, last: { exit: 0, matched: true } })
+}, 30_000)
 
 it("says when its file doesn't read: kept aside, the threads it names told, Settings shown it; and finishes a save before it's torn down", async () => {
   const clock = testClock()

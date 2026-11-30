@@ -13,6 +13,7 @@
 - A pane's @ button adds what it shows (a file, folder, thread, pull request or process) to your message. Type `@pr:` to mention a pull request.
 - Ask to merge, in a pull request's pane and chip menu, asks the thread's agent to merge it.
 - The ◎ in the Threads sidebar turns focus mode on and off in one click; Focus for 1 hour is gone.
+- A schedule can run a command (`gh pr checks`, a health check) and wake the agent or remind you only when it fails, succeeds, its output changes or shows something. Its clock shows the last result.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
@@ -20,6 +21,7 @@
 - Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
+- Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
 - Extensions: `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent (API 5.23).
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.
 
