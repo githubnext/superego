@@ -118,7 +118,8 @@ import type { ExtensionAbout } from './app.ts'
  * dialog (`PAGE_EVENTS.dialog`); `RpcError`'s `data`; the UI half's `WebView`: the page's dialogs (`state.dialog`,
  * `PageDialog`), drawn by the extension and answered with `answerDialog`.
  * 5.26: the UI half's `transcript.end` slot: at the end of a thread's transcript, after its last message (what the agent
- * waits on the user for, drawn where it asked).
+ * waits on the user for, drawn where it asked). The kit's `Diff` draws as the Changes pane does and fills what it's in,
+ * which needs a height of its own (a change to what an extension using it draws).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
