@@ -190,7 +190,8 @@ export default defineUiExtension({ name: 'csv', api: '^5.14', setup: (superego) 
 
 (API ^5.16) `superego.composer.mention(source)` adds things of yours to what `@` offers in the composer, beside threads
 and files (the bundled Mentions extension draws the menu). Taken, one is written `@<kind>:<id>`, or
-`@<kind>:"<id>"` when the id has a space or punctuation (`mentionRef(kind, id)` writes one). `@<kind>:` offers yours
+`@<kind>:"<id>"` when the id has a space or punctuation (`mentionRef(kind, id)` writes one; API ^5.23: the Mentions
+extension's own `file`, `folder` and `thread` as `@` writes them, `@src/app.ts`, `@thread:42`). `@<kind>:` offers yours
 alone, up to 10. Give a `list` (a few hundred at most: asked once per `@` word, matched locally as it's typed) or a
 `search` (asked at once for a bare `@`, then 80ms after typing pauses). Each gets a `signal`, aborted as the word
 changes or after 800ms: a slow source offers nothing for that word and never holds up the menu. The menu shows at most
@@ -289,6 +290,28 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 | `<PaneMessage>` | stands in while there's nothing to show (Loading…, an error) |
 | `useTabNote(note, key)` | a note on its tab (Changes: `<DiffStat added removed />`) |
 | `useTabGlyph(glyph, key)` | a glyph in place of its kind's (`<Glyph shape="working" quiet />`); null for its kind's |
+| `usePaneMention({ kind, id, title? })` | (API ^5.23) what it shows, as a mention: [A pane's mention](#a-panes-mention) |
+
+#### A pane's mention
+
+(API ^5.23) A pane that shows one thing (a file, a pull request, a process) says what it is with
+`usePaneMention({ kind, id, title? })` (`PaneMention`; undefined while it shows none). Its header then has Add to
+message (an @, after what `PaneHeader` puts there, the same place in every pane, desktop and phone): it puts the
+mention in the thread's composer where its caret was left, as `@` would (`@<kind>:<id>`, a space either side), and
+gives the composer the keyboard. `title` says what it is on the button (default: the pane's title). The kind is yours
+([Mentions](#mentions): your daemon half's `superego.mention` tells the agent what it names), or the Mentions
+extension's `file` or `folder` (`id`: its path in the thread's folder, or a whole one in it; outside it, no button)
+or `thread` (its id). Call it on every render, before any early return; outside a pane (a view beside the thread) it does nothing.
+
+```tsx
+import { usePaneMention, type PaneProps } from 'superego/ui'
+
+function NotePane({ pane }: PaneProps) {
+  const slug = (pane.params as { slug?: string }).slug
+  usePaneMention(slug ? { kind: 'note', id: slug } : undefined)
+  return <article>{slug}</article>
+}
+```
 
 ### Selecting text
 

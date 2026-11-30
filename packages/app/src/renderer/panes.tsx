@@ -19,8 +19,8 @@
 // page or an HTML file, browser's). A pane of a kind only an extension the thread goes without draws isn't shown.
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import type { Pane, ThreadInfo } from '@superego/protocol'
-import { ArrowRightIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
+import { mentionRef, type Pane, type ThreadInfo } from '@superego/protocol'
+import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
@@ -36,6 +36,7 @@ import { ThreadBody } from './thread-body.tsx'
 import { PaneMoveTo } from './view-menu.tsx'
 import { FileEditor } from './file-editor.tsx'
 import { HeaderSlot } from './pane-header.tsx'
+import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion } from './focus.ts'
 import { arranged, columnShares, dropIndex, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, thumbAt, windowFactor, keepInWindow, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
@@ -316,7 +317,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const marksFor = useRef(new Map<string, SetTabMark>())
   const setMarkFor = (id: string) => {
     let set = marksFor.current.get(id)
-    if (!set) marksFor.current.set(id, set = (mark, value) => setMarks((all) => ({ ...all, [id]: { ...all[id], [mark]: value } })))
+    if (!set) marksFor.current.set(id, set = ((mark, value) => setMarks((all) => ({ ...all, [id]: { ...all[id], [mark]: value } }))) as SetTabMark)
     return set
   }
   // The thread's own tab, then each pane's, drawn as its kind says (its glyph, and whether its title is a file's name).
@@ -328,6 +329,24 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       ...(failed?.column === pane.id ? { failed: failed.message } : {}),
     })),
   ]
+  // What a pane stands for, put in the thread's composer from its header: the thread shown (a maximized pane restored),
+  // its composer given the keyboard.
+  const mentionOf = (pane: Pane) => {
+    const said = marks[pane.id]?.mention
+    if (!said) return undefined
+    const made = paneMentionRef(said, thread.cwd)
+    if (!made) return undefined
+    const name = said.title ?? title(pane)
+    if ('problem' in made) return { title: name, problem: made.problem }
+    return {
+      title: name,
+      add() {
+        if (maximizedRef.current) maximizedStore.set(undefined)
+        show(undefined)
+        insertInComposer({ machine: machine.id, thread: thread.id }, made.ref)
+      },
+    }
+  }
   // The tab raised: the focused column's; stacked, the one in front once a pane opening covers the focused one.
   const current = stacked && focused && focused !== front ? front : focused
 
@@ -357,7 +376,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           <Inspected info={() => paneInfo(registry, pane, title(pane), where)}>
           <PaneColumn pane={pane} title={title(pane)} focused={pane.id === focused} width={widthOf(pane)} order={orderOf(index + 1)} last={!stacked && index === panes.length - 1}
             behind={stacked && pane.id !== front && pane.id !== maximized} maximized={maximized === undefined ? undefined : pane.id === maximized}
-            onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane) })}
+            onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane) })} mention={mentionOf(pane)}
             view={isView(pane) ? { view: pane.kind, machine: machine.id, thread } : undefined}>
             <TabMark.Provider value={setMarkFor(pane.id)}><PaneBody machine={machine} thread={thread} pane={pane} /></TabMark.Provider>
           </PaneColumn>
@@ -676,15 +695,18 @@ function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number
   window.addEventListener('blur', cancel)
 }
 
-/** What a pane shows on its tab in the strip: a note after its title (Changes: +3 −1), a glyph in place of its kind's (a spinner). */
-type TabMarks = { note?: ReactNode; glyph?: ReactNode }
-type SetTabMark = (mark: keyof TabMarks, value: ReactNode) => void
+/**
+ * What a pane shows on its tab in the strip: a note after its title (Changes: +3 −1), a glyph in place of its kind's (a
+ * spinner); and what it stands for as a mention, for its header's Add to message.
+ */
+type TabMarks = { note?: ReactNode; glyph?: ReactNode; mention?: PaneMention }
+type SetTabMark = <K extends keyof TabMarks>(mark: K, value: TabMarks[K]) => void
 const TabMark = createContext<SetTabMark | null>(null)
 
 /** Shown on the pane's tab in the strip, after its title, until `key` changes or the pane goes. */
 export function useTabNote(note: ReactNode, key: string) {
   const set = useContext(TabMark)
-  useEffect(() => { set?.('note', note); return () => set?.('note', undefined) }, [key])
+  useEffect(() => { set?.('note', note ?? undefined); return () => set?.('note', undefined) }, [key])
 }
 
 /**
@@ -694,6 +716,44 @@ export function useTabNote(note: ReactNode, key: string) {
 export function useTabGlyph(glyph: ReactNode, key: string) {
   const set = useContext(TabMark)
   useEffect(() => { set?.('glyph', glyph ?? undefined); return () => set?.('glyph', undefined) }, [key])
+}
+
+/**
+ * What a pane shows, as a mention: of `kind` (`'pr'`, or the Mentions extension's own `'file'`, `'folder'`,
+ * `'thread'`), named `id`, written as `@` writes it (`mentionRef`). `title`: what it is, in a few words, for the button.
+ */
+export type PaneMention = { kind: string; id: string; title?: string }
+
+/**
+ * The pane stands for `mention` (none: for nothing, now): its header shows Add to message, which puts the mention in the
+ * thread's composer where the caret was, and gives it the keyboard. Kept until the mention changes or the pane goes.
+ * A file or folder is mentioned by its path in the thread's folder: one outside it, as `@` offers none, has no button.
+ */
+export function usePaneMention(mention: PaneMention | undefined) {
+  const set = useContext(TabMark)
+  const key = mention ? JSON.stringify([mention.kind, mention.id, mention.title]) : ''
+  useEffect(() => {
+    if (!mention) return
+    const made = paneMentionRef(mention, '')
+    if (made && 'problem' in made) console.error(`A pane's mention (${mention.kind}): ${made.problem}`)
+    set?.('mention', mention)
+    return () => set?.('mention', undefined)
+  }, [key])
+}
+
+/**
+ * How a pane's mention is written in the composer of a thread in `cwd`: a file or folder by its path there (one outside
+ * it names nothing a mention can: none), or why it can't be (an id no mention holds).
+ */
+export function paneMentionRef(mention: PaneMention, cwd: string): { ref: string } | { problem: string } | undefined {
+  const { kind } = mention
+  let { id } = mention
+  if ((kind === 'file' || kind === 'folder') && id.startsWith('/')) {
+    const root = cwd.replace(/\/+$/, '')
+    if (!id.startsWith(`${root}/`)) return undefined
+    id = id.slice(root.length + 1)
+  }
+  try { return { ref: mentionRef(kind, id) } } catch (error) { return { problem: (error as Error).message } }
 }
 
 export { PaneButton, PaneHeader, PaneNote } from './pane-header.tsx'
@@ -726,7 +786,7 @@ function useScrolledUnder(column: RefObject<HTMLElement | null>) {
   }, [column])
 }
 
-function PaneColumn({ pane, title, focused, width, order, last, behind, maximized, onFocus, onClick, onClose, onMaximize, view, children }: {
+function PaneColumn({ pane, title, focused, width, order, last, behind, maximized, onFocus, onClick, onClose, onMaximize, mention, view, children }: {
   pane: Pane; title: string; focused: boolean; width: number; behind: boolean
   /** Its place in the row (CSS `order`), and whether it's the last one scrolled. */
   order: number; last: boolean
@@ -735,6 +795,8 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
   onFocus(): void; onClick(event: React.MouseEvent<HTMLElement>): void; onClose(): void
   /** Maximize it, or restore it (wide only). */
   onMaximize?: () => void
+  /** What it stands for as a mention (usePaneMention), and putting it in the thread's composer; or why it can't be. */
+  mention?: { title: string; add?: () => void; problem?: string }
   /** The view it shows, if it's one: what its menu moves elsewhere (see PaneMoveTo). */
   view?: { view: string; machine: string; thread: ThreadInfo }; children: ReactNode
 }) {
@@ -753,6 +815,7 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
       <div className={`panes__tab ${focused ? 'is-active' : ''}`}>
         <button className="panes__label" title={title} onDoubleClick={onMaximize}>{title}</button>
         <span className="panes__tools" ref={setSlot} />
+        {mention && <AddToMessage title={mention.title} {...(mention.add ? { onAdd: mention.add } : {})} {...(mention.problem ? { problem: mention.problem } : {})} />}
         {/* The pane's menu: moving its view elsewhere, with what its buttons do. Only for a view that has somewhere to go. */}
         {view && <PaneMoveTo {...view} pane={pane.id} menu={(moveTo) => (
           <Menu.Root>
@@ -779,6 +842,16 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
   )
 }
 
+/** A pane's Add to message: its mention put in the thread's composer. Disabled, saying why, for one no mention holds. */
+function AddToMessage({ title, onAdd, problem }: { title: string; onAdd?: () => void; problem?: string }) {
+  return (
+    <button type="button" className="panes__mention" aria-label={`Add ${title} to message`} title={problem ? `Can't add it to the message: ${problem}` : `Add ${title} to message`}
+      disabled={!onAdd} onClick={(event) => { event.stopPropagation(); onAdd?.() }}>
+      <AtIcon size={14} aria-hidden />
+    </button>
+  )
+}
+
 export function PaneBody({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
   const kind = paneKind(registry, pane.kind, { machine: machine.id, thread })
@@ -797,6 +870,9 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
 
 // ── Built-in panes ──────────────────────────────────────────────────────────────────────────────────────────────
 
+/** A machine as a thread mention names it: by its name, where that is one word; else by its id (as `@` writes it). */
+const threadMachineName = (machine: PaneProps['machine']) => /^[\w.-]+$/.test(machine.label) ? machine.label : machine.id
+
 /** The file a pane shows, by name: its tab's title. */
 const fileName = (pane: Pane) => (pane.params as { path?: string } | undefined)?.path?.split('/').at(-1)
 
@@ -812,6 +888,7 @@ function EditorPane({ machine, thread, pane }: PaneProps) {
   const { path, line } = params<{ path?: string; line?: number }>(pane)
   const registry = useRegistry()
   const dispatch = registry.router.dispatch
+  usePaneMention(path ? { kind: 'file', id: path } : undefined)
   if (!path) return <div className="pane-empty">No file given.</div>
   // Another file from beside it (the file tree): shown here instead, or in a pane of its own beside (always, when another
   // kind takes that file).
@@ -833,8 +910,9 @@ function ThreadPane({ machine: here, pane }: PaneProps) {
   const machines = useMachines()
   const threads = useAllThreads()
   const machine = named === undefined ? here : machines.find((m) => m.machine?.id === named)
+  const thread = machine && threads[machine.id]?.find((s) => s.id === id)
+  usePaneMention(thread ? { kind: 'thread', id: machine.id === here.id ? thread.id : `${threadMachineName(machine)}/${thread.id}`, title: thread.title } : undefined)
   if (!machine) return <div className="pane-empty">Not connected to the machine thread {id ?? ''} is on.</div>
-  const thread = threads[machine.id]?.find((s) => s.id === id)
   if (!thread) return <div className="pane-empty">No thread {id ?? ''} on {machine.label}.</div>
   return <div className="thread-pane"><ThreadBody machine={machine} thread={thread} /></div>
 }

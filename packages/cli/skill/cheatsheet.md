@@ -72,7 +72,7 @@ In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useA
 `useSelection`, `useMachines` ([Reading threads](ui.md#reading-threads)), `useValue(machine, key, { scope })`,
 `useMethod(machine.id, method, params, { enabled, refresh })`, `useDispatch`, `call`, `has(machine, 'ext:x@^1.2')`
 (set up and on there, at a version; UI-only extensions never appear), `version(machine, 'x')`; `<PaneHeader>`,
-`<PaneNote>`, `<PaneButton>`, `<PaneMessage>`, `useTabNote`, `useTabGlyph`; `<HeaderChip menu?>` (API ^5.17 `menu`: `<ThreadMenuItem>`s), `<ThreadBadge>`, `<Chip>`,
+`<PaneNote>`, `<PaneButton>`, `<PaneMessage>`, `useTabNote`, `useTabGlyph`, `usePaneMention` (API ^5.23: Add to message in its header); `<HeaderChip menu?>` (API ^5.17 `menu`: `<ThreadMenuItem>`s), `<ThreadBadge>`, `<Chip>`,
 `<RailButton>`, `factsOf(thread, name)`; `<ThreadRef machine id>`; `transcriptLinks(machine, thread)`; `<Picker>`;
 `FileEditor`, `TextEditor`, `Markdown`, `Diff`, `SignInFlow`; `<ConfirmDialog>` and `<PromptDialog>` to ask (API ^5.15;
 [Dialogs](ui.md#dialogs)), `<Dialog footer flush>`, `<Button variant="danger">`.

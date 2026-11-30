@@ -15,7 +15,7 @@ import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
 import { ComposerBox } from './composer-box.tsx'
-import { composerItems, focusTaken, takeInserted, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
+import { composerItems, focusTaken, insertWords, takeInserted, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
 import type { ComposerCommand } from './composer.ts'
 import { ArchiveFailed } from './clear-thread.ts'
@@ -137,12 +137,15 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const focusAsked = useFocusAsked(where)
   useEffect(() => {
     if (!focusAsked) return
-    // Words put in from elsewhere (Inspect mode's identifiers) join the draft, one space from what's typed.
+    // Words put in from elsewhere (Inspect mode's identifiers, a pane's mention) go where the caret was left, a space
+    // either side; the caret after them.
     const inserted = takeInserted(where)
     if (inserted.length) {
-      const joined = (typed: string) => `${typed && !/\s$/.test(typed) ? `${typed} ` : typed}${inserted.join(' ')} `
-      setText(joined)
-      requestAnimationFrame(() => { const box = input.current; if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length) } })
+      const box = input.current
+      const typed = box?.value ?? text
+      const next = box ? insertWords(typed, box.selectionStart, box.selectionEnd, inserted.join(' ')) : insertWords(typed, typed.length, typed.length, inserted.join(' '))
+      setText(next.text)
+      requestAnimationFrame(() => { const box = input.current; if (box) { box.focus(); box.setSelectionRange(next.caret, next.caret) } })
     }
     input.current?.focus()
     focusTaken(where)

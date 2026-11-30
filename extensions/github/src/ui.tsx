@@ -9,8 +9,8 @@
 // and a headline. Watch… (the chip's menu) wakes the thread's agent when its checks finish or it's reviewed.
 import { useState } from 'react'
 import {
-  copyText, defineAction, defineUiExtension, Dialog, type EntryProps, factsOf, hasWebViews, HeaderChip, Menu, Picker, PromptDialog, score, ThreadBadge, ThreadMenuItem, useAllThreads,
-  useDispatch, useMachines, useNarrow, useSelection, type LinkProps, type MachineEntry, type SettingsComponentProps, type SlotProps, type Store, type ThreadInfo, type UiApi,
+  call, copyText, defineAction, has, defineUiExtension, Dialog, type EntryProps, factsOf, hasWebViews, HeaderChip, Menu, Picker, PromptDialog, score, ThreadBadge, ThreadMenuItem, useAllThreads,
+  useDispatch, useMachines, useNarrow, useSelection, type ComposerWhere, type LinkProps, type MachineEntry, type MentionItem, type SettingsComponentProps, type SlotProps, type Store, type ThreadInfo, type UiApi,
   type WindowContext,
 } from '@superego/app/ui'
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch } from '@superego/ui'
@@ -18,8 +18,8 @@ import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
-  about, ATTACH, DETACH, howWord, lead, NOTICE, PANE, parsePr, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
-  type GhStatus, type GithubFacts, type NoticeData, type PrFact, type PrSummary, type Watch,
+  about, ATTACH, DETACH, howWord, lead, MENTION, mentionIdOf, NOTICE, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
+  type GhStatus, type GithubFacts, type NoticeData, type OpenPrs, type PrFact, type PrSummary, type Watch,
 } from './shared.ts'
 import './styles.css'
 
@@ -70,6 +70,19 @@ export default defineUiExtension({
     superego.pane(PANE, {
       title: (pane) => { const ref = parsePr(String((pane.params as { url?: string } | undefined)?.url ?? '')); return ref ? `#${ref.number}` : 'Pull request' },
       icon: GitPullRequestIcon, component: PullRequestPane,
+    })
+    // `@pr:` offers the thread's pull requests, then its repository's open ones; sent, one's a `pr:` link to the pane.
+    superego.composer.mention({ kind: MENTION, title: 'Pull requests', icon: GitPullRequestIcon, list: mentionable })
+    superego.link({
+      match: `${MENTION}:`,
+      render: PrMentionLink,
+      open(href, { machine, thread }) {
+        const ref = prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))
+        if (!ref) return 'Not a pull request'
+        if (!machine || !thread || thread.without?.includes(about.name)) { onGitHub(ref.url); return undefined }
+        return run('pane.open', { thread: thread.id, kind: PANE, params: { url: ref.url } }, machine).then(() => undefined, (error: Error) => error.message)
+      },
+      target: (href) => { const ref = prOfMention(decodeURIComponent(href.slice(MENTION.length + 1))); return ref ? `${ref.owner}/${ref.repo}#${ref.number}` : href },
     })
     superego.slot('header.chips', PrChip)
     superego.slot('thread.badge', PrRowMark)
@@ -250,6 +263,49 @@ function PrLink({ href, children, title, attributes, open }: LinkProps) {
   return (
     <a {...attributes} href={href} title={said} target="_blank" rel="noreferrer" className={['github-link', attributes?.className].filter(Boolean).join(' ')}
       onClick={(e) => { if (e.metaKey || e.ctrlKey) { e.preventDefault(); void open(true) } }}>
+      {pr && <PrGlyph state={pr.state} size={12} />}{children}
+    </a>
+  )
+}
+
+// ── `@pr:` mentions ──────────────────────────────────────────────────────────────────────────────────────────────
+/** Ahead of every open pull request: the thread's own. */
+const ATTACHED = 1e15
+
+/**
+ * What `@pr:` offers where the composer is: the thread's pull requests (newest first), then the open ones of the
+ * repository its folder is in (gh's, through the machine, newest first). Those failing to come, the thread's alone.
+ */
+async function mentionable({ machine, cwd, thread }: ComposerWhere): Promise<MentionItem[]> {
+  const items = new Map<string, MentionItem>()
+  for (const pr of thread ? prsOf(thread) : []) {
+    const ref = parsePr(pr.url)
+    if (ref) items.set(ref.key, { id: mentionIdOf(ref), label: `#${pr.number}${pr.title ? ` ${pr.title}` : ''}`, detail: `${pr.repo} · this thread's`, order: ATTACHED + pr.at })
+  }
+  const folder = thread?.cwd ?? cwd.trim()
+  if (folder && has(machine, `ext:${about.name}`)) {
+    try {
+      const { prs } = await call<OpenPrs>(machine.id, OPEN_PRS, { cwd: folder })
+      for (const pr of prs) {
+        const ref = parsePr(pr.url)
+        if (ref && !items.has(ref.key)) items.set(ref.key, { id: mentionIdOf(ref), label: `#${pr.number} ${pr.title}`, detail: `${ref.owner}/${ref.repo}${pr.draft ? ' · draft' : ''}`, order: pr.number })
+      }
+    } catch (error) {
+      console.error(`github: listing the open pull requests of ${folder} to mention one failed:`, error)
+    }
+  }
+  return [...items.values()]
+}
+
+/** A sent `@pr:` mention: a link to the pull request's pane, with its state where a thread here has it. */
+function PrMentionLink({ href, children, attributes, open }: LinkProps) {
+  const ref = prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))
+  const where = useWhereIs(ref?.key)
+  const pr = where[0]?.pr
+  return (
+    <a {...attributes} href={ref?.url ?? href} title={[ref && `${ref.owner}/${ref.repo}#${ref.number}`, pr && spell(pr)].filter(Boolean).join('\n')}
+      className={['github-link', attributes?.className].filter(Boolean).join(' ')}
+      onClick={(e) => { e.preventDefault(); void open(false).then((failed) => { if (failed) console.error(`github: opening ${href} failed: ${failed}`) }) }}>
       {pr && <PrGlyph state={pr.state} size={12} />}{children}
     </a>
   )

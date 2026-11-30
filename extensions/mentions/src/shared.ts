@@ -2,7 +2,7 @@
 // `@path/to/file`, `@"a path with spaces"`, and an extension's things: `@<kind>:<id>`, `@<kind>:"<id with spaces>"`), and
 // the block the daemon half sends with a message that has some, which the UI half finds again to draw the mentions as
 // links.
-import { mentionHref, type ExtensionAbout } from '@superego/protocol'
+import { mentionHref, mentionRef, type ExtensionAbout } from '@superego/protocol'
 
 export const about = {
   name: 'mentions', version: '1.1.0', api: '^5.16', title: 'Mentions', group: 'thread',
@@ -77,10 +77,10 @@ export function replaceMentions(text: string, refs: ReadonlySet<string>, swap: (
 }
 
 /** How a path is written in a mention: bare, or quoted when it has a space or a character that would end it. */
-export const fileRef = (path: string) => /[\s"'`()[\]{}<>,;]/.test(path) || /[.:!?]$/.test(path) ? `@"${path}"` : `@${path}`
+export const fileRef = (path: string) => mentionRef('file', path)
 
 /** How a thread is written in a mention: by id, and by its machine's name when that isn't the machine the message goes to. */
-export const threadRef = (id: string, machine?: string) => `@thread:${machine ? `${machine}/` : ''}${id}`
+export const threadRef = (id: string, machine?: string) => mentionRef('thread', machine ? `${machine}/${id}` : id)
 
 /** The block sent with a message that mentions something: opens with this line. */
 const OPEN = '<mentions>'

@@ -1,7 +1,8 @@
 // Threads' pull requests (run by `test/look.sh <dir> github`), from a stand-in gh (showcase/github-setup.mjs): a thread
 // that opens one (its `gh pr create` attaching it, its link drawn with its state; its checks failing and changes asked
 // for later, notices in the thread), and threads with one attached by hand in every state. Shot in light and dark, into
-// $SUPEREGO_SHOWCASE_OUT: the thread's notices; the window with the pull-request pane beside the thread; the title
+// $SUPEREGO_SHOWCASE_OUT: the thread's notices; the window with the pull-request pane beside the thread; its header's
+// @ and the mention it puts in the composer; the title
 // bar's chip in each state; its menu; a row pointed at, with its card; the pane alone (its description, then scrolled to
 // its conversation); its Files (a diff with a review comment at its line, a folded lockfile and a huge file, then the
 // huge one shown; what's text to select, a drag over a diff's lines, the selection dropped as they're scrolled away);
@@ -67,6 +68,27 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`github-pane-${theme}`, pane)
   }
+  // Its header's @ (Add to message): pointed at, then pressed, the pull request's mention in the thread's composer where
+  // its caret was, the composer given the keyboard.
+  const head = `document.querySelector('.github-pane').closest('[data-column]').querySelector('.panes__tab')`
+  await t.check(`${head}.querySelector('.panes__mention')?.getAttribute('aria-label') === 'Add acme/ledger#418 to message'`, "github: the pane's @ in its header")
+  await t.hover('.panes__mention')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-pane-header-${theme}`, head)
+  }
+  await t.type('.thread .composer textarea, .composer textarea', 'Look at  please')
+  await run(`document.querySelector('.composer textarea').setSelectionRange(8, 8)`)
+  await run(`document.querySelector('.panes__mention').click()`)
+  await until(`document.querySelector('.composer textarea').value === 'Look at @pr:acme/ledger#418 please'`, 'the mention in the composer')
+  await t.check(`document.activeElement === document.querySelector('.composer textarea')`, 'github: the composer has the keyboard')
+  const composer = `({ getBoundingClientRect: () => { const c = document.querySelector('.composer').getBoundingClientRect(); const p = document.querySelector('.github-pane').closest('[data-column]').querySelector('.panes__tab').getBoundingClientRect(); return { x: c.left - 16, y: Math.min(c.top, p.top) - 8, width: p.right - c.left + 24, height: c.bottom - Math.min(c.top, p.top) + 24 } } })`
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-pane-mention-${theme}`, composer)
+  }
+  await t.type('.composer textarea', '')
+
   // Its description and conversation, further down: the description unfolded, the pane scrolled to the conversation.
   await until(`Boolean(document.querySelector('.github-talk'))`, 'the conversation', 30_000)
   await run(`document.querySelector('.github-folded__more')?.click()`)

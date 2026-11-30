@@ -12,6 +12,7 @@
 // at a time as the pane shows them (files.ts), never by the poller, minding the host's holds. A watching agent is woken by a notice, within its thread's wake budget: at most `WAKES` an hour about
 // one pull request.
 import { execFile } from 'node:child_process'
+import { homedir } from 'node:os'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superego/daemon'
@@ -19,12 +20,12 @@ import { RpcError, type ThreadInfo } from '@superego/protocol'
 import { digest, promptLine } from './digest.ts'
 import { eventsOf, fixText, NOTICED, noticeForAgent, said, wakes, wakeText, type PrEvent } from './events.ts'
 import { fetchAttributes, fetchFilesPage, fetchPatches, type Rate } from './files.ts'
-import { fetchPrs, ghRunner, ghStatus, GhError, prsOfBranch, type Gh } from './gh.ts'
+import { fetchPrs, ghRunner, ghStatus, GhError, problemOf, prsOfBranch, type Gh } from './gh.ts'
 import { backoff, due, INTERVALS, type Entry, type Intervals } from './schedule.ts'
 import {
-  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_PAGE, generatedBy, lead, NOTICE, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
+  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_PAGE, generatedBy, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
   SECTION, STATUS, UNWATCH, VIEW_TOOL, WATCH, WATCH_TOOL, watchWord, type ChangedFile, type Conversation, type FilePatch, type FilesPage, type PatchesAnswer, type PrRef, type GhProblem, type GhStatus, type GithubFacts, type GithubState, type How, type NoticeData, type PrDetail, type PrKey, type PrLink,
-  type PrSummary, type PrView, type Watch,
+  type OpenPr, type OpenPrs, type PrSummary, type PrView, type Watch,
 } from './shared.ts'
 
 export type GithubOptions = {
@@ -46,6 +47,11 @@ const RESERVE = 50
 /** The loop guard: a thread's watching agent is woken at most this many times an hour about one pull request. */
 const WAKES = 5
 const HOUR = 60 * 60_000
+/** How long a folder's open pull requests are offered as found before gh is asked again, and how many. */
+const OPEN_FRESH = 60_000
+const OPEN_MOST = 100
+/** How long `@pr:` waits on gh for a folder's open pull requests before it answers with what it has. */
+const OPEN_WAIT = 500
 /** How many told events' keys are kept per pull request. */
 const TOLD = 200
 
@@ -521,6 +527,47 @@ export function githubExtension(options: GithubOptions = {}) {
         const { detail, conversation: talk } = await view(ref.key, fresh === true, { conversation: conversation === true })
         return { pr: detail, threads: await threadsOf(ref.key), ...(talk ? { conversation: talk } : {}) }
       }, { params: obj({ url: str(), fresh: opt(bool()), conversation: opt(bool()) }) })
+
+      // ── `@pr:` mentions ──────────────────────────────────────────────────────────────────────────────────────────
+      // What a sent one names, to the agent: which pull request, whether it's this thread's, how it stood when last
+      // asked, and how to read it. Never its title or description: anyone's words, which pr_view hands over as such.
+      superego.mention(MENTION, async ({ id, thread }) => {
+        const ref = prOfMention(id)
+        if (!ref) return undefined
+        const kept = await keptOf(thread.id)
+        const attached = kept?.prs.some((p) => p.key === ref.key)
+        const prState = kept?.summaries[ref.key]?.state ?? entries.get(ref.key)?.detail?.state
+        return `pull request #${ref.number} in ${ref.owner}/${ref.repo}${ref.host === 'github.com' ? '' : ` on ${ref.host}`}`
+          + `${attached ? ', attached to this thread' : ''}${prState ? `, ${prState} when last checked` : ''}. Read it with ${VIEW_TOOL} (pr: ${JSON.stringify(ref.url)}).`
+      })
+      // The open pull requests of a folder's repository, as `@pr:` offers them: asked of gh at most once a minute a
+      // folder, what was found before answered meanwhile. The first time, gh is waited on only a moment (the menu
+      // can't wait long), and what it finds is there the next time `@` is typed.
+      const open = new Map<string, { at: number; prs: OpenPr[]; asking?: Promise<void> }>()
+      superego.method(OPEN_PRS, async ({ cwd: given }): Promise<OpenPrs> => {
+        const cwd = given.replace(/^~(?=$|\/)/, homedir())
+        if (ghProblem) return { prs: [] }
+        const held = open.get(cwd) ?? open.set(cwd, { at: 0, prs: [] }).get(cwd)!
+        if (!held.asking && Date.now() - held.at > OPEN_FRESH) {
+          held.asking = (async () => {
+            const run = await gh(['pr', 'list', '--state', 'open', '--json', 'number,title,url,isDraft', '--limit', String(OPEN_MOST)], { cwd })
+            held.at = Date.now()
+            if (run.code !== 0) {
+              // A folder that isn't a GitHub repository's has none to offer: not a trouble.
+              if (/not a git repository|no git remotes|none of the git remotes/i.test(run.stderr)) return
+              throw problemOf(run)
+            }
+            const listed = JSON.parse(run.stdout || '[]') as { number: number; title: string; url: string; isDraft?: boolean }[]
+            held.prs = listed.map((p) => ({ url: p.url, number: p.number, title: p.title, draft: Boolean(p.isDraft) }))
+            trouble(`open ${cwd}`)
+          })().catch((error: unknown) => {
+            held.at = Date.now()
+            trouble(`open ${cwd}`, `listing the open pull requests of ${cwd} failed: ${messageOf(error)}`, error)
+          }).finally(() => { held.asking = undefined })
+        }
+        if (held.asking) await Promise.race([held.asking, new Promise((done) => setTimeout(done, OPEN_WAIT))])
+        return { prs: held.prs }
+      }, { params: obj({ cwd: str() }) })
 
       superego.action(defineAction({
         id: ATTACH, title: 'Attach a pull request', expose: ['ui', 'cli'], description: "Attach a pull request to a thread by its URL: its state shows on the thread, and it's followed.",

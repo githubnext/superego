@@ -24,10 +24,19 @@ export const mentionable = (id: string) => typeof id === 'string' && id.length >
  * How a mention of `id` (of `kind`) is written: `@<kind>:<id>`, or `@<kind>:"<id>"` when the id has a space, a
  * bracket, quote or comma, or ends in a full stop, colon, `!` or `?` (which a sentence would take as its own). Throws
  * for an id no mention can hold (empty, or with a `"` or a line break).
+ *
+ * The Mentions extension's own kinds are written as `@` writes them: a `file` or `folder` by its path alone (`@src/a.ts`,
+ * `@"my notes/plan.md"`), a `thread` by its id (`@thread:42`), or its machine's name and its id (`@thread:workbox/42`).
  */
 export function mentionRef(kind: string, id: string): string {
   if (!mentionable(id)) throw new Error(`A mention can't name ${JSON.stringify(id)}: an id needs a character, and no quote or line break`)
-  return /[\s"'`()[\]{}<>,;]/.test(id) || /[.:!?]$/.test(id) ? `@${kind}:"${id}"` : `@${kind}:${id}`
+  const quoted = /[\s"'`()[\]{}<>,;]/.test(id) || /[.:!?]$/.test(id)
+  if (kind === 'file' || kind === 'folder') return quoted ? `@"${id}"` : `@${id}`
+  if (kind === 'thread') {
+    if (!/^(?:[\w.-]+\/)?[\w-]+$/.test(id)) throw new Error(`A thread mention can't name ${JSON.stringify(id)}: a thread's id, after its machine's name and a slash if need be`)
+    return `@thread:${id}`
+  }
+  return quoted ? `@${kind}:"${id}"` : `@${kind}:${id}`
 }
 
 /**

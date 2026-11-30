@@ -28,6 +28,12 @@ if (args[0] === 'auth' && args[1] === 'status') {
 if (!world.login) fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (args[0] === 'pr' && args[1] === 'list') {
   if (world.listFailing) fail(world.listFailing)
+  // A repository's open ones (`--state open`, no `--head`): every open one GitHub holds here, newest first.
+  if (!args.includes('--head')) {
+    const open = Object.values(world.prs ?? {}).filter((p) => p.state === 'OPEN').sort((a, b) => b.number - a.number)
+    out(JSON.stringify(open.map((p) => ({ number: p.number, title: p.title, url: p.url, isDraft: Boolean(p.isDraft) }))))
+    process.exit(0)
+  }
   const branch = args[args.indexOf('--head') + 1]
   out(JSON.stringify((world.branches?.[branch] ?? []).map((url, i) => ({ url, createdAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() }))))
   process.exit(0)

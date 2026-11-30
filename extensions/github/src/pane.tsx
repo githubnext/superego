@@ -8,14 +8,14 @@
 // thread's summary of it changes.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  factsOf, has, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, useAllThreads, useDispatch, useMachines, useMethod, useSelection, useTabNote,
+  factsOf, has, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, useAllThreads, useDispatch, useMachines, useMethod, usePaneMention, useSelection, useTabNote,
   type PaneProps, type ThreadInfo,
 } from '@superego/app/ui'
 import { SegmentedControl, type SegmentedOption } from '@superego/ui'
 import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
 import { showTab, useTab, type Tab } from './tabs.ts'
-import { about, parsePr, problemText, REFRESH, PR, type Check, type Conversation, type GithubFacts, type PrDetail, type PrView, type Remark, type ReviewBy } from './shared.ts'
+import { about, MENTION, mentionIdOf, parsePr, problemText, REFRESH, PR, type Check, type Conversation, type GithubFacts, type PrDetail, type PrView, type Remark, type ReviewBy } from './shared.ts'
 
 /** A check's time: "4m 41s", "38s". */
 const took = (check: Check) => {
@@ -63,6 +63,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const [refreshing, setRefreshing] = useState<string | false>(false)
   const tab = useTab(ref?.url ?? url)
   const pr = data?.pr
+  usePaneMention(ref ? { kind: MENTION, id: mentionIdOf(ref), title: `${ref.owner}/${ref.repo}#${ref.number}` } : undefined)
   useTabNote(pr ? <Road pr={pr} small /> : null, pr ? `${pr.state}/${pr.checks}/${pr.review}/${pr.mergeable}` : '')
   if (!ref) return <PaneMessage>Not a pull request's URL: {url || '(none)'}</PaneMessage>
   if (error) return <PaneMessage>{error.message}</PaneMessage>

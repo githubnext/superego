@@ -7,7 +7,7 @@ import type { ExtensionAbout } from '@superego/protocol'
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.1.0', api: '^5.21', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.2.0', api: '^5.23', title: 'GitHub', group: 'beside',
   description: "A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane. Uses this machine's gh.",
   panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
 } satisfies ExtensionAbout
@@ -25,6 +25,8 @@ export const PR = 'github.pr'
 /** Reads: a page of a pull request's files changed (`FilesPage`), and a few files' patches (`PatchesAnswer`). */
 export const FILES = 'github.files'
 export const PATCHES = 'github.patches'
+/** A read: the open pull requests of the repository a folder is in, as `@pr:` offers them (`OpenPrs`). */
+export const OPEN_PRS = 'github.open'
 /** A live value: this machine's `gh`, as Settings says it (`GhStatus`). */
 export const STATUS = 'github.status'
 /** Its settings section, drawn by the UI half. */
@@ -58,6 +60,27 @@ export function parsePr(url: string): PrRef | undefined {
   const key = `${host.toLowerCase()}/${owner}/${repo}#${Number(number)}`
   return { key, url: `https://${host}/${owner}/${repo}/pull/${Number(number)}`, host: host.toLowerCase(), owner, repo, number: Number(number) }
 }
+
+/**
+ * The kind of mention that names a pull request: `@pr:owner/repo#123` (on github.com), `@pr:host/owner/repo#123` (on
+ * another host). Sent, it's drawn as a `pr:<id>` link, which opens it in the pane.
+ */
+export const MENTION = 'pr'
+
+/** How a mention names a pull request: `owner/repo#123`, its host first where that isn't github.com. */
+export const mentionIdOf = (ref: Pick<PrRef, 'host' | 'owner' | 'repo' | 'number'>) =>
+  `${ref.host === 'github.com' ? '' : `${ref.host}/`}${ref.owner}/${ref.repo}#${ref.number}`
+
+/** The pull request a mention names (`mentionIdOf`), or undefined when it names none. */
+export function prOfMention(id: string): PrRef | undefined {
+  const m = /^(?:([\w.-]+(?::\d+)?)\/)?([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(id.trim())
+  return m ? parsePr(`https://${m[1] ?? 'github.com'}/${m[2]}/${m[3]}/pull/${m[4]}`) : undefined
+}
+
+/** An open pull request of a folder's repository, as `@pr:` offers it: its title is for the menu only. */
+export type OpenPr = { url: string; number: number; title: string; draft: boolean }
+/** `OPEN_PRS`' answer: the repository's open pull requests, newest first (none yet while gh is first asked). */
+export type OpenPrs = { prs: OpenPr[] }
 
 /** Every pull request a text names, each once, in order. */
 export function prsIn(text: string): PrRef[] {

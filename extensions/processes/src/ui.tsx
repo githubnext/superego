@@ -5,7 +5,7 @@
 // its Restart under it); `process:<id>` links open it in the pane; the process_* tools have rows.
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import {
-  call, defineUiExtension, factsOf, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, useDispatch, useValue,
+  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, useDispatch, usePaneMention, useValue,
   type EntryProps, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
 import {
@@ -14,7 +14,7 @@ import {
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
 import {
-  about, ended, endedHow, LIST, live, OUTPUT, PANE, READ, REPORT, SCHEME, span, titleOf, TROUBLE,
+  about, ended, endedHow, LIST, live, MENTION, OUTPUT, PANE, READ, REPORT, SCHEME, span, titleOf, TROUBLE,
   type OutputMark, type OutputSlice, type ProcessFacts, type ProcessInfo, type ReportData,
 } from './shared.ts'
 
@@ -25,6 +25,15 @@ export default defineUiExtension({
     superego.slot('thread.badge', ProcessesMark)
     superego.pane(PANE, { title: 'Processes', icon: TerminalIcon, component: ProcessesPane, menu: true })
     superego.entry(REPORT, Report)
+    // `@process:` offers the thread's processes (and its folder's), the live ones first.
+    superego.composer.mention({
+      kind: MENTION, title: 'Processes', icon: TerminalIcon,
+      async list({ machine, thread }) {
+        if (!thread || !has(machine, `ext:${about.name}`)) return []
+        const list = await call<ProcessInfo[]>(machine.id, 'processes.list', { thread: thread.id })
+        return list.map((p) => ({ id: p.id, label: shownTitle(p), detail: p.state, keywords: p.command, order: (live(p.state) ? 1e15 : 0) + (p.startedAt ?? 0) }))
+      },
+    })
     superego.link({
       match: `${SCHEME}:`,
       open(href, { machine, thread }) {
@@ -203,10 +212,11 @@ function ProcessesPane({ machine, thread, pane }: PaneProps) {
   const act = useAct(machine)
   const now = useNow()
   const asked = (pane.params as { id?: string } | undefined)?.id
+  const selected = list && (list.find((p) => p.id === asked) ?? list.find((p) => p.state === 'failed' && !p.seen) ?? list.find((p) => live(p.state)) ?? list[0])
+  usePaneMention(selected ? { kind: MENTION, id: selected.id, title: shownTitle(selected) } : undefined)
   if (machine.state !== 'connected') return <PaneMessage>{machine.label} is offline.</PaneMessage>
   if (!list) return <PaneMessage>Loading…</PaneMessage>
-  if (!list.length) return <><Problems machine={machine} act={act} /><PaneMessage>No processes. An agent starts one with process_start.</PaneMessage></>
-  const selected = list.find((p) => p.id === asked) ?? list.find((p) => p.state === 'failed' && !p.seen) ?? list.find((p) => live(p.state)) ?? list[0]!
+  if (!list.length || !selected) return <><Problems machine={machine} act={act} /><PaneMessage>No processes. An agent starts one with process_start.</PaneMessage></>
   const pick = (id: string) => act('pane.update', { thread: thread.id, pane: pane.id, params: { id } })
   // Scope headings only once a folder's process is among them.
   const folders = list.some((p) => 'folder' in p.owner)

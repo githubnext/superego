@@ -47,8 +47,9 @@ export function addToComposer(where: Where, item: ComposerItem) {
 const inserted = new Map<string, string[]>()
 
 /**
- * Put `text` in the draft of `thread` on `machine`, after what's typed, and give its composer the keyboard (once it
- * shows, if it doesn't yet): an identifier picked in Inspect mode, say.
+ * Put `text` in the draft of `thread` on `machine`, where its caret was left (in place of what was selected; after
+ * what's typed, if it never had one), and give its composer the keyboard (once it shows, if it doesn't yet): an
+ * identifier picked in Inspect mode, a pane's mention (`usePaneMention`), say.
  */
 export function insertInComposer(where: Where, text: string) {
   const key = keyOf(where)
@@ -63,6 +64,19 @@ export function takeInserted(where: Where): string[] {
   const texts = inserted.get(key) ?? []
   inserted.delete(key)
   return texts
+}
+
+/**
+ * `typed` with `words` put in from `start` to `end` (what was selected goes), a space from the word before and one
+ * after (as a completion leaves it, to type on), and where the caret goes: after that space.
+ */
+export function insertWords(typed: string, start: number, end: number, words: string): { text: string; caret: number } {
+  const from = Math.max(0, Math.min(start, typed.length))
+  const to = Math.max(from, Math.min(end, typed.length))
+  const before = typed.slice(0, from)
+  const after = typed.slice(to)
+  const put = `${before && !/\s$/.test(before) ? ' ' : ''}${words}${/^\s/.test(after) ? '' : ' '}`
+  return { text: before + put + after, caret: from + put.length + (/^ /.test(after) ? 1 : 0) }
 }
 
 /** Set what a thread's composer holds: taken off as it's sent or removed, put back when sending failed. */

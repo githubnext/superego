@@ -12,7 +12,7 @@ import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'
 import { checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
 import {
-  about, ended, endedHow, LIST, linkTo, live, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
+  about, ended, endedHow, LIST, linkTo, live, MENTION, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
   type OutputMark, type ReportData, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
 } from './shared.ts'
 
@@ -378,6 +378,16 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         },
       }))
 
+      // `@process:<id>`: which process, whose, and how it stands; its output is the agent's to read.
+      superego.mention(MENTION, async ({ id, thread }) => {
+        await fromLoaded
+        const record = runner.records.get(id)
+        if (!record) return undefined
+        const whose = 'thread' in record.owner ? (lineOf(thread.id).includes(record.owner.thread) ? "this thread's" : `thread ${record.owner.thread}'s`)
+          : 'folder' in record.owner ? (record.owner.folder === thread.cwd ? "this thread's folder's" : `the folder ${record.owner.folder}'s`) : "the machine's"
+        return `${JSON.stringify(titleOf(record))}, ${whose}, ${record.state}${record.exitCode !== undefined && record.exitCode !== null && ended(record.state) ? ` (exit code ${record.exitCode})` : ''}. `
+          + `Read its output with process_logs (id: ${JSON.stringify(record.id)}).`
+      })
       superego.method('processes.list', async ({ thread, folder, all }) => {
         await fromLoaded
         if (all) return [...runner.records.values()].map(infoOf)

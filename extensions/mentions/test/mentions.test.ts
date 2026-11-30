@@ -108,6 +108,12 @@ describe("an extension's things, as written", () => {
     expect(mentionRef('note', 'plan.')).toBe('@note:"plan."')
     expect(() => mentionRef('note', 'say "hi"')).toThrow(/can't name/)
     expect(() => mentionRef('note', '')).toThrow(/can't name/)
+    // The Mentions extension's own kinds, as `@` writes them.
+    expect(mentionRef('file', 'src/a.ts')).toBe('@src/a.ts')
+    expect(mentionRef('folder', 'my notes')).toBe('@"my notes"')
+    expect(mentionRef('thread', '42')).toBe('@thread:42')
+    expect(mentionRef('thread', 'workbox/42')).toBe('@thread:workbox/42')
+    expect(() => mentionRef('thread', 'a b')).toThrow(/thread mention/)
     expect(mentionHref('canvas', 'Fox & Rhino')).toBe('canvas:Fox%20%26%20Rhino')
   })
   it('finds them in a message, bare and quoted, not in code, not in an address, without the sentence\'s full stop', () => {

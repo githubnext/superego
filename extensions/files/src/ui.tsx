@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, Picker, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
-  useRegistry, useSelection,
+  usePaneMention, useRegistry, useSelection,
   type EditorSlotProps, type MachineEntry, type PaneProps, type Store, type ViewProps,
 } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
@@ -171,6 +171,8 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
   const dispatch = useDispatch()
   const path = ((pane.params as { path?: string } | undefined)?.path ?? '').replace(/\/+$/, '')
+  // The thread's own folder is where the agent is already: nothing to name.
+  usePaneMention(path ? { kind: 'folder', id: path } : undefined)
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   /** The row last clicked, and the folder new things go in from there. */
   const [selected, setSelected] = useState<{ path: string; in: string }>()

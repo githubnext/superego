@@ -232,3 +232,35 @@ describe('mention sources', () => {
     expect(seen.map((s) => s.kind)).toEqual(['note'])
   })
 })
+
+describe('words put in from elsewhere (a pane\'s mention)', async () => {
+  const { insertWords } = await import('../src/renderer/composer-items.ts')
+  it('goes where the caret was, a space either side, the caret after', () => {
+    expect(insertWords('', 0, 0, '@pr:acme/app#7')).toEqual({ text: '@pr:acme/app#7 ', caret: 15 })
+    expect(insertWords('Look at', 7, 7, '@a.ts')).toEqual({ text: 'Look at @a.ts ', caret: 14 })
+    expect(insertWords('Look at  and fix', 8, 8, '@a.ts')).toEqual({ text: 'Look at @a.ts and fix', caret: 14 })
+    expect(insertWords('Look at and fix', 7, 7, '@a.ts')).toEqual({ text: 'Look at @a.ts and fix', caret: 14 })
+    expect(insertWords('Lookat', 4, 4, '@a.ts')).toEqual({ text: 'Look @a.ts at', caret: 11 })
+  })
+  it('replaces what was selected', () => {
+    expect(insertWords('Look at this one', 8, 12, '@a.ts')).toEqual({ text: 'Look at @a.ts one', caret: 14 })
+  })
+})
+
+describe("a pane's mention as the composer writes it", async () => {
+  const { paneMentionRef } = await import('../src/renderer/panes.tsx')
+  it("writes an extension's kind, and the Mentions extension's own as @ does", () => {
+    expect(paneMentionRef({ kind: 'pr', id: 'acme/app#7' }, '/work')).toEqual({ ref: '@pr:acme/app#7' })
+    expect(paneMentionRef({ kind: 'file', id: 'src/a.ts' }, '/work')).toEqual({ ref: '@src/a.ts' })
+    expect(paneMentionRef({ kind: 'file', id: 'my notes/plan.md' }, '/work')).toEqual({ ref: '@"my notes/plan.md"' })
+    expect(paneMentionRef({ kind: 'thread', id: '42' }, '/work')).toEqual({ ref: '@thread:42' })
+  })
+  it("names a file in the thread's folder by its path there, and none outside it", () => {
+    expect(paneMentionRef({ kind: 'file', id: '/work/src/a.ts' }, '/work/')).toEqual({ ref: '@src/a.ts' })
+    expect(paneMentionRef({ kind: 'folder', id: '/work/src' }, '/work')).toEqual({ ref: '@src' })
+    expect(paneMentionRef({ kind: 'file', id: '/etc/hosts' }, '/work')).toBeUndefined()
+  })
+  it("says why an id can't be mentioned", () => {
+    expect(paneMentionRef({ kind: 'note', id: 'say "hi"' }, '/work')).toEqual({ problem: expect.stringContaining("can't name") })
+  })
+})

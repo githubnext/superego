@@ -3,6 +3,7 @@
 import { readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { defineDaemonExtension } from '@superego/daemon'
 import { callTool, isRunning, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { processesExtension, WAKES } from '../src/daemon.ts'
 import { LIST, TROUBLE, type ProcessInfo } from '../src/shared.ts'
@@ -13,6 +14,16 @@ const list = (daemon: TestDaemon, thread: string) => daemon.call<ProcessInfo[]>(
 /** Output as a test expects it: without what an interactive `sh` with no terminal says first. */
 const plain = (text: string) => text.replace(/^.*no job control in this shell\n/gm, '')
 const one = async (daemon: TestDaemon, thread: string) => (await list(daemon, thread))[0]!
+/** What a thread's resolver of `@process:` says of a mention (the Mentions extension asks it so as a message is sent). */
+const asker = defineDaemonExtension({
+  name: 'asker',
+  setup(superego) {
+    superego.method('asker.process', async ({ thread, id }) => {
+      const resolve = superego.mentionResolver('process', await superego.threads.get(String(thread)))
+      return resolve ? (await resolve({ ref: `@process:${String(id)}`, id: String(id) })) ?? null : 'no resolver'
+    })
+  },
+})
 
 describe.skipIf(process.platform === 'win32')('processes', () => {
   it('starts a build for the agent, and wakes the thread with how it ended', async () => {
@@ -74,6 +85,19 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     expect(plain(all.text)).toMatch(/^one\n── done in \d+s ──\n\n── run 2 · \d\d:\d\d ──\none\n── done in \d+s ──$/)
     const run = await daemon.call<{ text: string }>('processes.read', { id: started.id, lines: 5 })
     expect(plain(run.text)).toMatch(/^one\n── done in \d+s ──$/)
+    await daemon.close()
+  })
+
+  it('says what a @process mention names: which process, whose, how it stands, and how to read it', async () => {
+    const daemon = await testDaemon({ extensions: [processes, asker] })
+    const thread = await daemon.thread()
+    const other = await daemon.thread()
+    const started = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command: 'exit 2', name: 'build' })
+    await daemon.call('processes.wait', { id: started.id, for: 'exit', timeout: 10 })
+    const said = (from: string, id: string) => daemon.call<string | null>('asker.process', { thread: from, id })
+    expect(await said(thread.id, started.id)).toBe(`"build", this thread's, failed (exit code 2). Read its output with process_logs (id: "${started.id}").`)
+    expect(await said(other.id, started.id)).toBe(`"build", thread ${thread.id}'s, failed (exit code 2). Read its output with process_logs (id: "${started.id}").`)
+    expect(await said(thread.id, 'p_00000000')).toBeNull()
     await daemon.close()
   })
 
