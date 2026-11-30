@@ -8,6 +8,7 @@ import IconBase from '@phosphor-icons/react/dist/lib/IconBase'
 
 export { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive'
 export { AtIcon } from '@phosphor-icons/react/dist/csr/At'
+export { GitMergeIcon } from '@phosphor-icons/react/dist/csr/GitMerge'
 export { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight'
 export { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp'
 export { CardsIcon } from '@phosphor-icons/react/dist/csr/Cards'

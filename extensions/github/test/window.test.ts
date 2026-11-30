@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // github in a window over a real daemon and a fake gh: what happened to a pull request, a notice in its thread (a glyph
 // and a headline, its "Fix it" asking the agent); and Watch… from the title bar's chip, its bell on the chip after. The
-// pane's @ putting its pull request in the composer, and what a `@pr:` mention tells the agent.
+// pane's @ putting its pull request in the composer, Ask to merge sending the agent a message naming it, and what a
+// `@pr:` mention tells the agent.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -53,6 +54,7 @@ it('draws a notice of failed checks, its Fix it asking the agent; Watch… from 
   // Watch…: both, saved; the chip rings its bell, and the menu says what it's watching.
   await ui.window!.click('.header__chip--menu')
   await ui.until(() => $$('.superego-menu__item').some((i) => i.textContent === 'Watch…'), 'its menu')
+  expect($$('.superego-menu__item').map((i) => i.textContent)).toContain('Ask to merge')
   await ui.window!.click('Watch…')
   await ui.until(() => Boolean($('.github-watch')), 'the Watch dialog')
   await ui.window!.click('.github-watch [aria-label="When it\'s reviewed"]')
@@ -94,6 +96,12 @@ it("puts the pane's pull request in the composer from its header's @, and names 
   await ui.until(() => box().value === 'Look at @pr:acme/app#7 and fix it', 'the mention put in')
   expect(document.activeElement).toBe(box())
   expect(box().selectionStart).toBe('Look at @pr:acme/app#7 '.length)
+
+  // Ask to merge: a message from the user naming it, which the agent takes as any request; the draft stays as it was.
+  await ui.until(() => $$('.pane-header__button').some((b) => b.textContent === 'Ask to merge'), 'Ask to merge, for an open one')
+  await ui.window!.click('Ask to merge')
+  await daemon.until(async () => (await daemon!.transcript(thread)).includes('echo: Merge @pr:acme/app#7'), 'the agent asked to merge it', 30_000)
+  expect(box().value).toBe('Look at @pr:acme/app#7 and fix it')
 
   // What the agent's told: which pull request, whether it's the thread's, how it stood; never its title.
   const said = (id: string) => daemon!.call<string | null>('asker.pr', { thread: thread.id, id })

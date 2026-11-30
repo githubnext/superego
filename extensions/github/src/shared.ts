@@ -1,7 +1,7 @@
 // What both halves of github agree on: what it is, how a pull request is named (its key, from its URL), what a thread
 // keeps of its pull requests (state) and shows (facts), what the pane reads, and the words and marks a pull request's
 // state is said with, in the window and to the agent alike.
-import type { ExtensionAbout } from '@superego/protocol'
+import { mentionRef, type ExtensionAbout } from '@superego/protocol'
 
 /** The kind of pane that shows one pull request: `{ url }`. */
 export const PANE = 'pull-request'
@@ -70,6 +70,12 @@ export const MENTION = 'pr'
 /** How a mention names a pull request: `owner/repo#123`, its host first where that isn't github.com. */
 export const mentionIdOf = (ref: Pick<PrRef, 'host' | 'owner' | 'repo' | 'number'>) =>
   `${ref.host === 'github.com' ? '' : `${ref.host}/`}${ref.owner}/${ref.repo}#${ref.number}`
+
+/**
+ * What Ask to merge sends the thread, as the user's words: the pull request by its mention, so the agent's told which
+ * one. It merges as the repository's own rules say, as for any request.
+ */
+export const mergeAsk = (ref: Pick<PrRef, 'host' | 'owner' | 'repo' | 'number'>) => `Merge ${mentionRef(MENTION, mentionIdOf(ref))}`
 
 /** The pull request a mention names (`mentionIdOf`), or undefined when it names none. */
 export function prOfMention(id: string): PrRef | undefined {

@@ -6,19 +6,20 @@
 // every one with how it came. Its own pane (`pull-request`). A pull request's URL in a message drawn with its state,
 // ⌘-click showing it beside. In ⌘K: attach one, show the thread's, go to any thread's. Settings: this machine's gh.
 // What happened to it (checks failed, a review, merged), the daemon half's notices in the thread: drawn here, a glyph
-// and a headline. Watch… (the chip's menu) wakes the thread's agent when its checks finish or it's reviewed.
+// and a headline. Watch… (the chip's menu) wakes the thread's agent when its checks finish or it's reviewed. Ask to
+// merge (the chip's menu, the pane) asks the agent to, in a message from the user naming it (`@pr:`).
 import { useState } from 'react'
 import {
   call, copyText, defineAction, has, defineUiExtension, Dialog, type EntryProps, factsOf, hasWebViews, HeaderChip, Menu, Picker, PromptDialog, score, ThreadBadge, ThreadMenuItem, useAllThreads,
   useDispatch, useMachines, useNarrow, useSelection, type ComposerWhere, type LinkProps, type MachineEntry, type MentionItem, type SettingsComponentProps, type SlotProps, type Store, type ThreadInfo, type UiApi,
   type WindowContext,
 } from '@superego/app/ui'
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch } from '@superego/ui'
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitMergeIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch } from '@superego/ui'
 import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
-  about, ATTACH, DETACH, howWord, lead, MENTION, mentionIdOf, NOTICE, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
+  about, ATTACH, DETACH, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
   type GhStatus, type GithubFacts, type NoticeData, type OpenPrs, type PrFact, type PrSummary, type Watch,
 } from './shared.ts'
 import './styles.css'
@@ -52,6 +53,15 @@ const run = (id: string, params: Record<string, unknown>, machine: string) => ap
 /** Something done from a menu: what went wrong said in the console and in a dialog. */
 const reported = (work: Promise<unknown>, what: string) => {
   work.catch((error: Error) => { console.error(`github: ${what} failed:`, error); asking.set({ failed: `${what} failed: ${error.message}` }) })
+}
+
+/**
+ * Ask the thread's agent to merge a pull request: a message from the user, after what it's doing if it's busy. Nothing
+ * merges here.
+ */
+export const askToMerge = (machine: string, thread: string, url: string) => {
+  const ref = parsePr(url)
+  if (ref) reported(run('thread.send', { thread, text: mergeAsk(ref), requestId: crypto.randomUUID(), whenBusy: 'followUp' }, machine), 'Asking to merge it')
 }
 
 /** Show a pull request beside a thread. */
@@ -179,6 +189,7 @@ function PrActions({ machine, thread, pr, separated }: { machine: MachineEntry; 
       <ThreadMenuItem icon={GlobeIcon} onClick={() => reported(run('pane.open', { thread: thread.id, kind: 'browser', params: { url: pr.url } }, machine.id), 'Opening it in a Browser pane')}>Open in Browser pane</ThreadMenuItem>
     )}
     <ThreadMenuItem icon={CopyIcon} onClick={() => reported(copyText(pr.url), 'Copying its URL')}>Copy URL</ThreadMenuItem>
+    {pr.state === 'open' && <ThreadMenuItem icon={GitMergeIcon} onClick={() => askToMerge(machine.id, thread.id, pr.url)}>Ask to merge</ThreadMenuItem>}
     {separated && <Menu.Separator />}
     <ThreadMenuItem icon={ArrowClockwiseIcon} onClick={() => reported(run(REFRESH, { pr: pr.url }, machine.id), 'Refreshing it')}>Refresh</ThreadMenuItem>
     {(pr.state === 'open' || pr.state === 'draft' || pr.watch) && (

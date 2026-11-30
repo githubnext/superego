@@ -15,6 +15,7 @@ import { SegmentedControl, type SegmentedOption } from '@superego/ui'
 import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
 import { showTab, useTab, type Tab } from './tabs.ts'
+import { askToMerge } from './ui.tsx'
 import { about, MENTION, mentionIdOf, parsePr, problemText, REFRESH, PR, type Check, type Conversation, type GithubFacts, type PrDetail, type PrView, type Remark, type ReviewBy } from './shared.ts'
 
 /** A check's time: "4m 41s", "38s". */
@@ -80,6 +81,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
     <PaneHeader>
       <SegmentedControl label="Show" className="github-pane__tabs" options={TABS} value={tab} onChange={(next) => showTab(pr.url, next)} />
       <PaneNote>{pr.repo}</PaneNote>
+      {pr.state === 'open' && <PaneButton onClick={() => askToMerge(machine.id, thread.id, pr.url)}>Ask to merge</PaneButton>}
       <PaneButton onClick={refresh} disabled={refreshing === '…'}>{refreshing === '…' ? 'Refreshing…' : 'Refresh'}</PaneButton>
       <PaneButton onClick={() => window.open(tab === 'files' ? `${pr.url}/files` : pr.url, '_blank', 'noopener,noreferrer')}>Open on GitHub</PaneButton>
     </PaneHeader>

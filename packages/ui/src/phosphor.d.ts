@@ -27,6 +27,7 @@ declare module '@phosphor-icons/react/dist/lib/IconBase' {
 
 declare module '@phosphor-icons/react/dist/csr/Archive' { export const ArchiveIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/At' { export const AtIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/GitMerge' { export const GitMergeIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ArrowClockwise' { export const ArrowClockwiseIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ArrowCircleUp' { export const ArrowCircleUpIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ArrowSquareOut' { export const ArrowSquareOutIcon: import('@phosphor-icons/react').Icon }
