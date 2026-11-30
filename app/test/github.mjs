@@ -58,7 +58,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
 
   // The window: the pane beside the thread.
   await t.call('pane.open', { thread: ids[MAIN], kind: 'pull-request', params: { url: URL(418) } })
-  await until(`document.querySelector('.github-pane')?.textContent.includes('To do')`, 'the pane', 30_000)
+  await until(`document.querySelector('.github-pane')?.textContent.includes('Checks')`, 'the pane', 30_000)
   await t.both('github-window')
 
   // The pane alone.

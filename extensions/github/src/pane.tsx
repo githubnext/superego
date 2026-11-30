@@ -1,10 +1,11 @@
-// github, UI half: the `pull-request` pane, one pull request beside a thread. It leads with what to fix (failing checks,
-// changes asked for, unresolved review comments, conflicts, in one list), then what's still running, with what's done
-// folded away (checks passed, reviews that ask nothing); then its conversation, as GitHub's Conversation tab has it
-// (comments and reviews with words, oldest first); and the threads that have it, on any machine. Its description under
-// its title. Long ones are folded to a few lines. Its tab carries the road to merge. Overview, or Files: its files
-// changed with their diffs (files.tsx). Drawn from the daemon's snapshot
-// (`github.pr`, with the conversation), read again as the thread's summary of it changes.
+// github, UI half: the `pull-request` pane, one pull request beside a thread. Its title, its state, author and branches;
+// a line of how it stands on its road to merge (tinted while something fails or changes are asked for); its
+// description, folded while long. Then a row each, label left: conflicts; checks (how many fail, run and passed, what
+// failed and what runs, what passed folded away); reviews (changes asked for, unresolved review comments, the rest);
+// the threads that have it, on any machine. Then its conversation, as GitHub's Conversation tab has it (comments and
+// reviews with words, oldest first). Its tab carries the road to merge. Overview, or Files: its files changed with
+// their diffs (files.tsx). Drawn from the daemon's snapshot (`github.pr`, with the conversation), read again as the
+// thread's summary of it changes.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   factsOf, has, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, useAllThreads, useDispatch, useMachines, useMethod, useSelection, useTabNote,
@@ -71,13 +72,8 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
     dispatch(REFRESH, { pr: url }, { machine: machine.id })
       .then(() => { setRefreshing(false); refetch() }, (failed: Error) => { console.error('github: refreshing failed:', failed); setRefreshing(failed.message) })
   }
-  const failing = pr.checkList.filter((c) => c.result === 'fail')
-  const running = pr.checkList.filter((c) => c.result === 'pending')
-  const passed = pr.checkList.filter((c) => c.result === 'pass' || c.result === 'skipped')
-  const asked = pr.reviews.filter((r) => r.verdict === 'changes')
-  const quiet = pr.reviews.filter((r) => r.verdict !== 'changes')
-  const todo = failing.length + asked.length + pr.comments.length + (pr.mergeable === 'conflicting' ? 1 : 0)
   const live = pr.state === 'open' || pr.state === 'draft'
+  const conflicting = live && pr.mergeable === 'conflicting'
   const where = machine.id === 'local' ? 'this machine' : machine.label
   const header = (
     <PaneHeader>
@@ -92,99 +88,131 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
     const files = has(machine, 'ext:github@^1.1') ? <FilesTab key={pr.url} machine={machine.id} pr={pr} /> : <PaneMessage>{machine.label}'s Superego is too old to list a pull request's files: update it.</PaneMessage>
     return <div className="github-pane is-files">{header}{files}</div>
   }
+  // The verdict's tint: red while something fails, orange while changes are asked for.
+  const tone = live && (pr.checks === 'failing' || conflicting) ? ' is-fail' : live && pr.reviews.some((r) => r.verdict === 'changes') ? ' is-changes' : ''
   return (
     <div className="github-pane">
       {header}
       <div className="github-pane__body superego-selectable">
-        <h1 className="github-pane__title">{pr.title || `${pr.repo}#${pr.number}`}</h1>
-        <div className="github-pane__sub">
-          <PrGlyph state={pr.state} size={13} />
-          <span className={`github-word is-${pr.state ?? 'unknown'}`}>{pr.state ? pr.state[0]!.toUpperCase() + pr.state.slice(1) : 'Unknown'}</span>
-          {pr.branch && <> · <code>{pr.branch}</code> → <code>{pr.base}</code></>}
-        </div>
+        <header className="github-pane__head">
+          <h1 className="github-pane__title">{pr.title || `${pr.repo}#${pr.number}`}</h1>
+          <div className="github-pane__sub">
+            <span className={`github-state is-${pr.state ?? 'unknown'}`}>
+              <PrGlyph state={pr.state} size={12} />
+              {pr.state ? pr.state[0]!.toUpperCase() + pr.state.slice(1) : 'Unknown'}
+            </span>
+            {pr.author && <span className="github-pane__author">{pr.author}</span>}
+            {pr.branch && <span className="github-pane__branches"><code className="github-branch">{pr.branch}</code> → <code className="github-branch">{pr.base}</code></span>}
+          </div>
+        </header>
         {pr.error && <div className="github-pane__problem">{problemText(pr.error, where)}</div>}
         {typeof refreshing === 'string' && refreshing !== '…' && <div className="github-pane__problem">Refreshing failed: {refreshing}</div>}
-        {data.conversation ? <Description text={data.conversation.body} />
-          : <div className="github-pane__problem">Its description and conversation couldn't be fetched{pr.error ? '' : ': try Refresh'}.</div>}
         {pr.state && (
-          <div className="github-pane__summary">
+          <div className={`github-pane__summary${tone}`}>
             <Road pr={pr} />
             <div><Summary pr={pr} /></div>
           </div>
         )}
+        {data.conversation ? <Description text={data.conversation.body} />
+          : <div className="github-pane__problem">Its description and conversation couldn't be fetched{pr.error ? '' : ': try Refresh'}.</div>}
 
-        {live && todo > 0 && <>
-          <h2 className="github-pane__h">To do <span>{todo}</span></h2>
-          {failing.map((c) => (
-            <div key={`check:${c.name}`} className="github-todo">
-              <CheckGlyph result="fail" />
-              <span className="github-todo__what">{c.name}</span>
-              <span className="github-todo__end">{took(c)}</span>
-              <small>Failed{c.url && <> · <a href={c.url} target="_blank" rel="noreferrer">its run</a></>}{c.runId && <> · <code>gh run view {c.runId} --log-failed</code></>}</small>
-            </div>
-          ))}
-          {pr.mergeable === 'conflicting' && (
-            <div className="github-todo"><CheckGlyph result="fail" /><span className="github-todo__what">Conflicts with {pr.base ?? 'its base'}</span><span /><small>Merge or rebase it to resolve them</small></div>
+        <div className="github-facts">
+          {conflicting && (
+            <Fact label="Conflicts">
+              <div className="github-todo"><CheckGlyph result="fail" /><span className="github-todo__what">Conflicts with {pr.base ?? 'its base'}</span><span /><small>Merge or rebase it to resolve them</small></div>
+            </Fact>
           )}
-          {asked.map((r) => (
-            <div key={`review:${r.who}`} className="github-todo">
-              <CommentGlyph />
-              <span className="github-todo__what">{r.who} requested changes</span>
-              <span className="github-todo__end">{r.at ? ago(r.at) : ''}</span>
-              {r.url && <small><a href={r.url} target="_blank" rel="noreferrer">the review</a></small>}
-            </div>
-          ))}
-          {pr.comments.map((c, i) => (
-            <div key={`comment:${i}`} className="github-todo">
-              <CommentGlyph />
-              <div className="github-todo__what github-todo__comment"><Markdown text={c.body} compact lines={4} /></div>
-              <span />
-              <small className="github-todo__where">
-                {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.path}{c.line ? `:${c.line}` : ''}</a> : <>{c.path}{c.line ? `:${c.line}` : ''}</>}
-                {' · '}{c.who}{c.outdated ? ' · outdated' : ''}
-              </small>
-            </div>
-          ))}
-        </>}
-
-        {live && running.length > 0 && <>
-          <h2 className="github-pane__h">Running <span>{running.length}</span></h2>
-          {running.map((c) => (
-            <div key={c.name} className="github-row"><CheckGlyph result="pending" /><span>{c.name}</span><span className="github-row__end">{c.startedAt ? `started ${ago(c.startedAt)}` : 'queued'}</span></div>
-          ))}
-        </>}
-
-        {(passed.length > 0 || quiet.length > 0 || (!live && (failing.length > 0 || asked.length > 0))) && <h2 className="github-pane__h">Done</h2>}
-        {!live && [...failing, ...running].map((c) => (
-          <div key={c.name} className="github-row"><CheckGlyph result={c.result} /><span>{c.name}</span><span className="github-row__end">{took(c)}</span></div>
-        ))}
-        {passed.length > 0 && (
-          <details className="github-fold">
-            <summary><CheckGlyph result="pass" /> {plural(passed.length, 'check')} passed</summary>
-            {passed.map((c) => (
-              <div key={c.name} className="github-row">
-                <CheckGlyph result={c.result} />
-                {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
-                <span className="github-row__end">{c.result === 'skipped' ? 'skipped' : took(c)}</span>
-              </div>
-            ))}
-          </details>
-        )}
-        {(live ? quiet : pr.reviews).map((r) => (
-          <div key={r.who} className="github-row">
-            <CommentGlyph tone={r.verdict === 'approved' ? 'approved' : r.verdict === 'changes' ? 'changes' : 'quiet'} />
-            <span>{r.who}</span>
-            <span className={`github-row__end${r.verdict === 'approved' ? ' github-word is-pass' : ''}`}>{verdictWord[r.verdict]}</span>
-          </div>
-        ))}
+          {pr.checkList.length > 0 && <Fact label="Checks"><Checks checks={pr.checkList} /></Fact>}
+          {(pr.reviews.length > 0 || pr.comments.length > 0 || live) && <Fact label="Reviews"><Reviews pr={pr} /></Fact>}
+          <Threads view={data} url={url} here={thread} machine={machine.id} />
+        </div>
 
         {data.conversation && <Talk pr={pr} conversation={data.conversation} />}
 
-        <Threads view={data} url={url} here={thread} machine={machine.id} />
         <div className="github-pane__meta">{pr.head && <>On <code>{pr.head.slice(0, 7)}</code> · </>}{pr.polledAt ? `updated ${ago(pr.polledAt)}` : 'not fetched yet'}</div>
       </div>
     </div>
   )
+}
+
+/** A row of the pane's facts: what it's about on the left, how it stands on the right. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="github-fact">
+      <h2 className="github-fact__label">{label}</h2>
+      <div className="github-fact__value">{children}</div>
+    </section>
+  )
+}
+
+/** Its checks: how many fail, run and passed in a line; what failed and what runs under it; what passed folded away. */
+function Checks({ checks }: { checks: Check[] }) {
+  const failing = checks.filter((c) => c.result === 'fail')
+  const running = checks.filter((c) => c.result === 'pending')
+  const passed = checks.filter((c) => c.result === 'pass' || c.result === 'skipped')
+  const counts = [
+    failing.length > 0 && <b key="f" className="github-word is-fail">{failing.length} failing</b>,
+    running.length > 0 && <b key="r" className="github-word is-pending">{running.length} running</b>,
+    passed.length > 0 && <span key="p">{passed.length} passed</span>,
+  ].filter(Boolean)
+  const passedRows = passed.map((c) => (
+    <div key={c.name} className="github-row">
+      <CheckGlyph result={c.result} />
+      {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
+      <span className="github-row__end">{c.result === 'skipped' ? 'skipped' : took(c)}</span>
+    </div>
+  ))
+  // All passed: the line itself unfolds them.
+  if (!failing.length && !running.length) {
+    return <details className="github-fold"><summary><CheckGlyph result="pass" /> {plural(passed.length, 'check')} passed</summary>{passedRows}</details>
+  }
+  return <>
+    <div className="github-fact__lead">{counts.flatMap((b, i) => i === 0 ? [b] : [' · ', b])}</div>
+    {failing.map((c) => (
+      <div key={c.name} className="github-todo">
+        <CheckGlyph result="fail" />
+        <span className="github-todo__what">{c.name}</span>
+        <span className="github-todo__end">{took(c)}</span>
+        <small>Failed{c.url && <> · <a href={c.url} target="_blank" rel="noreferrer">its run</a></>}{c.runId && <> · <code>gh run view {c.runId} --log-failed</code></>}</small>
+      </div>
+    ))}
+    {running.map((c) => (
+      <div key={c.name} className="github-row"><CheckGlyph result="pending" /><span>{c.name}</span><span className="github-row__end">{c.startedAt ? `started ${ago(c.startedAt)}` : 'queued'}</span></div>
+    ))}
+    {passed.length > 0 && <details className="github-fold"><summary>Show {passed.length} passed</summary>{passedRows}</details>}
+  </>
+}
+
+/** Its reviews: changes asked for first, then the unresolved review comments, then the rest; or none yet. */
+function Reviews({ pr }: { pr: PrDetail }) {
+  if (!pr.reviews.length && !pr.comments.length) return <div className="github-pane__none">Waiting for review</div>
+  const asked = pr.reviews.filter((r) => r.verdict === 'changes')
+  const rest = pr.reviews.filter((r) => r.verdict !== 'changes')
+  const review = (r: ReviewBy) => (
+    <div key={r.who} className="github-row">
+      <CommentGlyph tone={r.verdict === 'approved' ? 'approved' : r.verdict === 'changes' ? 'changes' : 'quiet'} />
+      <span className="github-row__who">{r.who}</span>
+      <span className={`github-row__end${r.verdict === 'approved' ? ' github-word is-pass' : r.verdict === 'changes' ? ' github-word is-changes' : ''}`}>
+        {r.url ? <a href={r.url} target="_blank" rel="noreferrer">{verdictWord[r.verdict]}</a> : verdictWord[r.verdict]}
+        {r.at ? <span className="github-row__when"> · {ago(r.at)}</span> : null}
+      </span>
+    </div>
+  )
+  return <>
+    {asked.map(review)}
+    {pr.comments.map((c, i) => (
+      <div key={`comment:${i}`} className="github-todo">
+        <CommentGlyph />
+        <div className="github-todo__what github-todo__comment"><Markdown text={c.body} compact lines={4} /></div>
+        <span />
+        <small className="github-todo__where">
+          {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.path}{c.line ? `:${c.line}` : ''}</a> : <>{c.path}{c.line ? `:${c.line}` : ''}</>}
+          {' · '}{c.who}{c.outdated && <> · <span className="github-badge">outdated</span></>}
+        </small>
+      </div>
+    ))}
+    {rest.map(review)}
+  </>
 }
 
 /**
@@ -232,11 +260,13 @@ const reviewWord: Record<ReviewBy['verdict'], string> = { approved: 'approved', 
 function Talk({ pr, conversation }: { pr: PrDetail; conversation: Conversation }) {
   const { remarks, earlier } = conversation
   if (!remarks.length && !earlier) return null
-  return <>
-    <h2 className="github-pane__h">Conversation <span>{remarks.length || ''}</span></h2>
-    {earlier > 0 && <a className="github-talk__earlier" href={pr.url} target="_blank" rel="noreferrer">Earlier comments on GitHub</a>}
-    {remarks.map((r, i) => <Said key={r.url ?? i} remark={r} />)}
-  </>
+  return (
+    <section className="github-talks">
+      <h2 className="github-pane__h">Conversation <span>{remarks.length || ''}</span></h2>
+      {earlier > 0 && <a className="github-talk__earlier" href={pr.url} target="_blank" rel="noreferrer">Earlier comments on GitHub</a>}
+      {remarks.map((r, i) => <Said key={r.url ?? i} remark={r} />)}
+    </section>
+  )
 }
 
 function Said({ remark: r }: { remark: Remark }) {
@@ -265,15 +295,16 @@ function Threads({ view, url, here, machine }: { view: PrView; url: string; here
   const archived = view.threads.filter((t) => t.archived && !live.some((l) => l.id === t.id)).map((t) => ({ machine, ...t }))
   const listed = [...live, ...archived]
   if (!listed.length) return null
-  return <>
-    <h2 className="github-pane__h">Threads</h2>
-    {listed.map((t) => (
-      <div key={`${t.machine}/${t.id}`} className="github-row">
-        {t.id === here.id || t.archived ? <span>{t.title}</span> : <button type="button" className="github-row__link" onClick={() => select({ machine: t.machine, thread: t.id })}>{t.title}</button>}
-        <span className="github-row__end">
-          {t.id === here.id ? 'This thread' : t.archived ? 'Archived' : machines.length > 1 ? machines.find((m) => m.id === t.machine)?.label : ''}
-        </span>
-      </div>
-    ))}
-  </>
+  return (
+    <Fact label="Threads">
+      {listed.map((t) => (
+        <div key={`${t.machine}/${t.id}`} className="github-row">
+          {t.id === here.id || t.archived ? <span>{t.title}</span> : <button type="button" className="github-row__link" onClick={() => select({ machine: t.machine, thread: t.id })}>{t.title}</button>}
+          <span className="github-row__end">
+            {t.id === here.id ? 'This thread' : t.archived ? 'Archived' : machines.length > 1 ? machines.find((m) => m.id === t.machine)?.label : ''}
+          </span>
+        </div>
+      ))}
+    </Fact>
+  )
 }

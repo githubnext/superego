@@ -5,6 +5,7 @@
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
 - A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
+- A pull request's pane is easier to scan: how it stands sits right under its title, then its checks, reviews and threads a row each.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.

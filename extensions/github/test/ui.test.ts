@@ -76,11 +76,16 @@ it('shows a pull request beside the thread, leading with what to fix', async () 
   expect(text).toContain('Mentions')
   expect(text).toContain('superego/mentions → main')
   expect(text).toContain('2 checks failing and alice requested changes.')
-  expect(text).toMatch(/To do\s*4/)
+  // A row each: its checks (what fails first, what passed folded), its reviews (changes asked for, then unresolved
+  // comments, then the rest), its threads.
+  const facts = [...pane.container.querySelectorAll('.github-fact__label')].map((l) => l.textContent)
+  expect(facts).toEqual(['Checks', 'Reviews', 'Threads'])
+  expect(text).toContain('Checks2 failing · 1 passed')
   expect(text).toContain('test (ubuntu-latest)4m 41s')
   expect(text).toContain('gh run view 42 --log-failed')
   expect(text).toContain('src/mentions.tsx:84 · alice')
-  expect(text).toContain('1 check passed')
+  expect(text).toContain('Show 1 passed')
+  expect(text).toContain('ReviewsaliceChanges requested')
   expect(text).toContain('bo-linCommented')
   expect(text).toContain('Earlier tryArchived')
   expect(text).toContain('On a1f3c9e · updated 30s ago')
@@ -110,6 +115,7 @@ it("says when a pull request's description and conversation couldn't be fetched,
       expect(text).toContain("Its description and conversation couldn't be fetched.")
     } else {
       expect(text).toContain('No description.')
+      expect(text).toContain('ReviewsWaiting for review')
       expect(text).not.toContain('Conversation')
     }
     await ui.unmount()

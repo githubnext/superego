@@ -74,19 +74,48 @@
 .github-settings__line.is-problem { color: var(--superego-status-error-text); }
 .github-settings__version { color: var(--superego-muted); }
 
-/* The pane: what to fix first, then what runs, then what's done, folded. */
-.github-pane { flex: 1; min-height: 0; overflow: auto; }
-.github-pane__body { padding: var(--superego-space-3) var(--superego-space-4) var(--superego-space-5); display: grid; gap: 6px; align-content: start; }
-.github-pane__title { margin: 0; font-size: calc(15px * var(--superego-text-scale, 1)); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-.github-pane__sub { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
-.github-pane__sub code { font-family: var(--superego-mono); font-size: 0.95em; color: var(--superego-text); }
+/* The pane: its title, state and branches; how it stands; its description; then a row each (label left), hairlines
+   between; then its conversation. No boxes but the verdict's quiet fill. */
+.github-pane { flex: 1; min-height: 0; overflow: auto; container-type: inline-size; }
+.github-pane__body { padding: var(--superego-space-4) var(--superego-space-4) var(--superego-space-5); display: grid; gap: 12px; align-content: start; }
+.github-pane__head { display: grid; gap: 8px; }
+.github-pane__title { margin: 0; font-size: calc(17.5px * var(--superego-text-scale, 1)); font-weight: 600; letter-spacing: -0.02em; line-height: 1.28; overflow-wrap: anywhere; }
+.github-pane__sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.github-pane__author { font-weight: 500; color: var(--superego-text); }
+.github-pane__branches { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; color: var(--superego-faint); }
+.github-branch { padding: 1px 6px; border-radius: 5px; background: var(--superego-code-chip); font-family: var(--superego-mono); font-size: 11.5px; color: var(--superego-text); overflow-wrap: anywhere; }
+
+/* Its state, a pill tinted in its colour: the colour's text on a wash of it reads in light and dark alike. */
+.github-state { --github-state: var(--superego-muted); display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--github-state) 13%, transparent); color: var(--github-state); font-weight: 600; font-size: var(--superego-text-sm); }
+.github-state .github-glyph { color: inherit; }
+.github-state.is-open { --github-state: var(--github-open); }
+.github-state.is-merged { --github-state: var(--github-merged); }
+.github-state.is-closed { --github-state: var(--github-closed); }
+.github-state.is-draft, .github-state.is-unknown { background: var(--superego-fill); }
+
 .github-pane__problem { padding: 8px 10px; border-radius: var(--superego-radius); background: color-mix(in srgb, var(--superego-status-error) 10%, transparent); color: var(--superego-status-error-text); }
-.github-pane__summary { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 10px 12px; border-radius: var(--superego-radius); background: var(--superego-fill); }
+.github-pane__summary { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--superego-radius); background: var(--superego-fill); }
+.github-pane__summary.is-fail { background: color-mix(in srgb, var(--superego-status-error) 9%, transparent); }
+.github-pane__summary.is-changes { background: color-mix(in srgb, var(--superego-status-blocked) 11%, transparent); }
 .github-pane__summary b { font-weight: 500; }
-.github-pane__h { display: flex; justify-content: space-between; margin: 14px 0 2px; font-size: var(--superego-text-sm); font-weight: 500; color: var(--superego-muted); }
-.github-pane__h span { color: var(--superego-faint); font-weight: 400; }
-.github-pane__meta { margin-top: 14px; color: var(--superego-faint); font-size: var(--superego-text-sm); }
-.github-pane__meta code { font-family: var(--superego-mono); }
+.github-pane__h { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: var(--superego-text-sm); font-weight: 500; color: var(--superego-muted); }
+.github-pane__h span { color: var(--superego-faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+.github-pane__meta { color: var(--superego-faint); font-size: var(--superego-text-sm); font-variant-numeric: tabular-nums; }
+.github-pane__meta code { font-family: var(--superego-mono); font-size: 11px; }
+
+/* Its facts: a label on the left, how it stands on the right, a hairline over each; one column in a narrow pane. */
+.github-facts { display: grid; }
+.github-facts:empty { display: none; }
+.github-fact { display: grid; grid-template-columns: 88px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; padding: 8px 0; border-top: 1px solid var(--superego-line); }
+.github-fact__label { margin: 0; font-size: var(--superego-text-sm); font-weight: 500; line-height: 24px; color: var(--superego-muted); }
+.github-fact__value { display: grid; gap: 1px; min-width: 0; align-content: start; }
+.github-fact__lead { line-height: 24px; color: var(--superego-muted); font-variant-numeric: tabular-nums; }
+.github-fact__lead b { font-weight: 500; }
+.github-fact__value > .github-pane__none { line-height: 24px; }
+@container (max-width: 420px) {
+  .github-fact { grid-template-columns: minmax(0, 1fr); }
+  .github-fact__label { line-height: 20px; }
+}
 
 .github-word.is-fail, .github-word.is-closed { color: var(--github-fail); }
 .github-word.is-changes { color: var(--github-changes); }
@@ -107,13 +136,19 @@
 .github-todo a:hover, .github-row a:hover { text-decoration: underline; }
 
 .github-row { display: flex; align-items: center; gap: 8px; min-height: 24px; }
-.github-row__end { margin-left: auto; color: var(--superego-faint); font-size: var(--superego-text-sm); font-variant-numeric: tabular-nums; }
+.github-row > :not(.github-row__end, svg) { min-width: 0; overflow-wrap: anywhere; }
+.github-row__who { font-weight: 500; }
+.github-row__when { color: var(--superego-faint); }
+.github-row__end a { color: inherit; }
+.github-badge { padding: 0 5px; border-radius: 4px; background: var(--superego-fill); font-family: var(--superego-font); font-size: 10.5px; color: var(--superego-muted); }
+.github-row__end { flex: none; margin-left: auto; color: var(--superego-faint); font-size: var(--superego-text-sm); font-variant-numeric: tabular-nums; }
 .github-row__link { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-link, var(--superego-accent)); cursor: default; text-align: start; }
 .github-row__link:hover { text-decoration: underline; }
 .github-fold summary { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--superego-muted); cursor: default; list-style: none; }
 .github-fold summary::-webkit-details-marker { display: none; }
 .github-fold summary::before { content: '›'; width: 8px; color: var(--superego-faint); transition: rotate .12s; }
 .github-fold[open] summary::before { rotate: 90deg; }
+.github-fold summary .github-check { margin-left: -2px; }
 .github-fold .github-row { padding-left: 16px; }
 
 .github-check { flex: none; }
@@ -137,21 +172,24 @@
 .github-notice__detail { padding-left: 20px; color: var(--superego-muted); overflow-wrap: anywhere; }
 
 /* Its description and conversation: others' words, folded while long, "Show more" under them. */
-.github-pane__description { display: grid; margin-top: 6px; padding-bottom: 4px; border-bottom: 1px solid var(--superego-border); }
+.github-pane__description { display: grid; max-width: 66ch; line-height: 1.58; }
+.github-pane__description .md { line-height: inherit; }
 .github-pane__none { color: var(--superego-faint); font-size: var(--superego-text-sm); }
 .github-folded { position: relative; overflow: hidden; overflow-wrap: anywhere; }
 .github-folded.is-folded { mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent); }
 .github-folded__more { justify-self: start; padding: 2px 0; border: 0; background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-link, var(--superego-accent)); cursor: default; }
 .github-folded__more:hover { text-decoration: underline; }
-.github-talk { display: grid; gap: 2px; padding: 6px 0; }
-.github-talk + .github-talk { border-top: 1px solid var(--superego-border); }
+.github-talks { display: grid; padding-top: 8px; border-top: 1px solid var(--superego-line); }
+.github-talk { display: grid; gap: 4px; padding: 10px 0; }
+.github-talk + .github-talk { border-top: 1px solid var(--superego-line); }
 .github-talk__head { display: flex; align-items: center; gap: 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .github-talk__head b { font-weight: 500; color: var(--superego-text); }
 .github-talk__when { margin-left: auto; color: var(--superego-faint); font-variant-numeric: tabular-nums; }
 .github-talk__when a, .github-talk__earlier { color: inherit; text-decoration: none; }
 .github-talk__when a:hover, .github-talk__earlier:hover { text-decoration: underline; }
-.github-talk__earlier { color: var(--superego-link, var(--superego-accent)); font-size: var(--superego-text-sm); }
-.github-talk__body { padding-left: 22px; display: grid; }
+.github-talk__earlier { justify-self: start; padding: 4px 0; color: var(--superego-link, var(--superego-accent)); font-size: var(--superego-text-sm); }
+.github-talk__body { padding-left: 20px; display: grid; max-width: 66ch; line-height: 1.55; }
+.github-talk__body .md { line-height: inherit; }
 
 /* Files: a bar of counts, then every file and its diff in one scroll (@pierre/diffs' own, in its shadow DOM). */
 .github-pane.is-files { display: flex; flex-direction: column; overflow: hidden; }
