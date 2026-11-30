@@ -145,6 +145,8 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await run(`[...document.querySelectorAll('.agent-ui-waiting button')].find((b) => b.textContent.includes('Go on')).click()`)
   await until(`document.body.textContent.includes('Export works')`, 'the second run done', 60_000)
   if (!(await results()).includes("which the agent doesn't type")) t.fail('the password field wasn\'t refused')
+  // Export sits past the narrow pane's edge: clicked where it shows, the page scrolled to it.
+  if (!(await results()).includes('Clicked button \\"Export CSV\\"')) t.fail("the export wasn't clicked")
   if (await viewOf().executeJavaScript(`document.querySelector('input[type=password]').value`)) t.fail('something was typed into the password field')
   await until(`document.querySelectorAll('.browser-strip__img').length >= 3`, 'the filmstrip with its stills')
   for (const theme of ['light', 'dark']) {

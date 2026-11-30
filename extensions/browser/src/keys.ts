@@ -1,6 +1,8 @@
 // A key as the agent names it (`Enter`, `Meta+A`, `ArrowDown`, `a`), as DevTools' key events for it
 // (`Input.dispatchKeyEvent`): what the page sees as the user pressing it. Editing shortcuts on a Mac take a command
-// too (`selectAll`), as Chromium's own key bindings would give them.
+// too (`selectAll`), as Chromium's own key bindings would give them. None that copies, cuts or pastes, on any platform:
+// the clipboard is the user's (the app refuses them too).
+import { clipboardKey } from '@superego/protocol'
 
 /** A key's events: down (with text, if it types), up. */
 export type KeyPress = { key: string; code: string; keyCode: number; text?: string; modifiers: number; commands?: string[] }
@@ -27,8 +29,12 @@ const NAMED: Record<string, { key: string; code: string; keyCode: number; text?:
 }
 for (let n = 1; n <= 12; n++) NAMED[`f${n}`] = { key: `F${n}`, code: `F${n}`, keyCode: 111 + n }
 
-/** The editing commands Chromium binds to ⌘ and a key on a Mac: without them a dispatched ⌘A selects nothing. */
-const MAC_COMMANDS: Record<string, string> = { a: 'selectAll', c: 'copy', x: 'cut', v: 'paste', z: 'undo' }
+/**
+ * The editing commands Chromium binds to ⌘ and a key on a Mac (⌘⇧ for redo): without them a dispatched ⌘A selects
+ * nothing. Not the clipboard's (⌘C, ⌘X, ⌘V).
+ */
+const MAC_COMMANDS: Record<string, string> = { a: 'selectAll', z: 'undo' }
+const MAC_SHIFT_COMMANDS: Record<string, string> = { z: 'redo' }
 
 /** `combo` (`Meta+A`, `Shift+Tab`, `Enter`, `a`) as a key press; why not, for what isn't one. */
 export function keyPress(combo: string, mac = true): KeyPress | { error: string } {
@@ -58,6 +64,9 @@ export function keyPress(combo: string, mac = true): KeyPress | { error: string 
       ...(modifiers & ~8 ? {} : { text: letter ? shifted : char }),
     }
   } else return { error: `"${name}" isn't a key: name one as Enter, Tab, Escape, ArrowDown, Backspace, a single character, with modifiers as Meta+A` }
-  const command = mac && modifiers === 4 ? MAC_COMMANDS[press.key.toLowerCase()] : undefined
+  if (clipboardKey({ key: press.key, code: press.code, windowsVirtualKeyCode: press.keyCode, modifiers })) {
+    return { error: `${combo} copies, cuts or pastes, and the clipboard is the user's: type the text itself (browser_type)` }
+  }
+  const command = !mac ? undefined : modifiers === 4 ? MAC_COMMANDS[press.key.toLowerCase()] : modifiers === (4 | 8) ? MAC_SHIFT_COMMANDS[press.key.toLowerCase()] : undefined
   return command ? { ...press, commands: [command] } : press
 }

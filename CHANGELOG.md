@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **The agent can use a Browser pane's page** (local pages for now): read it, click, type and take screenshots, in your sight. Click in the page or press Take over to take it back.
+- **The agent can use a Browser pane's page** (local pages for now): read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
+- The agent never touches another site framed in a local page, password, code or card fields, or your clipboard, and opens no windows in your browser.
 - Beside its panes, a thread keeps its reading width, and the panes fill the rest of the window.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.

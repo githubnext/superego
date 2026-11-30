@@ -3,7 +3,8 @@
 // gave before it went elsewhere, says to read it again.
 import { expect, it } from 'vitest'
 import type { Json } from '@superego/protocol'
-import { Driver, type DrivenPage } from '../src/driver.ts'
+import { PAGE_EVENTS, RpcError } from '@superego/protocol'
+import { Driver, UNTRUSTED, type DrivenPage } from '../src/driver.ts'
 import type { AXNode } from '../src/snapshot.ts'
 
 const ax = (nodes: [number, string, string][]): AXNode[] => [
@@ -56,7 +57,7 @@ it('clicks an element at its centre once nothing covers it, and says what change
   const outcome = await driver.click('e6')
   const mouse = page.sent.filter(([m]) => m === 'Input.dispatchMouseEvent').map(([, p]) => [p.type, p.x, p.y])
   expect(mouse).toEqual([['mouseMoved', 60, 40], ['mousePressed', 60, 40], ['mouseReleased', 60, 40]])
-  expect(outcome.text).toBe('Clicked button "Continue".\n+ heading "Welcome back" [ref=e2]\n- heading "Sign in" [ref=e2]\n- button "Continue" [ref=e6]')
+  expect(outcome.text).toBe(`Clicked button "Continue".\n${UNTRUSTED}\n+ heading "Welcome back" [ref=e2]\n- heading "Sign in" [ref=e2]\n- button "Continue" [ref=e6]`)
   expect(outcome.target).toBe('button "Continue"')
   expect(outcome.crop).toEqual({ data: 'AAAA', mimeType: 'image/jpeg' })
 })
@@ -81,4 +82,61 @@ it("won't type a password, and knows a ref from a page that's gone", async () =>
   tree = ax([[40, 'textbox', 'Email']])
   page.emit('Page.frameNavigated', { frame: { id: 'main', url: 'http://localhost:5173/next' } })
   await expect(driver.click('e4')).rejects.toThrow("e4 isn't on the page now")
+})
+
+it("says the page's words are the page's, and shows no secret field's value", async () => {
+  const nodes: AXNode[] = [
+    { nodeId: 'root', role: { value: 'RootWebArea' }, name: { value: 'Pay' }, backendDOMNodeId: 1, childIds: ['4', '5', '6'] },
+    { nodeId: '4', parentId: 'root', role: { value: 'textbox' }, name: { value: 'Email' }, value: { value: 'me@example.com' }, backendDOMNodeId: 4 },
+    { nodeId: '5', parentId: 'root', role: { value: 'textbox' }, name: { value: 'Code' }, value: { value: '123456' }, backendDOMNodeId: 5 },
+    { nodeId: '6', parentId: 'root', role: { value: 'textbox' }, name: { value: 'Card' }, value: { value: '4242 4242 4242 4242' }, backendDOMNodeId: 6 },
+  ]
+  const page = fakePage({
+    ...common(() => nodes, () => 4),
+    'DOM.describeNode': (p) => ({ node: { nodeName: 'INPUT', attributes: p.backendNodeId === 5 ? ['autocomplete', 'one-time-code'] : p.backendNodeId === 6 ? ['autocomplete', 'cc-number'] : ['type', 'email'] } }),
+  })
+  const { text } = await new Driver(page, { mac: true }).snapshot()
+  expect(text.split('\n').slice(1)).toEqual([UNTRUSTED, 'textbox "Email" [ref=e4] value="me@example.com"', 'textbox "Code" [ref=e5] value=•••', 'textbox "Card" [ref=e6] value=•••'].map((l, i) => i ? `- ${l}` : l))
+})
+
+it("forgets what the last page said as it goes to another, and says what the page wasn't let do", async () => {
+  let tree = ax([[6, 'button', 'Continue']])
+  const page = fakePage(common(() => tree, () => 16))
+  const driver = new Driver(page, { mac: true })
+  await driver.snapshot()
+  page.emit('Runtime.consoleAPICalled', { type: 'error', args: [{ value: 'from the old page' }] })
+  page.emit('Page.frameNavigated', { frame: { id: 'main', url: 'http://localhost:5173/next' } })
+  tree = ax([[16, 'button', 'Continue']])
+  page.emit(PAGE_EVENTS.blocked, { what: 'window', url: 'https://github.com' })
+  page.emit(PAGE_EVENTS.blocked, { what: 'navigation', url: 'https://accounts.google.com' })
+  const outcome = await driver.click('e16')
+  expect(outcome.text).not.toContain('from the old page')
+  expect(outcome.text).toContain("The page tried to open https://github.com in a new window: not opened (the agent doesn't open windows in the user's browser).")
+  expect(outcome.text).toContain('The page tried to go to https://accounts.google.com: stopped, as only pages on this computer or its network can be used.')
+})
+
+it("leaves a still out, quietly, where it would show another site's frame; a page that doesn't answer isn't an element not drawn", async () => {
+  const page = fakePage({
+    ...common(() => ax([[6, 'button', 'Continue']]), () => 6),
+    'Page.captureScreenshot': () => { throw new RpcError('not_local', 'The screenshot would show a frame of another site\'s') },
+  })
+  const driver = new Driver(page, { mac: true })
+  await driver.snapshot()
+  expect(await driver.still()).toBeUndefined()
+  page.send = async (method) => { if (method === 'DOM.scrollIntoViewIfNeeded') throw new RpcError('timeout', "The page didn't answer DOM.scrollIntoViewIfNeeded in 10s."); return {} as never }
+  await expect(driver.click('e6')).rejects.toThrow("didn't answer")
+})
+
+it('clicks an element the view is scrolled to, where it shows, looking at that point in the document', async () => {
+  const page = fakePage({
+    ...common(() => ax([[23, 'button', 'Export CSV']]), () => 23),
+    // Scrolled 54 across: the button's right edge at the view's, its box partly beyond it.
+    'Page.getLayoutMetrics': () => ({ cssVisualViewport: { pageX: 54, pageY: 0, clientWidth: 380, clientHeight: 600 } }),
+    'DOM.getContentQuads': () => ({ quads: [[300, 160, 420, 160, 420, 220, 300, 220]] }),
+  })
+  const driver = new Driver(page, { mac: true })
+  await driver.snapshot()
+  await driver.click('e23')
+  expect(page.sent.find(([m]) => m === 'DOM.getNodeForLocation')![1]).toMatchObject({ x: 394, y: 190 })
+  expect(page.sent.filter(([m]) => m === 'Input.dispatchMouseEvent').map(([, p]) => [p.x, p.y])[0]).toEqual([340, 190])
 })

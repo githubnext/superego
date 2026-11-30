@@ -21,6 +21,7 @@
 // page, as a click into the page does. The window's shortcuts (⌃Tab, ⌘W) still work from inside it, and take it out.
 import { createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref } from 'react'
 import type { BridgeWebView, WebViewEvent, WebViewPartition, WebViewRect, WebViewState } from '../shared/bridge.ts'
+import { BRING_FORWARD } from './focus.ts'
 import { holdWebView, type HeldWebView, type PaneRef, type WebViewAsk } from './kept-web-views.ts'
 
 /**
@@ -191,6 +192,13 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
     let failed = false
     const holding = holdWebView(pane, asked.current, (event) => {
       if (event.type === 'settled') placer.current?.settled()
+      // The agent is to act in it: its pane brought forward (from behind a stack, a maximized pane) and into view, as
+      // the pane's focus would, without taking the focus. Only a pane drawn here (in the thread shown) hears it.
+      if (event.type === 'reveal') {
+        const column = el.closest<HTMLElement>('[data-column]')
+        column?.dispatchEvent(new Event(BRING_FORWARD, { bubbles: true }))
+        requestAnimationFrame(() => (column ?? el).scrollIntoView({ inline: 'nearest', block: 'nearest' }))
+      }
       if (event.type === 'state') {
         failed = Boolean(event.state.error)
         setError(event.state.error)
@@ -226,7 +234,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
   }, [paneKey, partition])
   useEffect(() => { held.current?.ask(asked.current) }, [src, revision])
   useImperativeHandle(ref, () => ({
-    load: (url) => view()?.load(url), go: (by) => view()?.go(by), reload: () => view()?.reload(), stop: () => view()?.stop(), focus: () => enterRef.current(),
+    load: (url) => view()?.load(url), go: (by) => view()?.go(by), reload: () => view()?.reload('user'), stop: () => view()?.stop(), focus: () => enterRef.current(),
     reveal: (path) => view()?.reveal(path), answer: (allow) => view()?.answer(allow), drive: (op) => view()?.drive(op),
     run: async (fn, ...args) => {
       const page = view()

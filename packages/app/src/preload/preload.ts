@@ -80,7 +80,7 @@ function webView(url: string, partition: WebViewPartition, pane: WebViewPane | u
     place: (rect, shown) => op('place', rect, shown),
     load: (to) => op('load', to),
     go: (by) => op('go', by),
-    reload: () => op('reload'),
+    reload: (by) => op('reload', by ?? null),
     stop: () => op('stop'),
     focus: (on) => op('focus', on),
     reveal: (path) => op('reveal', path),

@@ -1,0 +1,30 @@
+// What counts as a page on this computer or its network (driven without asking), and which keys reach the clipboard.
+import { expect, it } from 'vitest'
+import { clipboardKey, localPage } from '../src/pages.ts'
+
+it('knows a local page from one elsewhere', () => {
+  const local = [
+    'http://localhost:5173/', 'http://app.localhost/', 'http://127.0.0.1:3000/', 'http://0.0.0.0:8080/', 'http://10.0.0.5/', 'http://192.168.1.20/',
+    'http://172.16.4.4/', 'http://169.254.1.1/', 'http://100.64.0.1/', 'http://100.127.255.254/', 'http://workbox:5173/', 'http://printer.local/',
+    'http://[::1]:5173/', 'http://[fd12:3456::1]/', 'http://[fe80::1]/', 'https://localhost:8443/',
+  ]
+  const elsewhere = [
+    'https://github.com/', 'http://localhost@evil.com/', 'http://evil.com/?localhost', 'http://100.128.0.1/', 'http://172.32.0.1/', 'http://8.8.8.8/',
+    'http://[2001:db8::1]/', 'blob:http://localhost:5173/uuid', 'view-source:http://localhost:5173/', 'file:///etc/passwd', 'data:text/html,hi',
+    'about:blank', 'javascript:alert(1)', 'not a url',
+  ]
+  for (const url of local) expect(localPage(url), url).toBe(true)
+  for (const url of elsewhere) expect(localPage(url), url).toBe(false)
+})
+
+it('knows the keys that copy, cut or paste on any platform', () => {
+  const META = 4, CTRL = 2, SHIFT = 8, ALT = 1
+  const yes = [
+    { key: 'v', code: 'KeyV', modifiers: META }, { key: 'c', modifiers: CTRL }, { code: 'KeyX', modifiers: META }, { windowsVirtualKeyCode: 86, modifiers: CTRL },
+    { key: 'V', code: 'KeyV', modifiers: META | SHIFT | ALT }, { key: 'Insert', modifiers: SHIFT }, { key: 'Insert', modifiers: CTRL }, { key: 'Delete', modifiers: SHIFT },
+    { key: 'Paste' }, { key: 'Copy' }, { key: 'Cut' },
+  ]
+  const no = [{ key: 'v' }, { key: 'v', modifiers: SHIFT }, { key: 'a', code: 'KeyA', modifiers: META }, { key: 'Delete' }, { key: 'Insert' }, { key: 'Enter', modifiers: CTRL }]
+  for (const event of yes) expect(clipboardKey(event), JSON.stringify(event)).toBe(true)
+  for (const event of no) expect(clipboardKey(event), JSON.stringify(event)).toBe(false)
+})

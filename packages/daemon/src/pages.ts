@@ -117,10 +117,16 @@ export class Pages {
       async send<T>(method: string, params?: Json): Promise<T> {
         if (session.abort.signal.aborted) throw ended()
         // The session ending meanwhile (the user took over) answers at once, whatever the app does with the command.
-        return await Promise.race([
-          within(host.call<T>('page.drive', { op: 'send', session: session.id, method, ...(params !== undefined ? { params } : {}) } satisfies PageDrive)),
-          new Promise<never>((_, reject) => session.abort.signal.addEventListener('abort', () => reject(ended()), { once: true })),
-        ])
+        let onAbort: (() => void) | undefined
+        try {
+          return await Promise.race([
+            within(host.call<T>('page.drive', { op: 'send', session: session.id, method, ...(params !== undefined ? { params } : {}) } satisfies PageDrive)),
+            new Promise<never>((_, reject) => {
+              onAbort = () => reject(ended())
+              session.abort.signal.addEventListener('abort', onAbort, { once: true })
+            }),
+          ])
+        } finally { if (onAbort) session.abort.signal.removeEventListener('abort', onAbort) }
       },
       on(method, listener) {
         let set = session.listeners.get(method)

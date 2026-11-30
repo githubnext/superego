@@ -587,6 +587,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     }
     /** The pages it holds (`pages.attach`): let go of at teardown. */
     const driven = new Set<PageSession>()
+    /** Pages (driving one, ending the user's take-over of one) are a bundled extension's, never a profile's. */
+    const refusePages = () => {
+      if (profiles || from.source === 'profile') throw new Error(`Extension ${extension.name}: only a bundled extension drives pages, not a profile's`)
+    }
     undo(() => Promise.all([...driven].map((session) => session.detach())), 'its pages')
     const api: DaemonApi = {
       app: options.app,
@@ -842,14 +846,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       pages: {
         async attach(pane) {
           life.live('a page')
-          if (profiles || from.source === 'profile') throw new Error(`Extension ${extension.name}: only a bundled extension drives pages, not a profile's`)
+          refusePages()
           const session = await later.pages().attach(pane)
           // Let go of as it's torn down, unless it ended already.
           driven.add(session)
           session.signal.addEventListener('abort', () => driven.delete(session), { once: true })
           return session
         },
-        handBack: (thread, pane) => later.pages().handBack(thread, pane),
+        // Ending the user's take-over is as much the app's rule as driving: bundled extensions only.
+        handBack: async (thread, pane) => { refusePages(); return later.pages().handBack(thread, pane) },
       },
     }
     /** Torn down: resolves once everything it undoes has finished (see `ended`). */

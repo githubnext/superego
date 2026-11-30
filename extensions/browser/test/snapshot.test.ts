@@ -1,7 +1,8 @@
 // The page as the agent reads it: the accessibility tree pruned to what a person would name, with refs on what can be
 // acted on; cut to its cap with a way to read the rest; and what changed between two reads.
 import { describe, expect, it } from 'vitest'
-import { attributesOf, diffLines, refsOf, renderTree, secretField, treeOf, type AXNode } from '../src/snapshot.ts'
+import { attributesOf, secretField } from '@superego/protocol'
+import { diffLines, refsOf, renderTree, treeOf, type AXNode } from '../src/snapshot.ts'
 import { keyPress } from '../src/keys.ts'
 
 let next = 0
@@ -80,6 +81,9 @@ describe('fields the agent never types in', () => {
     expect(secretField(attributesOf(['autocomplete', 'one-time-code']))).toBe(true)
     expect(secretField(attributesOf(['autocomplete', 'cc-number', 'type', 'text']))).toBe(true)
     expect(secretField(attributesOf(['type', 'email', 'autocomplete', 'email']))).toBe(false)
+    expect(secretField(attributesOf(['name', 'card_cvc']))).toBe(true)
+    expect(secretField(attributesOf(['id', 'otp']))).toBe(true)
+    expect(secretField(attributesOf(['name', 'cardholder']))).toBe(false)
   })
 })
 
@@ -87,6 +91,14 @@ describe('keyPress', () => {
   it('names keys as the page sees them, with a Mac editing command for ⌘A', () => {
     expect(keyPress('Enter')).toMatchObject({ key: 'Enter', keyCode: 13, text: '\r', modifiers: 0 })
     expect(keyPress('Meta+A')).toMatchObject({ key: 'a', code: 'KeyA', modifiers: 4, commands: ['selectAll'] })
+    expect(keyPress('Meta+Shift+Z')).toMatchObject({ commands: ['redo'] })
+    expect(keyPress('Meta+A', false)).not.toHaveProperty('commands')
+    // The clipboard is the user's: no key that copies, cuts or pastes, on any platform.
+    for (const combo of ['Meta+V', 'Meta+C', 'Meta+X', 'Control+V', 'Ctrl+C', 'Meta+Shift+Alt+V', 'Shift+Delete']) {
+      expect(keyPress(combo), combo).toEqual({ error: expect.stringContaining("the clipboard is the user's") })
+      expect(keyPress(combo, false), combo).toEqual({ error: expect.stringContaining("the clipboard is the user's") })
+    }
+    expect(keyPress('v')).toMatchObject({ key: 'v', text: 'v' })
     expect(keyPress('Shift+Tab')).toMatchObject({ key: 'Tab', modifiers: 8 })
     expect(keyPress('a')).toMatchObject({ key: 'a', text: 'a' })
     expect(keyPress('Hyper+X')).toEqual({ error: expect.stringContaining('modifier') })

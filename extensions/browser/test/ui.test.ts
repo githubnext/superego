@@ -108,7 +108,7 @@ it('shows a page in a view of its own on the desktop: placed over the pane, its 
   view!.listener!({ type: 'state', state: { ...state, url: 'http://localhost:5173/' } })
   await vi.waitFor(() => expect(button('Reload')).toBeTruthy())
   await pane.click('Reload')
-  expect(view!.ops).toContainEqual(['reload'])
+  expect(view!.ops).toContainEqual(['reload', 'user'])
   // Focused, the pane keeps the keyboard, and says so; Return gives it to the page.
   const box = pane.find('.web-view') as HTMLElement
   box.focus()

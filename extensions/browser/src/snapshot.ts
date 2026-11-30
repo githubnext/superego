@@ -1,8 +1,8 @@
 // The page as the agent reads it: Chromium's accessibility tree (DevTools' `Accessibility.getFullAXTree`), pruned to
 // what a person would name, as YAML-ish lines. Ignored nodes and nameless wrappers (`generic`, `none`) go, their
 // children taking their place; text folds into the element it names (a button's label) or stands as `text`. States
-// worth knowing stay (`checked`, `expanded`, `disabled`, `level`, a field's value; a password's as bullets, as Chromium
-// gives it). What can be acted on or is named gets a ref, `e<backendDOMNodeId>`: stable for the document (the same node
+// worth knowing stay (`checked`, `expanded`, `disabled`, `level`, a field's value; a secret field's as `•••`: a
+// password's, as Chromium gives it, and a one-time code's or a card's, as the Driver says which they are). What can be acted on or is named gets a ref, `e<backendDOMNodeId>`: stable for the document (the same node
 // keeps its ref across snapshots, so diffs read), and gone with it on navigation.
 //
 // A snapshot is capped (SNAPSHOT_CAP characters): past it, the tree is cut at a depth, each cut subtree saying how
@@ -42,7 +42,7 @@ const WRAPPERS = new Set(['generic', 'none', 'presentation', 'GenericContainer',
 /** Never shown, nor their children: a text node's boxes, the document's own scroll. */
 const DROPPED = new Set(['InlineTextBox'])
 /** Fields whose text is their value, said as `value=`: their text children say it again. */
-const FIELDS = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'TextField', 'textField'])
+export const FIELDS = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'TextField', 'textField'])
 /** Text, folded into what it names. */
 const TEXT = new Set(['StaticText', 'text'])
 /** The states shown, in this order. */
@@ -57,8 +57,14 @@ export const refOf = (backend: number) => `e${backend}`
 /** A ref's node: its backend DOM id, or nothing for what isn't one. */
 export const backendOf = (ref: string) => /^e(\d+)$/.exec(ref.trim()) ? Number(ref.trim().slice(1)) : undefined
 
-/** The tree, pruned, as lines; `url` turns links' addresses into paths when they're on the page's own origin. */
-export function treeOf(nodes: readonly AXNode[], options: { url?: string; root?: number } = {}): Line[] {
+/** A secret field's value, as a snapshot says it. */
+export const MASKED = '•••'
+
+/**
+ * The tree, pruned, as lines; `url` turns links' addresses into paths when they're on the page's own origin; the
+ * values of `secrets` (fields by their DOM ids: a one-time code's, a card's) are said as `•••`.
+ */
+export function treeOf(nodes: readonly AXNode[], options: { url?: string; root?: number; secrets?: ReadonlySet<number> } = {}): Line[] {
   const byId = new Map(nodes.map((n) => [n.nodeId, n]))
   const origin = options.url ? URL.parse(options.url)?.origin : undefined
   const start = options.root !== undefined ? nodes.find((n) => n.backendDOMNodeId === options.root) : nodes.find((n) => !n.parentId) ?? nodes[0]
@@ -94,7 +100,8 @@ export function treeOf(nodes: readonly AXNode[], options: { url?: string; root?:
     const ref = backend !== undefined && (actionable || name) ? refOf(backend) : undefined
     if (ref) parts.push(`[ref=${ref}]`)
     const value = clean(str(node.value?.value))
-    if (value && value !== label) parts.push(`value=${quote(value, 120)}`)
+    if (value && backend !== undefined && options.secrets?.has(backend)) parts.push(`value=${MASKED}`)
+    else if (value && value !== label) parts.push(`value=${quote(value, 120)}`)
     const href = str(props.get('url'))
     if (role === 'link' && href) parts.push(`→ ${origin && href.startsWith(origin) ? href.slice(origin.length) || '/' : href}`)
     return [{ depth, text: parts.join(' '), ...(ref ? { ref } : {}), children }]
@@ -193,18 +200,4 @@ export function diffLines(before: readonly Line[], after: readonly Line[], cap =
     length += line.length + 1
   }
   return kept.length < all.length ? `${kept.join('\n')}\n… and ${all.length - kept.length} more changes (browser_snapshot to read the page)` : kept.join('\n')
-}
-
-/** Whether a field takes what the agent must never type: a password, a one-time code, a card's number. */
-export function secretField(attributes: Record<string, string>): boolean {
-  const type = attributes.type?.toLowerCase()
-  const autocomplete = attributes.autocomplete?.toLowerCase() ?? ''
-  return type === 'password' || /\b(one-time-code|current-password|new-password)\b/.test(autocomplete) || /\bcc-/.test(autocomplete)
-}
-
-/** DevTools' flat attribute list (`[name, value, name, value…]`) as a record. */
-export function attributesOf(flatList: readonly string[] | undefined): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (let i = 0; i + 1 < (flatList?.length ?? 0); i += 2) out[flatList![i]!.toLowerCase()] = flatList![i + 1]!
-  return out
 }

@@ -9,7 +9,8 @@
 // isolated). A web page asks the user, in its pane, for the local network, the camera, the microphone and to
 // show notifications, as a browser does, and has them once they allow it (site-permissions.ts); anything else is
 // refused, and its pane says so. An artifact is the agent's file, not a website: it's refused everything.
-// A link that opens a window opens in the user's browser; a file it saves goes to the Downloads folder. Web pages share
+// A link that opens a window opens in the user's browser (not while the agent uses the page: pages.ts); a file it
+// saves goes to the Downloads folder. Web pages share
 // cookies and storage, kept between launches (`persist:browser`); an artifact's are its own, gone as the app quits.
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
@@ -74,6 +75,8 @@ type Held = AskingView & {
   settling?: ReturnType<typeof setTimeout>
   /** Placed in its window (shown, or drawn out of sight): only then does it answer input. */
   placed?: boolean
+  /** Shown where its pane is (not drawn out of sight while something's over it): in the user's sight. */
+  shown?: boolean
   /** Its pane's page, as the agent may drive it (pages.ts); none for a view that isn't a pane's page. */
   page?: PageHandle
 }
@@ -211,6 +214,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     if (pane) {
       entry.page = pages.add({
         contents, pane, placed: () => Boolean(entry.placed) && !window.browser.isDestroyed(),
+        shown: () => Boolean(entry.placed && entry.shown) && !window.browser.isDestroyed(),
         artifact: (at) => at.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`), tell: (event) => tell(entry, event),
       })
     }
@@ -229,23 +233,32 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     // Inspect Element always: what's previewed is most often what's being made.
     attachContextMenu(contents, { dev: true, window: () => window.browser })
     // A new window (a link to another tab, window.open) opens in the user's browser; an artifact's own file, in its place.
+    // Not while the agent has the page: it's the agent's click, and the user's browser has their sign-ins (it's told).
     contents.setWindowOpenHandler(({ url: to }) => {
       if (partition === 'artifact' && to.startsWith(`${ARTIFACT_SCHEME}:`)) void contents.loadURL(to)
-      else if (opensOutside(to)) void shell.openExternal(to)
+      else if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) void shell.openExternal(to)
       return { action: 'deny' }
     })
+    // Where the page goes itself (a link, a script, a redirect): the web; while the agent has it, only local pages.
     contents.on('will-navigate', (event, to) => {
-      if (mayNavigate(partition, to)) return
+      if (mayNavigate(partition, to)) {
+        if (!(entry.page?.mayGo(to) ?? true)) event.preventDefault()
+        return
+      }
       event.preventDefault()
-      if (opensOutside(to)) void shell.openExternal(to)
+      if (opensOutside(to) && (entry.page?.mayOpen(to) ?? true)) void shell.openExternal(to)
     })
-    contents.on('will-redirect', (event, to) => { if (!mayNavigate(partition, to)) event.preventDefault() })
+    contents.on('will-redirect', (event) => {
+      if (!event.isMainFrame) return
+      if (!mayNavigate(partition, event.url) || !(entry.page?.mayGo(event.url) ?? true)) event.preventDefault()
+    })
     // The window's shortcuts first (⌘W closes the pane, from inside it too), then a browser's own.
     contents.on('before-input-event', (event, input) => {
       if (window.takeKey(input)) return event.preventDefault()
       const key = browserKey(input, process.platform === 'darwin')
-      // A key the user pressed in the page (the agent's typing never comes this way): theirs from then, if it's driven.
-      if (!key && input.type === 'keyDown') entry.page?.input('key')
+      // A key the user pressed in the page, a browser's own too (the agent's typing never comes this way): theirs from
+      // then, if it's driven.
+      if (input.type === 'keyDown') entry.page?.input('key')
       if (!key) return
       event.preventDefault()
       if (key === 'reload') reload(entry)
@@ -300,7 +313,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     })
     contents.on('focus', () => tell(entry, { type: 'focus' }))
     // A click in the page takes it from the agent driving it (pages.ts tells the agent's own clicks apart).
-    contents.on('before-mouse-event', (_event, mouse) => { if (mouse.type === 'mouseDown') entry.page?.input('mouse') })
+    contents.on('before-mouse-event', (_event, mouse) => { if (mouse.type === 'mouseDown') entry.page?.input('mouse', { x: mouse.x, y: mouse.y }) })
     load(entry, url)
   }
 
@@ -339,7 +352,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
       switch (op) {
         case 'place': {
           const [rect, shown] = args as [WebViewRect | null, boolean]
-          if (!rect) { native.setVisible(false); view.placed = false; break }
+          if (!rect) { native.setVisible(false); view.placed = false; view.shown = false; break }
           // The page's CSS pixels, at its zoom, in the window's. Not shown, it's put off the window's top left corner at
           // its size, all but its last pixel, which the window's rounded corner hides: a page wholly off the window, or
           // hidden, isn't drawn, and a still of it would be of nothing, or of what it was.
@@ -351,12 +364,18 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
           emulate(view, rect)
           native.setVisible(true)
           view.placed = true
+          view.shown = shown
           break
         }
         case 'load': load(view, args[0] as string); break
-        case 'go': go(view, args[0] === -1 ? -1 : 1); break
-        case 'reload': reload(view); break
-        case 'stop': contents.stop(); break
+        // The toolbar's: the user's hand on the page, which takes it from the agent.
+        case 'go': view.page?.input('toolbar'); go(view, args[0] === -1 ? -1 : 1); break
+        case 'reload':
+          // The user's (the toolbar), or the pane's as its file changed (`revision`): only the user's takes the page.
+          if (args[0] === 'user') view.page?.input('toolbar')
+          reload(view)
+          break
+        case 'stop': view.page?.input('toolbar'); contents.stop(); break
         case 'focus':
           if (args[0]) contents.focus()
           else if (contents.isFocused()) window.contents.focus()
