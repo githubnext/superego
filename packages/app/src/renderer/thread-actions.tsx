@@ -6,6 +6,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { useProjects } from './state.tsx'
 import { isPinned } from './pins.ts'
+import { useShortcut } from './keys.ts'
 
 /** Pins the thread to the top of the sidebar, or unpins it: filled while it's pinned. Only a thread the sidebar lists. */
 export function PinButton({ machine, thread, className = '' }: { machine: MachineEntry; thread: ThreadInfo; className?: string }) {
@@ -23,9 +24,10 @@ export function PinButton({ machine, thread, className = '' }: { machine: Machin
 /** Puts the thread away (⌘⇧E): out of its project, its worktree kept. Not an extension's own hidden thread. */
 export function ArchiveButton({ machine, thread, className = '' }: { machine: MachineEntry; thread: ThreadInfo; className?: string }) {
   const dispatch = useRegistry().router.dispatch
+  const keys = useShortcut('thread.archive', machine.id)
   if (thread.hidden) return null
   return (
-    <IconButton label="Archive (⌘⇧E)" className={`thread__archive ${className}`} onClick={() => void dispatch('thread.archive', { thread: thread.id }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))}>
+    <IconButton label="Archive" keys={keys} className={`thread__archive ${className}`} onClick={() => void dispatch('thread.archive', { thread: thread.id }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))}>
       <ArchiveIcon size={14} aria-hidden />
     </IconButton>
   )

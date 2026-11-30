@@ -136,11 +136,14 @@ import type { ExtensionAbout } from './app.ts'
  * or `menu` in the ···) and `PaneTabs` (a segmented control, its choices radio rows), each with a `priority`
  * (`PANE_PRIORITY`); `PaneToolbar`, a pane's own bar under its tab that gives way the same; `data-keep` on what keeps
  * its room until they've gone.
+ * 5.32: tooltips: `Tooltip`'s `kind` (`'label'`, waiting; `'detail'`, at once) and `keys` (a shortcut, as keycaps);
+ * `IconButton`'s tooltip is a `Tooltip` (its `label`, with `keys`; `tooltip` for other words, `false` for none), as is
+ * `RailButton`'s; `Popover`'s `tooltipKind`; `useShortcut(id, machine)` finds a machine's action's.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.31.0'
+export const EXTENSION_API = '5.32.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

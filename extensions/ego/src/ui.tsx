@@ -69,7 +69,7 @@ function EgoButton({ place, chosen, beckon }: ViewProps<'window'> & { chosen: st
   const elsewhere = at !== 'local' && withEgo(machines).length > 1 ? machines.find((m) => m.id === at)?.label : undefined
   const label = `Ask ${agentName(app)}${elsewhere ? ` on ${elsewhere}` : ''}`
   return (
-    <RailButton label={label} title={keys ? `${label} (${keys})` : label} on={isEgo(thread)} className={`ego__button ${beckon && place === 'rail' ? 'ego__button--beckon' : ''}`}
+    <RailButton label={label} keys={keys} on={isEgo(thread)} className={`ego__button ${beckon && place === 'rail' ? 'ego__button--beckon' : ''}`}
       onClick={() => void dispatch(OPEN, {}, { source: place }).catch((error) => console.error(error))}>
       <CircleIcon size={18} aria-hidden />
     </RailButton>

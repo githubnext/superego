@@ -21,7 +21,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { mentionRef, type Pane, type ThreadInfo } from '@superego/protocol'
-import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
+import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, Tooltip, XIcon, type SegmentedOption } from '@superego/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, PANE_MAT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
@@ -990,7 +990,9 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
           </PaneItem>
         )}
         {onMaximize && <MaximizeButton label={label} title={title} keys={keys} maximized={Boolean(maximized)} inMenu={Boolean(view)} onMaximize={onMaximize} />}
-        <button className="panes__close" aria-label={`Close ${title}`} onClick={onClose}><XIcon size={12} aria-hidden /></button>
+        <Tooltip content="Close" keys={closeKeys} side="bottom">
+          <button className="panes__close" aria-label={`Close ${title}`} onClick={onClose}><XIcon size={12} aria-hidden /></button>
+        </Tooltip>
       </div>
       <div className="panes__body"><HeaderSlot.Provider value={{ at: slot, title }}>{children}</HeaderSlot.Provider></div>
     </div>
@@ -1008,9 +1010,11 @@ function MaximizeButton({ label, title, keys, maximized, inMenu, onMaximize }: {
   const Glyph = maximized ? CornersInIcon : CornersOutIcon
   const ref = useOverflowItem('maximize', { priority: PANE_PRIORITY.maximize, ...(inMenu ? {} : { row: <OverflowRow icon={Glyph}>{label}</OverflowRow>, hint: keys }) })
   return (
-    <button ref={ref} className="panes__maximize" aria-label={`${label} ${title}`} title={keys ? `${label} (${keys})` : label} onClick={onMaximize}>
-      <Glyph size={13} aria-hidden />
-    </button>
+    <Tooltip content={label} keys={keys} side="bottom">
+      <button ref={ref} className="panes__maximize" aria-label={`${label} ${title}`} onClick={onMaximize}>
+        <Glyph size={13} aria-hidden />
+      </button>
+    </Tooltip>
   )
 }
 
@@ -1029,10 +1033,12 @@ function AddToMessage({ title, onAdd, problem }: { title: string; onAdd?: () => 
     )
   }
   return (
-    <button type="button" className="panes__mention" aria-label={`Add ${title} to message`} title={`Add ${title} to message`}
-      onClick={(event) => { event.stopPropagation(); onAdd() }}>
-      <AtIcon size={14} aria-hidden />
-    </button>
+    <Tooltip content="Add to message" side="bottom">
+      <button type="button" className="panes__mention" aria-label={`Add ${title} to message`}
+        onClick={(event) => { event.stopPropagation(); onAdd() }}>
+        <AtIcon size={14} aria-hidden />
+      </button>
+    </Tooltip>
   )
 }
 

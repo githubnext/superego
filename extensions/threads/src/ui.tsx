@@ -24,7 +24,7 @@ import {
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
 import { rollup, statusLabel, statusShape, unread, type ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, Tooltip, TooltipProvider, XCircleIcon } from '@superego/ui'
+import { ArchiveIcon, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
 import './styles.css'
 import { ago } from './ago.ts'
 import { ThreadCard } from './card.tsx'
@@ -336,7 +336,7 @@ function ThreadRow({ machine, thread, selected, row, where, className = '', ...d
   const { select } = useSelection()
   const { pins } = useProjects()
   const dispatch = useDispatch()
-  const archiveKeys = useShortcut('thread.archive')
+  const archiveKeys = useShortcut('thread.archive', machine.id)
   const at = { machine: machine.id, thread: thread.id }
   const on = isPinned(pins, at)
   const shape = statusShape(thread.status, thread.quiet)
@@ -591,13 +591,12 @@ function ThreadsRail({ open, sidebarHidden, show }: SidebarRailProps) {
     })).filter((group) => group.threads.length),
   ]
   return (
-    <TooltipProvider>
-      <Tooltip content={!open ? `Show Threads${tabKeys ? ` (${tabKeys})` : ''}` : `${hidden ? 'Show sidebar' : 'Hide sidebar'}${toggleKeys ? ` (${toggleKeys})` : ''}`} side="right">
-        <RailButton label="Threads" className="threads-rail__button" on={open} onClick={click}>
-          <ChatsIcon size={18} aria-hidden />
-          {badge && <span className={`threads-rail__badge threads-rail__badge--${badge}`} />}
-        </RailButton>
-      </Tooltip>
+    <>
+      <RailButton label="Threads" tooltip={!open ? 'Show Threads' : hidden ? 'Show sidebar' : 'Hide sidebar'} keys={!open ? tabKeys : toggleKeys}
+        className="threads-rail__button" on={open} onClick={click}>
+        <ChatsIcon size={18} aria-hidden />
+        {badge && <span className={`threads-rail__badge threads-rail__badge--${badge}`} />}
+      </RailButton>
       {hidden && (
         <nav className="threads-rail" aria-label="Threads">
           {groups.map((group, index) => (
@@ -616,7 +615,7 @@ function ThreadsRail({ open, sidebarHidden, show }: SidebarRailProps) {
         </nav>
       )}
       <div className="threads-rail__rule" />
-    </TooltipProvider>
+    </>
   )
 }
 

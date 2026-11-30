@@ -3,7 +3,7 @@
 // own components use the hooks and components below.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BaseUI } from '@superego/ui'
+import { BaseUI, TooltipProvider } from '@superego/ui'
 import '@superego/ui/styles.css'
 import './app.css'
 import { bool, obj, opt, str, type AppConfig, type SettingsSnapshot } from '@superego/protocol'
@@ -56,7 +56,8 @@ export function mountApp(app: AppConfig, { extensions = [], root = document.getE
             swiped down, by the Indent's `--drawer-swipe-progress` (app.css). */}
         <BaseUI.Drawer.Provider>
           <BaseUI.Drawer.Indent className="app__indent">
-            <ShellStateProvider><Shell /></ShellStateProvider>
+            {/* One group for the window's tooltips: once one shows, the next along a bar or the rail shows at once. */}
+            <TooltipProvider><ShellStateProvider><Shell /></ShellStateProvider></TooltipProvider>
           </BaseUI.Drawer.Indent>
         </BaseUI.Drawer.Provider>
       </RegistryProvider>

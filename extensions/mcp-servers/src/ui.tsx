@@ -170,7 +170,7 @@ export function Chip({ thread }: ViewProps<'thread'>) {
   const servers = serversOf(thread)
   if (!servers) return null
   return (
-    <Popover tooltip={<span className="mcp-chip__tooltip">{chipTooltip(servers)}</span>} trigger={
+    <Popover tooltip={<span className="mcp-chip__tooltip">{chipTooltip(servers)}</span>} tooltipKind="detail" trigger={
       <button type="button" className={`mcp-chip ${troubled(servers) ? 'is-troubled' : ''}`} aria-label={`MCP servers: ${chipLabel(servers)}`}>
         <PlugIcon size={12} aria-hidden /> {chipCount(servers)}
       </button>

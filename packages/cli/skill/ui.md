@@ -361,7 +361,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 
 | | |
 |---|---|
-| `Button`, `IconButton`, `TextField`, `TextArea`, `Select`, `Switch`, `List`, `ListItem`, `Panel`, `Dialog`, `Menu`, `Popover`, `Tooltip` | the window's controls. `Button`'s `variant`: `default`, `primary`, `danger` (API ^5.15: the one to press, and it destroys something), `ghost` |
+| `Button`, `IconButton`, `TextField`, `TextArea`, `Select`, `Switch`, `List`, `ListItem`, `Panel`, `Dialog`, `Menu`, `Popover`, `Tooltip` | the window's controls. `Button`'s `variant`: `default`, `primary`, `danger` (API ^5.15: the one to press, and it destroys something), `ghost`. (API ^5.32) `IconButton`'s `label` is its tooltip, `keys` (`useShortcut`'s) as keycaps; `tooltip` for other words (`false`: none). `Tooltip`'s `kind`: `label` (names a control, after a wait; the default) or `detail` (more on what's read, at once), and `keys`. Never a tooltip repeating a visible label without a shortcut. `Popover`'s `tooltipKind` |
 | `ConfirmDialog`, `PromptDialog` | (API ^5.15) asking before doing something, and for a line of text (a name): [Dialogs](#dialogs) |
 | `StatusGlyph`, `StatusWord`, `Glyph` | a status's mark and word ([Reading threads](#reading-threads)) |
 | `Markdown` | an agent's text as the transcript sets it, links followed by the same handlers: `<Markdown text={answer} />`; `compact` (UI size, tighter) and `lines={4}` (cut with an ellipsis) for a preview |
@@ -378,7 +378,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 **Others:** `useComposer()` (the message box); `useComposerClaim({ placeholder, submit })` (take it over while
 something waits on the user); `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go
 with the next message; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;
-`shared`: every window); `useShortcut(actionId)` (its key's label); `score` (fuzzy matching);
+`shared`: every window); `useShortcut(actionId, machine?)` (its key's label; `machine` for one of a machine's actions, API ^5.32); `score` (fuzzy matching);
 `transcriptLinks(machine, thread)` (a transcript's links in order: `{ text, href, target, open(beside) }`);
 `factsOf(thread, name)`; `parseWikilink(href)`; `h` (`React.createElement`, without JSX).
 

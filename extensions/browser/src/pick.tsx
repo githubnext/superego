@@ -78,12 +78,16 @@ export function usePicking(view: RefObject<WebViewHandle | null>, frame: RefObje
   return { picking, selection, start, cancel, toggle: () => picking ? cancel() : void start(), dismiss: () => setSelection(undefined) }
 }
 
-/** The toolbar's Select element: pressed while picking; disabled, with why, where the page can't be reached. */
+/**
+ * The toolbar's Select element: pressed while picking; disabled where the page can't be reached, and with why, dimmed
+ * instead (a disabled button shows no tooltip), its tooltip saying why.
+ */
 export function PickButton({ picking, disabled, why, keys, onClick }: { picking: boolean; disabled: boolean; why?: string | undefined; keys?: string | undefined; onClick(): void }) {
   const label = 'Select element'
+  const dimmed = disabled && Boolean(why)
   return (
-    <IconButton label={disabled && why ? why : keys ? `${label} (${keys})` : label} aria-label={label} aria-pressed={picking} variant="ghost"
-      className={`browser-pick ${picking ? 'is-on' : ''}`} disabled={disabled} onClick={onClick}>
+    <IconButton label={label} keys={disabled ? undefined : keys} tooltip={dimmed ? why : undefined} aria-pressed={picking} variant="ghost"
+      className={`browser-pick ${picking ? 'is-on' : ''}`} disabled={disabled && !dimmed} aria-disabled={dimmed || undefined} onClick={dimmed ? undefined : onClick}>
       <CursorClickIcon size={14} aria-hidden />
     </IconButton>
   )

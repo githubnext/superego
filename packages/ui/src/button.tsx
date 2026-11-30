@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, Ref } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
+import { Tooltip } from './tooltip.tsx'
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'danger' | 'ghost'; ref?: Ref<HTMLButtonElement> }
 
@@ -10,7 +11,15 @@ export function Button({ variant = 'default', className = '', ...props }: Props)
   return <button type="button" className={`superego-button superego-button--${variant} ${className}`} {...props} />
 }
 
-/** A small square push button holding a glyph. */
-export function IconButton({ label, className = '', ...props }: Props & { label: string }) {
-  return <Button aria-label={label} title={label} className={`superego-icon-button ${className}`} {...props} />
+/**
+ * A small square push button holding a glyph. Its `label` names it to a screen reader and in its tooltip, with `keys`
+ * (the shortcut that does the same) as keycaps beside it; `tooltip` says something else there, or `false` for none
+ * (where what's around it has its own).
+ */
+export function IconButton({ label, keys, tooltip, side = 'bottom', className = '', ...props }: Props & {
+  label: string; keys?: string | undefined; tooltip?: ReactNode | false; side?: 'top' | 'bottom' | 'left' | 'right'
+}) {
+  const button = <Button aria-label={label} className={`superego-icon-button ${className}`} {...props} />
+  if (tooltip === false) return button
+  return <Tooltip content={tooltip ?? label} keys={keys} side={side}>{button}</Tooltip>
 }

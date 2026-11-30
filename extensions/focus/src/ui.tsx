@@ -119,7 +119,7 @@ function FocusButton() {
   const keys = useShortcut(MODE)
   if (!available(useMachines())) return null
   return (
-    <IconButton label={`${on === true ? 'Turn off focus mode' : 'Focus mode'}${keys ? ` (${keys})` : ''}`}
+    <IconButton label={on === true ? 'Turn off focus mode' : 'Focus mode'} keys={keys}
       className={on === true ? 'focus-button is-on' : 'focus-button'} aria-pressed={on === true}
       onClick={() => void dispatch(MODE, {}, { source: 'focus' }).catch((error) => console.error(error))}>
       <FocusGlyph size={14} />

@@ -148,7 +148,7 @@ function ClockChip({ machine, thread, open }: ViewProps<'thread'> & { open: Open
   /** Leave the popover for something drawn over the window. */
   const then = (go: () => void) => () => { setShown(false); go() }
   return (
-    <Popover tooltip={tooltip(facts, now)} trigger={face} open={shown} onOpenChange={setShown}>
+    <Popover tooltip={tooltip(facts, now)} tooltipKind="detail" trigger={face} open={shown} onOpenChange={setShown}>
       <div className="schedules-popup">
         <div className="schedules-popup__title">Schedules</div>
         <ScheduleList machine={machine} thread={thread} onEdit={(id) => then(() => open.form.set({ machine: machine.id, thread: thread.id, id }))()} />

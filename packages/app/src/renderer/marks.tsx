@@ -1,29 +1,31 @@
 // What an extension draws in the window's own places, in the window's look: a chip among a thread's header chips, a mark
 // on its row in the sidebar, a chip under a sent message, a button in the rail. And what extensions say of a thread (its
 // facts), read typed.
-import { createContext, useContext, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useContext, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconButton, Menu } from '@superego/ui'
+import { IconButton, Menu, Tooltip } from '@superego/ui'
 import type { Json, ThreadInfo } from '@superego/protocol'
 import { ChipRows, SheetMenu } from './thread-menu.tsx'
 
 /**
- * In `header.chips`: a chip among those that say where a thread works (its branch, say), cut short to fit. With `menu`
- * (`ThreadMenuItem`s), pressing it opens them as a menu; on a phone, they're rows of the thread's sheet under the chip's.
+ * In `header.chips`: a chip among those that say where a thread works (its branch, say), cut short to fit; `title` is
+ * the whole of it (lines of their own after a \n), shown as soon as it's pointed at. With `menu` (`ThreadMenuItem`s),
+ * pressing it opens them as a menu; on a phone, they're rows of the thread's sheet under the chip's.
  */
 export function HeaderChip({ children, title, menu }: { children: ReactNode; title?: string; menu?: ReactNode }) {
   const sheet = useContext(ChipRows)
+  const detailed = (chip: ReactElement) => title ? <Tooltip kind="detail" side="bottom" content={title}>{chip}</Tooltip> : chip
   if (!menu || sheet) {
     return (
       <>
-        <span className="header__chip" title={title}>{children}</span>
+        {sheet ? <span className="header__chip">{children}</span> : detailed(<span className="header__chip">{children}</span>)}
         {menu && sheet?.rows && createPortal(<SheetMenu close={sheet.close}>{menu}</SheetMenu>, sheet.rows)}
       </>
     )
   }
   return (
     <Menu.Root>
-      <Menu.Trigger className="header__chip header__chip--menu" title={title}>{children}</Menu.Trigger>
+      {detailed(<Menu.Trigger className="header__chip header__chip--menu">{children}</Menu.Trigger>)}
       <Menu.Popup>{menu}</Menu.Popup>
     </Menu.Root>
   )
@@ -56,7 +58,7 @@ export const Chip = ({ icon, children, title }: { icon: ReactNode; children: Rea
  * phone's drawer too. Its other props are an `IconButton`'s; `className` adds the extension's own.
  */
 export const RailButton = ({ on = false, className = '', ...props }: ComponentProps<typeof IconButton> & { on?: boolean }) => (
-  <IconButton className={`app__rail-button ${on ? 'is-on' : ''} ${className}`} {...props} />
+  <IconButton side="right" className={`app__rail-button ${on ? 'is-on' : ''} ${className}`} {...props} />
 )
 
 /** What an extension says of a thread (its `facts`), by the extension's name or its `about`: `factsOf<Worktree>(thread, about)`. */

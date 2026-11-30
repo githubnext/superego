@@ -331,7 +331,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
             </Button>
           )
           : (
-            <IconButton label={`${claim ? 'Answer' : 'Send'} (⏎)`} aria-label={claim ? 'Answer' : 'Send'} className="composer__send" disabled={disabled || !sendable} onClick={() => void send()}>
+            <IconButton label={claim ? 'Answer' : 'Send'} keys="⏎" side="top" className="composer__send" disabled={disabled || !sendable} onClick={() => void send()}>
               <ArrowUpIcon size={15} weight="bold" aria-hidden />
             </IconButton>
           )}

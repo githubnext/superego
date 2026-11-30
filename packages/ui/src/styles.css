@@ -195,7 +195,8 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
 .superego-button:active:not(:disabled) { background: var(--superego-control-active); }
-.superego-button:disabled { opacity: .45; }
+/* Dimmed (`aria-disabled`) where it says why it can't, in its tooltip: a disabled button shows none. */
+.superego-button:is(:disabled, [aria-disabled="true"]) { opacity: .45; }
 /* The one action a view is for: few of these. */
 .superego-button--primary { background: var(--superego-accent); color: var(--superego-accent-text); box-shadow: 0 0 0 .5px rgb(0 0 0 / .15), 0 1px 1.5px rgb(0 0 0 / .18), inset 0 .5px 0 rgb(255 255 255 / .25); }
 .superego-button--primary:active:not(:disabled) { background: color-mix(in srgb, var(--superego-accent) 85%, #000); }
@@ -206,7 +207,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 :is(.superego-button--primary, .superego-button--danger):focus-visible { outline-offset: 1px; }
 /* No background until hovered; for the rare control that sits inside text. */
 .superego-button--ghost { background: transparent; box-shadow: none; font-weight: 400; }
-.superego-button--ghost:hover { background: var(--superego-hover); }
+.superego-button--ghost:hover:not([aria-disabled="true"]) { background: var(--superego-hover); }
 /* Square, and never squeezed narrower by a row short of room: a round one stays round. */
 .superego-icon-button { flex: none; aspect-ratio: 1; padding: 0; width: 24px; min-height: 24px; height: 24px; font-size: calc(14px * var(--superego-text-scale)); line-height: 1; }
 
@@ -435,8 +436,26 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 .superego-menu__label { margin: 6px 8px 4px; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .superego-menu__separator { border-top: 1px solid var(--superego-line); margin: 5px 10px; }
 .superego-context { display: contents; }
-.superego-tooltip { background: var(--superego-text); color: var(--superego-bg); font-size: var(--superego-text-sm); border-radius: 6px; padding: 5px 8px; white-space: nowrap; transition: opacity .1s; }
+/* A tooltip (tooltip.tsx): the text's colour made solid over the sheet, the sheet's for its words. A `label` names a
+   control, on one line, its shortcut's keycaps at its right; a `detail` says more of what's pointed at, its lines kept
+   (a name, then its path). Shown at once from another (the window's one group: tooltip.tsx), it doesn't fade in again. */
+.superego-tooltip {
+  --tip: color-mix(in oklab, oklch(from var(--superego-text) l c h / 1) 88%, var(--superego-bg));
+  display: flex; align-items: center; gap: 10px; max-width: min(480px, var(--available-width, 480px));
+  background: var(--tip); color: var(--superego-bg); font-size: var(--superego-text-sm); line-height: 1.35;
+  border-radius: 6px; padding: 4px 8px; white-space: nowrap; transition: opacity .1s;
+}
+.superego-tooltip--detail { display: block; white-space: pre-line; overflow-wrap: anywhere; }
 .superego-tooltip[data-starting-style], .superego-tooltip[data-ending-style] { opacity: 0; }
+.superego-tooltip[data-instant] { transition: none; }
+.superego-tooltip__text { min-width: 0; }
+.superego-keycaps { display: inline-flex; gap: 2px; margin-left: auto; margin-right: -3px; }
+/* Each key a cap a step into the tooltip's ground, its glyph quieter than the words. */
+.superego-keycap {
+  min-width: 17px; height: 17px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 4px;
+  font: 500 var(--superego-text-xs)/1 var(--superego-font); color: oklch(from var(--superego-bg) l c h / .72);
+  background: oklch(from var(--tip) calc(l + (.5 - l) * .25) c h);
+}
 /* A card of what something is, while it's pointed at: only to look at, so it takes no pointer. */
 .superego-hover-card {
   width: max-content; max-width: 300px; padding: 8px 10px; border-radius: 12px; background: var(--superego-glass);

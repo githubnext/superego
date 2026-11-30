@@ -3,7 +3,7 @@
 // pane menu).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, StatusGlyph, StatusWord } from '@superego/ui'
+import { ArchiveIcon, ArrowElbowDownRightIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, StatusGlyph, StatusWord, Tooltip } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
@@ -13,6 +13,7 @@ import { ArchiveButton, PinButton, UnarchiveButton } from './thread-actions.tsx'
 import { ProfileBadge } from './profile-card.tsx'
 import { startRename, stopRename, useRenaming } from './rename.ts'
 import { isPinned } from './pins.ts'
+import { useShortcut } from './keys.ts'
 import { useProjects } from './state.tsx'
 import { Contained } from './contained.tsx'
 import { OverflowBox, OverflowRow, PRIORITY, ShownText, useOverflow } from './overflow.tsx'
@@ -34,10 +35,12 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
   return (
     <span className="titlebar__crumb">
       <span className="titlebar__seg titlebar__title">
-        <span className="titlebar__project" title={`${thread.project.name}\n${thread.cwd}`}>
-          {machine.id !== 'local' && <><MachineName machine={machine} /><span className="titlebar__dot">·</span></>}
-          {thread.project.name}
-        </span>
+        <Tooltip kind="detail" side="bottom" content={`${thread.project.name}\n${thread.cwd}`}>
+          <span className="titlebar__project">
+            {machine.id !== 'local' && <><MachineName machine={machine} /><span className="titlebar__dot">·</span></>}
+            {thread.project.name}
+          </span>
+        </Tooltip>
         {/* The thread itself: its status and its name, closer to each other than to the rest. */}
         <span className="titlebar__name">
           <StatusGlyph status={thread.status} quiet={thread.quiet} />
@@ -158,12 +161,13 @@ export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: T
   const registry = useRegistry()
   const where = { machine: machine.id, thread }
   const kinds = paneMenu(registry, useLayout(where).placed, where)
+  const keys = useShortcut('pane.pick')
   if (!kinds.length) return null
   const open = (kind: string) => void registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))
   return (
     <OverflowBox id="panes" priority={PRIORITY.panes} row={<OverflowRow icon={PanePlusIcon}>Open in pane…</OverflowRow>}>
     <Menu.Root>
-      <Menu.Trigger render={<IconButton label="Open in pane" className="thread__panes" />}>
+      <Menu.Trigger render={<IconButton label="Open in pane" keys={keys} className="thread__panes" />}>
         <PanePlusIcon size={18} aria-hidden />
       </Menu.Trigger>
       <Menu.Popup align="end">

@@ -9,7 +9,7 @@
 // same way.
 import { createContext, useContext, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Menu, SegmentedControl, usePortalAttributes, type Icon, type SegmentedOption } from '@superego/ui'
+import { Menu, SegmentedControl, Tooltip, usePortalAttributes, type Icon, type SegmentedOption } from '@superego/ui'
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowMenu, OverflowProvider, OverflowRow, useOverflowItem } from './overflow.tsx'
 
@@ -106,14 +106,15 @@ export function PaneAction({ label, icon: Glyph, shortcut, priority = PANE_PRIOR
     priority, row: <OverflowRow icon={Glyph}>{label}</OverflowRow>, hint: keys,
     ...(glyph && shrink !== false && !iconOnly ? { compactAt: shrink === true ? priority : Math.min(shrink, priority) } : {}),
   })
-  const tip = keys ? `${label} (${keys})` : label
-  return (
+  const button = (
     <button ref={ref} type="button" className={`pane-header__button pane-action ${glyph ? 'has-icon' : ''} ${iconOnly && Glyph ? 'is-icon' : ''} ${className}`}
-      aria-label={label} title={glyph || keys ? tip : undefined} disabled={disabled} aria-pressed={pressed} onClick={onClick}>
+      aria-label={label} disabled={disabled} aria-pressed={pressed} onClick={onClick}>
       {glyph && <Glyph size={13} aria-hidden />}
       {!(iconOnly && Glyph) && <span className="overflow-part">{label}</span>}
     </button>
   )
+  // Its label as a tooltip once it can be its icon alone, its shortcut as keycaps; never words repeating words shown.
+  return glyph || keys ? <Tooltip content={label} keys={keys} side="bottom">{button}</Tooltip> : button
 }
 
 /**

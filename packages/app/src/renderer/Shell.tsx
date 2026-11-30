@@ -174,8 +174,9 @@ export function Shell() {
   const fullScreen = useAppEvents(useKeyRouting())
   const setup = useSetup()
 
+  const settingsKeys = useShortcut('app.settings')
   const settingsButton = (
-    <RailButton label="Settings" className="app__settings" on={tab === 'settings'} onClick={() => openSettings()}>
+    <RailButton label="Settings" keys={settingsKeys} className="app__settings" on={tab === 'settings'} onClick={() => openSettings()}>
       <GearSixIcon size={18} aria-hidden />
     </RailButton>
   )
@@ -332,10 +333,10 @@ function BackForward() {
   const go = (id: string) => void dispatch(id, {}, { source: 'titlebar' }).catch((error) => console.error(error))
   return (
     <span className="app__history">
-      <IconButton label={backKeys ? `Back (${backKeys})` : 'Back'} className="app__back" disabled={!canBack} onClick={() => go('app.back')}>
+      <IconButton label="Back" keys={backKeys} className="app__back" disabled={!canBack} onClick={() => go('app.back')}>
         <ArrowLeftIcon size={15} aria-hidden />
       </IconButton>
-      <IconButton label={forwardKeys ? `Forward (${forwardKeys})` : 'Forward'} className="app__forward" disabled={!canForward} onClick={() => go('app.forward')}>
+      <IconButton label="Forward" keys={forwardKeys} className="app__forward" disabled={!canForward} onClick={() => go('app.forward')}>
         <ArrowRightIcon size={15} aria-hidden />
       </IconButton>
     </span>
@@ -354,7 +355,7 @@ function SidebarButton({ view, open, sidebarHidden, show, narrow = false }: { vi
   const shown = open && !sidebarHidden
   return (
     <Inspected info={info}>
-      <RailButton label={view.title} title={keys ? `${view.title} (${keys})` : view.title} on={shown} onClick={() => show(!shown)}>
+      <RailButton label={view.title} keys={keys} on={shown} onClick={() => show(!shown)}>
         {Icon ? <Icon size={18} aria-hidden /> : view.title.slice(0, 1)}
       </RailButton>
     </Inspected>
@@ -370,10 +371,11 @@ function SidebarContent({ view }: { view: Registry['views'][number] }) {
 /** Without a sidebar (the core's `core.picker`, at the title bar's start): every thread in a menu, and a new one. */
 export function ThreadPicker() {
   const { newThread } = useShell()
+  const keys = useShortcut('thread.new')
   return (
     <span className="app__tools">
       <ThreadMenu />
-      <IconButton label="New thread (⌘N)" className="app__new" onClick={() => newThread()}>
+      <IconButton label="New thread" keys={keys} className="app__new" onClick={() => newThread()}>
         <NotePencilIcon size={15} aria-hidden />
       </IconButton>
     </span>

@@ -3,7 +3,7 @@
 // the page in pick mode, Esc leaves it; an element clicked shows in a card at the pane's foot with an image of it; Add
 // to prompt puts it in the composer as a chip (two picks, two chips), and the message sent with them carries, for each,
 // the page's address, the selector, the HTML and the image; the transcript draws a chip for each. Framed (Web access),
-// a page of another site can't be reached into: the button says so.
+// a page of another site can't be reached into: the button, dimmed, says so in its tooltip.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Window as PageWindow } from 'happy-dom'
 import { MESSAGE_ENTRY } from '@superego/protocol'
@@ -20,6 +20,19 @@ let daemon: TestDaemon
 let ui: TestWindow | undefined
 beforeEach(async () => { daemon = await testDaemon({ model: 'echo' }) })
 afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon.close() })
+
+/** What `button`'s tooltip says, the pointer on it (its keycaps' keys run together). */
+async function tooltipOf(button: HTMLElement) {
+  for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove']) {
+    button.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { bubbles: !type.endsWith('enter'), pointerType: 'mouse' } as PointerEventInit))
+  }
+  let said = ''
+  await vi.waitFor(() => { said = $('.superego-tooltip')?.textContent ?? ''; expect(said).not.toBe('') }, { timeout: 2000 })
+  for (const type of ['pointerout', 'pointerleave', 'mouseout', 'mouseleave']) {
+    button.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { bubbles: !type.endsWith('leave'), pointerType: 'mouse' } as PointerEventInit))
+  }
+  return said
+}
 
 /** A page in a view of its own, as the desktop shows it: its scripts run in a DOM of its own, its captures a PNG. */
 function desktopPage(html: string) {
@@ -65,7 +78,7 @@ it('picks an element in the page, shows it, and sends it with the message as the
   await ui.until(() => Boolean($('button[aria-label="Select element"]')), 'the button')
   const button = $('button[aria-label="Select element"]') as HTMLButtonElement
   expect(button.disabled).toBe(false)
-  expect(button.title).toBe(`Select element (${navigator.platform.startsWith('Mac') ? '⌘⇧C' : 'Ctrl+Shift+C'})`)
+  expect(await tooltipOf(button)).toBe(`Select element${navigator.platform.startsWith('Mac') ? '⌘⇧C' : 'CtrlShiftC'}`)
 
   // Pick mode, from the button; Esc in the pane leaves it, and the page's layer goes.
   await ui.window!.click('button[aria-label="Select element"]')
@@ -150,8 +163,8 @@ it('framed, picks in a page of its own origin, and says why it can\'t in another
   const away = await ui.render({ pane: { kind: BROWSER, params: { url: 'https://example.com/' } } })
   await vi.waitFor(() => expect(away.find('iframe')).toBeTruthy())
   const button = away.find('button[aria-label="Select element"]') as HTMLButtonElement
-  expect(button.disabled).toBe(true)
-  expect(button.title).toBe('Select element needs the desktop app: this page is framed from another site')
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  expect(await tooltipOf(button)).toBe('Select element needs the desktop app: this page is framed from another site')
   await away.unmount()
 
   const own = await ui.render({ thread: testThread(), pane: { kind: BROWSER, params: { url: `${location.origin}/page` } } })

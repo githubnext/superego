@@ -34,12 +34,15 @@
 - A schedule can run a command (`gh pr checks`, a health check) and wake the agent or remind you only when it fails, succeeds, its output changes or shows something. Its clock shows the last result.
 - Where Claude Agent's shell asks before running a command, so does a schedule's: you see the command whole, and the agent's changes to it, how often it runs or when it acts ask you again.
 - The sidebar and rail are a notch quieter than the thread, and their lit rows and buttons a shade of the sidebar itself.
+- Tooltips on the title bar's, the rail's and panes' buttons show their shortcut as keys, and once one shows, the next along the bar shows at once.
+- What says more about something you've read, like the project's folder in the title bar or a chip's details, shows as soon as you point at it.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
 - Fix your message's text spilling out of its bubble when it names a thread with a long title and a skill.
 - Fix Settings sometimes staying out of date after a quick change, such as a provider still showing Sign out after its API key was refused.
 - Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
+- Fix menus not showing the Archive shortcut on a thread's row.
 - Extensions (API 5.23): `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
@@ -48,6 +51,7 @@
 - Extensions (API 5.29): a pane kind's `defaultWidth` says how wide its panes open, in px or from the room.
 - Extensions (API 5.30): `asks(useAsks)` puts a question or permission into the thread, drawn and answered as the agent's questions are; `Question` draws one answered.
 - Extensions (API 5.31): a pane's header items give way short of room: `PaneAction`, `PaneItem` and `PaneTabs`, each with a `priority`; `PaneToolbar` for a bar of a pane's own.
+- Extensions (API 5.32): `IconButton` and `RailButton` show their `label` as a tooltip with `keys`; `Tooltip` takes `kind` (`label` or `detail`) and `keys`; `useShortcut` takes a machine for its actions.
 - Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
