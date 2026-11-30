@@ -138,7 +138,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
 
   // The second run: export, Reports, a site elsewhere refused, then a question, holding the page.
   await send(SECOND)
-  await until(`document.querySelector('.agent-ui-waiting')?.textContent.includes('Reports needs you signed in')`, 'the question', 60_000)
+  await until(`document.querySelector('.agent-ui-ask')?.textContent.includes('Reports needs you signed in')`, 'the question', 60_000)
   if (!(await viewOf().executeJavaScript(`location.pathname`)).startsWith('/reports')) t.fail('the agent didn\'t go to Reports')
   await until(`document.querySelector('.browser-driving')?.textContent.includes('Agent is using this page')`, 'the bar')
   for (const theme of ['light', 'dark']) {
@@ -158,7 +158,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await t.click('.browser-driving button', 'Hand back')
   await until(`!document.querySelector('.browser-driving')`, 'the page handed back')
   // Answered: it goes on, and is refused the password; more than three steps, a filmstrip.
-  await run(`[...document.querySelectorAll('.agent-ui-waiting button')].find((b) => b.textContent.includes('Go on')).click()`)
+  await run(`[...document.querySelectorAll('.agent-ui-ask button')].find((b) => b.textContent.includes('Go on')).click()`)
   await until(`document.body.textContent.includes('Export works')`, 'the second run done', 60_000)
   if (!(await results()).includes("which the agent doesn't type")) t.fail('the password field wasn\'t refused')
   // Export sits past the narrow pane's edge: clicked where it shows, the page scrolled to it.

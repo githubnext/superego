@@ -1,4 +1,4 @@
-// A question as the card shows it: the context the agent gave (Markdown), then the question itself, which heads the
+// A question as it's drawn: the context the agent gave (Markdown), then the question itself, which heads the
 // options. The question is the last paragraph, unless that's a list or code: then it's all context.
 
 export type Parts = { context: string; ask: string }

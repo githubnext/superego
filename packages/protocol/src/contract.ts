@@ -117,11 +117,13 @@ import type { ExtensionAbout } from './app.ts'
  * refused for its site says so (`site_not_allowed`, `RpcError.data` `{ site }`); `PageSession.answer` for the page's
  * dialog (`PAGE_EVENTS.dialog`); `RpcError`'s `data`; the UI half's `WebView`: the page's dialogs (`state.dialog`,
  * `PageDialog`), drawn by the extension and answered with `answerDialog`.
+ * 5.26: the UI half's `transcript.end` slot: at the end of a thread's transcript, after its last message (what the agent
+ * waits on the user for, drawn where it asked).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.25.0'
+export const EXTENSION_API = '5.26.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

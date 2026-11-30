@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The agent's questions, forms and Claude Agent's permission requests show in the thread, after its last message, rather than over it. A line above the message box says which one you're answering and takes you to it.
 - **The agent can use a Browser pane's page**: read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
 - The agent asks before using a site beyond your computer, once per thread: Allow, Always allow or Don't allow, from the app or your phone. Remove an Always in Settings → Site permissions.
 - The agent can also answer a page's dialogs, wait for it, choose in lists, hover, scroll, put files from the thread's folder into it, read its console and requests, and run script in it.
@@ -25,6 +26,7 @@
 - Fix Settings sometimes staying out of date after a quick change, such as a provider still showing Sign out after its API key was refused.
 - Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
+- Extensions (API 5.26): the `transcript.end` slot draws at the end of a thread's transcript.
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.

@@ -1,5 +1,6 @@
 // What a thread's transcript shows: your messages (and extensions' entries), the agent's answers, and its work folded
-// into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it.
+// into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it; at its end,
+// what extensions draw there (`transcript.end`: what the agent waits on the user for).
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, waitingForSignIn, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
@@ -17,6 +18,7 @@ import { readSent, sentWords, type SentBlock } from './composer.ts'
 import { Contained } from './contained.tsx'
 import { ImageFrame, type ImageItem } from './images.tsx'
 import { Lightbox } from './lightbox.tsx'
+import { Slot } from './placement.tsx'
 
 /** A message in the conversation, as the model sees it. */
 export type Message = { role: string; content: string | Block[]; toolCallId?: string; isError?: boolean; details?: unknown; timestamp?: number }
@@ -131,6 +133,8 @@ export function Transcript({ machine, thread, view, live }: { machine: MachineEn
           case 'working': return <Working key={item.key} steps={item.blocks.filter((b) => b.type === 'toolCall').length} since={item.since} waiting={here.thread.status.msg} />
         }
       })}
+      {/* What the agent waits on the user for (a question, a form, an approval): the last thing in it, where it asked. */}
+      <Slot name="transcript.end" props={here} />
       {waitingForSignIn(here.thread.status) ? <WaitingForSignIn /> : live?.runFailure && !live.run && live.runFailure.reason !== 'aborted' && (
         <div className="transcript__error">Run failed: {here.thread.failure?.kind === 'too_large' ? 'request too large' : live.runFailure.reason}{live.runFailure.detail ? ` — ${live.runFailure.detail}` : ''}</div>
       )}

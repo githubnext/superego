@@ -7,7 +7,8 @@
   "exports": {
     "./daemon": "./src/daemon.ts",
     "./ui": "./src/ui.tsx",
-    "./question": "./src/question.ts"
+    "./question": "./src/question.ts",
+    "./inline": "./src/inline.tsx"
   },
   "dependencies": {
     "@earendil-works/pi-durable": "1.6.0",

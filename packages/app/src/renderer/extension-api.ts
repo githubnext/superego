@@ -39,6 +39,8 @@ export type BehaviourSlot =
   | 'sidebar.heading'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
+  /** At the end of a thread's transcript, after its last message: what the agent waits on the user for, where it asked. */
+  | 'transcript.end'
   /** In a thread's details (⌘I), after what the core says of it: what an extension knows of the thread. Draw a `<h5>` and a `<dl>`, or nothing. */
   | 'details.section'
   /** Beside a file being edited: a file tree, an outline. `open` shows another file there (`beside`: in a pane of its own). */
@@ -68,6 +70,7 @@ export type SlotProps = {
   'thread.menu': { machine: MachineEntry; thread: ThreadInfo }
   'sidebar.heading': Record<string, never>
   'composer.above': { machine: MachineEntry; thread: ThreadInfo }
+  'transcript.end': { machine: MachineEntry; thread: ThreadInfo }
   'details.section': { machine: MachineEntry; thread: ThreadInfo }
   'editor.side': EditorSlotProps
   'editor.bar': EditorSlotProps

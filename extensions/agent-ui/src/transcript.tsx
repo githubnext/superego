@@ -1,28 +1,35 @@
-// The agent's UI in the transcript. ask_user: the question, then the answer it got. show_ui: its blocks, live for good
-// (what's pressed is the user's next message). ask_ui: a line while it waits above the composer, then its blocks locked
-// on the answer given. open_ui and update_ui: a line that opens the pane again.
-import { Blocks, Markdown, useDispatch, type ToolCallProps } from '@superego/app/ui'
+// The agent's UI in the transcript. ask_user and ask_ui: nothing while they wait (they're drawn in full at the
+// transcript's end then, waiting.tsx), then the question with the answer it got, or the form locked on it. show_ui: its
+// blocks, live for good (what's pressed is the user's next message). open_ui and update_ui: a line that opens the pane
+// again.
+import { Blocks, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
+import type { ThreadInfo } from '@superego/protocol'
 import { partsOf } from './question.ts'
 import { useReplyToThread } from './reply.ts'
-import { about, KIND, UPDATE, type AskDetails, type QuestionDetails, type Spec } from './shared.ts'
+import { about, KIND, UPDATE, WAITING, type AskDetails, type QuestionDetails, type Spec, type Waiting } from './shared.ts'
+import { QuestionView } from './waiting.tsx'
 
 /** A failed call's message, its first line. */
 const failure = (text: string) => text.split('\n')[0]
 
-export function Asked({ call, result, live }: ToolCallProps) {
+/** Whether the call waits on the user: drawn at the transcript's end meanwhile, not here. */
+const useWaits = (machine: MachineEntry, thread: ThreadInfo, id: string) =>
+  Boolean(useValue<Waiting[]>(machine, WAITING, { scope: thread.id })?.some((w) => w.id === id))
+
+export function Asked({ machine, thread, call, result, live }: ToolCallProps) {
+  const waits = useWaits(machine, thread, call.id)
   const details = (result?.details ?? live?.details) as QuestionDetails | undefined
-  const { context, ask } = partsOf(details?.question ?? String(call.arguments.question ?? ''))
-  // While it waits, the card above the composer shows the context; once settled, it stays here with the answer.
+  const question = details ?? { question: String(call.arguments.question ?? ''), options: [] }
+  if (waits) return null
+  if (!result) return <div className="agent-ui-note"><span className="agent-ui-note__q">? {partsOf(question.question).ask}</span> asking…</div>
+  const answer = details?.answer
+  const picked = answer === undefined ? -1 : question.options.findIndex((o) => o.label === answer)
   return (
-    <div className="agent-ui-asked">
-      {result && context && <div className="agent-ui-asked__context"><Markdown text={context} /></div>}
-      <div className="agent-ui-note">
-        {ask && <span className="agent-ui-note__q">? {ask}</span>}{' '}
-        {details?.answer !== undefined ? <span className="agent-ui-asked__a">→ {details.answer}</span>
-          : result ? (result.isError ? failure(result.text) : 'not answered')
-          : 'waiting for your answer'}
-      </div>
-    </div>
+    <section className="agent-ui-asked">
+      <QuestionView question={question} picked={picked < 0 ? undefined : picked}>
+        {picked < 0 && <div className="agent-ui-asked__answer">{answer !== undefined ? <>→ {answer}</> : result.isError ? failure(result.text) : 'Not answered'}</div>}
+      </QuestionView>
+    </section>
   )
 }
 
@@ -49,9 +56,11 @@ export function Shown(props: ToolCallProps) {
 }
 
 export function AskedUi(props: ToolCallProps) {
-  const { machine, thread, result } = props
+  const { machine, thread, call, result } = props
+  const waits = useWaits(machine, thread, call.id)
   const details = (result?.details ?? props.live?.details) as AskDetails | undefined
   const spec = specOf(props)
+  if (waits) return null
   if (details?.answer && spec) {
     return (
       <section className="agent-ui-blocks is-answered">
@@ -60,11 +69,10 @@ export function AskedUi(props: ToolCallProps) {
       </section>
     )
   }
-  const title = spec?.title ?? 'A question'
   return (
     <div className="agent-ui-note">
-      <span className="agent-ui-note__q">? {title}</span>{' '}
-      {result ? (result.isError ? failure(result.text) : 'not answered') : 'waiting for your answer, above the message box'}
+      <span className="agent-ui-note__q">? {spec?.title ?? 'A question'}</span>{' '}
+      {result ? (result.isError ? failure(result.text) : 'not answered') : 'asking…'}
     </div>
   )
 }

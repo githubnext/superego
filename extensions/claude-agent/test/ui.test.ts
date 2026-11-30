@@ -1,5 +1,5 @@
 // Claude Agent's UI half in a window: over the composer, the notice when a thread's folder has Claude Code settings of
-// its own not allowed, and what Claude Code waits on, answered from there; a subagent's steps under its Agent call.
+// its own not allowed; what Claude Code waits on, at the end of the transcript and answered from there; a subagent's steps under its Agent call.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import claudeAgent from '../src/ui.tsx'
@@ -17,21 +17,24 @@ const bash: Approval = {
 const plan: Approval = { id: 'toolu_2', thread: thread.id, at: 2, tool: 'ExitPlanMode', title: 'Plan: Tidy up', plan: '# Tidy up\n\n1. Remove the old file' }
 
 const mount = async (waiting: Approval[], more: Record<string, unknown> = {}) => {
-  const machine = fakeMachine({ extensions: ['claude-agent'], threads: [thread], values: { [WAITING]: { [thread.id]: waiting }, ...more } as never })
+  const machine = fakeMachine({ extensions: ['claude-agent'], threads: [thread], values: { [WAITING]: { [thread.id]: waiting }, ...more } as never, methods: { [ANSWER]: () => null } })
   ui = await mountUi({ extensions: [claudeAgent], machines: [machine] })
   return machine
 }
 
-it('shows the oldest approval above the composer, with Allow, Deny and Always, and answers it', async () => {
+it('shows each approval at the end of the transcript, with Allow, Deny and Always, and a line about the oldest above the composer', async () => {
   const machine = await mount([bash, plan])
-  const drawn = await ui!.render({ slot: 'composer.above', thread: thread.id })
+  const drawn = await ui!.render({ slot: 'transcript.end', thread: thread.id })
   const text = drawn.text()
   expect(text).toContain('Permission')
   expect(text).toContain('Bash: npm test -- --watch=false')
   expect(text).toContain('Allow')
   expect(text).toContain('Deny')
   expect(text).toContain('Always allow Bash(npm test:*)')
-  expect(text).not.toContain('Tidy up')
+  expect(text).toContain('1 of 2')
+  expect(text).toContain('Remove the old file')
+  const line = await ui!.render({ slot: 'composer.above', thread: thread.id })
+  expect(line.text()).toBe('Answering:Bash: npm test -- --watch=false1 of 2')
   await drawn.click('Always allow Bash(npm test:*)')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: ANSWER, params: { id: 'toolu_1', choice: 'always' } })
 })
@@ -39,9 +42,10 @@ it('shows the oldest approval above the composer, with Allow, Deny and Always, a
 it('offers no "always" where Claude Code offers none, and shows a plan to approve or keep planning', async () => {
   expect(choicesOf({ ...bash, always: undefined }).map((c) => c.label)).toEqual(['Allow', 'Deny'])
   const machine = await mount([plan])
-  const drawn = await ui!.render({ slot: 'composer.above', thread: thread.id })
+  const drawn = await ui!.render({ slot: 'transcript.end', thread: thread.id })
   expect(drawn.text()).toContain('Remove the old file')
   expect(choicesOf(plan).map((c) => c.label)).toEqual(['Approve plan', 'Keep planning'])
+  expect((await ui!.render({ slot: 'composer.above', thread: thread.id })).text()).toBe('Answering:Approve this plan?')
   await drawn.click('Keep planning')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: ANSWER, params: { id: 'toolu_2', choice: 'deny' } })
 })
