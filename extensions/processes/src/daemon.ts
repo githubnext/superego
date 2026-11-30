@@ -502,7 +502,7 @@ type ToolHost = {
 export function describe(p: ProcessInfo): string {
   const now = Date.now()
   const state = p.state === 'running' || p.state === 'starting'
-    ? `${p.state}${p.pid ? `, pid ${p.pid}` : ''}${p.startedAt ? `, up ${span(now - p.startedAt)}` : ''}${p.state === 'starting' && p.ready ? `, waiting for ${JSON.stringify(p.ready)}` : ''}`
+    ? `${p.state}${p.pid ? `, pid ${p.pid}` : ''}${p.startedAt ? `, up ${span(now - p.startedAt)}` : ''}${p.state === 'starting' && p.ready ? `, waiting for ${JSON.stringify(p.ready)}` : ''}${p.url ? `, at ${p.url}` : ''}`
     : p.state === 'idle' ? 'idle (defined, not started)' : `${p.state}: ${endedHow(p)}${p.endedAt ? ` (${span(now - p.endedAt)} ago)` : ''}`
   const owner = 'folder' in p.owner ? ` [folder ${p.owner.folder}]` : 'machine' in p.owner ? ' [machine]' : ''
   return `${p.id}${p.name ? ` ${p.name}` : ''}: ${state}${owner}\n  $ ${p.command}${p.error && p.state !== 'lost' ? `\n  error: ${p.error}` : ''}`

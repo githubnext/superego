@@ -5,11 +5,11 @@
 // its Restart under it); `process:<id>` links open it in the pane; the process_* tools have rows.
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import {
-  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, useDispatch, usePaneMention, useValue,
-  type EntryProps, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
+  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneMention, useRegistry, useValue,
+  type EntryProps, type MachineEntry, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
 import {
-  ArrowClockwiseIcon, ArrowDownIcon, Button, CheckIcon, Glyph, IconButton, PlayIcon, StopIcon, TerminalIcon, XIcon,
+  ArrowClockwiseIcon, ArrowDownIcon, Button, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, StopIcon, TerminalIcon, XIcon,
 } from '@superego/ui'
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
@@ -24,6 +24,8 @@ export default defineUiExtension({
     superego.slot('header.chips', ProcessesChip)
     superego.slot('thread.badge', ProcessesMark)
     superego.pane(PANE, { title: 'Processes', icon: TerminalIcon, component: ProcessesPane, menu: true })
+    // On the mat beside a thread with no pane open, a dev server's page (after its pull request, before its changes).
+    superego.paneSuggestion(useServerSuggestion, { order: 20 })
     superego.entry(REPORT, Report)
     // `@process:` offers the thread's processes (and its folder's), the live ones first.
     superego.composer.mention({
@@ -57,6 +59,19 @@ export default defineUiExtension({
 })
 
 const useList = (machine: MachineEntry, thread: ThreadInfo) => useValue<ProcessInfo[]>(machine, LIST, { scope: thread.id }) ?? undefined
+
+/** The first of a thread's processes serving a page, its own before its folder's: none while none says where. */
+const serving = (list: ProcessInfo[] | undefined) => list?.find((p) => p.url && (p.state === 'running' || p.state === 'starting'))
+/** An address as it's shown: its host, and its path past `/`. */
+const shortUrl = (url: string) => { const u = URL.parse(url); return u ? `${u.host}${u.pathname === '/' ? '' : u.pathname}` : url }
+
+/** A thread's dev server on the mat: its page, in the pane kind web pages open in. */
+function useServerSuggestion({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): PaneSuggestion | undefined {
+  const registry = useRegistry()
+  const p = serving(useList(machine, thread))
+  const kind = p && urlKind(registry, { machine: machine.id, thread })
+  return p && kind ? { kind, params: { url: p.url! }, title: 'Browser', detail: shortUrl(p.url!), icon: GlobeIcon } : undefined
+}
 
 // What an action pressed in this window last failed with, by machine: shown in the pane until dismissed.
 const failures = new Map<string, string>()
@@ -237,7 +252,7 @@ function ProcessesPane({ machine, thread, pane }: PaneProps) {
           </div>
         ))}
       </div>
-      <Selected key={selected.id} machine={machine} p={selected} act={act} />
+      <Selected key={selected.id} machine={machine} thread={thread} p={selected} act={act} />
     </div>
   )
 }
@@ -266,8 +281,9 @@ function Row({ p, now, selected, onPick, act }: { p: ProcessInfo; now: number; s
   )
 }
 
-/** The selected process: what it runs where, its buttons, and its output. */
-function Selected({ machine, p, act }: { machine: MachineEntry; p: ProcessInfo; act: ReturnType<typeof useAct> }) {
+/** The selected process: what it runs where (and the page it serves), its buttons, and its output. */
+function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; act: ReturnType<typeof useAct> }) {
+  const browser = urlKind(useRegistry(), { machine: machine.id, thread })
   // Seen: its failure no longer marks the thread.
   useEffect(() => { if (p.state === 'failed' && !p.seen) act('processes.seen', { id: p.id }) }, [p.id, p.state, p.seen])
   const home = p.cwd.replace(/^\/(Users|home)\/[^/]+/, '~')
@@ -285,6 +301,13 @@ function Selected({ machine, p, act }: { machine: MachineEntry; p: ProcessInfo; 
             : p.state !== 'idle' && <Button onClick={() => act('processes.remove', { id: p.id })}>Remove</Button>}
         </span>
       </div>
+      {p.url && live(p.state) && (
+        <div className="processes-url">
+          <GlobeIcon size={12} aria-hidden />
+          <span className="processes-url__address superego-selectable" title={p.url}>{shortUrl(p.url)}</span>
+          {browser && <Button onClick={() => act('pane.open', { thread: thread.id, kind: browser, params: { url: p.url! } })}>Open in Browser</Button>}
+        </div>
+      )}
       {p.error && ended(p.state) && p.state !== 'lost' && p.exitCode === undefined && <div className="processes-problem" role="alert"><span className="superego-selectable">{p.error}</span></div>}
       <Output machine={machine} p={p} />
     </div>

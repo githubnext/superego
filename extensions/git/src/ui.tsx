@@ -5,10 +5,10 @@
 // listed whole, each file's patch fetched only as it's scrolled to; lockfiles, generated files and large diffs folded
 // until asked for. Each file opens beside from its row; files git doesn't track yet are listed under them, to open too.
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   call, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffStat, fileKind, has, PaneButton, PaneHeader, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
-  useTabNote, type PaneProps,
+  useTabNote, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superego/app/ui'
 import { ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, Menu } from '@superego/ui'
 import './styles.css'
@@ -21,6 +21,8 @@ export default defineUiExtension({
   ...about,
   setup(superego) {
     superego.pane(CHANGES, { title: 'Changes', icon: ArrowsLeftRightIcon, component: ChangesPane, menu: true })
+    // On the mat beside a thread with no pane open, its changes (after its pull request and a dev server).
+    superego.paneSuggestion(useChangesSuggestion, { order: 30 })
     superego.action(defineAction({
       id: 'git.changes', title: 'Show changes', keys: 'mod+shift+d',
       when: (c) => Boolean(c.selection),
@@ -47,6 +49,22 @@ export default defineUiExtension({
     })
   },
 })
+
+/**
+ * The thread's changes on the mat, from its folder's own base: "3 files +25 −5". Asked only while the mat shows (this
+ * hook is drawn then), again as the thread moves on; none while there are none. What failed is said in their place.
+ */
+function useChangesSuggestion({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): PaneSuggestion | undefined {
+  const { data, error } = useMethod<Changes>(machine.id, DIFF, { thread: thread.id }, { enabled: has(machine, `ext:${about.name}`), refresh: `${thread.activeAt}/${thread.status.state}` })
+  useEffect(() => { if (error) console.error(`git: counting ${thread.id}'s changes:`, error) }, [error])
+  if (error) return { kind: CHANGES, title: 'Changes', detail: `Couldn't count them: ${error.message}`, icon: ArrowsLeftRightIcon }
+  if (!data?.repo || !data.files.length) return undefined
+  const files = `${data.files.length.toLocaleString()} file${data.files.length === 1 ? '' : 's'}`
+  return {
+    kind: CHANGES, title: 'Changes', icon: ArrowsLeftRightIcon,
+    detail: data.additions || data.deletions ? <>{files} <DiffStat added={data.additions} removed={data.deletions} /></> : files,
+  }
+}
 
 /** How many files' patches are asked for at once. */
 const CHUNK = 8

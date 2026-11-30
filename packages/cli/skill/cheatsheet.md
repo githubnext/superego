@@ -41,6 +41,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `view('x.y', { title, icon, context, fits, default, narrow, withoutSidebar, order, component, railButton, width })` | UI the layout places ([Views and the layout](window.md#views-and-the-layout)) |
 | `slot(name, Component, { order })` | `header.chips`, `thread.badge`, `thread.menu`, `sidebar.heading`, `composer.above`, `transcript.end`, `details.section`, `editor.side`, `editor.bar`, `overlay`, `onboarding`, `welcome` ([slots](ui.md#slots)) |
 | `sidebarFilter(useFilter)` | narrow the sidebar's list: a hook returning `{ shows, title?, footer? }` or undefined ([narrowing](ui.md#narrowing-the-sidebar)) |
+| `paneSuggestion(useSuggestion, { order })` | a pane to lead with on the mat beside a thread with none open: a hook returning `{ kind, params?, title, detail?, icon? }` or undefined ([suggesting](ui.md#suggesting-a-pane)) |
 | `newThreadField({ component, from })` | a New thread field, sent as `options.<name>` for `starting`; `from(thread)` its value for one started like `thread`. Bundled only |
 | `signal` | aborted at teardown (UI reloaded or revoked) |
 | `on(event, listener)` → off; `window` | `thread.status`, `select`, `focus`, `visibility`; `window` is `{ focused, visible, selection, thread, machines, threads }` now |

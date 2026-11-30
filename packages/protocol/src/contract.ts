@@ -124,11 +124,13 @@ import type { ExtensionAbout } from './app.ts'
  * them, each time (`upload_not_allowed`, `RpcError.data` `UploadRefusal`: `{ site, files }`); the daemon half's
  * `pages.allowUpload(thread, site, files)` passes their answer on. A page's own world runs script only on pages on this
  * computer or its network, and a request's body (`Network.getRequestPostData`) is no longer passed on.
+ * 5.28: the UI half's `paneSuggestion(useSuggestion, { order })`: a pane worth opening beside a thread with none open
+ * (`PaneSuggestion`), led with on the mat there.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.27.0'
+export const EXTENSION_API = '5.28.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

@@ -60,6 +60,6 @@ export const changesLabel = ({ base, branch }: BaseChoice) =>
   base === 'uncommitted' ? 'Uncommitted changes' : base === 'staged' ? 'Staged changes' : `Changes since ${branch}`
 
 export const about = {
-  name: 'git', version: '2.0.0', api: '^5.23', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '2.0.0', api: '^5.28', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: { [CHANGES]: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }` },
 } satisfies ExtensionAbout

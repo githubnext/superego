@@ -13,6 +13,7 @@ import { adoptGroup, processTable, type JsonFile, type ProcessTable } from '@sup
 import { matcher, OutputLog, stripAnsi } from './log.ts'
 import { endedHow, live, type Notify, type OutputMark, type Owner, type ProcessInfo, type ProcessState } from './shared.ts'
 import { exitFile, startDetached } from './spawn.ts'
+import { serverUrl } from './server-url.ts'
 
 /** A process as kept: what's shown, and what isn't (its env, where its log stands, its pid's start time). */
 export type ProcessRecord = ProcessInfo & {
@@ -392,7 +393,7 @@ export class Runner {
     if (record.run > 1) await log.note(`\n${line(`run ${record.run} · ${clock(Date.now())}`)}`)
     record.start = await log.end()
     delete record.stop
-    for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt'] as const) delete record[key]
+    for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt', 'url'] as const) delete record[key]
     record.startedAt = Date.now()
     const boot = await this.bootNow()
     if (boot) record.boot = boot
@@ -425,13 +426,23 @@ export class Runner {
     state.tail?.stop()
     const test = record.ready ? matcher(record.ready) : undefined
     let window = ''
+    // The line being written, till it ends: an address is looked for in whole lines (one may come in pieces).
+    let line = ''
     const tail = new Tail(this.logOf(record), pos, (text, end) => {
       if (this.closed) return
       this.emit(record.id, { text })
       this.host.output(record, { end, start: record.start })
+      const plain = test || !record.url ? stripAnsi(text) : ''
       if (test && record.state === 'starting') {
-        window = (window + stripAnsi(text)).slice(-READY_WINDOW)
+        window = (window + plain).slice(-READY_WINDOW)
         if (test(window)) { record.state = 'running'; this.touch(record) }
+      }
+      // The first local web address a run prints is where its server is (see server-url.ts).
+      if (!record.url && live(record.state)) {
+        const lines = (line + plain).split('\n')
+        line = (lines.pop() ?? '').slice(-READY_WINDOW)
+        const url = serverUrl(lines.join('\n'))
+        if (url) { record.url = url; this.touch(record) }
       }
     }, () => { record.base = tail.log.base; void this.save() }, (error) => this.host.error(`couldn't read ${record.id}'s output`, error))
     state.tail = tail
@@ -477,6 +488,8 @@ export class Runner {
     if (how.whileAway) record.whileAway = true
     delete record.pid
     delete record.pidStart
+    // Its server's gone with it.
+    delete record.url
     record.stop = await this.logOf(record).end()
     await this.logOf(record).note(line(endedHow(record))).catch((error) => this.host.error(`couldn't write ${record.id}'s output`, error))
     this.host.output(record, await this.mark(record))
@@ -565,6 +578,7 @@ export class Runner {
         continue
       }
       record.state = 'lost'
+      delete record.url
       record.endedAt = exit?.at ?? Date.now()
       record.error = rebooted || !exit ? 'stopped by a restart of the machine' : 'stopped as the session ended'
       delete record.pid

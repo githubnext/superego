@@ -397,6 +397,23 @@ export type SidebarFilter = {
   footer?: ComponentType<{ hidden: number; shown: number }>
 }
 
+/**
+ * (API ^5.28) A pane worth opening beside a thread that has none open (`superego.paneSuggestion`): what the thread has
+ * of its own to show (its pull request, a dev server's page, its changes). The empty room beside the thread (the mat)
+ * leads with the first one by `order`, and names the rest in a quiet row with the pane menu's other kinds. Pressed, it
+ * opens `kind` with `params`, as `pane.open` does. One of a kind the thread can't open isn't offered.
+ */
+export type PaneSuggestion = {
+  kind: string
+  params?: Record<string, Json>
+  /** What it's called: `#142`, `Browser`, `Changes`. */
+  title: string
+  /** A few words more, under the title when it leads: `localhost:5173`, `3 files +25 −5`. */
+  detail?: ReactNode
+  /** Its glyph; unset, its kind's. */
+  icon?: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
+}
+
 /** What the window tells extensions as it happens (`superego.on`). */
 export type WindowEvents = {
   /**
@@ -454,6 +471,13 @@ export type UiApi = {
    * only if each lets it through.
    */
   sidebarFilter(useFilter: () => SidebarFilter | undefined): void
+  /**
+   * (API ^5.28) Suggest a pane for a thread with none open (`PaneSuggestion`): `useSuggestion`, a hook drawn for the
+   * thread only while the empty room beside it shows (it may use any other: `useValue`, `useMethod`), returns the
+   * suggestion now, or undefined while it has none. The lowest `order` leads (100 unless given; the bundled ones: a
+   * pull request 10, a dev server 20, the changes 30). A profile's suggests for its own threads.
+   */
+  paneSuggestion(useSuggestion: (props: { machine: MachineEntry; thread: ThreadInfo }) => PaneSuggestion | undefined, options?: { order?: number }): void
   /** A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in `order`. */
   slot<S extends BehaviourSlot>(slot: S, component: ComponentType<SlotProps[S]>, options?: { order?: number }): void
   /**

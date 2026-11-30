@@ -167,6 +167,27 @@ const useBusy = () => useAppSetting<boolean>('busy.on')[0] ? BUSY : undefined
 export default defineUiExtension({ name: 'busy', setup: (superego) => superego.sidebarFilter(useBusy) })
 ```
 
+### Suggesting a pane
+
+(API ^5.28) `superego.paneSuggestion(useSuggestion, { order })`: beside a thread with no pane open, the window draws a
+mat where a pane would open, and leads on it with what the thread has of its own to show. `useSuggestion` is a hook,
+drawn for the thread only while the mat shows (so it may ask its machine, `useMethod`, `useValue`), returning `{ kind,
+params?, title, detail?, icon? }` (`PaneSuggestion`) or `undefined` while it has none. The lowest `order` leads (100
+unless given); the rest are named in a quiet row with the pane menu's other kinds. Pressed, it opens `kind` with
+`params`; one of a kind the thread can't open isn't offered. The bundled ones: a pull request (`github`, 10), a dev
+server's page (`processes`, 20: a running process's `url`), the changes (`git`, 30).
+
+```tsx
+import { defineUiExtension, useValue, type MachineEntry, type PaneSuggestion, type ThreadInfo } from 'superego/ui'
+
+function useBuild({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): PaneSuggestion | undefined {
+  const failed = useValue<boolean>(machine, 'builds.failed', { scope: thread.id })
+  return failed ? { kind: 'builds.log', title: 'Build log', detail: 'Failed' } : undefined
+}
+
+export default defineUiExtension({ name: 'builds', api: '^5.28', setup: (superego) => superego.paneSuggestion(useBuild, { order: 15 }) })
+```
+
 ### Code blocks
 
 (API ^5.14) `superego.codeBlock(languages, component)` draws fenced code blocks tagged with one of `languages` (a tag

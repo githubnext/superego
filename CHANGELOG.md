@@ -14,6 +14,8 @@
 - The agent never touches a site you haven't allowed (a framed one included) or your clipboard, never types into password, code or card fields, and opens no windows in your browser.
 - A page's alerts, confirms and prompts show in its Browser pane, where you or the agent answer them. Prompts now work, and a page asking you to stay lets you leave anyway.
 - Beside its panes, a thread keeps its reading width, and the panes fill the rest of the window.
+- With no pane open, the room beside a thread is a mat where one would open, suggesting what to show there: the thread's pull request, its dev server's page or its changes. Hide it from its corner; Settings → Appearance brings it back.
+- The Processes pane shows where a dev server is serving, with Open in Browser.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
@@ -37,6 +39,7 @@
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
 - Extensions (API 5.26): the `transcript.end` slot draws at the end of a thread's transcript.
 - Extensions (API 5.27, bundled): `pages.allowUpload` passes on the user's yes to files going into a page beyond this computer; a page's own world runs script only on local pages.
+- Extensions (API 5.28): `paneSuggestion(useSuggestion, { order })` suggests a pane on the mat beside a thread; Processes' `processes.list` gives a running server's `url`.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.

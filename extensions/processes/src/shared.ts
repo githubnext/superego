@@ -5,7 +5,7 @@ import type { ExtensionAbout } from '@superego/protocol'
 export const PANE = 'processes'
 
 export const about = {
-  name: 'processes', version: '1.2.0', api: '^5.23', title: 'Processes', group: 'beside',
+  name: 'processes', version: '1.3.0', api: '^5.28', title: 'Processes', group: 'beside',
   description: 'Servers, watchers and long builds a thread starts, run by the machine: their output, and a word when one ends.',
   panes: { [PANE]: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }" },
 } satisfies ExtensionAbout
@@ -78,6 +78,11 @@ export type ProcessInfo = {
   whileAway?: boolean
   /** Its failure was seen (in the pane, or acted on): no longer marked on its thread's row. */
   seen?: boolean
+  /**
+   * (1.3) Where its server is, while it runs: the first web address on this machine or its network its run printed
+   * (`http://localhost:5173/`), for a Browser pane.
+   */
+  url?: string
 }
 
 /** Where its output stands, in bytes of all it ever wrote: `end` grows; `start` is where its current (or last) run began. */

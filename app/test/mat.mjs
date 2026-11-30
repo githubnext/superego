@@ -1,0 +1,96 @@
+// The mat beside a thread with no pane open (run by `test/look.sh <dir> mat`), from a stand-in gh for its pull request:
+// one thread in the ledger project as it grows things of its own to show (its changes once it fixed the dates, then a dev
+// server it runs, then a pull request attached), each time leading the mat; a thread with nothing of its own (the bare
+// mat: the ask and the pane picker's key) and the ask put in its composer; a window too narrow for it (the thread fills
+// it), then the mat back with the sidebar hidden; and the mat hidden from its corner ("Mat hidden · Undo"). Checks on
+// the way that the thread keeps its reading width (760) beside it and the mat stands where a pane would open. Light and
+// dark, into $SUPEREGO_SHOWCASE_OUT.
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { openApp } from './harness.mjs'
+import { threads } from './showcase/threads.mjs'
+
+const PR = 'https://github.com/acme/ledger/pull/420'
+
+await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
+  const { run, until } = t
+  await t.resize(1600, 900)
+  const project = process.env.SUPEREGO_SHOWCASE_PROJECT
+  const scratch = join(process.env.SUPEREGO_HOME, 'scratch')
+  mkdirSync(scratch, { recursive: true })
+  const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
+  const show = async (title) => {
+    await until(`Boolean(${row(title)})`, `${title} listed`)
+    await run(`${row(title)}.click()`)
+    await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)}`, `${title} shown`)
+    await t.settled()
+  }
+  const lead = `document.querySelector('.pane-mat__lead .pane-mat__title')?.textContent`
+  const widths = () => run(`({ thread: document.querySelector('.panes > [data-column="thread"]')?.offsetWidth, mat: document.querySelector('.pane-mat')?.offsetWidth })`)
+
+  // A thread that fixes the dates: its changes lead.
+  const { id } = await t.call('thread.start', { cwd: project, title: 'Fix the date parsing' })
+  await t.call('thread.send', { thread: id, text: threads[0].prompt })
+  await until(`window.superego.call('local', 'thread.list', {}).then((l) => ['done', 'error'].includes(l.find((t) => t.id === '${id}')?.status.state))`, 'an answer', 120_000)
+  await t.call('thread.seen', { thread: id })
+  await show('Fix the date parsing')
+  await t.emulateFocus()
+  await until(`${lead} === 'Changes' && /\\d+ files?/.test(document.querySelector('.pane-mat__detail')?.textContent ?? '')`, 'its changes leading, counted', 30_000)
+  const beside = await widths()
+  console.log('mat: beside the mat at 1600 wide:', JSON.stringify(beside))
+  if (beside.thread !== 760) t.fail(`the thread is ${beside.thread} wide beside the mat, not its reading width (760)`)
+  if (!(beside.mat >= 380)) t.fail(`the mat is ${beside.mat} wide, less than a pane's least`)
+  await t.both('mat-changes')
+
+  // A dev server it runs: its page leads, the changes join the row.
+  await t.call('action.run', { id: 'processes.start', params: { thread: id, name: 'dev', command: `printf '\\n  VITE v6.0.0  ready in 312 ms\\n\\n  ➜  Local:   http://localhost:4321/\\n  ➜  Network: http://192.168.1.20:4321/\\n'; sleep 600` } })
+  await until(`${lead} === 'Browser' && document.querySelector('.pane-mat__detail')?.textContent === 'localhost:4321'`, 'the dev server leading', 30_000)
+  await t.both('mat-server')
+
+  // A pull request attached: it leads, the page and the changes in the row.
+  await t.call('action.run', { id: 'github.attach', params: { thread: id, url: PR } })
+  await until(`${lead} === '#420'`, 'the pull request leading', 30_000)
+  await until(`!/Loading/.test(document.querySelector('.pane-mat__detail')?.textContent ?? 'Loading')`, 'its state', 30_000)
+  await t.both('mat-pr')
+
+  // Its lead opens the pane exactly where the mat was; closing it brings the mat back.
+  const matLeft = await run(`document.querySelector('.pane-mat').getBoundingClientRect().left`)
+  await t.click('.pane-mat__lead')
+  await until(`Boolean(document.querySelector('.github-pane'))`, 'the pull request opened beside', 30_000)
+  const paneLeft = await run(`document.querySelector('.github-pane').closest('[data-column]').getBoundingClientRect().left`)
+  if (Math.abs(paneLeft - matLeft) > 1) t.fail(`the pane opened at ${paneLeft}, not where the mat was (${matLeft})`)
+  const [pane] = (await t.call('thread.list')).find((x) => x.id === id).panes
+  await t.call('pane.close', { thread: id, pane: pane.id })
+  await until(`Boolean(document.querySelector('.pane-mat'))`, 'the mat back once the pane closed')
+
+  // Too narrow for a pane past the thread: it fills the window, as without the mat; the sidebar hidden, room again.
+  await t.resize(1400, 900)
+  await until(`!document.querySelector('.pane-mat')`, 'no mat at 1400 with the sidebar')
+  await t.both('mat-narrow')
+  t.key('/')
+  await until(`Boolean(document.querySelector('.pane-mat'))`, 'the mat back with the sidebar hidden')
+  await t.both('mat-nosidebar')
+  t.key('/')
+  await until(`!document.querySelector('.pane-mat')`, 'the sidebar shown again')
+  await t.resize(1600, 900)
+
+  // A thread with nothing of its own: the bare mat; the ask puts its words in the composer, unsent.
+  await t.call('thread.start', { cwd: scratch, title: 'Sketch the onboarding' })
+  await show('Sketch the onboarding')
+  await until(`Boolean(document.querySelector('.pane-mat')) && !document.querySelector('.pane-mat__lead')`, 'the bare mat')
+  await t.both('mat-nothing')
+  await t.click('.pane-mat__ask')
+  await until(`document.querySelector('.composer textarea')?.value.includes('Show me your work in a pane.')`, 'the ask in the composer')
+  await t.both('mat-ask')
+
+  // Hidden from its corner: for every thread, with an undo.
+  await t.hover('.pane-mat__corner')
+  await t.both('mat-corner')
+  await t.click('.pane-mat__hide')
+  await until(`!document.querySelector('.pane-mat') && document.querySelector('.pane-mat-notice')?.textContent.includes('Mat hidden')`, 'hidden, and said')
+  await t.both('mat-hidden')
+  await show('Fix the date parsing')
+  await until(`!document.querySelector('.pane-mat')`, 'hidden in another thread too')
+  await t.click('.pane-mat-notice button')
+  await until(`Boolean(document.querySelector('.pane-mat'))`, 'back with Undo')
+})

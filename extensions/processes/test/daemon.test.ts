@@ -52,17 +52,19 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
 
   it('waits for a server to be ready, keeps it running after the turn, and stops it as its thread is archived', async () => {
     const daemon = await testDaemon({ extensions: [processes], model: [
-      callTool('process_start', { command: 'echo booting; sleep 0.2; echo "ready in 5ms"; sleep 30', name: 'dev', ready: 'ready in', wait: 10 }),
+      // Where it serves, coloured as Vite does and in two pieces: kept with it while it runs.
+      callTool('process_start', { command: 'echo booting; sleep 0.2; printf "  Local:   http://local"; sleep 0.2; printf "host:\\033[1m5173\\033[22m/\\n"; echo "ready in 5ms"; sleep 30', name: 'dev', ready: 'ready in', wait: 10 }),
       callTool('process_logs', { id: 'dev', lines: 5 }),
       say('Up.'),
     ] })
     const thread = await daemon.thread('Serve it')
     const [started, logs] = await daemon.toolCalls(thread)
     expect(started!.result!.text).toMatch(/dev: running, pid \d+/)
-    expect(plain(started!.result!.text)).toMatch(/ready:\nbooting\nready in 5ms/)
+    expect(plain(started!.result!.text)).toMatch(/ready:\nbooting\n.*Local:.*\nready in 5ms/)
     expect(logs!.result!.text).toContain('ready in 5ms')
     const watched = await daemon.watch<ProcessInfo[]>(LIST, { scope: thread.id })
-    const dev = await watched.until((l) => l[0]?.state === 'running')
+    const dev = await watched.until((l) => l[0]?.state === 'running' && Boolean(l[0].url))
+    expect(dev[0]!.url).toBe('http://localhost:5173/')
     expect(isRunning(dev[0]!.pid!)).toBe(true)
     expect((await daemon.facts(thread)).processes).toEqual({ running: 1, starting: 0, failed: 0 })
     const { notes } = await daemon.dispatch<{ notes: Record<string, string> }>('thread.archive', { thread: thread.id })
@@ -70,6 +72,7 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     expect(isRunning(dev[0]!.pid!)).toBe(false)
     const [stopped] = await daemon.call<ProcessInfo[]>('processes.list', { all: true })
     expect(stopped).toMatchObject({ state: 'exited', stopped: true })
+    expect(stopped!.url).toBeUndefined()
     await daemon.close()
   })
 

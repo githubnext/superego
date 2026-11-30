@@ -55,6 +55,18 @@ export const threadDefault = (room: number, reading: number | undefined) =>
 /** The room `columns` columns share in a row `rowWidth` wide: the row less the gap after each. */
 export const roomFor = (rowWidth: number, columns: number) => Math.max(0, rowWidth - GAP * columns)
 
+/** The mat's column among the row's keys (pane ids, THREAD_COLUMN): no pane's id. */
+export const MAT_COLUMN = '(mat)'
+
+/**
+ * Whether the mat (see pane-mat.tsx) fits beside a thread alone in a row `rowWidth` wide: a pane MIN_COLUMN wide past
+ * the thread at its reading width (`reading`; none known: half the room), as if one were open.
+ */
+export function matFits(rowWidth: number, reading: number | undefined): boolean {
+  const room = roomFor(rowWidth, 2)
+  return rowWidth > 0 && room - (reading ?? Math.floor(room / 2)) >= MIN_COLUMN
+}
+
 /**
  * How wide a column is, as the thread keeps it (`pane.resize`): factors of the window's width, so it's the same
  * proportion in any window. A pane's `lastWidth` is its own while it's the last one.

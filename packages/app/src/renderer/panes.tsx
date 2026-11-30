@@ -21,7 +21,7 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutE
 import { createPortal, flushSync } from 'react-dom'
 import { mentionRef, type Pane, type ThreadInfo } from '@superego/protocol'
 import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
-import { PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
+import { PANE_KEEP_THREAD, PANE_LAYOUT, PANE_MAT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
 import { useRegistry, whose } from './registry.tsx'
@@ -38,11 +38,12 @@ import { FileEditor } from './file-editor.tsx'
 import { HeaderSlot } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion } from './focus.ts'
-import { arranged, columnShares, dropIndex, edgeScroll, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, thumbAt, windowFactor, keepInWindow, rowLength, settledScroll, tailWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, columnShares, MAT_COLUMN, matFits, dropIndex, edgeScroll, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, thumbAt, windowFactor, keepInWindow, rowLength, settledScroll, tailWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { OverflowBox, OverflowRow, PRIORITY, useOverflowItem } from './overflow.tsx'
 import { WebViewPane } from './web-view.tsx'
+import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
 
 /** The strip's switch between the layouts. */
 const LAYOUTS: SegmentedOption<PaneLayout>[] = [
@@ -122,8 +123,24 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     })
   }
   const keptHere = inWindow[threadKey] ?? {}
-  const { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset } = useColumnWidths(row, {
-    scope: threadKey, keys, stacked, narrow, kept,
+  // With no pane open, the room beside the thread is the mat (pane-mat.tsx), where a pane would open: unless it's
+  // turned off, or there's no room for a pane there. Not on a phone.
+  const [matOn, setMatOn] = useAppSetting<boolean>(PANE_MAT)
+  const matWanted = matOn !== false && panes.length === 0 && !narrow
+  // Hidden from its corner: for every thread, said for a moment with a way back (in whichever thread shows).
+  const matHidden = matNotice.use()
+  const setMatHidden = matNotice.set
+  const turnMat = (on: boolean) => setMatOn(on).then(
+    () => setMatHidden(on ? undefined : {}),
+    (error: Error) => {
+      console.error(`${on ? 'Showing' : 'Hiding'} the mat`, error)
+      setMatHidden({ failed: `Couldn't ${on ? 'show' : 'hide'} the mat: ${error.message}` })
+    },
+  )
+  const hideMat = () => void turnMat(false)
+  const showMat = () => void turnMat(true)
+  const { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, mat } = useColumnWidths(row, {
+    scope: threadKey, keys, stacked, narrow, kept, matWanted,
     saved: withThread
       ? [{ width: thread.width, lastWidth: thread.lastWidth }, ...panes.map((pane) => ({ width: pane.width, lastWidth: pane.lastWidth }))]
       : keys.map((key) => keptHere[key] ?? {}),
@@ -260,7 +277,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   // The thread and its handle first; then each pane, its place kept while it's maximized, and its handle.
   const orderOf = (index: number, part: 0 | 1 | 2 = 0) => index === 0 ? part && 1 : 3 * index - 1 + part
   const gap = (index: number) => !narrow && (
-    <div className={`panes__gap ${index === 0 ? 'panes__gap--thread' : ''} ${index < panes.length && (index === 0 || !stacked) ? 'is-between' : ''}`} style={{ order: orderOf(index, 2), ...(kept && index === 0 ? { left: widths[0] } : {}) }}
+    <div className={`panes__gap ${index === 0 ? 'panes__gap--thread' : ''} ${(index < panes.length && (index === 0 || !stacked)) || (index === 0 && mat) ? 'is-between' : ''}`} style={{ order: orderOf(index, 2), ...(kept && index === 0 ? { left: widths[0] } : {}) }}
       onPointerDown={drag(index)} onDoubleClick={() => reset(index)} role="separator" aria-orientation="vertical"
       aria-label={`${index === 0 ? 'Thread' : title(panes[index - 1]!)} width`} title="Drag to resize, double-click to reset" />
   )
@@ -387,9 +404,12 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           </Fragment>
           )
         })}
+        {mat && <PaneMat machine={machine} thread={thread} width={widths[1]!} order={orderOf(1)} onHide={hideMat} />}
+        {mat && <div className="panes__mat-end" style={{ order: orderOf(1, 2) }} aria-hidden />}
         {stacked && <div className="panes__end" aria-hidden />}
         {!stacked && !narrow && panes.length > 0 && <div className="panes__tail" style={{ width: tail, order: orderOf(panes.length + 1) }} aria-hidden />}
       </div>
+      {matHidden && <MatHidden failed={matHidden.failed} onUndo={showMat} onDone={() => setMatHidden(undefined)} />}
     </div>
   )
 }
@@ -406,13 +426,19 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
  * A drag is shown as it goes and handed to `save` as it ends (a factor of the window's width; none: the default
  * again), shown so until `saved` has it (or saving fails). `scope` names the thread: a drag shows only on its own.
  */
-function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, saved, stacked, narrow, kept, save }: {
+function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys: columns, saved: savedColumns, stacked, narrow, kept, matWanted, save }: {
   scope: string; keys: string[]; saved: SavedWidth[]; stacked: boolean; narrow: boolean; kept: boolean
+  /** The thread is alone and the mat may show beside it (see pane-mat.tsx): it does where it fits. */
+  matWanted: boolean
   save: (index: number, last: boolean, width: number | undefined) => Promise<unknown>
 }) {
   const [rowWidth, setRowWidth] = useState(0)
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
   const [reading, setReading] = useState<number>()
+  // The mat is laid out as a pane would be: a column after the thread's, of no width of its own (it fills the rest).
+  const mat = matWanted && !narrow && matFits(rowWidth, reading)
+  const keys = mat ? [...columns, MAT_COLUMN] : columns
+  const saved = mat ? [...savedColumns, {}] : savedColumns
   const hasPanes = keys.length > 1
   useLayoutEffect(() => {
     const el = row.current
@@ -456,7 +482,8 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
   const room = narrow ? rowWidth : roomFor(rowWidth, stacked ? 2 : keys.length)
   const shares = columnShares(keys.map((_, i) => savedOf(i)), last, windowWidth, room)
   const [threadWidth, stackWidth] = stackWidths(room, shares[0], reading)
-  const layout = kept ? keptWidths : scrollWidths
+  // Beside the mat, the thread no wider than leaves it a pane's least, as beside panes kept in view.
+  const layout = kept || mat ? keptWidths : scrollWidths
   const widths = narrow ? keys.map(() => rowWidth)
     : stacked ? [threadWidth, ...keys.slice(1).map(() => stackWidth)]
     : layout(room, shares, reading)
@@ -586,7 +613,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     event.stopPropagation()
   }
   const reset = (index: number) => keep(index, undefined)
-  return { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset }
+  return { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, mat }
 }
 
 /** Whether a pane's title is a file's name, as its kind says. */

@@ -94,6 +94,11 @@ export default defineUiExtension({
       },
       target: (href) => { const ref = prOfMention(decodeURIComponent(href.slice(MENTION.length + 1))); return ref ? `${ref.owner}/${ref.repo}#${ref.number}` : href },
     })
+    // On the mat beside a thread with no pane open, its pull request leads (before a dev server and the changes).
+    superego.paneSuggestion(({ thread }) => {
+      const pr = lead(prsOf(thread))
+      return pr && { kind: PANE, params: { url: pr.url }, title: `#${pr.number}`, detail: word(pr), icon: GitPullRequestIcon }
+    }, { order: 10 })
     superego.slot('header.chips', PrChip)
     superego.slot('thread.badge', PrRowMark)
     superego.slot('thread.menu', PrMenuItems)

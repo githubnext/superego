@@ -1176,6 +1176,78 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   border-radius: var(--side-radius); box-shadow: var(--side-shadow); transition: box-shadow .15s;
   clip-path: inset(-100vh calc(-1 * var(--side-inset)) -100vh 0);
 }
+/* The mat (pane-mat.tsx): the room beside a thread with no pane open, laid out as a pane would be, drawn as Tremolo's
+   cutting mat on the window's ground: 14px cells, 70px divisions, .75px lines at .7, plain 20px rulers in the side's
+   grey, ticked as the grid is. On it, centred, the lead (a raised card), the rest as a row of names, and the ask; each
+   knocked out of the grid by a little of the ground round it, so it reads as laid on the mat. Never louder than the thread. */
+.pane-mat {
+  --mat-ruler: 20px; --mat-minor: color-mix(in oklab, var(--superego-border) 45%, transparent); --mat-major: light-dark(var(--superego-border), #3a3a3d);
+  flex: none; position: relative; overflow: hidden; border-radius: var(--side-radius); background: var(--superego-ground);
+  box-shadow: inset 0 0 0 .5px var(--superego-line); user-select: none;
+}
+.pane-mat__grid {
+  position: absolute; inset: var(--mat-ruler) 0 0 var(--mat-ruler); opacity: .7; pointer-events: none;
+  background-image:
+    repeating-linear-gradient(90deg, var(--mat-major) 0 .75px, transparent .75px 70px),
+    repeating-linear-gradient(180deg, var(--mat-major) 0 .75px, transparent .75px 70px),
+    repeating-linear-gradient(90deg, var(--mat-minor) 0 .75px, transparent .75px 14px),
+    repeating-linear-gradient(180deg, var(--mat-minor) 0 .75px, transparent .75px 14px);
+}
+.pane-mat__ruler, .pane-mat__corner { position: absolute; background: var(--superego-chrome); }
+.pane-mat__ruler > i { position: absolute; inset: 0; opacity: .7; background-repeat: no-repeat; }
+.pane-mat__ruler--top { top: 0; left: var(--mat-ruler); right: 0; height: var(--mat-ruler); border-bottom: .5px solid var(--superego-line); }
+.pane-mat__ruler--top > i {
+  background-image: repeating-linear-gradient(90deg, var(--mat-major) 0 .75px, transparent .75px 70px), repeating-linear-gradient(90deg, var(--mat-minor) 0 .75px, transparent .75px 14px);
+  background-size: 100% 70%, 100% 30%; background-position: bottom left, bottom left;
+}
+.pane-mat__ruler--left { left: 0; top: var(--mat-ruler); bottom: 0; width: var(--mat-ruler); border-right: .5px solid var(--superego-line); }
+.pane-mat__ruler--left > i {
+  background-image: repeating-linear-gradient(180deg, var(--mat-major) 0 .75px, transparent .75px 70px), repeating-linear-gradient(180deg, var(--mat-minor) 0 .75px, transparent .75px 14px);
+  background-size: 70% 100%, 30% 100%; background-position: top right, top right;
+}
+/* The corner where the rulers meet: an ✕ there while it's pointed at, hiding the mat. */
+.pane-mat__corner { left: 0; top: 0; width: var(--mat-ruler); height: var(--mat-ruler); border-right: .5px solid var(--superego-line); border-bottom: .5px solid var(--superego-line); }
+.pane-mat__hide {
+  display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: var(--superego-muted);
+  opacity: 0; transition: opacity .12s, background-color .12s; cursor: default;
+}
+.pane-mat__corner:hover .pane-mat__hide, .pane-mat__hide:focus-visible { opacity: 1; }
+.pane-mat__hide:hover { background: var(--superego-selected); color: var(--superego-text); }
+.pane-mat__on {
+  position: absolute; inset: var(--mat-ruler) 0 0 var(--mat-ruler); padding: 28px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+}
+.pane-mat__on.is-bare { gap: 6px; }
+:where(.pane-mat__on button) { font: inherit; border: 0; cursor: default; -webkit-app-region: no-drag; }
+.pane-mat__lead {
+  font-size: var(--superego-text-ui); display: flex; align-items: center; gap: 12px; min-width: 250px; max-width: 100%; padding: 10px 14px 10px 12px; text-align: left;
+  border-radius: 10px; background: var(--superego-bg); box-shadow: var(--superego-card-edge); color: var(--superego-text);
+  transition: box-shadow .12s;
+}
+.pane-mat__lead:hover { box-shadow: 0 0 0 .5px var(--superego-border), 0 2px 6px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .4)); }
+.pane-mat__glyph { flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--superego-fill); display: grid; place-items: center; color: var(--superego-muted); }
+.pane-mat__text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.pane-mat__title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-mat__detail { font-size: var(--superego-text-sm); color: var(--superego-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 6px; align-items: baseline; }
+.pane-mat__go { flex: none; color: var(--superego-faint); }
+.pane-mat__rest { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 420px; }
+.pane-mat__name, .pane-mat__ask, .pane-mat__pick {
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; white-space: nowrap; color: var(--superego-muted);
+  background: var(--superego-ground); box-shadow: 0 0 0 4px var(--superego-ground);
+}
+.pane-mat__name { height: 24px; padding: 0 9px; font-size: var(--superego-text-sm); }
+.pane-mat__name svg, .pane-mat__ask svg { color: var(--superego-faint); }
+.pane-mat__name:hover, .pane-mat__ask:hover, .pane-mat__pick:hover { color: var(--superego-text); background: var(--superego-hover); }
+.pane-mat__ask { gap: 7px; padding: 3px 8px; font-size: var(--superego-text-ui); }
+.pane-mat__pick { gap: 8px; padding: 1px 6px; font-size: var(--superego-text-sm); color: var(--superego-faint); }
+.pane-mat__pick kbd { font: var(--superego-text-xs) var(--superego-mono); letter-spacing: .04em; color: var(--superego-faint); }
+.panes__mat-end { flex: none; width: 8px; }
+/* "Mat hidden · Undo", for a moment over the thread's foot, where the mat was. */
+.pane-mat-notice {
+  position: absolute; right: 16px; bottom: 16px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 7px 12px;
+  border-radius: 9px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); font-size: var(--superego-text-sm); color: var(--superego-text);
+}
+.pane-mat-notice button { font: inherit; border: 0; padding: 0; background: none; color: var(--superego-link); cursor: default; }
 .pane-empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); text-align: center; }
 .pane-scroll { flex: 1; overflow: auto; }
 .pane-bar { display: flex; align-items: center; gap: var(--superego-space-3); padding: 6px var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm); color: var(--superego-muted); flex: none; min-height: 38px; }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' General, Appearance and Hotkeys (a clash too);
 # - `focus`: each region holding the focus;
@@ -69,6 +69,9 @@
 #   the bar over the page while it holds it, the page taken over by a click, and a run's steps as a filmstrip; then the
 #   ask before it uses a site beyond this computer, a confirm there it answers, and one the user answers by hand, drawn
 #   in the pane over the page; light and dark.
+# - `mat`: the mat beside a thread with no pane open: its changes, a dev server's page and a pull request each leading
+#   it in turn, a thread with nothing of its own (and the ask in its composer), a window too narrow for it, the sidebar
+#   hidden, and the mat hidden from its corner; light and dark.
 # - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page
 #   open, Threads again as it was, a rail button's board alone; one button lit in each, light and dark.
 set -e
@@ -77,7 +80,7 @@ cd "$(dirname "$0")/.."
 # seconds), and builds the app first if its sources changed.
 [ "$SUPEREGO_CHECK_COMMAND" = test/look.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SHOWCASE_TIMEOUT=480 test/look.sh "$@"
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -153,9 +156,10 @@ if [ "$2" = header ]; then
 fi
 # `github`: a stand-in gh, first on PATH (run-app.sh keeps the login shell's PATH out; we leave system dirs alone in
 # case /usr/bin/gh is installed), its world, and the scene's turns.
-if [ "$2" = github ]; then
+# `mat` takes the stand-in gh alone, for its pull request, and keeps the showcase's turns.
+if [ "$2" = github ] || [ "$2" = mat ]; then
   node test/showcase/github-setup.mjs "$SUPEREGO_HOME" "$SUPEREGO_HOME/github-turns.jsonl"
-  export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/github-turns.jsonl"
+  [ "$2" = github ] && export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/github-turns.jsonl"
   export PATH="$SUPEREGO_HOME/gh/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do
     case "$d" in (/bin|/usr/bin|/sbin|/usr/sbin) printf '%s:' "$d" ;; (*) [ -e "$d/gh" ] || printf '%s:' "$d" ;; esac
   done)"

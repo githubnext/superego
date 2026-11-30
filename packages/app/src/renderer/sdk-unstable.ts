@@ -4,7 +4,7 @@
 // stable surface (`superego/ui`, sdk-ui.ts) has nothing for it, and say so where it's used. It holds what the bundled
 // extensions and blocks use, and no more: a test harness's parts are internals.ts.
 export { useRegistry, type Registry } from './registry.tsx'
-export { fileKind } from './lookups.ts'
+export { fileKind, urlKind } from './lookups.ts'
 export { Slot } from './placement.tsx'
 export { MONO_FONT } from '../shared/app-settings.ts'
 export { showProject } from './actions.tsx'

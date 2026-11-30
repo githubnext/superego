@@ -27,6 +27,8 @@ export const PANE_LAYOUT = 'app.panes.layout'
 export type PaneLayout = 'scroll' | 'stack'
 /** Scrolled, whether the thread's column stays at the left while its panes scroll beside it; on unless turned off. */
 export const PANE_KEEP_THREAD = 'app.panes.keepThread'
+/** Whether the room beside a thread with no pane open shows as a mat, where a pane would open (renderer/pane-mat.tsx); on unless turned off. */
+export const PANE_MAT = 'app.panes.mat'
 /** The desktop's: Superego in the menu bar, and the Dock icon hidden. */
 export const MENU_BAR = 'app.menuBar'
 export const HIDE_DOCK = 'app.hideDock'
@@ -81,6 +83,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
         key: PANE_KEEP_THREAD, title: 'Keep thread in view', default: true,
         type: { type: 'boolean' }, hidden: () => settings.get(PANE_LAYOUT) === 'stack',
       },
+      { key: PANE_MAT, title: 'Mat beside a thread', default: true, description: 'Where panes open, while none is.', type: { type: 'boolean' } },
       LAYOUT_SETTING,
     ],
   })

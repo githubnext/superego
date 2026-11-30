@@ -3,6 +3,7 @@
 // thread's facts, the pane's list (scope headings only once a folder's process is in it) and the selected one's output
 // with its runs set apart, a failure seen once shown, and a report's card.
 import { afterEach, expect, it } from 'vitest'
+import { defineUiExtension } from '@superego/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import processes from '../src/ui.tsx'
 import { LIST, OUTPUT, PANE, READ, REPORT, TROUBLE, type ProcessInfo } from '../src/shared.ts'
@@ -80,4 +81,17 @@ it('says what went wrong in the pane: Processes’ own trouble, and an action th
   const dismiss = pane.container.querySelector<HTMLButtonElement>('.processes-problem button[aria-label="Dismiss"]')!
   dismiss.click()
   await ui.until(() => fake.calls.some((c) => c.method === 'action.run' && c.params.id === 'processes.dismiss'), 'dismissed')
+})
+
+it('shows where a server serves, opening it in the Browser, and suggests its page for the mat', async () => {
+  const fake = machine([{ ...test, id: 'p_web', command: 'pnpm dev', url: 'http://localhost:5173/' }])
+  const browser = defineUiExtension({ name: 'web', setup(superego) { superego.pane('web.page', { title: 'Page', component: () => null, urls: true }) } })
+  ui = await mountUi({ extensions: [processes, browser], machines: [fake] })
+  const pane = await ui.render({ pane: { kind: PANE }, thread: 't1' })
+  await ui.until(() => pane.find('.processes-url__address')?.textContent === 'localhost:5173', 'the address')
+  await pane.click('Open in Browser')
+  await ui.until(() => fake.calls.some((c) => c.params?.id === 'pane.open'), 'opened')
+  expect(fake.calls.find((c) => c.params?.id === 'pane.open')!.params.params).toEqual({ thread: 't1', kind: 'web.page', params: { url: 'http://localhost:5173/' } })
+  const [suggest] = ui.registry.paneSuggestions.filter((s) => s.owner.extension === 'processes')
+  expect(suggest!.order).toBe(20)
 })
