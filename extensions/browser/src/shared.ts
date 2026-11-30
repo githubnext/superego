@@ -16,6 +16,13 @@ export type Viewport = { width: number; height?: number }
 
 export type BrowserParams = { url?: string; path?: string; viewport?: Viewport }
 
+/**
+ * A Browser pane as a mention, `@browser:<pane id>`: the agent's told which page, and to use it with its tools (`pane`).
+ * Its name, in the composer and on the header's @: the page's host, or the file's name.
+ */
+export const MENTION = 'browser'
+export const mentionTitle = ({ url, path }: BrowserParams) => (url !== undefined ? URL.parse(url)?.host || url : undefined) ?? path?.split('/').at(-1) ?? 'Blank page'
+
 /** The agent's tools for a Browser pane's page. */
 export const TOOLS = {
   snapshot: 'browser_snapshot', click: 'browser_click', type: 'browser_type', press: 'browser_press',

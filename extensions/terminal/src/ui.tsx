@@ -2,15 +2,14 @@
 // ghostty-web: Ghostty's terminal emulator compiled to WebAssembly, behind xterm.js's API, the same in the desktop app
 // and a browser. The shell is the machine's (the daemon half): this attaches to it on the pane's channel, replays what
 // it printed, and passes keys and sizes back. Native libghostty on the desktop is a later step (docs/design.md, Next).
+// Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { call, channel as openChannel, defineAction, defineUiExtension, PaneButton, StatusGlyph, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
-import type { Pane } from '@superego/protocol'
+import { call, channel as openChannel, defineAction, defineUiExtension, has, PaneButton, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
 import { autoFocusOnOpen, TerminalIcon } from '@superego/ui'
 import './styles.css'
-import { about, Framing, IO, RESIZE, STATUS, TERMINAL, type TerminalStatuses } from './shared.ts'
+import { about, Framing, IO, MENTION, numberOf, RESIZE, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
 import { lookOf, sameLook, type Look } from './theme.ts'
 
-const numberOf = (pane: Pane) => Number((pane.params as { n?: unknown } | undefined)?.n) || 1
 /** ⌃`, the terminal's own shortcut: the window takes it even from inside a terminal. */
 const KEYS = 'ctrl+`'
 
@@ -18,8 +17,24 @@ export default defineUiExtension({
   ...about,
   setup(superego) {
     superego.pane(TERMINAL, {
-      title: (pane) => numberOf(pane) > 1 ? `Terminal ${numberOf(pane)}` : 'Terminal',
-      icon: TerminalIcon, component: TerminalPane, menu: true,
+      title: titleOf, icon: TerminalIcon, component: TerminalPane, menu: true,
+    })
+    // `@terminal:` offers the thread's terminals.
+    superego.composer.mention({
+      kind: MENTION, title: 'Terminals', icon: TerminalIcon,
+      list: ({ machine, thread }) => !thread || !has(machine, `ext:${about.name}`) ? []
+        : (thread.panes ?? []).filter((p) => p.kind === TERMINAL).map((p) => ({ id: p.id, label: titleOf(p), detail: 'Terminal' })),
+    })
+    // A sent one links to its terminal, brought to the front while it's open.
+    superego.link({
+      match: `${MENTION}:`,
+      open(href, { machine, thread }) {
+        const id = decodeURIComponent(href.slice(MENTION.length + 1))
+        if (!machine || !thread) return 'Open it from its thread'
+        if (!thread.panes?.some((p) => p.id === id && p.kind === TERMINAL)) return 'That terminal is closed'
+        return superego.dispatch('pane.focus', { thread: thread.id, pane: id }, { machine }).then(() => undefined, (error: Error) => error.message)
+      },
+      target: () => 'Terminal',
     })
     superego.action(defineAction({
       id: 'terminal.open', title: 'Open a terminal', keys: KEYS,
@@ -87,6 +102,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
   const [attempt, setAttempt] = useState(0)
   const connected = machine.state === 'connected'
   const status = (useValue<TerminalStatuses>(machine, STATUS, { scope: thread.id }) ?? {})[pane.id]
+  usePaneMention({ kind: MENTION, id: pane.id })
   useTabNote(status ? <StatusGlyph status={status} /> : null, status ? JSON.stringify(status) : '')
 
   useEffect(() => {

@@ -21,6 +21,10 @@ export const DIFF = 'git.diff'
 export type Changes =
   | { repo: false }
   | { repo: true; base: Base; ref: string; diff: string; untracked: string[]; bases: BaseChoice[] }
+/** The bases a thread's folder offers, `{ thread }`: `BaseChoice[]` (none, when it isn't a git repository). */
+export const BASES_OF = 'git.bases'
+/** Changes as a mention, `@changes:<base>` (`@changes:staged`): the agent's told which, and how to read them. */
+export const MENTION = 'changes'
 /** A Changes pane's params: the base it shows, once one is picked. */
 export type ChangesParams = { base?: Base }
 /** The kind of pane that shows them (Changes). */
@@ -29,8 +33,11 @@ export const CHANGES = 'diff'
 /** A base, as the pane's picker names it: "Since main". */
 export const baseLabel = ({ base, branch }: BaseChoice) =>
   base === 'uncommitted' ? 'Uncommitted' : base === 'staged' ? 'Staged' : `Since ${branch}`
+/** A base's changes, as a mention's title: "Staged changes", "Changes since main". */
+export const changesLabel = ({ base, branch }: BaseChoice) =>
+  base === 'uncommitted' ? 'Uncommitted changes' : base === 'staged' ? 'Staged changes' : `Changes since ${branch}`
 
 export const about = {
-  name: 'git', version: '1.0.0', api: '^5', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '1.1.0', api: '^5.23', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: { [CHANGES]: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }` },
 } satisfies ExtensionAbout

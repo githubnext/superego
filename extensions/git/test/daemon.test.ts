@@ -5,9 +5,21 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ActionInfo, Pane, ThreadInfo } from '@superego/protocol'
+import { defineDaemonExtension } from '@superego/daemon'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import git from '../src/daemon.ts'
-import { baseLabel, DIFF, type Base, type Changes } from '../src/shared.ts'
+import { baseLabel, BASES_OF, changesLabel, DIFF, type Base, type BaseChoice, type Changes } from '../src/shared.ts'
+
+/** What a thread's resolver of `@changes:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
+const asker = defineDaemonExtension({
+  name: 'asker',
+  setup(superego) {
+    superego.method('asker.changes', async ({ thread, id }) => {
+      const resolve = superego.mentionResolver('changes', await superego.threads.get(String(thread)))
+      return resolve ? `${resolve.noun}: ${(await resolve({ ref: `@changes:${String(id)}`, id: String(id) })) ?? 'nothing'}` : 'no resolver'
+    })
+  },
+})
 
 describe("a thread's changes, by git, from the base asked for", () => {
   // One repository for these: main, then a branch off it with one commit pushed to its upstream and one not, a staged
@@ -23,7 +35,7 @@ describe("a thread's changes, by git, from the base asked for", () => {
     return got
   }
   beforeAll(async () => {
-    daemon = await testDaemon({ extensions: [git] })
+    daemon = await testDaemon({ extensions: [git, asker] })
     repo = join(daemon.dataDir, 'repo')
     await mkdir(repo)
     const commit = async (file: string, text: string) => { await writeFile(join(repo, file), text); run('add', file); run('commit', '-q', '-m', file) }
@@ -78,6 +90,22 @@ describe("a thread's changes, by git, from the base asked for", () => {
       expect(got).toMatchObject({ base: 'uncommitted', bases: [{ base: 'uncommitted' }, { base: 'staged' }] })
       expect(got.diff).toContain('+edited')
     }
+  })
+
+  it('offers its bases to @changes:, and names a @changes mention to the agent: which, and how to read them', async () => {
+    const bases = await daemon.call<BaseChoice[]>(BASES_OF, { thread: thread.id })
+    expect(bases.map(changesLabel)).toEqual(['Uncommitted changes', 'Staged changes', 'Changes since main', 'Changes since origin/feature'])
+    const said = (id: string) => daemon.call<string>('asker.changes', { thread: thread.id, id })
+    const untracked = 'and `git ls-files --others --exclude-standard` for the files not tracked yet.'
+    expect(await said('staged')).toBe("diff: the staged changes in this thread's folder (the index against HEAD). Read them with `git diff --cached` there.")
+    expect(await said('uncommitted')).toBe(`diff: the uncommitted changes in this thread's folder (the working tree against HEAD). Read them with \`git diff HEAD\` there, ${untracked}`)
+    const main = at('main')
+    expect(await said('branch')).toBe(`diff: the changes in this thread's folder since it left main (the working tree against their merge base, ${main.slice(0, 12)}). Read them with \`git diff ${main}\` there, ${untracked}`)
+    expect(await said('upstream')).toContain('since it left origin/feature')
+    expect(await said('yesterday')).toBe('diff: nothing')
+    const plain = await daemon.thread()
+    expect(await daemon.call<BaseChoice[]>(BASES_OF, { thread: plain.id })).toEqual([])
+    expect(await daemon.call<string>('asker.changes', { thread: plain.id, id: 'staged' })).toBe('diff: nothing')
   })
 
   it("is a read, not an action; a folder that isn't a repository says so, and a base there isn't is refused", async () => {

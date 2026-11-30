@@ -1,9 +1,17 @@
 // What both halves of terminal agree on: what it is, its pane, the channel a pane's bytes go on, and what a terminal says
 // of itself.
-import type { ExtensionAbout, Status } from '@superego/protocol'
+import type { ExtensionAbout, Pane, Status } from '@superego/protocol'
 
 /** The kind of pane: a shell in the thread's folder. Given no params (the thread's terminal) or `{ n }` (another one). */
 export const TERMINAL = 'terminal'
+/** Which of a thread's terminals: `{ n }`, 1 for the first. */
+export const numberOf = (pane: Pane) => Number((pane.params as { n?: unknown } | undefined)?.n) || 1
+/** A terminal pane's title: what it was opened as (a program run in it), else Terminal, Terminal 2… */
+export const titleOf = (pane: Pane) => pane.title ?? (numberOf(pane) > 1 ? `Terminal ${numberOf(pane)}` : 'Terminal')
+/** A terminal as a mention, `@terminal:<pane id>`: the agent's told which, and to read it with READ_TOOL. */
+export const MENTION = 'terminal'
+/** The agent's tool for what a terminal printed lately. */
+export const READ_TOOL = 'terminal_read'
 /**
  * The channel a pane's terminal speaks on, opened with `{ thread, pane, cols, rows }`: the daemon sends a header line
  * (`<length> <cols> <rows>\n`: how much output it replays, and the size the terminal had), that much of what the
@@ -21,7 +29,7 @@ export type TerminalStatus = Status & { app?: string }
 export type TerminalStatuses = Record<string, TerminalStatus>
 
 export const about = {
-  name: 'terminal', version: '1.0.0', api: '^5', title: 'Terminal', group: 'beside',
+  name: 'terminal', version: '1.1.0', api: '^5.23', title: 'Terminal', group: 'beside',
   description: 'A shell in a pane (⌃`), run by the machine so it outlives the window.',
   panes: { [TERMINAL]: '{}: a shell in the working folder, for the user (another one beside it: { n: 2 })' },
 } satisfies ExtensionAbout

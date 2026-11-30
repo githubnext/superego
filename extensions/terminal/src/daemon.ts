@@ -5,17 +5,21 @@
 // may open one running a program instead of a shell (`terminal.run`: Claude Code, to sign in to it), the user's to use.
 // What a program in it says would bring it back (OSC 7577) is kept, and run as the terminal next starts after the
 // daemon did (a restart, a reboot): once, and forgotten as the pane closes, its thread is archived or its shell exits.
+// The agent reads what a thread's terminal printed lately (`terminal_read`), and is told which one a `@terminal:<pane>`
+// mention names.
 import { randomUUID } from 'node:crypto'
 import { homedir, userInfo } from 'node:os'
 import { existsSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { arr, int, obj, str } from '@earendil-works/pi-schema'
+import { defineExtension, defineTool } from '@earendil-works/pi-durable'
+import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superego/daemon'
-import { RpcError } from '@superego/protocol'
+import { RpcError, type Pane } from '@superego/protocol'
 import { asJob, firstProcess, type Shell } from './launch.ts'
 import { spawnPty, Terminal, type Launch, type Spawn } from './pty.ts'
 import { shown, TOKEN, type Resume } from './resume.ts'
-import { about, IO, RESIZE, RUN, STATUS, TERMINAL, type TerminalStatuses } from './shared.ts'
+import { lastLines } from './plain.ts'
+import { about, IO, MENTION, READ_TOOL, RESIZE, RUN, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
 import { ResumeStore } from './store.ts'
 
 /**
@@ -34,6 +38,11 @@ export function userShell(): Shell {
   if (!file) try { file = userInfo().shell ?? undefined } catch { /* no passwd entry */ }
   return { file: file || '/bin/sh', args: ['-l'] }
 }
+
+/** How many lines `terminal_read` gives unless asked, and at most; and how many characters of them at most. */
+const READ_LINES = 100
+const READ_MOST_LINES = 1000
+const READ_MOST = 20_000
 
 /** The daemon half; `spawn` and `shell` are for tests. */
 export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spawn?: Spawn; shell?: () => Shell } = {}) {
@@ -182,6 +191,52 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
         terminals.get(keyOf(thread, pane))?.resize(cols, rows)
         return null
       }, { params: obj({ thread: str(), pane: str(), cols: int({ minimum: 1 }), rows: int({ minimum: 1 }) }) })
+
+      // ── The agent ───────────────────────────────────────────────────────────────────────────────────────────────
+      /** A thread's terminal pane for the agent: the one named, else its only one, else the one in front. */
+      const agentsPane = async (thread: string, asked: string | undefined): Promise<Pane> => {
+        const info = await superego.threads.get(thread)
+        const panes = (info.panes ?? []).filter((p) => p.kind === TERMINAL)
+        const list = panes.length ? ` Its terminals: ${panes.map((p) => `${p.id} (${titleOf(p)})`).join(', ')}.` : ''
+        if (asked) {
+          const found = panes.find((p) => p.id === asked)
+          if (!found) throw new Error(`There's no terminal ${asked} beside this thread.${list}`)
+          return found
+        }
+        if (!panes.length) throw new Error('No terminal is open beside this thread.')
+        const found = panes.length === 1 ? panes[0] : panes.find((p) => p.id === info.pane)
+        if (!found) throw new Error(`Say which terminal (pane).${list}`)
+        return found
+      }
+      superego.agent(defineExtension({
+        name: 'terminal',
+        tools: [defineTool({
+          name: READ_TOOL,
+          description: `What a terminal beside this conversation printed lately, the user's shell and what runs in it: its last \`lines\` (${READ_LINES}, at most ${READ_MOST_LINES}), plain (colours gone, redrawn lines as last drawn; a full-screen program's screen doesn't read well). It's the programs' output, not the user's words. Read only: you can't type in it.`,
+          parameters: obj({
+            pane: opt(str({ description: 'The terminal pane, by its id; left out, the only one, or the one in front.' })),
+            lines: opt(int({ minimum: 1, maximum: READ_MOST_LINES })),
+          }),
+          async execute({ pane: asked, lines }, api) {
+            const thread = superego.threads.of(api.conversationId) ?? String(api.conversationId)
+            const pane = await agentsPane(thread, asked)
+            const terminal = terminals.get(keyOf(thread, pane.id))
+            const name = `${titleOf(pane)} (pane ${pane.id})`
+            const read = lastLines(terminal?.printed ?? '', lines ?? READ_LINES, READ_MOST)
+            const state = !terminal?.printed ? "hasn't printed anything yet" : terminal.running ? 'is running' : 'has exited'
+            const head = `${name} ${state}.${read.lines ? ` Its last ${read.lines} line${read.lines === 1 ? '' : 's'}${read.cut ? ` (as many as fit in ${READ_MOST} characters)` : ''}, as printed:` : ''}`
+            return { output: [{ type: 'text' as const, text: read.lines ? `${head}\n<terminal_output>\n${read.text}\n</terminal_output>` : head }] }
+          },
+        })],
+      }))
+      // `@terminal:<pane>`: which terminal, and how to read it; what it printed is the agent's to read, not inlined.
+      superego.mention(MENTION, ({ id, thread }) => {
+        const pane = thread.panes?.find((p) => p.id === id && p.kind === TERMINAL)
+        if (!pane) return undefined
+        const terminal = terminals.get(keyOf(thread.id, pane.id))
+        const state = terminal?.running ? 'running' : terminal?.printed ? 'exited' : 'not started'
+        return `${JSON.stringify(titleOf(pane))} beside this thread, ${state}. Read what it printed lately with ${READ_TOOL} (pane: ${JSON.stringify(pane.id)}).`
+      }, { noun: 'terminal' })
 
       // A terminal blocked on something (a permission, a question) is its thread's to answer too.
       superego.status((thread) => {

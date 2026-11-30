@@ -15,7 +15,7 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, sniff } from '@superego/daemon'
 import { RpcError, type Pane } from '@superego/protocol'
-import { about, BROWSER, TOOLS, type StepDetails, type StepImage } from './shared.ts'
+import { about, BROWSER, MENTION, TOOLS, type BrowserParams, type StepDetails, type StepImage } from './shared.ts'
 import { DriveError, Driver, type Still } from './driver.ts'
 import { createQueue } from './queue.ts'
 
@@ -220,6 +220,17 @@ export default defineDaemonExtension({
       ],
       sections: [section('browser', () => PROMPT)],
     }))
+
+    // `@browser:<pane>`: which page, and that it's the agent's to use with its tools, by that pane. Where it is now when
+    // the agent is using it; else where the pane was pointed (the page may have moved on since).
+    superego.mention(MENTION, ({ id, thread }) => {
+      const found = thread.panes?.find((p) => p.id === id && p.kind === BROWSER)
+      if (!found) return undefined
+      const { url, path } = (found.params ?? {}) as BrowserParams
+      const at = drivers.get(keyOf(thread.id, id))?.url || url
+      const what = at ? `the page at ${JSON.stringify(at)}` : path ? `the HTML file ${JSON.stringify(path)}` : 'a blank page'
+      return `${what}, beside this thread. Use it with the browser_ tools (pane: ${JSON.stringify(id)}): ${TOOLS.snapshot} reads it.`
+    }, { noun: 'Browser pane' })
 
     /** A pane just opened: its page used once a window shows it, or said not to be yet. */
     async function waitShown(api: { conversationId: number; callId: string }, signal: AbortSignal | undefined, thread: string, opened: Pane, url: string) {

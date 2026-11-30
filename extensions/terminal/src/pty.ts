@@ -79,6 +79,8 @@ export class Terminal {
   get running() { return Boolean(this.#pty) }
   get pid() { return this.#pty?.pid }
   get size() { return { ...this.#size } }
+  /** What it printed that's kept (its scrollback), as text, escapes and all. */
+  get printed() { return Buffer.concat(this.#chunks).toString('utf8') }
 
   /** Start the shell, unless it's running. Throws an `RpcError` when it can't. */
   start() {

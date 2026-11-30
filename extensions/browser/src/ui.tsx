@@ -27,11 +27,11 @@
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, Chip, defineAction, defineUiExtension, hasWebViews, PaneMessage, useApp, useAppSetting, useDispatch, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
+import { askText, call, Chip, defineAction, defineUiExtension, has, hasWebViews, PaneMessage, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
 import type { Pane } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superego/ui'
 import './styles.css'
-import { about, BROWSER, type BrowserParams, type Viewport } from './shared.ts'
+import { about, BROWSER, MENTION, mentionTitle, type BrowserParams, type Viewport } from './shared.ts'
 import { fit, isViewport, parseViewport, PRESETS, presetOf, viewportText, type Fit } from './viewport.ts'
 import { PickButton, PickedCard, usePicking } from './pick.tsx'
 import { readElement, type SentElement } from './element.ts'
@@ -50,6 +50,22 @@ export default defineUiExtension({
       component: BrowserPane, urls: true, menu: true,
     })
     registerSteps(superego)
+    // `@browser:` offers the thread's pages; a sent one links to its pane, brought to the front while it's open.
+    superego.composer.mention({
+      kind: MENTION, title: 'Pages', icon: GlobeIcon,
+      list: ({ machine, thread }) => !thread || !has(machine, `ext:${about.name}`) ? []
+        : (thread.panes ?? []).filter((p) => p.kind === BROWSER).map((p) => ({ id: p.id, label: mentionTitle(params(p)), detail: 'Browser', keywords: params(p).url ?? params(p).path ?? '' })),
+    })
+    superego.link({
+      match: `${MENTION}:`,
+      open(href, { machine, thread }) {
+        const id = decodeURIComponent(href.slice(MENTION.length + 1))
+        if (!machine || !thread) return 'Open it from its thread'
+        if (!thread.panes?.some((p) => p.id === id && p.kind === BROWSER)) return 'That page is closed'
+        return superego.dispatch('pane.focus', { thread: thread.id, pane: id }, { machine }).then(() => undefined, (error: Error) => error.message)
+      },
+      target: () => 'Browser',
+    })
     superego.appSettings({
       id: 'browser', title: 'Browser', order: 62,
       settings: [{
@@ -99,6 +115,7 @@ type Notice = { text: string; path?: string }
 
 function BrowserPane(props: PaneProps) {
   const { url: given } = params(props.pane)
+  usePaneMention({ kind: MENTION, id: props.pane.id, title: mentionTitle(params(props.pane)) })
   const url = given === undefined ? undefined : webAddress(given)
   return props.pane.by === 'agent' && url && asksFirst(url) ? <AgentPage {...props} url={url} /> : <BrowserPage {...props} />
 }

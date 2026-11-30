@@ -10,7 +10,8 @@
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
 - A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
 - A pull request's pane is easier to scan: how it stands sits right under its title, then its checks, reviews and threads a row each.
-- A pane's @ button adds what it shows (a file, folder, thread, pull request or process) to your message. Type `@pr:` to mention a pull request.
+- A pane's @ button adds what it shows (a file, folder, thread, pull request, process, terminal, browser page or changes) to your message. Type `@pr:`, `@terminal:`, `@browser:` or `@changes:` to mention one.
+- The agent can read what a terminal beside the thread printed lately.
 - Ask to merge, in a pull request's pane and chip menu, asks the thread's agent to merge it.
 - The ◎ in the Threads sidebar turns focus mode on and off in one click; Focus for 1 hour is gone.
 - A schedule can run a command (`gh pr checks`, a health check) and wake the agent or remind you only when it fails, succeeds, its output changes or shows something. Its clock shows the last result.

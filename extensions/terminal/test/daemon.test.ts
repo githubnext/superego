@@ -5,15 +5,16 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, write
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { Channels, type Pane, type RpcPeer, type ThreadInfo } from '@superego/protocol'
-import { testDaemon, type TestDaemon } from '@superego/sdk/testing'
+import { defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
+import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superego/sdk/testing'
 import { terminalExtension } from '../src/daemon.ts'
 import { Framing, IO, RESIZE, RUN } from '../src/shared.ts'
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 /** A daemon with terminals of a plain `bash` (none of the machine's startup files); its `until` waits up to 10s for what a shell does. */
-async function open() {
-  const daemon = await testDaemon({ extensions: [terminalExtension({ shell: () => ({ file: '/bin/bash', args: ['--norc', '--noprofile'] }) })] })
+async function open({ model, extensions = [] }: { model?: Turn[]; extensions?: DaemonExtension[] } = {}) {
+  const daemon = await testDaemon({ ...(model ? { model } : {}), extensions: [terminalExtension({ shell: () => ({ file: '/bin/bash', args: ['--norc', '--noprofile'] }) }), ...extensions] })
   until = (check, what) => daemon.until(check, what, 10_000)
   return daemon
 }
@@ -311,5 +312,49 @@ it('resumes a program a window ran as the first process again', async () => {
   await daemon.restart()
   const again = await attach(daemon.peer, thread.id, pane.id)
   await again.shows('holding [first one]')
+  await daemon.close()
+})
+
+/** What a thread's resolver of `@terminal:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
+const asker = defineDaemonExtension({
+  name: 'asker',
+  setup(superego) {
+    superego.method('asker.terminal', async ({ thread, id }) => {
+      const resolve = superego.mentionResolver('terminal', await superego.threads.get(String(thread)))
+      return resolve ? `${resolve.noun}: ${(await resolve({ ref: `@terminal:${String(id)}`, id: String(id) })) ?? 'nothing'}` : 'no resolver'
+    })
+  },
+})
+
+it('names a @terminal mention to the agent, which reads what the terminal printed with terminal_read', async () => {
+  const daemon = await open({
+    extensions: [asker],
+    model: [callTool('terminal_read', {}, 'only'), callTool('terminal_read', { lines: 2 }, 'two'), say('Read.'), callTool('terminal_read', {}, 'which'), say('Which?')],
+  })
+  const { peer } = daemon
+  const { thread, pane } = await terminalPane(peer, daemon.dataDir)
+  const said = (id: string) => daemon.call<string>('asker.terminal', { thread, id })
+  expect(await said(pane)).toBe(`terminal: "Terminal" beside this thread, not started. Read what it printed lately with terminal_read (pane: "${pane}").`)
+  expect(await said('nope')).toBe('terminal: nothing')
+
+  const term = await attach(peer, thread, pane)
+  await term.type('printf "\\033[31mred\\033[0m-%s\\n" one two three; printf "50%%\\r100%%\\n"; echo "done-$((1+1))"\n')
+  // Not 100%: the command, echoed, says that first.
+  await term.waitFor('done-2')
+  expect(await said(pane)).toBe(`terminal: "Terminal" beside this thread, running. Read what it printed lately with terminal_read (pane: "${pane}").`)
+
+  // Read by the agent: plain, the last lines asked for, framed as the programs'; with two, it asks which.
+  await daemon.send(thread, 'what did it print?')
+  await daemon.idle(thread)
+  const second = await peer.call<Pane>('pane.open', { thread, kind: 'terminal', params: { n: 2 } })
+  await daemon.send(thread, 'and now?')
+  await daemon.idle(thread)
+  const [only, two, which] = await daemon.toolCalls(thread)
+  expect(only!.result!.text).toMatch(new RegExp(`^Terminal \\(pane ${pane}\\) is running\\. Its last \\d+ lines, as printed:\\n<terminal_output>\\n`))
+  expect(only!.result!.text).toContain('red-one\nred-two\nred-three\n100%\ndone-2')
+  expect(only!.result!.text).not.toContain('\u001b')
+  expect(two!.result!.text).toMatch(/Its last 2 lines, as printed:\n<terminal_output>\ndone-2\n\S*\$\n<\/terminal_output>$/)
+  expect(which!.result).toMatchObject({ isError: true })
+  expect(which!.result!.text).toContain(`Say which terminal (pane). Its terminals: ${pane} (Terminal), ${second.id} (Terminal 2).`)
   await daemon.close()
 })
