@@ -89,17 +89,18 @@ export class OutputLog {
 
   /**
    * Its output from `since` (absolute), whole characters only: what's gone (rotated away twice) or more than `most` back
-   * from the end isn't read (`from` says where it starts). `end` is where it stops: the next `since`.
+   * from the end isn't read (`from` says where it starts). `end` is where it stops: the next `since`. `until`: not past
+   * there (absolute), as bytes, before they're read as text (a run's own output, up to where it ended).
    */
-  async read(since: number, most = READ_AT_MOST): Promise<{ text: string; from: number; end: number; first: number }> {
+  async read(since: number, most = READ_AT_MOST, until?: number): Promise<{ text: string; from: number; end: number; first: number }> {
     const current = await size(this.path)
     const oldSize = await size(this.old)
-    const end = this.base + current
     const first = this.base - oldSize
+    const end = Math.max(first, Math.min(this.base + current, until ?? Infinity))
     let from = Math.min(end, Math.max(since, first, end - most))
     const parts: Buffer[] = []
-    if (from < this.base) parts.push(await bytes(this.old, from - first, oldSize))
-    parts.push(await bytes(this.path, Math.max(0, from - this.base), current))
+    if (from < this.base) parts.push(await bytes(this.old, from - first, Math.min(oldSize, end - first)))
+    if (end > this.base) parts.push(await bytes(this.path, Math.max(0, from - this.base), end - this.base))
     let buffer = Buffer.concat(parts)
     // Started mid-character (a cut, not a `since` given back): skip to the next whole one.
     const skip = from === since ? 0 : partialStart(buffer)

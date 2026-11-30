@@ -284,9 +284,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       async function read(record: ProcessRecord, { since, lines, plain, all, own }: { since?: number; lines?: number; plain?: boolean; all?: boolean; own?: boolean }): Promise<OutputSlice> {
         const log = runner.logOf(record)
         const from = since ?? (all || lines ? 0 : record.start)
-        const slice = await log.read(Math.max(from, all ? 0 : lines ? record.start : from), all ? 4 * READ_AT_MOST : READ_AT_MOST)
         // Its own: what it wrote, up to where it ended, not the closing line Processes adds.
-        if (own && record.stop !== undefined && slice.end > record.stop) slice.text = Buffer.from(slice.text).subarray(0, Math.max(0, record.stop - slice.from)).toString('utf8')
+        const slice = await log.read(Math.max(from, all ? 0 : lines ? record.start : from), all ? 4 * READ_AT_MOST : READ_AT_MOST, own ? record.stop : undefined)
         const text = lines ? tail(slice.text, lines) : plain ? tail(slice.text, Number.MAX_SAFE_INTEGER) : slice.text
         return { text, from: slice.from, end: slice.end, start: record.start, first: slice.first }
       }

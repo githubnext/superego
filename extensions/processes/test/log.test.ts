@@ -27,6 +27,18 @@ it('keeps positions across rotation: a reader goes on where it was, and what rot
   expect(await log.read(0, 4)).toMatchObject({ from: 21, text: 'vwxy' })
 })
 
+it('reads up to a point as bytes, before they become text: invalid UTF-8 ahead of it moves nothing', async () => {
+  const log = new OutputLog(dir, 0, 10)
+  // Two invalid bytes (each read back as a 3-byte U+FFFD), then 4 of the run's own, then the line Processes adds.
+  await appendFile(log.path, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('mine'), Buffer.from('\n[exited 0]\n')]))
+  expect(await log.read(0, undefined, 6)).toEqual({ text: '\ufffd\ufffdmine', from: 0, end: 6, first: 0 })
+  // Across a rotation too.
+  expect(await log.rotate()).toBe(true)
+  await appendFile(log.path, 'more')
+  expect(await log.read(2, undefined, 20)).toMatchObject({ text: 'mine\n[exited 0]\nmo', end: 20 })
+  expect(await log.read(2, undefined, 4)).toMatchObject({ text: 'mi', end: 4 })
+})
+
 it('reads whole characters: a cut in the middle of one moves past it, and one half-written waits', async () => {
   const log = new OutputLog(dir)
   await appendFile(log.path, Buffer.concat([Buffer.from('aé'), Buffer.from('→').subarray(0, 2)]))
