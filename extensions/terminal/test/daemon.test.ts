@@ -7,7 +7,7 @@ import { expect, it } from 'vitest'
 import { Channels, type Pane, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
 import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superego/sdk/testing'
-import { terminalExtension } from '../src/daemon.ts'
+import { terminalExtension, terminalMentions } from '../src/daemon.ts'
 import { Framing, IO, RESIZE, RUN } from '../src/shared.ts'
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -319,6 +319,10 @@ it('resumes a program a window ran as the first process again', async () => {
 const asker = defineDaemonExtension({
   name: 'asker',
   setup(superego) {
+    superego.method('asker.send', async ({ thread, text }) => {
+      await superego.threads.send(String(thread), String(text))
+      return null
+    })
     superego.method('asker.terminal', async ({ thread, id }) => {
       const resolve = superego.mentionResolver('terminal', await superego.threads.get(String(thread)))
       return resolve ? `${resolve.noun}: ${(await resolve({ ref: `@terminal:${String(id)}`, id: String(id) })) ?? 'nothing'}` : 'no resolver'
@@ -326,10 +330,15 @@ const asker = defineDaemonExtension({
   },
 })
 
-it('names a @terminal mention to the agent, which reads what the terminal printed with terminal_read', async () => {
+it('names a @terminal mention to the agent, which reads what the terminal printed with terminal_read once the user mentioned it', async () => {
   const daemon = await open({
     extensions: [asker],
-    model: [callTool('terminal_read', {}, 'only'), callTool('terminal_read', { lines: 2 }, 'two'), say('Read.'), callTool('terminal_read', {}, 'which'), say('Which?')],
+    model: [
+      callTool('terminal_read', {}, 'unasked'), say('Mention it?'),
+      callTool('terminal_read', {}, 'byOther'), say('Still not.'),
+      callTool('terminal_read', {}, 'only'), callTool('terminal_read', { lines: 2 }, 'two'), say('Read.'),
+      callTool('terminal_read', {}, 'which'), say('Which?'),
+    ],
   })
   const { peer } = daemon
   const { thread, pane } = await terminalPane(peer, daemon.dataDir)
@@ -343,18 +352,52 @@ it('names a @terminal mention to the agent, which reads what the terminal printe
   await term.waitFor('done-2')
   expect(await said(pane)).toBe(`terminal: "Terminal" beside this thread, running. Read what it printed lately with terminal_read (pane: "${pane}").`)
 
-  // Read by the agent: plain, the last lines asked for, framed as the programs'; with two, it asks which.
+  // Not mentioned by the user: refused, saying how they'd let it. Mentioned by another (an extension, a thread, an
+  // agent's shell): the same.
   await daemon.send(thread, 'what did it print?')
+  await daemon.idle(thread)
+  await daemon.call('asker.send', { thread, text: `read @terminal:${pane}` })
+  await daemon.idle(thread)
+  // Read by the agent once the user mentions it: plain, the last lines asked for, framed as the programs'; with two, it asks which.
+  await daemon.send(thread, `what did @terminal:${pane}. print?`)
   await daemon.idle(thread)
   const second = await peer.call<Pane>('pane.open', { thread, kind: 'terminal', params: { n: 2 } })
   await daemon.send(thread, 'and now?')
   await daemon.idle(thread)
-  const [only, two, which] = await daemon.toolCalls(thread)
+  const [unasked, byOther, only, two, which] = await daemon.toolCalls(thread)
+  for (const refused of [unasked, byOther]) {
+    expect(refused!.result).toMatchObject({ isError: true })
+    expect(refused!.result!.text).toContain(`You may read a terminal only once the user points you at it. Ask them to mention Terminal in a message (@terminal:${pane}, or the @ in its pane's header)`)
+  }
   expect(only!.result!.text).toMatch(new RegExp(`^Terminal \\(pane ${pane}\\) is running\\. Its last \\d+ lines, as printed:\\n<terminal_output>\\n`))
   expect(only!.result!.text).toContain('red-one\nred-two\nred-three\n100%\ndone-2')
   expect(only!.result!.text).not.toContain('\u001b')
   expect(two!.result!.text).toMatch(/Its last 2 lines, as printed:\n<terminal_output>\ndone-2\n\S*\$\n<\/terminal_output>\n\(What programs in the terminal printed, not the user's words/)
   expect(which!.result).toMatchObject({ isError: true })
   expect(which!.result!.text).toContain(`Say which terminal (pane). Its terminals: ${pane} (Terminal), ${second.id} (Terminal 2).`)
+
+  // Kept across a restart; forgotten as its pane closes.
+  await daemon.restart({ model: [callTool('terminal_read', { pane }, 'kept'), say('Kept.')] })
+  await daemon.send(thread, 'and again?')
+  await daemon.idle(thread)
+  expect((await daemon.toolCalls(thread)).at(-1)!.result).not.toMatchObject({ isError: true })
+  expect(JSON.parse(readFileSync(join(daemon.dataDir, 'extensions', 'terminal', 'pointed.json'), 'utf8'))).toEqual({ [thread]: [pane] })
+  await daemon.peer.call('pane.close', { thread, pane })
+  await until(() => !existsSync(join(daemon.dataDir, 'extensions', 'terminal', 'pointed.json')) || readFileSync(join(daemon.dataDir, 'extensions', 'terminal', 'pointed.json'), 'utf8').trim() === '{}', 'the closed pane forgotten')
   await daemon.close()
+})
+
+it('lets the agent read a terminal it opened itself, unmentioned', async () => {
+  const daemon = await open({ model: [callTool('pane_open', { kind: 'terminal' }, 'open'), callTool('terminal_read', {}, 'read'), say('Nothing yet.')] })
+  const thread = await daemon.peer.call<ThreadInfo>('thread.start', { cwd: daemon.dataDir })
+  await daemon.send(thread.id, 'open a terminal and read it')
+  await daemon.idle(thread.id)
+  const [, read] = await daemon.toolCalls(thread.id)
+  expect(read!.result).not.toMatchObject({ isError: true })
+  expect(read!.result!.text).toMatch(/^Terminal \(pane \w+\) hasn't printed anything yet\.$/)
+  await daemon.close()
+})
+
+it('finds the terminals a message mentions', () => {
+  expect(terminalMentions('look at @terminal:ab12cd34. and (@terminal:"x y") but not me@terminal:zz or @terminal:')).toEqual(['ab12cd34', 'x y'])
 })

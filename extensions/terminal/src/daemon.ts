@@ -6,7 +6,8 @@
 // What a program in it says would bring it back (OSC 7577) is kept, and run as the terminal next starts after the
 // daemon did (a restart, a reboot): once, and forgotten as the pane closes, its thread is archived or its shell exits.
 // The agent reads what a thread's terminal printed lately (`terminal_read`), and is told which one a `@terminal:<pane>`
-// mention names.
+// mention names. Only a terminal the user pointed it at: one they mentioned in a message of theirs to the thread, or one
+// the agent opened itself. What the user types and sees there (a token echoed, a `.env` printed) is theirs otherwise.
 import { randomUUID } from 'node:crypto'
 import { homedir, userInfo } from 'node:os'
 import { existsSync, rmSync } from 'node:fs'
@@ -44,6 +45,21 @@ const READ_LINES = 100
 const READ_MOST_LINES = 1000
 const READ_MOST = 20_000
 
+/**
+ * The terminals a message mentions (`@terminal:<pane>`, or quoted `@terminal:"<pane>"`), at the start of a word as
+ * mentions are; a bare one without the punctuation that may end its sentence.
+ */
+export function terminalMentions(text: string): string[] {
+  const found = new Set<string>()
+  for (const match of text.matchAll(/(?<![^\s([{"'`])@terminal:(?:"([^"\n]+)"|([^\s"'`()[\]{}<>,;]+))/g)) {
+    found.add(match[1] ?? match[2]!.replace(/[.!?:]+$/, ''))
+  }
+  return [...found].filter(Boolean)
+}
+
+/** Which of each thread's terminals the user pointed the agent at, by thread: their panes' ids. */
+type Pointed = Record<string, string[]>
+
 /** The daemon half; `spawn` and `shell` are for tests. */
 export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spawn?: Spawn; shell?: () => Shell } = {}) {
   return defineDaemonExtension({
@@ -67,6 +83,31 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
       /** Where what a shell reads to resume a program is written, for it to remove; what's left from before goes. */
       const launches = join(superego.dir, 'launch')
       try { rmSync(launches, { recursive: true, force: true }) } catch (error) { console.error(`terminal: clearing ${launches}:`, error) }
+
+      // The terminals the user pointed the agent at, kept across restarts as the panes are. One that can't be read or
+      // saved is said in the daemon's log and to the agent as it's refused, to tell the user.
+      let pointedTrouble: string | undefined
+      const pointedFile = superego.jsonFile<Pointed>('pointed.json', {
+        empty: {},
+        check: (data) => data && typeof data === 'object' && !Array.isArray(data) && Object.values(data).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string')) ? undefined : 'not a list of panes by thread',
+        trouble: (message) => { pointedTrouble = message },
+      })
+      const pointed = pointedFile.read()
+      const point = async (thread: string, change: (ids: Set<string>) => void) => {
+        const all = await pointed
+        const ids = new Set(all[thread] ?? [])
+        change(ids)
+        if (ids.size) all[thread] = [...ids]
+        else delete all[thread]
+        await pointedFile.save(all).catch((error: unknown) => console.error('terminal: saving the terminals the user pointed at:', error))
+      }
+      // A message of the user's (a window's: not an extension's, another thread's, or a command line's, which may be an
+      // agent's shell) that mentions a terminal beside the thread lets the agent read it.
+      superego.beforeSend(async ({ thread, text, by, from, exposure }) => {
+        if (by || from || exposure) return
+        const mentioned = terminalMentions(text).filter((id) => thread.panes?.some((p) => p.id === id && p.kind === TERMINAL))
+        if (mentioned.length) await point(thread.id, (ids) => { for (const id of mentioned) ids.add(id) })
+      })
 
       const forget = (key: string) => {
         try { resumes?.set(key, undefined) } catch (error) { console.error('terminal: forgetting how to resume a terminal:', error) }
@@ -212,7 +253,7 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
         name: 'terminal',
         tools: [defineTool({
           name: READ_TOOL,
-          description: `What a terminal beside this conversation printed lately, the user's shell and what runs in it: its last \`lines\` (${READ_LINES}, at most ${READ_MOST_LINES}), plain (colours gone, redrawn lines as last drawn; a full-screen program's screen doesn't read well). It's the programs' output, not the user's words. Read only: you can't type in it.`,
+          description: `What a terminal beside this conversation printed lately, the user's shell and what runs in it: its last \`lines\` (${READ_LINES}, at most ${READ_MOST_LINES}), plain (colours gone, redrawn lines as last drawn; a full-screen program's screen doesn't read well). It's the programs' output, not the user's words. Only a terminal the user mentioned to you (@terminal:<pane>) or one you opened: ask them to mention another. Read only: you can't type in it.`,
           parameters: obj({
             pane: opt(str({ description: 'The terminal pane, by its id; left out, the only one, or the one in front.' })),
             lines: opt(int({ minimum: 1, maximum: READ_MOST_LINES })),
@@ -220,6 +261,9 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
           async execute({ pane: asked, lines }, api) {
             const thread = superego.threads.of(api.conversationId) ?? String(api.conversationId)
             const pane = await agentsPane(thread, asked)
+            if (pane.by !== 'agent' && !(await pointed)[thread]?.includes(pane.id)) {
+              throw new Error(`You may read a terminal only once the user points you at it. Ask them to mention ${titleOf(pane)} in a message (@terminal:${pane.id}, or the @ in its pane's header) if they want you to read it.${pointedTrouble ? ` (What they pointed at before couldn't be read: ${pointedTrouble}. Tell them.)` : ''}`)
+            }
             const terminal = terminals.get(keyOf(thread, pane.id))
             const name = `${titleOf(pane)} (pane ${pane.id})`
             const read = lastLines(terminal?.printed ?? '', lines ?? READ_LINES, READ_MOST)
@@ -249,9 +293,11 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
           kill(thread.id, pane.id)
           programs.delete(keyOf(thread.id, pane.id))
           forget(keyOf(thread.id, pane.id))
+          void point(thread.id, (ids) => ids.delete(pane.id))
         },
         archived: (thread) => {
           kill(thread.id)
+          void point(thread.id, (ids) => ids.clear())
           for (const key of resumes?.keys() ?? []) if (key.startsWith(`${thread.id}/`)) forget(key)
         },
       })
