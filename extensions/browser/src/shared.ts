@@ -58,7 +58,7 @@ export type StepDetails = {
  * before its first step there in the thread, the page it would use at `url` (in `pane`, when it opened one there);
  * or, with `files`, may it put these files (their paths on the thread's machine) into a page on `site`, asked each
  * time. Answered from any window or phone, by the user alone (`ANSWER`): Allow (this thread), Always allow, Don't
- * allow; for files, Allow or Don't allow.
+ * allow; for files, Allow or Don't allow. Not allowed, with the user's words (`message`) when they said why.
  */
 export const ASKS = 'browser.asks'
 export type SiteAsk = { id: string; thread: string; site: string; url?: string; pane?: string; files?: string[]; at: number }
@@ -77,7 +77,7 @@ export const uploadQuestion = (site: string, files: readonly string[]) => {
 export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.7.0', api: '^5.27', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.8.0', api: '^5.30', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     [BROWSER]: '{ url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder; write it first); optional viewport: { width, height? } in px, to show it at that size',
   },

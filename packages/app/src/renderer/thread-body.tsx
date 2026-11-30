@@ -9,6 +9,7 @@ import { Images, imagesIn } from './Markdown.tsx'
 import { collector, LinkPlace, useLinkPlace, type LinkPlaceValue } from './links.tsx'
 import { Transcript } from './transcript.tsx'
 import { ComposerView } from './composer-view.tsx'
+import { AskBoard, AskBoardContext, AskCards, AskHosts } from './asks.tsx'
 
 /** How far from its end a transcript still counts as at its end, and follows what comes in. */
 const PINNED = 80
@@ -98,9 +99,13 @@ export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread:
   const links = useLinkPlace(machine, thread, { source: 'thread' })
   const transcriptLinks = useMemo<LinkPlaceValue>(() => ({ ...links, collect: collector(machine.id, thread.id) }), [links])
 
+  // What the thread waits on the user for, every extension's: at the transcript's end, and what the composer answers.
+  const asks = useMemo(() => new AskBoard(), [machine.id, thread.id])
+
   return (
     <LinkPlace.Provider value={links}>
     <Images.Provider value={images}>
+    <AskBoardContext.Provider value={asks}>
     <div className="thread">
       {/* The thread itself can hold the focus, to read and scroll from the keyboard; typing there goes on to the prompt (space pages down). */}
       <div className="thread__scroll" ref={scroller} tabIndex={-1}
@@ -121,11 +126,15 @@ export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread:
         <div className="thread__column">
           <LinkPlace.Provider value={transcriptLinks}>
             {view ? <Transcript machine={machine} thread={thread} view={view} live={live} /> : <div className="transcript__more">Loading…</div>}
+            {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
+            <AskHosts board={asks} machine={machine} thread={thread} />
+            <AskCards />
           </LinkPlace.Provider>
         </div>
       </div>
       <ComposerView machine={machine} thread={thread} busy={Boolean(live?.run)} inbox={watched?.docs['pi.inbox'] as InboxState | undefined} onJump={away ? jumpToEnd : undefined} />
     </div>
+    </AskBoardContext.Provider>
     </Images.Provider>
     </LinkPlace.Provider>
   )

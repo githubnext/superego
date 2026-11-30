@@ -9,6 +9,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
 import { sentWithIn, shownPanes } from './lookups.ts'
 import { Slot } from './placement.tsx'
+import { Answering } from './asks.tsx'
 import { NoModel } from './Setup.tsx'
 import { ctrlDigit } from '../shared/shortcuts.ts'
 import { useLocalState } from './local-state.ts'
@@ -359,7 +360,11 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         )}
       </div>
       {!archived && <Queued machine={machine} thread={thread} inbox={inbox} />}
-      <div className="dock__above"><Slot name="composer.above" props={{ machine, thread }} /></div>
+      <div className="dock__above">
+        <Slot name="composer.above" props={{ machine, thread }} />
+        {/* What the composer answers, joined to it: under whatever else waits above it. */}
+        <Answering />
+      </div>
     </ComposerBox>
     </ComposerContext.Provider>
     </ClaimContext.Provider>

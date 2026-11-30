@@ -19,9 +19,9 @@ it("says why a form's answer in words failed", async () => {
     methods: { [ANSWER]: () => { throw new RpcError('not_found', 'It was answered elsewhere.') } },
   })
   ui = await mountUi({ window: true, machines: [machine], extensions: [agentUi], select: { thread: thread.id } })
-  await ui.until(() => Boolean($('.dock .agent-ui-answering') && $('.composer textarea')), 'the form holding the composer')
+  await ui.until(() => Boolean($('.dock .answering') && $('.composer textarea')), 'the form holding the composer')
   await ui.type('.composer textarea', 'a grid, please')
   await ui.key('enter')
-  await ui.until(() => Boolean($('.agent-ui-answering__error')), 'the error')
-  expect($('.agent-ui-answering__error')!.textContent).toContain('It was answered elsewhere.')
+  await ui.until(() => Boolean($('.answering__error')), 'the error')
+  expect($('.answering__error')!.textContent).toContain('It was answered elsewhere.')
 })

@@ -39,7 +39,7 @@ export type BehaviourSlot =
   | 'sidebar.heading'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
-  /** At the end of a thread's transcript, after its last message: what the agent waits on the user for, where it asked. */
+  /** At the end of a thread's transcript, after its last message (what waits on the user, `asks`, comes after it). */
   | 'transcript.end'
   /** In a thread's details (⌘I), after what the core says of it: what an extension knows of the thread. Draw a `<h5>` and a `<dl>`, or nothing. */
   | 'details.section'
@@ -421,6 +421,56 @@ export type PaneSuggestion = {
   icon?: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 }
 
+/**
+ * (API ^5.30) Something a thread waits on the user for (`superego.asks`): a question, or a permission asked for. The
+ * window draws every extension's in full at the end of the thread's transcript, oldest first, "2 of 3" when more wait;
+ * above the composer, one line says which the composer answers (the oldest) and takes you to it. Meanwhile what's
+ * typed there answers it (`reply`), ⌃1–⌃9 pick its options, and from an empty composer ↑/↓ move a highlight through
+ * them (shown on its card) that ⏎ picks. Any can be answered by a click, in a window or on a phone. A failed answer
+ * (`pick` or `reply.send` rejecting) is said on its card and the line. Answered, it's gone from `useAsks`: what stays in
+ * the transcript is the extension's to draw (a tool call's row, with `Question`), if anything.
+ */
+export type Ask = {
+  /** Its id, unique among the thread's asks: its card's `data-ask`. */
+  id: string
+  /** When it was asked (ms since the epoch): every extension's asks stand in this order, oldest first. */
+  at: number
+  /** A question (the default) or a permission asked for: the word and glyph its card leads with. */
+  kind?: 'question' | 'permission'
+  /** What leads up to it, above the question: Markdown (a string), or drawn (a plan). */
+  context?: ReactNode
+  /**
+   * The question itself, in bold over the options: Markdown (a string), or drawn (`<>{title}</>` for words that aren't
+   * Markdown: a command). The line above the composer says a string too, as plain words.
+   */
+  question?: ReactNode
+  /** Under the question, what it's about in full: a command, the files, an address, a form (`Blocks`). Drawn. */
+  detail?: ReactNode
+  /** What the line above the composer says, in plain words: unset, the question's first line (a string's). */
+  line?: string
+  /** The answers offered, a button each (⌃1–⌃9 in order). */
+  options?: readonly AskOption[]
+  /**
+   * The option ↑ from an empty composer lands on: the safe answer (an approval's Allow, once). Unset: the last one ↑/↓
+   * reach, nearest the box.
+   */
+  safe?: number
+  /** Answer with `options[index]`: picked on its card, by ⌃1–⌃9 or ↑/↓ ⏎. Rejects with why it couldn't. */
+  pick?(index: number): Promise<unknown>
+  /**
+   * An answer in words: what's typed in the composer while it's the one the composer answers, with this placeholder
+   * ("Or answer in your own words…", "Or tell the agent what to do instead…"). Rejects with why it couldn't (what's
+   * typed stays).
+   */
+  reply: { placeholder: string; send(text: string): Promise<unknown> }
+}
+
+/**
+ * An answer an ask offers. `deliberate`: one to pick on purpose only (Always allow …), by its ⌃ key or a click: ↑/↓
+ * from the composer pass it by.
+ */
+export type AskOption = { label: string; description?: string; deliberate?: boolean }
+
 /** What the window tells extensions as it happens (`superego.on`). */
 export type WindowEvents = {
   /**
@@ -485,6 +535,13 @@ export type UiApi = {
    * pull request 10, a dev server 20, the changes 30). A profile's suggests for its own threads.
    */
   paneSuggestion(useSuggestion: (props: { machine: MachineEntry; thread: ThreadInfo }) => PaneSuggestion | undefined, options?: { order?: number }): void
+  /**
+   * (API ^5.30) Ask the user in a thread (`Ask`): `useAsks`, a hook drawn for each thread shown (it may use any other:
+   * `useValue`, `useDispatch`), returns what this extension waits on the user for there now, or nothing. The window
+   * draws them at the transcript's end with every other extension's, by when they were asked, and the composer answers
+   * the oldest. A profile's asks in its own threads.
+   */
+  asks(useAsks: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined): void
   /** A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in `order`. */
   slot<S extends BehaviourSlot>(slot: S, component: ComponentType<SlotProps[S]>, options?: { order?: number }): void
   /**

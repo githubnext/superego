@@ -8,7 +8,7 @@ import { ANSWER, WAITING, type Approval } from '../src/shared.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const box = () => $('.composer textarea') as HTMLTextAreaElement
-const active = () => $('.agent-ui-ask .agent-ui-option.is-active .agent-ui-option__label')?.textContent
+const active = () => $('.ask .ask-option.is-active .ask-option__label')?.textContent
 
 const thread = testThread({ id: '1', agent: { kind: 'claude-agent', title: 'Claude Agent' } })
 const bash: Approval = {
@@ -21,9 +21,7 @@ afterEach(async () => { await ui?.unmount(); ui = undefined })
 it('↑ from an empty composer lands on Allow, ↑/↓ never reach Always, and ⏎ allows once', async () => {
   const machine = fakeMachine({ extensions: ['claude-agent'], threads: [thread], values: { [WAITING]: { [thread.id]: [bash] } } as never, methods: { [ANSWER]: () => null } })
   ui = await mountUi({ window: true, machines: [machine], extensions: [claudeAgent], select: { thread: thread.id } })
-  await ui.until(() => Boolean($('.dock .agent-ui-answering')) && Boolean(box()), 'the approval holding the composer')
-  // The card, as the transcript's end draws it (a fake machine has no transcript): the highlight shows on it.
-  await ui.render({ slot: 'transcript.end', thread: thread.id })
+  await ui.until(() => Boolean($('.dock .answering')) && Boolean(box()), 'the approval holding the composer')
   box().focus()
   await ui.key('up')
   expect(active()).toBe('Allow')
@@ -43,7 +41,7 @@ it('↑ from an empty composer lands on Allow, ↑/↓ never reach Always, and �
 it('⌃3 picks Always allow, deliberately', async () => {
   const machine = fakeMachine({ extensions: ['claude-agent'], threads: [thread], values: { [WAITING]: { [thread.id]: [bash] } } as never, methods: { [ANSWER]: () => null } })
   ui = await mountUi({ window: true, machines: [machine], extensions: [claudeAgent], select: { thread: thread.id } })
-  await ui.until(() => Boolean($('.dock .agent-ui-answering')) && Boolean(box()), 'the approval holding the composer')
+  await ui.until(() => Boolean($('.dock .answering')) && Boolean(box()), 'the approval holding the composer')
   box().focus()
   await ui.key('ctrl+3')
   await ui.until(() => machine.calls.some((c) => c.method === 'action.run' && c.params.id === ANSWER), 'the answer')

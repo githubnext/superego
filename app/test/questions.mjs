@@ -68,13 +68,13 @@ await openApp({ name: 'questions', timeout: 180_000 }, async (t) => {
   const create = (title) => run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: ${JSON.stringify(title)} }).then((t) => t.id)`)
   const submit = (id, text) => run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
   const open = (title) => until(`(() => { const li = [...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)})); li?.click(); return Boolean(li) && document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} })()`, `${title} shown`)
-  const cards = (n) => `document.querySelectorAll('.transcript .agent-ui-ask').length === ${n}`
+  const cards = (n) => `document.querySelectorAll('.thread .ask').length === ${n}`
 
   // One question with a long context: at the end of the transcript, the line above the composer.
   const long = await create('Dates land a day early')
   await submit(long, 'Rows from the bank exports land a day early. Find out why.')
   await open('Dates land a day early')
-  await until(`${cards(1)} && Boolean(document.querySelector('.dock .agent-ui-answering'))`, 'the question in the transcript')
+  await until(`${cards(1)} && Boolean(document.querySelector('.dock .answering'))`, 'the question in the transcript')
   await both('question-long')
   // Scrolled up to read its context: nothing over it but the line.
   await both('question-long-reading', () => run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 420 })`))
@@ -82,12 +82,12 @@ await openApp({ name: 'questions', timeout: 180_000 }, async (t) => {
   // ↑ from the box highlights an option on the card.
   await run(`document.querySelector('.composer textarea').focus()`)
   t.key('Up', [])
-  await until(`Boolean(document.querySelector('.agent-ui-option.is-active'))`, 'an option highlighted')
+  await until(`Boolean(document.querySelector('.ask-option.is-active'))`, 'an option highlighted')
   await both('question-long-highlighted')
   t.key('Escape', [])
-  await until(`!document.querySelector('.agent-ui-option.is-active')`, 'the highlight dropped')
+  await until(`!document.querySelector('.ask-option.is-active')`, 'the highlight dropped')
   // Answered: it stays where it was asked, the answer marked, and the agent goes on.
-  await run(`[...document.querySelectorAll('.agent-ui-ask .agent-ui-option')].find((b) => b.querySelector('.agent-ui-option__label').textContent === 'Nordea').click()`)
+  await run(`[...document.querySelectorAll('.ask .ask-option')].find((b) => b.querySelector('.ask-option__label').textContent === 'Nordea').click()`)
   await until(`${cards(0)} && document.querySelector('.agent-ui-asked .is-picked')?.textContent.includes('Nordea') && document.querySelector('.transcript').textContent.includes('Nordea first, then.')`, 'answered')
   await both('question-answered')
 
@@ -97,14 +97,14 @@ await openApp({ name: 'questions', timeout: 180_000 }, async (t) => {
   await open('Cut the 0.9 release')
   await until(cards(3), 'three waiting')
   await both('question-three')
-  await both('question-three-first', () => run(`document.querySelector('.agent-ui-answering__line').click()`).then(() => new Promise((r) => setTimeout(r, 600))))
+  await both('question-three-first', () => run(`document.querySelector('.answering__line').click()`).then(() => new Promise((r) => setTimeout(r, 600))))
   await phone('question-three-phone')
 
   // A form alone.
   const form = await create('Deploy it')
   await submit(form, 'Deploy it')
   await open('Deploy it')
-  await until(`${cards(1)} && Boolean(document.querySelector('.agent-ui-ask .blocks'))`, 'the form in the transcript')
+  await until(`${cards(1)} && Boolean(document.querySelector('.ask .blocks'))`, 'the form in the transcript')
   await both('question-form')
   await phone('question-form-phone')
 

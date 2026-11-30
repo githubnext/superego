@@ -2,7 +2,7 @@
 // own), opened and searched by the agent, its steps as rows; then exported, read, refused a password, its steps as a
 // filmstrip; meanwhile the bar over the page, the user taking the page over with a click and handing it back. Then a
 // site beyond this computer (the docs, served inside the app): the agent asks first, the user allows it, and a confirm
-// there the agent answers. Light and dark, into $SUPEREGO_SHOWCASE_OUT. On the way it checks what only the app can:
+// there the agent answers; its ask waits in the thread with a question of the agent's. Light and dark, into $SUPEREGO_SHOWCASE_OUT. On the way it checks what only the app can:
 // the agent's typing reaches the page (its search asked the server), its pointer is drawn there and stays while it has
 // the page, a real click takes the page from it, the password field is refused, handed back it drives again, the other
 // site isn't touched until allowed, its confirm is answered by the agent in the pane, and one the user opens they answer
@@ -138,7 +138,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
 
   // The second run: export, Reports, a site elsewhere refused, then a question, holding the page.
   await send(SECOND)
-  await until(`document.querySelector('.agent-ui-ask')?.textContent.includes('Reports needs you signed in')`, 'the question', 60_000)
+  await until(`document.querySelector('.ask')?.textContent.includes('Reports needs you signed in')`, 'the question', 60_000)
   if (!(await viewOf().executeJavaScript(`location.pathname`)).startsWith('/reports')) t.fail('the agent didn\'t go to Reports')
   await until(`document.querySelector('.browser-driving')?.textContent.includes('Agent is using this page')`, 'the bar')
   for (const theme of ['light', 'dark']) {
@@ -158,7 +158,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await t.click('.browser-driving button', 'Hand back')
   await until(`!document.querySelector('.browser-driving')`, 'the page handed back')
   // Answered: it goes on, and is refused the password; more than three steps, a filmstrip.
-  await run(`[...document.querySelectorAll('.agent-ui-ask button')].find((b) => b.textContent.includes('Go on')).click()`)
+  await run(`[...document.querySelectorAll('.ask button')].find((b) => b.textContent.includes('Go on')).click()`)
   await until(`document.body.textContent.includes('Export works')`, 'the second run done', 60_000)
   if (!(await results()).includes("which the agent doesn't type")) t.fail('the password field wasn\'t refused')
   // Export sits past the narrow pane's edge: clicked where it shows, the page scrolled to it.
@@ -176,18 +176,41 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   for (let i = 0; i < 50 && await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`); i++) await new Promise((resolve) => setTimeout(resolve, 50))
   if (await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`)) t.fail("the agent's pointer stayed after its run")
 
-  // The third run: the docs, a site beyond this computer. Asked first, on the composer: nothing of it loads until then.
+  // The third run: the docs, a site beyond this computer. Asked first, in the thread with the agent's question (in the
+  // order asked, the line above the composer counting both): nothing of it loads until then.
+  const siteCard = `[...document.querySelectorAll('.thread .ask')].find((c) => c.textContent.includes('Let the agent use ledger.example?'))`
   await send(THIRD)
-  await until(`document.querySelector('.browser-site-ask')?.textContent.includes('Let the agent use ledger.example?')`, 'the ask', 60_000)
+  await until(`Boolean(${siteCard}) && document.querySelectorAll('.thread .ask').length === 2`, 'the ask and the question', 60_000)
+  await until(`document.querySelector('.dock .answering')?.textContent.includes('1 of 2')`, 'the line above the composer counting both')
+  if (await run(`${siteCard}.getAttribute('aria-label')`) !== 'Permission') t.fail("the site's ask isn't a permission")
+  if (await run(`Boolean(document.querySelector('.browser-site-ask'))`)) t.fail('the old card over the composer is back')
   if (docsAsked.length) t.fail(`the docs loaded before the user allowed the site (${docsAsked.join(', ')})`)
   if ((await t.call('thread.list', {})).find((th) => th.id === id)?.status?.state !== 'blocked') t.fail("the thread doesn't wait on the user")
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
+    await run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
     await drawPage()
     await t.shot(`browser-drive-ask-${theme}`, window)
   }
-  await run(`[...document.querySelectorAll('.browser-site-ask button')].find((b) => b.textContent === 'Allow').click()`)
-  await until(`!document.querySelector('.browser-site-ask')`, 'the ask answered')
+  // On a phone: the same two, in the thread.
+  const emulation = t.contents().debugger
+  if (!emulation.isAttached()) emulation.attach()
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await emulation.sendCommand('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 2, mobile: true })
+    await until(`innerWidth === 390`, 'a phone’s width')
+    await run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
+    await t.shot(`browser-drive-ask-phone-${theme}`)
+    await emulation.sendCommand('Emulation.clearDeviceMetricsOverride')
+    await until(`innerWidth === 1400`, 'the window’s width again')
+  }
+  // The pane's page placed in the window again (narrowed to a phone, it wasn't): the agent uses it once allowed.
+  await until(`document.querySelector('.browser-frame .web-view')?.getBoundingClientRect().width > 0`, 'the page beside the thread again')
+  await new Promise((resolve) => setTimeout(resolve, 800))
+  await run(`[...${siteCard}.querySelectorAll('.ask-option')].find((b) => b.textContent.includes('Allow') && !b.textContent.includes('Always')).click()`)
+  await until(`!(${siteCard})`, 'the ask answered')
+  await run(`[...document.querySelectorAll('.thread .ask .ask-option')].find((b) => b.textContent.includes('Reset it')).click()`)
+  await until(`!document.querySelector('.thread .ask')`, 'the question answered')
   // Allowed: it goes there, reads it, and its click opens a confirm, which it answers.
   await until(`document.body.textContent.includes('Sample data reset.')`, 'the third run done', 60_000)
   if (!docsAsked.length) t.fail("the docs weren't loaded once allowed")

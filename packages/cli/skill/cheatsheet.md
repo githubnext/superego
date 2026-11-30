@@ -40,6 +40,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 |---|---|
 | `view('x.y', { title, icon, context, fits, default, narrow, withoutSidebar, order, component, railButton })` | UI the layout places ([Views and the layout](window.md#views-and-the-layout)) |
 | `slot(name, Component, { order })` | `header.chips`, `thread.badge`, `thread.menu`, `sidebar.heading`, `composer.above`, `transcript.end`, `details.section`, `editor.side`, `editor.bar`, `overlay`, `onboarding`, `welcome` ([slots](ui.md#slots)) |
+| `asks(useAsks)` | (API ^5.30) what waits on the user in a thread, drawn at the transcript's end with a line above the composer: a hook returning `Ask[]` (`{ id, at, kind?, context?, question?, detail?, line?, options?, safe?, pick?, reply }`); `<Question … picked>` draws one answered ([asking](ui.md#asking-the-user)) |
 | `sidebarFilter(useFilter)` | narrow the sidebar's list: a hook returning `{ shows, title?, footer? }` or undefined ([narrowing](ui.md#narrowing-the-sidebar)) |
 | `paneSuggestion(useSuggestion, { order })` | a pane to lead with on the mat beside a thread with none open: a hook returning `{ kind, params?, title, detail?, icon? }` or undefined ([suggesting](ui.md#suggesting-a-pane)) |
 | `newThreadField({ component, from })` | a New thread field, sent as `options.<name>` for `starting`; `from(thread)` its value for one started like `thread`. Bundled only |
@@ -75,7 +76,7 @@ In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useA
 (set up and on there, at a version; UI-only extensions never appear), `version(machine, 'x')`; `<PaneHeader>`,
 `<PaneNote>`, `<PaneButton>`, `<PaneMessage>`, `useTabNote`, `useTabGlyph`, `usePaneMention` (API ^5.23: Add to message in its header); `<HeaderChip menu?>` (API ^5.17 `menu`: `<ThreadMenuItem>`s), `<ThreadBadge>`, `<Chip>`,
 `<RailButton>`, `factsOf(thread, name)`; `<ThreadRef machine id>`; `transcriptLinks(machine, thread)`; `<Picker>`;
-`FileEditor`, `TextEditor`, `Markdown`, `Diff`, `SignInFlow`; `<ConfirmDialog>` and `<PromptDialog>` to ask (API ^5.15;
+`FileEditor`, `TextEditor`, `Markdown`, `Question` (API ^5.30), `Diff`, `SignInFlow`; `<ConfirmDialog>` and `<PromptDialog>` to ask (API ^5.15;
 [Dialogs](ui.md#dialogs)), `<Dialog footer flush>`, `<Button variant="danger">`.
 
 Machines update at different times. The window draws none of a UI half for a machine running its extension at another

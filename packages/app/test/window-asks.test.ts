@@ -1,0 +1,146 @@
+// @vitest-environment happy-dom
+// What a thread waits on the user for, as extensions ask it (`superego.asks`): every extension's at the end of the
+// thread, oldest first ("2 of 3"), the composer answering the oldest through one line above it; options by a click,
+// ⌃1–⌃9 or ↑/↓ ⏎ (↑ to the safe one, past a deliberate one); words typed as the reply; a failed answer said on its card
+// and the line. And the keys alone (`keyMove`).
+import { afterEach, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { defineUiExtension, type Ask } from '../src/renderer/extension-api.ts'
+import { keyMove } from '../src/renderer/asks.tsx'
+import { useValue } from '../src/renderer/client.ts'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const box = () => $('.composer textarea') as HTMLTextAreaElement
+const cards = () => $$('.thread .ask')
+const line = () => $('.dock .answering')?.textContent ?? ''
+const active = () => $('.ask .ask-option.is-active .ask-option__label')?.textContent
+const option = (label: string, within: ParentNode = document) =>
+  [...within.querySelectorAll<HTMLButtonElement>('.ask-option')].find((b) => b.querySelector('.ask-option__label')?.textContent === label)
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined })
+
+const thread = testThread({ id: '1' })
+type Said = { by: string; id: string; how: string }
+
+/** An extension asking what its live value says, each answered into `said` (or failing, for `fails`). */
+const asking = (name: string, said: Said[], fails?: string) => defineUiExtension({
+  name,
+  setup(superego) {
+    superego.asks(({ machine }) => (useValue<{ id: string; at: number; always?: boolean }[]>(machine, `${name}.asks`) ?? []).map((a): Ask => ({
+      id: a.id, at: a.at, kind: a.always ? 'permission' : 'question',
+      context: `Some context for **${a.id}**.`, question: `${a.id}?`,
+      ...(a.always ? { detail: createElement('code', null, 'rm -rf build') } : {}),
+      options: a.always ? [{ label: 'Allow' }, { label: 'Deny' }, { label: 'Always allow', deliberate: true }] : [{ label: 'red' }, { label: 'green' }, { label: 'blue' }],
+      ...(a.always ? { safe: 0 } : {}),
+      pick: async (index) => {
+        if (fails) throw new Error(fails)
+        said.push({ by: name, id: a.id, how: `pick ${index}` })
+      },
+      reply: { placeholder: `Or tell ${name}…`, send: async (text) => { said.push({ by: name, id: a.id, how: `said ${text}` }) } },
+    })))
+  },
+})
+
+async function shown(values: Record<string, unknown>, extensions = [asking('one', []), asking('two', [])]) {
+  const machine = fakeMachine({ threads: [thread], values })
+  ui = await mountUi({ window: true, extensions, machines: [machine], select: { thread: thread.id } })
+  await ui.settle()
+  return machine
+}
+
+it("draws every extension's asks at the thread's end, oldest first, the composer answering the oldest", async () => {
+  const said: Said[] = []
+  await shown({ 'one.asks': [{ id: 'b', at: 2 }, { id: 'd', at: 4, always: true }], 'two.asks': [{ id: 'a', at: 1 }, { id: 'c', at: 3 }] }, [asking('one', said), asking('two', said)])
+  await ui!.until(() => cards().length === 4, 'four waiting')
+  expect(cards().map((c) => c.dataset.ask)).toEqual(['a', 'b', 'c', 'd'])
+  expect(cards().map((c) => c.querySelector('.ask__place')?.textContent)).toEqual(['1 of 4', '2 of 4', '3 of 4', '4 of 4'])
+  expect(cards()[3]!.querySelector('.ask__label')!.textContent).toContain('Permission')
+  expect(cards()[0]!.textContent).toContain('Some context for a.')
+  expect(cards()[3]!.querySelector('code')!.textContent).toBe('rm -rf build')
+  expect(line()).toBe('Answering:a?1 of 4')
+  expect(box().placeholder).toBe('Or tell two…')
+  // Only the one the composer answers shows its keys.
+  expect(cards()[0]!.querySelector('.ask-option__key')!.textContent).not.toBe('')
+  expect(cards()[1]!.querySelector('.ask-option__key')!.textContent).toBe('')
+
+  // Any by a click; the oldest by keys and words.
+  option('green', cards()[2])!.click()
+  await ui!.until(() => said.length === 1, 'picked')
+  await ui!.type('.composer textarea', 'purple')
+  await ui!.key('enter')
+  await ui!.until(() => said.length === 2, 'said')
+  box().focus()
+  await ui!.key('ctrl+3')
+  await ui!.until(() => said.length === 3, 'picked by its key')
+  expect(said).toEqual([{ by: 'two', id: 'c', how: 'pick 1' }, { by: 'two', id: 'a', how: 'said purple' }, { by: 'two', id: 'a', how: 'pick 2' }])
+})
+
+it('lands ↑ on the safe option and never on a deliberate one', async () => {
+  const said: Said[] = []
+  await shown({ 'one.asks': [{ id: 'p', at: 1, always: true }] }, [asking('one', said)])
+  await ui!.until(() => cards().length === 1, 'the ask')
+  box().focus()
+  await ui!.key('up')
+  expect(active()).toBe('Allow')
+  await ui!.key('down')
+  expect(active()).toBe('Deny')
+  await ui!.key('down')
+  expect(active()).toBeUndefined()
+  await ui!.key('up')
+  await ui!.key('up')
+  expect(active()).toBe('Allow')
+  await ui!.key('enter')
+  await ui!.until(() => said.length === 1, 'allowed')
+  expect(said[0]!.how).toBe('pick 0')
+})
+
+it('says why an answer failed, on its card and the line', async () => {
+  await shown({ 'one.asks': [{ id: 'x', at: 1 }] }, [asking('one', [], 'It was answered elsewhere.')])
+  await ui!.until(() => cards().length === 1, 'the ask')
+  option('red')!.click()
+  await ui!.until(() => Boolean($('.ask__error')), 'the error')
+  expect($('.ask__error')!.textContent).toBe('It was answered elsewhere.')
+  expect($('.answering__error')!.textContent).toBe('It was answered elsewhere.')
+})
+
+it('goes when its extension stops asking', async () => {
+  const machine = await shown({ 'one.asks': [{ id: 'x', at: 1 }] })
+  await ui!.until(() => cards().length === 1 && line() !== '', 'the ask')
+  machine.setValue('one.asks', [])
+  await ui!.until(() => !cards().length && !line() && box().placeholder !== 'Or tell one…', 'gone')
+})
+
+const key = (key: string, more: Partial<{ code: string; ctrlKey: boolean; shiftKey: boolean }> = {}) =>
+  ({ key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more })
+const three = [{}, {}, {}]
+
+it('picks with ⌃digit, and moves a highlight with ↑/↓ while nothing is typed', () => {
+  expect(keyMove(key('2', { code: 'Digit2', ctrlKey: true }), 'typing', undefined, three)).toEqual({ pick: 1 })
+  expect(keyMove(key('5', { code: 'Digit5', ctrlKey: true }), '', undefined, three)).toBeUndefined()
+  expect(keyMove(key('ArrowUp'), '', undefined, three)).toEqual({ active: 2 })
+  expect(keyMove(key('ArrowUp'), '', 0, three)).toEqual({ active: 0 })
+  expect(keyMove(key('ArrowDown'), '', 1, three)).toEqual({ active: 2 })
+  expect(keyMove(key('ArrowDown'), '', 2, three)).toEqual({ active: undefined })
+  expect(keyMove(key('ArrowDown'), '', undefined, three)).toBeUndefined()
+  expect(keyMove(key('Enter'), '', 1, three)).toEqual({ pick: 1 })
+  expect(keyMove(key('Enter'), '', undefined, three)).toBeUndefined()
+  expect(keyMove(key('Enter', { shiftKey: true }), '', 1, three)).toBeUndefined()
+  expect(keyMove(key('ArrowUp'), 'some text', undefined, three)).toBeUndefined()
+  expect(keyMove(key('Escape'), '', 1, three)).toEqual({ active: undefined })
+  expect(keyMove(key('ArrowUp'), '', undefined, [])).toBeUndefined()
+})
+
+it('lands ↑ on the safe one, and passes a deliberate one by but for its ⌃ key', () => {
+  const approval = [{}, {}, { deliberate: true }]
+  expect(keyMove(key('ArrowUp'), '', undefined, approval, 0)).toEqual({ active: 0 })
+  expect(keyMove(key('ArrowUp'), '', 0, approval, 0)).toEqual({ active: 0 })
+  expect(keyMove(key('ArrowDown'), '', 0, approval, 0)).toEqual({ active: 1 })
+  expect(keyMove(key('ArrowDown'), '', 1, approval, 0)).toEqual({ active: undefined })
+  expect(keyMove(key('3', { code: 'Digit3', ctrlKey: true }), '', undefined, approval, 0)).toEqual({ pick: 2 })
+  // Unset, ↑ lands on the nearest it reaches; a deliberate one between is passed by.
+  expect(keyMove(key('ArrowUp'), '', undefined, approval)).toEqual({ active: 1 })
+  expect(keyMove(key('ArrowDown'), '', 0, [{}, { deliberate: true }, {}])).toEqual({ active: 2 })
+})

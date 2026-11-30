@@ -3,7 +3,7 @@
 // takes a screenshot (three steps: rows); its second exports, goes to Reports, reads it, asks the user to sign in (the
 // scene takes the page over and hands it back meanwhile), is refused the password field, and answers (more than three
 // steps: a filmstrip). Its third goes to the docs on a site beyond this computer (DOCS: the scene serves it in the
-// app), which the user is asked about and allows, resets the sample data there (a confirm the agent answers), and
+// app), which the user is asked about (with a question of the agent's, both waiting in the thread) and allows, resets the sample data there (a confirm the agent answers), and
 // answers. Refs are `{{ref:<line>}}`, filled in from what the page said (replay.ts). `node browser-drive-setup.mjs
 // <turns.jsonl>` writes the replay file.
 import { writeFileSync } from 'node:fs'
@@ -33,7 +33,8 @@ export const TURNS = [
   turn([call('ask_user', { question: 'Reports needs you signed in. Sign in on the page, then say go on?', options: ['Go on'] })]),
   turn([call('browser_type', { ref: '{{ref:textbox "Password"}}', text: 'hunter2' })]),
   turn([text('Export works: 3 rows went out. Reports wants a password, which is yours to type: everything before it checks out.')]),
-  turn([call('browser_navigate', { url: DOCS })]),
+  // Going to the docs and asking at once: the site's ask and the question wait together, in the order asked.
+  turn([call('browser_navigate', { url: DOCS }), call('ask_user', { question: 'The docs have a Reset sample data button. Reset it once the export checks out?', options: ['Reset it', 'Leave it'] })]),
   turn([call('browser_snapshot', {})]),
   turn([call('browser_click', { ref: '{{ref:button "Reset sample data"}}' })]),
   turn([call('browser_dialog', { accept: true })]),

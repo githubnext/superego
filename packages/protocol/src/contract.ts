@@ -128,11 +128,15 @@ import type { ExtensionAbout } from './app.ts'
  * (`PaneSuggestion`), led with on the mat there.
  * 5.29: a pane kind's `defaultWidth` (`superego.pane(kind, { defaultWidth })`): how wide its panes start, in px or from
  * the row's room.
+ * 5.30: the UI half's `asks(useAsks)`: what a thread waits on the user for (`Ask`: a question or a permission, its
+ * options, a safe one and deliberate ones, answered by a pick or in words), every extension's drawn by the window at the
+ * transcript's end, oldest first, with one line above the composer for the one it answers; the kit's `Question` draws
+ * one answered.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.29.0'
+export const EXTENSION_API = '5.30.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

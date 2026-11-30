@@ -22,10 +22,19 @@ const mount = async (waiting: Approval[], more: Record<string, unknown> = {}) =>
   return machine
 }
 
-it('shows each approval at the end of the transcript, with Allow, Deny and Always, and a line about the oldest above the composer', async () => {
-  const machine = await mount([bash, plan])
-  const drawn = await ui!.render({ slot: 'transcript.end', thread: thread.id })
-  const text = drawn.text()
+/** The thread shown in a window, its approvals waiting. */
+const shown = async (waiting: Approval[]) => {
+  const machine = fakeMachine({ extensions: ['claude-agent'], threads: [thread], values: { [WAITING]: { [thread.id]: waiting } } as never, methods: { [ANSWER]: () => null } })
+  ui = await mountUi({ window: true, extensions: [claudeAgent], machines: [machine], select: { thread: thread.id } })
+  await ui.until(() => Boolean(document.querySelector('.thread .ask') && document.querySelector('.dock .answering')), 'the approval waiting')
+  return machine
+}
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.ask-option')].find((b) => b.textContent?.includes(label))!
+
+it('shows each approval at the end of the thread, with Allow, Deny and Always, and a line about the oldest above the composer', async () => {
+  const machine = await shown([bash, plan])
+  const text = [...document.querySelectorAll('.thread .ask')].map((card) => card.textContent).join('\n')
   expect(text).toContain('Permission')
   expect(text).toContain('Bash: npm test -- --watch=false')
   expect(text).toContain('Allow')
@@ -33,20 +42,20 @@ it('shows each approval at the end of the transcript, with Allow, Deny and Alway
   expect(text).toContain('Always allow Bash(npm test:*)')
   expect(text).toContain('1 of 2')
   expect(text).toContain('Remove the old file')
-  const line = await ui!.render({ slot: 'composer.above', thread: thread.id })
-  expect(line.text()).toBe('Answering:Bash: npm test -- --watch=false1 of 2')
-  await drawn.click('Always allow Bash(npm test:*)')
+  expect($('.dock .answering')!.textContent).toBe('Answering:Bash: npm test -- --watch=false1 of 2')
+  button('Always allow Bash(npm test:*)').click()
+  await ui!.until(() => machine.calls.some((c) => c.method === 'action.run'), 'the answer')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: ANSWER, params: { id: 'toolu_1', choice: 'always' } })
 })
 
 it('offers no "always" where Claude Code offers none, and shows a plan to approve or keep planning', async () => {
   expect(choicesOf({ ...bash, always: undefined }).map((c) => c.label)).toEqual(['Allow', 'Deny'])
-  const machine = await mount([plan])
-  const drawn = await ui!.render({ slot: 'transcript.end', thread: thread.id })
-  expect(drawn.text()).toContain('Remove the old file')
+  const machine = await shown([plan])
+  expect($('.thread .ask')!.textContent).toContain('Remove the old file')
   expect(choicesOf(plan).map((c) => c.label)).toEqual(['Approve plan', 'Keep planning'])
-  expect((await ui!.render({ slot: 'composer.above', thread: thread.id })).text()).toBe('Answering:Approve this plan?')
-  await drawn.click('Keep planning')
+  expect($('.dock .answering')!.textContent).toBe('Answering:Approve this plan?')
+  button('Keep planning').click()
+  await ui!.until(() => machine.calls.some((c) => c.method === 'action.run'), 'the answer')
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: ANSWER, params: { id: 'toolu_2', choice: 'deny' } })
 })
 

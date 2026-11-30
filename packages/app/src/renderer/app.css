@@ -185,6 +185,41 @@
 .thread .dock { z-index: 2; }
 
 .transcript { display: flex; flex-direction: column; gap: 14px; font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
+
+/* What waits on the user, at the end of the transcript (asks.tsx): a card at the reply's own size, "Question" over it.
+   Kept clear of the composer floating over the transcript's end (--dock) when scrolled to. */
+.asks { display: flex; flex-direction: column; margin-top: calc(14px + var(--superego-space-4)); }
+.ask, .question { display: flex; flex-direction: column; gap: var(--superego-space-2); font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
+.ask { margin: 0 0 var(--superego-space-4); padding: 12px 14px 10px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--superego-line); scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
+.ask__label { display: flex; align-items: center; gap: 6px; font-size: var(--superego-text-xs); font-weight: 500; line-height: 18px; color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.ask__place { margin-left: auto; color: var(--superego-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.ask__question { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.ask__question .md { line-height: inherit; }
+.ask__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
+
+/* The answers offered: a row each, its key at the left (⌃1–⌃9 for the one the composer answers). */
+.ask-options { display: flex; flex-direction: column; margin: 0 -8px; }
+.ask-option { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: default; scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
+.ask-option:not(:disabled):hover, .ask-option:focus-visible, .ask-option.is-active { background: var(--superego-hover); outline: none; }
+.ask-option__key { flex: none; min-width: 22px; padding: 0 4px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); font-variant-numeric: tabular-nums; }
+.ask-option__text { display: flex; flex-direction: column; min-width: 0; }
+.ask-option__label { font-size: var(--superego-text-ui); line-height: 20px; overflow-wrap: anywhere; }
+.ask-option__description { font-size: var(--superego-text-sm); line-height: 18px; color: var(--superego-muted); }
+/* Keys only on the one the composer answers. */
+.ask-options:not(.is-answered) .ask-option__key:empty { display: none; }
+/* Answered: the one picked marked, the rest faded. */
+.ask-options.is-answered .ask-option:not(.is-picked) { opacity: .5; }
+.ask-options.is-answered .ask-option__key:empty { box-shadow: none; }
+.ask-option.is-picked .ask-option__key { box-shadow: none; background: var(--superego-hover); color: var(--superego-text); }
+
+/* Above the composer, joined to it: what it answers, in a line; pressed, the transcript goes to it. */
+.answering { display: flex; flex-direction: column; padding: 7px 16px; }
+.answering__line { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--superego-text-sm); line-height: 20px; text-align: left; cursor: pointer; }
+.answering__word { flex: none; font-weight: 500; color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
+.answering__text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.answering__line:hover .answering__text { text-decoration: underline; text-decoration-color: var(--superego-border); text-underline-offset: 2px; }
+.answering__count { flex: none; color: var(--superego-muted); font-variant-numeric: tabular-nums; }
+.answering__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 .transcript__more { color: var(--superego-muted); font-size: var(--superego-text-sm); }
 /* The turn going on: a quiet line at its end, a spinner before it. */
 .transcript__working { display: flex; align-items: center; gap: 6px; color: var(--superego-faint); font-size: var(--superego-text-sm); }

@@ -40,7 +40,7 @@ import { fit, isViewport, parseViewport, PRESETS, presetOf, viewportText, type F
 import { PickButton, PickedCard, usePicking } from './pick.tsx'
 import { readElement, type SentElement } from './element.ts'
 import { DrivingBar, registerSteps } from './steps.tsx'
-import { SiteAskCard, SiteAskGate, useSiteAsks } from './site-ask.tsx'
+import { SiteAskGate, useBrowserAsks, useSiteAsks } from './site-ask.tsx'
 import { PageDialogSheet } from './page-dialog.tsx'
 import { asksFirst, DEFAULT_SEARCH_ENGINE, destination, SEARCH_ENGINE, SEARCH_ENGINES, webAddress, type Destination, type SearchEngine } from './address.ts'
 
@@ -72,8 +72,8 @@ export default defineUiExtension({
       },
       target: () => 'Browser',
     })
-    // Whether the agent may use a site: the thread's question, on its composer.
-    superego.slot('composer.above', SiteAskCard)
+    // Whether the agent may use a site, or put files into a page there: the thread's asks.
+    superego.asks(useBrowserAsks)
     superego.appSettings({
       id: 'browser', title: 'Browser', order: 62,
       settings: [{

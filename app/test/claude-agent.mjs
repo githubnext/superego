@@ -56,10 +56,10 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
   const row = `[...document.querySelectorAll('.superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === 'Fix the flaky ledger test')`
   await until(`Boolean(${row})`, 'the thread listed')
   await t.run(`${row}.click()`)
-  await until(`Boolean(document.querySelector('.agent-ui-ask .claude-agent-approval__title'))`, 'the approval card')
+  await until(`Boolean(document.querySelector('.ask[aria-label="Permission"] .ask__question'))`, 'the approval card')
   await t.both('claude-agent-permission')
   // Answered (denied: the command isn't run), it goes on.
-  await t.click('.agent-ui-option__label', 'Deny')
+  await t.click('.ask-option__label', 'Deny')
   const done = (thread) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${thread}')?.status.state === 'done')`
   await until(done(id), 'the turn done', 60_000)
 

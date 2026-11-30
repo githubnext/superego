@@ -6,9 +6,7 @@
   "type": "module",
   "exports": {
     "./daemon": "./src/daemon.ts",
-    "./ui": "./src/ui.tsx",
-    "./question": "./src/question.ts",
-    "./inline": "./src/inline.tsx"
+    "./ui": "./src/ui.tsx"
   },
   "dependencies": {
     "@earendil-works/pi-durable": "1.6.0",

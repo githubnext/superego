@@ -12,10 +12,10 @@ import { ANSWER, type QuestionDetails } from '../src/shared.ts'
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 const box = () => $('.composer textarea') as HTMLTextAreaElement
-const cards = () => $$('.transcript .agent-ui-ask')
-const line = () => $('.dock .agent-ui-answering')?.textContent ?? ''
+const cards = () => $$('.thread .ask')
+const line = () => $('.dock .answering')?.textContent ?? ''
 const option = (label: string, within: ParentNode = document) =>
-  [...within.querySelectorAll<HTMLButtonElement>('.agent-ui-option')].find((b) => b.querySelector('.agent-ui-option__label')?.textContent === label)
+  [...within.querySelectorAll<HTMLButtonElement>('.ask-option')].find((b) => b.querySelector('.ask-option__label')?.textContent === label)
 
 let daemon: TestDaemon | undefined
 let ui: TestWindow | undefined
@@ -42,8 +42,8 @@ it('asks in the transcript, after all else, with a line above the composer; answ
   await asking([callTool('ask_user', { question, options: ['Danske', { label: 'Nordea', description: 'The bigger one' }] }, 'q'), say('Nordea first.')])
   await ui!.until(() => cards().length === 1, 'the question in the transcript')
   const card = cards()[0]!
-  // The last thing in the transcript, its context and all; nothing over it.
-  expect(card.closest('.transcript')!.lastElementChild).toBe(card)
+  // The last thing in the thread, after the transcript, its context and all; nothing over it.
+  expect(card.closest('.thread__column')!.lastElementChild!.lastElementChild).toBe(card)
   expect(card.textContent).toContain('Paragraph 20 of why it matters')
   expect(card.textContent).toContain('Which export should the importer read first?')
   expect(card.textContent).toContain('The bigger one')
@@ -54,7 +54,7 @@ it('asks in the transcript, after all else, with a line above the composer; answ
   // Pressed, the line brings the question into view.
   const scrolled = vi.fn()
   card.scrollIntoView = scrolled
-  ui!.window!.find('.agent-ui-answering__line')!.click()
+  ui!.window!.find('.answering__line')!.click()
   expect(scrolled).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
 
   option('Nordea', card)!.click()
@@ -62,7 +62,7 @@ it('asks in the transcript, after all else, with a line above the composer; answ
   // Answered, it stays where it was asked: drawn once, the answer marked.
   expect($$('.agent-ui-asked')).toHaveLength(1)
   expect($('.agent-ui-asked')!.textContent).toContain('Paragraph 20 of why it matters')
-  expect($('.agent-ui-asked .agent-ui-option.is-picked')!.textContent).toContain('Nordea')
+  expect($('.agent-ui-asked .ask-option.is-picked')!.textContent).toContain('Nordea')
   expect(box().placeholder).not.toBe('Or answer in your own words…')
 })
 
@@ -84,7 +84,7 @@ it('takes an answer in words, a number for an option, ⌃1–⌃9, and ↑ then 
   box().focus()
   await ui!.key('up')
   await ui!.key('up')
-  expect($('.agent-ui-ask .agent-ui-option.is-active')?.textContent).toContain('green')
+  expect($('.ask .ask-option.is-active')?.textContent).toContain('green')
   await ui!.key('enter')
   await ui!.until(() => $('.transcript')!.textContent!.includes('Done.'), 'all answered')
   expect(await answers(thread)).toEqual(['purple, please', 'green', 'blue', 'green'])
@@ -101,13 +101,13 @@ it('stacks several in the order asked, the composer answering the oldest; a form
     say('All set.'),
   ])
   await ui!.until(() => cards().length === 3, 'three waiting')
-  expect(cards().map((c) => c.querySelector('.agent-ui-ask__place')?.textContent)).toEqual(['1 of 3', '2 of 3', '3 of 3'])
+  expect(cards().map((c) => c.querySelector('.ask__place')?.textContent)).toEqual(['1 of 3', '2 of 3', '3 of 3'])
   expect(cards()[0]!.textContent).toContain('First?')
   expect(cards()[1]!.textContent).toContain('Pick a layout')
   expect(line()).toBe('Answering:First?1 of 3')
   // Only the one the composer answers shows its keys; any can be answered by a click.
-  expect(cards()[0]!.querySelector('.agent-ui-option__key')!.textContent).not.toBe('')
-  expect(cards()[2]!.querySelector('.agent-ui-option__key')!.textContent).toBe('')
+  expect(cards()[0]!.querySelector('.ask-option__key')!.textContent).not.toBe('')
+  expect(cards()[2]!.querySelector('.ask-option__key')!.textContent).toBe('')
   option('no', cards()[2])!.click()
   await ui!.until(() => cards().length === 2 && line() === 'Answering:First?1 of 2', 'the third answered')
   await ui!.type('.composer textarea', 'yes')
@@ -129,7 +129,7 @@ it('goes when withdrawn, or answered from elsewhere', async () => {
   // Answered from another window or the CLI (`agent-ui.answer`): gone here too.
   await daemon!.dispatch(ANSWER, { id: 'x', text: 'yes' })
   await ui!.until(() => line().includes('Stopped?') && cards().length === 1 && box().placeholder === 'Your answer…', 'the next question')
-  expect($('.agent-ui-asked .agent-ui-option.is-picked')!.textContent).toContain('yes')
+  expect($('.agent-ui-asked .ask-option.is-picked')!.textContent).toContain('yes')
   await daemon!.call('thread.stop', { thread: thread.id })
   await ui!.until(() => !cards().length && !line() && box().placeholder !== 'Your answer…', 'withdrawn: gone')
   await ui!.until(() => $$('.agent-ui-asked').some((el) => el.textContent!.includes('Stopped?') && el.textContent!.includes('aborted')), 'the call says it was stopped')

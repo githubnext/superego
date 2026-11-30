@@ -2,12 +2,17 @@
 // transcript's end then, waiting.tsx), then the question with the answer it got, or the form locked on it. show_ui: its
 // blocks, live for good (what's pressed is the user's next message). open_ui and update_ui: a line that opens the pane
 // again.
-import { Blocks, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
+import { Blocks, Question, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
 import { partsOf } from './question.ts'
 import { useReplyToThread } from './reply.ts'
 import { about, KIND, UPDATE, WAITING, type AskDetails, type QuestionDetails, type Spec, type Waiting } from './shared.ts'
-import { QuestionView } from './waiting.tsx'
+
+/** A question as the kit draws it: what leads up to it, and the question itself. */
+const partsAsked = (text: string) => {
+  const { context, ask } = partsOf(text)
+  return { context, question: ask }
+}
 
 /** A failed call's message, its first line. */
 const failure = (text: string) => text.split('\n')[0]
@@ -26,9 +31,9 @@ export function Asked({ machine, thread, call, result, live }: ToolCallProps) {
   const picked = answer === undefined ? -1 : question.options.findIndex((o) => o.label === answer)
   return (
     <section className="agent-ui-asked">
-      <QuestionView question={question} picked={picked < 0 ? undefined : picked}>
+      <Question {...partsAsked(question.question)} options={question.options} picked={picked < 0 ? undefined : picked}>
         {picked < 0 && <div className="agent-ui-asked__answer">{answer !== undefined ? <>→ {answer}</> : result.isError ? failure(result.text) : 'Not answered'}</div>}
-      </QuestionView>
+      </Question>
     </section>
   )
 }

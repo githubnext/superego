@@ -52,6 +52,6 @@ export type ThreadPanes = Record<string, PaneSpec>
 
 /** What this extension is, for both halves: optional, so a machine can turn it off and a profile can do without it. */
 export const about = {
-  name: 'agent-ui', version: '1.1.0', api: '^5.26', title: 'Agent UI', group: 'agent', core: true,
+  name: 'agent-ui', version: '1.2.0', api: '^5.30', title: 'Agent UI', group: 'agent', core: true,
   description: 'Let the agent ask you things, and show you UI of its own: in answers, in the thread while it waits on you, and in panes.',
 } satisfies ExtensionAbout

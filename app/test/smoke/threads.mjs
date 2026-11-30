@@ -69,7 +69,7 @@ export default async function threads(t, s) {
   const asking = (await t.call('thread.start', {})).id
   await t.call('thread.send', { thread: asking, text: 'pick a colour' })
   await openRow(t, 'pick a colour')
-  await t.until(`document.querySelector('.transcript .agent-ui-ask')?.textContent.includes('Which colour?') && document.querySelector('.dock .agent-ui-answering')?.textContent.includes('Which colour?')`, 'question in the transcript, a line above the composer')
+  await t.until(`document.querySelector('.thread .ask')?.textContent.includes('Which colour?') && document.querySelector('.dock .answering')?.textContent.includes('Which colour?')`, 'question in the transcript, a line above the composer')
   await t.until(`Boolean(${row('pick a colour')}?.querySelector('.superego-status--question'))`, 'thread marked as asking')
   // Sent while it's busy, a follow-up shows at once as waiting over the composer, and goes in when the agent is done;
   // one taken back with its × never does.
@@ -85,8 +85,8 @@ export default async function threads(t, s) {
   await t.until(`Boolean(${queued('make it bold')}?.querySelector('.queued-row__now'))`, 'follow-up offered to send now')
   await t.run(`${queued('make it bold')}.querySelector('.queued-row__now').click()`)
   await t.until(`${queued('make it bold')}?.textContent.includes('Steers after this step') && !${queued('make it bold')}.querySelector('.queued-row__now')`, 'sent now: steers')
-  await t.run(`[...document.querySelectorAll('.agent-ui-ask button')].find((b) => b.querySelector('.agent-ui-option__label')?.textContent === 'blue').click()`)
-  await t.until(`!document.querySelector('.agent-ui-ask') && !document.querySelector('.agent-ui-answering') && document.querySelector('.agent-ui-asked')?.textContent.includes('blue') && document.querySelector('.transcript').textContent.includes('Blue it is.')`, 'answered, agent carried on')
+  await t.run(`[...document.querySelectorAll('.ask button')].find((b) => b.querySelector('.ask-option__label')?.textContent === 'blue').click()`)
+  await t.until(`!document.querySelector('.ask') && !document.querySelector('.answering') && document.querySelector('.agent-ui-asked')?.textContent.includes('blue') && document.querySelector('.transcript').textContent.includes('Blue it is.')`, 'answered, agent carried on')
   await t.until(`(() => { const text = document.querySelector('.transcript').textContent; return text.includes('make it bold') && text.indexOf('make it bold') < text.indexOf('Blue it is.') })()`, 'the one sent now went in after the step, before the answer')
   await t.until(`!document.querySelector('.queued-row') && document.querySelector('.transcript').textContent.includes('then paint it') && document.querySelector('.transcript').textContent.includes('Noted for later.') && !document.querySelector('.transcript').textContent.includes('never mind this')`, 'queued follow-up went in, the one taken back not')
 }

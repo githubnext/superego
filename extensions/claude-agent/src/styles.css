@@ -1,9 +1,7 @@
-/* An approval at the end of the transcript, in agent-ui's card: the plan, or what the call would do, then the answers. */
+/* An approval at the end of the transcript, in the window's card for asks: the plan, or what the call would do. */
 .claude-agent-approval__plan { padding-bottom: var(--superego-space-2); border-bottom: 1px solid var(--superego-line); }
-.claude-agent-approval__title { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .claude-agent-approval__reason { font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .claude-agent-approval__preview { max-height: 50vh; overflow: auto; margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--superego-hover); font: var(--superego-text-sm)/1.5 var(--superego-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.claude-agent-approval__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 
 /* A subagent's steps, under its call; a proposed plan, in its row. */
 .claude-agent-subagent { display: flex; flex-direction: column; gap: var(--superego-space-2); }

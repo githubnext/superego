@@ -1,10 +1,9 @@
-// Claude Agent, UI half: what a thread's Claude Code waits on the user for, at the transcript's end with a line about it
-// above the composer (approval.tsx); above the composer too, a folder's Claude Code settings waiting to be allowed
+// Claude Agent, UI half: what a thread's Claude Code waits on the user for, as the thread's asks (approval.tsx); above the composer too, a folder's Claude Code settings waiting to be allowed
 // (project-notice.tsx), Claude Code not signed in, and the plan's limit when near (notes.tsx); its own tools' rows in
 // the transcript: a subagent's (Agent) with its steps under it, a plan it proposed, a question it asked; on first-run
 // setup, Claude Code when it's there (setup.tsx); Settings → Claude Agent, Claude Code on each machine (settings.tsx).
 import { defineUiExtension, has, Markdown, Output, ToolSteps, useValue, type ToolRow, type ToolRowCall } from '@superego/app/ui'
-import { Approvals, Approving } from './approval.tsx'
+import { useApprovals } from './approval.tsx'
 import { LimitNote, SignInNotice } from './notes.tsx'
 import { ProjectNotice } from './project-notice.tsx'
 import { ClaudeSection } from './settings.tsx'
@@ -67,8 +66,7 @@ export default defineUiExtension({
   ...about,
   setup(superego) {
     superego.slot('composer.above', ProjectNotice, { order: 40 })
-    superego.slot('transcript.end', Approvals)
-    superego.slot('composer.above', Approving)
+    superego.asks(useApprovals)
     superego.slot('composer.above', SignInNotice, { order: 30 })
     superego.slot('composer.above', LimitNote, { order: 60 })
     superego.slot('onboarding', ClaudeFound)

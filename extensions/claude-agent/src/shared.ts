@@ -3,7 +3,7 @@
 import type { ExtensionAbout, Json } from '@superego/protocol'
 
 export const about = {
-  name: 'claude-agent', version: '0.6.0', api: '^5.26', title: 'Claude Agent', experimental: true,
+  name: 'claude-agent', version: '0.7.0', api: '^5.30', title: 'Claude Agent', experimental: true,
   description: 'Runs your Claude Code in threads. Works with your subscription.',
 } satisfies ExtensionAbout
 

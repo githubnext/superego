@@ -12,7 +12,7 @@ export { defineUiExtension, type UiExtension, type UiApi } from './extension-api
 export { defineWindowAction as defineAction, type WindowAction, type WindowContext } from './actions.tsx'
 export type { Dispatch } from './actions.tsx'
 export type {
-  View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SpaceKind, SpaceProps, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, SidebarRailProps, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
+  Ask, AskOption, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SpaceKind, SpaceProps, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, SidebarRailProps, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
   ToolRowCall, ToolState, EntryProps, CodeBlockProps, LinkHandler, LinkProps, LinkWhere, LinkAttributes, NewThreadField, NewThreadFieldProps, SettingsComponentProps,
   WindowEvent, WindowEvents, WindowState, WorkRun, WorkPart, WorkBlock, WorkStatus,
 } from './extension-api.ts'
@@ -43,6 +43,7 @@ export type { MachineEntry } from '../shared/bridge.ts'
 // Components to build from; `h` for a module that isn't JSX.
 export { createElement as h, Fragment } from 'react'
 export { Markdown } from './Markdown.tsx'
+export { Question, type QuestionProps } from './asks.tsx'
 export { ThreadRef } from './thread-ref.tsx'
 export { transcriptLinks, type TranscriptLink } from './links.tsx'
 export { parseWikilink, WIKILINK, wikilinkHref, type Wikilink } from './wikilinks.ts'

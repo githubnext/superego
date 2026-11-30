@@ -141,7 +141,7 @@ it("asks the user before the agent uses another site, once in the thread: allowe
   expect(ask).toMatchObject({ thread: thread.id, site: 'github.com', url: 'https://github.com/mikker/ledger/issues', pane: pane.id })
   // Behind its gate meanwhile, and the thread waits on the user.
   expect(pane).toMatchObject({ by: 'agent' })
-  expect((await daemon.info(thread)).status).toMatchObject({ state: 'blocked', kind: 'question', msg: 'Let the agent use github.com?' })
+  expect((await daemon.info(thread)).status).toMatchObject({ state: 'blocked', kind: 'permission', msg: 'Let the agent use github.com?' })
   app.urls.set(pane.id, 'https://github.com/mikker/ledger/issues')
   await daemon.dispatch(ANSWER, { id: ask!.id, answer: 'allow' })
   await asks.until((list) => list.length === 0, 'answered')
@@ -174,11 +174,14 @@ it("doesn't use a site the user said no to, nor asks again in the thread; Always
   await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
   await expect(shell.peer.call('action.run', { id: ANSWER, params: { id: asks.value[0]!.id, answer: 'always' } })).rejects.toMatchObject({ kind: 'consent' })
   shell.close()
-  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny' })
+  // Words go with a no only: they tell the agent why, or what to do instead.
+  await expect(daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'allow', message: 'Go ahead.' })).rejects.toMatchObject({ kind: 'invalid_params' })
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny', message: 'Use its API instead.' })
   await daemon.idle(thread.id)
   const [first, second] = await results(daemon, thread.id)
   expect(first).toMatchObject({ isError: true })
   expect(first!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  expect(first!.content?.[0]?.text).toContain('They said: "Use its API instead."')
   expect(second!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
   expect(asks.seen.filter((list) => list.length).length).toBe(1)
   // Always, in another thread: kept, and asked no more.
@@ -242,7 +245,7 @@ it('asks the user each time before files go into a page on another site, naming 
   await daemon.call('thread.send', { thread: thread.id, text: 'attach it' })
   await asks.until((list) => list.length === 1, 'the ask')
   expect(asks.value[0]).toMatchObject({ site: 'github.com', files: [real] })
-  expect((await daemon.info(thread)).status).toMatchObject({ kind: 'question', msg: 'Let the agent upload report.csv to github.com?' })
+  expect((await daemon.info(thread)).status).toMatchObject({ kind: 'permission', msg: 'Let the agent upload report.csv to github.com?' })
   // Files are allowed each time, never always.
   await expect(daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'always' })).rejects.toMatchObject({ kind: 'invalid_params' })
   await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'allow' })

@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+// The browser's asks in a window, as the thread's asks: whether the agent may use a site, and files going into a page
+// there, drawn at the end of the thread with the agent's questions, a line above the composer for the oldest. Allow is
+// where ↑ lands, Always allow a deliberate pick; words typed say no, telling the agent why. Answered, it's gone; the
+// gate of a page the agent opened there answers the same ask.
+import { afterEach, expect, it } from 'vitest'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+// The agent's questions, as agent-ui asks them (not a dependency of browser's: its source, as a sibling).
+import agentUi from '../../agent-ui/src/ui.tsx'
+import browser from '../src/ui.tsx'
+import { ANSWER, ASKS, BROWSER, type SiteAsk } from '../src/shared.ts'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const box = () => $('.composer textarea') as HTMLTextAreaElement
+const cards = () => $$('.thread .ask')
+const line = () => $('.dock .answering')?.textContent ?? ''
+const active = () => $('.ask .ask-option.is-active .ask-option__label')?.textContent
+const option = (label: string, within: ParentNode = document) =>
+  [...within.querySelectorAll<HTMLButtonElement>('.ask-option')].find((b) => b.querySelector('.ask-option__label')?.textContent === label)
+const answers = (m: ReturnType<typeof fakeMachine>) => m.calls.filter((c) => c.method === 'action.run' && c.params.id === ANSWER).map((c) => c.params.params)
+
+const thread = testThread({ id: 't1' })
+const site: SiteAsk = { id: 'a1', thread: 't1', site: 'github.com', url: 'https://github.com/mikker/ledger/issues/new', pane: 'p7', at: 2 }
+const upload: SiteAsk = { id: 'u1', thread: 't1', site: 'github.com', files: ['/Users/me/ledger/report.csv', '/Users/me/ledger/.env'], at: 3 }
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined })
+
+async function shown(values: Record<string, unknown>) {
+  const m = fakeMachine({ extensions: ['browser', 'agent-ui'], threads: [thread], values, methods: { 'action.run': () => null } })
+  ui = await mountUi({ window: true, extensions: [agentUi, browser], machines: [m], select: { thread: thread.id } })
+  await ui.until(() => cards().length > 0 && line() !== '', 'the ask in the thread')
+  return m
+}
+
+it('asks whether the agent may use a site at the end of the thread; ↑ lands on Allow, Always only on purpose', async () => {
+  const m = await shown({ [ASKS]: { t1: [site] } })
+  const card = cards()[0]!
+  expect(card.querySelector('.ask__label')!.textContent).toBe('Permission')
+  expect(card.textContent).toContain('Let the agent use github.com?')
+  expect(card.textContent).toContain('It would act as you there, with your sign-ins.')
+  expect(card.textContent).toContain(site.url)
+  expect(cards()[0]!.querySelectorAll('.ask-option__label').length).toBe(3)
+  expect(line()).toBe('Answering:Let the agent use github.com?')
+  expect(box().placeholder).toBe('Or tell the agent what to do instead…')
+  // Nothing of it over the composer but that line.
+  expect($('.dock')!.textContent).not.toContain('It would act as you there')
+  box().focus()
+  await ui!.key('up')
+  expect(active()).toBe('Allow')
+  await ui!.key('down')
+  expect(active()).toBe("Don't allow")
+  await ui!.key('down')
+  expect(active()).toBeUndefined()
+  option('Always allow', card)!.click()
+  await ui!.until(() => answers(m).length === 1, 'the answer')
+  expect(answers(m)).toEqual([{ id: 'a1', answer: 'always' }])
+  // Answered, it's gone from the thread and the line.
+  m.setValue(ASKS, [], 't1')
+  await ui!.until(() => !cards().length && !line(), 'gone')
+  expect(box().placeholder).not.toBe('Or tell the agent what to do instead…')
+})
+
+it('asks before files go into a page on another site: the files in full, Allow or not, never always; words say no', async () => {
+  const m = await shown({ [ASKS]: { t1: [upload] } })
+  const card = cards()[0]!
+  expect(card.textContent).toContain('Let the agent upload report.csv, .env to github.com?')
+  expect(card.textContent).toContain('/Users/me/ledger/.env')
+  expect([...card.querySelectorAll('.ask-option__label')].map((l) => l.textContent)).toEqual(['Allow', "Don't allow"])
+  await ui!.type('.composer textarea', 'Only the report, please')
+  await ui!.key('enter')
+  await ui!.until(() => answers(m).length === 1, 'the answer')
+  expect(answers(m)).toEqual([{ id: 'u1', answer: 'deny', message: 'Only the report, please' }])
+})
+
+it("stacks with the agent's questions in the order asked, the composer answering the oldest", async () => {
+  const question = { id: 'q1', thread: 't1', at: 1, tool: 'ask_user', question: 'Which issue?', options: [{ label: 'The first' }, { label: 'The last' }] }
+  const m = await shown({ [ASKS]: { t1: [site, upload] }, 'agent-ui.waiting': { t1: [question] } })
+  await ui!.until(() => cards().length === 3, 'three waiting')
+  expect(cards().map((c) => c.dataset.ask)).toEqual(['q1', 'a1', 'u1'])
+  expect(cards().map((c) => c.querySelector('.ask__place')?.textContent)).toEqual(['1 of 3', '2 of 3', '3 of 3'])
+  expect(line()).toBe('Answering:Which issue?1 of 3')
+  // The site's by a click meanwhile; the question still the composer's.
+  option('Allow', cards()[1])!.click()
+  await ui!.until(() => answers(m).length === 1, 'allowed')
+  expect(answers(m)).toEqual([{ id: 'a1', answer: 'allow' }])
+  m.setValue(ASKS, [upload], 't1')
+  await ui!.until(() => cards().length === 2 && line() === 'Answering:Which issue?1 of 2', 'the site answered')
+  // The question answered, the upload is next, ⌃1 allowing it.
+  m.setValue('agent-ui.waiting', [], 't1')
+  await ui!.until(() => line() === 'Answering:Let the agent upload report.csv, .env to github.com?', 'the upload next')
+  box().focus()
+  await ui!.key('ctrl+1')
+  await ui!.until(() => answers(m).length === 2, 'the upload allowed')
+  expect(answers(m)[1]).toEqual({ id: 'u1', answer: 'allow' })
+})
+
+it('asks in the gate of the page the agent opened there too, answered there', async () => {
+  const m = fakeMachine({ threads: [thread], values: { [ASKS]: { t1: [site] } }, methods: { 'action.run': () => null } })
+  ui = await mountUi({ extensions: [browser], machines: [m] })
+  window.superego.webView = undefined
+  window.superego.forward = undefined
+  const gate = await ui.render({ thread: 't1', pane: { id: 'p7', kind: BROWSER, params: { url: site.url! }, by: 'agent' } })
+  expect(gate.text()).toContain('Let the agent use github.com?')
+  expect(gate.text()).not.toContain('Open page')
+  await gate.click("Don't allow")
+  expect(answers(m)).toEqual([{ id: 'a1', answer: 'deny' }])
+  await gate.unmount()
+  // Nothing asked: the gate's Open page.
+  m.setValue(ASKS, [], 't1')
+  const plain = await ui.render({ thread: 't1', pane: { id: 'p7', kind: BROWSER, params: { url: site.url! }, by: 'agent' } })
+  expect(plain.text()).toContain('Open page')
+})
