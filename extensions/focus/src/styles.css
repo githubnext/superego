@@ -3,8 +3,6 @@
 .app__drawer > .app__sidebar .threads__actions .focus-button.is-on { background: var(--superego-accent); color: var(--superego-accent-text); }
 .focus-glyph { display: block; flex: none; }
 .app__drawer > .app__sidebar .focus-button .focus-glyph { width: 18px; height: 18px; }
-/* A timed mode's minutes left, beside the ◎: quiet, at the heading's small size on a phone too. */
-.focus-left { margin-right: 2px; font-size: var(--superego-text-sm); font-weight: 400; letter-spacing: 0; color: var(--superego-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A focused thread's mark, fainter than other marks: it's yours, not something about the thread. */
 .thread-badge:has(> .focus-glyph) { color: var(--superego-faint); }
 

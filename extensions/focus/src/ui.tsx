@@ -1,25 +1,18 @@
 // focus, UI half: a few threads to focus on, and a mode that narrows the sidebar to them (focus.ts). A thread goes in
 // and out of focus from its row's menu (or, on a phone, its sheet) and ⌘⌥F for the one shown; while the mode is off, a
-// faint ◎ after its title says it's in focus. The mode: the ◎ in the sidebar's heading (its menu: Focus mode, or for an
-// hour, the minutes left beside it and its ring draining), or ⌘⇧F. On, the list is the threads in focus under their projects,
-// with every thread that needs you, and a quiet "Show N more" at its end that turns it off. The set and the mode are
-// app settings: the same in every window.
-import { useEffect, useMemo, useState } from 'react'
+// faint ◎ after its title says it's in focus. The mode: the ◎ in the sidebar's heading, a click on and off, or ⌘⇧F.
+// On, the list is the threads in focus under their projects, with every thread that needs you, and a quiet "Show N
+// more" at its end that turns it off. The set and the mode are app settings: the same in every window.
+import { useEffect, useMemo } from 'react'
 import {
   defineAction, defineUiExtension, has, ThreadBadge, ThreadMenuItem, useAllThreads, useAppSetting, useDispatch, useMachines, useNarrow, useShortcut,
-  type MachineEntry, type SidebarFilter, type ThreadInfo, type WindowContext,
+  type MachineEntry, type SidebarFilter, type ThreadInfo,
 } from '@superego/app/ui'
 import { obj, opt, str } from '@superego/protocol'
-import { IconButton, Menu } from '@superego/ui'
-import { focusedOf, isFocused, joined, minutesLeft, shows, stillListed, toggle } from './focus.ts'
-import { about, FOCUSED, HOUR, MODE, ON, THREAD, UNTIL, type Focused } from './shared.ts'
+import { IconButton } from '@superego/ui'
+import { focusedOf, isFocused, joined, shows, stillListed, toggle } from './focus.ts'
+import { about, FOCUSED, MODE, ON, THREAD, type Focused } from './shared.ts'
 import './styles.css'
-
-/** How long "Focus for 1 hour" lasts. */
-export const AN_HOUR = 60 * 60_000
-
-const setting = (dispatch: WindowContext['dispatch'], key: string, value: unknown) =>
-  dispatch('app.settings.set', { key, value }, { machine: 'app', source: 'focus' })
 
 /** Whether focus is there to use: a machine reached has it, not switched off. */
 const available = (machines: readonly MachineEntry[]) => machines.some((m) => m.state === 'connected' && has(m, `ext:${about.name}`))
@@ -27,19 +20,14 @@ const available = (machines: readonly MachineEntry[]) => machines.some((m) => m.
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    const set = (key: string, value: unknown) => setting(superego.dispatch, key, value)
+    const set = (key: string, value: unknown) => superego.dispatch('app.settings.set', { key, value }, { machine: 'app', source: 'focus' })
     const now = () => focusedOf(superego.appSetting(FOCUSED))
-    const mode = async (on: boolean, until?: number) => {
-      await set(UNTIL, until ?? 0)
-      await set(ON, on)
-    }
     // Changed from the sidebar, a thread's menu and the keys, not in Settings.
     superego.appSettings({
       id: 'focus', title: 'Focus', order: 62,
       settings: [
         { key: FOCUSED, title: 'Threads in focus', default: [], type: 'pins', hidden: true },
         { key: ON, title: 'Focus mode', default: false, type: 'boolean', hidden: true },
-        { key: UNTIL, title: 'Focus mode ends at', default: 0, type: 'number', min: 0, hidden: true },
       ],
     })
     superego.sidebarFilter(useFocusMode)
@@ -48,11 +36,7 @@ export default defineUiExtension({
     superego.slot('thread.badge', FocusMark)
     superego.action(defineAction({
       id: MODE, title: 'Focus mode', keys: 'mod+shift+f', when: (c) => available(c.machines),
-      run: (_params, c) => mode(c.appSetting<boolean>(ON) !== true).then(() => null),
-    }))
-    superego.action(defineAction({
-      id: HOUR, title: 'Focus for 1 hour', when: (c) => available(c.machines),
-      run: () => mode(true, Date.now() + AN_HOUR).then(() => null),
+      run: (_params, c) => set(ON, c.appSetting<boolean>(ON) !== true).then(() => null),
     }))
     superego.action(defineAction({
       id: THREAD, title: 'Focus or unfocus thread', keys: 'mod+alt+f', params: obj({ machine: opt(str()), thread: opt(str()) }),
@@ -94,28 +78,18 @@ export default defineUiExtension({
 
 /**
  * The narrowing while focus mode is on (`superego.sidebarFilter`), drawn for as long as the extension is set up: it
- * also lets threads that are archived go from the set, and ends a timed mode when its hour is up.
+ * also lets threads that are archived go from the set.
  */
 function useFocusMode(): SidebarFilter | undefined {
   const [on] = useAppSetting<boolean>(ON)
-  const [until] = useAppSetting<number>(UNTIL)
   const [value, setValue] = useAppSetting<Focused[]>(FOCUSED)
   const machines = useMachines()
   const threads = useAllThreads()
-  const dispatch = useDispatch()
   const set = useMemo(() => focusedOf(value), [value])
   useEffect(() => {
     const kept = stillListed(set, machines, threads)
     if (kept.length < set.length) void setValue(kept).catch((error) => console.error('Letting archived threads leave focus', error))
   }, [set, machines, threads])
-  useEffect(() => {
-    if (on !== true || !until) return
-    const end = () => void Promise.all([setting(dispatch, ON, false), setting(dispatch, UNTIL, 0)]).catch((error) => console.error('Ending focus mode', error))
-    const left = until - Date.now()
-    if (left <= 0) return end()
-    const timer = setTimeout(end, left)
-    return () => clearTimeout(timer)
-  }, [on, until])
   const there = available(machines)
   return useMemo(() => on === true && there ? { title: 'Focus', shows: (thread, machine) => shows(set, machine, thread), footer: FocusFooter } : undefined, [on, there, set])
 }
@@ -138,50 +112,19 @@ function FocusFooter({ hidden }: { hidden: number; shown: number }) {
   )
 }
 
-/**
- * In the sidebar's heading: ◎, lit while focus mode is on (a click turns it off); off, its menu turns it on, or on for
- * an hour. Timed, the minutes left are beside it and its ring drains as the hour goes.
- */
+/** In the sidebar's heading: ◎, a click turning focus mode on and off; lit while it's on. */
 function FocusButton() {
   const [on] = useAppSetting<boolean>(ON)
-  const [until] = useAppSetting<number>(UNTIL)
   const dispatch = useDispatch()
   const keys = useShortcut(MODE)
-  const time = useNow(on === true && Boolean(until))
   if (!available(useMachines())) return null
-  const run = (id: string) => () => void dispatch(id, {}, { source: 'focus' }).catch((error) => console.error(error))
-  if (on === true) {
-    const label = until ? `Focus mode: ${minutesLeft(until, time)} min left` : `Turn off focus mode${keys ? ` (${keys})` : ''}`
-    return (
-      <>
-        {until ? <span className="focus-left">{minutesLeft(until, time)} min</span> : null}
-        <IconButton label={label} className="focus-button is-on" aria-pressed onClick={run(MODE)}>
-          <FocusGlyph size={14} {...(until ? { left: Math.max(0, Math.min(1, (until - time) / AN_HOUR)) } : {})} />
-        </IconButton>
-      </>
-    )
-  }
   return (
-    <Menu.Root>
-      <Menu.Trigger render={<IconButton label="Focus mode" className="focus-button" />}><FocusGlyph size={14} /></Menu.Trigger>
-      <Menu.Popup className="focus-menu">
-        <Menu.Item onClick={run(MODE)} hint={keys}>Focus mode</Menu.Item>
-        <Menu.Item onClick={run(HOUR)}>Focus for 1 hour</Menu.Item>
-      </Menu.Popup>
-    </Menu.Root>
+    <IconButton label={`${on === true ? 'Turn off focus mode' : 'Focus mode'}${keys ? ` (${keys})` : ''}`}
+      className={on === true ? 'focus-button is-on' : 'focus-button'} aria-pressed={on === true}
+      onClick={() => void dispatch(MODE, {}, { source: 'focus' }).catch((error) => console.error(error))}>
+      <FocusGlyph size={14} />
+    </IconButton>
   )
-}
-
-/** The time now, again every half minute while `ticking`. */
-function useNow(ticking: boolean) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!ticking) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(timer)
-  }, [ticking])
-  return now
 }
 
 /** In a thread's row menu (or a phone's sheet): Focus, or Unfocus. */
@@ -206,21 +149,11 @@ function FocusMark({ machine, thread }: { machine: MachineEntry; thread: ThreadI
   return <ThreadBadge label="In focus"><FocusGlyph size={10} /></ThreadBadge>
 }
 
-/**
- * ◎: a ring and its centre. `left` (0 to 1), the ring drawn only that far round, from the top, over a faint whole one:
- * how much of a timed focus is left.
- */
-export function FocusGlyph({ size = 14, left }: { size?: number; left?: number; 'aria-hidden'?: boolean }) {
-  const r = 5.3
-  const round = 2 * Math.PI * r
+/** ◎: a ring and its centre. */
+export function FocusGlyph({ size = 14 }: { size?: number; 'aria-hidden'?: boolean }) {
   return (
     <svg className="focus-glyph" width={size} height={size} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={size <= 10 ? 1.8 : 1.4} aria-hidden>
-      {left === undefined
-        ? <circle cx="7" cy="7" r={r} />
-        : <>
-          <circle cx="7" cy="7" r={r} opacity={0.3} />
-          <circle cx="7" cy="7" r={r} strokeDasharray={`${round * left} ${round}`} strokeLinecap="round" transform="rotate(-90 7 7)" />
-        </>}
+      <circle cx="7" cy="7" r="5.3" />
       <circle cx="7" cy="7" r="1.8" fill="currentColor" stroke="none" />
     </svg>
   )

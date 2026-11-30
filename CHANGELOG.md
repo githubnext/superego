@@ -12,6 +12,7 @@
 - A pull request's pane is easier to scan: how it stands sits right under its title, then its checks, reviews and threads a row each.
 - A pane's @ button adds what it shows (a file, folder, thread, pull request or process) to your message. Type `@pr:` to mention a pull request.
 - Ask to merge, in a pull request's pane and chip menu, asks the thread's agent to merge it.
+- The ◎ in the Threads sidebar turns focus mode on and off in one click; Focus for 1 hour is gone.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.

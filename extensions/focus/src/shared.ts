@@ -11,13 +11,10 @@ export const about = {
 export const FOCUSED = 'focus.threads'
 /** App setting: whether focus mode is on. */
 export const ON = 'focus.on'
-/** App setting: when focus mode turns itself off (ms since the epoch), for "Focus for 1 hour"; 0, it stays on. */
-export const UNTIL = 'focus.until'
 
-/** The mode, on and off (⌘⇧F); for an hour; and the thread shown (or named) in and out of focus (⌘⌥F). */
+/** The mode, on and off (⌘⇧F); and the thread shown (or named) in and out of focus (⌘⌥F). */
 // (`focus.thread` and the like are the core's: the keyboard's focus.)
 export const MODE = 'focus.mode'
-export const HOUR = 'focus.mode.hour'
 export const THREAD = 'focus.thread.toggle'
 
 /** A thread in focus: its machine and id. */

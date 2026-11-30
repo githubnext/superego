@@ -62,6 +62,3 @@ export function stillListed(set: readonly Focused[], machines: readonly MachineE
     return !list || machines.find((m) => m.id === f.machine)?.state !== 'connected' || list.some((t) => t.id === f.thread)
   })
 }
-
-/** Minutes left of a timed focus mode, rounded up: at least 1 while any is. */
-export const minutesLeft = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 60_000))

@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 // Focus in the window, the Threads sidebar drawn whole: a thread focused from its row's menu and ⌘⌥F; focus mode (⌘⇧F,
-// or for an hour from the heading's ◎) narrowing the list to them and what needs you, ⌘⇧] and ⌘⇧[ stepping through
+// or the heading's ◎) narrowing the list to them and what needs you, ⌘⇧] and ⌘⇧[ stepping through
 // what's shown; sub-threads following their parent in; archived threads leaving; and nothing narrowed where focus is
 // switched off.
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import type { Status, ThreadInfo } from '@superego/protocol'
 import threads from '@superego/threads/ui'
-import focus, { AN_HOUR } from '../src/ui.tsx'
-import { about, FOCUSED, ON, UNTIL } from '../src/shared.ts'
+import focus from '../src/ui.tsx'
+import { about, FOCUSED, ON } from '../src/shared.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -28,7 +28,6 @@ let daemon: TestDaemon | undefined
 // A Mac's keys: ⌘ is ⌘.
 Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true })
 afterEach(async () => {
-  vi.useRealTimers()
   await ui?.unmount(); ui = undefined
   await daemon?.close(); daemon = undefined
 })
@@ -97,23 +96,17 @@ it('says how to focus with nothing in focus, and still shows what needs you', as
   expect($('.focus-empty')?.textContent).toBe('Nothing in focus. Right-click a thread and choose Focus.')
 })
 
-it('turns itself off when an hour of focus is up', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+it('turns focus mode on and off from the heading\'s ◎, a click each', async () => {
   ui = await mount()
-  await ui.until(() => Boolean($('.focus-button')), 'the ◎ in the heading')
+  await ui.until(() => titles().length === 6 && Boolean($('.focus-button')), 'the ◎ in the heading')
+  expect($('.focus-button')?.getAttribute('aria-pressed')).toBe('false')
   $('.focus-button')!.click()
-  await ui.until(() => Boolean(menuItem('Focus for 1 hour')), 'its menu')
-  menuItem('Focus for 1 hour')!.click()
-  await ui.until(() => heading() === 'Focus' && $('.focus-left')?.textContent === '60 min', 'on, saying for how long')
-  expect(await appSetting(UNTIL)).toBeTypeOf('number')
-  await ui.until(() => $('.focus-button')?.getAttribute('aria-label') === 'Focus mode: 60 min left', 'the button says it is timed')
-  expect($('.focus-button circle[stroke-dasharray]')).not.toBeNull()
-  vi.advanceTimersByTime(AN_HOUR / 2)
-  await ui.until(() => $('.focus-button')?.getAttribute('aria-label') === 'Focus mode: 30 min left' && $('.focus-left')?.textContent === '30 min', 'half an hour on')
-  vi.advanceTimersByTime(AN_HOUR / 2)
-  await ui.until(() => heading() === 'Threads' && titles().length === 6, 'off again, an hour on')
+  await ui.until(() => heading() === 'Focus' && $('.focus-button')?.getAttribute('aria-pressed') === 'true', 'on, the ◎ lit')
+  expect(await appSetting(ON)).toBe(true)
+  expect($('.superego-menu')).toBeNull()
+  $('.focus-button')!.click()
+  await ui.until(() => heading() === 'Threads' && titles().length === 6 && $('.focus-button')?.getAttribute('aria-pressed') === 'false', 'off again')
   expect(await appSetting(ON)).toBe(false)
-  expect(await appSetting(UNTIL)).toBe(0)
 })
 
 // A test daemon is given focus's `about`, as the app's daemon lists it: the machine has focus, until it's switched off.

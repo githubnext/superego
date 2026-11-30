@@ -1,7 +1,7 @@
 // Screenshots of focus mode (run by `test/look.sh <dir> focus-mode`): threads in three projects, two of them (one with
-// its sub-threads) in focus; the mode off, their faint ◎ after their titles; a row's menu with Focus; the ◎'s menu in
-// the sidebar's heading; the mode on, the list narrowed to them and to what needs you, "Show N more" at its end; for an
-// hour, its ring draining and the minutes left in the heading; and a phone's drawer, on and off. In light and dark. Into $SUPEREGO_SHOWCASE_OUT.
+// its sub-threads) in focus; the mode off, their faint ◎ after their titles; a row's menu with Focus; the mode on from
+// the ◎ in the sidebar's heading, the list narrowed to them and to what needs you, "Show N more" at its end; and a
+// phone's drawer, on and off. In light and dark. Into $SUPEREGO_SHOWCASE_OUT.
 //
 // The threads are the daemon's own, started here; their statuses are dressed on their way to the window (by title, in
 // `DRESS`), as states.mjs does: a scripted model can't hold threads waiting on you.
@@ -86,24 +86,10 @@ await openApp({ name: 'focus-mode', timeout: 240_000 }, async (t) => {
   await select('Fix the date parsing in the importer')
   await t.both('focus-mode-off')
 
-  // The ◎'s menu, then on: the list narrowed.
+  // On from the ◎: the list narrowed.
   await run(`document.querySelector('.focus-button').click()`)
-  await until(`Boolean(${item('Focus for 1 hour')})`, 'the ◎ menu')
-  await t.both('focus-mode-menu')
-  await run(`${item('Focus mode')}.click()`)
   await until(`document.querySelector('.threads__head > span')?.textContent === 'Focus' && !${row('Reconcile March')}`, 'focus mode on')
   await t.both('focus-mode-on')
-  // Off with ⌘⇧F, then for an hour: the ring drains.
-  t.key('f', ['meta', 'shift'])
-  await until(`Boolean(${row('Reconcile March')})`, 'off again')
-  await run(`document.querySelector('.focus-button').click()`)
-  await until(`Boolean(${item('Focus for 1 hour')})`, 'the ◎ menu again')
-  await run(`${item('Focus for 1 hour')}.click()`)
-  await until(`document.querySelector('.focus-button')?.getAttribute('aria-label')?.startsWith('Focus mode: 60 min')`, 'on for an hour')
-  // 37 minutes on, as if.
-  await run(`window.superego.call('app', 'app.settings.set', { key: 'focus.until', value: Date.now() + 22.5 * 60_000 })`)
-  await until(`document.querySelector('.focus-left')?.textContent === '23 min'`, '23 minutes left')
-  await t.both('focus-mode-hour')
 
   // A phone: the drawer, narrowed.
   await t.resize(600, 640)

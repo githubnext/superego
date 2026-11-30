@@ -4,8 +4,8 @@
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' General, Appearance and Hotkeys (a clash too);
 # - `focus`: each region holding the focus;
-# - `focus-mode`: focus mode: threads in focus marked, a row's menu, the sidebar heading's ◎ and its menu, the list
-#   narrowed, for an hour, and a phone's drawer; light and dark;
+# - `focus-mode`: focus mode: threads in focus marked, a row's menu, the list narrowed from the sidebar heading's ◎,
+#   and a phone's drawer; light and dark;
 # - `panes`: a thread's panes scrolled and stacked;
 # - `panehead`: panes' heads (a tab, an editor's bar, the Browser pane's toolbar) at rest and with what's under them scrolled;
 # - `composer`: the composer and what's around it;

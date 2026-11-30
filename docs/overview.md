@@ -74,9 +74,8 @@ See [How the window is put together](interface.md).
 Focus a few threads, and the sidebar can show only those: Focus in a thread's right-click menu (on a phone, its menu),
 or `⌘⌥F` for the one shown. Threads it starts join on their own. The ◎ in the sidebar's heading, or `⌘⇧F`, turns focus
 mode on: the threads in focus under their projects, and every thread that needs you (a question, a permission, a
-failure), which is never hidden. "Show N more" at the end, the ◎ or `⌘⇧F` again shows everything. The ◎'s menu has
-Focus for 1 hour, which turns itself off. What's in focus is the same in every window; it's the `focus` extension, so
-Settings → Extensions can turn it off.
+failure), which is never hidden. "Show N more" at the end, the ◎ or `⌘⇧F` again shows everything. What's in focus is
+the same in every window; it's the `focus` extension, so Settings → Extensions can turn it off.
 
 ## Ego
 
