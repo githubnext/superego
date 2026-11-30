@@ -9,6 +9,7 @@ export { defineDaemonExtension, defineAction } from './extension.ts'
 export type {
   DaemonExtension, DaemonApi, AgentChoice, AgentPart, AgentPartsAnswer, AgentPartsThread, ExtensionEntry, LiveValue, ScopedValue, ThreadState, ThreadHooks, ThreadStarting,
   ThreadDraft, OutgoingMessage, MessageBlock, SendTransform, MentionResolve, MentionTarget, ThreadNotice, WakeBudget, Woken, StatusContribution, ArchiveNote, ArchiveNotes, AuthFlow, AuthFlowEvent, RunRecord, ToolCallRecord, MachineDraft, MachinePatch,
+  Completion, CompletionRequest, CompletionTier,
 } from './extension.ts'
 export type { DaemonContext } from './host.ts'
 export type { BadJsonFile, JsonFile, JsonFileOptions } from './json-file.ts'

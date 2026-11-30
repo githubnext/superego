@@ -42,3 +42,25 @@ export function recommendedOf<M extends { id: string }>(provider: string, models
   const first = models.find((m) => !notForChat(m.id))
   return first ? [first] : []
 }
+
+/**
+ * By provider, its light models, best first: small, quick and cheap, for side calls (`superego.complete`'s `quick`
+ * tier) when no Quick model is set. Picked by hand, as `RECOMMENDED` is; a provider not here has none, and such a call
+ * runs on the thread's own model.
+ */
+export const LIGHT: Record<string, readonly string[]> = {
+  anthropic: ['claude-haiku-5-5', 'claude-haiku-4-5'],
+  openai: ['gpt-6-luna', 'gpt-5.6-luna', 'gpt-5.4-mini'],
+  'github-copilot': ['claude-haiku-5.5', 'gpt-6-luna', 'gemini-3.8-flash'],
+  openrouter: ['~anthropic/claude-haiku-latest', '~openai/gpt-luna-latest', '~google/gemini-flash-latest'],
+  google: ['gemini-flash-latest', 'gemini-flash-lite-latest'],
+  'google-vertex': ['gemini-3.8-flash'],
+  mistral: ['mistral-small-latest'],
+  deepseek: ['deepseek-flash'],
+  zai: ['glm-5.3-flash'],
+  minimax: ['MiniMax-M3.1-Flash'],
+}
+
+/** The light models of `models` (a provider's, as its sign-in offers them), best first: none for a provider without. */
+export const lightOf = <M extends { id: string }>(provider: string, models: readonly M[]): M[] =>
+  (LIGHT[provider] ?? []).flatMap((id) => models.filter((m) => m.id === id))

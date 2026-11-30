@@ -28,6 +28,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `recap(({ thread, answer, calls }) => …)` | a run's line, for its `done` status and notification; first answer wins, else the answer's first sentence |
 | `toolCalls(({ thread, call, result }) => …)` | hear each tool call once it ends; read-only ([Watching tool calls](daemon.md#watching-tool-calls)) |
 | `agentFor(({ id, state, profile }) => ({ instructions, model, extensions, without }))` | choose a thread's agent; first answer wins |
+| `complete({ thread, tier: 'quick', system, prompt, signal })` | (API ^5.33) ask a model once, outside any turn: `{ text, model }`; `quick` runs on the Quick model or a light one ([The agent](daemon.md#the-agent)) |
 | `agentParts(({ id, hidden, owner, profile }) => [part])` | add parts to any thread's agent at each send (given with `agent(part, { always: false })`); all add up; up to 5s |
 | `auth.flow(context, async (flow) => …)` → `{ flow }` | a sign-in flow for the client running an action: `flow.emit({ type: 'auth_url', url, callback })`, `await flow.prompt({ type: 'manual_code', message })`, `flow.signal`. Drawn with `SignInFlow` |
 | `threads.list({ archived, hidden })`, `get(id)`, `of(conversationId)`, `conversation(id)`, `attachments(id)` | reach threads, and the folder a thread keeps files in |

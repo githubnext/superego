@@ -349,17 +349,28 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   /**
+   * A thread's model and thinking as its next turn would pick them (see agentOf), with what chose them: its profile and
+   * an extension's choice. Without asking anyone to add parts: quick.
+   */
+  async function modelChoiceOf(id: string | undefined, meta: ThreadMeta) {
+    const profile = meta.profile ? await later.profiles().profileOf(meta.profile) : undefined
+    const { choice, without } = choiceAndWithout(id, meta, profile)
+    const { model, thinkingLevel } = host.agent.resolve({
+      model: meta.model ?? choice?.model ?? profile?.spec.model, thinking: meta.thinking ?? choice?.thinking ?? profile?.spec.thinking,
+    })
+    return { profile, choice, without, model, thinkingLevel }
+  }
+  /** The model a thread's next turn would run on, as agentOf picks it; another kind's thread, this machine's default. */
+  const modelOf = async (id: string, meta: ThreadMeta) => (await modelChoiceOf(id, meta)).model
+
+  /**
    * What a turn runs with: the thread's own choices, else what an extension chose for it (`agentFor`: Ego's), else its
    * profile's, else this machine's settings. `id` is unset for a thread being made: then only its model and thinking
    * count (no `agentParts` are asked).
    */
   async function agentOf(id: string | undefined, meta: ThreadMeta) {
     const profiles = later.profiles()
-    const profile = meta.profile ? await profiles.profileOf(meta.profile) : undefined
-    const { choice, without } = choiceAndWithout(id, meta, profile)
-    const { model, thinkingLevel } = host.agent.resolve({
-      model: meta.model ?? choice?.model ?? profile?.spec.model, thinking: meta.thinking ?? choice?.thinking ?? profile?.spec.thinking,
-    })
+    const { profile, choice, without, model, thinkingLevel } = await modelChoiceOf(id, meta)
     // Only parts its own extension gave with `always: false`.
     const chosen = (choice?.extensions ?? []).map((part) => chosenParts.get(choice!.by)?.get(part.name) ?? console.warn(`agentFor of ${choice!.by} chose ${part.name}, which it doesn't give with agent(part, { always: false })`)).filter((part) => part !== undefined)
     const added = id === undefined ? [] : await partsAdded(id, meta, without, profile, choice)
@@ -843,6 +854,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         update: async (id, patch) => { refuseConsent(machineConsent(patch)); return later.relay().list.update(id, patch) },
         remove: (id) => later.relay().list.remove(id),
       },
+      complete: (request) => later.threads().complete(request, { signal: life.signal }),
       pages: {
         async attach(pane) {
           life.live('a page')
@@ -1082,7 +1094,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   return {
     setUp, setUpBuiltin, registerSwitches, declare, inspect, known, offer, offered: (name: string) => offered().some((e) => e.name === name),
     runnerOf,
-    publishViews, agentOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, panesOf, factsOf, quietOf, blockedOf, appliesTo,
+    publishViews, agentOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, panesOf, factsOf, quietOf, blockedOf, appliesTo,
     /** The daemon closing: switches turned meanwhile change nothing. */
     close: () => unlisten(),
     /** Every teardown so far finished (or given up on): those of extensions torn down earlier too, a profile's reloaded. */

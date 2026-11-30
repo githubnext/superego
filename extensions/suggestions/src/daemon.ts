@@ -1,8 +1,9 @@
-// suggestions, daemon half: when a run answers, a side call to the thread's own model guesses what the user might send
-// next, published for the UI to offer. The machine's skills (the skills extension's `skills.list`) go with the ask, for
+// suggestions, daemon half: when a run answers, a quick side call (`superego.complete`: the Quick model, else a light
+// one of the thread's provider) guesses what the user might send next, published for the UI to offer. The machine's skills (the skills extension's `skills.list`) go with the ask, for
 // one suggestion to run a skill when it fits. Anything the thread does next takes the suggestions away.
 import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable'
 import { defineDaemonExtension } from '@superego/daemon'
+import { RpcError } from '@superego/protocol'
 import { about, NEXT, type Suggested } from './shared.ts'
 import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type SkillInfo } from './suggest.ts'
 
@@ -11,10 +12,11 @@ export default defineDaemonExtension({
   setup(superego) {
     // Watched by each thread for its own.
     const next = superego.scopedValue<Suggested | null>(NEXT, null)
-    // Each thread's latest ask: an answer that comes back after the thread moved on is dropped.
-    const asks = new Map<string, number>()
+    // Each thread's ask going: cut off as the thread moves on, so its answer never lands.
+    const asks = new Map<string, AbortController>()
     const forget = (thread: string) => {
-      asks.set(thread, (asks.get(thread) ?? 0) + 1)
+      asks.get(thread)?.abort()
+      asks.delete(thread)
       next.delete(thread)
     }
     // The machine's skills, from the skills extension; none while it's switched off (its method gone).
@@ -46,30 +48,29 @@ export default defineDaemonExtension({
           const thread = threadOf(api.conversationId)
           if (!thread) return undefined
           forget(thread)
-          const ask = asks.get(thread)
-          const { model: ref } = await (await superego.threads.conversation(thread)).agent(context)
-          // A replayed thread is scripted: a side call would take the next scripted answer.
-          if (!ref || ref.provider === 'replay') return undefined
-          // The harness's models, kept past the hook for the call that outlives it.
-          const models = api.models
-          const model = models.getModel(ref.provider, ref.modelId)
-          if (!model) return undefined
+          const ask = new AbortController()
+          asks.set(thread, ask)
           const page = await api.entries({ maxEntryId: run.last, order: 'descending' }, 40, undefined, context)
           const transcript = transcriptOf([...page.items].reverse().flatMap((entry) => (entry.model ?? []) as never[]))
-          if (!transcript) return undefined
-          // Not awaited: the run ends now, and the suggestions follow when they come. It outlives the hook, not the
-          // extension: torn down (switched off, the daemon stopping), the call is cut off.
+          if (!transcript || ask.signal.aborted) return undefined
           const skills = offeredSkills(await listSkills(), transcript)
           const { systemPrompt, prompt } = requestOf(transcript, skills)
-          if (superego.signal.aborted) return undefined
-          void models.completeSimple(model, {
-            systemPrompt,
-            messages: [{ role: 'user', content: prompt, timestamp: Date.now() }],
-          }, { maxTokens: 300, signal: AbortSignal.any([superego.signal, AbortSignal.timeout(30_000)]) }).then((reply) => {
-            if (superego.signal.aborted || asks.get(thread) !== ask || reply.stopReason === 'error' || reply.stopReason === 'aborted') return
-            const prompts = suggestionsOf(reply.content.map((b) => b.type === 'text' ? b.text : '').join(''), skills.map(({ skill }) => skill))
+          // Not awaited: the run ends now, and the suggestions follow when they come. Cut off as the thread moves on,
+          // or this extension is torn down.
+          void superego.complete({ thread, tier: 'quick', system: systemPrompt, prompt, maxTokens: 300, timeout: 30_000, signal: ask.signal }).then((reply) => {
+            if (asks.get(thread) !== ask) return
+            asks.delete(thread)
+            const prompts = suggestionsOf(reply.text, skills.map(({ skill }) => skill))
             if (prompts.length) next.set(thread, { prompts })
-          }, () => {})
+          }, (error: unknown) => {
+            if (asks.get(thread) === ask) asks.delete(thread)
+            // Expected, and nothing to tell: the thread moved on or we were torn down (cancelled), nothing is signed in
+            // (no_model), or its model is a test's script (scripted), which a side call would throw off.
+            if (error instanceof RpcError && ['cancelled', 'no_model', 'scripted'].includes(error.kind)) return
+            // Else logged: suggestions are a nicety, so a failure is no suggestions in the window, and the thread's own
+            // turns say what's wrong with its provider.
+            console.error(`suggestions: asking for thread ${thread}'s:`, error)
+          })
           return undefined
         },
       })],

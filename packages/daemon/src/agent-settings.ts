@@ -58,7 +58,7 @@ registerBunOAuthFlows()
 /** Providers with a fast mode: OpenAI's priority service tier. */
 const FAST = new Set(['openai'])
 
-export const KEYS = { model: 'agent.model', thinking: 'agent.thinking', fast: 'agent.fast', favourites: 'agent.favourites' } as const
+export const KEYS = { model: 'agent.model', thinking: 'agent.thinking', fast: 'agent.fast', quick: 'agent.quick', favourites: 'agent.favourites' } as const
 
 /** Credentials in a JSON file only the user can read, shaped like pi's `auth.json`. */
 class FileCredentialStore implements CredentialStore {
@@ -205,6 +205,10 @@ export type AgentSettings = {
   resolve(override?: { model?: string; thinking?: string }): { model?: ModelRef; thinkingLevel?: ModelThinkingLevel }
   /** The models a thread can choose from here, with their thinking levels, and what a thread gets by default. */
   catalog(): ModelCatalog
+  /** The Quick model set (`agent.quick`), for quick side calls (complete.ts); none set: undefined. */
+  quick(): ModelRef | undefined
+  /** The models a provider offers with its sign-in now: none while it isn't signed in. */
+  offered(provider: string): readonly Model<Api>[]
   /**
    * Where the other kinds of agent's models are (an extension's: Claude Agent's), which the default may be too: given
    * once the extensions are there (extension-host.ts).
@@ -400,6 +404,29 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     })
   }
 
+  /**
+   * The models a model setting (`key`) offers: the favourites first, then the rest by provider. A choice whose provider
+   * was signed out stays, so the setting never shows something else.
+   */
+  function modelOptions(key: string): SettingOption[] {
+    const options: SettingOption[] = []
+    const starred = new Set<string>()
+    for (const favourite of favourites()) {
+      if (favourite.unavailable) continue
+      starred.add(favourite.value)
+      options.push({ value: favourite.value, label: favourite.label, group: 'Favourites' })
+    }
+    for (const provider of [...models.getProviders()].sort((a, b) => a.name.localeCompare(b.name))) {
+      for (const model of usable(provider.id)) {
+        const value = `${provider.id}/${model.id}`
+        if (!starred.has(value)) options.push({ value, label: model.name, group: provider.name })
+      }
+    }
+    const current = settings.get<string | null>(key)
+    if (current && !options.some((o) => o.value === current) && !kinds.known(current)) options.unshift({ value: current, label: `${current} (not signed in)` })
+    return options
+  }
+
   settings.register({
     id: 'model', title: 'Model', order: 10,
     description: 'What new turns in every thread on this machine run with.',
@@ -407,28 +434,17 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       {
         key: KEYS.model, title: 'Model', default: null,
         type: () => {
-          // The favourites first, then the rest by provider.
-          const options: SettingOption[] = []
-          const starred = new Set<string>()
-          for (const favourite of favourites()) {
-            if (favourite.unavailable) continue
-            starred.add(favourite.value)
-            options.push({ value: favourite.value, label: favourite.label, group: 'Favourites' })
-          }
-          for (const provider of [...models.getProviders()].sort((a, b) => a.name.localeCompare(b.name))) {
-            for (const model of usable(provider.id)) {
-              const value = `${provider.id}/${model.id}`
-              if (!starred.has(value)) options.push({ value, label: model.name, group: provider.name })
-            }
-          }
+          const options = modelOptions(KEYS.model)
           // Other kinds of agent's (Claude Agent's), a group each: new threads given none start on that kind.
           for (const menu of kinds.menus()) for (const model of menu.models) options.push({ value: model.value, label: model.label, group: menu.title })
-          // A choice whose provider was signed out stays visible, so the setting never shows something else.
-          const current = settings.get<string | null>(KEYS.model)
-          if (current && !options.some((o) => o.value === current)) options.unshift({ value: current, label: `${current} (not signed in)` })
           const auto = chosen()
           return { type: 'choice', options, nullable: true, nullLabel: auto ? `Automatic (${auto.modelId})` : 'Automatic (sign in to a provider)' }
         },
+      },
+      {
+        key: KEYS.quick, title: 'Quick model', default: null,
+        description: "For quick side tasks, like suggesting what to send next. Automatic picks a light model of the thread's provider, else the thread's own.",
+        type: () => ({ type: 'choice', options: modelOptions(KEYS.quick), nullable: true, nullLabel: 'Automatic' }),
       },
       {
         key: KEYS.thinking, title: 'Thinking', default: 'medium',
@@ -616,6 +632,8 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
         default: { ...(own ? { model: own } : {}), thinking: settings.get<string | null>(KEYS.thinking) },
       }
     },
+    quick: () => parse(settings.get<string | null>(KEYS.quick)),
+    offered: usable,
     useKinds(given) { kinds = given; settings.invalidate() },
     kindDefault,
     login(provider, type, emit, { key, check, domain } = {}) {

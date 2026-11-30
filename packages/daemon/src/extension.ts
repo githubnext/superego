@@ -14,6 +14,7 @@ import type { Teardown } from '@superego/protocol'
 import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageSite, Pane, SettingsSnapshot, Static, ThreadInfo } from '@superego/protocol'
 import type { SectionSpec } from '@superego/settings'
 import type { AuthFlow } from './auth-flows.ts'
+import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
 import type { DaemonContext } from './host.ts'
 import type { JsonFile, JsonFileOptions } from './json-file.ts'
 import type { LoginEnv } from './login-env.ts'
@@ -22,7 +23,7 @@ import type { RunRecord } from './recap.ts'
 import type { MachineDraft, MachinePatch } from './relay.ts'
 import type { PageSession } from './pages.ts'
 
-export type { AuthFlow, MachineDraft, MachinePatch, RunRecord }
+export type { AuthFlow, Completion, CompletionRequest, CompletionTier, MachineDraft, MachinePatch, RunRecord }
 
 /** A tool call that ended, as `toolCalls` hears it: its thread, what the agent asked, and how it went. */
 export type ToolCallRecord = {
@@ -742,6 +743,22 @@ export type DaemonApi = {
     /** Take one off the list, by id. */
     remove(id: string): Promise<void>
   }
+  /**
+   * (API ^5.26) Ask a model once, outside any turn: `system` and `prompt` in, its answer's text out (`Completion`: the
+   * text, trimmed; the model that wrote it, `provider/model`; whether it ran out of tokens). For a side task the
+   * window or a hook wants done (suggestions, a summary, grouping a diff's changes), not for talking to the thread's
+   * agent: the thread sees nothing of it.
+   *
+   * `tier` picks the model: `quick` (the default), the Quick model the user set in Settings → Model, else a light model
+   * (Haiku, Flash, mini) of the thread's provider, else the thread's own; `thread`, the thread's own model. `thread`:
+   * the thread it's for, whose model the pick starts from; none, this machine's default. A replayed model (a test's
+   * script) is refused, as a side call would take the answer its script has for a turn.
+   *
+   * Cut off by `signal`, by this extension's teardown, or after `timeout` ms (60s quick, 180s thread). Rejects with an
+   * `RpcError` whose `kind` says why: `cancelled`, `timeout`, `no_model` (nothing signed in), `scripted` (a replayed
+   * model), `rejected` (the provider refused its credentials), `model_failed` (anything else the provider said).
+   */
+  complete(request: CompletionRequest): Promise<Completion>
   /**
    * (API ^5.24; bundled extensions only) The page of a thread's Browser pane, in the app on this computer that shows it,
    * to drive with DevTools commands (`PAGE_COMMANDS`; script in worlds the session makes, or for a value in the page's

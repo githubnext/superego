@@ -19,6 +19,7 @@ import { findProfile, profileThere, relocated, type ProfileRef } from './profile
 import { lastRun, noteRecap, recapOf } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
+import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
 import { opsWithoutPixels, withoutPixels } from './window-images.ts'
 
 type Usage = { cost?: { total?: number } }
@@ -574,7 +575,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     if (m.meta.continuedIn) throw new RpcError('invalid', `It's continued in thread ${m.meta.continuedIn} already`)
     const old = info(id, m)
     const transcript = transcriptOf((await m.conversation.context(context)).messages)
-    const written = await writeHandoff(m, transcript)
+    const written = await writeHandoff(id, transcript)
     const fresh = await startThread({
       cwd: m.meta.cwd, title: `${old.title.replace(/ \(continued\)$/, '')} (continued)`, ...(m.meta.profile ? { profile: m.meta.profile.name } : {}),
       ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}), ...(m.meta.parent ? { parent: m.meta.parent } : {}),
@@ -596,22 +597,34 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     return { thread: fresh.id }
   }
   /** The handoff a thread's model writes from its transcript; why it couldn't, when it couldn't. */
-  async function writeHandoff(m: Mounted, transcript: string): Promise<{ summary: string } | { failed: string; transcript: string }> {
-    const model = m.provider && m.model ? agent.models.getModel(m.provider, m.model) : undefined
-    if (!model) return { failed: 'it has no model here', transcript }
+  async function writeHandoff(id: string, transcript: string): Promise<{ summary: string } | { failed: string; transcript: string }> {
     try {
-      const reply = await agent.models.completeSimple(model, {
-        systemPrompt: HANDOFF_PROMPT, messages: [{ role: 'user', content: `<transcript>\n${transcript}\n</transcript>`, timestamp: Date.now() }],
-      }, { maxTokens: 4000, signal: AbortSignal.timeout(180_000) })
-      if (reply.stopReason === 'error' || reply.stopReason === 'aborted') throw new Error(reply.errorMessage ?? reply.stopReason)
-      const summary = reply.content.map((block) => block.type === 'text' ? block.text : '').join('').trim()
-      if (!summary) throw new Error('its model wrote nothing')
-      return { summary }
+      // Asked for by the user, at a point a replayed thread's script plans for: its scripted model may write it.
+      const { text } = await complete({ thread: id, tier: 'thread', system: HANDOFF_PROMPT, prompt: `<transcript>\n${transcript}\n</transcript>`, maxTokens: 4000, timeout: 180_000 }, { scripted: true })
+      if (!text) throw new Error('its model wrote nothing')
+      return { summary: text }
     } catch (error) {
       const failed = error instanceof Error ? error.message : String(error)
-      console.error(`The handoff of thread ${m.conversation.id} couldn't be written:`, error)
+      console.error(`The handoff of thread ${id} couldn't be written:`, error)
       return { failed, transcript }
     }
+  }
+
+  /**
+   * Ask a model once, outside any turn (`superego.complete`; complete.ts): on the model `request.tier` picks, from the
+   * thread's own (or this machine's default, for none). `signal`: its owner's, an extension's torn down cancelling it.
+   * `scripted`: a replayed model may answer; else it's refused (`scripted`), as a side call would take the next answer
+   * its script has for the thread's turns.
+   */
+  async function complete(request: CompletionRequest, { signal, scripted = false }: { signal?: AbortSignal; scripted?: boolean } = {}): Promise<Completion> {
+    const tier = request.tier ?? 'quick'
+    const base = request.thread ? await extensions.modelOf(request.thread, (await get(request.thread)).meta) : agent.resolve().model
+    const quick = tier === 'quick' ? agent.quick() : undefined
+    const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered })
+    if (!picked) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
+    if (quick && picked.by !== 'quick') console.warn(`The Quick model ${quick.provider}/${quick.modelId} isn't offered here (signed out?): using ${picked.ref.provider}/${picked.ref.modelId}`)
+    if (picked.ref.provider === 'replay' && !scripted) throw new RpcError('scripted', 'A replayed model answers only what its script has: it takes no side calls')
+    return runCompletion(agent.models, picked.ref, { ...request, tier }, signal)
   }
 
   /** The runner of a thread's kind of agent (`ThreadMeta.agent`): none for Superego's own; refused when its kind isn't here. */
@@ -1147,7 +1160,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
   }
 
   return {
-    list, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read,
+    list, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read,
     watchTranscript, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }
