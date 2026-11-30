@@ -130,16 +130,40 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     ['a file\'s path', `document.querySelector('.github-file__path')`, 'text'],
     ['a comment at its line', `document.querySelector('.github-annotation .md')`, 'text'],
   ])
-  // Dragged over from the start of its second line to the end of its fifth: those lines, without their numbers.
+  // Dragged over from the start of its second line's text to the end of its fifth's: those lines, without their numbers.
+  // The points are the text's own (a line's box runs as wide as the diff's longest line, past the pane's edge), and each
+  // must hit its line, so a drag that can't reach them fails as that rather than as a selection off by a line.
   const drag = await run(`(() => {
-    const lines = [...${diff}.shadowRoot.querySelectorAll('[data-line]')]
-    const a = lines[1].getBoundingClientRect(), b = lines[4].getBoundingClientRect()
-    return { from: { x: Math.round(a.left + 2), y: Math.round(a.top + a.height / 2) }, to: { x: Math.round(b.right - 2), y: Math.round(b.top + b.height / 2) }, want: lines.slice(1, 5).map((l) => l.textContent.replace(/\\n$/, '')).join('\\n') }
+    const root = ${diff}.shadowRoot
+    const lines = [...root.querySelectorAll('[data-line]')]
+    const text = (line) => {
+      const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+      const nodes = []
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.data.replace(/\\n/g, '')) nodes.push(n)
+      return nodes
+    }
+    const at = (line, end) => {
+      const nodes = text(line)
+      if (!nodes.length) { const r = line.getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 } }
+      const node = end ? nodes.at(-1) : nodes[0]
+      const i = end ? node.data.replace(/\\n+$/, '').length - 1 : 0
+      const range = document.createRange()
+      range.setStart(node, i); range.setEnd(node, i + 1)
+      const r = range.getBoundingClientRect()
+      return { x: end ? r.right - 1 : r.left + 1, y: r.top + r.height / 2 }
+    }
+    const point = (line, end) => {
+      const p = at(line, end), x = Math.round(p.x), y = Math.round(p.y)
+      const hit = root.elementFromPoint(x, y)
+      return { x, y, hits: Boolean(hit && line.contains(hit)), on: hit ? hit.outerHTML.slice(0, 80) : null }
+    }
+    return { from: point(lines[1], false), to: point(lines[4], true), want: lines.slice(1, 5).map((l) => l.textContent.replace(/\\n$/, '')).join('\\n') }
   })()`)
+  if (!drag.from.hits || !drag.to.hits) t.fail(`github: a drag over a diff's lines can't reach them: from ${JSON.stringify(drag.from)}, to ${JSON.stringify(drag.to)}`)
   await run(`document.getSelection().removeAllRanges()`)
-  t.contents().sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...drag.from })
+  t.contents().sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, x: drag.from.x, y: drag.from.y })
   for (let i = 1; i <= 8; i++) t.contents().sendInputEvent({ type: 'mouseMove', button: 'left', modifiers: ['leftButtonDown'], x: Math.round(drag.from.x + (drag.to.x - drag.from.x) * i / 8), y: Math.round(drag.from.y + (drag.to.y - drag.from.y) * i / 8) })
-  t.contents().sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...drag.to })
+  t.contents().sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x: drag.to.x, y: drag.to.y })
   const selected = await until(`document.getSelection().toString() || false`, 'lines selected by a drag')
   if (selected.trim() !== drag.want.trim()) t.fail(`github: a drag over a diff's lines selected ${JSON.stringify(selected)}, not ${JSON.stringify(drag.want)}`)
   // Scrolled away, the list takes those lines out: the selection goes with them rather than landing on other lines.
