@@ -15,7 +15,7 @@
 .browser-toolbar .superego-icon-button:disabled { opacity: .4; background: transparent; }
 /* The address: a field-like pill, one line; clicked, a field of the same shape, to type in. */
 .browser-address {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--superego-space-2); height: 24px; box-sizing: border-box; margin: 0 var(--superego-space-1); padding: 0 10px;
+  flex: 1; min-width: 120px; display: flex; align-items: center; gap: var(--superego-space-2); height: 24px; box-sizing: border-box; margin: 0 var(--superego-space-1); padding: 0 10px;
   border: 0; border-radius: 12px; background: var(--superego-bg); box-shadow: 0 0 0 1px var(--superego-line); white-space: nowrap;
   font: inherit; color: inherit; text-align: left; cursor: text;
 }
@@ -57,7 +57,9 @@ a.superego-icon-button { text-decoration: none; }
 .browser-ask { flex: none; display: flex; align-items: center; gap: var(--superego-space-1); min-height: 32px; padding: 0 var(--superego-space-2) 0 var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm); }
 .browser-ask > span { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; }
 .browser-ask .superego-button { flex: none; }
-.browser-hint { flex: none; padding: 0 var(--superego-space-1); font-size: var(--superego-text-xs); color: var(--superego-muted); opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 40%; }
+/* A hint gives its room before the address does (its shrink far the larger), and the address its room past
+   ADDRESS_KEPT before the buttons go (ui.tsx). */
+.browser-hint { flex: 0 1000 auto; padding: 0 var(--superego-space-1); font-size: var(--superego-text-xs); color: var(--superego-muted); opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 40%; }
 /* A page loading (ui.tsx's LoadBar): a line in the accent over the toolbar's foot, never under the page (which is drawn
    over everything below the toolbar). Two parts over each other: one easing toward 80% while it waits, the other at the
    page's progress; done, it fills, then fades. Only transforms and opacity move: the compositor's work alone. */

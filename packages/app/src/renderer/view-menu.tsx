@@ -86,11 +86,11 @@ export function ViewMenuItems(props: ViewMenuProps) {
 
 /**
  * On a view's pane's tab: its menu (`menu`), with Move to → the other places the view fits in it. Only when there are
- * any: otherwise the menu would only repeat the tab's own buttons.
+ * any (`moveTo` undefined when there are none: the menu would only repeat the tab's own buttons).
  */
-export function PaneMoveTo({ menu, ...props }: Omit<ViewMenuProps, 'place'> & { menu(moveTo: ReactNode): ReactNode }) {
+export function PaneMoveTo({ menu, ...props }: Omit<ViewMenuProps, 'place'> & { menu(moveTo: ReactNode | undefined): ReactNode }) {
   const placing = usePlacing({ ...props, place: 'pane' })
-  if (!placing?.targets.length) return null
+  if (!placing?.targets.length) return menu(undefined)
   return menu(
     <>
       {placing.shared && <Menu.Group><Menu.GroupLabel data-shared>For every thread with {placing.found.title}</Menu.GroupLabel></Menu.Group>}

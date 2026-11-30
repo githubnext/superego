@@ -21,7 +21,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { mentionRef, type Pane, type ThreadInfo } from '@superego/protocol'
-import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, DotsThreeIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
+import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, XIcon, type SegmentedOption } from '@superego/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, PANE_MAT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
@@ -36,13 +36,13 @@ import { useAllThreads, useMachines } from './state.tsx'
 import { ThreadBody } from './thread-body.tsx'
 import { PaneMoveTo } from './view-menu.tsx'
 import { FileEditor } from './file-editor.tsx'
-import { HeaderSlot } from './pane-header.tsx'
+import { HeaderSlot, PANE_PRIORITY, PaneItem } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion } from './focus.ts'
 import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
-import { OverflowBox, OverflowRow, PRIORITY, useOverflowItem } from './overflow.tsx'
+import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, PRIORITY, useOverflowItem } from './overflow.tsx'
 import { WebViewPane } from './web-view.tsx'
 import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
 
@@ -908,7 +908,7 @@ export function paneMentionRef(mention: PaneMention, cwd: string): { ref: string
   try { return { ref: mentionRef(kind, id) } } catch (error) { return { problem: (error as Error).message } }
 }
 
-export { PaneButton, PaneHeader, PaneNote } from './pane-header.tsx'
+export { PaneAction, PaneButton, PaneHeader, PaneItem, PaneNote, PaneTabs, PaneToolbar } from './pane-header.tsx'
 
 /** What a pane says in place of what it shows: Loading…, nothing here, or what went wrong. Centred in the pane. */
 export const PaneMessage = ({ children }: { children: ReactNode }) => <div className="pane-empty superego-selectable">{children}</div>
@@ -955,42 +955,62 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const column = useRef<HTMLDivElement>(null)
   useScrolledUnder(column)
+  // Short of room, its header gives way (pane-header.tsx): what its kind put there, then its @ and maximize, to its ···.
+  const [overflow] = useState(() => new Overflow({ name: `${pane.kind}'s header` }))
+  useLayoutEffect(() => overflow.dirty(), [overflow, title])
   const keys = useShortcut('pane.maximize')
   const closeKeys = useShortcut('pane.closeFocused')
   const label = maximized ? 'Restore' : 'Maximize'
   // At the back of a stack, or under a maximized pane, it's kept (its page, its place in a file), out of sight and out
   // of reach.
   const covered = maximized === false
+  // Its ···: what's gone from its header; for a view that has somewhere to go, always, with moving it and what its
+  // buttons do (its Maximize there, so not a row of its own once gone).
+  const more = (extra?: ReactNode) => <OverflowMenu className="panes__more" buttonClassName={`view-menu__button ${extra ? '' : 'panes__more-button'}`} popupClassName={extra ? 'view-menu pane-menu' : ''} label={`${title}: more`} size={16} extra={extra} />
   return (
+    <OverflowProvider value={overflow}>
     <div ref={column} data-column={pane.id} tabIndex={-1} className={`panes__column ${behind ? 'is-behind' : ''} ${last ? 'is-last' : ''} ${maximized ? 'is-maximized' : covered ? 'is-covered' : ''}`}
       inert={behind || covered} style={maximized ? { order } : { width, order }} onPointerDownCapture={onFocus} onFocusCapture={onFocus} onClick={onClick}>
-      <div className={`panes__tab ${focused ? 'is-active' : ''}`}>
-        <button className="panes__label" title={title} onDoubleClick={onMaximize}>{title}</button>
+      <div ref={overflow.setBar} className={`panes__tab overflow-bar ${focused ? 'is-active' : ''}`}>
+        {/* Its words in a box of their own: a button doesn't say how far they're cut short (its scrollWidth), a box does. */}
+        <button className="panes__label" title={title} onDoubleClick={onMaximize}><span className="panes__label-text" data-keep={PANE_TITLE_KEPT}>{title}</span></button>
         <span className="panes__tools" ref={setSlot} />
-        {mention && <AddToMessage title={mention.title} {...(mention.add ? { onAdd: mention.add } : {})} {...(mention.problem ? { problem: mention.problem } : {})} />}
-        {/* The pane's menu: moving its view elsewhere, with what its buttons do. Only for a view that has somewhere to go. */}
-        {view && <PaneMoveTo {...view} pane={pane.id} menu={(moveTo) => (
-          <Menu.Root>
-            <Menu.Trigger render={<IconButton label={`${title}: more`} className="view-menu__button" />}>
-              <DotsThreeIcon size={16} weight="bold" aria-hidden />
-            </Menu.Trigger>
-            <Menu.Popup align="end" className="view-menu pane-menu">
+        <span className="panes__fill" data-keep="0" />
+        {view
+          ? <PaneMoveTo {...view} pane={pane.id} menu={(moveTo) => moveTo === undefined ? more() : more(<>
               {onMaximize && <Menu.Item data-maximize hint={keys} onClick={onMaximize}>{label}</Menu.Item>}
               {moveTo}
               <Menu.Separator />
               <Menu.Item data-close hint={closeKeys} onClick={onClose}>Close</Menu.Item>
-            </Menu.Popup>
-          </Menu.Root>
-        )} />}
-        {onMaximize && (
-          <button className="panes__maximize" aria-label={`${label} ${title}`} title={keys ? `${label} (${keys})` : label} onClick={onMaximize}>
-            {maximized ? <CornersInIcon size={13} aria-hidden /> : <CornersOutIcon size={13} aria-hidden />}
-          </button>
+            </>)} />
+          : more()}
+        {mention && (
+          <PaneItem label="Add to message" icon={AtIcon} priority={PANE_PRIORITY.mention}>
+            <AddToMessage title={mention.title} {...(mention.add ? { onAdd: mention.add } : {})} {...(mention.problem ? { problem: mention.problem } : {})} />
+          </PaneItem>
         )}
+        {onMaximize && <MaximizeButton label={label} title={title} keys={keys} maximized={Boolean(maximized)} inMenu={Boolean(view)} onMaximize={onMaximize} />}
         <button className="panes__close" aria-label={`Close ${title}`} onClick={onClose}><XIcon size={12} aria-hidden /></button>
       </div>
       <div className="panes__body"><HeaderSlot.Provider value={{ at: slot, title }}>{children}</HeaderSlot.Provider></div>
     </div>
+    </OverflowProvider>
+  )
+}
+
+/** A pane's maximize (or restore): one of its header's items, the last to go but its close. */
+function MaximizeButton({ label, title, keys, maximized, inMenu, onMaximize }: {
+  label: string; title: string; keys: string | undefined; maximized: boolean
+  /** Its pane's ··· has it already: no row of its own there once it's gone. */
+  inMenu: boolean
+  onMaximize(): void
+}) {
+  const Glyph = maximized ? CornersInIcon : CornersOutIcon
+  const ref = useOverflowItem('maximize', { priority: PANE_PRIORITY.maximize, ...(inMenu ? {} : { row: <OverflowRow icon={Glyph}>{label}</OverflowRow>, hint: keys }) })
+  return (
+    <button ref={ref} className="panes__maximize" aria-label={`${label} ${title}`} title={keys ? `${label} (${keys})` : label} onClick={onMaximize}>
+      <Glyph size={13} aria-hidden />
+    </button>
   )
 }
 

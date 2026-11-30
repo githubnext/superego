@@ -174,6 +174,6 @@ Pure logic (parsing, dividing work, a composer provider's `word`, a `sentWith` r
 - Comments explain why and what something is for, in plain words, at the top of each file.
 - Name things after what the user sees: thread, pane, project, machine.
 - Name your CSS classes after the extension (`.orders-list`, `.orders-list__row`). The window's own look comes through
-  its components (`PaneMessage`, `PaneNote`, `PaneButton`, `HeaderChip`, `ThreadBadge`, `Chip`, `RailButton`, `DiffStat`), never its
+  its components (`PaneMessage`, `PaneNote`, `PaneAction`, `PaneItem`, `PaneTabs`, `PaneButton`, `HeaderChip`, `ThreadBadge`, `Chip`, `RailButton`, `DiffStat`), never its
   class names, and a fact through `factsOf<T>(thread, about)`.
 - Keep this skill (`packages/cli/skill/`) and `docs/` in step when the extension API, profiles or commands change.

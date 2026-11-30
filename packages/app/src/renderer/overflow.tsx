@@ -1,7 +1,13 @@
-// The window's title bar, short of room: what it holds gives way in one order, and what's gone is in a ··· menu at its
-// end. The thread's title keeps up to TITLE_KEPT of its width, the strip's focused tab and the crumbs stay; the rest
-// (the header's chips and buttons, the profile, pin and archive, the strip's other tabs and its switch) are items, each
-// with a priority: the lowest goes first. A strip tab shrinks to its icon (`compactAt`) before it goes.
+// A bar short of room (the window's title bar, a pane's header, a pane's toolbar): what it holds gives way in one order,
+// and what's gone is in a ··· menu. Each bar has an `Overflow` of its own, given to what's drawn in it by
+// `OverflowProvider`. Its items each have a priority: the lowest goes first. An item may shrink to its icon (`compactAt`)
+// before it goes. What the bar keeps besides (a title, an address) says how much of its width it keeps (`data-keep`),
+// and gives way only once every item has gone.
+//
+// The title bar: the thread's title keeps up to TITLE_KEPT of its width, the strip's focused tab and the crumbs stay;
+// the rest (the header's chips and buttons, the profile, pin and archive, the strip's other tabs and its switch) are
+// items. A strip tab shrinks to its icon before it goes. A pane's header (pane-header.tsx): its title keeps up to
+// PANE_TITLE_KEPT, what its kind puts there are items, then its @ and maximize; its close stays.
 //
 // Measured, not guessed: a ResizeObserver on the bar (the window resizing) and on each item (an extension's chip
 // changing what it says), and each render of an item (`useOverflowItem`) or of the title. Each time, one read of what's
@@ -9,11 +15,13 @@
 // hidden and out of the flow, so it measures as it would be shown), then the attributes that say what's gone, written
 // before the frame is drawn: no flicker. An item that's gone stays mounted where it was, hidden at the bar's end, under
 // the ···: choosing its row clicks it there, so its menu or popover opens from the ···.
-import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { DotsThreeIcon, IconButton, Menu } from '@superego/ui'
 
-/** How much of the title's width the bar keeps for it before the title truncates (all of it, when shorter). */
+/** How much of the title's width the title bar keeps for it before the title truncates (all of it, when shorter). */
 export const TITLE_KEPT = 320
+/** How much of a pane's title its header keeps before the title truncates (all of it, when shorter). */
+export const PANE_TITLE_KEPT = 140
 /** The room an item needs beyond its width to come back, against a gap measured short. */
 const FIT = 4
 
@@ -33,6 +41,10 @@ export type OverflowItem = {
   compactAt?: number
   /** Its row in the ··· menu, while it's gone: none for one that goes without (the strip's map). */
   row?: ReactNode
+  /** Its row's hint: its shortcut's keys. */
+  hint?: ReactNode
+  /** Rows of its own in the ··· menu in place of `row` (a segmented control's choices, as radio items). */
+  menu?: ReactNode
   /** Choosing its row: unless given, a click on the item's first control, where it stands hidden. */
   select?: () => void
 }
@@ -45,21 +57,65 @@ type Step = { priority: number; entry?: Entry; members?: Entry[] }
 /** The width an item takes now, and would take shown, shrunk or gone. */
 type Measure = { full: number; compact: number; parts: number; outer: number }
 
+/**
+ * How much room a bar has beyond what it shows now (negative: short of it), but for its items: given the bar and the gap
+ * between its children.
+ */
+export type Slack = (bar: HTMLElement, gap: number) => number
+
+const spill = (el: Element | null) => el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0
+
+/**
+ * A bar's room, from what it keeps: each `[data-keep]` (a title, a note, a spacer) gives what it has beyond the px it
+ * keeps (`data-keep`, of its natural width: all of it, when that's less), and takes what it's squeezed short of that;
+ * less what spills out of the bar once they're all squeezed to nothing.
+ */
+export const keptSlack: Slack = (bar) => {
+  let room = 0
+  for (const el of bar.querySelectorAll<HTMLElement>('[data-keep]')) {
+    if (el.closest('[data-out]')) continue
+    const width = el.getBoundingClientRect().width
+    // Cut short, its natural width is what it scrolls (a whole px, rounded: past half a px over, it's cut); else what
+    // it's drawn at.
+    const natural = el.scrollWidth > width + 0.5 ? el.scrollWidth : width
+    room += width - Math.min(natural, Number(el.dataset.keep) || 0)
+  }
+  return room - spill(bar)
+}
+
+/**
+ * The title bar's room: the space between the crumbs and its end, and what the title has beyond what it keeps; less
+ * what spills out of the crumbs (squeezed past the title, the rest of them) and out of the bar.
+ */
+export const titlebarSlack: Slack = (bar, barGap) => {
+  const crumb = bar.querySelector(':scope > .titlebar__crumb')
+  const end = bar.querySelector(':scope > .app__titlebar-end')
+  const free = crumb && end ? end.getBoundingClientRect().left - crumb.getBoundingClientRect().right - barGap : 0
+  const title = crumb?.querySelector<HTMLElement>('.thread__title')
+  const titleRoom = title ? title.getBoundingClientRect().width - Math.min(title.scrollWidth, TITLE_KEPT) : 0
+  return free + titleRoom - spill(crumb) - spill(bar)
+}
+
 const gapOf = (el: Element | null): number => {
   if (!el) return 0
   const style = getComputedStyle(el)
   return style.display === 'contents' ? gapOf(el.parentElement) : parseFloat(style.columnGap) || 0
 }
 
-/** The bar's items and what's gone: one per window. */
+/** A bar's items and what's gone: one per bar. */
 export class Overflow {
+  /** What it's called in what's logged: "the title bar", "a pane's header". */
+  readonly name: string
+  private readonly slack: Slack
   private bar: HTMLElement | null = null
   private more: HTMLElement | null = null
   private entries = new Map<string, Entry>()
-  private moreWidth = 28
+  private moreWidth = 0
   private gone: string[] = []
   private listeners = new Set<() => void>()
   private scheduled = false
+  /** Updates in a row that changed what's shown: each measures again, a few at most. */
+  private passes = 0
   private observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => this.update())
   version = 0
 
@@ -69,7 +125,9 @@ export class Overflow {
     this.bar = el
     if (el) { this.observer?.observe(el); this.dirty() }
   }
-  constructor() {
+  constructor({ name, slack = keptSlack }: { name: string; slack?: Slack }) {
+    this.name = name
+    this.slack = slack
     // A font arriving changes what everything measures.
     if (typeof document !== 'undefined') document.fonts?.addEventListener('loadingdone', () => this.dirty())
   }
@@ -110,7 +168,7 @@ export class Overflow {
 
   /** The items gone, in the bar's order, with a row. */
   rows(): Entry[] {
-    return this.gone.flatMap((key) => this.entries.get(key) ?? []).filter((e) => e.row !== undefined)
+    return this.gone.flatMap((key) => this.entries.get(key) ?? []).filter(hasRow)
   }
 
   /** Choose a gone item's row: its own action, else a click on its first control (or on it, if it's one). */
@@ -120,29 +178,26 @@ export class Overflow {
     if (entry.select) return entry.select()
     const control = controlOf(entry.el)
     if (control) control.click()
-    else console.error(`The title bar's ${key} has nothing to click`)
+    else console.error(`${this.name}'s ${key} has nothing to click`)
   }
 
   private emit() { this.version++; for (const listener of this.listeners) listener() }
 
   update() {
     const bar = this.bar
-    if (!bar?.isConnected) return
+    // Not laid out (a pane at the back of a stack, out of sight): nothing to measure; it is again once it shows.
+    if (!bar?.isConnected || !bar.getBoundingClientRect().width) return
     const entries = [...this.entries.values()].filter((e): e is Entry & { el: HTMLElement } => Boolean(e.el && bar.contains(e.el)))
 
     // ── Read ──
     const barGap = gapOf(bar)
-    if (this.more && !this.more.hidden) this.moreWidth = this.more.getBoundingClientRect().width
-    const moreCost = this.moreWidth + barGap
-    const crumb = bar.querySelector(':scope > .titlebar__crumb')
-    const end = bar.querySelector(':scope > .app__titlebar-end')
-    // The room left: the space between the crumbs and the end, and what the title has beyond what it keeps; less what
-    // spills out of the crumbs (squeezed past the title, the rest of them) and out of the bar.
-    const free = crumb && end ? end.getBoundingClientRect().left - crumb.getBoundingClientRect().right - barGap : 0
-    const title = crumb?.querySelector<HTMLElement>('.thread__title')
-    const titleRoom = title ? title.getBoundingClientRect().width - Math.min(title.scrollWidth, TITLE_KEPT) : 0
-    const spill = (el: Element | null) => el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0
-    const slack = free + titleRoom - spill(crumb) - spill(bar)
+    // A ··· that's there anyway (a pane's menu of its own) costs nothing more to hold what's gone.
+    const always = Boolean(this.more?.hasAttribute('data-always'))
+    // Unneeded, it's still drawn (as an item that's gone is): it measures as it would show.
+    const moreShown = Boolean(this.more && !this.more.hasAttribute('data-out'))
+    if (this.more && !always) this.moreWidth = this.more.getBoundingClientRect().width
+    const moreCost = always ? 0 : this.moreWidth + barGap
+    const slack = this.slack(bar, barGap)
     const measures = new Map<string, Measure>()
     // One that draws nothing (a view with nothing to say for this thread) isn't an item: there's nothing to move.
     const empty = new Set<string>()
@@ -182,10 +237,10 @@ export class Overflow {
       return (shrunk && taken.has(shrunk) ? m.compact : m.full) + m.outer
     }
     // The ··· takes its room while anything's in its menu.
-    const more = (taken: Set<Step>) => [...taken].some((step) => step.entry?.row !== undefined) ? moreCost : 0
+    const more = (taken: Set<Step>) => [...taken].some((step) => step.entry && hasRow(step.entry)) ? moreCost : 0
 
     // The room there'd be with every item back, from the room now: what's gone and shrunk takes its width again.
-    let none = slack + (this.more && !this.more.hidden ? moreCost : 0)
+    let none = slack + (moreShown ? moreCost : 0)
     for (const e of items) {
       const m = measures.get(e.key)!
       if (e.el.hasAttribute('data-out')) none -= m.full + m.outer
@@ -214,15 +269,28 @@ export class Overflow {
       if (step.entry) goneNow.add(step.entry.key)
       for (const e of step.members ?? []) compactNow.add(e.key)
     }
-    for (const e of entries) {
-      e.el.toggleAttribute('data-out', goneNow.has(e.key))
-      e.el.toggleAttribute('data-compact', compactNow.has(e.key))
+    let changed = false
+    const mark = (el: HTMLElement, name: string, on: boolean) => {
+      if (el.hasAttribute(name) === on) return
+      el.toggleAttribute(name, on)
+      changed = true
     }
-    if (this.more) this.more.hidden = !more(taken)
+    for (const e of entries) {
+      mark(e.el, 'data-out', goneNow.has(e.key))
+      mark(e.el, 'data-compact', compactNow.has(e.key))
+    }
+    if (this.more) mark(this.more, 'data-out', !always && !more(taken))
     const gone = entries.filter((e) => goneNow.has(e.key)).sort((a, b) => -order(a, b)).map((e) => e.key)
     if (gone.join('\n') !== this.gone.join('\n')) { this.gone = gone; this.emit() }
+    // Measured squeezed (the title cut, the bar spilling: widths read in whole px), what it decided may be a px out:
+    // once more from what it's laid out as now, before the frame's drawn. What comes back needs FIT to spare, so that
+    // settles; a few passes at most.
+    this.passes = changed ? this.passes + 1 : 0
+    if (changed && this.passes < 4) this.dirty()
   }
 }
+
+const hasRow = (e: OverflowItem) => e.row !== undefined || e.menu !== undefined
 
 /** What a click on an item clicks: the item, if it's a control, else the first inside it. */
 export const controlOf = (el: HTMLElement) =>
@@ -231,11 +299,14 @@ export const controlOf = (el: HTMLElement) =>
 const OverflowContext = createContext<Overflow | null>(null)
 export const OverflowProvider = OverflowContext.Provider
 
-/** The bar's items and what's gone, for the title bar's window (none on a phone, nor in a thread's sheet). */
+/**
+ * The items and what's gone of the bar this is drawn in: the title bar's (none on a phone, nor in a thread's sheet), a
+ * pane's header's; none outside a bar that gives way.
+ */
 export const useOverflow = () => useContext(OverflowContext)
 
 /**
- * An item of the title bar: the ref for its element. Outside the bar (a phone's thread sheet) it's drawn as it is.
+ * An item of the bar it's drawn in: the ref for its element. Outside a bar (a phone's thread sheet) it's drawn as it is.
  * `item: false` makes it one that stays (the strip's focused tab).
  */
 export function useOverflowItem(key: string, item: OverflowItem | false): (el: HTMLElement | null) => void {
@@ -269,15 +340,21 @@ export function ShownText({ id, title, of }: { id: string; title?: string; of?: 
   return <>{text && text !== title ? `${title}: ${text}` : title}</>
 }
 
-/** The ··· at the title bar's end: a row for each item that's gone, choosing it as a click on the item would. */
-export function OverflowMenu() {
+/**
+ * The ··· of a bar: a row for each item that's gone, choosing it as a click on the item would. Shown only while
+ * something's gone, unless it has `extra` rows of its own after those (a pane's Move to and Close).
+ */
+export function OverflowMenu({ className = 'titlebar__more', buttonClassName = 'titlebar__more-button', popupClassName = '', label = 'More', size = 18, extra }: {
+  className?: string; buttonClassName?: string; popupClassName?: string; label?: string; size?: number; extra?: ReactNode
+}) {
   const overflow = useOverflow()
   useSyncExternalStore(overflow?.subscribe ?? noSubscribe, () => overflow?.version ?? 0)
   const pending = useRef<string>(undefined)
   if (!overflow) return null
   const rows = overflow.rows()
+  const always = extra !== undefined && extra !== null && extra !== false
   return (
-    <span ref={overflow.setMore} className="titlebar__more" hidden>
+    <span ref={overflow.setMore} className={className} data-always={always ? '' : undefined}>
       <Menu.Root onOpenChangeComplete={(open) => {
         // Once the menu's gone and the focus is back: the item's own menu or popover opens where the ··· is.
         if (open || !pending.current) return
@@ -285,13 +362,21 @@ export function OverflowMenu() {
         pending.current = undefined
         overflow.choose(key)
       }}>
-        <Menu.Trigger render={<IconButton label="More" className="titlebar__more-button" />}>
-          <DotsThreeIcon size={18} weight="bold" aria-hidden />
+        <Menu.Trigger render={<IconButton label={label} className={buttonClassName} />}>
+          <DotsThreeIcon size={size} weight="bold" aria-hidden />
         </Menu.Trigger>
-        <Menu.Popup align="end" className="overflow-menu">
-          {/* One with nothing to click (a chip that only says something) is there to read. */}
-          {rows.map((e) => <Menu.Item key={e.key} data-item={e.key} disabled={!e.select && !(e.el && controlOf(e.el))}
-            onClick={() => { pending.current = e.key }}>{e.row}</Menu.Item>)}
+        <Menu.Popup align="end" className={`overflow-menu ${popupClassName}`}>
+          {rows.map((e, i) => {
+            // Rows of its own (a segmented control's choices) are set apart from the rest.
+            const apart = i > 0 && (e.menu !== undefined || rows[i - 1]!.menu !== undefined) && <Menu.Separator />
+            if (e.menu !== undefined) return <Fragment key={e.key}>{apart}<Menu.Group data-item={e.key}>{e.menu}</Menu.Group></Fragment>
+            const control = e.el && controlOf(e.el)
+            // One with nothing to click (a chip that only says something) is there to read; one that's off, too.
+            const off = !e.select && (!control || (control as HTMLButtonElement).disabled)
+            return <Fragment key={e.key}>{apart}<Menu.Item data-item={e.key} disabled={off} hint={e.hint} onClick={() => { pending.current = e.key }}>{e.row}</Menu.Item></Fragment>
+          })}
+          {always && rows.length > 0 && <Menu.Separator />}
+          {extra}
         </Menu.Popup>
       </Menu.Root>
     </span>

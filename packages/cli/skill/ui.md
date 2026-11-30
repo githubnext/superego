@@ -359,7 +359,7 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 
 | | |
 |---|---|
-| `<PaneHeader>` | small things beside the pane's title: a `<PaneNote>` (a count, a path; `code`, `href`), `<PaneButton>`s |
+| `<PaneHeader>` | small things beside the pane's title: a `<PaneNote>` (a count, a path; `code`, `href`), `<PaneAction>`s, `<PaneItem>`s, `<PaneTabs>`, giving way short of room ([how](window.md#a-panes-header)); `<PaneToolbar>`, a bar of its own |
 | `<PaneMessage>` | stands in while there's nothing to show (Loading…, an error) |
 | `useTabNote(note, key)` | a note on its tab (Changes: `<DiffStat added removed />`) |
 | `useTabGlyph(glyph, key)` | a glyph in place of its kind's (`<Glyph shape="working" quiet />`); null for its kind's |

@@ -158,6 +158,50 @@ export default defineUiExtension({
 })
 ```
 
+### A pane's header
+
+(API ^5.31) A pane's header is one row: its title, what `PaneHeader` puts beside it, its @ (Add to message),
+maximize and close. Short of room it gives way, in one order, the same in every pane, desktop and phone: its notes
+give their room first; then its items go to a ··· after them, by `priority` (the lowest first; of the same, the last
+in the header first), one that may shrinking to its icon before it goes; then its @ and maximize
+(`PANE_PRIORITY.mention`, `.maximize`: 90, 95). Its close stays, and its title keeps 140px (or all of itself, when
+shorter) until everything else has gone. Widened, they come back. What's gone keeps its place, hidden: a row of the ···
+does what a click on it would, and its menu opens from the ···.
+
+| | |
+|---|---|
+| `<PaneAction label icon? onClick priority? shrink? iconOnly? shortcut? disabled? pressed?>` | a button, its label in words. `shrink`: to its `icon` before it goes (`true`: just before; a number: at that priority, so several shrink before any goes); `iconOnly`: always its icon. Gone, a row: its icon, label and `shortcut`'s keys (an action's id) |
+| `<PaneItem label icon? priority? shortcut? onSelect? menu?>` | anything else as one item (a menu's trigger, icon buttons). Gone, its row clicks its first control, unless `onSelect` says what choosing it does or `menu` gives rows in its place (`Menu.Item`s, a `Menu.RadioGroup`) |
+| `<PaneTabs label options value onChange priority?>` | a segmented control (Overview \| Files), by default after the buttons (60); gone, its choices are radio rows of the ··· |
+| `<PaneNote>` | gives all its room before anything goes |
+| `data-keep="px"` | on anything else that grows or shrinks (an address, a spacer): the px of its width it keeps before items go (`0`: none) |
+
+Anything else in a header (a bare `<button>`) keeps its place and size: wrap it in a `PaneItem` to let it go. Items
+default to 50; give the ones that matter most a higher priority.
+
+```tsx
+import { useState } from 'react'
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, PaneAction, PaneHeader, PaneNote, PaneTabs } from 'superego/ui'
+
+declare const count: number, refresh: () => void, openWeb: () => void
+
+function LogHeader() {
+  const [tab, setTab] = useState<'log' | 'stats'>('log')
+  return (
+    <PaneHeader>
+      <PaneTabs label="Show" options={[{ value: 'log', label: 'Log' }, { value: 'stats', label: 'Stats' }]} value={tab} onChange={setTab} />
+      <PaneNote>{count} entries</PaneNote>
+      <PaneAction label="Refresh" icon={ArrowClockwiseIcon} priority={30} shrink={10} onClick={refresh} />
+      <PaneAction label="Open on the web" icon={ArrowSquareOutIcon} priority={20} shrink={10} onClick={openWeb} />
+    </PaneHeader>
+  )
+}
+```
+
+A pane's own bar under its tab gives way the same with `<PaneToolbar className?>`, its ··· at its end: its
+`PaneAction`s and `PaneItem`s, and `data-keep` on what keeps its room (the Browser pane's address keeps 120px).
+Outside a pane (a view beside the thread), a `PaneHeader` is a bar of its own whose items stay as they are.
+
 ### Spaces
 
 A **space** fills the main area where a thread otherwise shows: a notes page, a canvas. An app extension's UI half,

@@ -31,7 +31,7 @@
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, Chip, defineAction, defineUiExtension, has, hasWebViews, PaneMessage, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
+import { askText, call, Chip, defineAction, defineUiExtension, has, hasWebViews, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
 import type { Pane } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superego/ui'
 import './styles.css'
@@ -114,6 +114,8 @@ export default defineUiExtension({
 
 /** Pick mode's action, and the event it sends the pane that has the keyboard. */
 const PICK = 'browser.pick'
+/** How much of the toolbar the address keeps (px) while its buttons give way, short of room (its min-width too). */
+const ADDRESS_KEPT = 120
 
 /** The page a pane shows: where it loads from here, with whose cookies; or why it can't. */
 type Target = { src: string; partition: 'browser' | 'artifact'; revision?: string | undefined } | { message: string } | undefined
@@ -281,12 +283,14 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   return (
     <div ref={frame} className="browser-frame" aria-busy={busy}
       onKeyDown={(event) => { if (event.key === 'Escape' && picking.picking && !event.defaultPrevented) { event.preventDefault(); picking.cancel() } }}>
-      <div className="browser-toolbar">
-        {native && <IconButton label="Back" variant="ghost" disabled={!state?.canGoBack} onClick={() => { begin(); view.current?.go(-1) }}><ArrowLeftIcon size={14} aria-hidden /></IconButton>}
-        {native && <IconButton label="Forward" variant="ghost" disabled={!state?.canGoForward} onClick={() => { begin(); view.current?.go(1) }}><ArrowRightIcon size={14} aria-hidden /></IconButton>}
+      {/* Short of room, its buttons give way to its ··· (PaneToolbar): Open in browser, then Forward and Back, the size,
+          Select element, Reload; the address keeps its room until they've gone, its hints give theirs first. */}
+      <PaneToolbar className="browser-toolbar" label="More page actions">
+        {native && <PaneItem label="Back" icon={ArrowLeftIcon} priority={30}><IconButton label="Back" variant="ghost" disabled={!state?.canGoBack} onClick={() => { begin(); view.current?.go(-1) }}><ArrowLeftIcon size={14} aria-hidden /></IconButton></PaneItem>}
+        {native && <PaneItem label="Forward" icon={ArrowRightIcon} priority={30}><IconButton label="Forward" variant="ghost" disabled={!state?.canGoForward} onClick={() => { begin(); view.current?.go(1) }}><ArrowRightIcon size={14} aria-hidden /></IconButton></PaneItem>}
         {native && loading
-          ? <IconButton label="Stop" variant="ghost" onClick={stop}><XIcon size={14} aria-hidden /></IconButton>
-          : <IconButton label="Reload" variant="ghost" disabled={!src} onClick={() => { begin(); view.current?.reload() }}><ArrowClockwiseIcon size={14} aria-hidden /></IconButton>}
+          ? <PaneItem label="Stop" icon={XIcon} priority={60}><IconButton label="Stop" variant="ghost" onClick={stop}><XIcon size={14} aria-hidden /></IconButton></PaneItem>
+          : <PaneItem label="Reload" icon={ArrowClockwiseIcon} priority={60}><IconButton label="Reload" variant="ghost" disabled={!src} onClick={() => { begin(); view.current?.reload() }}><ArrowClockwiseIcon size={14} aria-hidden /></IconButton></PaneItem>}
         {editing || blank
           ? <AddressField address={address} blank={blank} onLeave={() => setEditing(false)}
               onCancel={() => {
@@ -304,16 +308,18 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
           : <Address title={where ? `${address} (${where})` : address} parts={url ? urlParts(address) : pathParts(address)} busy={busy} onEdit={agentHas ? undefined : () => setEditing(true)}>
               {where && <span className="browser-where">{where}</span>}
             </Address>}
-        {revisionError && <span className="browser-hint" role="alert" title={revisionError}>Won't reload as it changes: {revisionError}</span>}
-        {picking.picking ? <span className="browser-hint">↑ parent · esc to cancel</span> : waiting && !editing && <ReturnHint />}
-        <PickButton picking={picking.picking} disabled={!pickable} why={framedAway ? 'Select element needs the desktop app: this page is framed from another site' : undefined}
-          keys={pickKeys} onClick={picking.toggle} />
+        {revisionError && <span className="browser-hint" data-keep="0" role="alert" title={revisionError}>Won't reload as it changes: {revisionError}</span>}
+        {picking.picking ? <span className="browser-hint" data-keep="0">↑ parent · esc to cancel</span> : waiting && !editing && <ReturnHint />}
+        <PaneItem label="Select element" icon={CursorClickIcon} shortcut={PICK} priority={50}>
+          <PickButton picking={picking.picking} disabled={!pickable} why={framedAway ? 'Select element needs the desktop app: this page is framed from another site' : undefined}
+            keys={pickKeys} onClick={picking.toggle} />
+        </PaneItem>
         {sizing
           ? <SizeField viewport={viewport} onDone={(next) => { setSizing(false); if (next) resize(next) }} />
-          : <SizeMenu viewport={viewport} scale={fitted?.scale ?? 1} onPick={resize} onCustom={() => setSizing(true)} />}
-        {isWeb && <a className="superego-button superego-button--ghost superego-icon-button" href={current} target="_blank" rel="noreferrer" aria-label="Open in browser" title="Open in browser"><ArrowSquareOutIcon size={14} aria-hidden /></a>}
+          : <PaneItem label="Page size" icon={ArrowsOutLineHorizontalIcon} priority={40}><SizeMenu viewport={viewport} scale={fitted?.scale ?? 1} onPick={resize} onCustom={() => setSizing(true)} /></PaneItem>}
+        {isWeb && <PaneItem label="Open in browser" icon={ArrowSquareOutIcon} priority={20}><a className="superego-button superego-button--ghost superego-icon-button" href={current} target="_blank" rel="noreferrer" aria-label="Open in browser" title="Open in browser"><ArrowSquareOutIcon size={14} aria-hidden /></a></PaneItem>}
         {shown !== undefined && <LoadBar key={shown} loading={loading} progress={state?.loading ? state.progress : undefined} />}
-      </div>
+      </PaneToolbar>
       {driving && (
         <DrivingBar driving={driving} onTake={() => view.current?.drive('take')} onHandBack={() => view.current?.drive('handBack')}
           onStop={() => dispatch('thread.stop', { thread: thread.id }, { machine: machine.id, source: 'browser' }).catch((error: Error) => {
@@ -487,7 +493,7 @@ function fileAt(machine: string, thread: string, current: string) {
  */
 function Address({ title, parts: [quiet, rest], busy, onEdit, children }: { title: string; parts: [string, string]; busy: boolean; onEdit: (() => void) | undefined; children?: ReactNode }) {
   return (
-    <button type="button" className="browser-address" title={title} aria-label="Address" onClick={onEdit} aria-disabled={!onEdit || undefined}>
+    <button type="button" className="browser-address" data-keep={ADDRESS_KEPT} title={title} aria-label="Address" onClick={onEdit} aria-disabled={!onEdit || undefined}>
       {busy ? <Spinner /> : <GlobeIcon className="browser-address__icon" size={14} aria-hidden />}
       <span className="browser-address__text"><span className="browser-address__quiet">{quiet}</span>{rest}</span>
       {children}
@@ -506,7 +512,7 @@ function AddressField({ address, blank, onGo, onCancel, onLeave }: { address: st
     input.current?.select()
   }, [])
   return (
-    <input ref={input} className="browser-address browser-address--editing" aria-label="Address" placeholder="Search or type an address"
+    <input ref={input} className="browser-address browser-address--editing" data-keep={ADDRESS_KEPT} aria-label="Address" placeholder="Search or type an address"
       spellCheck={false} autoCapitalize="off" autoCorrect="off" value={text} {...(blank ? { 'data-focus': '' } : {})}
       onChange={(event) => setText(event.target.value)}
       onFocus={(event) => event.target.select()}
@@ -605,7 +611,7 @@ function Ask({ ask, answer }: { ask: PermissionAsk; answer(allow: boolean): void
 }
 
 /** The pane has the keyboard, its page doesn't: Return passes it in. */
-const ReturnHint = () => <span className="browser-hint">↩ to use the page</span>
+const ReturnHint = () => <span className="browser-hint" data-keep="0">↩ to use the page</span>
 
 /** What a page asks for, as the pane says it. */
 const PERMISSIONS: Record<string, string> = {

@@ -4,7 +4,9 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppSetting } from '../client.ts'
+import { Menu } from '@superego/ui'
 import { PaneMessage } from '../panes.tsx'
+import { PaneItem } from '../pane-header.tsx'
 import { DiffFiles, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
 
 /**
@@ -53,7 +55,8 @@ export function DiffFilesView<F extends DiffEntry, A = undefined>(props: DiffFil
 
 /**
  * "Wrap lines": a quiet checkbox for the bar over a pane's diffs, at its end. One setting of the app's (Settings →
- * Appearance), so every diff in every window follows it; what failed in changing it is said beside it.
+ * Appearance), so every diff in every window follows it; what failed in changing it is said beside it. In a pane's
+ * header, short of room, it's among the first to go: a checkbox row of its ···.
  */
 export function DiffWrapToggle() {
   const [wrap, setWrap] = useAppSetting<boolean>(DIFF_WRAP)
@@ -66,11 +69,13 @@ export function DiffWrapToggle() {
     })
   }
   return (
-    <label className="diffs-wrap">
-      <input type="checkbox" checked={wrap === true} onChange={(e) => turn(e.target.checked)} />
-      Wrap lines
-      {failed && <span className="diffs-wrap__failed superego-selectable" role="alert" title={failed}>{failed}</span>}
-    </label>
+    <PaneItem label="Wrap lines" priority={20} menu={<Menu.CheckboxItem checked={wrap === true} onCheckedChange={turn}>Wrap lines</Menu.CheckboxItem>}>
+      <label className="diffs-wrap">
+        <input type="checkbox" checked={wrap === true} onChange={(e) => turn(e.target.checked)} />
+        Wrap lines
+        {failed && <span className="diffs-wrap__failed superego-selectable" role="alert" title={failed}>{failed}</span>}
+      </label>
+    </PaneItem>
   )
 }
 

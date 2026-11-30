@@ -19,6 +19,7 @@
 - The Processes pane shows where a dev server is serving, with Open in Browser.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
+- A narrow pane keeps its title readable: its header's buttons shrink to icons, then move into a ··· menu, and come back as it widens. The Browser pane's toolbar does the same.
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
 - Changes stays quick on huge diffs, highlights code and folds lockfiles and large files until asked. Open a file from its row.
 - The app no longer stalls for seconds while the disk is busy (a huge Changes listing, say): threads, panes and the sidebar answer throughout.
@@ -43,6 +44,7 @@
 - Extensions (API 5.28): `paneSuggestion(useSuggestion, { order })` suggests a pane on the mat beside a thread; Processes' `processes.list` gives a running server's `url`.
 - Extensions (API 5.29): a pane kind's `defaultWidth` says how wide its panes open, in px or from the room.
 - Extensions (API 5.30): `asks(useAsks)` puts a question or permission into the thread, drawn and answered as the agent's questions are; `Question` draws one answered.
+- Extensions (API 5.31): a pane's header items give way short of room: `PaneAction`, `PaneItem` and `PaneTabs`, each with a `priority`; `PaneToolbar` for a bar of a pane's own.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.

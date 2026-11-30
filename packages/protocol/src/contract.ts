@@ -132,11 +132,16 @@ import type { ExtensionAbout } from './app.ts'
  * options, a safe one and deliberate ones, answered by a pick or in words), every extension's drawn by the window at the
  * transcript's end, oldest first, with one line above the composer for the one it answers; the kit's `Question` draws
  * one answered.
+ * 5.31: a pane's header gives way short of room, to a ··· (its title keeping a readable width, its @ and maximize the
+ * last to go): its items say how, `PaneAction` (a button, `shrink` to its icon first), `PaneItem` (any control, its row
+ * or `menu` in the ···) and `PaneTabs` (a segmented control, its choices radio rows), each with a `priority`
+ * (`PANE_PRIORITY`); `PaneToolbar`, a pane's own bar under its tab that gives way the same; `data-keep` on what keeps
+ * its room until they've gone.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.30.0'
+export const EXTENSION_API = '5.31.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

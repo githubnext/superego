@@ -5,7 +5,7 @@
 // (`files.folder`), offered beside the thread or in the pane menu: not placed until the user puts it somewhere.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
-  ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, Picker, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
+  ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, PaneItem, Picker, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
   usePaneMention, useRegistry, useSelection,
   type EditorSlotProps, type MachineEntry, type PaneProps, type Store, type ViewProps,
 } from '@superego/app/ui'
@@ -74,10 +74,13 @@ function treeOf(files: string[]): Folder {
 
 function TreeButton() {
   const shown = treeShown.use()
+  const label = shown ? 'Hide file tree' : 'Show file tree'
   return (
-    <IconButton label={shown ? 'Hide file tree' : 'Show file tree'} className={`files-toggle ${shown ? 'is-on' : ''}`} onClick={() => treeShown.set(!shown)}>
-      <FolderSimpleIcon size={15} aria-hidden />
-    </IconButton>
+    <PaneItem label={label} icon={FolderSimpleIcon} priority={40}>
+      <IconButton label={label} className={`files-toggle ${shown ? 'is-on' : ''}`} onClick={() => treeShown.set(!shown)}>
+        <FolderSimpleIcon size={15} aria-hidden />
+      </IconButton>
+    </PaneItem>
   )
 }
 
@@ -232,10 +235,14 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
     <div className="files-folder" ref={box} aria-label={path || 'Files'} data-creates={creates ? '' : undefined}>
       {creates && (
         <PaneHeader>
-          <span className="files-folder__actions">
+          {/* At the header's end (the room before them theirs to give); short of room, they go to its ··· in turn. */}
+          <span className="files-folder__fill" data-keep="0" />
+          <PaneItem label="New file" icon={FilePlusIcon} priority={50}>
             <IconButton label="New file" className="files-folder__new" onClick={() => startNaming(false)}><FilePlusIcon size={14} aria-hidden /></IconButton>
+          </PaneItem>
+          <PaneItem label="New folder" icon={FolderSimplePlusIcon} priority={40}>
             <IconButton label="New folder" className="files-folder__new" onClick={() => startNaming(true)}><FolderSimplePlusIcon size={14} aria-hidden /></IconButton>
-          </span>
+          </PaneItem>
         </PaneHeader>
       )}
       <FolderLevel {...level} path={path} />

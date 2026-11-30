@@ -94,7 +94,7 @@ function LayoutFileNote({ path }: EditorSlotProps) {
   const text = data.problem
     ? `Not applied, the last good layout stays: ${data.problem}`
     : `Applied as you save${data.missing ? `; not here now, kept for when they're back: ${data.missing.join(', ')}` : ''}`
-  return <span className={`layout-note ${data.problem ? 'is-problem' : ''}`} role={data.problem ? 'status' : undefined} title={text}>{text}</span>
+  return <span className={`layout-note ${data.problem ? 'is-problem' : ''}`} data-keep="0" role={data.problem ? 'status' : undefined} title={text}>{text}</span>
 }
 
 /** Whether a browser's layout dialog is open. */

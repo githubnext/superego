@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat|paneheader-fit]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' General, Appearance and Hotkeys (a clash too);
 # - `focus`: each region holding the focus;
@@ -9,6 +9,8 @@
 # - `panes`: a thread's panes scrolled and stacked; Changes from each base, and on a huge diff (10,000 files, a
 #   20,000-line file: its numbers in changes-numbers.json); its lines wrapped (Wrap lines), and 2,000 long lines
 #   wrapped and scrolled through (their numbers there too);
+# - `paneheader-fit`: the pull-request pane's header from roomy to a phone's width, its items giving way to its ···,
+#   checked for overlaps, spills and wraps and its title's room, and the ··· open at the narrowest; light and dark.
 # - `panehead`: panes' heads (a tab, an editor's bar, the Browser pane's toolbar) at rest and with what's under them scrolled;
 # - `composer`: the composer and what's around it;
 # - `questions`: what the agent waits on, in the thread: a question with a long context at the end of the transcript and
@@ -82,7 +84,7 @@ cd "$(dirname "$0")/.."
 # seconds), and builds the app first if its sources changed.
 [ "$SUPEREGO_CHECK_COMMAND" = test/look.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SHOWCASE_TIMEOUT=480 test/look.sh "$@"
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat|paneheader-fit]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -158,8 +160,8 @@ if [ "$2" = header ]; then
 fi
 # `github`: a stand-in gh, first on PATH (run-app.sh keeps the login shell's PATH out; we leave system dirs alone in
 # case /usr/bin/gh is installed), its world, and the scene's turns.
-# `mat` takes the stand-in gh alone, for its pull request, and keeps the showcase's turns.
-if [ "$2" = github ] || [ "$2" = mat ]; then
+# `mat` and `paneheader-fit` take the stand-in gh alone, for its pull requests, and keep the showcase's turns.
+if [ "$2" = github ] || [ "$2" = mat ] || [ "$2" = paneheader-fit ]; then
   node test/showcase/github-setup.mjs "$SUPEREGO_HOME" "$SUPEREGO_HOME/github-turns.jsonl"
   [ "$2" = github ] && export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/github-turns.jsonl"
   export PATH="$SUPEREGO_HOME/gh/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do

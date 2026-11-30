@@ -6,7 +6,7 @@
 // live preview, are followed by the link handlers, as a message's are: a thread's profile can claim them its own way.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { Button } from '@superego/ui'
+import { Button, Menu } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client } from './client.ts'
 import type { EditorSlotProps } from './extension-api.ts'
@@ -20,7 +20,7 @@ import { folderOf } from './markdown-html.ts'
 import { filePath } from './short-path.ts'
 import { focusRegion } from './focus.ts'
 import { ImageFile, isImageFile } from './image-file.tsx'
-import { headerPath, PaneHeader, PaneNote, usePaneTitle } from './pane-header.tsx'
+import { headerPath, PaneHeader, PaneItem, PaneNote, usePaneTitle } from './pane-header.tsx'
 import { isMarkdownPath, TEXT_MODES, TextEditor, type TextMode } from './text-editor.tsx'
 
 /** The file a `FileEditor` shows, and what goes around it. */
@@ -182,12 +182,22 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
         {note && <span className={`pane-bar__note ${note.error ? 'is-error' : ''}`}>{note.text}</span>}
         {actions}
         <Slot name="editor.bar" props={slot} />
+        {/* Short of room, the last to go of its header's own: then its choices are the ···'s. */}
         {isMarkdown && (
-          <span className="file-editor__mode" role="group" aria-label="Show as">
-            {TEXT_MODES.map(({ mode: each, label }) => (
-              <button key={each} className={mode === each ? 'is-on' : ''} aria-pressed={mode === each} onClick={() => setMode(each)}>{label}</button>
-            ))}
-          </span>
+          <PaneItem label="Show as" priority={60} menu={(
+            <>
+              <Menu.GroupLabel>Show as</Menu.GroupLabel>
+              <Menu.RadioGroup value={mode} onValueChange={(next: TextMode) => setMode(next)}>
+                {TEXT_MODES.map(({ mode: each, label }) => <Menu.RadioItem key={each} value={each} closeOnClick>{label}</Menu.RadioItem>)}
+              </Menu.RadioGroup>
+            </>
+          )}>
+            <span className="file-editor__mode" role="group" aria-label="Show as">
+              {TEXT_MODES.map(({ mode: each, label }) => (
+                <button key={each} className={mode === each ? 'is-on' : ''} aria-pressed={mode === each} onClick={() => setMode(each)}>{label}</button>
+              ))}
+            </span>
+          </PaneItem>
         )}
       </PaneHeader>
       {conflict !== undefined && (

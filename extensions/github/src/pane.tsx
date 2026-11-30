@@ -8,10 +8,10 @@
 // thread's summary of it changes.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  factsOf, has, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, useAllThreads, useDispatch, useMachines, useMethod, usePaneMention, useSelection, useTabNote,
+  factsOf, has, Markdown, PaneAction, PaneHeader, PaneMessage, PaneNote, PaneTabs, useAllThreads, useDispatch, useMachines, useMethod, usePaneMention, useSelection, useTabNote,
   type PaneProps, type ThreadInfo,
 } from '@superego/app/ui'
-import { SegmentedControl, type SegmentedOption } from '@superego/ui'
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon, type SegmentedOption } from '@superego/ui'
 import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
 import { showTab, useTab, type Tab } from './tabs.ts'
@@ -79,11 +79,13 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const where = machine.id === 'local' ? 'this machine' : machine.label
   const header = (
     <PaneHeader>
-      <SegmentedControl label="Show" className="github-pane__tabs" options={TABS} value={tab} onChange={(next) => showTab(pr.url, next)} />
+      {/* Short of room: the repo's name first, then Open on GitHub and Refresh shrink to their icons, then go, then Ask
+          to merge, then the tabs (their choices in the ···). */}
+      <PaneTabs label="Show" className="github-pane__tabs" options={TABS} value={tab} onChange={(next) => showTab(pr.url, next)} priority={60} />
       <PaneNote>{pr.repo}</PaneNote>
-      {pr.state === 'open' && <PaneButton onClick={() => askToMerge(machine.id, thread.id, pr.url)}>Ask to merge</PaneButton>}
-      <PaneButton onClick={refresh} disabled={refreshing === '…'}>{refreshing === '…' ? 'Refreshing…' : 'Refresh'}</PaneButton>
-      <PaneButton onClick={() => window.open(tab === 'files' ? `${pr.url}/files` : pr.url, '_blank', 'noopener,noreferrer')}>Open on GitHub</PaneButton>
+      {pr.state === 'open' && <PaneAction label="Ask to merge" icon={GitMergeIcon} priority={40} onClick={() => askToMerge(machine.id, thread.id, pr.url)} />}
+      <PaneAction label={refreshing === '…' ? 'Refreshing…' : 'Refresh'} icon={ArrowClockwiseIcon} priority={30} shrink={10} onClick={refresh} disabled={refreshing === '…'} />
+      <PaneAction label="Open on GitHub" icon={ArrowSquareOutIcon} priority={20} shrink={10} onClick={() => window.open(tab === 'files' ? `${pr.url}/files` : pr.url, '_blank', 'noopener,noreferrer')} />
     </PaneHeader>
   )
   if (tab === 'files') {

@@ -7,10 +7,10 @@
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffStat, DiffWrapToggle, fileKind, has, PaneButton, PaneHeader, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
+  call, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffStat, DiffWrapToggle, fileKind, has, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
   useTabNote, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superego/app/ui'
-import { ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, Menu } from '@superego/ui'
+import { ArrowClockwiseIcon, ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, Menu } from '@superego/ui'
 import './styles.css'
 import {
   about, baseLabel, BASES, BASES_OF, CHANGES, changesLabel, DIFF, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type ChangesParams, type Patches,
@@ -130,7 +130,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
       <PaneHeader>
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
         <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}</PaneNote>
-        <PaneButton onClick={refetch}>Refresh</PaneButton>
+        <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
         {changes.files.length > 0 && <DiffWrapToggle />}
       </PaneHeader>
       {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
@@ -141,18 +141,24 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   )
 }
 
-/** In the header: the base the changes are measured from, a menu of the ones the folder offers. */
+/**
+ * In the header: the base the changes are measured from, a menu of the ones the folder offers. Short of room, it goes
+ * after Refresh, its choices in the header's ···.
+ */
 function BasePicker({ bases, base, onPick }: { bases: BaseChoice[]; base: Base; onPick(base: Base): void }) {
+  const choices = (
+    <Menu.RadioGroup value={base} onValueChange={onPick}>
+      {bases.map((b) => <Menu.RadioItem key={b.base} value={b.base} closeOnClick>{baseLabel(b)}</Menu.RadioItem>)}
+    </Menu.RadioGroup>
+  )
   return (
-    <Menu.Root>
-      <Menu.Trigger className="pane-header__button git-base" aria-label="Changes from">
-        {baseLabel(bases.find((b) => b.base === base)!)}<CaretDownIcon size={10} weight="bold" aria-hidden />
-      </Menu.Trigger>
-      <Menu.Popup>
-        <Menu.RadioGroup value={base} onValueChange={onPick}>
-          {bases.map((b) => <Menu.RadioItem key={b.base} value={b.base} closeOnClick>{baseLabel(b)}</Menu.RadioItem>)}
-        </Menu.RadioGroup>
-      </Menu.Popup>
-    </Menu.Root>
+    <PaneItem label="Changes from" icon={GitBranchIcon} priority={60} menu={<><Menu.GroupLabel>Changes from</Menu.GroupLabel>{choices}</>}>
+      <Menu.Root>
+        <Menu.Trigger className="pane-header__button git-base" aria-label="Changes from">
+          {baseLabel(bases.find((b) => b.base === base)!)}<CaretDownIcon size={10} weight="bold" aria-hidden />
+        </Menu.Trigger>
+        <Menu.Popup>{choices}</Menu.Popup>
+      </Menu.Root>
+    </PaneItem>
   )
 }

@@ -29,7 +29,7 @@ import { refreshFontsSoon } from './fonts.ts'
 import { AuthNotice } from './AuthNotice.tsx'
 import { ThreadView } from './ThreadView.tsx'
 import { ThreadTitle, ThreadTools } from './thread-header.tsx'
-import { Overflow, OverflowMenu, OverflowProvider } from './overflow.tsx'
+import { Overflow, OverflowMenu, OverflowProvider, titlebarSlack } from './overflow.tsx'
 import { ThreadSheet } from './thread-sheet.tsx'
 import { StripSlot, SwipeEdgeRef } from './panes.tsx'
 import { useSidebarEdge } from './sidebar-edge.tsx'
@@ -130,7 +130,7 @@ export function Shell() {
   const [strip, setStrip] = useState<HTMLElement | null>(null)
   const [swipeEdgeHost, setSwipeEdgeHost] = useState<HTMLElement | null>(null)
   // What the title bar gives way with, short of room (overflow.tsx).
-  const [overflow] = useState(() => new Overflow())
+  const [overflow] = useState(() => new Overflow({ name: 'The title bar', slack: titlebarSlack }))
   // Another thread shown closes what was open over the last; the drawer stays while it's a section picked in it
   // (its foot's buttons), on that section's list.
   const shownSection = useRef(sections.section)
@@ -214,7 +214,7 @@ export function Shell() {
     <div className={`app ${sideOpen ? 'has-sidebar' : ''} ${narrow ? 'is-narrow' : ''} ${window.superego.web ? 'is-web' : ''} ${fullScreen ? 'is-full-screen' : ''} ${sidebarEdge.hiding ? 'is-hiding' : ''}`}
       style={narrow ? undefined : sidebarEdge.style} ref={setApp}>
       {!narrow && (
-        <header className="app__drag app__titlebar" ref={overflow.setBar}>
+        <header className="app__drag app__titlebar overflow-bar" ref={overflow.setBar}>
           <BackForward />
           <PlacedViews place="titlebar" frame={withContextMenu('titlebar')} />
           {tab === 'settings'

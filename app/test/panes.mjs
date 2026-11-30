@@ -318,7 +318,8 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   if (!await fits()) t.fail('stacked with four: the row passes the window')
   await both('stack-opened')
 
-  // A pane's ···, for a view that goes elsewhere too: Move to, with what its buttons do (Maximize, Close). None otherwise.
+  // A pane's ···, for a view that goes elsewhere too: always, with Move to and what its buttons do (Maximize, Close).
+  // Otherwise only what its header had no room for.
   const items = (menu) => run(`[...document.querySelectorAll('${menu} :is(.superego-menu__item, .superego-menu__label)')].map((i) => i.textContent)`)
   const menuOf = async (pane) => {
     await run(`document.querySelector('[data-column="${pane}"] .panes__tab .view-menu__button').click()`)
@@ -334,7 +335,7 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   }
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   for (const pane of [diff, editor]) {
-    if (await run(`!!document.querySelector('[data-column="${pane}"] .panes__tab .view-menu__button')`)) t.fail(`a pane with nowhere to move: no ···`)
+    if (await run(`!!document.querySelector('[data-column="${pane}"] .panes__tab .panes__more[data-always]')`)) t.fail(`a pane with nowhere to move: no menu of its own`)
   }
   await open('threads.details', {}, `!!document.querySelector('.panes__column .threads-details')`)
   const details = (await paneIds()).at(-1)

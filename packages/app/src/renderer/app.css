@@ -122,13 +122,14 @@
    box-less marks (a context menu's trigger, a profile's scope) with nothing in them. */
 .titlebar__item:not(:has(> :not(template))), .titlebar__item:has(> .superego-context:empty):not(:has(> :not(.superego-context, template))),
 .titlebar__item:has(.profile-scope:empty):not(:has(:not(.superego-context, .profile-scope, template))) { display: none; }
-.app__titlebar [data-out] { position: absolute; top: 50%; right: 12px; translate: 0 -50%; visibility: hidden; pointer-events: none; }
+/* Of any bar that gives way (overflow.tsx: the title bar, a pane's header, a pane's toolbar): an item gone is still
+   drawn, at the bar's end under the ···, unseen. */
+.overflow-bar [data-out] { position: absolute; top: 50%; right: var(--overflow-end, 12px); translate: 0 -50%; visibility: hidden; pointer-events: none; }
 /* A tab shrunk: its glyph alone (its parts out of the flow, still measured). */
-.app__titlebar [data-compact]:not([data-out]) .overflow-part { position: absolute; visibility: hidden; }
+.overflow-bar [data-compact]:not([data-out]) .overflow-part { position: absolute; visibility: hidden; }
 /* A track with all its tabs gone shows nothing (still laid out, so they measure where they are). */
 .app__strip .strip__tabs:not(:has(> :not([data-out]))) { padding: 0; margin: 0; background: none; }
 .titlebar__more { flex: none; display: flex; }
-.titlebar__more[hidden] { display: none; }
 .titlebar__more-button { width: 28px; height: 28px; min-height: 28px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
 .titlebar__more-button:hover, .titlebar__more-button[data-popup-open] { background: var(--superego-hover); color: var(--superego-text); }
 .overflow-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1159,11 +1160,19 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .panes__body .pane-bar { background: var(--superego-pane-tab); border-bottom: 0; position: relative; z-index: 1; transition: box-shadow .15s; }
 :is(.panes__tab, .panes__body .pane-bar)[data-scrolled] { box-shadow: 0 1px 4px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .45)); }
 
-.panes__label { flex: 0 1 auto; min-width: 0; max-width: 50%; text-align: left; font: inherit; font-weight: 500; color: var(--superego-text); background: none; border: 0; padding: 0; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* What the pane puts beside its title (PaneHeader) takes the rest of the row: its controls whole, its note (and the
-   title after it, on a phone) cut short to make room for them. A note's own width doesn't count (contain), so it only
-   takes what's left. */
-.panes__tools { flex: 1 0 auto; display: flex; align-items: center; gap: 8px; }
+.panes__label { flex: 0 1 auto; display: flex; min-width: 0; max-width: max(50%, 140px); text-align: left; font: inherit; font-weight: 500; color: var(--superego-text); background: none; border: 0; padding: 0; cursor: default; white-space: nowrap; }
+.panes__label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* What the pane puts beside its title (PaneHeader) is of the tab's row itself: its controls whole, its notes taking
+   the room left (their own width doesn't count: contain), with the spacer after them. Short of room, its items give way
+   to its ··· (overflow.tsx), after its notes and before its title, which keeps PANE_TITLE_KEPT (its max-width no less). */
+.panes__tab { --overflow-end: 8px; }
+.panes__tools { display: contents; }
+.panes__fill { flex: 1 1 0; min-width: 0; }
+.pane-item { display: inline-flex; align-items: center; flex: none; }
+.panes__more, .pane-toolbar__more { flex: none; display: flex; }
+.pane-toolbar { --overflow-end: var(--superego-space-2); }
+.pane-toolbar__more-button { width: 26px; height: 26px; min-height: 26px; box-shadow: none; background: none; color: var(--superego-muted); }
+.pane-toolbar__more-button:hover, .pane-toolbar__more-button[data-popup-open] { background: var(--superego-hover); color: var(--superego-text); }
 .panes__tools .layout-note { flex: 1 1 0; contain: inline-size; white-space: nowrap; }
 .panes__close, .panes__maximize, .panes__mention { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--superego-faint); background: none; border: 0; border-radius: 5px; padding: 0; cursor: default; }
 .panes__close:hover, .panes__maximize:hover, .panes__mention:hover:not([aria-disabled]) { color: var(--superego-text); background: var(--superego-hover); }
@@ -1291,7 +1300,10 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .pane-bar a { color: var(--superego-link); text-decoration: none; }
 .pane-bar__note { flex: none; }
 /* What a pane says in its header, beside its title: a quiet note, then small buttons at the end. */
-.pane-header__note { flex: 1; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--superego-muted); }
+.pane-header__note { flex: 1; min-width: 0; container-type: inline-size; white-space: nowrap; color: var(--superego-muted); }
+.pane-header__note-text { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* Squeezed past reading (its room going to the header's items), not a stray "…". */
+@container (max-width: 24px) { .pane-header__note-text { visibility: hidden; } }
 code.pane-header__note { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); }
 a.pane-header__url { color: var(--superego-muted); text-decoration: none; }
 a.pane-header__url:hover { color: var(--superego-link); }
@@ -1301,6 +1313,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .diffs-wrap { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--superego-muted); font-size: calc(11.5px * var(--superego-text-scale)); white-space: nowrap; cursor: default; }
 .diffs-wrap input { margin: 0; accent-color: var(--superego-accent); }
 .diffs-wrap__failed { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; color: var(--superego-status-error-text); }
+/* A PaneAction with its icon: beside its label, or in its place (shrunk, or always). */
+.pane-action.has-icon { display: inline-flex; align-items: center; gap: 5px; }
+.pane-action.is-icon { padding: 0 5px; }
+.pane-action > svg { flex: none; }
 /* A web page in a pane (web-view.tsx): on the desktop, a view laid over this box, and a still of it under the view,
    seen while the view can't be shown; in a browser, framed, with a line on what that can't do. */
 .web-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; outline: none; }
