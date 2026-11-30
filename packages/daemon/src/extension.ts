@@ -745,9 +745,10 @@ export type DaemonApi = {
   /**
    * (API ^5.24; bundled extensions only) The page of a thread's Browser pane, in the app on this computer that shows it,
    * to drive with DevTools commands (`PAGE_COMMANDS`; script in worlds the session makes, or for a value in the page's
-   * own). The app holds the rules: local pages, and the sites the user let the agent use (a page or frame of another
-   * is refused, `site_not_allowed` with `{ site }`: ask the user, then `allow`); files for a file field only from the
-   * thread's folder; and the user's take-over, which ends the session (its `signal` aborts, `reason.kind`
+   * own, on a page on this computer or its network). The app holds the rules: local pages, and the sites the user let
+   * the agent use (a page or frame of another is refused, `site_not_allowed` with `{ site }`: ask the user, then
+   * `allow`); files for a file field only from the thread's folder, and beyond this computer only as the user says,
+   * each time (`allowUpload`); and the user's take-over, which ends the session (its `signal` aborts, `reason.kind`
    * `taken_over`) until they hand the page back. Throws an `RpcError` saying why there's no page (`PageErrorKind`).
    * Sessions still held are let go of at teardown.
    */
@@ -762,6 +763,12 @@ export type DaemonApi = {
      * ever what the user answered, in a way only they can (a question in the thread a window or phone answers).
      */
     allow(thread: string, site: string, always?: boolean): Promise<void>
+    /**
+     * (API ^5.27) The user let `files` go into a page on `site` in `thread`, once: a file field's files beyond this
+     * computer are refused until then (`upload_not_allowed` with `{ site, files }`: ask the user, naming both). Only
+     * ever what the user answered, in a way only they can.
+     */
+    allowUpload(thread: string, site: string, files: string[]): Promise<void>
   }
 }
 

@@ -5,13 +5,16 @@
 // frames.
 //
 // The app holds the page, so it holds the rules: only the commands in PAGE_COMMANDS pass; script runs in worlds the
-// session made itself, or, deliberately, in a page's own world for a value (`Runtime.evaluate` there answers by value
-// only, with no powers beyond the page's: PAGE_WORLD_PARAMS); every frame acted on, read or seen must be one the agent
-// may use: a local one (`localPage`), or of a site (`siteOf`) the user let the agent use in that thread (`allow`) or
-// always; the agent never types into a secret field (`secretField`) nor touches the user's clipboard (`clipboardKey`);
-// and a user who takes the page over has it until they hand it back. A world of the session's, or the page's, still
-// reads what the page's own script can (its DOM, its field values, `document.cookie` without HttpOnly,
-// `localStorage`): that's what the site rule bounds. See the browser-driving plan.
+// session made itself, or, deliberately, in a page's own world for a value, on a page on this computer or its network
+// only (`Runtime.evaluate` there answers by value only, with no powers beyond the page's: PAGE_WORLD_PARAMS; elsewhere
+// it could read or fill in a password field); every frame acted on, read or seen must be one the agent may use: a local
+// one (`localPage`), or of a site (`siteOf`) the user let the agent use in that thread (`allow`) or always; files go
+// into a page beyond this computer only as the user says, each time (`upload`); the agent never types into a secret
+// field (`secretField`) nor touches the user's clipboard (`clipboardKey`); and a user who takes the page over has it
+// until they hand it back. A world of the session's still reads what the page's own script can (its DOM, its field
+// values, `document.cookie` without HttpOnly, `localStorage`), but runs only the extension's own script, never the
+// agent's. See the browser-driving plan.
+import { getDomain } from 'tldts'
 import type { Json } from './settings.ts'
 
 /** What a client offers to do for its daemon, said in its hello. `pages`: host pages for `page.drive`. */
@@ -35,6 +38,7 @@ export type PageDrive =
   | { op: 'site'; thread: string; url: string }
   | { op: 'allow'; thread: string; site: string; always?: boolean }
   | { op: 'answer'; session: string; dialog?: number; accept: boolean; value?: string }
+  | { op: 'upload'; thread: string; site: string; files: string[] }
 
 /**
  * Whether the agent may use a page at an address in a thread (`site`): `site` is what the user is asked about (none for
@@ -92,20 +96,24 @@ export type PageBlocked = { what: 'window' | 'navigation'; url: string; site?: s
  * kept but isn't in a window now, or isn't in the user's sight there; `taken_over`: the user has it;
  * `site_not_allowed`: the page, or what the command reaches (a frame in it, where it would go), is of a site the user
  * hasn't let the agent use in the thread: the error's `data` is `{ site }`, to ask them (`SiteRefusal`);
+ * `upload_not_allowed`: files would go into a page beyond this computer and its network, which the user is asked about
+ * each time (`page.drive` `upload` is their yes): `data` is `UploadRefusal`;
  * `not_allowed`: a command the app doesn't pass on, or one it refuses as it stands (typing into a secret field, the
  * clipboard's keys, a page that isn't a web page); `timeout`: the page didn't answer in time.
  */
-export type PageErrorKind = 'no_page' | 'not_shown' | 'taken_over' | 'site_not_allowed' | 'not_allowed' | 'timeout'
+export type PageErrorKind = 'no_page' | 'not_shown' | 'taken_over' | 'site_not_allowed' | 'upload_not_allowed' | 'not_allowed' | 'timeout'
 
 /** A `site_not_allowed` error's data: the site to ask the user about. */
 export type SiteRefusal = { site: string }
+/** An `upload_not_allowed` error's data: the files (as the page would get them) and the site to ask the user about. */
+export type UploadRefusal = { site: string; files: string[] }
 
 /**
  * The DevTools commands a session may send, and nothing else: reading the page (its accessibility tree, its layout,
- * a screenshot, a request's body), acting in it as the user does (trusted input, files for a file field), going
+ * a screenshot, a response's body), acting in it as the user does (trusted input, files for a file field), going
  * somewhere, and script in worlds of the session's own (`Page.createIsolatedWorld`;
  * `Runtime.evaluate`, `Runtime.callFunctionOn` and `DOM.resolveNode` only with an execution context it made), or in a
- * page's own world by value (PAGE_WORLD_PARAMS). No commands for cookies, storage, targets or the browser; script
+ * local page's own world by value (PAGE_WORLD_PARAMS). No request's body (a sign-in's carries the password). No commands for cookies, storage, targets or the browser; script
  * still reaches what the page's own script can (its DOM, its fields' values, its origin's storage), so a page is only
  * driven where the site rule allows.
  */
@@ -118,11 +126,12 @@ export const PAGE_COMMANDS: ReadonlySet<string> = new Set([
   'Page.captureScreenshot', 'Page.getLayoutMetrics', 'Page.createIsolatedWorld', 'Page.getFrameTree',
   'Page.setLifecycleEventsEnabled',
   'Runtime.enable', 'Runtime.disable', 'Runtime.evaluate', 'Runtime.callFunctionOn', 'Runtime.releaseObject',
-  'Log.enable', 'Log.disable', 'Network.enable', 'Network.disable', 'Network.getResponseBody', 'Network.getRequestPostData',
+  'Log.enable', 'Log.disable', 'Network.enable', 'Network.disable', 'Network.getResponseBody',
 ])
 
 /**
- * What `Runtime.evaluate` in a page's own world takes (its default execution context, in a frame the agent may use):
+ * What `Runtime.evaluate` in a page's own world takes (its default execution context, in a frame on this computer or
+ * its network):
  * the script, and how to wait for it. Its answer is by value, never an object to call on; nothing more is passed on:
  * not the console's command line API (its `copy()` writes the clipboard), not a user gesture (which would let the page
  * open windows, or copy), not script its policy (CSP) refuses.
@@ -206,39 +215,26 @@ export function localPage(url: string): boolean {
 }
 
 /**
- * Suffixes under which each name is someone else's (hosting, a public suffix's private part: `mikker.github.io` isn't
- * `octo.github.io`): a site is one label more. The common ones of the Public Suffix List's private section.
- */
-const SHARED_SUFFIXES = [
-  'github.io', 'gitlab.io', 'githubusercontent.com', 'app.github.dev', 'vercel.app', 'netlify.app', 'herokuapp.com', 'pages.dev',
-  'workers.dev', 'r2.dev', 'web.app', 'firebaseapp.com', 'appspot.com', 'azurewebsites.net', 'azurestaticapps.net',
-  'cloudfront.net', 'amazonaws.com', 'amplifyapp.com', 'blogspot.com', 'fly.dev', 'onrender.com', 'ngrok.io', 'ngrok.app',
-  'ngrok-free.app', 'ngrok.dev', 'trycloudflare.com', 'deno.dev', 'replit.dev', 'repl.co', 'glitch.me', 'surge.sh',
-  'railway.app', 'up.railway.app', 'codesandbox.io', 'csb.app', 'stackblitz.io', 'webcontainer.io', 'supabase.co',
-  'myshopify.com', 'wixsite.com', 'webflow.io', 'framer.app', 'framer.website', 'notion.site', 'substack.com',
-  'tumblr.com', 'wordpress.com', 'neocities.org', 'readthedocs.io', 'gitbook.io', 'bitbucket.io', 'cloudfunctions.net',
-  'run.app', 'azureedge.net', 'herokudns.com', 'fastly.net', 'edgeapp.net', 'loca.lt', 'tunnelmole.net',
-]
-/** Second-level names a country's registry keeps (`co.uk`, `com.au`): a site under one is one label more. */
-const COUNTRY_SECOND = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gob', 'nic', 'mil', 'ltd', 'plc', 'sch', 'govt', 'nom', 'gen', 'biz', 'info'])
-
-/**
- * The site a web page is of, as the user is asked about it: its registrable domain (`github.com` for
- * `gist.github.com`; `bbc.co.uk`; `mikker.github.io`), its address for an IP. None for a local page (`localPage`: used
- * without asking) or what isn't a web page. An approximation of the Public Suffix List (SHARED_SUFFIXES,
- * COUNTRY_SECOND), erring toward the narrower site where it can't tell.
+ * The site a web page is of, as the user is asked about it: its registrable domain by the Public Suffix List, its
+ * private part too (`github.com` for `gist.github.com`; `bbc.co.uk`; `mikker.github.io`, `myapp.up.railway.app`: each
+ * name under a host shared by many is someone else's), its address for an IP. A host that is itself a public suffix
+ * (`github.io`) is its own site, the narrowest. None for a local page (`localPage`: used without asking) or what isn't
+ * a web page.
  */
 export function siteOf(url: string): string | undefined {
   const parsed = URL.parse(url)
   if (!parsed || !/^https?:$/.test(parsed.protocol) || localPage(url)) return undefined
   const host = parsed.hostname.toLowerCase().replace(/\.$/, '')
   if (!host || host.startsWith('[') || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return host || undefined
-  const labels = host.split('.')
-  for (const suffix of SHARED_SUFFIXES) {
-    if (host === suffix) return host
-    if (host.endsWith(`.${suffix}`)) return labels.slice(-(suffix.split('.').length + 1)).join('.')
-  }
-  const [second, top] = [labels.at(-2) ?? '', labels.at(-1) ?? '']
-  if (labels.length >= 3 && top.length === 2 && COUNTRY_SECOND.has(second)) return labels.slice(-3).join('.')
-  return labels.slice(-2).join('.')
+  return getDomain(host, { allowPrivateDomains: true, extractHostname: false }) ?? host
+}
+
+/**
+ * Whether `site` is one the user can have let the agent use (`siteOf` of its own pages, and not a public suffix: a
+ * grant of `up.railway.app` would read as every Railway app). A grant kept under another key (one an older rule made)
+ * is dropped, never matched.
+ */
+export function grantableSite(site: string): boolean {
+  if (siteOf(`https://${site}/`) !== site) return false
+  return site.startsWith('[') || /^\d+\.\d+\.\d+\.\d+$/.test(site) || getDomain(site, { allowPrivateDomains: true, extractHostname: false }) === site
 }

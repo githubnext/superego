@@ -116,10 +116,12 @@ Bundled extensions get more than a profile's:
 - **A Browser pane's page** (API ^5.24), from the daemon half: `superego.pages.attach({ thread, pane })` attaches to it
   in the app on this computer that shows it, `{ host, page, send(method, params), on(event, fn), detach(), signal }`, for
   DevTools commands the app passes on (`PAGE_COMMANDS`: reading, input, navigation, screenshots, files for a file field,
-  a request's body; script in worlds the session makes, or for a value in the page's own). The app keeps the rules:
-  local pages, and the sites the user allowed (a page or frame of another is refused, `site_not_allowed` with
+  a response's body; script in worlds the session makes, or for a value in a local page's own). The app keeps the
+  rules: local pages, and the sites the user allowed (a page or frame of another is refused, `site_not_allowed` with
   `RpcError.data` `{ site }`: ask the user, then `pages.allow(thread, site, always?)`, API ^5.25; `pages.site(thread, url)`
-  says whether one is allowed); files only from the thread's folder; and the user's take-over, which aborts `signal`
+  says whether one is allowed); files only from the thread's folder, and into a page beyond this computer only once the
+  user says yes to them, each time (`upload_not_allowed` with `{ site, files }`, then `pages.allowUpload(thread, site,
+  files)`, API ^5.27); and the user's take-over, which aborts `signal`
   (`reason.kind` `taken_over`) until `pages.handBack(thread)`. `browser` drives it, and asks the user (its thread
   question).
 - **New thread fields**: `superego.newThreadField({ component, from })`. `component` gets `{ machine, cwd, value,

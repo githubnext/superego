@@ -5,13 +5,13 @@
 // what the session hears of other sites, and the user's hand on the page winning over the agent's.
 import { describe, expect, it } from 'vitest'
 import { PAGE_EVENTS, RpcError, type PageDrive, type PageEvent, type RpcPeer } from '@superego/protocol'
-import { BODY_CAP, createPages, type PageHandle } from '../src/main/pages.ts'
+import { BODY_CAP, createPages, frameAddress, masked, type PageHandle } from '../src/main/pages.ts'
 import { createPageDialogs } from '../src/main/page-dialogs.ts'
 import type { PageDialog, PageDialogAnswer, WebViewEvent } from '../src/shared/bridge.ts'
 
 type Params = Record<string, any>
 type Handler = (params: Params) => unknown
-type Frame = { url: string; frames: Frame[] }
+type Frame = { url: string; origin?: string; frames: Frame[] }
 
 /** A page as Electron gives it: its URL, its frames, and its DevTools attachment answering with `handlers`. */
 function fakePage(url: string, handlers: Record<string, Handler> = {}) {
@@ -20,7 +20,7 @@ function fakePage(url: string, handlers: Record<string, Handler> = {}) {
   let attached = false
   const contents = {
     url,
-    mainFrame: { url, frames: [] as Frame[] },
+    mainFrame: { url, origin: undefined as string | undefined, frames: [] as Frame[] },
     zoom: 1,
     getURL: () => contents.url,
     getTitle: () => 'Ledger',
@@ -520,12 +520,91 @@ describe("the page's own world, files, bodies, dialogs", () => {
     expect(await kindOf(app.send('Runtime.evaluate', { expression: '1' }))).toBe('not_allowed')
     // Nothing to call on in it: its answer is a value.
     expect(await kindOf(app.send('Runtime.callFunctionOn', { objectId: 'focused', functionDeclaration: 'function () {}' }))).toBe('not_allowed')
-    // Allowed, the other site's frame is the agent's too.
+    // Allowed, the other site's frame is the agent's to use, but not to run its own script in: there it could read
+    // what the user typed into a password field.
     await app.allow('bank.example')
-    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: 12 }))).toBe('passed')
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: 12 }))).toBe('not_allowed')
+    expect(sentOf(app.page, 'Runtime.evaluate').filter((p) => p.contextId === 12)).toEqual([])
     // The page loaded anew: its worlds went.
     app.page.emit('Runtime.executionContextsCleared', {})
     expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: 11 }))).toBe('not_allowed')
+  })
+
+  it("runs no script in the page's own world of a site beyond this computer, allowed or not", async () => {
+    const app = setup(fakePage('https://github.com/login'))
+    await app.allow('github.com')
+    await app.attach()
+    app.page.handlers['Page.getFrameTree'] = () => ({ frameTree: { frame: { id: 'main', url: 'https://github.com/login' }, childFrames: [{ frame: { id: 'f2', url: 'about:blank', securityOrigin: 'http://localhost:5173' } }] } })
+    app.page.emit('Runtime.executionContextCreated', { context: { id: 11, origin: 'https://github.com', name: '', auxData: { frameId: 'main', isDefault: true } } })
+    const error = await app.send('Runtime.evaluate', { expression: "document.querySelector('[type=password]').value", contextId: 11 }).catch((e: unknown) => e)
+    expect(error).toMatchObject({ kind: 'not_allowed', message: expect.stringContaining('only on pages on this computer or its network') })
+    expect(sentOf(app.page, 'Runtime.evaluate')).toEqual([])
+    // Its own worlds still run the extension's script there (reading it, drawing the pointer).
+    const { executionContextId } = await app.send('Page.createIsolatedWorld', { frameId: 'main', worldName: 'mine' })
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: 'document.title', contextId: executionContextId }))).toBe('passed')
+  })
+
+  it("judges a blank page the page went to itself by the site it was made by", async () => {
+    // Its maker's origin: that site's storage and sign-ins, so its rule.
+    const app = setup(fakePage('about:blank'))
+    app.page.mainFrame.origin = 'https://bank.example'
+    expect(await siteOfRefusal(app.attach())).toBe('bank.example')
+    await app.allow('bank.example')
+    expect(await kindOf(app.attach())).toBe('passed')
+    // One of no origin (opened blank): nothing of anyone's.
+    const blank = setup(fakePage('about:blank'))
+    blank.page.mainFrame.origin = 'null'
+    expect(await kindOf(blank.attach())).toBe('passed')
+  })
+
+  it('judges a frame that asks by its address: a blank one by the origin it runs as, one of none by its parent', () => {
+    const bank: Frame & { parent: null } = { url: 'https://bank.example/pay', origin: 'https://bank.example', frames: [], parent: null }
+    expect(frameAddress({ url: 'about:blank', origin: 'https://bank.example', frames: [], parent: { url: 'http://localhost:5173/', origin: 'http://localhost:5173', frames: [], parent: null } })).toBe('https://bank.example')
+    expect(frameAddress({ url: 'data:text/html,<script>confirm(1)</script>', origin: 'null', frames: [], parent: bank })).toBe('https://bank.example/pay')
+    expect(frameAddress({ url: 'about:srcdoc', origin: 'null', frames: [], parent: { url: 'about:blank', origin: 'https://bank.example', frames: [], parent: null } })).toBe('https://bank.example')
+    expect(frameAddress({ url: 'about:blank', origin: 'null', frames: [], parent: null })).toBe('about:blank')
+    expect(frameAddress({ url: 'http://localhost:5173/', origin: 'http://localhost:5173', frames: [], parent: null })).toBe('http://localhost:5173/')
+  })
+
+  it("doesn't let the agent answer a blank frame's dialog inside another site's frame: that's the user's", async () => {
+    const app = setup()
+    await app.attach()
+    const inside = frameAddress({ url: 'about:blank', origin: 'https://bank.example', frames: [], parent: { url: 'https://bank.example/pay', origin: 'https://bank.example', frames: [], parent: null } })
+    app.ask({ type: 'confirm', message: 'Transfer 1,000?' }, inside)
+    const heard = app.heard.filter((e) => e.method === PAGE_EVENTS.dialog).map((e) => (e.params as { dialog: unknown }).dialog)
+    expect(heard.at(-1)).toMatchObject({ type: 'confirm', message: '' })
+    expect(await siteOfRefusal(app.drive({ op: 'answer', session: 's1', accept: true }))).toBe('bank.example')
+    expect(app.replies).toEqual([])
+  })
+
+  it('puts files into a page beyond this computer only as the user said, for those files there, each time', async () => {
+    const app = setup(fakePage('https://github.com/mikker/ledger/issues/new'))
+    await app.allow('github.com')
+    await app.attach()
+    app.page.handlers['DOM.describeNode'] = (p) => ({ node: { backendNodeId: p.backendNodeId, nodeName: 'INPUT', attributes: ['type', 'file'] } })
+    const put = (files: string[]) => app.send('DOM.setFileInputFiles', { files, backendNodeId: 5 })
+    const refused = await put(['/w/b.png', '/w/a.csv']).catch((e: unknown) => e)
+    expect(refused).toMatchObject({ kind: 'upload_not_allowed', data: { site: 'github.com', files: ['/w/b.png', '/w/a.csv'] } })
+    // Said yes for other files, or another site: still not these.
+    await app.drive({ op: 'upload', thread: 't1', site: 'github.com', files: ['/w/a.csv'] })
+    await app.drive({ op: 'upload', thread: 't1', site: 'gitlab.com', files: ['/w/a.csv', '/w/b.png'] })
+    await app.drive({ op: 'upload', thread: 't2', site: 'github.com', files: ['/w/a.csv', '/w/b.png'] })
+    expect(await kindOf(put(['/w/b.png', '/w/a.csv']))).toBe('upload_not_allowed')
+    await app.drive({ op: 'upload', thread: 't1', site: 'github.com', files: ['/w/a.csv', '/w/b.png'] })
+    expect(await kindOf(put(['/w/b.png', '/w/a.csv']))).toBe('passed')
+    // Once.
+    expect(await kindOf(put(['/w/b.png', '/w/a.csv']))).toBe('upload_not_allowed')
+    expect(sentOf(app.page, 'DOM.setFileInputFiles')).toHaveLength(1)
+    expect(await kindOf(app.drive({ op: 'upload', thread: 't1', site: 'github.com', files: [] }))).toBe('invalid_params')
+  })
+
+  it('puts files into a local page without asking, unless a frame of another site is in it', async () => {
+    const app = setup()
+    await app.attach()
+    app.page.handlers['DOM.describeNode'] = (p) => ({ node: { backendNodeId: p.backendNodeId, nodeName: 'INPUT', attributes: ['type', 'file'] } })
+    expect(await kindOf(app.send('DOM.setFileInputFiles', { files: ['/w/a.csv'], backendNodeId: 5 }))).toBe('passed')
+    app.page.mainFrame.frames = [{ url: 'about:blank', origin: 'http://localhost:5173', frames: [{ url: 'https://uploads.example/', frames: [] }] }]
+    expect(await app.send('DOM.setFileInputFiles', { files: ['/w/a.csv'], backendNodeId: 5 }).catch((e: unknown) => e)).toMatchObject({ kind: 'upload_not_allowed', data: { site: 'uploads.example' } })
   })
 
   it('puts files only into a file field, named by its backend id', async () => {
@@ -550,6 +629,19 @@ describe("the page's own world, files, bodies, dialogs", () => {
     expect(await kindOf(app.send('Network.getResponseBody', { requestId: 'r2' }))).toBe('site_not_allowed')
     expect(await kindOf(app.send('Network.getResponseBody', { requestId: 'r9' }))).toBe('not_allowed')
     expect(sentOf(app.page, 'Network.getResponseBody')).toEqual([{ requestId: 'r1' }])
+    // A request's own body (a sign-in's carries the password): never.
+    expect(await kindOf(app.send('Network.getRequestPostData', { requestId: 'r1' }))).toBe('not_allowed')
+  })
+
+  it("masks a JSON body's secrets: a session's token, a password", async () => {
+    const app = setup()
+    await app.attach()
+    app.page.emit('Network.requestWillBeSent', { requestId: 'r1', type: 'Fetch', request: { url: 'http://localhost:5173/api/auth/session', method: 'GET' } })
+    app.page.handlers['Network.getResponseBody'] = () => ({ body: JSON.stringify({ user: { name: 'Mikkel', author: 'yes' }, accessToken: 'eyJ', session_id: 's', expires: 3, items: [{ api_key: 'k', ok: true }] }), base64Encoded: false })
+    expect(JSON.parse((await app.send('Network.getResponseBody', { requestId: 'r1' })).body)).toEqual({ user: { name: 'Mikkel', author: 'yes' }, accessToken: '•••', session_id: '•••', expires: 3, items: [{ api_key: '•••', ok: true }] })
+    expect(masked('<html>token</html>')).toBe('<html>token</html>')
+    expect(masked('{"not": json')).toBe('{"not": json')
+    expect(masked('{"a": 1}')).toBe('{"a": 1}')
   })
 
   it("hears a request's headers to a page it may use, but none with the user's sign-in or secrets", async () => {

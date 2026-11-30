@@ -52,6 +52,8 @@ export const READ_CAP = 4_000
 /** How long `wait` waits at most, and how often it looks. */
 export const WAIT_MAX = 30_000
 const WAIT_EVERY = 250
+/** How long a script of the agent's may run in the page: within the app's own wait for a command (10s), so it's said as the script's. */
+const EVAL_TIMEOUT = 8_000
 /** How many frames of the page a read looks into. */
 const FRAMES_READ = 20
 
@@ -311,8 +313,7 @@ export class Driver {
     const children: FrameTree[] = []
     const walk = (tree: FrameTree) => { for (const child of tree.childFrames ?? []) { children.push(child); walk(child) } }
     walk(frameTree)
-    for (const child of children.slice(0, FRAMES_READ)) {
-      const { frame } = child
+    await Promise.all(children.slice(0, FRAMES_READ).map(async ({ frame }) => {
       try {
         const { backendNodeId } = await this.page.send<{ backendNodeId: number }>('DOM.getFrameOwner', { frameId: frame.id })
         try {
@@ -328,7 +329,7 @@ export class Driver {
         if (error instanceof RpcError && error.kind === 'timeout') throw error
         // Its <iframe> gone meanwhile: nothing to put it under.
       }
-    }
+    }))
     return out
   }
 
@@ -542,7 +543,11 @@ export class Driver {
       const clicked = await this.click(ref)
       return { ...clicked, text: `${clicked.text}\nThe user's file picker is open, for them to choose the file.` }
     }
-    const box = await this.#box(ref, backend).catch(() => undefined)
+    const box = await this.#box(ref, backend).catch((error: unknown) => {
+      if (error instanceof RpcError && error.kind === 'timeout') throw error
+      // A file field drawn as nothing (hidden behind its label, as many are): no outline, the files go in all the same.
+      return undefined
+    })
     if (box) await this.#overlay('outline', box)
     await this.page.send('DOM.setFileInputFiles', { files: paths, backendNodeId: backend })
     await this.#settle()
@@ -654,8 +659,9 @@ export class Driver {
     const body = /(^|[;{}\s])return\b/.test(js) || /;\s*\S/.test(js.trim().replace(/;\s*$/, ''))
     const expression = body ? `(async () => {\n${js}\n})()` : /\bawait\b/.test(js) ? `(async () => (\n${js}\n))()` : js
     const { result, exceptionDetails } = await this.page.send<{ result?: { type?: string; value?: unknown; description?: string }; exceptionDetails?: { text?: string; exception?: { description?: string } } }>('Runtime.evaluate', {
-      expression, contextId: this.#pageWorld, awaitPromise: true, timeout: 10_000,
+      expression, contextId: this.#pageWorld, awaitPromise: true, timeout: EVAL_TIMEOUT,
     })
+    if (exceptionDetails && /Execution was terminated|timed? ?out/i.test(`${exceptionDetails.text} ${exceptionDetails.exception?.description}`)) throw new DriveError(`It didn't finish in ${EVAL_TIMEOUT / 1000}s.`)
     if (exceptionDetails) throw new DriveError(`It threw: ${(exceptionDetails.exception?.description ?? exceptionDetails.text ?? 'an error').split('\n').slice(0, 4).join('\n')}`)
     const value = result?.type === 'undefined' ? 'undefined' : JSON.stringify(result?.value, null, 1) ?? String(result?.description ?? result?.value)
     return `${UNTRUSTED}\n${value.length > READ_CAP ? `${value.slice(0, READ_CAP)}… (${value.length} characters in all)` : value}`

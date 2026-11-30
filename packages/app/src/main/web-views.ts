@@ -25,7 +25,7 @@ import { createPageDialogs, type PageDialogs } from './page-dialogs.ts'
 import type { AppWindow } from './app-windows.ts'
 import { attachContextMenu } from './context-menu.ts'
 import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
-import type { PageHandle, Pages } from './pages.ts'
+import { frameAddress, type PageHandle, type Pages } from './pages.ts'
 import { asked, checkAsks, originOf, type SitePermissionsHandle } from './site-permissions.ts'
 import type { Link } from '@superego/client'
 
@@ -141,7 +141,8 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     const entry = held.get(event.sender.id)
     const type = asked?.type
     if (!entry || (type !== 'alert' && type !== 'confirm' && type !== 'prompt')) { event.returnValue = { accept: false }; return }
-    const url = event.senderFrame?.url ?? event.sender.getURL()
+    // A blank frame (`about:blank`, `srcdoc`) by the origin it runs as: inside another site's frame, it's that site's.
+    const url = event.senderFrame ? frameAddress(event.senderFrame) : event.sender.getURL()
     entry.dialogs.open({ type, message: String(asked?.message ?? ''), ...(type === 'prompt' ? { value: String(asked?.value ?? '') } : {}), origin: originOf(url) ?? url }, url, (answer) => {
       // The page that asked gone (crashed, closed) has nobody to hear it: said, as it shouldn't happen otherwise.
       try { event.returnValue = answer } catch (error) { console.error('Answering a page\'s dialog:', error) }
@@ -232,8 +233,11 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     const view = new WebContentsView({
       webPreferences: {
         partition: PARTITIONS[partition], sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
-        // Its dialogs its pane's, in every frame (no Node in any: the name's older than sandboxing).
-        preload: PAGE_PRELOAD, nodeIntegrationInSubFrames: true,
+        // Its dialogs its pane's, in every frame (no Node in any: the name's older than sandboxing). One made before
+        // the preload ran (a fresh blank frame's own) would reach Electron's native sheet, over the window and never
+        // closed by an answer from elsewhere: answered no at once instead. Asking to stay (`will-prevent-unload`) isn't
+        // a dialog of these, and still comes.
+        preload: PAGE_PRELOAD, nodeIntegrationInSubFrames: true, disableDialogs: true,
       },
     })
     const contents = view.webContents
@@ -327,6 +331,13 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     }
     contents.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
+      // The page going where the agent may not take it, while it has the page, by a way `will-navigate` doesn't hear
+      // (its script moving through its history): stopped, and the agent told. Only the page's own (a frame began it):
+      // the pane's loads are the user's, and the agent's own are checked as it asks for them.
+      if (details.initiator && !(entry.page?.mayGo(details.url) ?? true)) {
+        contents.stop()
+        return
+      }
       // The page goes: what it asked goes unanswered (no).
       entry.dialogs.clear()
       entry.error = undefined

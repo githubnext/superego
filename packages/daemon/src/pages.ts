@@ -9,8 +9,8 @@
 // Phase 1 of the browser-driving plan: an app on this computer only (not one reaching this daemon from elsewhere, whose
 // `localhost` isn't this machine's).
 import { randomUUID } from 'node:crypto'
-import { realpath } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { PAGE_EVENTS, RpcError, type Json, type PageDrive, type PageEvent, type PageInfo, type PageSite } from '@superego/protocol'
 import type { Clients } from './clients.ts'
 
@@ -84,6 +84,17 @@ export class Pages {
   }
 
   /**
+   * The user let these files go into a page on `site` in `thread`, answering the ask for them (`upload_not_allowed`):
+   * once, each app showing pages here told. `files` as the refusal named them. Only ever what the user answered (a
+   * thread's question): the caller's to make sure of.
+   */
+  async allowUpload(thread: string, site: string, files: string[]): Promise<void> {
+    const hosts = this.#hosts()
+    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
+    await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'upload', thread, site, files } satisfies PageDrive))))
+  }
+
+  /**
    * Attach to the page of `pane` (a Browser pane of `thread`): in the most recently active app on this computer that
    * shows it. Throws an `RpcError` saying why there's none (`PageErrorKind`).
    */
@@ -141,7 +152,7 @@ export class Pages {
     session.abort.abort(reason)
   }
 
-  /** Files to put into a page's file field: each in the thread's folder (symbolic links followed), as real paths. */
+  /** Files to put into a page's file field: each a file in the thread's folder (symbolic links followed), as real paths. */
   async #files(thread: string, params: Json | undefined): Promise<Json> {
     const given = (params as { files?: unknown } | undefined)?.files
     if (!Array.isArray(given) || !given.length || given.some((f) => typeof f !== 'string')) throw new RpcError('invalid_params', 'Files are a list of paths.')
@@ -151,7 +162,8 @@ export class Pages {
     const files = await Promise.all((given as string[]).map(async (file) => {
       const real = await realpath(resolve(folder, file)).catch(() => { throw new RpcError('not_found', `No file ${file} in the thread's folder.`) })
       const inside = relative(root, real)
-      if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new RpcError('not_allowed', `${file} isn't in the thread's folder: only files there go into a page.`, { hint: 'Let the user choose it: click the file field so their file picker opens.' })
+      if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw new RpcError('not_allowed', `${file} isn't in the thread's folder: only files there go into a page.`, { hint: 'Let the user choose it: click the file field so their file picker opens.' })
+      if (!(await stat(real)).isFile()) throw new RpcError('not_allowed', `${file} isn't a file: only files go into a page.`)
       return real
     }))
     return { ...(params as Record<string, Json>), files }

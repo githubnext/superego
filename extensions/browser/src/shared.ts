@@ -55,20 +55,29 @@ export type StepDetails = {
 
 /**
  * What the agent waits on, published in the thread's scope (oldest first): may it use a site's pages (`site`), asked
- * before its first step there in the thread, the page it would use at `url` (in `pane`, when it opened one there).
- * Answered from any window or phone (`ANSWER`): Allow (this thread), Always allow, Don't allow.
+ * before its first step there in the thread, the page it would use at `url` (in `pane`, when it opened one there);
+ * or, with `files`, may it put these files (their paths on the thread's machine) into a page on `site`, asked each
+ * time. Answered from any window or phone, by the user alone (`ANSWER`): Allow (this thread), Always allow, Don't
+ * allow; for files, Allow or Don't allow.
  */
 export const ASKS = 'browser.asks'
-export type SiteAsk = { id: string; thread: string; site: string; url?: string; pane?: string; at: number }
+export type SiteAsk = { id: string; thread: string; site: string; url?: string; pane?: string; files?: string[]; at: number }
 export const ANSWER = 'browser.answer'
 export const SITE_ANSWERS = ['allow', 'always', 'deny'] as const
 export type SiteAnswer = (typeof SITE_ANSWERS)[number]
 /** The question, as the thread's status and the card say it. */
 export const askQuestion = (site: string) => `Let the agent use ${site}?`
 export const ASK_DETAIL = 'It would act as you there, with your sign-ins.'
+/** An upload's question: the files by name (all of them, a few; else how many), and the site. */
+export const uploadQuestion = (site: string, files: readonly string[]) => {
+  const names = files.map((f) => f.split(/[\\/]/).at(-1) || f)
+  return `Let the agent upload ${names.length <= 3 ? names.join(', ') : `${names.length} files`} to ${site}?`
+}
+/** What an ask asks, said as a line. */
+export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.6.0', api: '^5.25', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.7.0', api: '^5.27', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     [BROWSER]: '{ url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder; write it first); optional viewport: { width, height? } in px, to show it at that size',
   },

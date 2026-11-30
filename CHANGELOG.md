@@ -9,8 +9,9 @@
 - **The agent can use a Browser pane's page**: read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
 - The agent asks before using a site beyond your computer, once per thread: Allow, Always allow or Don't allow, from the app or your phone. Remove an Always in Settings → Site permissions.
 - The agent can also answer a page's dialogs, choose in lists, hover and scroll.
-- It can put files from the thread's folder into a page, read its console and requests, and run script in it.
-- The agent never touches a site you haven't allowed (a framed one included), password, code or card fields, or your clipboard, and opens no windows in your browser.
+- It can read a page's console and requests, and run script in pages on your computer or its network.
+- It can put files from the thread's folder into a page. On a site beyond your computer, it asks you each time, naming the files.
+- The agent never touches a site you haven't allowed (a framed one included) or your clipboard, never types into password, code or card fields, and opens no windows in your browser.
 - A page's alerts, confirms and prompts show in its Browser pane, where you or the agent answer them. Prompts now work, and a page asking you to stay lets you leave anyway.
 - Beside its panes, a thread keeps its reading width, and the panes fill the rest of the window.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
@@ -35,6 +36,7 @@
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
 - Extensions (API 5.26): the `transcript.end` slot draws at the end of a thread's transcript.
+- Extensions (API 5.27, bundled): `pages.allowUpload` passes on the user's yes to files going into a page beyond this computer; a page's own world runs script only on local pages.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.

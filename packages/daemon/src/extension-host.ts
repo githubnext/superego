@@ -858,6 +858,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         // Which sites the agent may use is the user's to say: asked by a bundled extension, never a profile's.
         site: async (thread, url) => { refusePages(); return later.pages().site(thread, url) },
         allow: async (thread, site, always) => { refusePages(); return later.pages().allow(thread, site, always) },
+        allowUpload: async (thread, site, files) => { refusePages(); return later.pages().allowUpload(thread, site, files) },
       },
     }
     /** Torn down: resolves once everything it undoes has finished (see `ended`). */

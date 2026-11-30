@@ -137,7 +137,7 @@ function AgentPage({ machine, thread, pane, url }: PaneProps & { url: string }) 
     .then(() => setError(undefined), (e: Error) => { console.error(`Opening ${url}:`, e); setError(e.message) })
   const host = URL.parse(url)?.host ?? url
   // The agent asks whether it may use this site: answered here, it loads once allowed.
-  const ask = useSiteAsks(machine, thread.id).find((a) => a.pane === pane.id)
+  const ask = useSiteAsks(machine, thread.id).find((a) => a.pane === pane.id && !a.files)
   return (
     <div className="browser-frame">
       <div className="browser-agent-page" role="group" aria-label={`The agent opened a page on ${host}`}>

@@ -398,6 +398,18 @@ it("asks whether the agent may use a site on the composer, and in the gate of th
   expect(plain.text()).toContain('Open page')
 })
 
+it('asks on the composer before files go into a page on another site: the files in full, Allow or not, never always', async () => {
+  const ask = { id: 'u1', thread: 't1', site: 'github.com', files: ['/Users/me/ledger/report.csv', '/Users/me/ledger/.env'], at: 1 }
+  const m = fakeMachine({ threads: [testThread({ id: 't1' })], values: { 'browser.asks': { t1: [ask] } }, methods: { 'action.run': () => null } })
+  ui = await mountUi({ extensions: [browser], machines: [m] })
+  const card = await ui.render({ slot: 'composer.above', thread: 't1' })
+  expect(card.text()).toContain('Let the agent upload report.csv, .env to github.com?')
+  expect(card.text()).toContain('/Users/me/ledger/.env')
+  expect(card.text()).not.toContain('Always allow')
+  await card.click('Allow')
+  expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'browser.answer', params: { id: 'u1', answer: 'allow' } }) })
+})
+
 it("says a filmstrip's failures in its head, and draws the new tools' rows", async () => {
   ui = await mountUi({ extensions: [browser] })
   const details = { pane: 'p1', host: 'mac', url: 'http://localhost:5173/', title: 'Ledger' }

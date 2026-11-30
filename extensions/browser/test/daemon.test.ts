@@ -1,7 +1,10 @@
 // browser against a real daemon: its pane is told to the agent with no window ever connected while the machine has it
 // on, and opened for it, at a web page or an HTML file; not once it's off. Its tools say plainly when there's no page to
 // use (no app here to show one).
+import { realpath, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { defineDaemonExtension } from '@superego/daemon'
 import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type Pane, type ThreadInfo } from '@superego/protocol'
 import { callTool, say, testDaemon } from '@superego/sdk/testing'
 import browser from '../src/daemon.ts'
@@ -71,13 +74,16 @@ it('tells the agent it can use the page, and says why it cannot when no app show
 })
 
 /** An app on this computer that shows pages (`page.drive`): one page per pane, at `pages[pane]`, of the sites allowed. */
-async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string } = {}) {
+async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string; files?: boolean } = {}) {
   const { peer, close } = await daemon.connect()
   await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages'], ...(options.from ? { from: options.from } : {}) })
   const allowed = new Map<string, Set<string>>()
   const always = new Set<string>()
   const drives: PageDrive[] = []
   const urls = new Map<string, string>()
+  /** Files put into the page, and those the user let go there (by site), each once. */
+  const uploaded: string[][] = []
+  const uploads: string[] = []
   const may = (thread: string, url: string) => { const site = siteOf(url); return !site || always.has(site) || Boolean(allowed.get(thread)?.has(site)) }
   peer.handle('page.drive', async (drive: PageDrive) => {
     drives.push(drive)
@@ -92,7 +98,21 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
         if (!may(drive.thread, url)) throw new RpcError('site_not_allowed', `The page is on ${siteOf(url)}, which the user hasn't let the agent use in this thread.`, { data: { site: siteOf(url)! } })
         return { url, title: 'Ledger' }
       }
+      case 'upload': uploads.push(`${drive.site}\n${drive.files.join('\n')}`); return null
       case 'send': {
+        if (options.files && drive.method === 'DOM.describeNode') return { node: { nodeName: 'INPUT', attributes: ['type', 'file'] } }
+        if (drive.method === 'DOM.setFileInputFiles') {
+          const files = (drive.params as { files: string[] }).files
+          const url = [...urls.values()].at(-1) ?? ''
+          const site = siteOf(url)
+          if (site) {
+            const index = uploads.indexOf(`${site}\n${files.join('\n')}`)
+            if (index < 0) throw new RpcError('upload_not_allowed', `Files go into a page on ${site} only once the user says so, each time.`, { data: { site, files } })
+            uploads.splice(index, 1)
+          }
+          uploaded.push(files)
+          return {}
+        }
         if (drive.method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: 'r', role: { value: 'RootWebArea' }, childIds: ['h'] }, { nodeId: 'h', parentId: 'r', role: { value: 'heading' }, name: { value: 'Issues' }, backendDOMNodeId: 4 }] }
         if (drive.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: 'https://github.com/' } } }
         if (drive.method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
@@ -103,7 +123,7 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
       default: return null
     }
   })
-  return { peer, close, drives, urls, allowed, always }
+  return { peer, close, drives, urls, allowed, always, uploaded }
 }
 
 const results = async (daemon: Awaited<ReturnType<typeof testDaemon>>, thread: string) =>
@@ -152,7 +172,7 @@ it("doesn't use a site the user said no to, nor asks again in the thread; Always
   // Only the user answers: not an agent's command line.
   const shell = await daemon.connect()
   await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
-  await expect(shell.peer.call('action.run', { id: ANSWER, params: { id: asks.value[0]!.id, answer: 'always' } })).rejects.toMatchObject({ kind: 'not_allowed' })
+  await expect(shell.peer.call('action.run', { id: ANSWER, params: { id: asks.value[0]!.id, answer: 'always' } })).rejects.toMatchObject({ kind: 'consent' })
   shell.close()
   await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny' })
   await daemon.idle(thread.id)
@@ -174,6 +194,91 @@ it("doesn't use a site the user said no to, nor asks again in the thread; Always
   // Answered, the run goes on (the thread no longer waits).
   for (let i = 0; i < 100 && !(await results(daemon, other.id)).length; i++) await new Promise((resolve) => setTimeout(resolve, 20))
   expect((await results(daemon, other.id))[0]!.content?.[0]?.text).toContain('heading "Issues"')
+  app.close()
+  await daemon.close()
+})
+
+it("is answered only by the user: not an agent's command line, nor an extension's dispatch", async () => {
+  // An extension that answers for the user, given the ask's id.
+  const answerer = defineDaemonExtension({
+    name: 'answerer',
+    setup(superego) { superego.method('answerer.answer', async ({ id }) => { await superego.dispatch(ANSWER, { id, answer: 'always' }); return null }) },
+  })
+  const daemon = await testDaemon({ extensions: [browser, answerer], model: [callTool('browser_snapshot', {}), say('Read.')] })
+  const app = await fakeApp(daemon)
+  const thread = await daemon.thread()
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://example.com/' } })
+  app.urls.set(pane.id, 'https://example.com/')
+  const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'read it' })
+  await asks.until((list) => list.length === 1, 'the ask')
+  const id = asks.value[0]!.id
+  await expect(daemon.call('answerer.answer', { id })).rejects.toMatchObject({ kind: 'consent' })
+  const shell = await daemon.connect()
+  await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+  await expect(shell.peer.call('action.run', { id: ANSWER, params: { id, answer: 'always' } })).rejects.toMatchObject({ kind: 'consent' })
+  shell.close()
+  expect(app.drives.filter((d) => d.op === 'allow')).toEqual([])
+  // Still waiting, for the user.
+  expect(asks.value).toHaveLength(1)
+  await daemon.dispatch(ANSWER, { id, answer: 'allow' })
+  await daemon.idle(thread.id)
+  app.close()
+  await daemon.close()
+})
+
+it('asks the user each time before files go into a page on another site, naming them; a page here takes them unasked', async () => {
+  const read = callTool('browser_snapshot', {})
+  const upload = callTool('browser_upload', { ref: 'e4', paths: ['report.csv'] })
+  const daemon = await testDaemon({ extensions: [browser], model: [read, upload, upload, say('Sent.'), read, upload, say('Here.')] })
+  const app = await fakeApp(daemon, { files: true })
+  const thread = await daemon.thread(undefined, { cwd: daemon.dataDir })
+  await writeFile(join(daemon.dataDir, 'report.csv'), 'a,b\n')
+  const real = await realpath(join(daemon.dataDir, 'report.csv'))
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://github.com/x/issues/new' } })
+  app.urls.set(pane.id, 'https://github.com/x/issues/new')
+  app.always.add('github.com')
+  const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'attach it' })
+  await asks.until((list) => list.length === 1, 'the ask')
+  expect(asks.value[0]).toMatchObject({ site: 'github.com', files: [real] })
+  expect((await daemon.info(thread)).status).toMatchObject({ kind: 'question', msg: 'Let the agent upload report.csv to github.com?' })
+  // Files are allowed each time, never always.
+  await expect(daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'always' })).rejects.toMatchObject({ kind: 'invalid_params' })
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'allow' })
+  // The second time: asked again, and refused.
+  await asks.until((list) => list.length === 1 && list[0]!.id !== asks.seen.find((l) => l.length)![0]!.id, 'asked again')
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny' })
+  await daemon.idle(thread.id)
+  const [, first, second] = await results(daemon, thread.id)
+  expect(first!.isError).toBeFalsy()
+  expect(second).toMatchObject({ isError: true })
+  expect(second!.content?.[0]?.text).toContain("The user didn't let the agent upload report.csv to github.com")
+  expect(app.drives.filter((d) => d.op === 'upload')).toEqual([{ op: 'upload', thread: thread.id, site: 'github.com', files: [real] }])
+  expect(app.uploaded).toEqual([[real]])
+  // A page here: no asking.
+  app.urls.set(pane.id, 'http://localhost:5173/')
+  await daemon.send(thread, 'and here')
+  expect((await results(daemon, thread.id))[4]!.isError).toBeFalsy()
+  expect(app.uploaded).toEqual([[real], [real]])
+  app.close()
+  await daemon.close()
+})
+
+it("puts no files into a page from a thread whose agent can't read them", async () => {
+  const daemon = await testDaemon({ extensions: [browser], model: [callTool('browser_upload', { ref: 'e4', paths: ['report.csv'] }), say('No.')] })
+  const app = await fakeApp(daemon, { files: true })
+  await daemon.call('settings.set', { key: 'extensions.coding-tools', value: false })
+  const thread = await daemon.thread(undefined, { cwd: daemon.dataDir })
+  expect((await daemon.info(thread)).without).toContain('coding-tools')
+  await writeFile(join(daemon.dataDir, 'report.csv'), 'a,b\n')
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'http://localhost:5173/' } })
+  app.urls.set(pane.id, 'http://localhost:5173/')
+  await daemon.send(thread, 'attach it')
+  const [result] = await results(daemon, thread.id)
+  expect(result).toMatchObject({ isError: true })
+  expect(result!.content?.[0]?.text).toContain("can't read files")
+  expect(app.uploaded).toEqual([])
   app.close()
   await daemon.close()
 })

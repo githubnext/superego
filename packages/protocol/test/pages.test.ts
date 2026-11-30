@@ -1,6 +1,6 @@
 // What counts as a page on this computer or its network (driven without asking), and which keys reach the clipboard.
 import { describe, expect, it } from 'vitest'
-import { clipboardKey, localPage, siteOf } from '../src/pages.ts'
+import { clipboardKey, grantableSite, localPage, siteOf } from '../src/pages.ts'
 
 it('knows a local page from one elsewhere', () => {
   const local = [
@@ -45,6 +45,28 @@ describe('siteOf', () => {
       ['https://93.184.216.34/', '93.184.216.34'],
       ['https://[2606:2800:220:1::248]/', '[2606:2800:220:1::248]'],
       ['http://example.com:8080/', 'example.com'],
+      // A shared host's names, however many labels its suffix has, are each their own (the Public Suffix List's
+      // private part): never every app, bucket or account under it.
+      ['https://myapp.up.railway.app/', 'myapp.up.railway.app'],
+      ['https://bucket.s3.amazonaws.com/key', 'bucket.s3.amazonaws.com'],
+      ['https://x.execute-api.us-east-1.amazonaws.com/prod', 'x.execute-api.us-east-1.amazonaws.com'],
+      ['https://svc.a.run.app/', 'svc.a.run.app'],
+      ['https://acct.blob.core.windows.net/c', 'acct.blob.core.windows.net'],
+      ['https://login.windows.net/', 'windows.net'],
+      ['https://alice.me.uk/', 'alice.me.uk'],
+      ['https://bob.eu.org/', 'bob.eu.org'],
+      ['https://x.uk.com/', 'x.uk.com'],
+      ['https://x.ondigitalocean.app/', 'x.ondigitalocean.app'],
+      ['https://x.hf.space/', 'x.hf.space'],
+      ['https://x.streamlit.app/', 'x.streamlit.app'],
+      ['https://x.lovable.app/', 'x.lovable.app'],
+      ['https://x.pythonanywhere.com/', 'x.pythonanywhere.com'],
+      ['https://x.azurefd.net/', 'x.azurefd.net'],
+      ['https://x.cloudapp.net/', 'x.cloudapp.net'],
+      ['https://x.k12.ca.us/', 'x.k12.ca.us'],
+      ['https://github.io.evil.com/', 'evil.com'],
+      // A public suffix itself: its own site, the narrowest.
+      ['https://up.railway.app/', 'up.railway.app'],
       // Local pages are used without asking; what isn't a web page isn't a site.
       ['http://localhost:5173/', undefined],
       ['http://192.168.1.4/', undefined],
@@ -54,5 +76,12 @@ describe('siteOf', () => {
       ['not a url', undefined],
     ]
     for (const [url, site] of table) expect(siteOf(url), url).toBe(site)
+  })
+})
+
+describe('grantableSite', () => {
+  it('is a site of its own pages, never a public suffix an older rule could have kept a grant under', () => {
+    for (const site of ['github.com', 'bbc.co.uk', 'alice.github.io', 'myapp.up.railway.app', 'windows.net', '93.184.216.34']) expect(grantableSite(site), site).toBe(true)
+    for (const site of ['up.railway.app', 's3.amazonaws.com', 'us-east-1.amazonaws.com', 'a.run.app', 'me.uk', 'eu.org', 'uk.com', 'ca.us', 'github.io', 'gist.github.com', 'localhost', 'https://github.com', '']) expect(grantableSite(site), site).toBe(false)
   })
 })

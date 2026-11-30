@@ -120,11 +120,15 @@ import type { ExtensionAbout } from './app.ts'
  * 5.26: the UI half's `transcript.end` slot: at the end of a thread's transcript, after its last message (what the agent
  * waits on the user for, drawn where it asked). The kit's `Diff` draws as the Changes pane does and fills what it's in,
  * which needs a height of its own (a change to what an extension using it draws).
+ * 5.27: browser uploads beyond this computer: files going into a page there are refused until the user says yes to
+ * them, each time (`upload_not_allowed`, `RpcError.data` `UploadRefusal`: `{ site, files }`); the daemon half's
+ * `pages.allowUpload(thread, site, files)` passes their answer on. A page's own world runs script only on pages on this
+ * computer or its network, and a request's body (`Network.getRequestPostData`) is no longer passed on.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.26.0'
+export const EXTENSION_API = '5.27.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

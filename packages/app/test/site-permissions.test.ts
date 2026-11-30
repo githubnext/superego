@@ -142,6 +142,16 @@ describe("a site's permissions", () => {
     sites.forget('https://never.example')
     expect(changed).toHaveBeenCalledOnce()
   })
+
+  it("drops the agent's use of a site kept under a key broader than a site (an older rule's): asked again", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { sites } = setUp({ 'up.railway.app': { agent: 'granted' }, 's3.amazonaws.com': { agent: 'granted' }, 'github.com': { agent: 'granted' }, [OKTA]: { camera: 'granted' } })
+    expect(Object.keys(sites.list())).toEqual(['github.com', OKTA])
+    expect(sites.agentAllowed('up.railway.app')).toBe(false)
+    expect(sites.agentAllowed('github.com')).toBe(true)
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
+  })
 })
 
 describe('the answers on disk', () => {

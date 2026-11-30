@@ -9,6 +9,7 @@
 // so an unanswered one is no. That's a dead end for a page that checks before it asks, as Okta FastPass does for its
 // loopback port: a check for the local network asks too, and the page is loaded again once allowed, to see it.
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { grantableSite } from '@superego/protocol'
 import type { PermissionAsk, SiteAnswer, SitePermission, SitePermissions } from '../shared/bridge.ts'
 
 /** Chromium's local network permissions: the older one for both, and the two it was split into. */
@@ -74,6 +75,18 @@ export function fileStore(path: string): AnswerStore & { problem?: string } {
   return store
 }
 
+/**
+ * `answers` without a grant to the agent under a key that isn't a site of its own (`grantableSite`): one an older rule
+ * kept, broader than the pages it now names (`up.railway.app`, every Railway app). Dropped, it's asked again; kept, it
+ * would never match, but Settings would list it as if it did.
+ */
+function withoutStaleSites(answers: SitePermissions): SitePermissions {
+  const stale = Object.keys(answers).filter((key) => answers[key]?.agent && !grantableSite(key))
+  if (!stale.length) return answers
+  console.error(`Forgetting the agent's use of ${stale.join(', ')}: not sites as they're judged now, so asked again.`)
+  return Object.fromEntries(Object.entries(answers).filter(([key]) => !stale.includes(key)))
+}
+
 /** Something waiting for the user's answer: a request (`done` hears it), or a check (`done` hears only a yes). */
 type Pending = PermissionAsk & { done: ((granted: boolean) => void)[]; check: boolean }
 
@@ -90,7 +103,7 @@ export type SitePermissionsOptions<V> = {
  * first it asked; another view's ask for the same is answered with it.
  */
 export function createSitePermissions<V>({ store, asking, changed }: SitePermissionsOptions<V>) {
-  let answers = store.load()
+  let answers = withoutStaleSites(store.load())
   const waiting = new Map<V, Pending[]>()
 
   const answerOf = (origin: string, kind: SitePermission): SiteAnswer | undefined => answers[origin]?.[kind]

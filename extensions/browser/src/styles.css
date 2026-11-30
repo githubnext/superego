@@ -56,6 +56,7 @@ a.superego-icon-button { text-decoration: none; }
 .browser-site-ask__question { font-size: var(--superego-text-body); font-weight: 600; line-height: 1.35; }
 .browser-site-ask__detail { margin-top: 2px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .browser-site-ask__url { margin-top: 4px; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-site-ask__files { margin: 4px 0 0; padding: 0; list-style: none; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); overflow-wrap: anywhere; }
 .browser-site-ask__answers { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .browser-agent-page .browser-site-ask__answers { justify-content: center; margin-top: var(--superego-space-1); }
 .browser-site-ask__error { grid-column: 1 / -1; color: var(--superego-status-error); font-size: var(--superego-text-sm); }
