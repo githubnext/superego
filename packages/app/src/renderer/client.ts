@@ -269,43 +269,333 @@ export type MethodState<R> = {
   refetch(): void
 }
 
+/** JSON with every object's keys in order: `{ a, b }` and `{ b, a }` ask the same thing. */
+export function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    : v)
+}
+
+/** A method's answer as the window keeps it, replaced (not changed) as it changes. */
+type Answer = { data: unknown; has: boolean; error: Error | undefined; loading: boolean }
+const NO_ANSWER: Answer = { data: undefined, has: false, error: undefined, loading: false }
+
 /**
- * Call a method on a machine (an extension's own: `<extension>.<method>`) and keep its answer, for a component: called
- * as it mounts, again whenever the machine, the method, `params` (compared as JSON) or `refresh` change, and on
- * `refetch()`. An answer to a call made before the latest is dropped, as is one that comes after unmounting.
- * `enabled: false` (the machine not connected, the extension not there: `has(machine, 'ext:x@^1')`) calls nothing and
- * keeps what it had; once it's true again, it calls.
+ * One (machine, method, params)'s answer, shared by every component and preload that asks it: the last answer, kept
+ * after the call that asked it is over, and the call under way, which anyone asking meanwhile joins.
+ */
+export class CachedMethod {
+  state: Answer = NO_ANSWER
+  readonly listeners = new Set<() => void>()
+  /** When the latest call started (`Date.now()`), for throttling; never: -Infinity. */
+  startedAt = -Infinity
+  #asked = 0
+  #under: Promise<void> | undefined
+  readonly key: string
+  readonly machineId: MachineId
+  readonly method: string
+  readonly params: unknown
+  readonly #cache: MethodCache
+  constructor(cache: MethodCache, key: string, machineId: MachineId, method: string, params: unknown) {
+    this.#cache = cache; this.key = key; this.machineId = machineId; this.method = method; this.params = params
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    this.#cache.touch(this)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /** Answered, without error, less than `ms` ago (or being asked now): no need to ask again. */
+  fresh(ms: number) {
+    return this.state.loading || (this.state.has && !this.state.error && Date.now() - this.startedAt < ms)
+  }
+
+  /**
+   * Call it: joins the call under way, unless `again` (something changed since that call started: its answer may be
+   * out of date), when a new one starts and an answer to an older call is dropped. Never rejects: a failure is logged
+   * and kept as the answer's `error`, beside the last data.
+   */
+  ask(again = false): Promise<void> {
+    if (this.#under && !again) return this.#under
+    const asked = ++this.#asked
+    this.startedAt = Date.now()
+    if (!this.state.loading) this.#set({ ...this.state, loading: true })
+    const under: Promise<void> = (window.superego.call(this.machineId, this.method, this.params) as Promise<unknown>).then(
+      (data) => { if (asked === this.#asked) this.#set({ data, has: true, error: undefined, loading: false }) },
+      (failure: unknown) => {
+        const error = failure instanceof Error ? failure : new Error(String(failure))
+        console.error(`${this.method} failed`, error)
+        if (asked === this.#asked) this.#set({ ...this.state, error, loading: false })
+      },
+    ).finally(() => { if (this.#under === under) this.#under = undefined })
+    this.#under = under
+    return under
+  }
+
+  #set(state: Answer) {
+    this.state = state
+    for (const listener of this.listeners) listener()
+  }
+}
+
+/**
+ * Methods' answers, the most recently asked `size` of them: an older one goes as a new one comes, unless a component
+ * shows it or it's being asked.
+ */
+export class MethodCache {
+  readonly #entries = new Map<string, CachedMethod>()
+  readonly size: number
+  constructor(size: number) { this.size = size }
+
+  /** The answer to `method` with `params` on a machine: the kept one, or a new one, not asked yet. */
+  get(machineId: MachineId, method: string, params: unknown): CachedMethod {
+    const key = `${machineId}\u0000${method}\u0000${stableStringify(params)}`
+    let entry = this.#entries.get(key)
+    if (entry) this.touch(entry)
+    else {
+      this.#entries.set(key, entry = new CachedMethod(this, key, machineId, method, params))
+      this.#trim(entry)
+    }
+    return entry
+  }
+
+  /** Whether it holds an answer for `key` (its machine, method and params, as `get` makes them). */
+  has(machineId: MachineId, method: string, params: unknown) {
+    return this.#entries.has(`${machineId}\u0000${method}\u0000${stableStringify(params)}`)
+  }
+
+  /** `entry` was used: the last to go. One dropped meanwhile comes back, unless another has taken its place. */
+  touch(entry: CachedMethod) {
+    const kept = this.#entries.get(entry.key)
+    if (kept && kept !== entry) return
+    this.#entries.delete(entry.key)
+    this.#entries.set(entry.key, entry)
+    this.#trim(entry)
+  }
+
+  clear() { this.#entries.clear() }
+
+  /** Down to its size if it can be, `latest` (just used) kept. */
+  #trim(latest: CachedMethod) {
+    for (const [key, entry] of this.#entries) {
+      if (this.#entries.size <= this.size) return
+      if (entry !== latest && !entry.listeners.size && !entry.state.loading) this.#entries.delete(key)
+    }
+  }
+}
+
+/** The window's methods' answers: `useMethod`'s and `preloadMethod`'s. */
+export const methodCache = new MethodCache(100)
+
+/** How long after a call starts `useMethod` waits before calling again for `refresh`, by default. */
+const THROTTLE = 1_000
+
+/**
+ * Call a method on a machine ahead of a component that will show it (its pane, hovered in a menu), so it opens with its
+ * answer. A call under way, or an answer from the last second, is used as it is. Never rejects: a failure is logged
+ * and shown by the component that asks it.
+ */
+export function preloadMethod(machineId: MachineId, method: string, params: object = {}): Promise<void> {
+  const entry = methodCache.get(machineId, method, params)
+  return entry.fresh(THROTTLE) ? Promise.resolve() : entry.ask()
+}
+
+/**
+ * Call a method on a machine (an extension's own: `<extension>.<method>`) and keep its answer, for a component. Answers
+ * are kept for the window (the last 100 asked), so a component shows the last one at once as it mounts, or as what it
+ * asks changes, and calls again behind it (stale while revalidating); every component asking the same thing at once
+ * shares one call. It calls as it mounts, again whenever the machine, the method or `params` (compared as JSON, keys in
+ * any order) change, on `refetch()`, and as `refresh` changes, at most once every `throttleMs` (1000 by default: a
+ * working thread's `activeAt` ticks far faster) and always after the last change. An answer to a call made before the
+ * latest is dropped. A failed call keeps the last answer, with `error`. Asking something new it has no answer for yet,
+ * it keeps showing the last thing's until the answer comes. `enabled: false` (the machine not connected, the extension
+ * not there: `has(machine, 'ext:x@^1')`) calls nothing and keeps what it had; once it's true again, it calls.
  *
  *   const { data, error, loading } = useMethod<{ text: string }>(machine.id, 'notes.read', { id: thread.id },
  *     { enabled: has(machine, 'ext:notes@^1'), refresh: thread.activeAt })
  */
 export function useMethod<R = unknown>(
   machineId: MachineId, method: string, params: object = {},
-  { enabled = true, refresh }: { enabled?: boolean; refresh?: unknown } = {},
+  { enabled = true, refresh, throttleMs = THROTTLE }: { enabled?: boolean; refresh?: unknown; throttleMs?: number } = {},
 ): MethodState<R> {
-  const [state, setState] = useState<{ data: R | undefined; error: Error | undefined; loading: boolean }>({ data: undefined, error: undefined, loading: enabled })
+  const entry = methodCache.get(machineId, method, params)
+  const answer = useSyncExternalStore(entry.subscribe, () => entry.state)
+  // What it showed last: shown while something new it asks has no answer yet.
+  const shown = useRef<unknown>(undefined)
+  useEffect(() => { if (answer.has) shown.current = answer.data })
   const [asked, setAsked] = useState(0)
-  const latest = useRef(0)
-  const key = JSON.stringify(params)
+  // Why it calls: what changed since the last time it looked.
+  const was = useRef<{ entry?: CachedMethod; enabled?: boolean; refresh?: unknown; asked?: number }>({})
   useEffect(() => {
-    if (!enabled) { setState((s) => s.loading ? { ...s, loading: false } : s); return }
-    const ask = ++latest.current
-    setState((s) => s.loading ? s : { ...s, loading: true })
-    window.superego.call(machineId, method, JSON.parse(key) as unknown).then(
-      (data) => { if (ask === latest.current) setState({ data: data as R, error: undefined, loading: false }) },
-      (error: unknown) => { if (ask === latest.current) setState((s) => ({ ...s, error: error instanceof Error ? error : new Error(String(error)), loading: false })) },
-    )
-    // Unmounted or asked again: what this call answers is dropped.
-    return () => { if (latest.current === ask) latest.current++ }
-  }, [machineId, method, key, enabled, refresh, asked])
+    const before = was.current
+    was.current = { entry, enabled, refresh, asked }
+    if (!enabled) return
+    // Mounted, asking something else, or enabled again: what's kept shows, and it's asked again unless just answered.
+    if (before.entry !== entry || !before.enabled) { if (!entry.fresh(throttleMs)) void entry.ask(); return }
+    if (before.asked !== asked) { void entry.ask(true); return }
+    if (Object.is(before.refresh, refresh)) return
+    // Moved on: called again once the last call is `throttleMs` old, for the latest change only.
+    const wait = entry.startedAt + throttleMs - Date.now()
+    if (wait <= 0) { void entry.ask(true); return }
+    const timer = setTimeout(() => void entry.ask(true), wait)
+    return () => clearTimeout(timer)
+  }, [entry, enabled, refresh, asked])
   const refetch = useMemo(() => () => setAsked((n) => n + 1), [])
-  return { ...state, refetch }
+  return { data: (answer.has ? answer.data : shown.current) as R | undefined, error: answer.error, loading: answer.loading, refetch }
 }
 
+const foldThread = (value: ConversationView, method: string, params: Notifications['watch.ops']) =>
+  method === 'watch.ops' ? applyImmutable(value, params.ops as Op[]) : value
+const THREAD_EVENTS: (keyof Notifications)[] = ['watch.ops']
+
 export const useThreadView = (machineId: MachineId, connected: boolean, id: string | undefined) =>
-  useWatch<ConversationView>(machineId, connected, 'thread.watch', id === undefined ? undefined : { thread: id },
-    (value, method, params: Notifications['watch.ops']) => method === 'watch.ops' ? applyImmutable(value, params.ops as Op[]) : value,
-    ['watch.ops'])
+  useWatch<ConversationView>(machineId, connected, 'thread.watch', id === undefined ? undefined : { thread: id }, foldThread, THREAD_EVENTS)
+
+/** A thread's transcript, watched (and the watch kept) while it's held; let go, it ends as any watch nobody uses does. */
+function holdThread(machineId: MachineId, thread: string): () => void {
+  const watch = sharedWatch<ConversationView>(machineId, 'thread.watch', { thread }, foldThread, THREAD_EVENTS)
+  const holder = {}
+  const off = watch.subscribe(() => {})
+  watch.want(holder, true)
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    watch.unwant(holder)
+    off()
+  }
+}
+
+/** How many threads shown lately keep their transcripts watched, so going back to one draws it at once. */
+export const RECENT_THREADS = 8
+
+type Kept = { machineId: MachineId; thread: string; hidden: boolean; release(): void }
+/** The threads shown lately, the latest last, by machine and id. */
+const recent = new Map<string, Kept>()
+const threadKey = (machineId: MachineId, thread: string) => `${machineId}\u0000${thread}`
+let following: (() => void) | undefined
+
+/**
+ * A thread shown (its transcript drawn): its watch is kept on after it's put away, as one of the last `RECENT_THREADS`
+ * shown, the oldest let go as another comes. One whose machine disconnects, or that leaves its machine's list
+ * (archived, deleted), is let go then.
+ */
+export function keepThreadWarm(machineId: MachineId, thread: Pick<ThreadInfo, 'id' | 'hidden' | 'archived'>) {
+  if (thread.archived) return forgetThread(machineId, thread.id)
+  const key = threadKey(machineId, thread.id)
+  const kept = recent.get(key)
+  if (kept) { recent.delete(key); recent.set(key, kept) }
+  else recent.set(key, { machineId, thread: thread.id, hidden: Boolean(thread.hidden), release: holdThread(machineId, thread.id) })
+  for (const [oldest, { release }] of recent) {
+    if (recent.size <= RECENT_THREADS) break
+    recent.delete(oldest)
+    release()
+  }
+  follow()
+}
+
+/** Let a recent thread's watch go now (archived, say). */
+export function forgetThread(machineId: MachineId, thread: string) {
+  const key = threadKey(machineId, thread)
+  recent.get(key)?.release()
+  recent.delete(key)
+}
+
+/** The threads whose watches are kept, oldest first (`machine\0thread`). */
+export const warmThreads = () => [...recent.keys()]
+
+/**
+ * The window going (a test's window unmounted): every thread kept or preloaded let go, and every answer kept dropped,
+ * as a real window's go with its page.
+ */
+export function resetClient() {
+  for (const { release } of recent.values()) release()
+  recent.clear()
+  for (const release of [...preloads]) release()
+  following?.()
+  following = undefined
+  methodCache.clear()
+}
+
+/** While any thread is kept: let go those of a machine that disconnects, and those that leave their machine's list. */
+function follow() {
+  if (following) return
+  following = window.superego.onEvent((event) => {
+    if (event.method === '$machines') {
+      const on = new Set((event.params as MachineEntry[]).filter((m) => m.state === 'connected').map((m) => m.id))
+      for (const kept of [...recent.values()]) if (!on.has(kept.machineId)) forgetThread(kept.machineId, kept.thread)
+    } else if (event.method === 'threads.changed') {
+      // After the lists' own watches have folded it in.
+      queueMicrotask(() => {
+        for (const kept of [...recent.values()]) {
+          if (kept.machineId !== event.machine) continue
+          const list = watched<ThreadInfo[]>(kept.machineId, 'threads.watch', kept.hidden ? { hidden: true } : {})
+          if (list && !list.some((t) => t.id === kept.thread)) forgetThread(kept.machineId, kept.thread)
+        }
+      })
+    }
+  })
+}
+
+/** How many threads pointed at are watched ahead at once: another pointed at lets the first of them go. */
+const PRELOADS = 2
+const preloads: (() => void)[] = []
+
+/**
+ * A thread pointed at (its row in the sidebar), about to be shown: its transcript watched ahead, until the returned
+ * function lets it go. At most `PRELOADS` at once, the oldest let go for a new one.
+ */
+export function preloadThread(machineId: MachineId, thread: string): () => void {
+  const release = holdThread(machineId, thread)
+  const done = () => {
+    const at = preloads.indexOf(done)
+    if (at >= 0) preloads.splice(at, 1)
+    release()
+  }
+  preloads.push(done)
+  while (preloads.length > PRELOADS) preloads[0]!()
+  return done
+}
+
+/** How long something pointed at waits before it's preloaded, and how long it's kept after the pointer leaves. */
+const DWELL = 100
+const LINGER = 5_000
+
+/**
+ * Preload something as the pointer rests on it (its row): `preload` is called once the pointer has stayed `DWELL` ms,
+ * and what it returns (a release) a while after the pointer leaves, or as the component goes. Undefined: nothing to
+ * preload (its machine not connected, say). Spread what it returns on the element.
+ */
+export function useHoverPreload(preload: (() => (() => void) | void) | undefined) {
+  const latest = useRef(preload)
+  latest.current = preload
+  const timers = useRef<{ dwell?: ReturnType<typeof setTimeout>; linger?: ReturnType<typeof setTimeout>; release?: (() => void) | undefined; held: boolean }>({ held: false })
+  const letGo = () => {
+    const t = timers.current
+    clearTimeout(t.dwell); clearTimeout(t.linger)
+    t.release?.()
+    timers.current = { held: false }
+  }
+  useEffect(() => letGo, [])
+  return useMemo(() => ({
+    onPointerEnter() {
+      const t = timers.current
+      clearTimeout(t.linger)
+      if (t.held || !latest.current) return
+      clearTimeout(t.dwell)
+      t.dwell = setTimeout(() => {
+        t.held = true
+        t.release = latest.current?.() ?? undefined
+      }, DWELL)
+    },
+    onPointerLeave() {
+      const t = timers.current
+      clearTimeout(t.dwell)
+      if (t.held) t.linger = setTimeout(letGo, LINGER)
+    },
+  }), [])
+}
 
 /** Who is using a machine now: its daemon's clients, and why asking failed. */
 export const useClients = (machineId: MachineId, connected: boolean) =>

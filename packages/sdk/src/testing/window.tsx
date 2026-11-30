@@ -9,7 +9,7 @@ import {
 } from '@superego/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superego/app/shared'
 import {
-  bound, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetProfileUi, spaceFor,
+  bound, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi, spaceFor,
   scopedViews, seenIn, setLocalState, NO_SECTIONS, startingWith, Shell as Window, ShellStateProvider, Slot, SpaceMain, toolRow, urlKind, ViewScopeProvider, useAllThreads, useMachines, useSelection, useSpace, useWindowContext, windowRegistry,
   type BehaviourSlot, type SpaceAt, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superego/app/internals'
@@ -705,8 +705,9 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       for (const off of offs) off()
       // Every profile's UI torn down; the app's extensions with the registry.
       registry.teardown()
-      // The next window fetches its profiles' UI afresh.
+      // The next window fetches its profiles' UI afresh, and keeps no thread or answer of this one's.
       resetProfileUi()
+      resetClient()
       if (profile) mountedProfiles.splice(mountedProfiles.lastIndexOf(profile.ref), 1)
       letGoOfDom()
     },

@@ -11,8 +11,8 @@
 //   shows what that lets through, its heading what the narrowing calls itself, and at its end what it hides instead of
 //   the archived. Pinned rows are dragged to reorder them, and a
 //   project's row dragged among them is pinned there. Pointed at or focused for a moment, a row (or a rail's dot) shows
-//   a card of its thread (card.tsx). On a phone, a search field under its title narrows it to the threads that match,
-//   archived ones too, as ⌘L finds them
+//   a card of its thread (card.tsx); pointed at, its transcript is watched ahead. On a phone, a search field under its
+//   title narrows it to the threads that match, archived ones too, as ⌘L finds them
 // - details (`threads.details`): what the thread runs with, spent and touched, then what other extensions say of it (the
 //   `details.section` slot: its MCP servers, say); beside it or not, ⌘I
 // - the model (`threads.model`), in the title bar: its provider's mark, a button that shows or hides the details, and
@@ -20,7 +20,7 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  call, defineAction, defineUiExtension, fold, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut,
+  call, defineAction, defineUiExtension, fold, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
 import { rollup, statusLabel, statusShape, unread, type ThreadInfo } from '@superego/protocol'
@@ -349,6 +349,8 @@ function ThreadRow({ machine, thread, selected, row, where, className = '', ...d
   const narrow = useNarrow()
   const finger = useCoarse()
   const badges = <Slot name="thread.badge" props={{ machine, thread }} />
+  // Pointed at for a moment, its transcript is watched ahead, so selecting it draws it at once.
+  const hover = useHoverPreload(machine.state === 'connected' && !selected && !thread.archived ? () => preloadThread(machine.id, thread.id) : undefined)
   const swipe = useRowSwipe({
     on: narrow && finger,
     leading: [{ id: 'pin', label: on ? 'Unpin' : 'Pin', icon: on ? PushPinSlashIcon : PushPinIcon, tone: 'pin', run: pin }],
@@ -366,7 +368,7 @@ function ThreadRow({ machine, thread, selected, row, where, className = '', ...d
             {...swipe.rowProps} className={`${level ? 'threads-child' : ''} ${row?.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''} ${className}`} {...(level ? { style: { '--depth': level } as CSSProperties } : {})}
             onDragStart={(event) => { event.dataTransfer.setData(DRAGGED, JSON.stringify(at)); event.dataTransfer.effectAllowed = 'move' }}
             trailing={(row?.folded && rolledUp([thread, ...row.tucked])) || <RowEnd thread={thread} />}
-            onClick={() => select(at)}>
+            onClick={() => select(at)} {...hover}>
             <span className={`threads__title ${unread(thread) ? 'is-unread' : ''}`}>{thread.title}</span>
             {row?.fold && <Caret fold={row.fold} folded={row.folded} tucked={row.tucked} label={thread.title} />}
             {on && !where && <PushPinIcon className="threads__pin" size={11} weight="fill" aria-label="Pinned" />}

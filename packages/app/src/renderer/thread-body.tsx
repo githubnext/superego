@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import type { ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { machine as client, useThreadView } from './client.ts'
+import { machine as client, keepThreadWarm, useThreadView } from './client.ts'
 import { Images, imagesIn } from './Markdown.tsx'
 import { collector, LinkPlace, useLinkPlace, type LinkPlaceValue } from './links.tsx'
 import { Transcript } from './transcript.tsx'
@@ -18,7 +18,10 @@ const isAway = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHe
 
 /** A thread's transcript and composer. Also what a "thread" pane draws. */
 export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
-  const watched = useThreadView(machine.id, machine.state === 'connected', thread.id)
+  const connected = machine.state === 'connected'
+  const watched = useThreadView(machine.id, connected, thread.id)
+  // Kept watched after it's put away, as one of the threads shown lately: going back to it draws it at once.
+  useEffect(() => { if (connected) keepThreadWarm(machine.id, thread) }, [machine.id, thread.id, thread.archived, connected])
   const live = watched?.docs['pi.live'] as LiveState | undefined
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)

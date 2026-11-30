@@ -265,7 +265,10 @@ type LevelProps = {
 /** One folder's rows in a folder pane, read from the thread's machine as it's shown: folders first, then files. */
 function FolderLevel(props: LevelProps & { path: string }) {
   const { machine, thread, path, depth, made, isOpen, toggle, pick, selected, select, startNaming, naming } = props
-  const { data, error } = useMethod<FolderEntries>(machine, ENTRIES, { thread: thread.id, path }, { refresh: `${thread.activeAt}/${made}` })
+  const { data, error, refetch } = useMethod<FolderEntries>(machine, ENTRIES, { thread: thread.id, path }, { refresh: thread.activeAt })
+  // Something made here: read again at once, not throttled as the thread's moving on is.
+  const madeWas = useRef(made)
+  useEffect(() => { if (madeWas.current !== made) { madeWas.current = made; refetch() } }, [made])
   useEffect(() => { if (error) console.error(`files: couldn't read ${path || thread.cwd}`, error) }, [error, path, thread.cwd])
   const indent = { paddingLeft: 12 + depth * 12 }
   const field = naming?.in === path && <NameField key="naming" depth={depth} folder={naming.folder} create={naming.create} cancel={naming.cancel} />

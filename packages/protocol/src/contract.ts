@@ -141,11 +141,14 @@ import type { ExtensionAbout } from './app.ts'
  * `RailButton`'s; `Popover`'s `tooltipKind`; `useShortcut(id, machine)` finds a machine's action's.
  * 5.33: the daemon half's `complete({ thread?, tier?, system, prompt, maxTokens?, signal?, timeout? })`, a model asked
  * once outside any turn, on the Quick model (`agent.quick`), a light one of the thread's provider, or the thread's own.
+ * 5.34: preloading: the UI half's `preloadMethod(machine, method, params)` (an answer fetched ahead into the window's
+ * cache, which `useMethod` shows at once, then asks again behind; its `throttleMs`), and a pane kind's `preload`, called
+ * as the pane picker points at it.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.33.0'
+export const EXTENSION_API = '5.34.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

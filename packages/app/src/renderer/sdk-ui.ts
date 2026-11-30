@@ -26,7 +26,7 @@ export type { ImageItem } from './images.tsx'
 export type { Theme, SyntaxRole, TerminalRole, Appearance, Color } from '@superego/ui/themes'
 
 // Reaching machines and the window: calls, live values, threads, the selection, features and versions.
-export { useValue, useMethod, call, has, version, useAppSetting, type MethodState } from './client.ts'
+export { useValue, useMethod, preloadMethod, call, has, version, useAppSetting, type MethodState } from './client.ts'
 export { useMachines, useThreads, useAllThreads, useSelection, useProjects, type Selection } from './state.tsx'
 export type { Project } from './projects.ts'
 export { useDispatch } from './Shell.tsx'

@@ -160,6 +160,11 @@ export type PaneKind = {
    * where there's that. Never under 380 either way; a pane dragged keeps its own.
    */
   defaultWidth?: number | ((room: number) => number)
+  /**
+   * Pointed at in the pane picker (opened without params): fetch what it will show (`preloadMethod`), so it opens with
+   * it. (API ^5.34)
+   */
+  preload?: (where: { machine: MachineEntry; thread: ThreadInfo }) => void
 }
 
 /** What a space gets: where and what it was opened with, the thread docked to it, and a way to show another of its kind. */

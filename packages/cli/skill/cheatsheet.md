@@ -50,7 +50,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `style(css)` → remove | CSS scoped to what this profile draws ([Styling](ui.md#styling)); an app extension's styles the window |
 | `theme({ id, name, appearance, syntax, terminal, ui, accent })` | a theme in Settings → Appearance ([Themes](ui.md#themes)) |
 | `appSetting(key)` | an app setting now, outside React |
-| `pane(kind, { title, component, icon, file, menu, opens, fallback, folders, urls, defaultWidth })` | a pane kind; `opens`, `folders`, `urls`: what a thread names opens in it; `fallback`: any file; `defaultWidth` (API ^5.29): how wide it starts, px or `(room) => px` ([widths](window.md#pane-widths)) |
+| `pane(kind, { title, component, icon, file, menu, opens, fallback, folders, urls, defaultWidth, preload })` | a pane kind; `opens`, `folders`, `urls`: what a thread names opens in it; `fallback`: any file; `defaultWidth` (API ^5.29): how wide it starts, px or `(room) => px` ([widths](window.md#pane-widths)); `preload` (API ^5.34): fetch ahead as the pane picker points at it |
 | `space(kind, { title, component, icon, match, params, about, profile, agent })` | fills the main area, a thread docked beside ([Spaces](window.md#spaces)); app extensions and global profiles |
 | `tool(name, { icon, verbs, subject, stat, meta, body, phrase, file, weight }, { fold })` | how a tool's calls look, described ([Tool rows](ui.md#tool-rows)) |
 | `tool(name, Component, { fold, group })` | drawn whole; `fold: false` shows them outside the run's fold; `group` (API ^5.24) draws a run's calls together past a count |
@@ -73,7 +73,7 @@ Names: everything is `<extension>.<something>`, except tools and pane kinds.
 
 In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useAllThreads`, `useProjects`,
 `useSelection`, `useMachines` ([Reading threads](ui.md#reading-threads)), `useValue(machine, key, { scope })`,
-`useMethod(machine.id, method, params, { enabled, refresh })`, `useDispatch`, `call`, `has(machine, 'ext:x@^1.2')`
+`useMethod(machine.id, method, params, { enabled, refresh, throttleMs })`, `preloadMethod(machine.id, method, params)` (API ^5.34), `useDispatch`, `call`, `has(machine, 'ext:x@^1.2')`
 (set up and on there, at a version; UI-only extensions never appear), `version(machine, 'x')`; `<PaneHeader>`,
 `<PaneNote>`, `<PaneButton>`, `<PaneAction>`, `<PaneItem>`, `<PaneTabs>`, `<PaneToolbar>` (API ^5.31: a header's items giving way to its ···, [window.md](window.md#a-panes-header)), `<PaneMessage>`, `useTabNote`, `useTabGlyph`, `usePaneMention` (API ^5.23: Add to message in its header); `<HeaderChip menu?>` (API ^5.17 `menu`: `<ThreadMenuItem>`s), `<ThreadBadge>`, `<Chip>`,
 `<RailButton>`, `factsOf(thread, name)`; `<ThreadRef machine id>`; `transcriptLinks(machine, thread)`; `<Picker>`;

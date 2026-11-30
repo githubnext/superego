@@ -41,6 +41,8 @@
 - Point at the Threads button to see whether the sidebar is shown or hidden.
 - Starring a model in a model menu no longer moves it while the menu is open, so a misclick is undone in place.
 - Choose a **Quick model** in Settings → Model for quick side tasks, like suggesting what to send next. Left on Automatic, they use a light model of the thread's provider (Haiku, Flash, mini) when there is one.
+- Going back to a thread you had open lately shows it at once, without "Loading…", and pointing at one in the sidebar gets it ready.
+- Panes such as Changes, data views and pull requests reopen with what they showed last while it's brought up to date; Changes opens ready when pointed at in the pane picker, and no longer runs git on every step of a working thread.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
@@ -58,6 +60,7 @@
 - Extensions (API 5.31): a pane's header items give way short of room: `PaneAction`, `PaneItem` and `PaneTabs`, each with a `priority`; `PaneToolbar` for a bar of a pane's own.
 - Extensions (API 5.32): `IconButton` and `RailButton` show their `label` as a tooltip with `keys`; `Tooltip` takes `kind` (`label` or `detail`) and `keys`; `useShortcut` takes a machine for its actions.
 - Extensions (API 5.33): `superego.complete({ system, prompt, tier })` asks a model once, outside any turn, on the Quick model or the thread's own.
+- Extensions (API 5.34): `useMethod` keeps answers for the window, showing one asked before at once while it asks again, and calls for `refresh` at most once a second (`throttleMs`); `preloadMethod` and a pane kind's `preload` fetch ahead.
 - Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.

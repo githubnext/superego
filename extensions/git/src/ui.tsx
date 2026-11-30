@@ -8,7 +8,7 @@
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
+  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
   useTabNote, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superego/app/ui'
 import { ArrowClockwiseIcon, ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, Menu } from '@superego/ui'
@@ -21,7 +21,11 @@ import {
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    superego.pane(CHANGES, { title: 'Changes', icon: ArrowsLeftRightIcon, component: ChangesPane, menu: true })
+    superego.pane(CHANGES, {
+      title: 'Changes', icon: ArrowsLeftRightIcon, component: ChangesPane, menu: true,
+      // Opened from the menu, it measures from the folder's default base: the params it asks with then.
+      preload: ({ machine, thread }) => void preloadMethod(machine.id, DIFF, { thread: thread.id }),
+    })
     // On the mat beside a thread with no pane open, its changes (after its pull request and a dev server).
     superego.paneSuggestion(useChangesSuggestion, { order: 30 })
     superego.action(defineAction({
