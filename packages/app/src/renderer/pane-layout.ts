@@ -10,6 +10,40 @@ export const END = 20
 /** The last column's handle dragged within this of where it fills the rest: it does again (no width of its own). */
 export const SNAP = 12
 
+/** A handle dragged to within this of the scrolling part of the row's edge (or past it): the row scrolls on, as selecting text does. */
+export const EDGE = 24
+/** How far it scrolls a frame with the pointer at the edge itself; past it, faster, as far as twice. Never under 2px: each frame's step shows (widths are kept rounded). */
+export const EDGE_SPEED = 16
+
+/**
+ * How far the row scrolls this frame while a handle is dragged, pressed at `from` and now at `x`, the row's scrolling
+ * part running from `left` to `right`: on toward the edge it's been dragged to within EDGE of (or past), the faster the
+ * nearer; else not at all. Only toward the way it's dragged, so a handle pressed already near an edge doesn't set off.
+ */
+export function edgeScroll(x: number, from: number, left: number, right: number): number {
+  const speed = (depth: number) => Math.max(2, Math.round(EDGE_SPEED * Math.min(2, depth / EDGE)))
+  if (x > from && x > right - EDGE) return speed(x - (right - EDGE))
+  if (x < from && x < left + EDGE) return -speed(left + EDGE - x)
+  return 0
+}
+
+/** How long the row of columns `widths` is: each column and the room after it. */
+export const rowLength = (widths: number[]) => widths.reduce((sum, width) => sum + width + GAP, 0)
+
+/**
+ * The room past the last handle: END; while a column is dragged, also what the row has lost since it was longest
+ * (`held`; its `length` now), so it never gets shorter under the pointer: at the end of its scroll, the scroll would
+ * give way and every column jump under the handle.
+ */
+export const tailWidth = (length: number, held: number | undefined) => END + Math.max(0, (held ?? length) - length)
+
+/**
+ * Where the row, scrolled `scrollLeft`, eases to as a drag ends and the room it held past the end (`slack`) goes: as it
+ * is if that's not in view, else back by as much of it as is, so it ends at the row's end again.
+ */
+export const settledScroll = (scrollLeft: number, scrollWidth: number, clientWidth: number, slack: number) =>
+  Math.min(scrollLeft, Math.max(0, scrollWidth - slack - clientWidth))
+
 /**
  * The thread's width beside its panes until it's dragged: `reading`, its text column and the margins either side (from
  * the stylesheet, see useColumnWidths). Short of room for that and a pane MIN_COLUMN wide, it gives way to the pane, as
@@ -107,10 +141,11 @@ export function keptWidths(room: number, shares: (number | undefined)[], reading
 
 /**
  * The last column's share once its handle is dragged to `width`: none (its default again) within SNAP of `fill`, what
- * it's shown at not dragged; else its own, wider (the row scrolls) or narrower.
+ * it's shown at not dragged (no `fill`: no snapping, as while the row scrolls on); else its own, wider (the row
+ * scrolls) or narrower.
  */
-export function endShare(width: number, room: number, fill: number): number | undefined {
-  return Math.abs(width - fill) <= SNAP ? undefined : Math.min(1, Math.max(0.15, width / Math.max(1, room)))
+export function endShare(width: number, room: number, fill: number | undefined): number | undefined {
+  return fill !== undefined && Math.abs(width - fill) <= SNAP ? undefined : Math.min(1, Math.max(0.15, width / Math.max(1, room)))
 }
 
 /**

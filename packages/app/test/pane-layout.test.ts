@@ -1,6 +1,6 @@
 // The pane row's arithmetic: column widths kept, scrolled and stacked, and which pane a stack shows.
 import { describe, expect, it } from 'vitest'
-import { arranged, columnShares, dropIndex, endShare, frontOf, GAP, keepInWindow, keptWidths, MIN_COLUMN, moved, placeAmong, scrollWidths, slideOf, SNAP, stackWidths, thumbAt, windowFactor } from '../src/renderer/pane-layout.ts'
+import { arranged, columnShares, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, endShare, frontOf, GAP, keepInWindow, keptWidths, MIN_COLUMN, moved, placeAmong, rowLength, scrollWidths, settledScroll, slideOf, SNAP, stackWidths, tailWidth, thumbAt, windowFactor } from '../src/renderer/pane-layout.ts'
 
 describe('widths kept with the thread', () => {
   // A window 1400 wide, its row (the sidebar beside) leaving the columns 1000 between them.
@@ -142,6 +142,54 @@ describe('scrolled', () => {
 
   it('never makes a column wider than the room', () => {
     expect(scrollWidths(300, [0.5, undefined], READING)).toEqual([300, 300])
+  })
+
+  it('does not snap the last column while the row scrolls on', () => {
+    expect(endShare(600 + SNAP, 1200, undefined)).toBe(0.51)
+  })
+})
+
+describe('dragging a handle along a scrolling row', () => {
+  // What scrolls: from 800 to 1600 (beside a thread kept in view), a handle pressed at 1570.
+  const [left, right, from] = [800, 1600, 1570]
+
+  it('scrolls on only once the handle is dragged to near the edge, the way it was dragged', () => {
+    // Pressed already within EDGE of the edge: nothing until it's dragged toward it.
+    expect(edgeScroll(from, from, left, right)).toBe(0)
+    expect(edgeScroll(from - 4, from, left, right)).toBe(0)
+    expect(edgeScroll(right - EDGE - 1, 1000, left, right)).toBe(0)
+    // Dragged on toward it: faster the nearer, at the edge itself EDGE_SPEED a frame, past it as far as twice that.
+    const near = edgeScroll(right - EDGE / 2, 1000, left, right)
+    expect(near).toBeGreaterThan(0)
+    expect(edgeScroll(right, 1000, left, right)).toBe(EDGE_SPEED)
+    expect(edgeScroll(right, 1000, left, right)).toBeGreaterThan(near)
+    expect(edgeScroll(right + 500, 1000, left, right)).toBe(2 * EDGE_SPEED)
+    // Just inside, never less than a step that shows.
+    expect(edgeScroll(right - EDGE + 0.1, 1000, left, right)).toBe(2)
+  })
+
+  it('scrolls back near the start of what scrolls, dragged that way', () => {
+    expect(edgeScroll(left + EDGE + 1, from, left, right)).toBe(0)
+    expect(edgeScroll(left, from, left, right)).toBe(-EDGE_SPEED)
+    expect(edgeScroll(0, from, left, right)).toBe(-2 * EDGE_SPEED)
+    // Not dragged that way: pressed there and dragged right, it doesn't.
+    expect(edgeScroll(left + 4, left + 2, left, right)).toBe(0)
+  })
+
+  it('keeps the row from getting shorter while a handle is dragged, and lets it go after', () => {
+    const widths = [760, 380, 380, 380]
+    expect(rowLength(widths)).toBe(1900 + 4 * GAP)
+    // Not dragging: the room past the last handle, END.
+    expect(tailWidth(1000, undefined)).toBe(END)
+    // Dragged 120 narrower than the row was at its longest: as much more, so its scroll doesn't give way.
+    expect(tailWidth(1880, 2000)).toBe(END + 120)
+    expect(tailWidth(2100, 2000)).toBe(END)
+    // Let go with 120 held at the end of the scroll: it eases back by that; with some of it out of view, by what's in view.
+    expect(settledScroll(1000, 2600, 1480, 120)).toBe(1000)
+    expect(settledScroll(1120, 2600, 1480, 120)).toBe(1000)
+    expect(settledScroll(1060, 2600, 1480, 120)).toBe(1000)
+    expect(settledScroll(900, 2600, 1480, 120)).toBe(900)
+    expect(settledScroll(50, 1000, 1480, 120)).toBe(0)
   })
 })
 

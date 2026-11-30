@@ -100,6 +100,64 @@ await openApp({ name: 'panes', timeout: 240_000 }, async (t) => {
   await until(`document.querySelector('[data-column="${folder}"]').offsetWidth >= ${before} + 90`, 'the last pane dragged wider again')
   await run(`${handle}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${before}`, 'the last pane put back')
+  await t.settled()
+  // One long drag of the last handle out to the window's edge and held there: the row scrolls on as the pane grows, the
+  // handle under the pointer all the way, every frame (no jitter, no long frames). Then back the same way, let go near
+  // where it fills the rest: it does, and the row eases back to its end.
+  const longDrag = (to, stop, fills = -1) => run(`(async () => {
+    const p = document.querySelector('.panes'), col = document.querySelector('[data-column="${folder}"]'), h = ${handle}
+    const frame = () => new Promise(requestAnimationFrame)
+    const at = () => { const r = h.getBoundingClientRect(); return r.left + r.width / 2 }
+    const y = h.getBoundingClientRect().top + 100
+    const send = (type, x) => (type === 'pointerdown' ? h : window).dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType: 'mouse', clientX: x, clientY: y }))
+    const long = []
+    const observer = new PerformanceObserver((list) => long.push(...list.getEntries().map((e) => Math.round(e.duration))))
+    observer.observe({ type: 'long-animation-frame' })
+    let x = at(), frames = 0, off = 0, gap = 0, last = performance.now(), still = 0, was = col.offsetWidth
+    const start = { width: was, scroll: p.scrollLeft }
+    send('pointerdown', x)
+    // Along to where it's going, 6px a frame; there, held until ${stop}.
+    while (frames < 900) {
+      const next = ${to} > x ? Math.min(${to}, x + 6) : Math.max(${to}, x - 6)
+      if (next !== x) { x = next; send('pointermove', x) }
+      await frame(); await frame(); frames++
+      const now = performance.now(); gap = Math.max(gap, now - last); last = now
+      // Under the pointer while it grows or shrinks: not once it's as wide as it goes (the pointer past it), nor where
+      // it snaps to filling the rest (\`fills\`, within SNAP of the pointer).
+      if (col.offsetWidth !== was && !(${stop}) && col.offsetWidth !== ${fills}) off = Math.max(off, Math.abs(at() - x))
+      still = col.offsetWidth === was ? still + 1 : 0
+      was = col.offsetWidth
+      if (${stop} || still > 20) break
+    }
+    const end = { width: col.offsetWidth, handle: Math.round(at()), x, scroll: p.scrollLeft }
+    send('pointerup', x)
+    observer.disconnect()
+    return { start, end, frames, off: Math.round(off * 10) / 10, gap: Math.round(gap), long, edge: p.getBoundingClientRect().right }
+  })()`)
+  await t.resize(1920, 1000)
+  await t.settled()
+  const atEnd = `(() => { const p = document.querySelector('.panes'), h = ${handle}.getBoundingClientRect(); return Math.abs(p.scrollLeft - (p.scrollWidth - p.clientWidth)) < 1 && document.querySelector('.panes__tail').offsetWidth === 20 && p.getBoundingClientRect().right - h.right >= 16 })()`
+  await until(atEnd, 'the row at its end, the last handle in view')
+  // Out to the window's edge and held there, until it's as wide as it goes: what's in view beside the thread.
+  const edge = await run(`document.querySelector('.panes').getBoundingClientRect().right - 2`)
+  const widest = await run(`Math.round(document.querySelector('.panes').getBoundingClientRect().right - document.querySelector('.panes__gap--thread').getBoundingClientRect().right - 8)`)
+  const out = await longDrag(edge, `col.offsetWidth >= ${widest}`)
+  console.log('panes: one long drag out:', JSON.stringify(out), 'widest', widest)
+  if (out.end.width !== widest || widest < out.start.width + 300) t.fail(`one long drag: the last pane ${out.start.width} → ${out.end.width}, not ${widest}`)
+  if (out.off > 2) t.fail(`one long drag: the handle ${out.off}px from the pointer at worst`)
+  if (out.end.scroll <= out.start.scroll + 150) t.fail(`one long drag: the row scrolled only ${out.start.scroll} → ${out.end.scroll}`)
+  if (out.long.some((ms) => ms > 100)) t.fail(`one long drag: long frames ${out.long}`)
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${out.end.width}`, 'one long drag: the width it was let go at, kept')
+  await t.settled()
+  if (await lastWidth() !== out.end.width) t.fail(`one long drag: kept ${await lastWidth()}, not ${out.end.width}`)
+  await both('scroll-end-dragged')
+  // Back, to within a few px of where it fills the rest: the handle under the pointer, room opening past the end.
+  const back = await longDrag(out.end.handle - (out.end.width - out.start.width) - 6, 'false', out.start.width)
+  console.log('panes: one long drag back:', JSON.stringify(back))
+  if (back.off > 2) t.fail(`dragged back: the handle ${back.off}px from the pointer at worst`)
+  if (back.long.some((ms) => ms > 100)) t.fail(`dragged back: long frames ${back.long}`)
+  await until(`document.querySelector('[data-column="${folder}"]').offsetWidth === ${out.start.width}`, 'dragged back: it fills the rest again')
+  await until(atEnd, 'dragged back: the row eased back to its end')
   await t.resize(1300, 820)
   // Kept in view: the thread still at the start with the last pane focused, the pane whole beside it, the first pane
   // scrolled under it (away, on the strip), the thread's tab not.

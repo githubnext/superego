@@ -38,7 +38,7 @@ import { FileEditor } from './file-editor.tsx'
 import { HeaderSlot } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion } from './focus.ts'
-import { arranged, columnShares, dropIndex, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, thumbAt, windowFactor, keepInWindow, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, columnShares, dropIndex, edgeScroll, END, endShare, frontOf, GAP, keptWidths, moved, placeAmong, roomFor, scrollWidths, slideOf, stackWidths, thumbAt, windowFactor, keepInWindow, rowLength, settledScroll, tailWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { OverflowBox, OverflowRow, PRIORITY, useOverflowItem } from './overflow.tsx'
@@ -122,7 +122,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     })
   }
   const keptHere = inWindow[threadKey] ?? {}
-  const { rowWidth, widths, threadWidth, stackWidth, drag, reset } = useColumnWidths(row, {
+  const { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset } = useColumnWidths(row, {
     scope: threadKey, keys, stacked, narrow, kept,
     saved: withThread
       ? [{ width: thread.width, lastWidth: thread.lastWidth }, ...panes.map((pane) => ({ width: pane.width, lastWidth: pane.lastWidth }))]
@@ -388,7 +388,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           )
         })}
         {stacked && <div className="panes__end" aria-hidden />}
-        {!stacked && !narrow && panes.length > 0 && <div className="panes__tail" style={{ width: END, order: orderOf(panes.length + 1) }} aria-hidden />}
+        {!stacked && !narrow && panes.length > 0 && <div className="panes__tail" style={{ width: tail, order: orderOf(panes.length + 1) }} aria-hidden />}
       </div>
     </div>
   )
@@ -461,6 +461,20 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
     : stacked ? [threadWidth, ...keys.slice(1).map(() => stackWidth)]
     : layout(room, shares, reading)
 
+  // While a column is dragged, the row never gets shorter (see tailWidth): the room past the end holds what it's lost
+  // since it was longest, until the drag ends and the row eases back to its end.
+  const [holding, setHolding] = useState<string>()
+  const held = useRef(0)
+  // The latest drag's settling: only it lets the room go.
+  const settling = useRef(0)
+  const length = rowLength(widths)
+  const holds = holding === scope && !stacked && !narrow
+  const tail = holds ? tailWidth(length, held.current) : END
+  useLayoutEffect(() => { if (holds) held.current = Math.max(held.current, length) })
+  // What's shown, for a drag to see what its last step did.
+  const shown = useRef(widths)
+  shown.current = widths
+
   // Kept with the thread, a factor of the window's width; shown so meanwhile. Saving failed, what the thread keeps again.
   const keep = (index: number, width: number | undefined) => {
     const next = { scope, column: keys[index]!, last: index === last, width }
@@ -471,39 +485,108 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
   // The gap after a column resizes it (`index`), kept for next time as a factor of the window's width. The last one's,
   // dragged to about where it fills the rest, does again; past it, it's wider and the row scrolls. Shown as it's
   // dragged, kept once it's let go. A double click puts any back as it was.
+  //
+  // The handle stays under the pointer: a column that scrolls with the row (all but the thread kept in view) is as wide
+  // as the pointer's way along the row says, the row's scroll counted in. Dragged to the edge of what's in view (or
+  // past it), the row scrolls on, as it does selecting text, the column growing (or shrinking) with it: its far side
+  // goes out of view and the handle stays put under the pointer, in one drag however far. The row never gets shorter
+  // meanwhile (see tailWidth), so its scroll never gives way under the handle.
   const drag = (index: number) => (event: React.PointerEvent) => {
-    if (event.button !== 0) return
+    const el = row.current
+    if (event.button !== 0 || !el) return
     const startX = event.clientX
     const start = widths[index]!
     // Where the last one fills the rest: as it's shown with no width of its own.
     const fill = layout(room, [...shares.slice(0, last), undefined], reading)[last]!
     const column = keys[index]!
     const isLast = index === last
+    const follows = !stacked && !narrow && !(kept && index === 0)
+    const startScroll = el.scrollLeft
+    // The part of the row that scrolls: beside the thread kept in view (its handle stands still), else all of it.
+    const box = el.getBoundingClientRect()
+    const left = kept ? el.querySelector('.panes__gap--thread')?.getBoundingClientRect().right ?? box.left : box.left
+    let x = startX
+    let scroll = startScroll
     let width: number | undefined = savedOf(index)[isLast ? 'lastWidth' : 'width']
     let moved = false
-    dragging.current = true
-    const move = (e: PointerEvent) => {
-      const px = start + e.clientX - startX
-      const share = isLast ? endShare(px, room, fill) : Math.min(0.85, Math.max(0.15, px / Math.max(1, room)))
-      width = share === undefined ? undefined : windowFactor(share * room, windowWidth)
+    let frame = 0
+    // The width for the pointer where it is and the row scrolled `to`: snapping to where the last fills the rest,
+    // unless the row's scrolling on (it'd stop it there).
+    const widthAt = (to: number, snap: boolean) => {
+      const px = start + x - startX + (follows ? to - startScroll : 0)
+      const share = isLast ? endShare(px, room, snap ? fill : undefined) : Math.min(0.85, Math.max(0.15, px / Math.max(1, room)))
+      return share === undefined ? undefined : windowFactor(share * room, windowWidth)
+    }
+    const show = (next: number | undefined) => {
+      if (moved && next === width) return
+      width = next
       moved = true
       setDraft({ scope, column, last: isLast, width })
+    }
+    // A frame of scrolling on, while the pointer's at the edge: the column a step wider (or narrower) and the row
+    // scrolled by as much, drawn together. Once the column goes no further, it waits for the pointer to move.
+    const tick = () => {
+      frame = 0
+      const by = edgeScroll(x, startX, left, box.right)
+      if (!by) return
+      const before = shown.current[index]
+      flushSync(() => show(widthAt(scroll + by, false)))
+      if (shown.current[index] === before) { flushSync(() => show(widthAt(scroll, false))); return }
+      el.scrollLeft = scroll + by
+      const asked = scroll + by
+      scroll = el.scrollLeft
+      if (scroll !== asked) flushSync(() => show(widthAt(scroll, false)))
+      frame = requestAnimationFrame(tick)
+    }
+    const move = (e: PointerEvent) => {
+      x = e.clientX
+      if (follows && !frame && edgeScroll(x, startX, left, box.right)) frame = requestAnimationFrame(tick)
+      show(widthAt(scroll, !frame))
+    }
+    // Scrolled meanwhile (a wheel, a trackpad): the handle still under the pointer.
+    const scrolled = () => {
+      if (el.scrollLeft === scroll) return
+      scroll = el.scrollLeft
+      if (follows) show(widthAt(scroll, !frame))
     }
     const root = document.documentElement
     const up = () => {
       root.classList.remove('is-resizing-columns')
-      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
+      el.removeEventListener('scroll', scrolled)
+      cancelAnimationFrame(frame)
       dragging.current = false
-      if (moved) keep(index, width)
+      // Drawn before the row settles, which measures it: let go within SNAP of where it fills the rest, it does.
+      if (moved) flushSync(() => { show(widthAt(scroll, true)); keep(index, width) })
+      settle()
     }
+    // Let go, the room held past the end goes; in view, the row eases back to its end first.
+    const settle = () => {
+      const slack = Math.max(0, (el.querySelector<HTMLElement>(':scope > .panes__tail')?.offsetWidth ?? END) - END)
+      const to = settledScroll(el.scrollLeft, el.scrollWidth, el.clientWidth, slack)
+      const mine = ++settling.current
+      const done = () => { if (!dragging.current && settling.current === mine) setHolding((now) => now === scope ? undefined : now) }
+      if (to >= el.scrollLeft - 0.5) return done()
+      el.addEventListener('scrollend', done, { once: true })
+      // Should the easing not end (taken over, or never begun), the room goes anyway.
+      setTimeout(done, 1000)
+      el.scrollTo({ left: to, behavior: 'smooth' })
+    }
+    // Pressed again as the row eases back from the last: it stops where it is, holding the room it has still.
+    if (holding === scope) el.scrollTo({ left: el.scrollLeft, behavior: 'instant' })
+    else held.current = length
+    setHolding(scope)
+    dragging.current = true
     root.classList.add('is-resizing-columns')
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    el.addEventListener('scroll', scrolled, { passive: true })
     event.preventDefault()
     event.stopPropagation()
   }
   const reset = (index: number) => keep(index, undefined)
-  return { rowWidth, widths, threadWidth, stackWidth, drag, reset }
+  return { rowWidth, widths, tail, threadWidth, stackWidth, drag, reset }
 }
 
 /** Whether a pane's title is a file's name, as its kind says. */
