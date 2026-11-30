@@ -26,7 +26,9 @@ for (const path of [...sources, 'node_modules/.pnpm/lock.yaml'].sort()) {
 const inputs = hash.digest('hex')
 
 const [built, wrote] = existsSync(STAMP) ? readFileSync(STAMP, 'utf8').split('\n') : []
-if (built === inputs && wrote === outputs()) {
+// out/main/build.txt is left out of what the build wrote (smoke changes it and puts it back), so it's looked for here:
+// a build without it is incomplete.
+if (built === inputs && wrote === outputs() && existsSync(join(out, 'main/build.txt'))) {
   console.log('app: out/ is up to date, not building')
   writeCommit(app, join(out, 'main'))
 } else {

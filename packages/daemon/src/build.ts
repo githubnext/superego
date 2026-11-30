@@ -5,16 +5,17 @@
 // the disk was busy.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** Where a bundled build's hash is written in (see writeBuild). */
 const BUILD_FILE = 'build.txt'
 
 /**
- * The build of the daemon code in `dir`. Bundled (the app's `out/main`): as written in when it was built. From source
- * (`packages/daemon/src`): a hash of the TypeScript of the packages the daemon is made of.
+ * The build of the daemon code in `dir`. Bundled (the app's `out/main`): as written in when it was built, or hashed (see
+ * bundleBuild) where that's missing. From source (`packages/daemon/src`): a hash of the TypeScript of the packages the
+ * daemon is made of.
  */
 export function readBuild(dir: string): string {
   let written: string
@@ -22,14 +23,40 @@ export function readBuild(dir: string): string {
     written = readFileSync(join(dir, BUILD_FILE), 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    return sourceBuild(dir)
+    return fromSource(dir) ? sourceBuild(dir) : unwritten(dir, bundleHash(readdirSync(dir), (name) => readFileSync(join(dir, name))))
   }
   return written.trim()
 }
 
-/** A bundled build in `dir`, as written in (see writeBuild), read without holding up the caller: for the app's look every few seconds. */
+/**
+ * A bundled build in `dir`, as written in (see writeBuild), read without holding up the caller: for the app's look every
+ * few seconds. A bundle without it (a build cut short, an `out/` put together by hand) is hashed instead, once.
+ */
 export async function readBundledBuild(dir: string): Promise<string> {
-  return (await readFile(join(dir, BUILD_FILE), 'utf8')).trim()
+  try {
+    return (await readFile(join(dir, BUILD_FILE), 'utf8')).trim()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  let hashed = hashedBundles.get(dir)
+  if (!hashed) {
+    hashed = (async () => {
+      const names = (await readdir(dir)).filter(bundled).sort()
+      const files = new Map(await Promise.all(names.map(async (name) => [name, await readFile(join(dir, name))] as const)))
+      return unwritten(dir, bundleHash(names, (name) => files.get(name)!))
+    })()
+    // A failure isn't kept: the next look tries again.
+    hashed.catch(() => hashedBundles.delete(dir))
+    hashedBundles.set(dir, hashed)
+  }
+  return await hashed
+}
+const hashedBundles = new Map<string, Promise<string>>()
+
+/** A bundle's build hashed where it wasn't written in: said, as the bundle is incomplete (`writeBuild` didn't run). */
+function unwritten(dir: string, build: string) {
+  console.error(`build: ${join(dir, BUILD_FILE)} is missing, so the build was hashed instead (${build}). Build the app again to write it.`)
+  return build
 }
 
 /**
@@ -37,10 +64,19 @@ export async function readBundledBuild(dir: string): Promise<string> {
  * `main.js` (the window's main process, not the daemon).
  */
 export function writeBuild(dir: string) {
-  const hash = createHash('sha256')
-  for (const name of readdirSync(dir).filter((name) => name.endsWith('.js') && name !== 'main.js').sort()) hash.update(name).update(readFileSync(join(dir, name)))
-  writeFileSync(join(dir, BUILD_FILE), `${hash.digest('hex').slice(0, 12)}\n`)
+  writeFileSync(join(dir, BUILD_FILE), `${bundleHash(readdirSync(dir), (name) => readFileSync(join(dir, name)))}\n`)
 }
+
+/** What of a bundle's files its build is: its JavaScript, but the app's own `main.js`. */
+const bundled = (name: string) => name.endsWith('.js') && name !== 'main.js'
+function bundleHash(names: string[], read: (name: string) => Buffer) {
+  const hash = createHash('sha256')
+  for (const name of names.filter(bundled).sort()) hash.update(name).update(read(name))
+  return hash.digest('hex').slice(0, 12)
+}
+
+/** Whether `dir` is the daemon's source (`packages/daemon/src`, its sibling packages beside it), not a bundle. */
+const fromSource = (dir: string) => existsSync(join(dir, '..', '..', 'protocol', 'src'))
 
 /** The daemon's code from source, in `dir` (`packages/daemon/src`): its packages' TypeScript, hashed. */
 function sourceBuild(dir: string) {
