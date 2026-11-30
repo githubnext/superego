@@ -5,10 +5,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./daemon": "./src/daemon.ts",
     "./shared": "./src/shared.ts",
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {
+    "@earendil-works/pi-durable": "1.6.0",
+    "@earendil-works/pi-schema": "1.6.0",
+    "@superego/daemon": "workspace:*",
     "@superego/protocol": "workspace:*",
     "@superego/app": "workspace:*",
     "@superego/ui": "workspace:*"

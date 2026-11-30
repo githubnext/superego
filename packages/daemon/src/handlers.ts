@@ -4,10 +4,11 @@
 import { randomUUID } from 'node:crypto'
 import {
   arr, bool, EXTENSION_API, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
-  type MachineInfo, type Methods, type Notifications, type RpcPeer,
+  type MachineInfo, type Methods, type Notifications, type PageEvent, type RpcPeer,
 } from '@superego/protocol'
 import { serveSettings } from '@superego/settings'
 import type { Clients, Via } from './clients.ts'
+import type { Pages } from './pages.ts'
 import { serveConnection, versionMismatch } from './connection.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { threadFiles } from './files.ts'
@@ -61,6 +62,7 @@ export type Served = {
   /** Whether this daemon outlives a logout, for hello. */
   keepsRunning(): KeepsRunning
   clients: Clients
+  pages: Pages
   relay: Relay
   extensions: ExtensionHost
   profiles: ProfileHost
@@ -72,7 +74,7 @@ export type Served = {
 
 /** Serve one connection: its methods registered on `peer`, until the returned cleanup, as it disconnects. */
 export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?: () => void }, served: Served): () => void {
-  const { host, machine, clients, relay, extensions, profiles, threads, files, images } = served
+  const { host, machine, clients, pages, relay, extensions, profiles, threads, files, images } = served
   const { options, settings, router, values } = host
   const subs = new Map<string, () => unknown>()
   const connection = serveConnection(peer, { ...(hangUp ? { hangUp } : {}) })
@@ -91,11 +93,13 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   // Reads and watches; every intent is an action, served below under its id. Each call is for a caller: the
   // connection's own, or one another machine passes on (`relay.as`).
   const handlers: Record<string, (params: any, caller: Caller) => unknown> = {
-    async hello({ version, client: name, label, from: thread }: Methods['hello']['params']) {
+    async hello({ version, client: name, label, from: thread, features }: Methods['hello']['params']) {
       if (version !== PROTOCOL_VERSION) throw versionMismatch(options.app, machine.hostname, version)
       if (typeof name === 'string') client = name
       from = typeof thread === 'string' && thread ? thread : undefined
-      clients.hello(self, client, typeof label === 'string' ? label : undefined, from)
+      // What it offers back: an agent's own command line hosts nothing.
+      const offers = !from && Array.isArray(features) ? features.filter((f): f is string => typeof f === 'string') : undefined
+      clients.hello(self, client, typeof label === 'string' ? label : undefined, from, offers)
       return {
         version: PROTOCOL_VERSION, ...extensions.offer(), api: EXTENSION_API, machine: { ...machine, keepsRunning: served.keepsRunning() }, client: self,
         methods: [...new Set([...peer.methods, ...router.list().map((a) => a.id), ...extensions.methodIds()])],
@@ -254,9 +258,13 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   const disconnect = extensions.connect(peer)
   for (const method of Object.keys(handlers)) { const run = lookup(method)!; peer.handle(method, (params) => run(params, own())) }
   peer.handleOthers((method) => { const run = lookup(method); return run && ((params) => run(params, own())) })
+  // What a page this client hosts did, for the session driving it.
+  const offPageEvents = peer.on('page.event', (event: PageEvent) => pages.event(self, event))
   return () => {
     disconnect()
     connection.close()
+    offPageEvents()
+    pages.gone(self)
     clients.remove(self)
     relayed.close()
     for (const stop of subs.values()) void stop()

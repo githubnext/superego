@@ -7,7 +7,8 @@
 // only for a conversation whose first user message holds that text, so a scripted lead and its children each take
 // their own turns, in order, whichever asks first. A thread's id, unknown when the turns are written, is `{{thread:<its
 // title>}}` in a turn: the id the conversation so far gives it, in a link (`[<title>](thread:<id>)`) as thread_start's
-// result has one.
+// result has one. A Browser pane's element, whose ref the page gives only as it's read, is `{{ref:<its line>}}` (`{{ref:
+// button "Continue"}}`): the ref of the last line the conversation's tool results read that starts so.
 import { appendFileSync, readFileSync } from 'node:fs'
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai'
 import { fauxAssistantMessage, fauxProvider, type FauxResponseStep } from '@earendil-works/pi-ai'
@@ -39,10 +40,17 @@ function firstAsked(messages: readonly Message[]) {
 /** A turn's content with each `{{thread:<title>}}` the id linked by that title in `messages` (left as it is if none is). */
 function withIds(content: AssistantMessage['content'], messages: readonly Message[]): AssistantMessage['content'] {
   const json = JSON.stringify(content)
-  if (!json.includes('{{thread:')) return content
+  if (!json.includes('{{thread:') && !json.includes('{{ref:')) return content
   const said = JSON.stringify(messages)
+  const read = messages.flatMap((m) => m.role === 'toolResult' ? m.content.flatMap((b) => b.type === 'text' ? [b.text] : []) : []).join('\n')
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return JSON.parse(json.replace(/\{\{thread:(.+?)\}\}/g, (all, title: string) =>
-    new RegExp(`\\[${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\(thread:([^)\\\\]+)\\)`).exec(said)?.[1] ?? all))
+    new RegExp(`\\[${escape(title)}\\]\\(thread:([^)\\\\]+)\\)`).exec(said)?.[1] ?? all)
+    // In the turn's JSON, the line's quotes are escaped: read as they are.
+    .replace(/\{\{ref:(.+?)\}\}/g, (all, line: string) => {
+      const refs = [...read.matchAll(new RegExp(`^[-+ ]*${escape(JSON.parse(`"${line}"`) as string)}(?: \\[[^\\]]*\\])*? \\[ref=(e\\d+)\\]`, 'gm'))]
+      return refs.at(-1)?.[1] ?? all
+    }))
 }
 
 /**

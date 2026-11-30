@@ -113,6 +113,11 @@ Bundled extensions get more than a profile's:
   the end: read where it is with `usePlacement(id, place)`, never keep a setting of your own for it. And
   **`superego.work(divide)`** to group a run of
   work in the transcript (as `tasks` does).
+- **A Browser pane's page** (API ^5.24), from the daemon half: `superego.pages.attach({ thread, pane })` attaches to it
+  in the app on this computer that shows it, `{ host, page, send(method, params), on(event, fn), detach(), signal }`, for
+  DevTools commands the app passes on (`PAGE_COMMANDS`: reading, input, navigation, screenshots; script only in worlds
+  the session makes). The app keeps the rules: local pages only, and the user's take-over, which aborts `signal`
+  (`reason.kind` `taken_over`) until `pages.handBack(thread)`. `browser` drives it.
 - **New thread fields**: `superego.newThreadField({ component, from })`. `component` gets `{ machine, cwd, value,
   onChange }` and draws a field in the dialog (a checkbox, say); its value goes to
   `thread.start` as `options.<name>`, for the daemon half's `starting` hook. `from(thread)` is its value for a thread

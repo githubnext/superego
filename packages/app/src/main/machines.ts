@@ -9,7 +9,7 @@ import { daemonStarting, socketPath, spawnDaemon } from '@superego/daemon/client
 import { installServiceOn, Link, loginInTerminal, MachineLinks, MachineStore, openLocal, runUpdate, UiAllowStore } from '@superego/client'
 import {
   arr, AUTH_REJECTED, compareVersions, defineAction, int, lit, machineConsent, obj, opt, RpcError, str, union, bool,
-  type AppConfig, type Notifications, type ProfileRef, type ProviderRejection, type Router, type ThreadInfo,
+  type AppConfig, type Notifications, type ProfileRef, type ProviderRejection, type Router, type RpcPeer, type ThreadInfo,
 } from '@superego/protocol'
 import type { MachineConfig, MachineEntry, MachineUpdate, SuperegoEvent } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
@@ -35,11 +35,16 @@ export type MachinesOptions = {
   threads(machine: string, threads: ThreadInfo[]): void
   /** A machine's providers that rejected its credentials (`auth.rejected`), as for `threads`. */
   rejected(machine: string, rejections: ProviderRejection[]): void
+  /**
+   * Host pages for a machine's daemon to drive (`page.drive`), on each connection to it as it opens. This computer's
+   * only, for now: another machine's `localhost` isn't this one's (the browser-driving plan's phase 3).
+   */
+  servePages?(machine: string, peer: RpcPeer): void
 }
 
 export type Machines = ReturnType<typeof createMachines>
 
-export function createMachines({ app: appConfig, dataDir, headless, broadcast, onEvent, changed, connection, threads: tracked, rejected }: MachinesOptions) {
+export function createMachines({ app: appConfig, dataDir, headless, broadcast, onEvent, changed, connection, threads: tracked, rejected, servePages }: MachinesOptions) {
   const socket = socketPath(appConfig, dataDir)
   /** Start the local daemon, detached (quitting the app leaves agents running), unless one is on its way. */
   function startDaemon(): () => boolean {
@@ -80,6 +85,7 @@ export function createMachines({ app: appConfig, dataDir, headless, broadcast, o
     local?.stop()
     const link: Link = new Link({
       id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startDaemon),
+      ...(servePages ? { features: ['pages'], serve: (peer: RpcPeer) => servePages('local', peer) } : {}),
       onEvent: (method, params) => { if (local === link) heard('local', method, params) },
     })
     local = link

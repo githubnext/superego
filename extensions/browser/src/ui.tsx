@@ -21,8 +21,13 @@
 // A page the agent opened (the pane's `by`) beyond this computer and its network waits for the user: its address in
 // full, and Open page (AgentPage). It's the agent's to choose and could carry what it read, so loading it unasked would
 // send that out. A dev server here or near loads at once.
+//
+// While the agent uses the page (its browser_ tools, daemon.ts), a bar under the toolbar says so, with Take over and
+// Stop (DrivingBar), and the address can't be edited; a pointer in the page shows where it acts. A click or key in the
+// page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
+// well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, Chip, defineAction, defineUiExtension, hasWebViews, PaneMessage, useApp, useAppSetting, useDispatch, useShortcut, useTabGlyph, thisComputer, WebView, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
+import { askText, call, Chip, defineAction, defineUiExtension, hasWebViews, PaneMessage, useApp, useAppSetting, useDispatch, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
 import type { Pane } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superego/ui'
 import './styles.css'
@@ -30,6 +35,7 @@ import { about, BROWSER, type BrowserParams, type Viewport } from './shared.ts'
 import { fit, isViewport, parseViewport, PRESETS, presetOf, viewportText, type Fit } from './viewport.ts'
 import { PickButton, PickedCard, usePicking } from './pick.tsx'
 import { readElement, type SentElement } from './element.ts'
+import { DrivingBar, registerSteps } from './steps.tsx'
 import { asksFirst, DEFAULT_SEARCH_ENGINE, destination, SEARCH_ENGINE, SEARCH_ENGINES, webAddress, type Destination, type SearchEngine } from './address.ts'
 
 const params = (pane: Pane) => (pane.params ?? {}) as BrowserParams
@@ -43,6 +49,7 @@ export default defineUiExtension({
       title: (pane) => fileName(pane) ?? 'Browser', icon: GlobeIcon, file: (pane) => Boolean(params(pane).path),
       component: BrowserPane, urls: true, menu: true,
     })
+    registerSteps(superego)
     superego.appSettings({
       id: 'browser', title: 'Browser', order: 62,
       settings: [{
@@ -144,7 +151,10 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   const loading = Boolean(starting) || Boolean(state?.loading)
   const shown = useShownLoad(loading)
   const busy = shown !== undefined && loading
-  useTabGlyph(busy ? <Spinner /> : null, String(busy))
+  // Who's using the page as the agent drives it: the agent (its pointer on the tab), or the user who took it over.
+  const [driving, setDriving] = useState<Driving | null>(null)
+  const agentHas = driving?.by === 'agent'
+  useTabGlyph(busy ? <Spinner /> : agentHas ? <CursorClickIcon size={14} className="browser-tab-driven" aria-label="The agent is using this page" /> : null, busy ? 'busy' : String(agentHas))
   const [notice, setNotice] = useState<Notice>()
   const [waiting, setWaiting] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -165,6 +175,11 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
     if (event.type === 'state') {
       setState(event.state)
       if (event.state.loading) setStarting(0)
+    }
+    if (event.type === 'driving') {
+      setDriving(event.driving)
+      // The agent's from now: what was being typed in the address bar is left.
+      if (event.driving?.by === 'agent') setEditing(false)
     }
     if (event.type === 'download' && event.state !== 'progressing') {
       setNotice(event.state === 'completed' ? { text: `Saved ${event.name} to Downloads`, path: event.path } : { text: `${event.name} wasn't saved (${event.state})` })
@@ -257,7 +272,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
                 setEditing(false)
                 go(to)
               }} />
-          : <Address title={where ? `${address} (${where})` : address} parts={url ? urlParts(address) : pathParts(address)} busy={busy} onEdit={() => setEditing(true)}>
+          : <Address title={where ? `${address} (${where})` : address} parts={url ? urlParts(address) : pathParts(address)} busy={busy} onEdit={agentHas ? undefined : () => setEditing(true)}>
               {where && <span className="browser-where">{where}</span>}
             </Address>}
         {revisionError && <span className="browser-hint" role="alert" title={revisionError}>Won't reload as it changes: {revisionError}</span>}
@@ -270,6 +285,13 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
         {isWeb && <a className="superego-button superego-button--ghost superego-icon-button" href={current} target="_blank" rel="noreferrer" aria-label="Open in browser" title="Open in browser"><ArrowSquareOutIcon size={14} aria-hidden /></a>}
         {shown !== undefined && <LoadBar key={shown} loading={loading} progress={state?.loading ? state.progress : undefined} />}
       </div>
+      {driving && (
+        <DrivingBar driving={driving} onTake={() => view.current?.drive('take')} onHandBack={() => view.current?.drive('handBack')}
+          onStop={() => dispatch('thread.stop', { thread: thread.id }, { machine: machine.id, source: 'browser' }).catch((error: Error) => {
+            console.error('Stopping the agent:', error)
+            setNotice({ text: error.message })
+          })} />
+      )}
       {state?.ask && <Ask ask={state.ask} answer={(allow) => view.current?.answer(allow)} />}
       {notice && (
         <div className="browser-notice" role="status">
@@ -431,9 +453,9 @@ function fileAt(machine: string, thread: string, current: string) {
  * Where the page is, in a quiet pill: what says little (the scheme, `localhost`, a file's folder) faint, the rest as
  * text. A click makes it a field to type in; `children` follow it, inside (where a forwarded page is from).
  */
-function Address({ title, parts: [quiet, rest], busy, onEdit, children }: { title: string; parts: [string, string]; busy: boolean; onEdit(): void; children?: ReactNode }) {
+function Address({ title, parts: [quiet, rest], busy, onEdit, children }: { title: string; parts: [string, string]; busy: boolean; onEdit: (() => void) | undefined; children?: ReactNode }) {
   return (
-    <button type="button" className="browser-address" title={title} aria-label="Address" onClick={onEdit}>
+    <button type="button" className="browser-address" title={title} aria-label="Address" onClick={onEdit} aria-disabled={!onEdit || undefined}>
       {busy ? <Spinner /> : <GlobeIcon className="browser-address__icon" size={14} aria-hidden />}
       <span className="browser-address__text"><span className="browser-address__quiet">{quiet}</span>{rest}</span>
       {children}

@@ -1,0 +1,261 @@
+// browser, daemon half: the agent's use of a thread's Browser pane's page. `browser_snapshot` reads it (its
+// accessibility tree, with refs); `browser_click`, `browser_type`, `browser_press` and `browser_navigate` act in it as
+// the user would, each answering what changed; `browser_screenshot` looks at it. The page is in the app that shows the
+// pane (`superego.pages`, which keeps the rules: local pages only, and the user's take-over); a Driver per pane does the
+// work (driver.ts), held from the agent's first step until its run ends.
+//
+// Which pane: the one named, else the one the thread last drove, else its only Browser pane, else the one in front.
+// `browser_navigate` opens one when there's none. Each step keeps a still of the page (and of the element, before a
+// click or typing) among the thread's files, for the transcript; the model gets text, and images only from
+// `browser_screenshot`.
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
+import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
+import { defineDaemonExtension, sniff } from '@superego/daemon'
+import { RpcError, type Pane } from '@superego/protocol'
+import { about, BROWSER, TOOLS, type StepDetails, type StepImage } from './shared.ts'
+import { DriveError, Driver, type Still } from './driver.ts'
+
+/** How long a pane the agent just opened has to show in a window before its page counts as not there. */
+const OPEN_WAIT = 10_000
+
+const PROMPT = `You can use the page in a Browser pane beside this conversation, in the user's sight: read it with ${TOOLS.snapshot} (its accessibility tree, each element you can act on with a ref like e12), then act with ${TOOLS.click}, ${TOOLS.type}, ${TOOLS.press} and ${TOOLS.navigate}, each answering what changed on the page. ${TOOLS.screenshot} shows you how it looks. Only pages on this computer or its network can be used for now (a dev server, a local file). Never type passwords, one-time codes or card numbers: ask the user to (they can take over the page). If the user takes the page over, wait for them (ask_user) before going on.`
+
+const pane = opt(str({ description: 'The Browser pane, by its id; left out, the one you last used, or the only one.' }))
+
+export default defineDaemonExtension({
+  ...about,
+  setup(superego) {
+    /** The pages being driven, by thread and pane; and the pane each thread last drove. */
+    const drivers = new Map<string, Driver>()
+    const last = new Map<string, string>()
+    /** The threads whose page the user took over: a message from them hands it back. */
+    const taken = new Set<string>()
+    const takenOver = (thread: string, error: unknown) => { if (error instanceof RpcError && error.kind === 'taken_over') taken.add(thread) }
+    const keyOf = (thread: string, id: string) => `${thread}\n${id}`
+
+    /** The thread's Browser pane to use: `asked`, else the last driven, else the only one, else the one in front. */
+    async function paneOf(thread: string, asked?: string): Promise<Pane | undefined> {
+      const info = await superego.threads.get(thread)
+      const panes = (info.panes ?? []).filter((p) => p.kind === BROWSER)
+      if (asked) {
+        const found = panes.find((p) => p.id === asked)
+        if (!found) throw new DriveError(`There's no Browser pane ${asked} here. ${panes.length ? `Its Browser panes: ${panes.map((p) => p.id).join(', ')}.` : ''}`)
+        return found
+      }
+      return panes.find((p) => p.id === last.get(thread)) ?? (panes.length === 1 ? panes[0] : panes.find((p) => p.id === info.pane) ?? panes.at(-1))
+    }
+
+    /** The Driver of the thread's pane: held already, or attached now. */
+    async function driverOf(thread: string, asked?: string): Promise<{ driver: Driver; pane: Pane }> {
+      const found = await paneOf(thread, asked)
+      if (!found) throw new DriveError(`No Browser pane is open beside this thread: open one at a page with ${TOOLS.navigate} { url }.`)
+      return { driver: await attach(thread, found), pane: found }
+    }
+
+    async function attach(thread: string, found: Pane): Promise<Driver> {
+      const key = keyOf(thread, found.id)
+      const held = drivers.get(key)
+      if (held && !held.page.signal.aborted) {
+        last.set(thread, found.id)
+        return held
+      }
+      const session = await superego.pages.attach({ thread, pane: found.id }).catch((error: unknown) => {
+        takenOver(thread, error)
+        throw said(error)
+      })
+      const driver = new Driver(session)
+      drivers.set(key, driver)
+      last.set(thread, found.id)
+      session.signal.addEventListener('abort', () => {
+        if (drivers.get(key) === driver) drivers.delete(key)
+        takenOver(thread, session.signal.reason)
+      }, { once: true })
+      return driver
+    }
+
+    /** Let go of the thread's pages: its run ended, or it was stopped. */
+    async function release(thread: string) {
+      for (const [key, driver] of drivers) {
+        if (!key.startsWith(`${thread}\n`)) continue
+        drivers.delete(key)
+        await driver.page.detach()
+      }
+    }
+
+    /** A still kept among the thread's files, for the transcript. */
+    async function keep(thread: string, callId: string, name: string, still: Still | undefined): Promise<StepImage | undefined> {
+      if (!still) return undefined
+      try {
+        const dir = join(superego.threads.attachments(thread), 'browser')
+        await mkdir(dir, { recursive: true })
+        const path = join(dir, `${callId.replace(/[^\w.-]+/g, '_')}-${name}.jpg`)
+        const bytes = Buffer.from(still.data, 'base64')
+        await writeFile(path, bytes)
+        const kind = sniff(new Uint8Array(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 64 * 1024)))
+        return { path, mimeType: still.mimeType, ...(kind?.width && kind.height ? { width: kind.width, height: kind.height } : {}) }
+      } catch (error) {
+        // The step happened; only its picture in the transcript is lost.
+        console.error(`Keeping a still of ${thread}'s page:`, error)
+        return undefined
+      }
+    }
+
+    /** Run a step on the thread's page: its outcome for the model, its details (stills) for the transcript. */
+    async function step(api: { conversationId: number; callId: string }, signal: AbortSignal | undefined, asked: string | undefined, run: (driver: Driver) => Promise<{ text: string; target?: string; crop?: Still; still?: Still; count?: number }>) {
+      const thread = superego.threads.of(api.conversationId) ?? String(api.conversationId)
+      try {
+        const { driver, pane: found } = await driverOf(thread, asked)
+        const outcome = await abortable(run(driver), signal, driver.page.signal)
+        // The page as the step left it (a screenshot's own, for that one).
+        const still = await keep(thread, api.callId, 'still', outcome.still ?? await driver.still())
+        const crop = await keep(thread, api.callId, 'crop', outcome.crop)
+        const details: StepDetails = {
+          pane: found.id, host: driver.page.host, url: driver.url, title: driver.title,
+          ...(outcome.target ? { target: outcome.target } : {}), ...(crop ? { crop } : {}), ...(still ? { still } : {}),
+          ...(outcome.count !== undefined ? { count: outcome.count } : {}),
+        }
+        return { text: outcome.text, details }
+      } catch (error) {
+        throw said(error)
+      }
+    }
+
+    const text = (body: string) => [{ type: 'text' as const, text: body }]
+
+    superego.agent(defineExtension({
+      name: 'browser',
+      tools: [
+        defineTool({
+          name: TOOLS.snapshot,
+          description: 'Read the page in the Browser pane: its accessibility tree as lines (role, name, states), each element you can act on with a ref (e12) for the other browser_ tools. Capped at about 12k characters: a part cut off says how to read it (scope: its ref).',
+          parameters: obj({ pane, scope: opt(str({ description: 'Read only under this ref.' })), full: opt(bool({ description: 'A larger cap, for a long page read whole.' })) }),
+          async execute({ pane: asked, scope, full }, api, context) {
+            const { text: body, details } = await step(api, context?.abortSignal, asked, async (driver) => {
+              const { text: read, count } = await driver.snapshot({ ...(scope ? { scope } : {}), ...(full ? { full } : {}) })
+              return { text: read, count }
+            })
+            return { output: text(body), details }
+          },
+        }),
+        defineTool({
+          name: TOOLS.click,
+          description: 'Click an element of the page (by its ref from browser_snapshot), as the user would: at its centre, after checking nothing covers it. Answers what changed on the page.',
+          parameters: obj({
+            ref: str(), pane, double: opt(bool()), button: opt(oneOf(['left', 'right', 'middle'] as const)),
+            modifiers: opt(arr(oneOf(['Alt', 'Control', 'Meta', 'Shift'] as const))),
+          }),
+          async execute({ ref, pane: asked, double, button, modifiers }, api, context) {
+            const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.click(ref, { ...(double ? { double } : {}), ...(button ? { button } : {}), ...(modifiers ? { modifiers: [...modifiers] } : {}) }))
+            return { output: text(body), details }
+          },
+        }),
+        defineTool({
+          name: TOOLS.type,
+          description: 'Type text into a field of the page (by its ref), replacing what it holds unless replace is false; submit presses Enter after. Never a password, one-time code or card number: those are the user\'s to type.',
+          parameters: obj({ ref: str(), text: str(), pane, submit: opt(bool()), replace: opt(bool({ description: 'Default true.' })) }),
+          async execute({ ref, text: typed, pane: asked, submit, replace }, api, context) {
+            const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.type(ref, typed, { ...(submit ? { submit } : {}), ...(replace === false ? { replace } : {}) }))
+            return { output: text(body), details }
+          },
+        }),
+        defineTool({
+          name: TOOLS.press,
+          description: 'Press a key where the page has the focus: Enter, Tab, Escape, ArrowDown, Backspace, a character, with modifiers as Meta+A or Shift+Tab. Answers what changed.',
+          parameters: obj({ key: str(), pane }),
+          async execute({ key, pane: asked }, api, context) {
+            const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.press(key))
+            return { output: text(body), details }
+          },
+        }),
+        defineTool({
+          name: TOOLS.navigate,
+          description: 'Take the Browser pane\'s page to an address (a path works, from the page\'s own), back, forward, or reload it. With no Browser pane open, opens one at the address. Only pages on this computer or its network, for now.',
+          parameters: obj({ url: opt(str()), back: opt(bool()), forward: opt(bool()), reload: opt(bool()), pane }),
+          async execute({ url, back, forward, reload, pane: asked }, api, context) {
+            const thread = superego.threads.of(api.conversationId) ?? String(api.conversationId)
+            if ([url, back, forward, reload].filter(Boolean).length !== 1) throw new Error('Give one of url, back, forward or reload.')
+            // None open: one opened at the address, its page used once a window shows it.
+            if (!asked && !(await paneOf(thread).catch(() => undefined))) {
+              if (!url) throw new Error(`No Browser pane is open beside this thread: open one at a page with ${TOOLS.navigate} { url }.`)
+              const opened = await superego.dispatch('pane.open', { thread, kind: BROWSER, params: { url }, by: 'agent' }) as Pane
+              const { text: body, details } = await step(api, context?.abortSignal, opened.id, async (driver) => {
+                return { text: `Opened ${url} in a Browser pane (${opened.id}). ${(await driver.snapshot()).text}` }
+              }).catch(async (error: unknown) => {
+                if (error instanceof Error && /isn't open in a window|isn't showing/.test(error.message)) return waitShown(api, context?.abortSignal, thread, opened, url)
+                throw error
+              })
+              return { output: text(body), details }
+            }
+            const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.navigate({ ...(url ? { url } : {}), ...(back ? { back } : {}), ...(forward ? { forward } : {}), ...(reload ? { reload } : {}) }))
+            return { output: text(body), details }
+          },
+        }),
+        defineTool({
+          name: TOOLS.screenshot,
+          description: 'See how the page in the Browser pane looks: the part in view, the whole page (full), or one element (ref). An image.',
+          parameters: obj({ ref: opt(str()), full: opt(bool()), pane }),
+          async execute({ ref, full, pane: asked }, api, context) {
+            let image: { data: string; mimeType: string } | undefined
+            const { text: body, details } = await step(api, context?.abortSignal, asked, async (driver) => {
+              const shot = await driver.screenshot({ ...(ref ? { ref } : {}), ...(full ? { full } : {}) })
+              image = await superego.images.fit(shot, { maxWidth: 1600 }) ?? shot
+              return { text: `A screenshot of ${shot.what} at ${driver.url}.`, ...(ref ? { target: shot.what } : {}), still: shot }
+            })
+            return { output: [...text(body), { type: 'image' as const, data: image!.data, mimeType: image!.mimeType }], details }
+          },
+        }),
+      ],
+      sections: [section('browser', () => PROMPT)],
+    }))
+
+    /** A pane just opened: its page used once a window shows it, or said not to be yet. */
+    async function waitShown(api: { conversationId: number; callId: string }, signal: AbortSignal | undefined, thread: string, opened: Pane, url: string) {
+      const end = Date.now() + OPEN_WAIT
+      let lastError: unknown
+      while (Date.now() < end && !signal?.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, 400))
+        try {
+          return await step(api, signal, opened.id, async (driver) => ({ text: `Opened ${url} in a Browser pane (${opened.id}). ${(await driver.snapshot()).text}` }))
+        } catch (error) { lastError = error }
+      }
+      return { text: `Opened ${url} in a Browser pane (${opened.id}), but its page isn't showing in a window, so it can't be used yet (${lastError instanceof Error ? lastError.message : 'no window'}). Ask the user to open this thread in the app.`, details: undefined }
+    }
+
+    superego.thread({
+      // The run is over: the page is the user's alone again.
+      turnEnd: (thread) => release(thread.id),
+      stopped: (thread) => release(thread.id),
+      paneClosed: async (thread, closed) => {
+        const driver = drivers.get(keyOf(thread.id, closed.id))
+        drivers.delete(keyOf(thread.id, closed.id))
+        await driver?.page.detach()
+      },
+      archived: (thread) => { void release(thread.id); last.delete(thread.id) },
+    })
+    // A message from the user says go on: a page they took over is handed back.
+    superego.beforeSend(({ thread, by, from }) => {
+      if (by || from || !taken.delete(thread.id)) return
+      superego.pages.handBack(thread.id).catch((error: Error) => console.error(`Handing ${thread.id}'s page back:`, error))
+    })
+    superego.signal.addEventListener('abort', () => { for (const driver of drivers.values()) void driver.page.detach() })
+  },
+})
+
+/** An error as the agent is told it: a plain sentence, with what to do. */
+function said(error: unknown): Error {
+  if (error instanceof DriveError) return error
+  if (error instanceof RpcError) return new DriveError(error.hint ? `${error.message} ${error.hint}` : error.message)
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+/** `work`, given up on as the call is stopped or the page is taken from the agent. */
+function abortable<T>(work: Promise<T>, ...signals: (AbortSignal | undefined)[]): Promise<T> {
+  const live = signals.filter((s): s is AbortSignal => Boolean(s))
+  return Promise.race([work, ...live.map((signal) => new Promise<never>((_, reject) => {
+    const stop = () => reject(signal.reason instanceof Error ? signal.reason : new DriveError('Stopped.'))
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+  }))])
+}

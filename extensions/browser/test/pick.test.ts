@@ -33,7 +33,7 @@ function desktopPage(html: string) {
   window.superego.webView = ({ url }) => {
     const nothing = () => {}
     return {
-      place: nothing, load: nothing, go: nothing, reload: nothing, stop: nothing, focus: nothing, reveal: nothing, answer: nothing,
+      place: nothing, load: nothing, go: nothing, reload: nothing, stop: nothing, focus: nothing, reveal: nothing, answer: nothing, drive: nothing,
       snapshot: async () => null,
       run: async (code) => {
         runs.push(code)

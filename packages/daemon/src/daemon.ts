@@ -19,6 +19,7 @@ import { createAgentSettings, type LocalServer } from './agent-settings.ts'
 import { createAuthFlows } from './auth-flows.ts'
 import { readCommit } from './build.ts'
 import { Clients, type Via } from './clients.ts'
+import { Pages } from './pages.ts'
 import { coreExtensions } from './core-extensions.ts'
 import { watchTailnets } from './tailscale.ts'
 import { whereYouRun } from './where.ts'
@@ -170,7 +171,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const { mounted } = host
 
   // The parts, each reaching those made after it as it needs them.
-  const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay })
+  const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages })
   const profiles = createProfileHost(host, extensions, { threads: () => threads })
   const storage = options.storage ?? await openNodeSqliteStorage(join(options.dataDir, `${options.app.id}.sqlite`))
   const harness = await Harness.open(storage, {
@@ -204,6 +205,8 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   }
   /** Who is connected, for `clients.watch` and the action log (see clients.ts). */
   const clients = new Clients({ hostname: machine.hostname, windowKinds: [`${options.app.id}-app`, 'web'] })
+  /** The pages the apps here host, for extensions to drive (see pages.ts). */
+  const pages = new Pages(clients)
   /** The daemon's own: what it set up for its life (the bundled extensions), undone as it closes. */
   const daemonLife = new Lifetime('The daemon')
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.
@@ -277,7 +280,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     settings,
     profilesLoaded: loadingProfiles,
     serve: (peer, transport = {}) => serveClient(peer, transport, {
-      host, machine, keepsRunning: kept, clients, relay, extensions, profiles, threads, files, images, outsideMayStart,
+      host, machine, keepsRunning: kept, clients, pages, relay, extensions, profiles, threads, files, images, outsideMayStart,
     }),
     async close() {
       host.state.closing = true

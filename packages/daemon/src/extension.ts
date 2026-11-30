@@ -20,6 +20,7 @@ import type { LoginEnv } from './login-env.ts'
 import type { LoadedSpec, ProfileKey, ProfileRef } from './profiles.ts'
 import type { RunRecord } from './recap.ts'
 import type { MachineDraft, MachinePatch } from './relay.ts'
+import type { PageSession } from './pages.ts'
 
 export type { AuthFlow, MachineDraft, MachinePatch, RunRecord }
 
@@ -739,6 +740,18 @@ export type DaemonApi = {
     update(id: string, patch: MachinePatch): Promise<MachineEntry>
     /** Take one off the list, by id. */
     remove(id: string): Promise<void>
+  }
+  /**
+   * (API ^5.24; bundled extensions only) The page of a thread's Browser pane, in the app on this computer that shows it,
+   * to drive with DevTools commands (`PAGE_COMMANDS`; script only in worlds the session makes). The app holds the rules:
+   * local pages only, and the user's take-over, which ends the session (its `signal` aborts, `reason.kind`
+   * `taken_over`) until they hand the page back. Throws an `RpcError` saying why there's no page (`PageErrorKind`).
+   * Sessions still held are let go of at teardown.
+   */
+  pages: {
+    attach(pane: { thread: string; pane: string }): Promise<PageSession>
+    /** End the user's take-over of `thread`'s pages (or `pane`'s): they said to go on. */
+    handBack(thread: string, pane?: string): Promise<void>
   }
 }
 

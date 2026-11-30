@@ -7,7 +7,7 @@ import { serveDaemon } from '@superego/daemon'
 import { machineHub } from '@superego/client'
 // Every bundled extension, by its daemon half, in the order the window lists their UI halves. One whose work is all in
 // the window is here by its `about` alone, so this machine knows it from the start, window or not: its pane kinds told
-// to agents (browser's pane), its switch in Settings, a profile doing without it. All but the sidebar
+// to agents (links' and focus'), its switch in Settings, a profile doing without it. All but the sidebar
 // (`threads`, required, whose name is the core's namespace: nothing to switch or do without). Whether each is required
 // or optional is its own declaration (`about`), not decided here.
 import agentUi from '@superego/agent-ui/daemon'
@@ -32,7 +32,7 @@ import threadReports from '@superego/thread-reports/daemon'
 import threadTools from '@superego/thread-tools/daemon'
 import { about as unread } from '@superego/unread/shared'
 import { about as focus } from '@superego/focus/shared'
-import { about as browser } from '@superego/browser/shared'
+import browser from '@superego/browser/daemon'
 import worktrees from '@superego/worktrees/daemon'
 import app from '../superego.config.ts'
 

@@ -41,6 +41,9 @@ export const toolOwner = (registry: Registry, name: string, where: Where) => too
 /** How calls to the tool `name` are described for `where`: what an extension (or the core) said, else nothing (the defaults). */
 export const toolRow = (registry: Registry, name: string, where: Where): ToolRow => toolEntry(registry, name, where)?.row ?? {}
 
+/** How calls to the tool `name` are drawn together for `where`, past a count (an extension's `group`). */
+export const toolGroup = (registry: Registry, name: string, where: Where) => toolEntry(registry, name, where)?.group
+
 /** Whether calls to the tool `name` show outside the fold of their run, for `where` (an extension said `fold: false`). */
 export const unfoldedTool = (registry: Registry, name: string, where: Where) => toolEntry(registry, name, where)?.fold === false
 

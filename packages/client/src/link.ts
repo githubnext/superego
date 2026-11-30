@@ -24,6 +24,13 @@ export type LinkOptions = {
   /** What the link calls itself in hello: its kind, and a name for people (the computer it runs on). */
   client?: string
   clientLabel?: string
+  /** What it offers the daemon back, said in hello (`CLIENT_FEATURES`: `pages`). */
+  features?: string[]
+  /**
+   * Answer the daemon's calls to this client (`page.drive`): given each connection's peer as it opens, before hello,
+   * to `handle` methods on and `notify` through. Its connection's end closes them.
+   */
+  serve?(peer: RpcPeer): void
   /** How often to ping, and how long a silence closes the transport (which reconnects), in ms. */
   heartbeat?: { every: number; timeout: number }
   /** How long hello may take once the transport is open, in ms; past it the transport is closed and tried again. */
@@ -115,6 +122,7 @@ export class Link {
         // Stopped while it opened (an ssh slow to start): it's closed, not answered and kept.
         if (this.#stopped) { transport.close(); return }
         this.#transport = transport
+        this.#options.serve?.(transport.peer)
         // What it offers as this connection last heard, from before hello answers too: a change told right behind the
         // answer (a profile's extensions, loading as a restarted daemon starts) arrives before the answer is read. The
         // last told is the newest, the answer's included.
@@ -139,6 +147,7 @@ export class Link {
         const hello = await within(transport.peer.call<Hello>('hello', {
           client: this.#options.client ?? 'superego-app', version: PROTOCOL_VERSION,
           ...(this.#options.clientLabel ? { label: this.#options.clientLabel } : {}),
+          ...(this.#options.features?.length ? { features: this.#options.features } : {}),
         }), this.#options.helloTimeout ?? 30_000, () => new RpcError('timeout', `${this.label} did not answer`))
         if (hello.version !== PROTOCOL_VERSION) {
           throw new RpcError('version_mismatch', `${hello.machine.hostname} speaks protocol generation ${hello.version}, this client ${PROTOCOL_VERSION}`, { hint: 'Update the side that is older.' })

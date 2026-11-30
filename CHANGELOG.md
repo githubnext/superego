@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The agent can use a Browser pane's page** (local pages for now): read it, click, type and take screenshots, in your sight. Click in the page or press Take over to take it back.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
 - A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
@@ -13,6 +14,7 @@
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
 - Fix Settings sometimes staying out of date after a quick change, such as a provider still showing Sign out after its API key was refused.
 - Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
+- Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count; bundled extensions can drive a Browser pane's page (`superego.pages`).
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent (API 5.23).
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.

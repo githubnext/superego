@@ -103,3 +103,38 @@ a.superego-icon-button { text-decoration: none; }
 .browser-picked .superego-icon-button { flex: none; color: var(--superego-muted); }
 .browser-picked .superego-icon-button:hover { color: var(--superego-text); }
 .browser-picked .superego-button--primary { flex: none; }
+/* The agent using the page (steps.tsx's DrivingBar): a line under the toolbar, tinted in the accent while the agent has
+   it, its dot breathing; plain while the user has it, with Hand back. */
+.browser-driving {
+  flex: none; display: flex; align-items: center; gap: var(--superego-space-2); min-height: 34px; box-sizing: border-box;
+  padding: 0 var(--superego-space-2) 0 var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm);
+}
+.browser-driving.is-agent { background: color-mix(in srgb, var(--superego-accent) 9%, var(--superego-pane-tab)); }
+.browser-driving__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--superego-muted); }
+.browser-driving.is-agent .browser-driving__dot { background: var(--superego-accent); animation: browser-driving-dot 1.6s ease-in-out infinite; }
+@keyframes browser-driving-dot { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--superego-accent) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .browser-driving.is-agent .browser-driving__dot { animation: none; } }
+.browser-driving__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-driving .superego-button { flex: none; gap: 5px; }
+.browser-driving__stop { color: var(--superego-muted); }
+/* Not editable while the agent has the page. */
+.browser-address[aria-disabled] { cursor: default; }
+.browser-tab-driven { color: var(--superego-accent); }
+/* A step's crop of the element it acted on, at its row's end (as the element looked before). */
+.browser-crop { display: block; max-height: 20px; max-width: 120px; border-radius: 4px; box-shadow: 0 0 0 .5px var(--superego-line); object-fit: contain; }
+.browser-row__into { color: var(--superego-muted); font-family: var(--superego-font); }
+/* A screenshot the agent took, under its row. */
+.browser-shot__frame { display: block; margin: 4px 0 6px 22px; max-width: min(320px, calc(100% - 22px)); padding: 0; border: 0; background: none; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 .5px var(--superego-line); cursor: zoom-in; }
+.browser-shot__img { display: block; width: 100%; height: auto; }
+/* A run's steps as a filmstrip: where, how many, and a still after each, the one under way ringed in the accent. */
+.browser-strip { margin: 2px 0; }
+.browser-strip__head { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: default; }
+.browser-strip__head[aria-expanded="true"] .row__chevron { transform: rotate(90deg); opacity: 1; }
+.browser-strip__frames { display: flex; gap: 8px; margin: 4px 0 6px; padding: 0 0 2px 22px; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.browser-strip__frame { flex: none; display: flex; flex-direction: column; gap: 4px; width: 104px; }
+.browser-strip__still { display: block; width: 104px; height: 66px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--superego-surface); box-shadow: 0 0 0 .5px var(--superego-line); cursor: zoom-in; }
+.browser-strip__still--none { display: grid; place-items: center; color: var(--superego-faint); cursor: default; }
+.browser-strip__img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.browser-strip__frame.is-working .browser-strip__still { box-shadow: 0 0 0 2px var(--superego-accent); }
+.browser-strip__frame.is-failed .browser-strip__still { box-shadow: 0 0 0 1.5px var(--superego-status-error); }
+.browser-strip__label { font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

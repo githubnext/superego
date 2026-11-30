@@ -54,7 +54,7 @@ export type SuperegoBridge = {
    * A web page in a view of its own laid over the window (main/web-views.ts): a top-level page, as a browser tab has it,
    * so its cookies are first-party and a page that refuses to be framed loads. Absent in a browser, where a pane frames it.
    */
-  webView?(options: { url: string; partition: WebViewPartition }): BridgeWebView
+  webView?(options: { url: string; partition: WebViewPartition; pane?: WebViewPane }): BridgeWebView
   /**
    * Open a channel of `kind` on a machine's daemon: a byte stream both ways (a terminal's). Absent from a bridge
    * that can't; in a browser, only to the daemon that served the page.
@@ -73,6 +73,18 @@ export type BridgeChannel = {
   onClose(listener: (reason?: string) => void): void
   close(): void
 }
+
+/**
+ * Whose page a web view is: a pane of a thread on a machine (as the window names the machine). The agent drives a
+ * pane's page by it (main/pages.ts); a view without one (a pane's second drawing) isn't driven.
+ */
+export type WebViewPane = { machine: string; thread: string; pane: string }
+
+/**
+ * Who is using a page the agent drives (main/pages.ts): the agent (it holds the page now, from its first step to its
+ * run's end), or the user, who took it over and has it until they hand it back. None: nobody is driving it.
+ */
+export type Driving = { by: 'agent' | 'user' }
 
 /**
  * Whose cookies and storage a web view has: web pages share theirs, kept between launches (`persist:browser`), as a
@@ -131,6 +143,8 @@ export type WebViewEvent =
   | { type: 'blocked'; permission: 'camera' | 'microphone' }
   /** It changed (loaded, was scrolled or typed in) and has been left alone a moment since: a still of it now is up to date. */
   | { type: 'settled' }
+  /** Who is using it now, as the agent drives it (`Driving`); null as nobody is. */
+  | { type: 'driving'; driving: Driving | null }
 
 /**
  * A web page over a pane, held by the main process (main/web-views.ts). It draws above the window's page, wherever it's
@@ -159,6 +173,8 @@ export type BridgeWebView = {
   reveal(path: string): void
   /** The user's answer to what the page asks now (its state's `ask`). */
   answer(allow: boolean): void
+  /** The user takes the page from the agent driving it (`take`), or hands it back (`handBack`). */
+  drive(op: 'take' | 'handBack'): void
   onEvent(listener: (event: WebViewEvent) => void): void
   close(): void
 }

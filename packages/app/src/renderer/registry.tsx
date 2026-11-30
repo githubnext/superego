@@ -21,7 +21,7 @@ import { addStyle } from './profile-style.ts'
 import { onMachine } from './machine-view.tsx'
 import { checkTheme, type Theme } from '@superego/ui/themes'
 import type {
-  BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, SettingsComponentProps, SidebarFilter, SlotProps, SpaceKind, ToolCallProps, ToolRow, UiApi,
+  BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, SettingsComponentProps, SidebarFilter, SlotProps, SpaceKind, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,
 } from './extension-api.ts'
 
@@ -99,7 +99,7 @@ export type Registry = {
   /** Take what `machine` announces now (none: it's gone). */
   setMachineExtensions(machine: string, extensions: ExtensionManifest[]): void
   /** Drawn by a `component`, or described by a `row`. `fold: false`: its calls show outside the fold of their run of work. */
-  tools: Owned<{ name: string; component?: ComponentType<ToolCallProps>; row?: ToolRow; fold: boolean }>[]
+  tools: Owned<{ name: string; component?: ComponentType<ToolCallProps>; row?: ToolRow; fold: boolean; group?: ToolGroup }>[]
   entries: Owned<{ kind: string; component: ComponentType<EntryProps> }>[]
   links: Owned<LinkHandler>[]
   /** Fenced code blocks drawn by an extension (`superego.codeBlock`), by their languages (lowercased). */
@@ -348,7 +348,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
       tool: (name, view, options) => {
         if (name.indexOf('*') !== -1 && name.indexOf('*') !== name.length - 1) return console.warn(`Extension ${extension.name}: tool ${name}: a * may only end a name (a prefix)`)
-        unique(registry.tools, 'name', { name, ...(isComponent(view) ? { component: view } : { row: view }), fold: options?.fold !== false }, 'tool')
+        unique(registry.tools, 'name', { name, ...(isComponent(view) ? { component: view } : { row: view }), fold: options?.fold !== false, ...(options?.group ? { group: options.group } : {}) }, 'tool')
       },
       entry(kind, component) {
         own(kind, 'entry kinds', true)

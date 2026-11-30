@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { artifactUrl, CHANNEL, type BridgeChannel, type BridgeWebView, type CallResult, type ChannelEvent, type SuperegoBridge, type SuperegoEvent, type WebViewEvent, type WebViewPartition } from '../shared/bridge.ts'
+import { artifactUrl, CHANNEL, type BridgeChannel, type BridgeWebView, type CallResult, type ChannelEvent, type SuperegoBridge, type SuperegoEvent, type WebViewEvent, type WebViewPane, type WebViewPartition } from '../shared/bridge.ts'
 
 /**
  * The bridge as this (isolated) world has it: its calls answer with what happened (CallResult), not by throwing. An error
@@ -16,7 +16,7 @@ const bridge = {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   },
-  webView: ({ url, partition }: { url: string; partition: WebViewPartition }) => webView(url, partition),
+  webView: ({ url, partition, pane }: { url: string; partition: WebViewPartition; pane?: WebViewPane }) => webView(url, partition, pane),
   async channel(machine: string, kind: string, params: unknown): Promise<CallResult> {
     const response = await ipcRenderer.invoke(CHANNEL.open, machine, kind, params) as CallResult
     return response.ok ? { ok: true, result: held(response.result as string) } : response
@@ -69,12 +69,12 @@ function held(id: string): BridgeChannel {
 const views = new Map<string, (event: WebViewEvent) => void>()
 ipcRenderer.on(CHANNEL.viewEvent, (_event: IpcRendererEvent, { id, event }: { id: string; event: WebViewEvent }) => views.get(id)?.(event))
 
-function webView(url: string, partition: WebViewPartition): BridgeWebView {
+function webView(url: string, partition: WebViewPartition, pane: WebViewPane | undefined): BridgeWebView {
   const id = crypto.randomUUID()
   const waiting: WebViewEvent[] = []
   let listener: ((event: WebViewEvent) => void) | undefined
   views.set(id, (event) => { if (listener) listener(event); else waiting.push(event) })
-  ipcRenderer.send(CHANNEL.viewOpen, id, url, partition)
+  ipcRenderer.send(CHANNEL.viewOpen, id, url, partition, pane ?? null)
   const op = (name: string, ...args: unknown[]) => ipcRenderer.send(CHANNEL.view, id, name, ...args)
   return {
     place: (rect, shown) => op('place', rect, shown),
@@ -85,6 +85,7 @@ function webView(url: string, partition: WebViewPartition): BridgeWebView {
     focus: (on) => op('focus', on),
     reveal: (path) => op('reveal', path),
     answer: (allow) => op('answer', allow === true),
+    drive: (to) => op('drive', to),
     snapshot: () => ipcRenderer.invoke(CHANNEL.viewSnapshot, id) as Promise<Uint8Array | null>,
     run: (code) => ipcRenderer.invoke(CHANNEL.viewRun, id, code),
     capture: (rect) => ipcRenderer.invoke(CHANNEL.viewCapture, id, rect) as Promise<Uint8Array | null>,

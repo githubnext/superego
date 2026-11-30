@@ -226,6 +226,15 @@ export type ToolCallProps = {
   live?: { status: 'pending' | 'running' | 'sleeping' | 'waiting' | 'done'; output?: string; details?: unknown }
 }
 
+/**
+ * (API ^5.24) Calls drawn together (`tool(name, view, { fold: false, group })`): once a run shows more than `after`
+ * calls whose tools name the same `component`, they're drawn by it, at the first one's place, instead of one by one (a
+ * filmstrip of a run's browser steps). Fewer, each is drawn by its tool's own view.
+ */
+export type ToolGroup = { after: number; component: ComponentType<ToolGroupProps> }
+/** What a group of calls is drawn with: each call as its tool's view would get it, in order. */
+export type ToolGroupProps = { machine: MachineEntry; thread: ThreadInfo; calls: ToolCallProps[] }
+
 /** What the harness said of a tool call besides its output and errors (it was cut short, say). */
 export type ToolNote = { severity: 'info' | 'warn'; message: string }
 
@@ -459,9 +468,9 @@ export type UiApi = {
    * verbs, subject, body), or drawn whole by a component of its own. `fold: false` keeps them out of the fold a run of
    * work closes into: they show under it, open, as what the agent showed you (images, say). A name ending in `*` is a
    * prefix (`mcp__*`: every tool whose name starts so); a tool's own name wins over a prefix, and a longer prefix over a
-   * shorter.
+   * shorter. `group` (API ^5.24; with `fold: false`): a run's calls drawn together past a count (`ToolGroup`).
    */
-  tool(name: string, view: ComponentType<ToolCallProps> | ToolRow, options?: { fold?: boolean }): void
+  tool(name: string, view: ComponentType<ToolCallProps> | ToolRow, options?: { fold?: boolean; group?: ToolGroup }): void
   /** Draw transcript entries of `kind`, ones this extension's daemon half writes. */
   entry(kind: string, component: ComponentType<EntryProps>): void
   /**

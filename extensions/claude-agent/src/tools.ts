@@ -1,5 +1,5 @@
 // Superego's own tools in a Claude Agent thread: the thread's own agent tools (thread-tools', panes', agent-ui's,
-// images', tasks', github's, processes', schedules'), the same ones a Superego thread has, run for its Claude Code over an
+// images', tasks', github's, processes', schedules', browser's), the same ones a Superego thread has, run for its Claude Code over an
 // in-process MCP server bound to the thread, so `thread_start` starts a child of this thread, `pane_open` opens beside
 // it, `ask_user` waits in its question card. And what Superego says of itself in a thread's prompt, appended to Claude
 // Code's own.
@@ -31,14 +31,15 @@ export const OFFERED = new Set([
   'pr_view', 'pr_attach', 'pr_detach', 'pr_watch',
   'process_start', 'process_list', 'process_logs', 'process_wait', 'process_stop', 'process_restart',
   'schedule', 'schedule_list', 'schedule_cancel',
+  'browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_navigate', 'browser_screenshot',
 ])
 
 /**
  * The sections of a thread's prompt appended to Claude Code's: how the thread shows messages and where it runs, what
  * the tools above need said (the panes there are, the threads around, the blocks UI is drawn with, images, tasks, the
- * thread's pull request and processes, its schedules), and the profile's own instructions, last.
+ * thread's pull request and processes, its schedules, the Browser pane's page), and the profile's own instructions, last.
  */
-export const SECTIONS = ['markdown', 'where', 'panes', 'threads', 'ui_blocks', 'images', 'task_reporting', 'pull_request', 'processes', 'schedules', 'instructions']
+export const SECTIONS = ['markdown', 'where', 'panes', 'threads', 'ui_blocks', 'images', 'task_reporting', 'pull_request', 'processes', 'schedules', 'browser', 'instructions']
 
 /** A tool's name in Claude Code: on the `superego` server. */
 export const mcpName = (name: string) => `mcp__${SERVER}__${name}`

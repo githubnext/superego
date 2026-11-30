@@ -35,6 +35,8 @@ export const OVERLAYS = '.superego-layer, .superego-dialog__backdrop, .superego-
  */
 export type WebViewHandle = {
   load(url: string): void; go(by: -1 | 1): void; reload(): void; stop(): void; focus(): void; reveal(path: string): void; answer(allow: boolean): void
+  /** The user takes the page from the agent driving it, or hands it back (its `driving` events say who has it). */
+  drive(op: 'take' | 'handBack'): void
   /**
    * Run `fn` in the page, given its window and `args` (JSON), and what it returns (awaited; structured data). Its source
    * alone goes there (a `function` or an arrow, not a method), so it may use nothing from outside it. On the desktop it
@@ -136,7 +138,7 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
   // A framed page's own moves aren't seen: going somewhere is going to `src`, as the pane points it there. Nor can its
   // loading be stopped, its document being another origin's: the pane stops waiting for it.
   useImperativeHandle(ref, () => ({
-    load: () => setKey((k) => k + 1), go: () => {}, reload: () => setKey((k) => k + 1), stop: () => loading(false), focus: () => frame.current?.focus(), reveal: () => {}, answer: () => {},
+    load: () => setKey((k) => k + 1), go: () => {}, reload: () => setKey((k) => k + 1), stop: () => loading(false), focus: () => frame.current?.focus(), reveal: () => {}, answer: () => {}, drive: () => {},
     // A framed page of this origin is reached directly; another's (or one sandboxed to no origin) throws on its document.
     run: async (fn, ...args) => {
       const page = frame.current?.contentWindow
@@ -225,7 +227,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
   useEffect(() => { held.current?.ask(asked.current) }, [src, revision])
   useImperativeHandle(ref, () => ({
     load: (url) => view()?.load(url), go: (by) => view()?.go(by), reload: () => view()?.reload(), stop: () => view()?.stop(), focus: () => enterRef.current(),
-    reveal: (path) => view()?.reveal(path), answer: (allow) => view()?.answer(allow),
+    reveal: (path) => view()?.reveal(path), answer: (allow) => view()?.answer(allow), drive: (op) => view()?.drive(op),
     run: async (fn, ...args) => {
       const page = view()
       if (!page) throw new Error('The page is gone')

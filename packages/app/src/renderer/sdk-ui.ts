@@ -12,7 +12,7 @@ export { defineUiExtension, type UiExtension, type UiApi } from './extension-api
 export { defineWindowAction as defineAction, type WindowAction, type WindowContext } from './actions.tsx'
 export type { Dispatch } from './actions.tsx'
 export type {
-  View, ViewContext, ViewProps, PaneKind, PaneProps, SpaceKind, SpaceProps, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, SidebarRailProps, ToolCallProps, ToolNote, ToolRow,
+  View, ViewContext, ViewProps, PaneKind, PaneProps, SpaceKind, SpaceProps, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, SidebarRailProps, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
   ToolRowCall, ToolState, EntryProps, CodeBlockProps, LinkHandler, LinkProps, LinkWhere, LinkAttributes, NewThreadField, NewThreadFieldProps, SettingsComponentProps,
   WindowEvent, WindowEvents, WindowState, WorkRun, WorkPart, WorkBlock, WorkStatus,
 } from './extension-api.ts'
@@ -50,7 +50,7 @@ export { Picker, type PickerProps, type PickerRow } from './picker.tsx'
 export { PaneHeader, PaneNote, PaneButton } from './pane-header.tsx'
 export { PaneMessage, usePaneMention, useTabGlyph, useTabNote, type PaneMention } from './panes.tsx'
 export { WebView, hasWebViews, OVERLAYS, type WebViewHandle, type WebViewProps } from './web-view.tsx'
-export type { PermissionAsk, SitePermission, WebViewEvent, WebViewState, WebViewPartition } from '../shared/bridge.ts'
+export type { Driving, PermissionAsk, SitePermission, WebViewEvent, WebViewState, WebViewPartition } from '../shared/bridge.ts'
 export { HeaderChip, ThreadBadge, Chip, RailButton, factsOf } from './marks.tsx'
 export { ThreadMenuItem } from './thread-menu.tsx'
 export { Diff, DiffStat, parseDiff, type DiffFile } from './diff.tsx'

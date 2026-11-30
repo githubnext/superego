@@ -51,10 +51,12 @@ export class Clients {
    * What `hello` said. A label the transport gave (a device's name, a login) is kept over the client's own. `from`: the
    * thread whose agent's shell it runs in.
    */
-  hello(id: string, kind: string, label: string | undefined, from?: string) {
+  hello(id: string, kind: string, label: string | undefined, from?: string, features?: string[]) {
     const entry = this.#entries.get(id)
     if (!entry) return
     entry.info.kind = kind
+    if (features?.length) entry.info.features = [...features]
+    else delete entry.info.features
     if (from) entry.info.from = from
     else delete entry.info.from
     const named = label?.trim()
@@ -117,6 +119,17 @@ export class Clients {
   watch(listener: (list: ClientInfo[]) => void): () => void {
     this.#listeners.add(listener)
     return () => { this.#listeners.delete(listener) }
+  }
+
+  /**
+   * The clients that offer `feature` back (`ClientInfo.features`: `pages`), the most recently active first, with a way
+   * to call each.
+   */
+  offering(feature: string): { info: ClientInfo; call<T>(method: string, params: unknown): Promise<T> }[] {
+    return [...this.#entries.values()]
+      .filter(({ info }) => info.features?.includes(feature))
+      .sort((a, b) => b.info.activeAt - a.info.activeAt)
+      .map(({ info, peer }) => ({ info: { ...info }, call: <T>(method: string, params: unknown) => peer.call<T>(method, params) }))
   }
 
   /** Pass a window action to another client. It runs there, if that client has it; this only says it was sent. */

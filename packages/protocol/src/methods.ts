@@ -81,9 +81,10 @@ export const linkTo = (thread: Pick<ThreadInfo, 'id' | 'title'>) => `[${thread.t
  * `auth.signIn`'s `check`. `secrets`: the `secrets.set` action, and settings of type `secret`. `pane-resize`: the
  * `pane.resize` action, and the column widths kept with a thread (`ThreadInfo.width`, `Pane.width`). `relay-as`: the
  * `relay.as` method, so a call passed on from another machine is refused the user's consent as its caller is there. `file-create`: the
- * `file.create` action.
+ * `file.create` action. `pages`: it reads a client's `hello.features`, and may call a client that offers `pages` back
+ * (`page.drive`, pages.ts), hearing its `page.event`s.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -378,6 +379,8 @@ export type ClientInfo = {
    * socket (ssh to it), a client whose hello named a computer (its hostname) other than this one.
    */
   elsewhere?: boolean
+  /** What it offers back, as its hello said (`CLIENT_FEATURES`): `pages`, it hosts pages the daemon may drive. */
+  features?: string[]
 }
 
 /**
@@ -431,7 +434,7 @@ export type Methods = {
    * whose agent's shell it runs in (the command line sees `<ID>_THREAD`): what it dispatches is that agent's, so actions
    * that record the user's consent refuse it, and what it sends a thread comes from that thread.
    */
-  hello: { params: { client: string; version: number; label?: string; from?: ThreadId }; result: Hello }
+  hello: { params: { client: string; version: number; label?: string; from?: ThreadId; /** What it offers back (`CLIENT_FEATURES`). */ features?: string[] }; result: Hello }
   /** Nothing, answered at once: a client pinging every few seconds notices a dead link in seconds. */
   ping: { params: {}; result: null }
   /**

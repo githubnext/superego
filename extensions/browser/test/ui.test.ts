@@ -85,7 +85,7 @@ it('shows a page in a view of its own on the desktop: placed over the pane, its 
     views.push(view)
     const op = (name: string) => (...args: unknown[]) => { view.ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'),
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (listener) => { view.listener = listener }, close: () => { view.closed = true },
     }
   }
@@ -149,7 +149,7 @@ it("asks for what the page asks for, under its toolbar, until the user answers; 
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'),
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -228,7 +228,7 @@ it('shows a page loading: a line under the toolbar, from a moment in, at its pro
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'),
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -300,7 +300,7 @@ it('starts the line at once when sent somewhere from the pane, before the page s
   window.superego.webView = () => {
     const op = () => () => {}
     return {
-      place: op(), load: op(), go: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(),
+      place: op(), load: op(), go: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(), drive: op(),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -320,4 +320,53 @@ it('starts the line at once when sent somewhere from the pane, before the page s
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('says while the agent uses the page, with Take over and Stop; and while the user has it, Hand back', async () => {
+  const m = fakeMachine({ threads: [testThread({ id: 't1' })], methods: { 'thread.stop': () => ({ returned: [] }) } })
+  ui = await mountUi({ extensions: [browser], machines: [m] })
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never
+  let listener: ((event: WebViewEvent) => void) | undefined
+  const ops: unknown[][] = []
+  window.superego.forward = undefined
+  window.superego.webView = () => {
+    const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
+    return {
+      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), drive: op('drive'),
+      snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
+    }
+  }
+  const pane = await ui.render({ thread: 't1', pane: { id: 'p1', kind: BROWSER, params: { url: 'http://localhost:5173/' } } })
+  await vi.waitFor(() => expect(listener).toBeTruthy())
+  act(() => listener!({ type: 'state', state: { url: 'http://localhost:5173/', title: 'Ledger', loading: false, canGoBack: false, canGoForward: false } }))
+  expect(pane.text()).not.toContain('Agent is using this page')
+  act(() => listener!({ type: 'driving', driving: { by: 'agent' } }))
+  await vi.waitFor(() => expect(pane.text()).toContain('Agent is using this page'))
+  // The address isn't the user's to change meanwhile.
+  expect(pane.find('.browser-address')?.getAttribute('aria-disabled')).toBe('true')
+  await pane.click('Take over')
+  expect(ops).toContainEqual(['drive', 'take'])
+  await pane.click('Stop')
+  await vi.waitFor(() => expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'thread.stop', params: { thread: 't1' } }) }))
+  act(() => listener!({ type: 'driving', driving: { by: 'user' } }))
+  await vi.waitFor(() => expect(pane.text()).toContain('You have the page'))
+  await pane.click('Hand back')
+  expect(ops).toContainEqual(['drive', 'handBack'])
+  act(() => listener!({ type: 'driving', driving: null }))
+  await vi.waitFor(() => expect(pane.text()).not.toContain('You have the page'))
+})
+
+it("draws the agent's steps on the page as rows: what it acted on, what it read, a filmstrip past three", async () => {
+  ui = await mountUi({ extensions: [browser] })
+  const details = { pane: 'p1', host: 'mac', url: 'http://localhost:5173/login', title: 'Sign in', target: 'button "Continue"' }
+  const click = await ui.render({ tool: { name: 'browser_click', arguments: { ref: 'e6' }, result: { text: 'Clicked button "Continue".', isError: false, details } } })
+  expect(click.text()).toContain('Clicked')
+  expect(click.text()).toContain('Continue')
+  const typed = await ui.render({ tool: { name: 'browser_type', arguments: { ref: 'e4', text: 'groceries' }, result: { text: 'Typed', isError: false, details: { ...details, target: 'searchbox "Search"' } } } })
+  expect(typed.text()).toContain('Typed"groceries" into Search')
+  const read = await ui.render({ tool: { name: 'browser_snapshot', arguments: {}, result: { text: '- heading "Sign in"', isError: false, details: { ...details, count: 58 } } } })
+  expect(read.text()).toContain('Read the page')
+  expect(read.text()).toContain('58 elements')
+  const tool = ui.registry.tools.find((t) => t.name === 'browser_click')!
+  expect(tool).toMatchObject({ fold: false, group: { after: 3 } })
 })

@@ -54,6 +54,10 @@ declare module '@phosphor-icons/react/dist/csr/ChatText' { export const ChatText
 declare module '@phosphor-icons/react/dist/csr/ChatsCircle' { export const ChatsCircleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Chats' { export const ChatsIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/CursorClick' { export const CursorClickIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/Hand' { export const HandIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/Camera' { export const CameraIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/Keyboard' { export const KeyboardIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/ListBullets' { export const ListBulletsIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Check' { export const CheckIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Columns' { export const ColumnsIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ColumnsPlusRight' { export const ColumnsPlusRightIcon: import('@phosphor-icons/react').Icon }

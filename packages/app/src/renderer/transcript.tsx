@@ -1,13 +1,13 @@
 // What a thread's transcript shows: your messages (and extensions' entries), the agent's answers, and its work folded
 // into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it.
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, waitingForSignIn, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
 import { ArrowCounterClockwiseIcon, Button, CheckIcon, CornersInIcon, FileIcon, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import type { ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
+import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
-import { divideWork, entryOwner, entryView, extensionTitle, noticeView, sentWithIn, toolOwner, toolRow, toolView, unfoldedTool } from './lookups.ts'
+import { divideWork, entryOwner, entryView, extensionTitle, noticeView, sentWithIn, toolGroup, toolOwner, toolRow, toolView, unfoldedTool } from './lookups.ts'
 import { useRejections, useSelection, useShell } from './state.tsx'
 import { Markdown } from './Markdown.tsx'
 import { Chevron, DescribedCall, describeRun, mainKind, RowIcon, statOf } from './tool-rows.tsx'
@@ -559,7 +559,41 @@ function useUnfolded(all: Block[], results: Results, running: Slots) {
   const where = { machine: here.machine.id, thread: here.thread }
   const out = all.filter((b) => b.type === 'toolCall' && unfoldedTool(registry, b.name ?? '', where))
   if (!out.length) return { blocks: all, shown: null }
-  return { blocks: all.filter((b) => !out.includes(b)), shown: <div className="steps steps--unfolded">{steps(out, results, running)}</div> }
+  return { blocks: all.filter((b) => !out.includes(b)), shown: <div className="steps steps--unfolded">{grouped(out, results, running, (name) => toolGroup(registry, name, where))}</div> }
+}
+
+/**
+ * Unfolded calls drawn as their tools say: those whose tools name a group (`tool(…, { group })`), together once there
+ * are more than it waits for, at the first one's place; the rest one by one.
+ */
+function grouped(blocks: Block[], results: Results, running: Slots, groupOf: (name: string) => ToolGroup | undefined) {
+  const groups = new Map<ToolGroup['component'], { group: ToolGroup; blocks: Block[] }>()
+  for (const block of blocks) {
+    const group = groupOf(block.name ?? '')
+    if (!group) continue
+    const found = groups.get(group.component) ?? { group, blocks: [] }
+    found.blocks.push(block)
+    groups.set(group.component, found)
+  }
+  const together = [...groups.values()].filter((g) => g.blocks.length > g.group.after)
+  if (!together.length) return steps(blocks, results, running)
+  return blocks.flatMap((block, index) => {
+    const mine = together.find((g) => g.blocks.includes(block))
+    if (!mine) return steps([block], results, running).map((node) => <Fragment key={block.id ?? index}>{node}</Fragment>)
+    if (mine.blocks[0] !== block) return []
+    return [<CallGroup key={`group-${block.id ?? index}`} group={mine.group} blocks={mine.blocks} results={results} running={running} />]
+  })
+}
+
+/** Calls drawn together by an extension's group (`ToolGroup`), each as its tool's view would get it. */
+function CallGroup({ group, blocks, results, running }: { group: ToolGroup; blocks: Block[]; results: Results; running: Slots }) {
+  const here = useContext(Here)
+  const registry = useRegistry()
+  const where = { machine: here.machine.id, thread: here.thread }
+  const calls = blocks.map((block) => { const { state: _state, ...call } = callOf(here, block, results.get(block.id!), running.get(block.id!)); return call })
+  const owner = toolOwner(registry, blocks[0]!.name ?? '', where)
+  const Group = group.component
+  return <Contained name={owner?.extension ?? blocks[0]!.name ?? 'tools'} scope={owner?.profile}><Group machine={here.machine} thread={here.thread} calls={calls} /></Contained>
 }
 
 /**

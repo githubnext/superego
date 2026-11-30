@@ -58,7 +58,7 @@ Extensions) or per profile (`without`).
 | `agent-ui` | `ask_user`, `ask_ui`, `show_ui`, `open_ui`/`update_ui`: questions and blocks from the agent |
 | `git` | Changes (`⌘⇧D`): the thread's folder's changes |
 | `github` | a thread's pull requests: attached by `gh pr create`, its branch or by hand; their state in the title bar and sidebar, their own pane (with the description and conversation, and the files changed with their diffs, drawn by @pierre/diffs, loaded only when shown), `pr_view` |
-| `browser` | Browser: a web page or an HTML file the agent wrote, beside the thread (UI) |
+| `browser` | Browser: a web page or an HTML file the agent wrote, beside the thread, and the agent's `browser_*` tools to use its page |
 | `files` | the file tree beside the editor and quick open (`⌘P`) |
 | `images` | `show_images`, and the images in the thread |
 | `unread` | `⌘U` and `⌘.`: what agents have for you that you haven't seen (UI) |

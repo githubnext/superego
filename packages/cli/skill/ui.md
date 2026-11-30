@@ -113,6 +113,7 @@ row; what's left out (or returns `undefined`) is the default: its name, its `com
 | `file(args)` | the one file a lone call was about |
 | `weight` | which kind leads a run's line |
 | `fold: false` | show calls open under their run, not folded in (as `images` does) |
+| `group: { after, component }` | (API ^5.24; with `fold: false`) once a run shows more than `after` such calls, `component` draws them together (`{ machine, thread, calls }`), as the browser's filmstrip does |
 
 The functions get the call and its `state` (`idle`, `working`, `done`, `error`).
 

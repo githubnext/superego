@@ -17,6 +17,7 @@ import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
 import type { ProfileHost } from './profile-host.ts'
 import { CORE_KEYS, type LoadedProfile, type ProfileRef } from './profiles.ts'
 import type { RunRecord } from './recap.ts'
+import type { Pages, PageSession } from './pages.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
 import { openJsonFile } from './json-file.ts'
@@ -86,7 +87,7 @@ function aboutOf(about: ExtensionAbout): ExtensionAbout {
 }
 
 /** The extension host: made before the profile host and the threads, which it reaches as they're needed (`later`). */
-export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay }) {
+export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages }) {
   const { options, settings, router, registry, values, changed } = host
   const partsLimit = options.agentPartsLimit ?? 5_000
   const mentionLimit = options.mentionLimit ?? 2_000
@@ -584,6 +585,9 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       if (!key.startsWith(`${extension.name}.`)) throw new Error(`Extension ${extension.name} reads its own secrets, "${extension.name}.<key>", not "${key}"`)
       return key
     }
+    /** The pages it holds (`pages.attach`): let go of at teardown. */
+    const driven = new Set<PageSession>()
+    undo(() => Promise.all([...driven].map((session) => session.detach())), 'its pages')
     const api: DaemonApi = {
       app: options.app,
       dataDir: options.dataDir,
@@ -834,6 +838,18 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         add: async (machine) => { refuseConsent(machineConsent(machine)); return later.relay().list.add(machine) },
         update: async (id, patch) => { refuseConsent(machineConsent(patch)); return later.relay().list.update(id, patch) },
         remove: (id) => later.relay().list.remove(id),
+      },
+      pages: {
+        async attach(pane) {
+          life.live('a page')
+          if (profiles || from.source === 'profile') throw new Error(`Extension ${extension.name}: only a bundled extension drives pages, not a profile's`)
+          const session = await later.pages().attach(pane)
+          // Let go of as it's torn down, unless it ended already.
+          driven.add(session)
+          session.signal.addEventListener('abort', () => driven.delete(session), { once: true })
+          return session
+        },
+        handBack: (thread, pane) => later.pages().handBack(thread, pane),
       },
     }
     /** Torn down: resolves once everything it undoes has finished (see `ended`). */

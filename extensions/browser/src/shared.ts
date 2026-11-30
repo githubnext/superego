@@ -1,6 +1,6 @@
-// What browser is, and its one kind of pane. All its work is in the window, so it has a UI half only: the app's daemon
-// lists this `about` among its extensions, which tells the agent of its pane (`panes`) from the start. An HTML file's
-// page is served by the core (the app's artifact origin, or Web access's /artifact/).
+// What browser is: its one kind of pane, and the tools that let the agent use a pane's page (its daemon half,
+// daemon.ts). The pane is the window's (ui.tsx); the agent's use of its page goes through the app that shows it
+// (`superego.pages`). An HTML file's page is served by the core (the app's artifact origin, or Web access's /artifact/).
 import type { ExtensionAbout } from '@superego/protocol'
 
 /**
@@ -16,8 +16,36 @@ export type Viewport = { width: number; height?: number }
 
 export type BrowserParams = { url?: string; path?: string; viewport?: Viewport }
 
+/** The agent's tools for a Browser pane's page. */
+export const TOOLS = {
+  snapshot: 'browser_snapshot', click: 'browser_click', type: 'browser_type', press: 'browser_press',
+  navigate: 'browser_navigate', screenshot: 'browser_screenshot',
+} as const
+export type BrowserTool = (typeof TOOLS)[keyof typeof TOOLS]
+export const TOOL_NAMES: readonly string[] = Object.values(TOOLS)
+
+/** A still kept with a step, among the thread's files (read with `image.read`, as `ImageItem`s are). */
+export type StepImage = { path: string; mimeType: string; width?: number; height?: number }
+
+/**
+ * What a browser tool's call keeps for the transcript (`details`), not for the model: which pane and page, the element
+ * acted on (as the tree names it), a crop of it taken before acting, a still of the page after, and what was read.
+ */
+export type StepDetails = {
+  pane: string
+  /** The computer whose app shows the page. */
+  host: string
+  url: string
+  title: string
+  target?: string
+  crop?: StepImage
+  still?: StepImage
+  /** A snapshot's: how many elements it read. */
+  count?: number
+}
+
 export const about = {
-  name: 'browser', version: '1.4.0', api: '^5.4', title: 'Browser', group: 'beside', description: 'Web pages and HTML files the agent wrote, shown in a pane.',
+  name: 'browser', version: '1.5.0', api: '^5.24', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     [BROWSER]: '{ url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder; write it first); optional viewport: { width, height? } in px, to show it at that size',
   },

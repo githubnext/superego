@@ -17,6 +17,7 @@ import { createDesktop } from './desktop.ts'
 import { serveIpc } from './ipc.ts'
 import { createForwards } from './forwards.ts'
 import { serveWebViews, type AskingView } from './web-views.ts'
+import { createPages } from './pages.ts'
 import { createSitePermissions, fileStore } from './site-permissions.ts'
 import { LayoutFile } from './layout-file.ts'
 import { createMachines } from './machines.ts'
@@ -90,8 +91,11 @@ export function startApp(appConfig: AppConfig) {
   // The parts below reach each other both ways (the machines tell the windows and the Dock of changes, the windows ask
   // the machines), so each is made from those before it, and its callbacks may name those after it: none calls one
   // while it's being made (each Options type says so), and nothing starts before every part is made (app.whenReady).
+  /** The pane pages the agent may drive (pages.ts): served to this computer's daemon, registered by the web views. */
+  const pages = createPages()
   const machines = createMachines({
     app: appConfig, dataDir, headless,
+    servePages: (machine, peer) => pages.serve(machine, peer),
     broadcast: (event) => windows.broadcast(event),
     onEvent(machine, method, params) {
       // Another client asking the app to show something: one window does it, the one in front.
@@ -181,7 +185,7 @@ export function startApp(appConfig: AppConfig) {
       detail: `${appConfig.name} is running from a temporary folder, like Downloads. From there it can't update, and moving or deleting the download can freeze it.`,
     })) return app.exit(0)
     serveAppSocket(appSocketPath(appConfig, dataDir), router).then((socket) => { appSocket = socket }, (error) => console.error('app socket:', error))
-    serveWebViews({ windowOf: windows.of, linkOf: machines.linkOf, sites })
+    serveWebViews({ windowOf: windows.of, linkOf: machines.linkOf, sites, pages })
     desktop.start()
     setUpSession()
     machines.start()

@@ -6,13 +6,13 @@
 //
 // A view belongs to the window that opened it (this module is the window's own): the same pane in two windows has a
 // view in each.
-import type { BridgeWebView, WebViewEvent, WebViewPartition } from '../shared/bridge.ts'
+import type { BridgeWebView, WebViewEvent, WebViewPane, WebViewPartition } from '../shared/bridge.ts'
 
 /** How many views a window keeps, the ones shown now among them. */
 export const KEPT_WEB_VIEWS = 8
 
 /** Whose a view is: a pane of a thread on a machine. */
-export type PaneRef = { machine: string; thread: string; pane: string }
+export type PaneRef = WebViewPane
 
 /** A page to show, as its pane asks for it now. */
 export type WebViewAsk = {
@@ -34,6 +34,8 @@ type Kept = PaneRef & {
   revision?: string | undefined
   /** Its last state, told again to the next pane that shows it (its address, history, error). */
   state?: Extract<WebViewEvent, { type: 'state' }>
+  /** Who's using it as the agent drives it, told again likewise. */
+  driving?: Extract<WebViewEvent, { type: 'driving' }>
   listener?: ((event: WebViewEvent) => void) | undefined
   /** Drawn by a pane now. */
   shown: boolean
@@ -61,7 +63,8 @@ let clock = 0
  * starting with its last state.
  */
 export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener: (event: WebViewEvent) => void): HeldWebView {
-  const open = (url: string) => window.superego.webView!({ url, partition: ask.partition })
+  // Only a pane's kept view is its page, which the agent can drive (main/pages.ts): a second drawing's is a copy.
+  const open = (url: string, page?: PaneRef) => window.superego.webView!({ url, partition: ask.partition, ...(page ? { pane: page } : {}) })
   const key = pane && keyOf(pane)
   const found = key === undefined ? undefined : kept.get(key)
   // Drawn twice at once (two windows' worth in one, or a pane's two pages): the second goes without.
@@ -79,9 +82,10 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
   if (!entry) {
     const was = closed.get(key)
     closed.delete(key)
-    const made: Kept = { ...pane, key, view: open(was?.src === ask.src ? was.url : ask.src), partition: ask.partition, src: ask.src, revision: ask.revision, shown: true, shownAt: 0 }
+    const made: Kept = { ...pane, key, view: open(was?.src === ask.src ? was.url : ask.src, { machine: pane.machine, thread: pane.thread, pane: pane.pane }), partition: ask.partition, src: ask.src, revision: ask.revision, shown: true, shownAt: 0 }
     made.view.onEvent((event) => {
       if (event.type === 'state') made.state = event
+      if (event.type === 'driving') made.driving = event
       made.listener?.(event)
     })
     kept.set(key, made)
@@ -92,6 +96,7 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
   held.shownAt = ++clock
   held.listener = listener
   if (held.state) listener(held.state)
+  if (held.driving) listener(held.driving)
   const request = (next: WebViewAsk) => {
     if (next.src !== held.src) {
       held.src = next.src

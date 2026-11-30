@@ -109,11 +109,14 @@ import type { ExtensionAbout } from './app.ts'
  * and its header shows Add to message, putting `@<kind>:<id>` in the thread's composer; `mentionRef` writes the Mentions
  * extension's own kinds as `@` does (`file` and `folder` by path, `thread` by id); the daemon half's `mention`'s
  * `noun` (what one is called, to the agent: `'pull request'`), and `mentionResolver`'s answer's.
+ * 5.24: browser driving: the daemon half's `pages` (bundled extensions only), `attach({ thread, pane })` to a Browser
+ * pane's page in the app that shows it, sending it DevTools commands (`PAGE_COMMANDS`), and `handBack`; the UI half's
+ * `tool(name, view, { group })`, a run's calls of a kind drawn together once there are more than `group.after`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.23.0'
+export const EXTENSION_API = '5.24.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

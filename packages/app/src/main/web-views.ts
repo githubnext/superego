@@ -14,10 +14,11 @@
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { app, ipcMain, session, shell, systemPreferences, WebContentsView, type Input, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
-import { CHANNEL, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
+import { CHANNEL, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
 import type { AppWindow } from './app-windows.ts'
 import { attachContextMenu } from './context-menu.ts'
 import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
+import type { PageHandle, Pages } from './pages.ts'
 import { asked, checkAsks, originOf, type SitePermissionsHandle } from './site-permissions.ts'
 import type { Link } from '@superego/client'
 
@@ -71,6 +72,10 @@ type Held = AskingView & {
   emulated?: Electron.Parameters
   /** Until it's said to have settled, after it last changed. */
   settling?: ReturnType<typeof setTimeout>
+  /** Placed in its window (shown, or drawn out of sight): only then does it answer input. */
+  placed?: boolean
+  /** Its pane's page, as the agent may drive it (pages.ts); none for a view that isn't a pane's page. */
+  page?: PageHandle
 }
 
 /** A load's milestones, as its progress: started, its response in (the page committed), its document parsed. */
@@ -82,10 +87,12 @@ export type WebViewsOptions = {
   linkOf(machine: string): Link | undefined
   /** What web pages may use, as the user said. */
   sites: SitePermissionsHandle<AskingView>
+  /** The pages the agent may drive: each pane's page is one, and their DevTools attachment is shared through it. */
+  pages: Pages
 }
 
 /** Answer the windows' web views (shared/bridge.ts's `webView`; the preload is the other half). Once the app is ready. */
-export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
+export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOptions) {
   /** Every view open, by its page's id. */
   const held = new Map<number, Held>()
   /** The files the views saved: the only ones a window may show in the Finder this way. */
@@ -184,7 +191,7 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
     })
   }
 
-  function open(window: AppWindow, id: string, url: string, partition: WebViewPartition) {
+  function open(window: AppWindow, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | undefined) {
     if (window.views.has(id) || !PARTITIONS[partition] || !mayNavigate(partition, url)) throw new Error(`No web view for ${url}`)
     const view = new WebContentsView({
       webPreferences: { partition: PARTITIONS[partition], sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
@@ -201,9 +208,16 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
     view.setBackgroundColor('#ffffff')
     window.browser.contentView.addChildView(view)
     held.set(contents.id, entry)
+    if (pane) {
+      entry.page = pages.add({
+        contents, pane, placed: () => Boolean(entry.placed) && !window.browser.isDestroyed(),
+        artifact: (at) => at.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`), tell: (event) => tell(entry, event),
+      })
+    }
     window.views.set(id, {
       close() {
         clearTimeout(entry.settling)
+        entry.page?.close()
         window.views.delete(id)
         held.delete(contents.id)
         sites.drop(entry, true)
@@ -230,6 +244,8 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
     contents.on('before-input-event', (event, input) => {
       if (window.takeKey(input)) return event.preventDefault()
       const key = browserKey(input, process.platform === 'darwin')
+      // A key the user pressed in the page (the agent's typing never comes this way): theirs from then, if it's driven.
+      if (!key && input.type === 'keyDown') entry.page?.input('key')
       if (!key) return
       event.preventDefault()
       if (key === 'reload') reload(entry)
@@ -283,6 +299,8 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
       changed()
     })
     contents.on('focus', () => tell(entry, { type: 'focus' }))
+    // A click in the page takes it from the agent driving it (pages.ts tells the agent's own clicks apart).
+    contents.on('before-mouse-event', (_event, mouse) => { if (mouse.type === 'mouseDown') entry.page?.input('mouse') })
     load(entry, url)
   }
 
@@ -303,10 +321,11 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
     return window && [...held.values()].find((v) => v.window === window && v.id === id)
   }
 
-  ipcMain.on(CHANNEL.viewOpen, (event, id: string, url: string, partition: WebViewPartition) => {
+  ipcMain.on(CHANNEL.viewOpen, (event, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | null) => {
     const window = windowOf(event.sender)
     if (!window) return
-    try { open(window, id, url, partition) } catch (error) {
+    const page = pane && typeof pane.machine === 'string' && typeof pane.thread === 'string' && typeof pane.pane === 'string' ? { machine: pane.machine, thread: pane.thread, pane: pane.pane } : undefined
+    try { open(window, id, url, partition, page) } catch (error) {
       console.error(error)
       event.sender.send(CHANNEL.viewEvent, { id, event: { type: 'state', state: { url, title: '', loading: false, canGoBack: false, canGoForward: false, error: { code: 0, description: (error as Error).message, url } } } })
     }
@@ -320,7 +339,7 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
       switch (op) {
         case 'place': {
           const [rect, shown] = args as [WebViewRect | null, boolean]
-          if (!rect) { native.setVisible(false); break }
+          if (!rect) { native.setVisible(false); view.placed = false; break }
           // The page's CSS pixels, at its zoom, in the window's. Not shown, it's put off the window's top left corner at
           // its size, all but its last pixel, which the window's rounded corner hides: a page wholly off the window, or
           // hidden, isn't drawn, and a still of it would be of nothing, or of what it was.
@@ -331,6 +350,7 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
           native.setBorderRadius(Math.round((rect.radius ?? 0) * zoom))
           emulate(view, rect)
           native.setVisible(true)
+          view.placed = true
           break
         }
         case 'load': load(view, args[0] as string); break
@@ -344,6 +364,11 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
         case 'reveal': if (saved.has(args[0] as string)) shell.showItemInFolder(args[0] as string); break
         // The user's click in the pane's ask: only a window's page gets here, never an agent.
         case 'answer': sites.answer(view, args[0] === true); break
+        // The user's Take over and Hand back, in the pane's driving bar.
+        case 'drive':
+          if (args[0] === 'take') view.page?.take()
+          else if (args[0] === 'handBack') view.page?.handBack()
+          break
         case 'close': window.views.get(id)?.close(); break
         default: console.error(`Web view: no ${op}`)
       }
@@ -386,17 +411,18 @@ export function serveWebViews({ windowOf, linkOf, sites }: WebViewsOptions) {
       // A window never on the screen (the app's own checks) has nothing drawn to capture: expected there, and the way
       // below says why if it fails too.
     }
-    // Nothing drawn to capture: DevTools' screenshot of it, which draws the page anew.
-    const debug = contents.debugger
-    const attached = debug.isAttached()
+    // Nothing drawn to capture: DevTools' screenshot of it, which draws the page anew. Through the page's one DevTools
+    // attachment, which the agent may be holding (pages.ts).
+    let holding = false
     try {
-      if (!attached) debug.attach()
-      const { data } = await debug.sendCommand('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 1 } }) as { data: string }
+      pages.hold(contents)
+      holding = true
+      const { data } = await contents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 1 } }) as { data: string }
       return new Uint8Array(Buffer.from(data, 'base64'))
     } catch (error) {
       console.error(`A part of ${contents.getURL()}, by DevTools' screenshot:`, error)
       return null
-    } finally { if (!attached && debug.isAttached()) debug.detach() }
+    } finally { if (holding) pages.release(contents) }
   })
   // A still of the whole page, to show in its place: a JPEG, as a PNG of a large pane with pictures in it takes a fifth
   // of a second to make.
