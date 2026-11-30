@@ -5,7 +5,8 @@
 // @ and the mention it puts in the composer; the title
 // bar's chip in each state; its menu; a row pointed at, with its card; the pane alone (its description, then scrolled to
 // its conversation); its Files (a diff with a review comment at its line, a folded lockfile and a huge file, then the
-// huge one shown; what's text to select, a drag over a diff's lines, the selection dropped as they're scrolled away);
+// huge one shown; what's text to select, a drag over a diff's lines, the selection dropped as they're scrolled away; its
+// lines wrapped by Wrap lines, the comment still at its line and a drag still selecting whole lines);
 // thread details; Settings → GitHub. Then a pull request of 10,000 files and 100,000 lines: its Files
 // scrolled through and its 20,000-line file shown, the window's long tasks measured (github-files-numbers.json).
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
@@ -133,39 +134,42 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   // Dragged over from the start of its second line's text to the end of its fifth's: those lines, without their numbers.
   // The points are the text's own (a line's box runs as wide as the diff's longest line, past the pane's edge), and each
   // must hit its line, so a drag that can't reach them fails as that rather than as a selection off by a line.
-  const drag = await run(`(() => {
-    const root = ${diff}.shadowRoot
-    const lines = [...root.querySelectorAll('[data-line]')]
-    const text = (line) => {
-      const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
-      const nodes = []
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.data.replace(/\\n/g, '')) nodes.push(n)
-      return nodes
-    }
-    const at = (line, end) => {
-      const nodes = text(line)
-      if (!nodes.length) { const r = line.getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 } }
-      const node = end ? nodes.at(-1) : nodes[0]
-      const i = end ? node.data.replace(/\\n+$/, '').length - 1 : 0
-      const range = document.createRange()
-      range.setStart(node, i); range.setEnd(node, i + 1)
-      const r = range.getBoundingClientRect()
-      return { x: end ? r.right - 1 : r.left + 1, y: r.top + r.height / 2 }
-    }
-    const point = (line, end) => {
-      const p = at(line, end), x = Math.round(p.x), y = Math.round(p.y)
-      const hit = root.elementFromPoint(x, y)
-      return { x, y, hits: Boolean(hit && line.contains(hit)), on: hit ? hit.outerHTML.slice(0, 80) : null }
-    }
-    return { from: point(lines[1], false), to: point(lines[4], true), want: lines.slice(1, 5).map((l) => l.textContent.replace(/\\n$/, '')).join('\\n') }
-  })()`)
-  if (!drag.from.hits || !drag.to.hits) t.fail(`github: a drag over a diff's lines can't reach them: from ${JSON.stringify(drag.from)}, to ${JSON.stringify(drag.to)}`)
-  await run(`document.getSelection().removeAllRanges()`)
-  t.contents().sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, x: drag.from.x, y: drag.from.y })
-  for (let i = 1; i <= 8; i++) t.contents().sendInputEvent({ type: 'mouseMove', button: 'left', modifiers: ['leftButtonDown'], x: Math.round(drag.from.x + (drag.to.x - drag.from.x) * i / 8), y: Math.round(drag.from.y + (drag.to.y - drag.from.y) * i / 8) })
-  t.contents().sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x: drag.to.x, y: drag.to.y })
-  const selected = await until(`document.getSelection().toString() || false`, 'lines selected by a drag')
-  if (selected.trim() !== drag.want.trim()) t.fail(`github: a drag over a diff's lines selected ${JSON.stringify(selected)}, not ${JSON.stringify(drag.want)}`)
+  const dragOver = async (of, what) => {
+    const drag = await run(`(() => {
+      const root = ${of}.shadowRoot
+      const lines = [...root.querySelectorAll('[data-line]')]
+      const text = (line) => {
+        const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+        const nodes = []
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.data.replace(/\\n/g, '')) nodes.push(n)
+        return nodes
+      }
+      const at = (line, end) => {
+        const nodes = text(line)
+        if (!nodes.length) { const r = line.getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 } }
+        const node = end ? nodes.at(-1) : nodes[0]
+        const i = end ? node.data.replace(/\\n+$/, '').length - 1 : 0
+        const range = document.createRange()
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        const r = range.getBoundingClientRect()
+        return { x: end ? r.right - 1 : r.left + 1, y: r.top + r.height / 2 }
+      }
+      const point = (line, end) => {
+        const p = at(line, end), x = Math.round(p.x), y = Math.round(p.y)
+        const hit = root.elementFromPoint(x, y)
+        return { x, y, hits: Boolean(hit && line.contains(hit)), on: hit ? hit.outerHTML.slice(0, 80) : null }
+      }
+      return { from: point(lines[1], false), to: point(lines[4], true), want: lines.slice(1, 5).map((l) => l.textContent.replace(/\\n$/, '')).join('\\n') }
+    })()`)
+    if (!drag.from.hits || !drag.to.hits) t.fail(`github: a drag over ${what}'s lines can't reach them: from ${JSON.stringify(drag.from)}, to ${JSON.stringify(drag.to)}`)
+    await run(`document.getSelection().removeAllRanges()`)
+    t.contents().sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, x: drag.from.x, y: drag.from.y })
+    for (let i = 1; i <= 8; i++) t.contents().sendInputEvent({ type: 'mouseMove', button: 'left', modifiers: ['leftButtonDown'], x: Math.round(drag.from.x + (drag.to.x - drag.from.x) * i / 8), y: Math.round(drag.from.y + (drag.to.y - drag.from.y) * i / 8) })
+    t.contents().sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x: drag.to.x, y: drag.to.y })
+    const selected = await until(`document.getSelection().toString() || false`, 'lines selected by a drag')
+    if (selected.trim() !== drag.want.trim()) t.fail(`github: a drag over ${what}'s lines selected ${JSON.stringify(selected)}, not ${JSON.stringify(drag.want)}`)
+  }
+  await dragOver(diff, 'a diff')
   // Scrolled away, the list takes those lines out: the selection goes with them rather than landing on other lines.
   await run(`document.querySelector('.github-files .diffs').scrollTop = 1e9`)
   await until(`document.getSelection().toString() === ''`, 'the selection dropped once its lines are scrolled away')
@@ -177,6 +181,42 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await until(highlighted, 'highlighted again')
     await t.shot(`github-files-${theme}`, files)
   }
+  // Wrap lines, from the bar: each long line wrapped within the pane as one row as tall as it wraps (the list measuring
+  // it again), its number and gutter at its first line, the comment still under its line; a drag still selects whole
+  // lines without their numbers. Shot, then turned off again.
+  const wrapBox = `document.querySelector('.github-files__bar .diffs-wrap input')`
+  const mentionsDiff = `[...document.querySelectorAll('.github-files .diffs diffs-container')].find((d) => d.shadowRoot?.textContent.includes('never asked twice'))`
+  await run(`${wrapBox}.click()`)
+  await until(`${mentionsDiff}?.shadowRoot.querySelector('pre')?.dataset.overflow === 'wrap' && ${highlighted}`, 'its lines wrapped', 30_000)
+  await t.check(`${wrapBox}.checked`, 'github: Wrap lines checked')
+  const wrapped = await run(`(() => {
+    const root = ${mentionsDiff}.shadowRoot
+    const line = [...root.querySelectorAll('[data-line]')].find((l) => l.textContent.includes('never asked twice'))
+    const index = line.dataset.lineIndex
+    const number = root.querySelector('[data-column-number][data-line-index="' + index + '"]')
+    const digits = number?.querySelector('[data-line-number-content]')
+    const pane = document.querySelector('.github-files .diffs').getBoundingClientRect()
+    const r = line.getBoundingClientRect(), n = number?.getBoundingClientRect(), d = digits?.getBoundingClientRect()
+    const annotation = root.querySelector('[data-line-annotation]')
+    const before = annotation?.previousElementSibling
+    return {
+      height: r.height, right: r.right, paneRight: pane.right, numberHeight: n?.height, digitsTop: d && d.top - r.top,
+      noted: before?.dataset.line ?? null, noteTop: annotation && annotation.getBoundingClientRect().top - before.getBoundingClientRect().bottom,
+    }
+  })()`)
+  if (!(wrapped.height >= 36)) t.fail(`github: a long line not wrapped (${wrapped.height}px tall)`)
+  if (wrapped.right > wrapped.paneRight + 1) t.fail(`github: a wrapped line runs past the pane (${wrapped.right} > ${wrapped.paneRight})`)
+  if (Math.abs(wrapped.numberHeight - wrapped.height) > 1 || !(Math.abs(wrapped.digitsTop) <= 2)) t.fail(`github: a wrapped line's number not at its first line: ${JSON.stringify(wrapped)}`)
+  if (wrapped.noted !== '84' || Math.abs(wrapped.noteTop) > 1) t.fail(`github: the comment not under line 84 once wrapped: ${JSON.stringify(wrapped)}`)
+  await dragOver(mentionsDiff, 'a wrapped diff')
+  await run(`document.getSelection().removeAllRanges()`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await until(highlighted, 'highlighted again')
+    await t.shot(`github-files-wrapped-${theme}`, files)
+  }
+  await run(`${wrapBox}.click()`)
+  await until(`${mentionsDiff}?.shadowRoot.querySelector('pre')?.dataset.overflow === 'scroll'`, 'its lines unwrapped')
   // Scrolled to its end: the lockfile, folded.
   await run(`document.querySelector('.github-files .diffs').scrollTop = 1e9`)
   await until(`${fileRow('pnpm-lock.yaml')}?.textContent.includes('Lockfile · Show diff')`, 'the lockfile folded')

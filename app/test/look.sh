@@ -7,7 +7,8 @@
 # - `focus-mode`: focus mode: threads in focus marked, a row's menu, the list narrowed from the sidebar heading's ◎,
 #   and a phone's drawer; light and dark;
 # - `panes`: a thread's panes scrolled and stacked; Changes from each base, and on a huge diff (10,000 files, a
-#   20,000-line file: its numbers in changes-numbers.json);
+#   20,000-line file: its numbers in changes-numbers.json); its lines wrapped (Wrap lines), and 2,000 long lines
+#   wrapped and scrolled through (their numbers there too);
 # - `panehead`: panes' heads (a tab, an editor's bar, the Browser pane's toolbar) at rest and with what's under them scrolled;
 # - `composer`: the composer and what's around it;
 # - `questions`: what the agent waits on, in the thread: a question with a long context at the end of the transcript and
@@ -142,7 +143,7 @@ if [ "$2" = rail ]; then
 fi
 # `panes`: a repository with a huge diff, for Changes.
 if [ "$2" = panes ]; then
-  node test/showcase/changes-setup.mjs "$SUPEREGO_HOME/huge"
+  node test/showcase/changes-setup.mjs "$SUPEREGO_HOME/huge" "$SUPEREGO_HOME/long"
 fi
 # `browser-drive`: its scene's turns.
 if [ "$2" = browser-drive ]; then

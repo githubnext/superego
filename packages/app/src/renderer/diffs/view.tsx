@@ -1,7 +1,9 @@
 // The kit's diffs, as a pane shows them: `DiffFilesView` draws a `DiffFiles` (files.ts) with the list (list.tsx), which
 // is loaded with @pierre/diffs only as one is first shown, so it costs nothing at startup or to whoever never looks.
-// `Diff` draws a unified diff's text the same way.
-import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
+// `Diff` draws a unified diff's text the same way. `DiffWrapToggle` is the checkbox a pane puts in its bar over them.
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { DIFF_WRAP } from '../../shared/app-settings.ts'
+import { useAppSetting } from '../client.ts'
 import { PaneMessage } from '../panes.tsx'
 import { DiffFiles, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
 
@@ -46,6 +48,29 @@ export function DiffFilesView<F extends DiffEntry, A = undefined>(props: DiffFil
     <Suspense fallback={<PaneMessage>Loading…</PaneMessage>}>
       <DiffList<F, A> {...props} />
     </Suspense>
+  )
+}
+
+/**
+ * "Wrap lines": a quiet checkbox for the bar over a pane's diffs, at its end. One setting of the app's (Settings →
+ * Appearance), so every diff in every window follows it; what failed in changing it is said beside it.
+ */
+export function DiffWrapToggle() {
+  const [wrap, setWrap] = useAppSetting<boolean>(DIFF_WRAP)
+  const [failed, setFailed] = useState<string>()
+  const turn = (on: boolean) => {
+    setFailed(undefined)
+    setWrap(on).catch((error: unknown) => {
+      console.error(`diffs: ${on ? 'wrapping' : 'unwrapping'} lines failed:`, error)
+      setFailed(`Couldn't ${on ? 'wrap' : 'unwrap'} lines: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
+  return (
+    <label className="diffs-wrap">
+      <input type="checkbox" checked={wrap === true} onChange={(e) => turn(e.target.checked)} />
+      Wrap lines
+      {failed && <span className="diffs-wrap__failed superego-selectable" role="alert" title={failed}>{failed}</span>}
+    </label>
   )
 }
 

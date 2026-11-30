@@ -3,8 +3,9 @@
 // from the strip's switch, a pane brought to the front by ⌃Tab and one opened from outside the window, then scrolled again
 // by its shortcut; a pane's tab mid-drag; a pane maximized in each, and restored (Esc, a double click, another pane opening). Checks on the way where
 // the thread and one or two panes open in windows 1280 to 2560 wide (and the mat past them), that a stack never passes
-// the window's edge, and that the last pane's handle is clear of it and drags the pane wider. Changes in a worktree thread, highlighted, from each base; then on a huge diff
-// (10,000 files, a 20,000-line file), its numbers in changes-numbers.json. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
+// the window's edge, and that the last pane's handle is clear of it and drags the pane wider. Changes in a worktree thread, highlighted, from each base, its lines
+// wrapped (Wrap lines); then on a huge diff (10,000 files, a 20,000-line file) and 2,000 long lines wrapped, their numbers
+// in changes-numbers.json. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -368,6 +369,7 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   writeFileSync(join(cwd, 'src', 'dates.mjs'), `// Parses the dates found in bank exports into UTC midnight: day/month/year, or ISO.
 export function parseDate(input) {
   if (/^\\d{4}-\\d{2}-\\d{2}$/.test(input)) return new Date(\`\${input}T00:00:00Z\`)
+  // A bank's export may say 03/04/2024 for the 3rd of April or, from an American bank, for the 4th of March: the importer asks which, once per account, and keeps the answer.
   const [day, month, year] = input.split('/').map(Number)
   return new Date(Date.UTC(year, month - 1, day))
 }
@@ -392,6 +394,27 @@ export function parseDate(input) {
     await t.shot(`panes-changes-${theme}`)
     await t.shot(`panes-changes-pane-${theme}`, changesPane)
   }
+  // Wrap lines, at the end of its header: the long comment wrapped within the pane, its number at its first line.
+  const wrapBox = `document.querySelector('.diffs-wrap input')`
+  const overflowIs = (what) => `[...document.querySelectorAll('.git-changes diffs-container')].some((d) => d.shadowRoot?.querySelector('pre')?.dataset.overflow === '${what}')`
+  await run(`${wrapBox}.click()`)
+  await until(`${overflowIs('wrap')} && ${highlighted}`, 'its lines wrapped', 30_000)
+  const wrapped = await run(`(() => {
+    const root = [...document.querySelectorAll('.git-changes diffs-container')].find((d) => d.shadowRoot?.textContent.includes('once per account')).shadowRoot
+    const line = [...root.querySelectorAll('[data-line]')].find((l) => l.textContent.includes('once per account'))
+    const number = root.querySelector('[data-column-number][data-line-index="' + line.dataset.lineIndex + '"]')
+    const r = line.getBoundingClientRect(), n = number.getBoundingClientRect(), d = number.querySelector('[data-line-number-content]').getBoundingClientRect()
+    return { height: r.height, right: r.right, paneRight: document.querySelector('.git-changes .diffs').getBoundingClientRect().right, numberHeight: n.height, digitsTop: d.top - r.top }
+  })()`)
+  if (!(wrapped.height >= 36) || wrapped.right > wrapped.paneRight + 1) t.fail(`panes: a long line not wrapped within the pane: ${JSON.stringify(wrapped)}`)
+  if (Math.abs(wrapped.numberHeight - wrapped.height) > 1 || Math.abs(wrapped.digitsTop) > 2) t.fail(`panes: a wrapped line's number not at its first line: ${JSON.stringify(wrapped)}`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await until(highlighted, 'highlighted again')
+    await t.shot(`panes-changes-wrapped-${theme}`, changesPane)
+  }
+  await run(`${wrapBox}.click()`)
+  await until(overflowIs('scroll'), 'its lines unwrapped')
   await run(`document.querySelector('.git-base').click()`)
   await until(`document.querySelectorAll('.superego-menu__item').length === 3`, 'the base picker')
   const bases = await items('.superego-menu')
@@ -476,7 +499,62 @@ export function parseDate(input) {
   await run(`window.__pings.on = false`)
   const long = JSON.parse(await run(`JSON.stringify(window.__long)`))
   const pings = JSON.parse(await run(`JSON.stringify(window.__pings)`))
+  // Long lines wrapped: 2,000 lines of some 300 characters, each changed (made by changes-setup.mjs), with Wrap lines
+  // on: shown, and scrolled through a screen a frame, the window's long tasks counted; every line drawn in its own room
+  // (none overlapping the next, the list's rows as tall as their wrapped lines), down to the last.
+  const longRepo = join(process.env.SUPEREGO_HOME, 'long')
+  const { id: longId } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(longRepo)}, title: 'Statement notes' })`)
+  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Statement notes'))?.click(), document.querySelector('.thread__title')?.title === 'Statement notes')`, 'the long thread shown')
+  await run(`window.superego.call('local', 'pane.open', { thread: '${longId}', kind: 'diff' })`)
+  const longRow = `[...document.querySelectorAll('.diffs-file')].find((r) => r.querySelector('.diffs-file__path')?.title === 'src/notes.ts')`
+  await until(`${longRow}?.textContent.includes('Large diff · Show diff')`, 'the long file folded', 30_000)
+  await run(`${wrapBox}.click()`)
+  await until(`${wrapBox}.checked`, 'Wrap lines on')
+  await run(`window.__long = []`)
+  const longAsked = Date.now()
+  await run(`${longRow}.querySelector('.diffs-file__show').click()`)
+  await until(`[...document.querySelectorAll('.git-changes diffs-container')].some((d) => d.shadowRoot?.querySelector('pre')?.dataset.overflow === 'wrap' && d.shadowRoot.textContent.includes('note1 '))`, 'the long file drawn, wrapped', 60_000)
+  const longShownMs = Date.now() - longAsked
+  const noOverlap = `(() => {
+    const bad = []
+    for (const d of document.querySelectorAll('.git-changes diffs-container')) {
+      const rows = [...(d.shadowRoot?.querySelectorAll('[data-content] > *') ?? [])].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0)
+      for (let i = 1; i < rows.length; i++) if (rows[i].top < rows[i - 1].bottom - 1) bad.push([i, rows[i - 1].bottom, rows[i].top])
+      for (const l of d.shadowRoot?.querySelectorAll('[data-line]') ?? []) if (l.scrollWidth > l.clientWidth + 1) bad.push(['wider than its row', l.dataset.line])
+    }
+    return bad.length ? JSON.stringify(bad.slice(0, 5)) : true
+  })()`
+  const overlapped = async (where) => { const got = await run(noOverlap); if (got !== true) t.fail(`panes: wrapped lines overlapping ${where}: ${got}`) }
+  await overlapped('as first drawn')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`panes-changes-long-wrapped-${theme}`, hugePane)
+  }
+  await run(`new Promise((done) => {
+    const box = document.querySelector('.git-changes .diffs')
+    let frames = 0, last = performance.now(), worst = 0
+    const step = () => {
+      const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++
+      box.scrollTop += box.clientHeight
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2 || frames > 5000) { window.__wrapScroll = { frames, worst }; done() } else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })`)
+  const wrapScroll = JSON.parse(await run(`JSON.stringify(window.__wrapScroll)`))
+  await until(`[...document.querySelectorAll('.git-changes diffs-container')].some((d) => d.shadowRoot?.textContent.includes('note1999 '))`, 'the last long line drawn', 30_000)
+  await overlapped('at the end')
+  // Halfway back up, in one jump: still each line in its own room.
+  await run(`(() => { const box = document.querySelector('.git-changes .diffs'); box.scrollTop = box.scrollHeight / 2 })()`)
+  await until(`[...document.querySelectorAll('.git-changes diffs-container')].some((d) => d.shadowRoot?.querySelector('[data-line]'))`, 'lines drawn halfway')
+  await overlapped('halfway')
+  const wrapLong = JSON.parse(await run(`JSON.stringify(window.__long)`))
+  await run(`${wrapBox}.click()`)
+  await until(`!${wrapBox}.checked`, 'Wrap lines off')
   const numbers = {
+    wrappedLongLines: {
+      lines: 4_000, shownMs: longShownMs, scrollFrames: wrapScroll.frames, worstScrollFrameMs: Math.round(wrapScroll.worst),
+      longTasks: wrapLong.length, longestTaskMs: Math.round(Math.max(0, ...wrapLong)),
+    },
     files: 10_001, hugeFileLines: 20_000,
     firstRowsMs: firstRows, firstDiffsMs: firstDiffs, listedAgainMs: warmList, scrollToEndMs: scrollMs, scrollFrames: scroll.frames, worstScrollFrameMs: Math.round(scroll.worst),
     hugeFileShownMs: hugeMs, hugeScrollFrames: hugeScroll.frames, worstHugeScrollFrameMs: Math.round(hugeScroll.worst),

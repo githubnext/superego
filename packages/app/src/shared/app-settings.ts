@@ -29,6 +29,8 @@ export type PaneLayout = 'scroll' | 'stack'
 export const PANE_KEEP_THREAD = 'app.panes.keepThread'
 /** Whether the room beside a thread with no pane open shows as a mat, where a pane would open (renderer/pane-mat.tsx); on unless turned off. */
 export const PANE_MAT = 'app.panes.mat'
+/** Whether long lines wrap in the kit's diffs (renderer/diffs), in every pane that draws them; off unless turned on. */
+export const DIFF_WRAP = 'app.diffs.wrap'
 /** The desktop's: Superego in the menu bar, and the Dock icon hidden. */
 export const MENU_BAR = 'app.menuBar'
 export const HIDE_DOCK = 'app.hideDock'
@@ -84,6 +86,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
         type: { type: 'boolean' }, hidden: () => settings.get(PANE_LAYOUT) === 'stack',
       },
       { key: PANE_MAT, title: 'Mat beside a thread', default: true, description: 'Where panes open, while none is.', type: { type: 'boolean' } },
+      { key: DIFF_WRAP, title: 'Wrap lines in diffs', default: false, type: { type: 'boolean' } },
       LAYOUT_SETTING,
     ],
   })

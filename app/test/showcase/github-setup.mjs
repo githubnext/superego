@@ -84,7 +84,7 @@ const mentions = hunk(70, 70, [
   '   const [items, setItems] = useState<MentionItem[]>([])',
   '   const [active, setActive] = useState(0)',
   '-  const cache = useRef(new Map<string, MentionItem[]>())',
-  '+  // Each source\'s list, kept while the composer is open: typing narrows it without asking again.',
+  '+  // Each source\'s list, kept while the composer is open: typing narrows it without asking again, and a source that answers slowly is never asked twice for one query.',
   '+  const cache = useRef(new Map<string, MentionItem[]>())',
   '+  const pending = useRef<AbortController | null>(null)',
   ' ',

@@ -199,6 +199,9 @@
 .github-files__stat { font-family: var(--superego-mono); font-size: 11px; }
 .github-files__cap, .github-files__reload, .github-files__retry { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-link, var(--superego-accent)); text-decoration: none; cursor: default; }
 .github-files__reload { margin-left: auto; }
+/* Wrap lines, at the bar's end (after Reload, when it's there). */
+.github-files__bar .diffs-wrap { margin-left: auto; }
+.github-files__reload ~ .diffs-wrap { margin-left: 0; }
 .github-files__cap:hover, .github-files__reload:hover, .github-files__retry:hover { text-decoration: underline; }
 .github-files__problem { margin: 8px var(--superego-space-4) 0; }
 /* In a file's row: how many unresolved comments it has. */

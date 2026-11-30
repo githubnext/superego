@@ -96,3 +96,30 @@ it("says why a button in the pane failed: a file it couldn't open", async () => 
   await ui.until(() => Boolean($('.git-failed')), 'why it failed')
   expect($('.git-failed')!.textContent).toBe("Couldn't open notes.md: The thread is archived.")
 })
+
+it('wraps long lines from Wrap lines in its header, remembered as the app\'s setting', { timeout: 60_000 }, async () => {
+  const long = `${'word '.repeat(80)}end`
+  const changes = { repo: true, base: 'uncommitted', ref: 'abc', files: [{ path: 'long.txt', change: 'modified', additions: 1, deletions: 1 }], additions: 1, deletions: 1, untracked: [], bases: [{ base: 'uncommitted' }] }
+  const machine = fakeMachine({ methods: {
+    [DIFF]: () => changes,
+    [PATCHES]: () => ({ patches: [{ patch: `@@ -1 +1 @@\n-short\n+${long}` }] }),
+  } as never })
+  ui = await mountUi({ extensions: [gitUi], machines: [machine] })
+  let pane = await ui.render({ pane: { kind: 'diff', id: 'changes' } })
+  const box = () => pane.container.querySelector<HTMLInputElement>('.diffs-wrap input')
+  const overflow = () => $('diffs-container')?.shadowRoot?.querySelector('pre')?.getAttribute('data-overflow')
+  await ui.until(() => overflow() !== undefined && overflow() !== null, 'the diff drawn', 20_000)
+  expect(pane.container.querySelector('.diffs-wrap')!.textContent).toBe('Wrap lines')
+  expect(box()!.checked).toBe(false)
+  expect(overflow()).toBe('scroll')
+  box()!.click()
+  await ui.until(() => overflow() === 'wrap', 'its lines wrapped')
+  expect(box()!.checked).toBe(true)
+  // Shown again: still wrapped, the app's setting.
+  await pane.unmount()
+  pane = await ui.render({ pane: { kind: 'diff', id: 'changes' } })
+  await ui.until(() => overflow() === 'wrap', 'wrapped again')
+  expect(box()!.checked).toBe(true)
+  box()!.click()
+  await ui.until(() => overflow() === 'scroll', 'unwrapped')
+})

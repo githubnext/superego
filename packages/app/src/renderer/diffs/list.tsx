@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type Rea
 import { processFile, type ChangeTypes, type CodeViewItem, type DiffLineAnnotation, type FileDiffMetadata } from '@pierre/diffs'
 import { CodeView, type CodeViewAnnotationArgs, type CodeViewHandle, type CodeViewReactOptions } from '@pierre/diffs/react'
 import { CaretDownIcon } from '@superego/ui'
+import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppDark } from '../appearance.ts'
+import { useAppSetting } from '../client.ts'
 import { folded, type DiffChange, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
 import type { DiffFilesViewProps, DiffNote } from './view.tsx'
 import './diffs.css'
@@ -66,6 +68,9 @@ type Made = { patch?: DiffPatch; diff?: FileDiffMetadata; collapsed: boolean; no
 
 export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, note, extra, annotations, renderAnnotation, footer, className }: DiffFilesViewProps<F, A>) {
   const dark = useAppDark()
+  // Long lines wrapped within the pane (the library's own: each line a grid row as tall as it wraps, its number and
+  // gutter at its first line, measured again by the list), or scrolled sideways.
+  const [wrap] = useAppSetting<boolean>(DIFF_WRAP)
   const view = useRef<CodeViewHandle<A, undefined>>(null)
   const box = useRef<HTMLDivElement | null>(null)
   // Each file's item as last made, by its path.
@@ -143,10 +148,10 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
 
   const options = useMemo<CodeViewReactOptions<A, undefined>>(() => ({
     theme: { light: 'pierre-light', dark: 'pierre-dark' }, themeType: dark ? 'dark' : 'light',
-    diffStyle: 'unified', overflow: 'scroll', stickyHeaders: true, hunkSeparators: 'line-info-basic',
+    diffStyle: 'unified', overflow: wrap === true ? 'wrap' : 'scroll', stickyHeaders: true, hunkSeparators: 'line-info-basic',
     tokenizeMaxLength: PLAIN, tokenizeMaxLineLength: 1_000, maxLineDiffLength: 1_000,
     itemMetrics: { diffHeaderHeight: ROW, lineHeight: LINE }, layout: { paddingTop: 0, paddingBottom: 24, gap: 0 },
-  }), [dark])
+  }), [dark, wrap])
 
   const header = useCallback((item: CodeViewItem<A>) => <FileRow files={files} path={item.id} note={note} extra={extra} />, [files, note, extra])
   const annotation = useCallback((...[at]: CodeViewAnnotationArgs<A>) => renderAnnotation?.(at.metadata as A) ?? null, [renderAnnotation])

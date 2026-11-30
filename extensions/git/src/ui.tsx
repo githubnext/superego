@@ -7,7 +7,7 @@
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffStat, fileKind, has, PaneButton, PaneHeader, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
+  call, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffStat, DiffWrapToggle, fileKind, has, PaneButton, PaneHeader, PaneMessage, PaneNote, useDispatch, useMethod, usePaneMention, useRegistry,
   useTabNote, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superego/app/ui'
 import { ArrowsLeftRightIcon, CaretDownIcon, FileTextIcon, Menu } from '@superego/ui'
@@ -131,6 +131,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
         <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}</PaneNote>
         <PaneButton onClick={refetch}>Refresh</PaneButton>
+        {changes.files.length > 0 && <DiffWrapToggle />}
       </PaneHeader>
       {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
       {changes.files.length

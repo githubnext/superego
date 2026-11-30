@@ -156,3 +156,32 @@ it("shows a pull request's files changed: each file's row, its diff fetched as i
   await ui.until(() => [...document.querySelectorAll('.diffs-file')].some((r) => r.textContent?.includes('pnpm-lock.yaml') && r.hasAttribute('data-open')), 'the lockfile shown')
   expect(ui.calls.filter((c) => c.method === PATCHES)).toHaveLength(1)
 })
+
+it("wraps a pull request's long lines from Wrap lines over its files, a comment still at its line", async () => {
+  const head = 'a1f3c9e0000000000000000000000000000000ff'
+  const long = `${'word '.repeat(80)}end`
+  const detail: PrDetail = { ...pr(), head, checkList: [], reviews: [], comments: [{ path: 'src/app.ts', line: 2, body: 'Why so long?', who: 'alice', outdated: false }] }
+  const machine = fakeMachine({ threads: [thread(pr())], extensions: ['github'], methods: {
+    [PR]: () => ({ pr: detail, threads: [] }),
+    [FILES]: (): FilesPage => ({ head, total: 1, additions: 2, deletions: 1, page: 0, files: [{ path: 'src/app.ts', additions: 2, deletions: 1, change: 'modified', url: `${URL}/files#diff-1` }], more: false }),
+    [PATCHES]: (): PatchesAnswer => ({ files: [{ path: 'src/app.ts', patch: `@@ -1,2 +1,3 @@\n a\n-b\n+${long}\n+c` }] }),
+  } })
+  ui = await mountUi({ extensions: [github], machines: [machine] })
+  const pane = await ui.render({ pane: { kind: PANE, params: { url: URL } }, thread: 't1' })
+  await pane.click('Files')
+  const shadow = () => document.querySelector('diffs-container')?.shadowRoot
+  const overflow = () => shadow()?.querySelector('pre')?.getAttribute('data-overflow')
+  const box = () => document.querySelector<HTMLInputElement>('.github-files__bar .diffs-wrap input')
+  await ui.until(() => Boolean(overflow()), 'the diff drawn', 10_000)
+  expect(overflow()).toBe('scroll')
+  box()!.click()
+  await ui.until(() => overflow() === 'wrap', 'its lines wrapped')
+  expect(box()!.checked).toBe(true)
+  await ui.until(() => Boolean(document.querySelector('.github-annotation')), 'the comment drawn')
+  // The comment's row comes right after line 2's.
+  const content = shadow()!.querySelector('[data-content]')!
+  const rows = [...content.children]
+  const at = rows.findIndex((r) => r.hasAttribute('data-line-annotation'))
+  expect(at).toBeGreaterThan(0)
+  expect(rows[at - 1]!.textContent).toBe(long)
+})

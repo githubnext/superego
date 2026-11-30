@@ -6,7 +6,7 @@
 // belongs: the list's, above it; a file's, on its row, with Retry.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { call, Markdown, PaneMessage } from '@superego/app/ui'
-import { DiffFiles, DiffFilesView, type DiffAnnotation, type DiffPatch } from '@superego/app/ui'
+import { DiffFiles, DiffFilesView, DiffWrapToggle, type DiffAnnotation, type DiffPatch } from '@superego/app/ui'
 import { CommentGlyph } from './glyphs.tsx'
 import { FILES, FILES_CAP, FILES_PAGE, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
 
@@ -113,6 +113,7 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
         {source.listing === 'loading' && source.diffs.files.length > 0 && <span>Listing more…</span>}
         {source.total > FILES_CAP && <a className="github-files__cap" href={`${pr.url}/files`} target="_blank" rel="noreferrer">GitHub lists the first {FILES_CAP.toLocaleString()}: the rest on GitHub</a>}
         {newer && <button type="button" className="github-files__reload" onClick={reload}>Pushed to since: Reload</button>}
+        {source.diffs.files.length > 0 && <DiffWrapToggle />}
       </div>
       {source.listError && (
         <div className="github-pane__problem github-files__problem superego-selectable">
