@@ -225,3 +225,22 @@ it("is removed when the thread tools archive a thread, a thread's own only once 
   }
   await daemon.close()
 })
+
+it('counts what a run left uncommitted in its worktree as the run ends, clean again once committed', async () => {
+  repository()
+  const daemon = await open([], { model: 'echo' })
+  const thread = await start(daemon, { cwd: dir, title: 'Dirty work', options: { worktrees: true } })
+  const tree = treeOf(thread)!
+  expect(tree.dirty).toBeUndefined()
+  // Changed and untracked files, made by "the agent" in its worktree: counted as its run ends.
+  writeFileSync(join(tree.path, 'readme.md'), 'changed\n')
+  writeFileSync(join(tree.path, 'notes.md'), 'new\n')
+  await daemon.send(thread.id, 'Go on')
+  await daemon.until(async () => treeOf(await find(daemon, thread.id))?.dirty === 2, 'two files uncommitted')
+  // Committed: clean, and the count gone.
+  const git = (...args: string[]) => execFileSync('git', ['-C', tree.path, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' })
+  git('add', '.'); git('commit', '-q', '-m', 'work')
+  await daemon.send(thread.id, 'Again')
+  await daemon.until(async () => !('dirty' in (treeOf(await find(daemon, thread.id)) ?? {})), 'clean')
+  await daemon.close()
+})

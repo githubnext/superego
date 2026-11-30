@@ -10,6 +10,7 @@ import { collector, LinkPlace, useLinkPlace, type LinkPlaceValue } from './links
 import { Transcript } from './transcript.tsx'
 import { ComposerView } from './composer-view.tsx'
 import { AskBoard, AskBoardContext, AskCards, AskHosts } from './asks.tsx'
+import { Slot } from './placement.tsx'
 
 /** How far from its end a transcript still counts as at its end, and follows what comes in. */
 const PINNED = 80
@@ -127,6 +128,7 @@ export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread:
           if (el.scrollTop < el.clientHeight) loadOlder()
         }}>
         <div className="thread__column">
+          <Slot name="thread.lead" props={{ machine, thread, empty: view ? view.entries.length === 0 : undefined }} />
           <LinkPlace.Provider value={transcriptLinks}>
             {view ? <Transcript machine={machine} thread={thread} view={view} live={live} /> : <div className="transcript__more">Loading…</div>}
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}

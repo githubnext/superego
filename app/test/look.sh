@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat|paneheader-fit|bubbles]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' General, Appearance and Hotkeys (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -80,6 +80,8 @@
 # - `mat`: the mat beside a thread with no pane open: its changes, a dev server's page and a pull request each leading
 #   it in turn, a thread with nothing of its own (and the ask in its composer), a window too narrow for it, the sidebar
 #   hidden, the mat bare past a pane in a wide window, and the mat hidden from its corner; light and dark.
+# - `home`: Home, the main area with no thread shown: calm on a fresh home, then with what runs next and a worktree
+#   left with uncommitted changes.
 # - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page
 #   open, Threads again as it was, a rail button's board alone; one button lit in each, light and dark.
 set -e
@@ -88,7 +90,7 @@ cd "$(dirname "$0")/.."
 # seconds), and builds the app first if its sources changed.
 [ "$SUPEREGO_CHECK_COMMAND" = test/look.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SHOWCASE_TIMEOUT=480 test/look.sh "$@"
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|browser-drive|questions|mat|paneheader-fit|bubbles]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen

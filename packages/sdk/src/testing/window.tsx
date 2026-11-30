@@ -605,6 +605,9 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
         const thread = given ?? defaultThread(at)
         node = <InThread machine={at} thread={thread} draw={(machine, info) =>
           <DescribedCall row={toolRow(registry, name, { machine: at, thread: info })} call={{ machine, thread: info, call: { id, name, arguments: args }, state, ...rest }} />} />
+      } else if ('slot' in what && what.slot === 'home.section') {
+        if (!registry.slots['home.section'].length) throw new Error('Nothing fills home.section: only the app\'s extensions can')
+        node = <HomeSections props={what.props as Partial<SlotProps['home.section']> | undefined} />
       } else if ('pane' in what || ('slot' in what && what.slot !== 'overlay' && what.slot !== 'sidebar.heading' && what.slot !== 'onboarding')) {
         // A pane or a thread's slot is always some thread's.
         const thread = given ?? defaultThread(at)
@@ -814,6 +817,12 @@ function Draw({ view, place, machine, thread, registry }: { view?: string; place
   if (!found) return null
   const Component = found.component as (props: ViewProps) => ReactNode
   return <ViewScopeProvider value={where}><Component place={place} {...(entry && info ? { machine: entry, thread: info } : {})} /></ViewScopeProvider>
+}
+
+/** Home's sections, as Home draws them: for the window's machines (those on), unless given. */
+function HomeSections({ props }: { props: Partial<SlotProps['home.section']> | undefined }) {
+  const machines = useMachines().filter((m) => m.state !== 'disabled')
+  return <Slot name="home.section" props={{ machines, ...props }} />
 }
 
 /** What `draw` gives, for the machine and thread as the window has them now (a thread given whole: as given). */

@@ -163,7 +163,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(required ? { required } : {}),
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
-    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'onboarding': [], 'welcome': [] },
+    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
     views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], spaces: [], work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),

@@ -145,6 +145,7 @@ Each gets `{ machine, thread }`; the editor's also `path` and `open(path)`.
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](window.md#asking-the-user)) |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
+| `home.section`, `thread.lead` | (API ^5.35) Ego's page, [Home](window.md#home): a section of it (the app's: `{ machines }`); the head of a transcript |
 | `overlay` | over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
 | `onboarding` | (API ^5.9) in first-run setup, among what was found: `{ machine, use }`. Draw a `SetupRow`; call `use({ label, detail, model })` when ready (`model`: `<kind>/<model>`, made the machine's default). Claude Agent's finds Claude Code |
 | `welcome` | (API ^5.10) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. Ego's says what to ask it for |
@@ -291,7 +292,7 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 |---|---|
 | `<PaneHeader>` | small things beside the pane's title: a `<PaneNote>` (a count, a path; `code`, `href`), `<PaneAction>`s, `<PaneItem>`s, `<PaneTabs>`, giving way short of room ([how](window.md#a-panes-header)); `<PaneToolbar>`, a bar of its own |
 | `<PaneMessage>` | stands in while there's nothing to show (Loading…, an error) |
-| `useTabNote(note, key)` | a note on its tab (Changes: `<DiffSizeStat size={diffSize(files)} />`) |
+| `useTabNote(note, key)` | a note on its tab (Changes: `<DiffSizeStat size />`) |
 | `useTabGlyph(glyph, key)` | a glyph in place of its kind's (`<Glyph shape="working" quiet />`); null for its kind's |
 | `usePaneMention({ kind, id, title? })` | (API ^5.23) what it shows, as a mention: [A pane's mention](#a-panes-mention) |
 
@@ -345,7 +346,7 @@ on the desktop (own cookies), a frame in a browser (`sandbox` is the frame's); `
 | | |
 |---|---|
 | `call(machine.id, 'orders.find', params)` | a read: a daemon half's method (or any protocol method); a promise |
-| `useMethod(machine.id, method, params, { enabled, refresh, throttleMs })` | a method's answer in a component, with `error`, `loading`, `refetch`; called again as `params` or `refresh` change (`refresh` at most every `throttleMs`, default 1000), stale answers dropped. Kept for the window: one asked before shows at once while it's asked again; the same asked at once is one call |
+| `useMethod(machine.id, method, params, { enabled, refresh, throttleMs })` | a method's answer in a component, with `error`, `loading`, `refetch`; called again as `params` or `refresh` change (`refresh` at most every `throttleMs`, default 1000), stale answers dropped; kept for the window, shown at once while asked again |
 | `preloadMethod(machine.id, method, params)` (API ^5.34) | fetch an answer ahead for the next `useMethod` to show at once (a pane kind's `preload`) |
 | `useDispatch()` → `dispatch(id, params, { machine: machine.id })` | run an action (a daemon half's, or `pane.open`, `thread.send`); a promise |
 | `useValue<T>(machine, key, { scope? })` | a live value, kept current: undefined until it arrives, null while nothing publishes it. One subscription however many components watch |

@@ -7,10 +7,12 @@
 // ⌘-click showing it beside. In ⌘K: attach one, show the thread's, go to any thread's. Settings: this machine's gh.
 // What happened to it (checks failed, a review, merged), the daemon half's notices in the thread: drawn here, a glyph
 // and a headline. Watch… (the chip's menu) wakes the thread's agent when its checks finish or it's reviewed. Ask to
-// merge (the chip's menu, the pane) asks the agent to, in a message from the user naming it (`@pr:`).
+// merge (the chip's menu, the pane) asks the agent to, in a message from the user naming it (`@pr:`). On Home, the
+// pull requests failing their checks (Fix asks Ego to have the thread fix them) and those ready to merge (Merge asks the
+// thread's agent), from the threads' facts: each shows its thread, beside it.
 import { useState } from 'react'
 import {
-  call, copyText, defineAction, has, defineUiExtension, Dialog, type EntryProps, factsOf, hasWebViews, HeaderChip, Menu, Picker, PromptDialog, score, ThreadBadge, ThreadMenuItem, useAllThreads,
+  call, copyText, defineAction, has, defineUiExtension, Dialog, HomeRow, HomeSection, mentionRef, useHomeAsk, type EntryProps, factsOf, hasWebViews, HeaderChip, Menu, Picker, PromptDialog, score, ThreadBadge, ThreadMenuItem, useAllThreads,
   useDispatch, useMachines, useNarrow, useSelection, type ComposerWhere, type LinkProps, type MachineEntry, type MentionItem, type SettingsComponentProps, type SlotProps, type Store, type ThreadInfo, type UiApi,
   type WindowContext,
 } from '@superego/app/ui'
@@ -19,7 +21,7 @@ import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
-  about, ATTACH, DETACH, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
+  about, ATTACH, DETACH, homePrs, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
   type GhStatus, type GithubFacts, type NoticeData, type OpenPrs, type PrFact, type PrSummary, type Watch,
 } from './shared.ts'
 import './styles.css'
@@ -103,6 +105,7 @@ export default defineUiExtension({
     superego.slot('thread.badge', PrRowMark)
     superego.slot('thread.menu', PrMenuItems)
     superego.slot('details.section', PrDetails)
+    superego.slot('home.section', HomePrs, { order: 20 })
     superego.slot('overlay', Asks)
     superego.settings(SECTION, GhSection)
     superego.entry(NOTICE, PrNotice)
@@ -446,5 +449,33 @@ function GhSection({ target, section }: SettingsComponentProps) {
       {failed && <p className="github-settings__line is-problem">{failed}</p>}
       <Button onClick={check} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</Button>
     </div>
+  )
+}
+
+// ── Home ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** On Home: pull requests failing their checks, then those ready to merge; each shows its thread, with it beside. */
+function HomePrs({ machines }: SlotProps['home.section']) {
+  const all = useAllThreads()
+  const { select } = useSelection()
+  const ask = useHomeAsk()
+  const { failing, ready } = homePrs(machines, (m) => (all[m.id] ?? []).map((thread) => ({ id: thread.id, activeAt: thread.activeAt, title: thread.title, prs: prsOf(thread) })))
+  const go = (machine: MachineEntry, thread: string, url: string) => { select({ machine: machine.id, thread }); showPr(machine.id, thread, url) }
+  const fix = (machine: MachineEntry, thread: string, url: string) => {
+    const ref = parsePr(url)
+    return ask && ref ? { label: 'Fix', title: 'Ask to have its thread fix the checks', onClick: () => ask.ask(`Have ${ask.ref(machine.id, thread)} fix the failing checks on ${mentionRef(MENTION, mentionIdOf(ref))}.`) } : undefined
+  }
+  const merge = (machine: MachineEntry, thread: string, url: string) => ({ label: 'Merge', title: "Ask the thread's agent to merge it", onClick: () => askToMerge(machine.id, thread, url) })
+  const rows = (list: typeof failing, action: typeof fix) => list.map(({ machine, thread, pr }) => {
+    const button = action(machine, thread.id, pr.url)
+    return (
+      <HomeRow key={pr.key} glyph={<PrMark pr={pr} />} title={pr.title ?? `${pr.repo}#${pr.number}`} detail={thread.title} meta={<>{word(pr)} <Road pr={pr} small /></>}
+        tooltip={tooltip(pr, machine)} onClick={() => go(machine, thread.id, pr.url)} {...(button ? { action: button } : {})} />
+    )
+  })
+  return (
+    <>
+      {failing.length > 0 && <HomeSection title="Failing checks" chip={failing.length === 1 ? `#${failing[0]!.pr.number} failing` : 'failing'} icon={<CheckGlyph result="fail" size={12} />} count={failing.length}>{rows(failing, fix)}</HomeSection>}
+      {ready.length > 0 && <HomeSection title="Ready to merge" chip={ready.length === 1 ? `#${ready[0]!.pr.number} ready` : 'ready to merge'} icon={<GitMergeIcon size={12} />} count={ready.length}>{rows(ready, merge)}</HomeSection>}
+    </>
   )
 }

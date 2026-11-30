@@ -277,6 +277,17 @@ switch to at its foot (the main area with them) with `drawer` views (Ego, Unread
 runs, archiving, the pane menu and `beside` views. With no sidebar there's no drawer: `titlebar` views and Settings
 go in the top bar. `narrow` moves a view elsewhere on a phone.
 
+## Home
+
+(API ^5.35) Ego's page is Home: what's worth a look now, a section each from the `home.section` slot (the app's:
+`{ machines }`), leading Ego's empty conversation. A section is a `<HomeSection title icon count chip>` of `<HomeRow
+glyph title detail meta action onClick>`s, what's worth a look now (threads that need you, pull requests to merge). Read
+what the window watches already (`useAllThreads`, facts, `useValue`), and draw nothing when there's nothing to show.
+Once you're talking to Ego, a section is a chip (`chip`, else its title) its rows open from, in the `thread.lead` slot
+(at the head of the transcript, scrolling with it: `{ machine, thread, empty }`, `empty` meaning nothing in the
+conversation yet, undefined while it loads). `useHomeAsk()` gives `{ ask(text), ref(machine, thread) }` to put an ask in
+Ego's composer from a row's `action`.
+
 ## Asking the user
 
 (API ^5.30) `superego.asks(useAsks)`: what your extension waits on the user for in a thread (a question, a permission

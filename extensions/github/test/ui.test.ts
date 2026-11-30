@@ -235,3 +235,29 @@ it("offers a pull request's files by intent with the setting on: what it does fi
   await pane.click('By file')
   await ui.until(() => rows().length === 1 && !pane.find('.intent-outline'), 'the files again', 10_000)
 })
+
+it("shows on Home the pull requests failing checks and those ready to merge, each once; a row shows its thread with it beside", async () => {
+  const ready = pr({ key: 'github.com/acme/app#8', url: 'https://github.com/acme/app/pull/8', number: 8, title: 'Ready one', checks: 'passing', failing: 0, review: 'approved', unresolved: 0 })
+  const waiting = pr({ key: 'github.com/acme/app#9', number: 9, title: 'Waiting', checks: 'pending', review: 'required' })
+  const older = testThread({ id: 't0', title: 'Older thread', activeAt: 1, facts: { github: { prs: [pr()] } } })
+  const newer = testThread({ id: 't1', title: 'Mentions from extensions', activeAt: 2, facts: { github: { prs: [pr(), ready, waiting] } } })
+  const machine = fakeMachine({ threads: [older, newer], methods: { 'action.run': () => null } })
+  ui = await mountUi({ extensions: [github], machines: [machine] })
+  const home = await ui.render({ slot: 'home.section' })
+  const sections = [...home.container.querySelectorAll('.home-section')].map((s) => [
+    s.querySelector('.home-section__title')?.textContent,
+    [...s.querySelectorAll('.home-row')].map((r) => `${r.querySelector('.home-row__title')?.textContent} · ${r.querySelector('.home-row__detail')?.textContent}`),
+  ])
+  expect(sections).toEqual([
+    ['Failing checks1', ['Mentions · Mentions from extensions']],
+    ['Ready to merge1', ['Ready one · Mentions from extensions']],
+  ])
+  await home.click('Ready one')
+  await ui.until(() => machine.calls.some((c) => c.method === 'action.run'), 'the pull request shown beside')
+  expect(machine.calls.find((c) => c.method === 'action.run')?.params).toEqual({ id: 'pane.open', params: { thread: 't1', kind: 'pull-request', params: { url: 'https://github.com/acme/app/pull/8' } } })
+  await home.unmount()
+  // None failing or ready: nothing.
+  await ui.unmount()
+  ui = await mountUi({ extensions: [github], machines: [fakeMachine({ threads: [testThread({ facts: { github: { prs: [waiting] } } })] })] })
+  expect((await ui.render({ slot: 'home.section' })).container.innerHTML).toBe('')
+})

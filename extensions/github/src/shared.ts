@@ -7,7 +7,7 @@ import { mentionRef, type ExtensionAbout } from '@superego/protocol'
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.3.0', api: '^5.33', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.3.0', api: '^5.35', title: 'GitHub', group: 'beside',
   description: "A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane. Uses this machine's gh.",
   panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
 } satisfies ExtensionAbout
@@ -350,6 +350,30 @@ export function road(pr: PrSummary): Segment[] {
   const review: Segment = pr.review === 'approved' ? 'pass' : pr.review === 'changes' ? 'changes' : 'todo'
   const merge: Segment = pr.state === 'draft' ? 'todo' : pr.mergeable === 'conflicting' ? 'fail' : checks === 'pass' && review === 'pass' ? 'ready' : 'todo'
   return [checks, review, merge]
+}
+
+/** Whether it's open with nothing left on the road but merging: checks passed, approved, no conflicts. */
+export const readyToMerge = (pr: PrSummary) => pr.state === 'open' && road(pr)[2] === 'ready'
+/** Whether it's open (or a draft) with checks failing. */
+export const failingChecks = (pr: PrSummary) => (pr.state === 'open' || pr.state === 'draft') && pr.checks === 'failing'
+
+/**
+ * Home's pull requests: those of `threads` (by machine) failing their checks, and those ready to merge, each once (by
+ * the thread most recently active of those that have it), the latest first.
+ */
+export function homePrs<M extends { id: string }, T extends { id: string; activeAt: number; prs: readonly PrFact[] }>(machines: readonly M[], threads: (machine: M) => readonly T[]):
+  { failing: { machine: M; thread: T; pr: PrFact }[]; ready: { machine: M; thread: T; pr: PrFact }[] } {
+  const byKey = new Map<PrKey, { machine: M; thread: T; pr: PrFact }>()
+  for (const machine of machines) {
+    for (const thread of threads(machine)) {
+      for (const pr of thread.prs) {
+        const had = byKey.get(pr.key)
+        if (!had || had.thread.activeAt < thread.activeAt) byKey.set(pr.key, { machine, thread, pr })
+      }
+    }
+  }
+  const all = [...byKey.values()].sort((a, b) => b.thread.activeAt - a.thread.activeAt)
+  return { failing: all.filter(({ pr }) => failingChecks(pr)), ready: all.filter(({ pr }) => readyToMerge(pr)) }
 }
 
 /** How it came to the thread, as the details say it. */

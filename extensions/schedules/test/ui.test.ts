@@ -132,3 +132,26 @@ it("says what a command's row stands at: when it acts, how its last run went, an
   expect(describe(schedule({ command: { ...command, asks: true } }), thread, NOW).when).toBe('Every 30 min · waiting for your OK')
   expect(describe(schedule({ command, pending: { since: NOW, due: NOW, missed: 0, process: 'p_2' } }), thread, NOW).when).toBe('Every 30 min · running')
 })
+
+it("lists on Home what runs next, soonest first, paused and held ones left out; nothing with none to run", async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'], shouldAdvanceTime: true })
+  const all = [
+    schedule({ id: 's_late', label: 'Nightly report', next: NOW + 5 * HOUR }),
+    schedule({ id: 's_soon', label: 'Check CI', next: NOW + 21 * MINUTE, action: 'notify' }),
+    schedule({ id: 's_paused', label: 'Paused', paused: true }),
+    schedule({ id: 's_held', label: 'Held', held: NOW }),
+  ]
+  const machine = fakeMachine({ extensions: ['schedules'], threads: [testThread({ id: 't1', title: 'Deploys' })], values: { 'schedules.all': all } })
+  ui = await mountUi({ extensions: [schedules], machines: [machine] })
+  const home = await ui.render({ slot: 'home.section' })
+  await ui.until(() => Boolean(home.find('.home-section')), 'Next up')
+  expect(home.find('.home-section__title')?.textContent).toBe('Next up')
+  expect([...home.container.querySelectorAll('.home-row')].map((r) => [r.querySelector('.home-row__title')?.textContent, r.querySelector('.home-row__detail')?.textContent, r.querySelector('.home-row__meta')?.textContent]))
+    .toEqual([['Check CI', 'Deploys', 'in 21m'], ['Nightly report', 'Deploys', '19:00']])
+  await home.unmount()
+  await ui.unmount()
+  ui = await mountUi({ extensions: [schedules], machines: [fakeMachine({ extensions: ['schedules'], values: { 'schedules.all': [schedule({ paused: true })] } })] })
+  const none = await ui.render({ slot: 'home.section' })
+  await ui.settle()
+  expect(none.container.innerHTML).toBe('')
+})

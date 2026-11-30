@@ -35,3 +35,4 @@ export { ToolSteps } from './transcript.tsx'
 // What's unread: one rule for the bell, notifications and the counts (see @superego/protocol's status.ts); in the
 // window, as `unreadList` (projects.ts).
 export { unread } from '@superego/protocol'
+export { HomeBriefing, useStartThread } from './Home.tsx'

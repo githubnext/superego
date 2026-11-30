@@ -53,6 +53,7 @@ export { PaneMessage, usePaneMention, useTabGlyph, useTabNote, type PaneMention 
 export { WebView, hasWebViews, OVERLAYS, type WebViewHandle, type WebViewProps } from './web-view.tsx'
 export type { Driving, PageDialog, PageDialogAnswer, PermissionAsk, SitePermission, WebViewEvent, WebViewState, WebViewPartition } from '../shared/bridge.ts'
 export { HeaderChip, ThreadBadge, Chip, RailButton, factsOf } from './marks.tsx'
+export { HomeSection, HomeRow, useHomeAsk, type HomeAsk } from './Home.tsx'
 export { ThreadMenuItem } from './thread-menu.tsx'
 export { DiffSizeStat, DiffStat } from './diff.tsx'
 export { describeSize, diffKind, diffSize, secondary, type DiffCount, type DiffKind, type DiffSize } from './diffs/files.ts'

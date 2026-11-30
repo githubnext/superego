@@ -39,6 +39,11 @@ export type BehaviourSlot =
   | 'sidebar.heading'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
+  /**
+   * (API ^5.35) At the head of a thread's transcript, scrolling with it: what leads into the conversation (Ego's Home).
+   * `empty`: whether the conversation has nothing in it yet (undefined while it loads). Draw nothing for most threads.
+   */
+  | 'thread.lead'
   /** In a thread's details (⌘I), after what the core says of it: what an extension knows of the thread. Draw a `<h5>` and a `<dl>`, or nothing. */
   | 'details.section'
   /** Beside a file being edited: a file tree, an outline. `open` shows another file there (`beside`: in a pane of its own). */
@@ -47,6 +52,12 @@ export type BehaviourSlot =
   | 'editor.bar'
   /** Always there, over everything: an extension's own dialogs (a quick open), drawn while it wants them. */
   | 'overlay'
+  /**
+   * (API ^5.35) On Home (Ego's page): what's worth a look now (threads that need you, pull requests to merge, what runs
+   * next). Draw a `HomeSection` of `HomeRow`s from what the window watches already (threads, their facts, a live
+   * value), or nothing when there's nothing to show. In Home's strip, the section is a chip its rows open from.
+   */
+  | 'home.section'
   /**
    * On first-run setup, among what was found on the machine: a `SetupRow` for what yours offers to run models with,
    * and `use` once it's ready (`{ label, detail, model }`: your kind of agent's model, made the machine's default).
@@ -68,10 +79,12 @@ export type SlotProps = {
   'thread.menu': { machine: MachineEntry; thread: ThreadInfo }
   'sidebar.heading': Record<string, never>
   'composer.above': { machine: MachineEntry; thread: ThreadInfo }
+  'thread.lead': { machine: MachineEntry; thread: ThreadInfo; empty: boolean | undefined }
   'details.section': { machine: MachineEntry; thread: ThreadInfo }
   'editor.side': EditorSlotProps
   'editor.bar': EditorSlotProps
   'overlay': Record<string, never>
+  'home.section': { machines: MachineEntry[] }
   'onboarding': { machine: MachineEntry; use(found: SetupFound): void }
   'welcome': { machine: MachineEntry }
 }

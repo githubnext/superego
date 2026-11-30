@@ -144,11 +144,13 @@ import type { ExtensionAbout } from './app.ts'
  * 5.34: preloading: the UI half's `preloadMethod(machine, method, params)` (an answer fetched ahead into the window's
  * cache, which `useMethod` shows at once, then asks again behind; its `throttleMs`), and a pane kind's `preload`, called
  * as the pane picker points at it.
+ * 5.35: Home, on Ego's page: the UI half's `home.section` slot (`{ machines }`), what's worth a look now, drawn as
+ * `HomeSection`s of `HomeRow`s (`useHomeAsk` for a row's ask); the `thread.lead` slot, at the head of a transcript.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.34.0'
+export const EXTENSION_API = '5.35.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

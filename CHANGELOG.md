@@ -4,6 +4,7 @@
 
 - **Upgrade, extensions:** the kit's `Diff` now fills what it's in: give that a height.
 - **Upgrade, scripts:** `git.diff` (Git 2.0.0) lists the files without their diffs: read those with `git.patches`.
+- **Ego's page is Home.** ⌘1 shows what needs you, failing and ready-to-merge pull requests, what runs next and worktrees with uncommitted changes; once you're talking, they fold into a strip of chips. Merge, Fix and Commit… are a tap away, and its composer can start a new thread instead (⌘⏎).
 - The agent's questions, forms and Claude Agent's permission requests show in the thread, after its last message, rather than over it. A line above the message box says which one you're answering and takes you to it.
 - In a Claude Agent permission request, ↑ from an empty message box highlights Allow; Always allow is ⌃3 or a click.
 - Only you answer Claude Agent's permission requests, from the app, your phone or your own terminal: an agent's command line can't approve them.
@@ -62,6 +63,7 @@
 - Extensions (API 5.32): `IconButton` and `RailButton` show their `label` as a tooltip with `keys`; `Tooltip` takes `kind` (`label` or `detail`) and `keys`; `useShortcut` takes a machine for its actions.
 - Extensions (API 5.33): `superego.complete({ system, prompt, tier })` asks a model once, outside any turn, on the Quick model or the thread's own.
 - Extensions (API 5.34): `useMethod` keeps answers for the window, showing one asked before at once while it asks again, and calls for `refresh` at most once a second (`throttleMs`); `preloadMethod` and a pane kind's `preload` fetch ahead.
+- Extensions (API 5.35): the `home.section` slot puts a section on Home, drawn with `HomeSection` and `HomeRow`; `thread.lead` draws at the head of a thread's transcript.
 - Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.

@@ -179,6 +179,37 @@
 /* Hidden while every view in it draws nothing: then each holds only its ···. */
 .app__beside:empty, .app__beside:not(:has(> .placed-view > :not(.view-menu__button, .profile-scope:empty))) { display: none; }
 .app__empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); }
+/* Home (Ego's page, at the head of its conversation): a greeting, then extensions' sections (home.section), each a
+   quiet list of rows; with none, a word that all's calm. Once you're talking, a strip of chips instead, each section's
+   rows opening from it. */
+.home { display: flex; flex-direction: column; gap: var(--superego-space-5); padding: var(--superego-space-6) 0 var(--superego-space-5); }
+.home__head { display: flex; flex-direction: column; gap: 2px; }
+.home__title { margin: 0; font-size: calc(20px * var(--superego-text-scale)); font-weight: 600; letter-spacing: -0.01em; }
+.home__sub { margin: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); font-variant-numeric: tabular-nums; }
+.home__sections { display: flex; flex-direction: column; gap: var(--superego-space-4); }
+.home__calm { margin: 0; color: var(--superego-faint); font-size: var(--superego-text-sm); }
+.home__sections:has(.home-section) + .home__calm { display: none; }
+.home-section { display: flex; flex-direction: column; gap: var(--superego-space-1); }
+.home-section__title { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; padding: 0 8px; color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.home-section__icon { display: inline-flex; }
+.home-section__count { color: var(--superego-faint); font-variant-numeric: tabular-nums; }
+.home-section__rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.home-row { display: flex; align-items: center; gap: var(--superego-space-1); border-radius: var(--superego-radius); }
+.home-row:hover { background: var(--superego-hover); }
+.home-row__button { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--superego-space-2); padding: 6px 8px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.home-row__glyph { flex: none; display: inline-flex; width: 16px; justify-content: center; }
+.home-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.home-row__title, .home-row__detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-row__detail { color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.home-row__meta { flex: none; color: var(--superego-faint); font-size: var(--superego-text-xs); font-variant-numeric: tabular-nums; }
+.home-row__action { flex: none; margin-right: 6px; padding: 2px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--superego-accent) 35%, transparent); background: none; color: var(--superego-accent); font: inherit; font-size: var(--superego-text-xs); cursor: default; }
+.home-row__action:hover { background: color-mix(in srgb, var(--superego-accent) 10%, transparent); }
+.home-strip { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; padding: var(--superego-space-3) 0 var(--superego-space-2); background: var(--superego-bg); }
+.home-strip:empty { display: none; }
+.home-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; border: 0; box-shadow: inset 0 0 0 1px var(--superego-line); background: none; color: var(--superego-text); font: inherit; font-size: var(--superego-text-sm); white-space: nowrap; cursor: default; }
+.home-chip:hover, .home-chip[data-popup-open] { background: var(--superego-hover); }
+.home-chip__count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.home-section__popover { width: min(440px, calc(100vw - 32px)); padding: 6px; }
 .thread-picker { display: flex; gap: var(--superego-space-2); align-items: center; }
 .app__footer { position: sticky; bottom: 0; margin-top: auto; padding: var(--superego-space-2) 0 0; background: inherit; }
 .app__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 4px; }

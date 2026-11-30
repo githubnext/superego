@@ -10,12 +10,13 @@
 //   that only when it fails, succeeds, its output changes, or shows (or lacks) a pattern
 // - every schedule on the machine, by thread (⌘K "All schedules", or a view placed in the rail)
 // - `/schedule in 30m check the deploy` in the composer; what it can't find a time in goes to the agent
+// - on Home, Next up: each machine's soonest runs, watched only while Home shows
 // - a reminder's notice (a bell, the words, which schedule and run), and the agent's calls as rows
 // It draws what the daemon half says (the thread's facts, the live values `schedules.thread` and `schedules.all`), so a
 // machine without the extension shows none of it.
 import { useEffect, useState } from 'react'
 import {
-  ArrowClockwiseIcon, BellIcon, Button, call, ChatCircleIcon, Chip, defineAction, defineUiExtension, Dialog, factsOf, IconButton, PauseIcon,
+  ArrowClockwiseIcon, BellIcon, Button, call, ChatCircleIcon, Chip, defineAction, defineUiExtension, Dialog, factsOf, has, HomeRow, HomeSection, IconButton, PauseIcon,
   PencilSimpleIcon, PlusIcon, Popover, Select, TextArea, TextField, ThreadBadge, ThreadMenuItem, useDispatch, useMachines, useMethod, useNarrow,
   useSelection, useThreads, useValue, XIcon,
   type EntryProps, type MachineEntry, type SettingsComponentProps, type SentBlock, type SlotProps, type Store, type ThreadInfo, type ToolRowCall, type ViewProps,
@@ -53,6 +54,7 @@ export default defineUiExtension({
     superego.slot('thread.menu', (props: SlotProps['thread.menu']) => <ThreadItems {...props} open={open} />)
     superego.slot('details.section', (props: SlotProps['details.section']) => <Details {...props} open={open} />)
     superego.slot('overlay', () => <Overlays open={open} />)
+    superego.slot('home.section', NextUp, { order: 30 })
     superego.action(defineAction({
       id: ACTIONS.new, title: 'Schedule…', description: 'A wake or a reminder for this thread, at a time or repeating',
       when: (c) => Boolean(c.selection && !c.threadOf(c.selection)?.archived),
@@ -573,5 +575,38 @@ function ScheduledMeta({ call }: { call: ToolRowCall }) {
       {repeating && <span>at most {details.maxRuns}</span>}
       {details.command && <span className="schedules-times__command" title={details.command.run}>{details.command.asks ? 'asks to run' : 'runs'} <code>{details.command.run}</code>, acts when {details.command.when}</span>}
     </span>
+  )
+}
+
+// ── Home ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** How many runs Next up lists, a machine. */
+const NEXT_UP_SHOWN = 5
+
+/** The schedules that run next, soonest first: none paused, held for an archived thread, or without a next run. */
+export const nextUp = (list: readonly Schedule[], count = NEXT_UP_SHOWN): Schedule[] =>
+  list.filter((s) => s.next !== null && !s.paused && s.held === undefined && !s.ended).sort((a, b) => a.next! - b.next!).slice(0, count)
+
+/** On Home: what runs next, on each machine that has schedules (named, with several). */
+function NextUp({ machines }: SlotProps['home.section']) {
+  const on = machines.filter((m) => m.state === 'connected' && has(m, `ext:${about.name}`))
+  return <>{on.map((m) => <MachineNextUp key={m.id} machine={m} named={on.length > 1} />)}</>
+}
+
+/** A machine's Next up: its live list of schedules, watched while this shows; nothing until it's read, or with none to run. */
+function MachineNextUp({ machine, named }: { machine: MachineEntry; named: boolean }) {
+  const list = useValue<Schedule[]>(machine, ALL_VALUE)
+  const threads = useThreads(machine.id)
+  const { select } = useSelection()
+  const now = useNow()
+  const next = nextUp(list ?? [])
+  if (!next.length) return null
+  return (
+    <HomeSection title={named ? `Next up · ${machine.label}` : 'Next up'} chip={`${next[0]!.label} ${next[0]!.next! - now < HOUR ? relative(next[0]!.next!, now) : shortWhen(next[0]!.next!, now)}`} icon={<ClockIcon size={12} />}>
+      {next.map((s) => (
+        <HomeRow key={s.id} glyph={<ActionIcon action={s.action} size={13} />} title={s.label}
+          detail={threads?.find((t) => t.id === s.thread)?.title} meta={s.next! - now < HOUR ? relative(s.next!, now) : shortWhen(s.next!, now)}
+          onClick={() => select({ machine: machine.id, thread: s.thread })} />
+      ))}
+    </HomeSection>
   )
 }

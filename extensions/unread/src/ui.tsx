@@ -2,13 +2,14 @@
 // most pressing first, each saying what it wants in a word (Question, Permission, Failed, Done), to type a few letters of one and go there (after Fut's); with none, it says so and lists
 // nothing. A bell with how many, coloured by the most pressing (as Fut shows its waiting agents), opens the same list:
 // a view (`unread.bell`), in the rail while there's no sidebar (a sidebar shows its own), and beside Settings in a
-// phone's drawer. ⌘. goes to the next one, in every project or the one you're in.
+// phone's drawer. ⌘. goes to the next one, in every project or the one you're in. On Home (Ego's page), Needs you: the
+// threads waiting on you (a question, a permission, sign-in) or whose run failed, to go straight to.
 import { useEffect } from 'react'
-import { defineAction, defineUiExtension, Picker, unreadList, useMachines, useProjects, useSelection, type Store, type ViewProps } from '@superego/app/ui'
+import { defineAction, defineUiExtension, HomeRow, HomeSection, Picker, unreadList, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store, type ViewProps } from '@superego/app/ui'
 import { rollup } from '@superego/protocol'
-import { BellIcon, Button, StatusGlyph, StatusWord } from '@superego/ui'
+import { BellIcon, Button, HandIcon, StatusGlyph, StatusWord } from '@superego/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
-import { filterUnread, nextUnread, shorten, type Unread } from './unread.ts'
+import { filterUnread, needsYou, nextUnread, shorten, type Unread } from './unread.ts'
 import './styles.css'
 
 /** The list: shown, closed, or (asked for with nothing unread) a brief "Nothing unread" instead. */
@@ -21,6 +22,7 @@ export default defineUiExtension({
   setup(superego) {
     shown = superego.store<Shown>('list', 'closed')
     superego.slot('overlay', UnreadOverlay)
+    superego.slot('home.section', NeedsYou, { order: 10 })
     superego.appSettings({
       id: 'unread', title: 'Unread', order: 61,
       settings: [{ key: SCOPE, title: 'Next unread thread (⌘.)', default: 'all', type: 'choice', options: [
@@ -102,5 +104,29 @@ function UnreadList({ onClose }: { onClose(): void }) {
         ),
         detail: <StatusWord status={thread.status} />,
       })} />
+  )
+}
+
+/** How many Needs you lists before "and N more" (⌘U lists them all). */
+const NEEDS_YOU_SHOWN = 8
+
+/** On Home: the threads waiting on you, or whose run failed, the most pressing first; nothing when none are. */
+function NeedsYou({ machines }: SlotProps['home.section']) {
+  const threads = useAllThreads()
+  const { select } = useSelection()
+  const list = needsYou(machines, threads)
+  if (!list.length) return null
+  const several = machines.length > 1
+  return (
+    <HomeSection title="Needs you" chip="need you" icon={<HandIcon size={12} />} count={list.length}>
+      {list.slice(0, NEEDS_YOU_SHOWN).map(({ machine, thread }) => (
+        <HomeRow key={`${machine.id}/${thread.id}`} glyph={<StatusGlyph status={thread.status} />} title={thread.title}
+          detail={thread.status.msg ? shorten(thread.status.msg) : several ? `${thread.project.name} · ${machine.label}` : thread.project.name}
+          meta={<StatusWord status={thread.status} />} onClick={() => select({ machine: machine.id, thread: thread.id })} />
+      ))}
+      {list.length > NEEDS_YOU_SHOWN && (
+        <HomeRow title={`and ${list.length - NEEDS_YOU_SHOWN} more`} onClick={() => shown.set('open')} />
+      )}
+    </HomeSection>
   )
 }

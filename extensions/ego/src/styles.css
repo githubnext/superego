@@ -15,3 +15,7 @@
   50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--superego-accent) 30%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { .ego__button--beckon { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--superego-accent) 30%, transparent); } }
+/* Over its composer: Ask Ego or New thread, and what the other key does. */
+.ego-modes { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; padding: 0 4px 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.ego-modes__hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ego-modes__failed { flex-basis: 100%; color: var(--superego-status-error-text); }

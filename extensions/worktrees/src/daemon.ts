@@ -1,5 +1,6 @@
 // worktrees, daemon half: a thread in a git repository can work in a worktree of its own, on a branch of its own, when
-// it's started with `options: { worktrees: true }` or its profile's `options` say so. Archiving removes the worktree when
+// it's started with `options: { worktrees: true }` or its profile's `options` say so. As each run ends it counts what's
+// uncommitted there (`dirty`, for Home's Uncommitted worktrees). Archiving removes the worktree when
 // nothing in it is uncommitted, and its branch too once that's merged into the main branch (its tip kept with the
 // thread); unarchiving puts both back. Built on thread hooks, state with each thread, and a fact clients see
 // (`facts.worktrees`).
@@ -179,6 +180,23 @@ export default defineDaemonExtension({
         await git(draft.checkout.top, ['worktree', 'remove', '--force', tree.path]).catch(() => plainFs.rm(tree.path, { recursive: true, force: true }))
         await git(draft.checkout.top, ['worktree', 'prune']).catch(() => {})
         await git(draft.checkout.top, ['branch', '-D', tree.branch]).catch(() => {})
+      },
+      // What its run left uncommitted, counted as it ends: written only when the count changed.
+      async turnEnd(thread) {
+        const tree = await state.get(thread.id)
+        if (!tree || tree.removed) return
+        const status = await git(tree.path, ['status', '--porcelain']).catch((error: Error) => {
+          console.error(`worktrees: reading what's uncommitted in ${tree.path} failed:`, error.message)
+          return undefined
+        })
+        if (status === undefined) return
+        const dirty = status ? status.split('\n').length : 0
+        if (dirty === (tree.dirty ?? 0)) return
+        await state.update(thread.id, (now) => {
+          if (!now) return now
+          const { dirty: _was, ...rest } = now
+          return dirty ? { ...rest, dirty } : rest
+        })
       },
       // Gone with the thread when nothing in it is uncommitted; its branch too once merged, its tip kept to come back to.
       async archived(thread) {

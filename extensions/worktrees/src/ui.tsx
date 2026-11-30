@@ -1,7 +1,8 @@
 // worktrees, UI half: a thread's branch among the title bar's chips and as a mark on its row in the sidebar, and the New
 // thread dialog's "in a worktree of its own" checkbox (sent as `options.worktrees`; a thread started beside one in a
-// worktree starts in one too).
-import { defineUiExtension, factsOf, HeaderChip, ThreadBadge, type NewThreadFieldProps, type SlotProps } from '@superego/app/ui'
+// worktree starts in one too). On Home, Uncommitted worktrees: threads whose worktree had changes left uncommitted as
+// their last run ended; Commit… asks Ego to have the thread commit them.
+import { defineUiExtension, factsOf, HeaderChip, HomeRow, HomeSection, ThreadBadge, useAllThreads, useHomeAsk, useSelection, type MachineEntry, type NewThreadFieldProps, type SlotProps } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
 import { GitBranchIcon } from '@superego/ui'
 import './styles.css'
@@ -14,6 +15,7 @@ export default defineUiExtension({
   setup(superego) {
     superego.slot('header.chips', Branch)
     superego.slot('thread.badge', BranchMark)
+    superego.slot('home.section', Uncommitted, { order: 40 })
     superego.newThreadField({ component: InWorktree, from: (thread) => treeOf(thread) ? true : undefined })
   },
 })
@@ -39,5 +41,31 @@ function InWorktree({ value, onChange }: NewThreadFieldProps) {
       <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked ? true : undefined)} />
       <span>In a worktree of its own <em>(in a git repository: a new branch, apart from the checkout)</em></span>
     </label>
+  )
+}
+
+/** The threads (on these machines) whose worktree has uncommitted changes, the latest first. */
+export function uncommitted(machines: readonly MachineEntry[], threads: Record<string, readonly ThreadInfo[] | undefined>) {
+  return machines.flatMap((machine) => (threads[machine.id] ?? []).flatMap((thread) => {
+    const tree = treeOf(thread)
+    return tree && !tree.removed && tree.dirty ? [{ machine, thread, tree, dirty: tree.dirty }] : []
+  })).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
+}
+
+/** On Home: worktrees with changes left uncommitted, each going to its thread; nothing when all are clean. */
+function Uncommitted({ machines }: SlotProps['home.section']) {
+  const threads = useAllThreads()
+  const { select } = useSelection()
+  const ask = useHomeAsk()
+  const list = uncommitted(machines, threads)
+  if (!list.length) return null
+  return (
+    <HomeSection title="Uncommitted worktrees" chip="uncommitted" icon={<GitBranchIcon size={12} />} count={list.length}>
+      {list.map(({ machine, thread, tree, dirty }) => (
+        <HomeRow key={`${machine.id}/${thread.id}`} glyph={<GitBranchIcon size={13} />} title={tree.branch} detail={thread.title}
+          meta={dirty === 1 ? '1 file' : `${dirty} files`} tooltip={tree.path} onClick={() => select({ machine: machine.id, thread: thread.id })}
+          {...(ask ? { action: { label: 'Commit…', title: 'Ask to have its thread commit them', onClick: () => ask.ask(`Have ${ask.ref(machine.id, thread.id)} commit what's uncommitted on ${tree.branch}.`) } } : {})} />
+      ))}
+    </HomeSection>
   )
 }
