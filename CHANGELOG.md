@@ -4,6 +4,7 @@
 
 - **Upgrade, extensions:** the kit's `Diff` now fills what it's in: give that a height.
 - **Upgrade, scripts:** `git.diff` (Git 2.0.0) lists the files without their diffs: read those with `git.patches`.
+- **Upgrade:** your theme choice and accent colour are reset. Pick a theme again in Settings → Appearance.
 - **Ego's page is Home.** ⌘1 shows what needs you, failing and ready-to-merge pull requests, what runs next and worktrees with uncommitted changes; once you're talking, they fold into a strip of chips. Merge, Fix and Commit… are a tap away, and its composer can start a new thread instead (⌘⏎).
 - The agent's questions, forms and Claude Agent's permission requests show in the thread, after its last message, rather than over it. A line above the message box says which one you're answering and takes you to it.
 - In a Claude Agent permission request, ↑ from an empty message box highlights Allow; Always allow is ⌃3 or a click.
@@ -45,6 +46,9 @@
 - Going back to a thread you had open lately shows it at once, without "Loading…", and pointing at one in the sidebar gets it ready.
 - Panes such as Changes, data views and pull requests reopen with what they showed last while it's brought up to date; Changes opens ready when pointed at in the pane picker, and no longer runs git on every step of a working thread.
 - Read changes by intent (turn it on in Settings → Changes): choose By intent in Changes or a pull request's Files, then Group by intent, and the thread's model sorts the hunks by what each part is for, as cards or as an outline beside the diff.
+- **A theme is the window's whole look**: one picker in Settings → Appearance colours the window, code, diffs and the terminal, light and dark. Choose from Superego, GitHub, Catppuccin, Rosé Pine and Zenbones; One, Tokyo Night, Solarized and Gruvbox are gone, and so are the accent colour setting and Match window.
+- **Increase contrast** in Settings → Appearance, also on whenever the system's is.
+- Text, code, links and field edges never drop below WCAG AA in any theme. Secondary text, placeholders and field edges read more clearly.
 - Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
 - Fix a machine removed while it was still connecting staying connected.
 - Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
@@ -65,6 +69,7 @@
 - Extensions (API 5.33): `superego.complete({ system, prompt, tier })` asks a model once, outside any turn, on the Quick model or the thread's own.
 - Extensions (API 5.34): `useMethod` keeps answers for the window, showing one asked before at once while it asks again, and calls for `refresh` at most once a second (`throttleMs`); `preloadMethod` and a pane kind's `preload` fetch ahead.
 - Extensions (API 5.35): the `home.section` slot puts a section on Home, drawn with `HomeSection` and `HomeRow`; `thread.lead` draws at the head of a thread's transcript.
+- Extensions: a theme from `superego.theme` colours the whole window when chosen, its colours kept to WCAG AA.
 - Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.

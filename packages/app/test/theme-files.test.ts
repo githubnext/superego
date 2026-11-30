@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SettingsRegistry } from '@superego/settings'
 import { themeFiles } from '../src/main/theme-files.ts'
 import { registerAppSettings } from '../src/shared/app-settings.ts'
-import { THEME_DARK, importedId, themeActions } from '../src/shared/themes.ts'
+import { THEME, importedId, themeActions } from '../src/shared/themes.ts'
 
 let dir: string
 let store: ReturnType<typeof themeFiles>
@@ -44,18 +44,19 @@ it('takes a hand-written file’s id from its name, and notes the files that don
   expect(console.error).toHaveBeenCalled()
 })
 
-it('names an import by its name, never a built-in’s, and puts a picker that had it back to Superego’s', async () => {
+it('names an import by its name, never a built-in’s or a family’s, and puts the theme back to Superego’s if it was chosen', async () => {
   expect(importedId('Rosé Pine Moon!')).toBe('rose-pine-moon')
   expect(importedId('GitHub Dark')).toBe('github-dark-imported')
+  expect(importedId('Catppuccin')).toBe('catppuccin-imported')
   expect(importedId('')).toBe('theme')
   const settings = new SettingsRegistry()
   registerAppSettings(settings, { themes: store })
   const actions = themeActions(store, settings)
   const kept = await actions.add({ theme: { name: 'Night Owl', appearance: 'dark', syntax: { keyword: '#c792ea' } } })
   expect(kept.id).toBe('night-owl')
-  await settings.set(THEME_DARK, 'night-owl')
+  await settings.set(THEME, 'night-owl')
   expect((await settings.snapshot()).sections.find((s) => s.id === 'appearance')!.data).toEqual({ themes: [kept], problems: [] })
   await actions.remove({ id: 'night-owl' })
-  expect(settings.get(THEME_DARK)).toBe('superego')
+  expect(settings.get(THEME)).toBe('superego')
   await expect(actions.add({ theme: { name: 'Bad', appearance: 'dim' } })).rejects.toThrow('Imported theme: appearance: "dim" is neither "light" nor "dark"')
 })

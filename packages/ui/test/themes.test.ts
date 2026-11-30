@@ -1,10 +1,10 @@
-// Themes (src/themes): the format's check, Superego's defaults in step with styles.css, the built-ins, a light and a
-// dark theme as the root's style, and themes imported from VS Code, Ghostty and iTerm2.
+// Themes (src/themes): the format's check, Superego's defaults in step with styles.css, the built-in families, a light
+// and a dark theme as the root's style (the window's whole look), and themes imported from VS Code, Ghostty and iTerm2.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  BUILTIN_THEMES, DEFAULTS, PALETTE_TOKENS, contrast, parseHex, uiPalette, SYNTAX_ROLES, TERMINAL_ROLES, checkTheme, fromGhostty, fromITerm, fromVsCode, importTheme, parseJsonc, superegoTheme,
-  themeAccent, themeProblems, themeStyle, type Theme,
+  BUILTIN_THEMES, DEFAULTS, GENERATED_TOKENS, THEME_FAMILIES, contrastOf, parseColour, SYNTAX_ROLES, TERMINAL_ROLES, checkTheme, fromGhostty, fromITerm, fromVsCode, importTheme,
+  parseJsonc, superegoTheme, themeProblems, themeStyle, windowColours, windowProblems, type Theme,
 } from '../src/themes/index.ts'
 import { colourTokens } from '../src/tokens.ts'
 
@@ -56,95 +56,113 @@ describe('Superego’s defaults', () => {
   const root = css.match(/:root\s*\{([^}]*)\}/)![1]!
   const declared = new Map([...root.matchAll(/(--superego-[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name!, value!.trim()]))
 
-  it('are styles.css’s, light and dark, for every syntax, terminal and diff token, and the window’s a theme derives', () => {
-    const themed = [...PALETTE_TOKENS, ...Object.keys(colourTokens.syntax), ...Object.keys(colourTokens.terminal), ...Object.keys(colourTokens.diff)]
+  it('are styles.css’s, light and dark, for every terminal token and every generated one', () => {
+    const themed = [...GENERATED_TOKENS, ...Object.keys(colourTokens.terminal)]
     expect(Object.keys(DEFAULTS).sort()).toEqual(themed.sort())
+    // Out of step: `pnpm --filter @superego/ui theme:css` writes the generated ones.
     for (const token of themed) expect([token, DEFAULTS[token as keyof typeof DEFAULTS]]).toEqual([token, sides(declared.get(token)!)])
   })
 })
 
-describe('the built-in themes', () => {
-  it('each read as a theme, with every role, and a light and a dark of each family', () => {
+describe('the built-in families', () => {
+  it('are Superego’s and a few others, each a light and a dark theme with every role', () => {
+    expect(THEME_FAMILIES.map((f) => f.id)).toEqual(['superego', 'github', 'catppuccin', 'rose-pine', 'zenbones'])
+    for (const family of THEME_FAMILIES) expect([family.light.appearance, family.dark.appearance], family.id).toEqual(['light', 'dark'])
+    expect(BUILTIN_THEMES).toHaveLength(8)
     for (const theme of BUILTIN_THEMES) {
       expect(themeProblems(theme), theme.id).toEqual([])
       expect(Object.keys(theme.syntax!).sort(), theme.id).toEqual([...SYNTAX_ROLES].sort())
       expect(Object.keys(theme.terminal!).sort(), theme.id).toEqual([...TERMINAL_ROLES].sort())
     }
-    expect(new Set(BUILTIN_THEMES.map((t) => t.id)).size).toBe(BUILTIN_THEMES.length)
-    const families = ['github', 'one', 'tokyo-night', 'catppuccin', 'solarized', 'rose-pine', 'gruvbox', 'zenbones']
-    for (const family of families) {
-      const of = BUILTIN_THEMES.filter((t) => t.id === family || t.id.startsWith(`${family}-`))
-      expect(of.map((t) => t.appearance).sort(), family).toEqual(['dark', 'light'])
+  })
+
+  it('read as their authors made them: the window keeps their ground, and their text where it passes', () => {
+    for (const theme of BUILTIN_THEMES) {
+      const { colours, problems } = windowColours(theme)
+      expect(problems, theme.id).toEqual([])
+      expect(colours['--superego-bg'], theme.id).toBe((theme.ui?.bg ?? theme.terminal!.bg)!.toLowerCase())
+      const fg = (theme.ui?.fg ?? theme.terminal!.fg)!
+      if (contrastOf(fg, colours['--superego-bg']) >= 8) expect(colours['--superego-text'], theme.id).toBe(fg.toLowerCase())
+    }
+  })
+
+  it('keep text, secondary text, code, field edges and links readable at every contrast', () => {
+    for (const theme of BUILTIN_THEMES) {
+      for (const contrast of [0, 0.5, 1]) {
+        const { colours } = windowColours(theme, { contrast })
+        const on = (token: keyof typeof colours, ground: keyof typeof colours = '--superego-bg') => contrastOf(colours[token], colours[ground])
+        const at = `${theme.id} at ${contrast}`
+        expect(on('--superego-text'), `text, ${at}`).toBeGreaterThanOrEqual(7)
+        expect(on('--superego-muted'), `muted, ${at}`).toBeGreaterThanOrEqual(4.5)
+        expect(on('--superego-faint'), `faint, ${at}`).toBeGreaterThanOrEqual(4.5)
+        expect(on('--superego-field-edge'), `field edge, ${at}`).toBeGreaterThanOrEqual(3)
+        expect(on('--superego-link'), `links, ${at}`).toBeGreaterThanOrEqual(4.5)
+        for (const role of SYNTAX_ROLES) {
+          expect(on(`--superego-syntax-${role}`), `${role}, ${at}`).toBeGreaterThanOrEqual(4.5)
+          expect(on(`--superego-syntax-${role}`, '--superego-surface'), `${role} in a well, ${at}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
     }
   })
 })
 
 describe('applying a light and a dark theme', () => {
-  const light: Theme = { id: 'day', name: 'Day', appearance: 'light', syntax: { keyword: '#aa0000', inserted: '#00aa00' }, terminal: { bg: '#fafafa' }, accent: '#0000aa' }
+  const light: Theme = { id: 'day', name: 'Day', appearance: 'light', syntax: { keyword: '#aa0000', inserted: '#00aa00' }, terminal: { bg: '#fafafa', red: '#cc2200' }, accent: '#0000aa' }
   const dark: Theme = { id: 'night', name: 'Night', appearance: 'dark', syntax: { keyword: '#ff5555' } }
 
-  it('sets each role either gives as light-dark(), the other side the default, and leaves the rest', () => {
+  it('sets the window’s whole look as light-dark(), the other side Superego’s, and leaves what comes out as the default', () => {
     const style = themeStyle(light, dark)
-    expect(style['--superego-syntax-keyword']).toBe('light-dark(#aa0000, #ff5555)')
-    expect(style['--superego-terminal-bg']).toBe('light-dark(#fafafa, var(--superego-bg))')
-    expect(style['--superego-bg']).toBeUndefined() // the window keeps its own, unless it matches the themes
-    expect(style['--superego-syntax-inserted']).toBe('light-dark(#00aa00, #a5d68a)')
-    expect(style['--superego-syntax-string']).toBeUndefined()
-    expect(style['--superego-terminal-red']).toBeUndefined()
+    expect(style['--superego-bg']).toBe(`light-dark(#fafafa, ${DEFAULTS['--superego-bg']![1]})`)
+    expect(style['--superego-accent']).toMatch(/^light-dark\(#0000aa, /)
+    expect(style['--superego-syntax-keyword']).toBe('light-dark(#aa0000, #ff5555)') // both read as given
+    expect(style['--superego-terminal-red']).toBe(`light-dark(#cc2200, ${DEFAULTS['--superego-terminal-red']![1]})`)
+    expect(style['--superego-terminal-bg']).toBeUndefined() // the terminal's on the window's ground
+    expect(style['--superego-terminal-blue']).toBeUndefined()
   })
 
-  it('colours diffs by the inserted and deleted roles', () => {
-    const style = themeStyle(light, dark)
-    expect(style['--superego-diff-added-text']).toBe('light-dark(#00aa00, #a6f0b8)')
-    expect(style['--superego-diff-added-bg']).toBe('light-dark(color-mix(in srgb, #00aa00 12%, transparent), rgb(48 209 88 / .11))')
-    expect(style['--superego-diff-removed']).toBeUndefined()
+  it('lifts code colours that don’t read, keeping their hue', () => {
+    const faint: Theme = { id: 'faint', name: 'Faint', appearance: 'light', syntax: { comment: '#cccccc', string: '#88cc88' } }
+    const { colours } = windowColours(faint)
+    expect(contrastOf(colours['--superego-syntax-comment'], colours['--superego-bg'])).toBeGreaterThanOrEqual(4.5)
+    const [given, drawn] = [parseColour('#88cc88')!, parseColour(colours['--superego-syntax-string'])!]
+    expect(drawn.l).toBeLessThan(given.l)
+    expect(Math.abs(drawn.h - given.h)).toBeLessThan(6)
   })
 
-  it('sets nothing for Superego’s own, and an accent only where a theme gives one', () => {
-    expect(themeStyle(superegoTheme('light'), superegoTheme('dark'))).toEqual({})
-    expect(themeStyle(superegoTheme('light'), superegoTheme('dark'), true)).toEqual({})
-    expect(themeAccent(light, dark, '#007aff')).toEqual({ accent: 'light-dark(#0000aa, #007aff)', text: 'light-dark(#ffffff, #ffffff)' })
-    expect(themeAccent(dark, dark, '#007aff')).toBeUndefined()
-  })
-})
-
-describe('the window matching the theme', () => {
-  const night: Theme = { id: 'night', name: 'Night', appearance: 'dark', terminal: { bg: '#101018', fg: '#d0d0e0', blue: '#88aaff' } }
-
-  it('takes its ground and text, a step toward the text for each surface and line, and the terminal on it', () => {
-    const palette = uiPalette(night)!
-    expect(palette['--superego-bg']).toBe('#101018')
-    expect(palette['--superego-text']).toBe('#d0d0e0')
-    expect(palette['--superego-chrome']).toBe('color-mix(in srgb, #d0d0e0 3%, #101018)')
-    expect(palette['--superego-hover']).toBe('color-mix(in srgb, #d0d0e0 5%, transparent)')
-    expect(palette['--superego-link']).toBe('#88aaff')
-    expect(uiPalette(superegoTheme('dark'))).toBeUndefined()
-    expect(uiPalette({ ...night, terminal: { bg: '#101018' } })!['--superego-text']).toBe('rgb(255 255 255 / .88)')
-    const style = themeStyle(superegoTheme('light'), night, true)
-    expect(style['--superego-bg']).toBe('light-dark(#ffffff, #101018)')
-    expect(style['--superego-terminal-bg']).toBeUndefined()
+  it('makes statuses, machines and diffs from the theme’s own hues', () => {
+    const style = windowColours(light).colours
+    const red = parseColour('#cc2200')!
+    expect(Math.abs(parseColour(style['--superego-status-error-text'])!.h - red.h)).toBeLessThan(6)
+    // Diffs: its inserted lines' green, not Superego's.
+    expect(Math.abs(parseColour(style['--superego-diff-added-text'])!.h - parseColour('#00aa00')!.h)).toBeLessThan(6)
+    expect(style['--superego-diff-added-bg']).toMatch(/^#\w{6}[0-9a-f]{2}$/)
+    // What it leaves out (its blue): Superego's.
+    expect(style['--superego-machine-6']).toBe(DEFAULTS['--superego-machine-6']![0])
   })
 
-  it('keeps secondary text readable, lines visible and links legible on every built-in', () => {
-    for (const theme of BUILTIN_THEMES) {
-      const palette = uiPalette(theme)!
-      const bg = parseHex(palette['--superego-bg'])!
-      const at = (token: keyof typeof palette) => {
-        const value = palette[token]!
-        const [, a, p, b] = value.match(/color-mix\(in srgb, (#\w+) (\d+)%, (#\w+)\)/) ?? [value, value, '100', value]
-        const [x, y] = [parseHex(a)!, parseHex(b)!]
-        return contrast([0, 1, 2].map((i) => x[i]! * Number(p) / 100 + y[i]! * (1 - Number(p) / 100)).concat(1) as never, bg)
-      }
-      // AA, but on a theme whose text is barely that itself, where it stays a step under the text.
-      expect(at('--superego-muted'), theme.id).toBeGreaterThanOrEqual(3)
-      expect(at('--superego-border'), theme.id).toBeGreaterThanOrEqual(1.5)
-      expect(at('--superego-link'), theme.id).toBeGreaterThanOrEqual(4) // as far as the theme's text goes
-    }
+  it('sets nothing for Superego’s own, and takes the contrast', () => {
+    const [l, d] = [superegoTheme('light'), superegoTheme('dark')]
+    expect(themeStyle(l, d)).toEqual({})
+    expect(themeStyle(l, d, { contrast: 0.5 })).toEqual({})
+    const more = themeStyle(l, d, { contrast: 1 })
+    expect(Object.keys(more)).toContain('--superego-muted')
+    expect(more['--superego-bg']).toBeUndefined()
   })
 
   it('takes the theme’s blue for its accent where it has none, text on it whichever reads', () => {
-    expect(themeAccent(night, night, '#007aff')).toBeUndefined()
-    expect(themeAccent(night, night, '#007aff', true)).toEqual({ accent: 'light-dark(#88aaff, #88aaff)', text: 'light-dark(#101018, #101018)' })
+    const night: Theme = { id: 'night', name: 'Night', appearance: 'dark', terminal: { bg: '#101018', fg: '#d0d0e0', blue: '#88aaff' } }
+    const { colours } = windowColours(night)
+    expect(Math.abs(parseColour(colours['--superego-accent'])!.h - parseColour('#88aaff')!.h)).toBeLessThan(4) // lifted a little, in the dark
+    expect(colours['--superego-accent-text']).not.toBe('#ffffff')
+  })
+
+  it('says which colours it couldn’t read, and goes on with Superego’s', () => {
+    const odd: Theme = { id: 'odd', name: 'Odd', appearance: 'dark', terminal: { bg: 'lab(20 0 0)' }, accent: 'rgb(nope)' }
+    expect(windowProblems(superegoTheme('light'), odd)).toEqual([
+      'Odd\'s background: “lab(20 0 0)” isn\'t a colour the window\'s colours can be made from',
+      'Odd\'s accent: “rgb(nope)” isn\'t a colour the window\'s colours can be made from',
+    ])
+    expect(themeStyle(superegoTheme('light'), odd)['--superego-bg']).toBeUndefined()
   })
 })
 

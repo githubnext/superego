@@ -393,9 +393,9 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   step('Settings across the width')
   await p.run(`document.querySelector('.superego-dialog__back').click()`)
   await tap('.settings__row', 'Appearance')
-  await p.until(`!!document.querySelector('.settings--list [data-key="app.theme.light"]')`, 'Settings → Appearance')
+  await p.until(`!!document.querySelector('.settings--list [data-key="app.theme"]')`, 'Settings → Appearance')
   await p.run(`(() => {
-    document.querySelector('[data-key="app.theme.light"] :is(button, input, select, [tabindex])').dataset.kept = ''
+    document.querySelector('[data-key="app.theme"] :is(button, input, select, [tabindex])').dataset.kept = ''
     document.querySelector('.settings--list .superego-dialog__body').scrollTop = 60
   })()`)
   await p.until(`document.querySelector('.settings--list .superego-dialog__body').scrollTop === 60`, 'Settings scrolled')

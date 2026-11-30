@@ -50,10 +50,10 @@
 # - `claude-agent`: a Claude Agent thread waiting on a permission, its model card, the plan's limit noted, a thread
 #   waiting for Claude Code to be signed in, Settings → Claude Agent, and ⌘N's model menu with its group (needs `claude`
 #   installed; nothing is signed in or spent).
-# - `themes`: code in a message, the editor and the terminal under Superego's theme and four built-in pairs, light and
-#   dark, and Settings → Appearance's theme pickers.
+# - `themes`: code in a message, the editor and the terminal under each built-in family, light and dark, and Settings →
+#   Appearance's theme picker.
 # - `theme-ui`: the whole window (sidebar, a thread with a task's tool calls and a code block, the Diff pane, the
-#   composer) under Superego's own and every built-in theme, as <theme-id>.png.
+#   composer) under each built-in family, light and dark, as <family>-<appearance>.png.
 # - `mac-look`: the window's macOS look, light and dark: the sidebar open, folded (a narrow window too) and full screen,
 #   a menu, and Settings (a narrow window too).
 # - `phone-look`: the web build on an iPhone (402×874 at 3×, a finger, its safe areas), paired by Web access: the drawer (a row swiped open),

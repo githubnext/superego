@@ -1,11 +1,21 @@
 // Superego's own colours for the window, code, the terminal and diffs, light and dark: the defaults styles.css declares, as data,
-// for a theme to fall back on where it leaves a role out (test/themes.test.ts keeps the two in step). The default theme,
-// "Superego", is these and nothing else: choosing it sets nothing on the window's root.
+// for a theme to fall back on where it leaves a role out. All but the terminal's are generated (derive.ts) from
+// Superego's grounds, its accent and a contrast of .5; the terminal's are its own picks.
+// `pnpm --filter @superego/ui theme:css` writes the generated ones into styles.css, so the first paint needs no script;
+// test/themes.test.ts keeps the two in step. The default theme, "Superego", is these and nothing else: choosing it sets
+// nothing on the window's root.
 import type { ColourToken } from '../tokens.ts'
+import { GENERATED_TOKENS, SUPEREGO_GROUNDS, generateTheme } from './derive.ts'
 import type { Appearance, Theme } from './format.ts'
 
-/** The default theme's id: chosen, the window keeps styles.css's colours. */
+/** The default theme's (and its family's) id: chosen, the window keeps styles.css's colours. */
 export const DEFAULT_THEME = 'superego'
+
+/** Superego's accent: the window's, where a theme has none of its own. */
+export const DEFAULT_ACCENT = 'color(display-p3 0.155 0.319 0.654)'
+
+/** The contrast as it comes: Superego's own measure (0 the floors, 1 the most; Increase contrast is 1). */
+export const DEFAULT_CONTRAST = 0.5
 
 /** The default theme, for either picker: it has no colours of its own. */
 export const superegoTheme = (appearance: Appearance): Theme => ({ id: DEFAULT_THEME, name: 'Superego', appearance })
@@ -13,47 +23,11 @@ export const superegoTheme = (appearance: Appearance): Theme => ({ id: DEFAULT_T
 type Pair = [light: string, dark: string]
 const same = (value: string): Pair => [value, value]
 
+const generated = SUPEREGO_GROUNDS.map((bg, i) => generateTheme({ bg, accent: DEFAULT_ACCENT, contrast: DEFAULT_CONTRAST, appearance: i ? 'dark' : 'light' }))
+
 /** Each themed token's default, light and dark. */
 export const DEFAULTS: Partial<Record<ColourToken, Pair>> = {
-  // The window's own (palette.ts derives a theme's).
-  '--superego-bg': ['#ffffff', '#1d1d1f'],
-  '--superego-text': ['rgb(0 0 0 / .85)', 'rgb(255 255 255 / .88)'],
-  '--superego-chrome': ['#efeff2', '#232325'],
-  '--superego-sidebar-bg': ['#f2f2f4', '#262628'],
-  '--superego-ground': ['#ebebef', '#141416'],
-  '--superego-surface': ['#f3f3f6', '#262629'],
-  '--superego-pane-tab': ['#f9f9fb', '#232325'],
-  '--superego-raised': ['#ffffff', '#2c2c2e'],
-  '--superego-line': ['#e3e3e6', '#333336'],
-  '--superego-border': ['#d1d1d6', '#444446'],
-  '--superego-control': ['#ffffff', '#5a5a5e'],
-  '--superego-control-active': ['#e3e3e8', '#6e6e73'],
-  '--superego-field-bg': ['#ffffff', '#2a2a2c'],
-  '--superego-field-edge': ['#bdbdc2', '#545458'],
-  '--superego-track': ['#d9d9de', '#48484a'],
-  '--superego-muted': ['rgb(0 0 0 / .55)', 'rgb(255 255 255 / .56)'],
-  '--superego-faint': ['rgb(0 0 0 / .36)', 'rgb(255 255 255 / .36)'],
-  '--superego-selected': ['rgb(0 0 0 / .07)', 'rgb(255 255 255 / .08)'],
-  '--superego-hover': ['rgb(0 0 0 / .04)', 'rgb(255 255 255 / .05)'],
-  '--superego-fill': ['rgb(0 0 0 / .05)', 'rgb(255 255 255 / .06)'],
-  '--superego-code-chip': ['rgb(0 0 0 / .055)', 'rgb(255 255 255 / .08)'],
-  '--superego-bubble': ['color-mix(in oklab, var(--superego-link) 9%, #fff)', 'color-mix(in oklab, var(--superego-link) 14%, #2a2a2e)'],
-  '--superego-link': same('var(--superego-accent)'),
-
-  '--superego-syntax-keyword': ['#a626a4', '#c792ea'],
-  '--superego-syntax-string': ['#50a14f', '#a5d68a'],
-  '--superego-syntax-number': ['#b76b01', '#f2b46d'],
-  '--superego-syntax-comment': same('var(--superego-faint)'),
-  '--superego-syntax-function': ['#2f6fdb', '#82aaff'],
-  '--superego-syntax-type': ['#c18401', '#ffcb6b'],
-  '--superego-syntax-tag': ['#e45649', '#f07178'],
-  '--superego-syntax-attribute': ['#986801', '#e0c08a'],
-  '--superego-syntax-definition': ['#0f6e8a', '#89ddff'],
-  '--superego-syntax-meta': same('var(--superego-muted)'),
-  '--superego-syntax-inserted': ['#2f7d32', '#a5d68a'],
-  '--superego-syntax-deleted': ['#c0392b', '#f07178'],
-  '--superego-syntax-invalid': same('var(--superego-status-error)'),
-
+  ...Object.fromEntries(GENERATED_TOKENS.map((token) => [token, [generated[0]![token], generated[1]![token]]])),
   '--superego-terminal-fg': same('var(--superego-text)'),
   '--superego-terminal-bg': same('var(--superego-bg)'),
   '--superego-terminal-cursor': same('var(--superego-accent)'),
@@ -74,15 +48,4 @@ export const DEFAULTS: Partial<Record<ColourToken, Pair>> = {
   '--superego-terminal-bright-magenta': ['#bf5af2', '#e5b0ff'],
   '--superego-terminal-bright-cyan': ['#1695a8', '#8ad8fb'],
   '--superego-terminal-bright-white': ['#c7c7cc', '#ffffff'],
-
-  '--superego-diff-added': ['#248a3d', 'rgb(48 209 88 / .85)'],
-  '--superego-diff-removed': ['#d70015', 'rgb(255 105 97 / .85)'],
-  '--superego-diff-added-bg': ['rgb(52 199 89 / .12)', 'rgb(48 209 88 / .11)'],
-  '--superego-diff-removed-bg': ['rgb(255 59 48 / .09)', 'rgb(255 69 58 / .12)'],
-  '--superego-diff-added-text': ['#1d6e32', '#a6f0b8'],
-  '--superego-diff-removed-text': ['#b3261e', '#ffb3ad'],
-  '--superego-diff-edit-added-bg': ['rgb(52 199 89 / .14)', 'rgb(48 209 88 / .15)'],
-  '--superego-diff-edit-removed-bg': ['rgb(255 59 48 / .11)', 'rgb(255 69 58 / .15)'],
-  '--superego-diff-fence-added-bg': ['rgb(46 160 67 / .12)', 'rgb(46 160 67 / .18)'],
-  '--superego-diff-fence-removed-bg': ['rgb(207 34 46 / .1)', 'rgb(248 81 73 / .16)'],
 }

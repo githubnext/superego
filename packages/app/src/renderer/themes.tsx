@@ -1,20 +1,23 @@
-// Themes in the window: every theme there is to choose (Superego's, the built-ins, those imported and those extensions
-// bring), the pair chosen applied to the root (code, diffs, the terminal, the accent unless the user chose one, and
-// the window's own colours where it matches them),
-// and Settings → Appearance's parts: a picker for each, a sample of both, and importing.
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+// Themes in the window: every theme there is to choose (the families, Superego's first, those imported and those
+// extensions bring), the one chosen applied to the root as the window's whole look (its own colours, code, diffs, the
+// terminal), and Settings → Appearance's parts: the picker, a sample of both sides, and importing.
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Button, Select } from '@superego/ui'
 import {
-  BUILTIN_THEMES, DEFAULT_THEME, THEMED_PROPERTIES, importTheme, superegoTheme, themeAccent, themeColor, themeStyle, type Appearance, type Theme,
+  DEFAULT_CONTRAST, DEFAULT_THEME, THEMED_PROPERTIES, THEME_FAMILIES, importTheme, superegoTheme, themeStyle, windowColours, windowProblems,
+  type Appearance, type Theme, type WindowOptions,
 } from '@superego/ui/themes'
 import type { Json } from '@superego/protocol'
-import { ACCENT, APP, DEFAULT_ACCENT } from '../shared/app-settings.ts'
-import { THEME_DARK, THEME_LIGHT, THEME_WINDOW, type ImportedThemes } from '../shared/themes.ts'
+import { APP } from '../shared/app-settings.ts'
+import { MORE_CONTRAST, THEME, type ImportedThemes } from '../shared/themes.ts'
 import { useSettings } from './client.ts'
 import { scopeIsOn, useRegistry, useRegistryVersion, type Registry } from './registry.tsx'
 
-/** A theme to choose, and the group the pickers list it in (none: the app's own). */
-export type ThemeChoice = { theme: Theme; group?: string }
+/**
+ * A theme to choose: a family (a light and a dark theme), or one theme of an appearance (imported, an extension's),
+ * the other side Superego's; and the group the picker lists it in (none: the app's own).
+ */
+export type ThemeChoice = { id: string; name: string; light?: Theme; dark?: Theme; group?: string }
 
 const NONE: ImportedThemes = { themes: [], problems: [] }
 
@@ -27,56 +30,62 @@ function groupOf(registry: Registry, owner: Registry['themes'][number]['owner'])
   return `${title} (${profile} profile${scopeIsOn(owner.profile, 'local') ? '' : ` on ${machine}`})`
 }
 
-/** Every theme there is, the app's own first, then those imported, then the extensions'; and the imports that failed. */
+/** One theme as a choice: its appearance's side. */
+const single = (theme: Theme, group: string): ThemeChoice => ({ id: theme.id, name: theme.name, [theme.appearance]: theme, group })
+
+/** Every theme there is, the families first, then those imported, then the extensions'; and the imports that failed. */
 export function useThemes(): { choices: ThemeChoice[]; imported: ImportedThemes } {
   const registry = useRegistry()
   useRegistryVersion(registry)
   const snapshot = useSettings(APP, true)
   const imported = (snapshot?.sections.find((s) => s.id === 'appearance')?.data as ImportedThemes | undefined) ?? NONE
   const choices: ThemeChoice[] = [
-    { theme: superegoTheme('light') }, { theme: superegoTheme('dark') },
-    ...BUILTIN_THEMES.map((theme) => ({ theme })),
-    ...imported.themes.map((theme) => ({ theme, group: 'Imported' })),
+    ...THEME_FAMILIES.map(({ id, name, light, dark }) => ({ id, name, light, dark })),
+    ...imported.themes.map((theme) => single(theme, 'Imported')),
   ]
   // One per id: the first an extension (or a profile, on another machine) brings.
   for (const theme of registry.themes) {
-    if (!choices.some((c) => c.theme.id === theme.id)) choices.push({ theme, group: groupOf(registry, theme.owner) })
+    if (!choices.some((c) => c.id === theme.id)) choices.push(single(theme, groupOf(registry, theme.owner)))
   }
   return { choices, imported }
 }
 
-/** The theme of `id` for `appearance`, or Superego's when there's none (`missing` then, unless it's Superego's). */
-export function themeFor(choices: ThemeChoice[], id: unknown, appearance: Appearance): { theme: Theme; missing?: string } {
-  const found = choices.find((c) => c.theme.id === id && c.theme.appearance === appearance)?.theme
-  if (found) return { theme: found }
-  return { theme: superegoTheme(appearance), ...(typeof id === 'string' && id !== DEFAULT_THEME ? { missing: id } : {}) }
+/** The themes of `id` for light and dark (Superego's for a side it hasn't, or for one that isn't there: `missing`). */
+export function themesFor(choices: ThemeChoice[], id: unknown): { choice?: ThemeChoice; light: Theme; dark: Theme; missing?: string } {
+  const choice = choices.find((c) => c.id === id)
+  const sides = { light: choice?.light ?? superegoTheme('light'), dark: choice?.dark ?? superegoTheme('dark') }
+  if (choice) return { choice, ...sides }
+  return { ...sides, ...(typeof id === 'string' && id !== DEFAULT_THEME ? { missing: id } : {}) }
 }
 
-/**
- * The themes chosen for light and dark (Superego's for one that isn't there), whether the window matches them, and the
- * accent to show: the user's (the setting), or while that's left at its default, the themes' own if they have one
- * (`accentThemed`), and the text on it. One the browser can't read is none: styles.css's.
- */
+/** Whether the system asks for more contrast (macOS's Increase contrast, and the like), followed as it changes. */
+const moreContrast = typeof matchMedia === 'function' ? matchMedia('(prefers-contrast: more)') : undefined
+const watchContrast = (changed: () => void) => {
+  moreContrast?.addEventListener('change', changed)
+  return () => moreContrast?.removeEventListener('change', changed)
+}
+const systemMoreContrast = () => moreContrast?.matches ?? false
+
+/** The theme chosen, as its light and dark sides, and how the window's colours are made from them (the contrast). */
 export function useChosenThemes() {
   const { choices } = useThemes()
   const values = useSettings(APP, true)?.values
-  const light = themeFor(choices, values?.[THEME_LIGHT], 'light').theme
-  const dark = themeFor(choices, values?.[THEME_DARK], 'dark').theme
-  const matchWindow = values?.[THEME_WINDOW] === true
-  const chosen = values?.[ACCENT]
-  const valid = typeof chosen === 'string' && CSS.supports('color', chosen) ? chosen : undefined
-  const themed = valid === undefined || valid === DEFAULT_ACCENT ? themeAccent(light, dark, DEFAULT_ACCENT, matchWindow) : undefined
-  return { light, dark, matchWindow, accent: themed?.accent ?? valid, accentText: themed?.text, accentThemed: Boolean(themed) }
+  const { light, dark } = themesFor(choices, values?.[THEME])
+  const system = useSyncExternalStore(watchContrast, systemMoreContrast, () => false)
+  const more = values?.[MORE_CONTRAST] === true || system
+  const options: WindowOptions = { contrast: more ? 1 : DEFAULT_CONTRAST }
+  return { light, dark, options }
 }
 
 /**
- * Apply the chosen themes to the window's root, in its style: each themed colour as light-dark() (read by code's
- * highlighting, diffs, the terminal, which watches the root's style, and the window, where it matches the themes),
- * and the accent. At once, with no reload.
+ * Apply the chosen theme to the window's root, in its style: each themed colour as light-dark() (read by the window,
+ * code's highlighting, diffs, and the terminal, which watches the root's style). At once, with no reload. What can't be
+ * read is said in the console here, and in Settings → Appearance (ThemeTools).
  */
 export function useThemeStyle() {
-  const { light, dark, matchWindow, accent, accentText } = useChosenThemes()
-  const style = themeStyle(light, dark, matchWindow)
+  const { light, dark, options } = useChosenThemes()
+  const inputs = JSON.stringify([light, dark, options])
+  const style = useMemo(() => themeStyle(light, dark, options), [inputs])
   const key = JSON.stringify(style)
   useEffect(() => {
     const root = document.documentElement.style
@@ -84,41 +93,40 @@ export function useThemeStyle() {
     for (const [property, value] of Object.entries(style)) root.setProperty(property, value)
   }, [key])
   useEffect(() => {
-    const root = document.documentElement.style
-    if (accent) root.setProperty('--superego-accent-base', accent)
-    else root.removeProperty('--superego-accent-base')
-    if (accentText) root.setProperty('--superego-accent-text', accentText)
-    else root.removeProperty('--superego-accent-text')
-  }, [accent, accentText])
+    for (const problem of windowProblems(light, dark, options)) console.error(`The window's colours: ${problem}`)
+  }, [inputs])
 }
 
-/** A theme in a few colours on its terminal's background, drawn as its appearance whatever the window's. */
-function Swatch({ theme }: { theme: Theme }) {
-  const syntax = (role: string) => themeColor(theme, 'syntax', role)
+/** A theme's two sides as they look: each its ground, with its accent, a keyword and a string. */
+function Swatch({ light, dark }: { light: Theme; dark: Theme }) {
+  const sides = useMemo(() => [light, dark].map((theme) => windowColours(theme).colours), [JSON.stringify([light, dark])])
   return (
-    <span className="theme-swatch" aria-hidden style={{ colorScheme: theme.appearance, background: themeColor(theme, 'terminal', 'bg') }}>
-      {['keyword', 'string', 'function', 'type', 'number'].map((role) => <span key={role} style={{ background: syntax(role) }} />)}
+    <span className="theme-swatch" aria-hidden>
+      {sides.map((colours, i) => (
+        <span key={i} className="theme-swatch__side" style={{ background: colours['--superego-bg'] }}>
+          {(['--superego-accent', '--superego-syntax-keyword', '--superego-syntax-string'] as const).map((token) => <span key={token} style={{ background: colours[token] }} />)}
+        </span>
+      ))}
     </span>
   )
 }
 
-/** Settings → Appearance's picker for one appearance: the themes of it, by group, and the chosen one's swatch. */
-export function ThemePicker({ label, appearance, value, disabled, onChange }: {
-  label: string; appearance: Appearance; value: Json; disabled: boolean; onChange(value: string): void
-}) {
+/** Settings → Appearance's theme picker: the families, then the rest by group, and the chosen one's swatch. */
+export function ThemePicker({ label, value, disabled, onChange }: { label: string; value: Json; disabled: boolean; onChange(value: string): void }) {
   const { choices } = useThemes()
-  const { theme, missing } = themeFor(choices, value, appearance)
-  const options = choices.filter((c) => c.theme.appearance === appearance).map(({ theme, group }) => ({ value: theme.id, label: theme.name, ...(group ? { group } : {}) }))
+  const { light, dark, missing } = themesFor(choices, value)
+  const side = (c: ThemeChoice) => c.light && c.dark ? '' : c.light ? ' (light)' : ' (dark)'
+  const options = choices.map((c) => ({ value: c.id, label: `${c.name}${side(c)}`, ...(c.group ? { group: c.group } : {}) }))
   return (
     <span className="theme-picker">
-      <Swatch theme={theme} />
-      <Select aria-label={label} disabled={disabled} value={missing ?? theme.id} onChange={(id) => { if (id) onChange(id) }}
+      <Swatch light={light} dark={dark} />
+      <Select aria-label={label} disabled={disabled} value={missing ?? (typeof value === 'string' ? value : DEFAULT_THEME)} onChange={(id) => { if (id) onChange(id) }}
         options={missing ? [{ value: missing, label: `${missing} (not found: Superego shown)` }, ...options] : options} />
     </span>
   )
 }
 
-/** Code and a terminal line in the theme the window shows for `appearance`. */
+/** Code and a terminal line on the theme's ground, as the window shows it for `appearance`. */
 function Sample({ appearance }: { appearance: Appearance }) {
   const s = (role: string) => ({ color: `var(--superego-syntax-${role})` }) satisfies CSSProperties
   const t = (role: string) => ({ color: `var(--superego-terminal-${role})` }) satisfies CSSProperties
@@ -139,12 +147,14 @@ function Sample({ appearance }: { appearance: Appearance }) {
 }
 
 /**
- * Under the pickers: both themes as they look, the imported ones (each to remove), the theme files that don't read,
- * and importing one: a VS Code theme, a Ghostty theme or an iTerm2 `.itermcolors` file.
+ * Under the picker: both sides of the theme as they look, the imported themes (each to remove), the theme files and
+ * colours that don't read, and importing one: a VS Code theme, a Ghostty theme or an iTerm2 `.itermcolors` file.
  */
 export function ThemeTools() {
   const dispatch = useRegistry().router.dispatch
   const { imported } = useThemes()
+  const { light, dark, options } = useChosenThemes()
+  const problems = useMemo(() => windowProblems(light, dark, options), [JSON.stringify([light, dark, options])])
   const [error, setError] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
   const run = (id: string, params: Record<string, unknown>) => dispatch(id, params, { machine: APP, source: 'settings' })
@@ -153,8 +163,8 @@ export function ThemeTools() {
     try {
       const theme = importTheme(await file.text(), file.name)
       const kept = await run('app.themes.add', { theme }) as Theme
-      // Imported to be used: it's chosen for its appearance.
-      await run('app.settings.set', { key: kept.appearance === 'light' ? THEME_LIGHT : THEME_DARK, value: kept.id })
+      // Imported to be used: it's chosen.
+      await run('app.settings.set', { key: THEME, value: kept.id })
     } catch (e) {
       console.error(`Importing the theme ${file.name}:`, e)
       setError(`${file.name}: ${(e as Error).message}`)
@@ -180,6 +190,7 @@ export function ThemeTools() {
         </div>
       ))}
       {imported.problems.map((problem) => <p key={problem.file} className="setting__error">{problem.file}: {problem.message}</p>)}
+      {problems.map((problem) => <p key={problem} className="setting__error">{problem}</p>)}
       {error && <p className="setting__error">{error}</p>}
       <div className="theme-tools__import">
         <Button onClick={() => input.current?.click()}>Import theme…</Button>

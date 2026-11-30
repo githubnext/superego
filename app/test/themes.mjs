@@ -1,15 +1,9 @@
-// Themes for code and the terminal (run by `test/look.sh <dir> themes`): a thread with code and a diff in its answer,
-// a file in the editor beside it, then the terminal, under Superego's own and four built-in pairs, light and dark; then
-// Settings → Appearance's pickers and samples, with a theme imported. Screenshots into $SUPEREGO_SHOWCASE_OUT.
+// Themes (run by `test/look.sh <dir> themes`): a thread with code and a diff in its answer, a file in the editor beside
+// it, then the terminal, under each built-in family, light and dark; then Settings → Appearance's picker and samples,
+// with a theme imported. Screenshots into $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
 
-const PAIRS = [
-  ['superego', 'superego', 'superego'],
-  ['github', 'github-light', 'github-dark'],
-  ['tokyo-night', 'tokyo-night-day', 'tokyo-night'],
-  ['rose-pine', 'rose-pine-dawn', 'rose-pine'],
-  ['zenbones', 'zenbones-light', 'zenbones-dark'],
-]
+const FAMILIES = ['superego', 'github', 'catppuccin', 'rose-pine', 'zenbones']
 
 await openApp({ name: 'themes', timeout: 240_000 }, async (t) => {
   const { run, until } = t
@@ -41,9 +35,8 @@ await openApp({ name: 'themes', timeout: 240_000 }, async (t) => {
   await until(`${text}.includes('done-42')`, 'the command’s output')
 
   const pairs = async (shot) => {
-    for (const [name, light, dark] of PAIRS) {
-      await setting('app.theme.light', light)
-      await setting('app.theme.dark', dark)
+    for (const name of FAMILIES) {
+      await setting('app.theme', name)
       for (const appearance of ['light', 'dark']) {
         await t.theme(appearance)
         await t.settled()
@@ -61,14 +54,13 @@ await openApp({ name: 'themes', timeout: 240_000 }, async (t) => {
   await until(`!document.querySelector('.cm-content') && Boolean(document.querySelector('.terminal-pane__screen canvas'))`, 'the editor closed, the terminal in view')
   await pairs((name, appearance) => `themes-${name}-terminal-${appearance}`)
 
-  // Settings → Appearance: the pickers, their swatches, both samples, and an imported theme to remove.
+  // Settings → Appearance: the picker, its swatch, both samples, and an imported theme to remove.
   await run(`window.superego.call('app', 'app.themes.add', { theme: { name: 'Paper Ink', appearance: 'light', syntax: { keyword: '#7a3e9d', string: '#2f6f3e' }, terminal: { bg: '#fbfaf5' } } })`)
-  await setting('app.theme.light', 'github-light')
-  await setting('app.theme.dark', 'tokyo-night')
+  await setting('app.theme', 'catppuccin')
   t.key(',')
   await until(`Boolean(document.querySelector('.settings__nav'))`, 'Settings')
   await t.click('.settings__nav button', 'Appearance')
-  await until(`Boolean(document.querySelector('[data-key="app.theme.dark"]')) && Boolean(document.querySelector('.theme-tools .setting'))`, 'Settings → Appearance with an imported theme')
-  await run(`document.querySelector('[data-key="app.theme.light"]').scrollIntoView({ block: 'start' })`)
+  await until(`Boolean(document.querySelector('[data-key="app.theme"]')) && Boolean(document.querySelector('.theme-tools .setting'))`, 'Settings → Appearance with an imported theme')
+  await run(`document.querySelector('[data-key="app.theme"]').scrollIntoView({ block: 'start' })`)
   await t.both('themes-settings')
 })

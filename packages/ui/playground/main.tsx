@@ -1,5 +1,5 @@
 // The @superego/ui playground: every component the package has, live, in the window's tokens, with the controls that
-// change how they're drawn (light or dark, a theme, the accent, the text size) and a phone's width beside a desktop's.
+// change how they're drawn (light or dark, a theme, its contrast, the text size) and a phone's width beside a desktop's.
 // For iterating on the components themselves: `pnpm ui:playground`. Its state is in the address (`?scheme=dark&open=
 // confirm-delete`), so a view can be linked to, reloaded, or screenshotted as it is.
 import { StrictMode, useEffect, useState, type ReactNode } from 'react'
@@ -13,16 +13,14 @@ import {
   Panel, PencilSimpleIcon, PlusIcon, Popover, PromptDialog, ProviderMark, SegmentedControl, Select, Slider, SparkleIcon, StatusGlyph, StatusWord,
   Switch, TerminalIcon, TextArea, TextField, Tooltip, TooltipProvider, XIcon, type GlyphShape,
 } from '../src/index.ts'
-import { BUILTIN_THEMES, DEFAULT_THEME, THEMED_PROPERTIES, superegoTheme, themeAccent, themeStyle, type Appearance, type Theme } from '../src/themes/index.ts'
+import { DEFAULT_CONTRAST, DEFAULT_THEME, THEMED_PROPERTIES, THEME_FAMILIES, themeStyle } from '../src/themes/index.ts'
 import { colourTokens } from '../src/tokens.ts'
 
 // ── What's chosen, kept in the address ──────────────────────────────────────────────────────────────────────────────
 
 type Scheme = 'light' | 'dark' | 'system'
-type Settings = { scheme: Scheme; light: string; dark: string; match: boolean; accent: string | null; size: number; view: 'desktop' | 'phone' }
+type Settings = { scheme: Scheme; theme: string; contrast: number; size: number; view: 'desktop' | 'phone' }
 
-const DEFAULT_ACCENT = '#007aff'
-const ACCENTS = ['#007aff', '#8e5cf7', '#ff2d55', '#ff3b30', '#ff9500', '#28cd41', '#8e8e93']
 const params = new URLSearchParams(location.search)
 const EMBEDDED = params.has('embed')
 
@@ -30,10 +28,8 @@ function read(): Settings {
   const scheme = params.get('scheme')
   return {
     scheme: scheme === 'light' || scheme === 'dark' ? scheme : 'system',
-    light: params.get('light') ?? DEFAULT_THEME,
-    dark: params.get('dark') ?? DEFAULT_THEME,
-    match: params.get('match') === '1',
-    accent: params.get('accent'),
+    theme: params.get('theme') ?? DEFAULT_THEME,
+    contrast: params.has('contrast') ? Number(params.get('contrast')) : DEFAULT_CONTRAST,
     size: Number(params.get('size')) || 1,
     view: params.get('view') === 'phone' ? 'phone' : 'desktop',
   }
@@ -43,50 +39,28 @@ function read(): Settings {
 function query(settings: Settings, more: Record<string, string> = {}) {
   const q = new URLSearchParams()
   if (settings.scheme !== 'system') q.set('scheme', settings.scheme)
-  if (settings.light !== DEFAULT_THEME) q.set('light', settings.light)
-  if (settings.dark !== DEFAULT_THEME) q.set('dark', settings.dark)
-  if (settings.match) q.set('match', '1')
-  if (settings.accent) q.set('accent', settings.accent)
+  if (settings.theme !== DEFAULT_THEME) q.set('theme', settings.theme)
+  if (settings.contrast !== DEFAULT_CONTRAST) q.set('contrast', String(settings.contrast))
   if (settings.size !== 1) q.set('size', String(settings.size))
   if (settings.view !== 'desktop') q.set('view', settings.view)
   for (const [key, value] of Object.entries(more)) q.set(key, value)
   return q.toString()
 }
 
-const themeOf = (id: string, appearance: Appearance): Theme =>
-  BUILTIN_THEMES.find((t) => t.id === id && t.appearance === appearance) ?? superegoTheme(appearance)
+const familyOf = (id: string) => THEME_FAMILIES.find((f) => f.id === id) ?? THEME_FAMILIES[0]!
 
 /** The settings applied to the page's root, as the app applies its own (packages/app's themes.tsx). */
 function useApplied(settings: Settings) {
   useEffect(() => {
     const root = document.documentElement.style
     root.colorScheme = settings.scheme === 'system' ? '' : settings.scheme
-    const light = themeOf(settings.light, 'light')
-    const dark = themeOf(settings.dark, 'dark')
-    const style = themeStyle(light, dark, settings.match)
+    const { light, dark } = familyOf(settings.theme)
+    const style = themeStyle(light, dark, { contrast: settings.contrast })
     for (const property of THEMED_PROPERTIES) if (!(property in style)) root.removeProperty(property)
     for (const [property, value] of Object.entries(style)) root.setProperty(property, value)
-    const themed = settings.accent ? undefined : themeAccent(light, dark, DEFAULT_ACCENT, settings.match)
-    const accent = themed?.accent ?? settings.accent
-    if (accent) root.setProperty('--superego-accent-base', accent)
-    else root.removeProperty('--superego-accent-base')
-    if (themed) root.setProperty('--superego-accent-text', themed.text)
-    else root.removeProperty('--superego-accent-text')
     root.setProperty('--superego-text-size', String(settings.size))
     if (!EMBEDDED) history.replaceState(null, '', `?${query(settings, params.has('open') ? { open: params.get('open')! } : {})}${location.hash}`)
   }, [JSON.stringify(settings)])
-}
-
-/** Whether the page is drawn dark now: as chosen, or as the system is. */
-function useDark(scheme: Scheme) {
-  const [system, setSystem] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
-  useEffect(() => {
-    const list = matchMedia('(prefers-color-scheme: dark)')
-    const changed = () => setSystem(list.matches)
-    list.addEventListener('change', changed)
-    return () => list.removeEventListener('change', changed)
-  }, [])
-  return scheme === 'system' ? system : scheme === 'dark'
 }
 
 // ── The page ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -100,7 +74,6 @@ function Playground() {
   const [settings, setSettings] = useState(read)
   const set = (patch: Partial<Settings>) => setSettings((was) => ({ ...was, ...patch }))
   useApplied(settings)
-  const dark = useDark(settings.scheme)
   const active = useActiveSection()
   if (EMBEDDED) return <main className="pg__main pg__main--embedded"><Gallery /></main>
   return (
@@ -111,7 +84,7 @@ function Playground() {
           <nav className="pg__nav" aria-label="Sections">
             {SECTIONS.map(([id, title]) => <a key={id} href={`#${id}`} className={active === id ? 'is-active' : ''}>{title}</a>)}
           </nav>
-          <Controls settings={settings} set={set} dark={dark} />
+          <Controls settings={settings} set={set} />
         </aside>
         {settings.view === 'phone' ? (
           <main className="pg__main pg__phone">
@@ -126,9 +99,7 @@ function Playground() {
   )
 }
 
-function Controls({ settings, set, dark }: { settings: Settings; set(patch: Partial<Settings>): void; dark: boolean }) {
-  const appearance: Appearance = dark ? 'dark' : 'light'
-  const themes = [superegoTheme('light'), superegoTheme('dark'), ...BUILTIN_THEMES]
+function Controls({ settings, set }: { settings: Settings; set(patch: Partial<Settings>): void }) {
   return (
     <div className="pg__controls">
       <Control label="Appearance">
@@ -136,23 +107,11 @@ function Controls({ settings, set, dark }: { settings: Settings; set(patch: Part
           options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'Auto' }]} />
       </Control>
       <Control label="Theme">
-        <Select aria-label="Theme" className="pg__select" value={`${appearance}:${settings[appearance]}`}
-          options={themes.map((t) => ({ value: `${t.appearance}:${t.id}`, label: t.name, group: t.appearance === 'light' ? 'Light' : 'Dark' }))}
-          onChange={(value) => {
-            const [kind, id] = (value ?? '').split(':') as [Appearance, string]
-            set({ [kind]: id, scheme: kind })
-          }} />
-        <label className="pg__switch">Match window<Switch label="Match window" checked={settings.match} onChange={(match) => set({ match })} /></label>
+        <Select aria-label="Theme" className="pg__select" value={settings.theme}
+          options={THEME_FAMILIES.map((f) => ({ value: f.id, label: f.name }))} onChange={(theme) => { if (theme) set({ theme }) }} />
       </Control>
-      <Control label="Accent">
-        <div className="superego-swatches" role="radiogroup" aria-label="Accent">
-          <button type="button" role="radio" aria-checked={settings.accent === null} aria-label="The theme's" title="The theme's"
-            className="superego-swatch pg__swatch-auto" onClick={() => set({ accent: null })} />
-          {ACCENTS.map((colour) => (
-            <button key={colour} type="button" role="radio" aria-checked={settings.accent === colour} aria-label={colour} title={colour}
-              className="superego-swatch" style={{ background: colour }} onClick={() => set({ accent: colour })} />
-          ))}
-        </div>
+      <Control label={`Contrast ${Math.round(settings.contrast * 100)}%`}>
+        <Slider label="Contrast" min={0} max={1} step={0.05} value={settings.contrast} onChange={(contrast) => set({ contrast: Math.round(contrast * 100) / 100 })} />
       </Control>
       <Control label={`Text size ${Math.round(settings.size * 100)}%`}>
         <Slider label="Text size" min={0.85} max={1.3} step={0.05} value={settings.size} onChange={(size) => set({ size: Math.round(size * 100) / 100 })} />

@@ -54,7 +54,7 @@ it('splits the app’s settings over General, Appearance and Hotkeys, an extensi
 
   // Appearance: its settings, under no heading saying it again, and the section that asked to be there.
   await go('Appearance')
-  await ui.until(() => Boolean($('[data-key="app.font.interface"]') && $('[data-key="app.theme.light"]') && $('[data-key="app.layout"]') && $('[data-key="moonlit.glow"]')), 'Appearance’s settings')
+  await ui.until(() => Boolean($('[data-key="app.font.interface"]') && $('[data-key="app.theme"]') && $('[data-key="app.layout"]') && $('[data-key="moonlit.glow"]')), 'Appearance’s settings')
   expect(headings()).toEqual(['Glow'])
   expect($('[data-key="moonlit.howl"]')).toBeNull()
 
@@ -98,15 +98,8 @@ it('records a shortcut for an action: a bare key refused, the old one off, the n
   await ui.until(() => !$('.keymap__clash') && Boolean(keys('app.sidebar')?.textContent?.includes('/')), 'reset to the actions’ own')
 })
 
-it('applies the accent colour and the fonts, and resets the accent', async () => {
+it('applies the fonts', async () => {
   await go('Appearance')
-  const accent = () => $('[data-key="app.accent"] .color-field input:not([type=color])') as HTMLInputElement
-  await ui.until(() => accent()?.value === 'color(display-p3 0.155 0.319 0.654)', 'the accent shown')
-  await ui.type('[data-key="app.accent"] .color-field input:not([type=color])', 'oklch(0.6 0.2 30)')
-  accent().dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
-  await ui.until(() => css('--superego-accent-base') === 'oklch(0.6 0.2 30)', 'the accent applied')
-  $$('[data-key="app.accent"] button').find((b) => b.textContent === 'Reset')!.click()
-  await ui.until(() => css('--superego-accent-base').startsWith('color(display-p3'), 'the accent reset')
   await ui.dispatch('app.settings.set', { key: 'app.font.mono', value: 'Menlo' })
   await ui.until(() => css('--superego-mono').includes('Menlo'), 'the mono font applied')
 })

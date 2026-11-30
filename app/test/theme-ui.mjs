@@ -1,14 +1,14 @@
-// The whole window under every theme, matching it (run by `test/look.sh <dir> theme-ui`): threads in the sidebar, one shown with
-// markdown, a code block and tool calls, the Diff pane beside it and words in the composer, under Superego's own and
-// each built-in theme in its appearance. Screenshots into $SUPEREGO_SHOWCASE_OUT as <theme-id>.png (superego-light,
-// superego-dark), and each one's window colours and their contrast logged.
+// The whole window under every theme (run by `test/look.sh <dir> theme-ui`): threads in the sidebar, one shown with
+// markdown, a code block and tool calls, the Diff pane beside it and words in the composer, under each built-in family,
+// light and dark. Screenshots into $SUPEREGO_SHOWCASE_OUT as <family>-<appearance>.png, and each one's window colours
+// logged.
 import { openApp } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 import { readFileSync } from 'node:fs'
 
-// The built-ins, as builtin.ts lists them (the script runs as plain JavaScript).
-const BUILTIN_THEMES = [...readFileSync(new URL('../../packages/ui/src/themes/builtin.ts', import.meta.url), 'utf8')
-  .matchAll(/id: '([\w-]+)', name: '[^']+', appearance: '(light|dark)'/g)].map(([, id, appearance]) => ({ id, appearance }))
+// The families, as builtin.ts lists them (the script runs as plain JavaScript).
+const FAMILIES = [...readFileSync(new URL('../../packages/ui/src/themes/builtin.ts', import.meta.url), 'utf8')
+  .matchAll(/\{ id: '([\w-]+)', name: '[^']+', light: /g)].map(([, id]) => id)
 
 await openApp({ name: 'theme-ui', timeout: 300_000 }, async (t) => {
   const { run, until } = t
@@ -55,12 +55,9 @@ await openApp({ name: 'theme-ui', timeout: 300_000 }, async (t) => {
   })()`
   const setting = (key, value) => run(`window.superego.call('app', 'app.settings.set', { key: '${key}', value: ${JSON.stringify(value)} })`)
   const css = `(() => { const s = getComputedStyle(document.documentElement); return ['bg', 'chrome', 'text', 'muted', 'border', 'line'].map((n) => n + ' ' + s.getPropertyValue('--superego-' + n).trim()).join(' | ') })()`
-  const themes = [{ id: 'superego', appearance: 'light', shot: 'superego-light' }, { id: 'superego', appearance: 'dark', shot: 'superego-dark' },
-    ...BUILTIN_THEMES.map((theme) => ({ id: theme.id, appearance: theme.appearance, shot: theme.id }))]
-  // The window matching the theme (Settings → Appearance), unless THEME_UI_WINDOW=off.
-  await setting('app.theme.window', process.env.THEME_UI_WINDOW !== 'off')
+  const themes = FAMILIES.flatMap((id) => ['light', 'dark'].map((appearance) => ({ id, appearance, shot: `${id}-${appearance}` })))
   for (const theme of themes) {
-    await setting(theme.appearance === 'light' ? 'app.theme.light' : 'app.theme.dark', theme.id)
+    await setting('app.theme', theme.id)
     await t.theme(theme.appearance)
     await run(view)
     await t.settled()

@@ -546,10 +546,11 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 /* Settings → Appearance's themes (themes.tsx): a picker with the chosen one's swatch, both themes as they look under
    the pickers, and importing. Each sample is drawn in its own colour-scheme, whatever the window's. */
 .theme-picker { display: inline-flex; align-items: center; gap: 8px; }
-.theme-swatch { display: inline-flex; gap: 3px; padding: 5px 6px; border-radius: 6px; box-shadow: 0 0 0 .5px var(--superego-border); }
-.theme-swatch > span { width: 8px; height: 8px; border-radius: 50%; }
+.theme-swatch { display: inline-flex; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 .5px var(--superego-border); }
+.theme-swatch__side { display: inline-flex; gap: 3px; padding: 5px 6px; }
+.theme-swatch__side > span { width: 8px; height: 8px; border-radius: 50%; }
 .theme-samples { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--superego-border); }
-.theme-sample { min-width: 0; border-radius: var(--superego-radius); overflow: hidden; box-shadow: 0 0 0 .5px var(--superego-border); color: var(--superego-text); }
+.theme-sample { min-width: 0; border-radius: var(--superego-radius); overflow: hidden; box-shadow: 0 0 0 .5px var(--superego-border); color: var(--superego-text); background: var(--superego-bg); }
 .theme-sample pre { margin: 0; padding: 8px 10px; font-family: var(--superego-mono); font-size: var(--superego-text-xs); line-height: 1.55; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .theme-sample__code { background: var(--superego-surface); }
 .theme-sample__code > :first-child { font-style: italic; }

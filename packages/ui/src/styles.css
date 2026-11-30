@@ -1,65 +1,66 @@
 /* Superego's design tokens and base components. Extensions style against the same variables.
    Every colour the app draws comes from a --superego-* token below, in light and dark (light-dark()): the app's, code's
-   (syntax), the terminal's, a diff's and a status's. tokens.ts lists them with their roles: what a theme fills in. */
+   (syntax), the terminal's, a diff's and a status's. tokens.ts lists them with their roles: what a theme fills in.
+   All but the terminal's are generated (src/themes/derive.ts) and written here by `pnpm --filter @superego/ui
+   theme:css`: change the generator, not these. */
 :root {
   color-scheme: light dark;
   --superego-font-fallback: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
   --superego-mono-fallback: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   --superego-font: var(--superego-font-fallback);
   --superego-mono: var(--superego-mono-fallback);
-  /* macOS's own: system grays, real controls; the accent is the app's (Settings → Appearance → Accent colour). */
+  /* macOS's own: system grays, real controls. */
   --superego-bg: light-dark(#ffffff, #1d1d1f);          /* the sheet: the thread, its panes, dialogs */
-  --superego-sidebar-bg: light-dark(#f2f2f4, #262628);  /* headers and side lists inside dialogs */
+  --superego-sidebar-bg: light-dark(#f2f2f5, #262628);  /* headers and side lists inside dialogs */
   /* The window's side (its panel, the rail and the sidebar): a notch quieter than the sheet, so the thread leads. */
   --superego-chrome: light-dark(#efeff2, #232325);
-  --superego-ground: light-dark(#ebebef, #141416);      /* the window behind the thread's columns, a step under the side */
+  --superego-ground: light-dark(#ebebee, #141416);      /* the window behind the thread's columns, a step under the side */
   /* Hairlines between columns and parts: the window's every structural line, 1px. Opaque, so a line is one colour
      whatever it runs over (the rail, the side, the sheet). */
-  --superego-line: light-dark(#e3e3e6, #333336);
-  --superego-fill: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .06));   /* quiet fills: file heads, small buttons */
+  --superego-line: light-dark(#e3e3e6, #343436);
+  --superego-fill: light-dark(#2626280d, #e3e4e50f);   /* quiet fills: file heads, small buttons */
   --superego-card-edge: 0 0 0 .5px var(--superego-border), 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .3));
-  --superego-surface: light-dark(#f3f3f6, #262629);     /* wells: code, tool output */
-  --superego-pane-tab: light-dark(#f9f9fb, #232325);   /* a pane's tab and its bars, a step off the sheet */
-  --superego-bubble: light-dark(color-mix(in oklab, var(--superego-link) 9%, #fff), color-mix(in oklab, var(--superego-link) 14%, #2a2a2e));      /* your messages */
-  --superego-code-chip: light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .08));
+  --superego-surface: light-dark(#f3f3f6, #262628);     /* wells: code, tool output */
+  --superego-pane-tab: light-dark(#f9f9fc, #232325);   /* a pane's tab and its bars, a step off the sheet */
+  --superego-bubble: light-dark(#ffffff, #262c38);      /* your messages */
+  --superego-code-chip: light-dark(#2626280e, #e3e4e514);
   --superego-raised: light-dark(#ffffff, #2c2c2e);      /* what stands off its ground: notices, small lists, a chosen segment */
-  --superego-border: light-dark(#d1d1d6, #444446);      /* frames: fields, menus */
-  --superego-text: light-dark(rgb(0 0 0 / .85), rgb(255 255 255 / .88));
-  --superego-chrome-text: oklch(from var(--superego-text) l c h / calc(alpha * .9));   /* text on the side: a notch under the sheet's */
-  --superego-muted: light-dark(rgb(0 0 0 / .55), rgb(255 255 255 / .56));
-  --superego-faint: light-dark(rgb(0 0 0 / .36), rgb(255 255 255 / .36));
-  /* The accent: as chosen, or this blue. In the dark, lifted a little toward white so it carries on dark grounds. */
-  --superego-accent-base: #007aff;
-  --superego-accent: light-dark(var(--superego-accent-base), color-mix(in oklab, var(--superego-accent-base) 92%, white));
+  --superego-border: light-dark(#d1d1d4, #444446);      /* frames: fields, menus */
+  --superego-text: light-dark(#262628, #e3e4e5);
+  --superego-chrome-text: light-dark(#383839, #d1d2d3);   /* text on the side: a notch under the sheet's */
+  --superego-muted: light-dark(#58595a, #b1b1b2);
+  --superego-faint: light-dark(#6d6d6e, #929394);
+  /* The accent: the theme's (Superego's blue). In the dark, lifted a little toward white so it carries on dark grounds. */
+  --superego-accent: light-dark(#1453ad, #2f67ba);
   /* Focus rings: around the control that has the keyboard. */
   --superego-ring: var(--superego-accent);
   /* The region holding it: a line in the ring's colour, and a soft band of it outside, following the region's corners. */
   --superego-region-ring: 0 0 0 1px color-mix(in srgb, var(--superego-ring) 80%, transparent), 0 0 0 4px color-mix(in srgb, var(--superego-ring) 22%, transparent);
-  --superego-accent-text: #ffffff;
-  --superego-link: var(--superego-accent);              /* links, and what opens a file or a thread */
-  --superego-selected: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .08));
-  --superego-hover: light-dark(rgb(0 0 0 / .04), rgb(255 255 255 / .05));
+  --superego-accent-text: light-dark(#ffffff, #ffffff);
+  --superego-link: light-dark(#1453ad, #5993ea);              /* links, and what opens a file or a thread */
+  --superego-selected: light-dark(#26262812, #e3e4e514);
+  --superego-hover: light-dark(#2626280a, #e3e4e50d);
   /* Controls: push buttons, pop-ups, fields. */
-  --superego-control: light-dark(#ffffff, #5a5a5e);
-  --superego-control-active: light-dark(#e3e3e8, #6e6e73);
+  --superego-control: light-dark(#ffffff, #5a5a5d);
+  --superego-control-active: light-dark(#e3e3e6, #6e6e71);
   --superego-control-edge: 0 0 0 .5px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .5)), 0 1px 1.5px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .35));
   --superego-field-bg: light-dark(#ffffff, #2a2a2c);
-  --superego-field-edge: light-dark(#bdbdc2, #545458);
-  --superego-track: light-dark(#d9d9de, #48484a);       /* a switch that's off, a slider's track */
+  --superego-field-edge: light-dark(#8a8a8c, #757577);
+  --superego-track: light-dark(#d8d9db, #48484a);       /* a switch that's off, a slider's track */
   --superego-focus: 0 0 0 3px color-mix(in srgb, var(--superego-accent) 45%, transparent);
-  --superego-status-working: var(--superego-accent);
-  --superego-status-done: var(--superego-accent);
-  --superego-status-blocked: light-dark(#ff8d28, #ff9230);
+  --superego-status-working: light-dark(#1453ad, #2f67ba);
+  --superego-status-done: light-dark(#1453ad, #2f67ba);
+  --superego-status-blocked: light-dark(#e47800, #ff9230);
   --superego-status-error: light-dark(#ff383c, #ff4245);
-  --superego-status-idle: light-dark(rgb(0 0 0 / .2), rgb(255 255 255 / .22));
+  --superego-status-idle: light-dark(#cbcbce, #4f4f52);
   /* Words beside a status (Question, Failed): darker than the mark, to read as text. */
-  --superego-status-blocked-text: light-dark(#c26a00, #ff9f0a);
+  --superego-status-blocked-text: light-dark(#a55a00, #ff9f0a);
   --superego-status-error-text: light-dark(#d70015, #ff6961);
-  --superego-status-success: light-dark(#248a3d, #30d158);
+  --superego-status-success: light-dark(#117e32, #30d158);
 
   /* Machines: the palette each machine's colour is a slot of (Settings → Machines), for its name and its dot. Calm, and
      dark (light) enough to read as small text on the sidebar's glass. */
-  --superego-machine-1: light-dark(#0e7a84, #5ccbd2);   /* teal */
+  --superego-machine-1: light-dark(#0a7882, #5ccbd2);   /* teal */
   --superego-machine-2: light-dark(#7a4cc2, #b89cf6);   /* violet */
   --superego-machine-3: light-dark(#b05200, #f2a35c);   /* orange */
   --superego-machine-4: light-dark(#2e7b39, #7dd088);   /* green */
@@ -70,18 +71,18 @@
 
   /* Code (code-highlight.ts): the editor, a message's and a rendered file's fenced blocks. */
   --superego-syntax-keyword: light-dark(#a626a4, #c792ea);
-  --superego-syntax-string: light-dark(#50a14f, #a5d68a);
-  --superego-syntax-number: light-dark(#b76b01, #f2b46d);       /* numbers, booleans, null, atoms */
-  --superego-syntax-comment: var(--superego-faint);
-  --superego-syntax-function: light-dark(#2f6fdb, #82aaff);     /* a function's name, called or defined */
-  --superego-syntax-type: light-dark(#c18401, #ffcb6b);         /* types, classes, namespaces */
-  --superego-syntax-tag: light-dark(#e45649, #f07178);          /* markup's tags */
-  --superego-syntax-attribute: light-dark(#986801, #e0c08a);    /* attributes, properties, labels */
+  --superego-syntax-string: light-dark(#2d7f2e, #a5d68a);
+  --superego-syntax-number: light-dark(#a35f00, #f2b46d);       /* numbers, booleans, null, atoms */
+  --superego-syntax-comment: light-dark(#6d6d6e, #929394);
+  --superego-syntax-function: light-dark(#2c6bd7, #82aaff);     /* a function's name, called or defined */
+  --superego-syntax-type: light-dark(#966600, #ffcb6b);         /* types, classes, namespaces */
+  --superego-syntax-tag: light-dark(#c93d33, #f07178);          /* markup's tags */
+  --superego-syntax-attribute: light-dark(#966600, #e0c08a);    /* attributes, properties, labels */
   --superego-syntax-definition: light-dark(#0f6e8a, #89ddff);   /* a variable or property where it's defined */
-  --superego-syntax-meta: var(--superego-muted);                /* annotations, processing instructions */
+  --superego-syntax-meta: light-dark(#58595a, #b1b1b2);                /* annotations, processing instructions */
   --superego-syntax-inserted: light-dark(#2f7d32, #a5d68a);     /* a diff's added lines */
   --superego-syntax-deleted: light-dark(#c0392b, #f07178);      /* a diff's removed lines */
-  --superego-syntax-invalid: var(--superego-status-error);
+  --superego-syntax-invalid: light-dark(#d70015, #ff6961);
 
   /* The terminal (extensions/terminal): read as drawn when one opens, and again when light/dark or the root's style
      changes. */
@@ -107,16 +108,16 @@
   --superego-terminal-bright-white: light-dark(#c7c7cc, #ffffff);
 
   /* Diffs: what a change added and removed. */
-  --superego-diff-added: light-dark(#248a3d, rgb(48 209 88 / .85));          /* counts: +12 */
-  --superego-diff-removed: light-dark(#d70015, rgb(255 105 97 / .85));       /* counts: −3 */
-  --superego-diff-added-bg: light-dark(rgb(52 199 89 / .12), rgb(48 209 88 / .11));     /* the Diff pane's lines */
-  --superego-diff-removed-bg: light-dark(rgb(255 59 48 / .09), rgb(255 69 58 / .12));
+  --superego-diff-added: light-dark(#117e32, #30d158);          /* counts: +12 */
+  --superego-diff-removed: light-dark(#d70015, #ff6961);       /* counts: −3 */
+  --superego-diff-added-bg: light-dark(#34c7591f, #30d1581c);     /* the Diff pane's lines */
+  --superego-diff-removed-bg: light-dark(#ff3b3017, #ff453a1f);
   --superego-diff-added-text: light-dark(#1d6e32, #a6f0b8);
   --superego-diff-removed-text: light-dark(#b3261e, #ffb3ad);
-  --superego-diff-edit-added-bg: light-dark(rgb(52 199 89 / .14), rgb(48 209 88 / .15));  /* an edit's, in a thread */
-  --superego-diff-edit-removed-bg: light-dark(rgb(255 59 48 / .11), rgb(255 69 58 / .15));
-  --superego-diff-fence-added-bg: light-dark(rgb(46 160 67 / .12), rgb(46 160 67 / .18));  /* a diff fence's, in a message */
-  --superego-diff-fence-removed-bg: light-dark(rgb(207 34 46 / .1), rgb(248 81 73 / .16));
+  --superego-diff-edit-added-bg: light-dark(#34c75924, #30d15826);  /* an edit's, in a thread */
+  --superego-diff-edit-removed-bg: light-dark(#ff3b301c, #ff453a26);
+  --superego-diff-fence-added-bg: light-dark(#2ea0431f, #2ea0432e);  /* a diff fence's, in a message */
+  --superego-diff-fence-removed-bg: light-dark(#cf222e1a, #f8514929);
   --superego-radius: 8px;
   --superego-radius-lg: 16px;
   --superego-space: 8px;

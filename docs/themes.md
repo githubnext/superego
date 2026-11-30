@@ -1,21 +1,43 @@
 # Themes
 
-Pick a light and a dark theme in Settings → Appearance; the window follows the system's appearance. A theme colours:
-
-- code, in the editor, messages and rendered files;
-- diffs' added and removed lines;
-- the terminal: text, background, cursor, selection and 16 colours;
-- the accent (focus rings, buttons), unless you chose your own accent colour.
-
-**Match window to theme** colours the window too: background and text from `ui.bg` and `ui.fg` (else the terminal's
-`bg` and `fg`), links from `ui.link` (else its blue), the accent from `accent` (else its blue). Superego derives the
-rest (sidebar, lines, fields, secondary text) from the background and text, keeping them readable on low-contrast
-themes.
+Pick a theme in Settings → Appearance. It's the window's whole look: backgrounds, text, lines, the accent, statuses,
+machines' colours, code, diffs and the terminal. Each built-in theme has a light and a dark side, and the window
+follows the system's appearance between them.
 
 ## Built in
 
-Superego (the default), GitHub Light and Dark, One Light and Dark, Tokyo Night and Tokyo Night Day, Catppuccin Latte
-and Mocha, Solarized Light and Dark, Rosé Pine and Rosé Pine Dawn, Gruvbox Light and Dark, Zenbones Light and Dark.
+| Theme | Light | Dark |
+|---|---|---|
+| Superego (the default) | macOS's greys | macOS's greys |
+| GitHub | GitHub Light Default | GitHub Dark Default |
+| Catppuccin | Latte | Mocha |
+| Rosé Pine | Dawn | Rosé Pine |
+| Zenbones | Zenbones Light | Zenbones Dark |
+
+## How a theme becomes the window
+
+Superego makes the window's colours from a few of the theme's, in OKLCH:
+
+- the background: `ui.bg`, else the terminal's `bg`;
+- text in the hue of `ui.fg` (else the terminal's `fg`), links from `ui.link` (else its blue), the accent from
+  `accent` (else its blue);
+- the sidebar, wells and fields as steps of lightness off the background, in its hue;
+- statuses, machines' colours and diffs from the terminal's red, green, yellow, blue, magenta and cyan (diffs from
+  `syntax.inserted` and `deleted` first);
+- code from `syntax`.
+
+Each colour is kept as the theme gives it where it reads, and darkened (or lightened) just enough where it doesn't, so
+every theme keeps to WCAG AA:
+
+| | At least |
+|---|---|
+| Text | 7:1 |
+| Secondary and tertiary text, links, code, status words, machines' names | 4.5:1 |
+| A field's edge, the accent, status marks | 3:1 |
+
+A background too dark for a light theme (or too light for a dark one), or too saturated, is brought into range.
+**Increase contrast** (Settings → Appearance, and on whenever the system's is) spreads text, lines and surfaces further
+apart. The terminal's 16 colours, cursor and selection are the theme's as given.
 
 ## Import a theme
 
@@ -28,9 +50,10 @@ Settings → Appearance → Import theme… reads:
 | iTerm2 preset (`.itermcolors`) | the terminal |
 | Superego theme (below) | everything it sets |
 
-It's chosen at once for its appearance, listed under Imported, and removable with the Remove button under the pickers.
+It's chosen at once, listed under Imported, and removable with the Remove button under the picker. An imported theme is
+light or dark: the other side stays Superego's.
 The desktop app keeps imported themes in `~/.superego/themes/<id>.json`; a file you put there yourself is listed too,
-and one that doesn't read says why under the pickers. A browser keeps its imported themes itself.
+and one that doesn't read says why under the picker. A browser keeps its imported themes itself.
 
 ## The format
 
@@ -52,7 +75,7 @@ the file name is the id (`paper-ink.json`). Colours are hex (`#rrggbb`, `#rgb`, 
 |---|---|
 | `syntax` | `keyword`, `string`, `number` (and booleans, null), `comment`, `function`, `type`, `tag`, `attribute`, `definition` (a variable where it's defined), `meta` (annotations), `inserted` and `deleted` (a diff's lines), `invalid` |
 | `terminal` | `fg`, `bg`, `cursor`, `selection`, `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and each of those eight as `bright-…` |
-| `ui` | for Match window to theme: `bg` (the window's background), `fg` (its text), `link`, `accent-text` (text on the accent) |
+| `ui` | `bg` (the window's background), `fg` (its text), `link`, `accent-text` (text on the accent) |
 
 ## From extensions
 

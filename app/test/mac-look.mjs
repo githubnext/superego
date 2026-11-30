@@ -128,8 +128,8 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   // Settings → Appearance.
   await run(`document.querySelector('.app__settings').click()`)
   await t.click('.settings__nav button', 'Appearance')
-  await until(`Boolean(document.querySelector('[data-key="app.theme.dark"]'))`, 'Settings → Appearance')
-  await run(`document.querySelector('[data-key="app.theme.light"]').scrollIntoView({ block: 'center' })`)
+  await until(`Boolean(document.querySelector('[data-key="app.theme"]'))`, 'Settings → Appearance')
+  await run(`document.querySelector('[data-key="app.theme"]').scrollIntoView({ block: 'center' })`)
   await both('settings')
   // A window too narrow for the sidebar beside a thread, not a phone's: Settings' list still down the side.
   await t.resize(700, 700)

@@ -18,7 +18,7 @@ export type TerminalRole = Strip<keyof typeof colourTokens.terminal, '--superego
 /**
  * The window's colours a theme may give, for when the window matches the theme (Settings → Appearance): `bg` the sheet,
  * `fg` text, `link` links, `accent-text` text on its accent. The rest of the window's are derived from these
- * (palette.ts); left out, `bg` and `fg` are the terminal's.
+ * (derive.ts); left out, `bg` and `fg` are the terminal's.
  */
 export type UiRole = (typeof UI_ROLES)[number]
 export const UI_ROLES = ['bg', 'fg', 'link', 'accent-text'] as const

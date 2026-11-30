@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
-// Themes in the window drawn whole (superego/testing's mountUi): a theme picked for light and for dark is stored and
-// applied to the root at once (code's colours, the terminal's, the accent unless the user chose one, the window's
-// own where it matches them), a theme imported
-// from a file is listed, chosen and removed, and one an extension brings is offered under its name.
+// Themes in the window drawn whole (superego/testing's mountUi): a theme picked is stored and applied to the root at once
+// as the window's whole look (its own colours, code's, the terminal's), Increase contrast moves them apart, a theme
+// imported from a file is listed, chosen and removed, and one an extension brings is offered under its name.
 import { afterEach, expect, it } from 'vitest'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
 import { mountUi, testDaemon, type MountOptions, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
@@ -10,13 +9,13 @@ import { mountUi, testDaemon, type MountOptions, type TestDaemon, type TestWindo
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 const css = (variable: string) => document.documentElement.style.getPropertyValue(variable)
-const picker = (appearance: 'light' | 'dark') => $(`[data-key="app.theme.${appearance}"] select`) as HTMLSelectElement | null
-const pick = (appearance: 'light' | 'dark', id: string) => {
-  const select = picker(appearance)!
+const picker = () => $('[data-key="app.theme"] select') as HTMLSelectElement | null
+const pick = (id: string) => {
+  const select = picker()!
   select.value = id
   select.dispatchEvent(new Event('change', { bubbles: true }))
 }
-const offered = (appearance: 'light' | 'dark') => [...picker(appearance)?.options ?? []].map((o) => `${(o.parentElement as HTMLOptGroupElement).label ?? ''}/${o.textContent}`)
+const offered = () => [...picker()?.options ?? []].map((o) => `${(o.parentElement as HTMLOptGroupElement).label ?? ''}/${o.textContent}`)
 
 let daemon: TestDaemon
 let ui: TestWindow
@@ -26,49 +25,38 @@ const open = async (extensions: MountOptions['extensions'] = []) => {
   $('.app__settings')!.click()
   await ui.until(() => Boolean($$('.settings__nav [role="tab"]').length), 'Settings')
   $$('.settings__nav [role="tab"]').find((t) => t.textContent === 'Appearance')!.click()
-  await ui.until(() => Boolean(picker('light') && picker('dark')), 'the theme pickers')
+  await ui.until(() => Boolean(picker()), 'the theme picker')
 }
 afterEach(async () => { await ui.unmount(); await daemon.close() })
 
-it('picks a light and a dark theme: stored, and applied to code, the terminal and the accent at once, the window too when it matches', async () => {
+it('picks a theme: stored, and applied to the whole window at once, its light and its dark', async () => {
   await open()
-  expect(picker('light')!.value).toBe('superego')
-  expect(css('--superego-syntax-keyword')).toBe('')
-  expect(offered('light')).toContain('/GitHub Light')
-  expect(offered('light')).not.toContain('/GitHub Dark')
-
-  pick('light', 'github-light')
-  await ui.until(() => css('--superego-syntax-keyword') === 'light-dark(#cf222e, #c792ea)', 'the light theme’s keywords, the default dark’s')
-  expect(css('--superego-terminal-bg')).toBe('light-dark(#ffffff, var(--superego-bg))')
+  expect(picker()!.value).toBe('superego')
   expect(css('--superego-bg')).toBe('')
-  expect(css('--superego-accent-base')).toBe('light-dark(#0969da, color(display-p3 0.155 0.319 0.654))')
+  expect(offered()).toEqual(['/Superego', '/GitHub', '/Catppuccin', '/Rosé Pine', '/Zenbones'])
+  expect($('[data-key="app.accent"]')).toBe(null) // the accent is the theme's
 
-  pick('dark', 'tokyo-night')
-  await ui.until(() => css('--superego-syntax-keyword') === 'light-dark(#cf222e, #bb9af7)', 'the dark theme’s keywords')
-  expect(css('--superego-terminal-red')).toBe('light-dark(#cf222e, #f7768e)')
-  expect(css('--superego-diff-removed-text')).toBe('light-dark(#82071e, #f7768e)')
-  await ui.until(() => Boolean($('[data-key="app.accent"]')?.textContent?.includes('The theme’s, until you choose one.')), 'the accent noted as the theme’s')
-  // Its field shows the accent in use, the theme's, not the default it's left at.
-  const accentField = () => $('[data-key="app.accent"] input:not([type=color])') as HTMLInputElement
-  expect([accentField().value, accentField().placeholder]).toEqual(['', 'The theme’s'])
+  pick('catppuccin')
+  await ui.until(() => css('--superego-bg') === 'light-dark(#eff1f5, #1e1e2e)', 'Catppuccin’s grounds')
+  expect(css('--superego-accent')).toMatch(/^light-dark\(#8839ef, #[0-9a-f]{6}\)$/)
+  expect(css('--superego-syntax-keyword')).toMatch(/^light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)$/)
+  expect(css('--superego-terminal-red')).toBe('light-dark(#d20f39, #f38ba8)')
+  expect(css('--superego-terminal-bg')).toBe('') // the terminal on the window's ground
 
-  // The window matching the themes: their grounds, text and links, the terminal on the window's ground.
-  expect(await ui.dispatch('app.settings.set', { key: 'app.theme.window', value: true })).toBe(null)
-  await ui.until(() => css('--superego-bg') === 'light-dark(#ffffff, #1a1b26)', 'the window in the themes’ grounds')
-  expect(css('--superego-link')).toMatch(/^light-dark\(#0969da, color-mix\(in srgb, #a9b1d6 \d+%, #6183bb\)\)$/) // Tokyo Night's links, lifted to read
-  expect(css('--superego-terminal-bg')).toBe('')
-  expect(await ui.dispatch('app.settings.set', { key: 'app.theme.window', value: false })).toBe(null)
-  await ui.until(() => css('--superego-bg') === '', 'the window its own again')
+  pick('superego')
+  await ui.until(() => css('--superego-bg') === '' && css('--superego-syntax-keyword') === '' && css('--superego-terminal-red') === '', 'Superego’s own again')
+})
 
-  expect(await ui.dispatch('app.settings.set', { key: 'app.accent', value: '#ff3300' })).toBe(null)
-  await ui.until(() => css('--superego-accent-base') === '#ff3300', 'the user’s accent over the themes’')
-  await ui.until(() => !$('[data-key="app.accent"]')?.textContent?.includes('The theme’s'), 'no note on the accent')
-  expect(accentField().value).toBe('#ff3300')
-
-  // Back to Superego's: nothing of a theme's left on the root.
-  pick('light', 'superego')
-  pick('dark', 'superego')
-  await ui.until(() => css('--superego-syntax-keyword') === '' && css('--superego-terminal-bg') === '', 'the defaults again')
+it('increases contrast, at once, and back', async () => {
+  await open()
+  const more = () => $('[data-key="app.theme.contrast"] [role="switch"]')
+  await ui.until(() => Boolean(more()), 'the Increase contrast switch')
+  expect(css('--superego-muted')).toBe('')
+  more()!.click()
+  await ui.until(() => /^light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)$/.test(css('--superego-muted')), 'secondary text at more contrast')
+  expect(css('--superego-bg')).toBe('')
+  more()!.click()
+  await ui.until(() => css('--superego-muted') === '', 'Superego’s own again')
 })
 
 it('imports a theme from a file: listed, chosen for its appearance, and removed again', async () => {
@@ -77,14 +65,14 @@ it('imports a theme from a file: listed, chosen for its appearance, and removed 
   const input = $('.theme-tools input[type=file]') as HTMLInputElement
   Object.defineProperty(input, 'files', { configurable: true, value: [new File([JSON.stringify(theme)], 'paper.json')] })
   input.dispatchEvent(new Event('change', { bubbles: true }))
-  await ui.until(() => picker('light')!.value === 'paper-ink', 'the imported theme chosen')
-  expect(offered('light')).toContain('Imported/Paper Ink')
-  await ui.until(() => css('--superego-syntax-keyword') === 'light-dark(#7a3e9d, #c792ea)', 'its keywords applied')
+  await ui.until(() => picker()!.value === 'paper-ink', 'the imported theme chosen')
+  expect(offered()).toContain('Imported/Paper Ink (light)')
+  await ui.until(() => css('--superego-bg').startsWith('light-dark(#fbfaf5, '), 'its ground applied, Superego’s in the dark')
   expect($$('.theme-tools .setting').map((row) => row.textContent)).toEqual(['Paper InkImported, lightRemove'])
 
   $$('.theme-tools button').find((b) => b.textContent === 'Remove')!.click()
-  await ui.until(() => picker('light')!.value === 'superego' && !offered('light').includes('Imported/Paper Ink'), 'removed, and Superego’s chosen again')
-  expect(css('--superego-syntax-keyword')).toBe('')
+  await ui.until(() => picker()!.value === 'superego' && !offered().includes('Imported/Paper Ink (light)'), 'removed, and Superego’s chosen again')
+  expect(css('--superego-bg')).toBe('')
 
   // One that doesn't read says why.
   Object.defineProperty(input, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt')] })
@@ -102,8 +90,7 @@ it('offers a theme an extension brings, under the extension’s name, and refuse
     },
   })
   await open([brought])
-  expect(offered('dark')).toContain('Moonlit/Moonlit Night')
-  expect(offered('light')).not.toContain('Moonlit/Moonlit Night')
-  pick('dark', 'moonlit.night')
-  await ui.until(() => css('--superego-syntax-keyword') === 'light-dark(#a626a4, #ff79c6)' && css('--superego-terminal-bg') === 'light-dark(var(--superego-bg), #21222c)', 'the extension’s theme applied')
+  expect(offered()).toContain('Moonlit/Moonlit Night (dark)')
+  pick('moonlit.night')
+  await ui.until(() => css('--superego-bg').endsWith(', #21222c)') && css('--superego-syntax-keyword').endsWith(', #ff79c6)'), 'the extension’s theme applied')
 })

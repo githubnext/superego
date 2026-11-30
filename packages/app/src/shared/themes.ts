@@ -1,22 +1,22 @@
-// Themes, as the app keeps them: which one is chosen for light and which for dark, and whether the window matches them
-// (app settings, Settings → Appearance), and the themes imported into it. The desktop keeps those as files in
-// <dataDir>/themes/<id>.json (main/theme-files.ts), a browser in its own storage; both answer the same two actions,
-// and list them as the Appearance section's data, so the window hears of a change as it hears of settings.
-import { BUILTIN_THEMES, DEFAULT_THEME, checkTheme, type ImportedTheme, type Theme } from '@superego/ui/themes'
+// Themes, as the app keeps them: the one chosen (app settings, Settings → Appearance: a family, with its light and its
+// dark, or an imported or an extension's theme), whether to increase contrast, and the themes imported into it. The
+// desktop keeps those as files in <dataDir>/themes/<id>.json (main/theme-files.ts), a browser in its own storage; both
+// answer the same two actions, and list them as the Appearance section's data, so the window hears of a change as it
+// hears of settings.
+import { BUILTIN_THEMES, DEFAULT_THEME, THEME_FAMILIES, checkTheme, type ImportedTheme, type Theme } from '@superego/ui/themes'
 import type { Json } from '@superego/protocol'
 import type { SettingSpec, SettingsRegistry } from '@superego/settings'
 
-export const THEME_LIGHT = 'app.theme.light'
-export const THEME_DARK = 'app.theme.dark'
-/** Whether the window takes its colours from the chosen themes too, not only code, diffs and the terminal. */
-export const THEME_WINDOW = 'app.theme.window'
+/** The window's theme, by id: its whole look, code and the terminal too. */
+export const THEME = 'app.theme'
+/** Whether text, lines and surfaces stand further apart (contrast 1, not .5); on too while the system asks for more. */
+export const MORE_CONTRAST = 'app.theme.contrast'
 
 export const THEME_SETTINGS: SettingSpec[] = [
-  { key: THEME_LIGHT, title: 'Light theme', default: DEFAULT_THEME, type: { type: 'theme', appearance: 'light' } },
-  { key: THEME_DARK, title: 'Dark theme', default: DEFAULT_THEME, type: { type: 'theme', appearance: 'dark' } },
+  { key: THEME, title: 'Theme', default: DEFAULT_THEME, type: { type: 'theme' } },
   {
-    key: THEME_WINDOW, title: 'Match window to theme', default: false, type: { type: 'boolean' },
-    description: 'Backgrounds, text, links and the accent in the theme’s colours.',
+    key: MORE_CONTRAST, title: 'Increase contrast', default: false, type: { type: 'boolean' },
+    description: 'Text, lines and surfaces stand further apart. On while the system’s is too.',
   },
 ]
 
@@ -32,8 +32,8 @@ export type ThemeStore = {
   remove(id: string): Promise<void>
 }
 
-/** Ids no imported theme may take: Superego's and the built-ins'. */
-const RESERVED = new Set([DEFAULT_THEME, ...BUILTIN_THEMES.map((theme) => theme.id)])
+/** Ids no imported theme may take: the families' and the built-ins'. */
+const RESERVED = new Set([...THEME_FAMILIES.map((family) => family.id), ...BUILTIN_THEMES.map((theme) => theme.id)])
 
 /** An imported theme's id, from its name: lowercase words with dashes, never one of the built-ins'. */
 export function importedId(name: string): string {
@@ -46,7 +46,7 @@ export const reservedId = (id: string) => RESERVED.has(id)
 
 /**
  * What the two theme actions do, wherever the themes are kept: `add` keeps an imported theme (one of the same name
- * replaces it) and returns it with its id; `remove` drops one, and a picker that had it goes back to Superego's.
+ * replaces it) and returns it with its id; `remove` drops one, and Superego's is chosen again if it was the one.
  */
 export function themeActions(store: ThemeStore, settings: SettingsRegistry) {
   return {
@@ -59,7 +59,7 @@ export function themeActions(store: ThemeStore, settings: SettingsRegistry) {
     },
     async remove({ id }: { id: string }): Promise<null> {
       await store.remove(id)
-      for (const key of [THEME_LIGHT, THEME_DARK]) if (settings.get(key) === id) await settings.set(key, DEFAULT_THEME)
+      if (settings.get(THEME) === id) await settings.set(THEME, DEFAULT_THEME)
       settings.invalidate()
       return null
     },

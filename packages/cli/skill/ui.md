@@ -517,11 +517,10 @@ Text to select: `superego-selectable` ([Selecting text](#selecting-text)).
 
 ## Themes
 
-`superego.theme(theme)` adds a theme to Settings → Appearance's picker for its `appearance`, under your extension's
-name. Chosen, it colours code (editor, messages, rendered files), diffs and the terminal everywhere, not only in your
-threads; `accent` colours the window's accent unless the user chose their own. With Match window to theme, the
-window's backgrounds, text and lines follow `ui.bg`/`ui.fg` (else the terminal's), links `ui.link`, and
-`ui['accent-text']` is text on the accent.
+`superego.theme(theme)` adds a theme to Settings → Appearance's picker, under your extension's name. Chosen, it's the
+window's whole look, everywhere: its background is `ui.bg` (else the terminal's), its text, lines and surfaces made
+from it in the hue of `ui.fg`, the accent `accent` (else its blue), statuses and machines' colours from the terminal's
+hues, code from `syntax`, each kept to WCAG AA. A theme is light or dark; the other side stays Superego's.
 
 <!-- check: ui -->
 ```ts
