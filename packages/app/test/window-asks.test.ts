@@ -8,6 +8,7 @@ import { createElement } from 'react'
 import { defineUiExtension, type Ask } from '../src/renderer/extension-api.ts'
 import { keyMove } from '../src/renderer/asks.tsx'
 import { useValue } from '../src/renderer/client.ts'
+import type { Json } from '@superego/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -44,7 +45,7 @@ const asking = (name: string, said: Said[], fails?: string) => defineUiExtension
   },
 })
 
-async function shown(values: Record<string, unknown>, extensions = [asking('one', []), asking('two', [])]) {
+async function shown(values: Record<string, Json>, extensions = [asking('one', []), asking('two', [])]) {
   const machine = fakeMachine({ threads: [thread], values })
   ui = await mountUi({ window: true, extensions, machines: [machine], select: { thread: thread.id } })
   await ui.settle()

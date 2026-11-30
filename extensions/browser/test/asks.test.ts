@@ -4,6 +4,7 @@
 // where ↑ lands, Always allow a deliberate pick; words typed say no, telling the agent why. Answered, it's gone; the
 // gate of a page the agent opened there answers the same ask.
 import { afterEach, expect, it } from 'vitest'
+import type { Json } from '@superego/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 // The agent's questions, as agent-ui asks them (not a dependency of browser's: its source, as a sibling).
 import agentUi from '../../agent-ui/src/ui.tsx'
@@ -27,7 +28,7 @@ const upload: SiteAsk = { id: 'u1', thread: 't1', site: 'github.com', files: ['/
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined })
 
-async function shown(values: Record<string, unknown>) {
+async function shown(values: Record<string, Json>) {
   const m = fakeMachine({ extensions: ['browser', 'agent-ui'], threads: [thread], values, methods: { 'action.run': () => null } })
   ui = await mountUi({ window: true, extensions: [agentUi, browser], machines: [m], select: { thread: thread.id } })
   await ui.until(() => cards().length > 0 && line() !== '', 'the ask in the thread')

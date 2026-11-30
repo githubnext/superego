@@ -1,4 +1,4 @@
-# The window: views, links and events
+# The window: views, asks, links and events
 
 ## Views and the layout
 
@@ -158,6 +158,27 @@ export default defineUiExtension({
 })
 ```
 
+### Suggesting a pane
+
+(API ^5.28) `superego.paneSuggestion(useSuggestion, { order })`: beside a thread with no pane open, the window draws a
+mat where a pane would open, and leads on it with what the thread has of its own to show. `useSuggestion` is a hook,
+drawn for the thread only while the mat shows (so it may ask its machine, `useMethod`, `useValue`), returning `{ kind,
+params?, title, detail?, icon? }` (`PaneSuggestion`) or `undefined` while it has none. The lowest `order` leads (100
+unless given); the rest are named in a quiet row with the pane menu's other kinds. Pressed, it opens `kind` with
+`params`; one of a kind the thread can't open isn't offered. The bundled ones: a pull request (`github`, 10), a dev
+server's page (`processes`, 20: a running process's `url`), the changes (`git`, 30).
+
+```tsx
+import { defineUiExtension, useValue, type MachineEntry, type PaneSuggestion, type ThreadInfo } from 'superego/ui'
+
+function useBuild({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): PaneSuggestion | undefined {
+  const failed = useValue<boolean>(machine, 'builds.failed', { scope: thread.id })
+  return failed ? { kind: 'builds.log', title: 'Build log', detail: 'Failed' } : undefined
+}
+
+export default defineUiExtension({ name: 'builds', api: '^5.28', setup: (superego) => superego.paneSuggestion(useBuild, { order: 15 }) })
+```
+
 ### A pane's header
 
 (API ^5.31) A pane's header is one row: its title, what `PaneHeader` puts beside it, its @ (Add to message),
@@ -255,6 +276,56 @@ Below 600px wide there's no rail and no title bar. The section shown's sidebar i
 switch to at its foot (the main area with them) with `drawer` views (Ego, Unread) and Settings. The thread's title opens its **sheet**: `header` views, where it
 runs, archiving, the pane menu and `beside` views. With no sidebar there's no drawer: `titlebar` views and Settings
 go in the top bar. `narrow` moves a view elsewhere on a phone.
+
+## Asking the user
+
+(API ^5.30) `superego.asks(useAsks)`: what your extension waits on the user for in a thread (a question, a permission
+asked for), drawn by the window where the agent's questions are. `useAsks` is a hook, drawn for each thread shown (it
+may use any other: `useValue`, `useDispatch`), returning that thread's asks now (`Ask[]`), or none. Every extension's
+show in full at the end of the thread's transcript, oldest by `at` first ("2 of 3" when more wait), in a window or on
+a phone; above the message box one line says which the composer answers (the oldest) and scrolls to it. Meanwhile
+what's typed there answers it (`reply.send`), ⌃1–⌃9 pick its options, and from an empty box ↑/↓ move a highlight
+through them that ⏎ picks. Any is answered by a click on its card.
+
+| `Ask` | |
+|---|---|
+| `id`, `at` | unique among the thread's asks (its card's `data-ask`); when it was asked, in ms |
+| `kind` | `'question'` (the default) or `'permission'`: the word and glyph its card leads with |
+| `context` | what leads up to it, above the question: Markdown (a string) or drawn |
+| `question` | the question, in bold over the options: Markdown, or drawn (`<>{command}</>` for words that aren't Markdown) |
+| `detail` | under the question, what it's about in full: a command, files, an address, a form (`<Blocks>`) |
+| `line` | what the line above the composer says, in plain words; unset, the question's first line |
+| `options` | `{ label, description?, deliberate? }`, a button each. `deliberate`: on purpose only (Always allow …): its ⌃ key or a click, passed by ↑/↓ |
+| `safe` | the option ↑ from an empty box lands on: the safe answer (Allow, once); unset, the last one ↑/↓ reach |
+| `pick(index)` | answer with an option; reject with why it couldn't, said on its card and the line |
+| `reply` | `{ placeholder, send(text) }`: an answer in words, typed in the composer (`"Or tell the agent what to do instead…"`); rejecting keeps what's typed |
+
+Answered, drop it from what `useAsks` returns: nothing of it stays unless you draw it. To keep it where it was asked
+(a tool call's row), draw `<Question context question detail options picked>`, the same card answered: the option
+picked marked, none pressable, `children` under it (the answer in words). Keep the answering itself the user's: an
+action with `consent: true` ([Actions](daemon.md#actions-methods-and-values)) is refused to the agent and to other extensions. Agent UI's
+questions and forms, Claude Agent's approvals and the browser's site and upload asks are asks.
+
+```tsx
+import { defineUiExtension, useDispatch, useValue, type Ask, type MachineEntry, type ThreadInfo } from 'superego/ui'
+
+type Deploy = { id: string; at: number; target: string }
+
+function useDeploys({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Ask[] {
+  const waiting = useValue<Deploy[]>(machine, 'deploys.waiting', { scope: thread.id }) ?? []
+  const dispatch = useDispatch()
+  const answer = (id: string, answer: string, message?: string) =>
+    dispatch('deploys.answer', { id, answer, ...(message ? { message } : {}) }, { machine: machine.id })
+  return waiting.map((d) => ({
+    id: d.id, at: d.at, kind: 'permission', question: <>Deploy to {d.target}?</>, line: `Deploy to ${d.target}?`,
+    options: [{ label: 'Deploy' }, { label: "Don't" }, { label: 'Always deploy here', deliberate: true }], safe: 0,
+    pick: (index) => answer(d.id, ['once', 'no', 'always'][index]!),
+    reply: { placeholder: 'Or tell the agent what to do instead…', send: (text) => answer(d.id, 'no', text) },
+  }))
+}
+
+export default defineUiExtension({ name: 'deploys', api: '^5.30', setup: (superego) => superego.asks(useDeploys) })
+```
 
 ## Links
 

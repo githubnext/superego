@@ -74,6 +74,8 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `space(kind, { title, component, icon?, match?, params?, about?, profile?, agent? })` | a view filling the main area, with a thread docked beside it: an app extension's, a global profile's, or a project's profile's (its project's); not your other profiles' ([window.md](window.md#spaces)) |
 | `view(id, { title, icon?, context, fits, default?, component, order? })` | a view `<name>.<view>` the layout places. A profile's fits `beside`, `pane` (the pane menu; also a pane kind of its id) or `header`. `context: 'thread'`: `component` gets `{ place, machine, thread }`. `default`: a place, several, or none (offered only). The user can move or hide it, so don't assume where it is ([window.md](window.md#views-and-the-layout)) |
 | `slot(slot, component, { order? })` | a component in a [slot](#slots) |
+| `asks(useAsks)` | (API ^5.30) what waits on the user in a thread: [Asking the user](window.md#asking-the-user) |
+| `paneSuggestion(useSuggestion, { order? })` | (API ^5.28) a pane to lead with on the mat: [Suggesting a pane](window.md#suggesting-a-pane) |
 | `tool(name, row, { fold? })` | how a tool's calls look: [Tool rows](#tool-rows) |
 | `tool(name, component, { fold? })` | draw a tool's calls yourself: [Tool rows](#tool-rows) |
 | `link({ match, open, render?, target?, scheme? })` | claim links: [Links](window.md#links) |
@@ -140,8 +142,8 @@ Each gets `{ machine, thread }`; the editor's also `path` and `open(path)`.
 | `thread.badge` | after a thread's title in the sidebar: a `<ThreadBadge label>` around a 12px icon, or nothing ([below](#a-mark-in-the-sidebar)) |
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
 | `sidebar.heading` | (API ^5.13; the app's, no thread: `{}`) in the Threads sidebar's heading, before ··· and +: a small `<IconButton>`. The phone's drawer has it too |
-| `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](#asking-the-user)) |
-| `transcript.end` | (API ^5.26) at the end of the transcript, after its last message. It scrolls with the transcript, which follows it there as it follows new messages. For what waits on the user, ask instead ([Asking the user](#asking-the-user)) |
+| `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](window.md#asking-the-user)) |
+| `transcript.end` | (API ^5.26) at the end of the transcript, after its last message. It scrolls with the transcript, which follows it there as it follows new messages. For what waits on the user, ask instead ([Asking the user](window.md#asking-the-user)) |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
 | `overlay` | over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
@@ -165,77 +167,6 @@ const BUSY: SidebarFilter = { title: 'Busy', shows: (thread) => thread.status.st
 const useBusy = () => useAppSetting<boolean>('busy.on')[0] ? BUSY : undefined
 
 export default defineUiExtension({ name: 'busy', setup: (superego) => superego.sidebarFilter(useBusy) })
-```
-
-### Asking the user
-
-(API ^5.30) `superego.asks(useAsks)`: what your extension waits on the user for in a thread (a question, a permission
-asked for), drawn by the window where the agent's questions are. `useAsks` is a hook, drawn for each thread shown (it
-may use any other: `useValue`, `useDispatch`), returning that thread's asks now (`Ask[]`), or none. Every extension's
-show in full at the end of the thread's transcript, oldest by `at` first ("2 of 3" when more wait), in a window or on
-a phone; above the message box one line says which the composer answers (the oldest) and scrolls to it. Meanwhile
-what's typed there answers it (`reply.send`), ⌃1–⌃9 pick its options, and from an empty box ↑/↓ move a highlight
-through them that ⏎ picks. Any is answered by a click on its card.
-
-| `Ask` | |
-|---|---|
-| `id`, `at` | unique among the thread's asks (its card's `data-ask`); when it was asked, in ms |
-| `kind` | `'question'` (the default) or `'permission'`: the word and glyph its card leads with |
-| `context` | what leads up to it, above the question: Markdown (a string) or drawn |
-| `question` | the question, in bold over the options: Markdown, or drawn (`<>{command}</>` for words that aren't Markdown) |
-| `detail` | under the question, what it's about in full: a command, files, an address, a form (`<Blocks>`) |
-| `line` | what the line above the composer says, in plain words; unset, the question's first line |
-| `options` | `{ label, description?, deliberate? }`, a button each. `deliberate`: on purpose only (Always allow …): its ⌃ key or a click, passed by ↑/↓ |
-| `safe` | the option ↑ from an empty box lands on: the safe answer (Allow, once); unset, the last one ↑/↓ reach |
-| `pick(index)` | answer with an option; reject with why it couldn't, said on its card and the line |
-| `reply` | `{ placeholder, send(text) }`: an answer in words, typed in the composer (`"Or tell the agent what to do instead…"`); rejecting keeps what's typed |
-
-Answered, drop it from what `useAsks` returns: nothing of it stays unless you draw it. To keep it where it was asked
-(a tool call's row), draw `<Question context question detail options picked>`, the same card answered: the option
-picked marked, none pressable, `children` under it (the answer in words). Keep the answering itself the user's: an
-action with `consent: true` ([Actions](daemon.md#actions-methods-and-values)) is refused to the agent and to other extensions. Agent UI's
-questions and forms, Claude Agent's approvals and the browser's site and upload asks are asks.
-
-```tsx
-import { defineUiExtension, useDispatch, useValue, type Ask, type MachineEntry, type ThreadInfo } from 'superego/ui'
-
-type Deploy = { id: string; at: number; target: string }
-
-function useDeploys({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Ask[] {
-  const waiting = useValue<Deploy[]>(machine, 'deploys.waiting', { scope: thread.id }) ?? []
-  const dispatch = useDispatch()
-  const answer = (id: string, answer: string, message?: string) =>
-    dispatch('deploys.answer', { id, answer, ...(message ? { message } : {}) }, { machine: machine.id })
-  return waiting.map((d) => ({
-    id: d.id, at: d.at, kind: 'permission', question: <>Deploy to {d.target}?</>, line: `Deploy to ${d.target}?`,
-    options: [{ label: 'Deploy' }, { label: "Don't" }, { label: 'Always deploy here', deliberate: true }], safe: 0,
-    pick: (index) => answer(d.id, ['once', 'no', 'always'][index]!),
-    reply: { placeholder: 'Or tell the agent what to do instead…', send: (text) => answer(d.id, 'no', text) },
-  }))
-}
-
-export default defineUiExtension({ name: 'deploys', api: '^5.30', setup: (superego) => superego.asks(useDeploys) })
-```
-
-### Suggesting a pane
-
-(API ^5.28) `superego.paneSuggestion(useSuggestion, { order })`: beside a thread with no pane open, the window draws a
-mat where a pane would open, and leads on it with what the thread has of its own to show. `useSuggestion` is a hook,
-drawn for the thread only while the mat shows (so it may ask its machine, `useMethod`, `useValue`), returning `{ kind,
-params?, title, detail?, icon? }` (`PaneSuggestion`) or `undefined` while it has none. The lowest `order` leads (100
-unless given); the rest are named in a quiet row with the pane menu's other kinds. Pressed, it opens `kind` with
-`params`; one of a kind the thread can't open isn't offered. The bundled ones: a pull request (`github`, 10), a dev
-server's page (`processes`, 20: a running process's `url`), the changes (`git`, 30).
-
-```tsx
-import { defineUiExtension, useValue, type MachineEntry, type PaneSuggestion, type ThreadInfo } from 'superego/ui'
-
-function useBuild({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): PaneSuggestion | undefined {
-  const failed = useValue<boolean>(machine, 'builds.failed', { scope: thread.id })
-  return failed ? { kind: 'builds.log', title: 'Build log', detail: 'Failed' } : undefined
-}
-
-export default defineUiExtension({ name: 'builds', api: '^5.28', setup: (superego) => superego.paneSuggestion(useBuild, { order: 15 }) })
 ```
 
 ### Code blocks
@@ -435,7 +366,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `ConfirmDialog`, `PromptDialog` | (API ^5.15) asking before doing something, and for a line of text (a name): [Dialogs](#dialogs) |
 | `StatusGlyph`, `StatusWord`, `Glyph` | a status's mark and word ([Reading threads](#reading-threads)) |
 | `Markdown` | an agent's text as the transcript sets it, links followed by the same handlers: `<Markdown text={answer} />`; `compact` (UI size, tighter) and `lines={4}` (cut with an ellipsis) for a preview |
-| `Question` | (API ^5.30) an ask answered, as its card drew it: `<Question context question detail options picked>` ([Asking the user](#asking-the-user)) |
+| `Question` | (API ^5.30) an ask answered, as its card drew it: `<Question context question detail options picked>` ([Asking the user](window.md#asking-the-user)) |
 | `FileEditor` | the file editor, Markdown in live preview: `<FileEditor machine={machine} thread={thread} path={path} actions={…} />` |
 | `TextEditor` | the same editor for text kept anywhere: `<TextEditor value={text} onChange={save} mode="live" />`. `mode`: one of `TEXT_MODES` (`rendered`, `live`, `source`). A new `value` from outside goes in as the least change, cursor kept, without `onChange`; `revision` takes the same `value` again; `place` keeps cursor and scroll; `links`, where its links are from; `readOnly` |
 | `Diff` | a unified diff, file by file, as the Changes pane draws it (highlighted, folding lockfiles and large diffs, only what's on screen in the page): `<Diff diff={text} />`. It fills what it's in: give that a height. `parseDiff(text)` for its files and counts |
