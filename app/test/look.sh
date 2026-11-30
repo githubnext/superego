@@ -6,7 +6,8 @@
 # - `focus`: each region holding the focus;
 # - `focus-mode`: focus mode: threads in focus marked, a row's menu, the list narrowed from the sidebar heading's ◎,
 #   and a phone's drawer; light and dark;
-# - `panes`: a thread's panes scrolled and stacked;
+# - `panes`: a thread's panes scrolled and stacked; Changes from each base, and on a huge diff (10,000 files, a
+#   20,000-line file: its numbers in changes-numbers.json);
 # - `panehead`: panes' heads (a tab, an editor's bar, the Browser pane's toolbar) at rest and with what's under them scrolled;
 # - `composer`: the composer and what's around it;
 # - `images`: an agent's images in a thread, the lightbox, a message's own images, on a phone too;
@@ -132,6 +133,10 @@ fi
 if [ "$2" = rail ]; then
   mkdir -p "$SUPEREGO_HOME/profiles"
   cp -R test/showcase/rail/pages "$SUPEREGO_HOME/profiles/pages"
+fi
+# `panes`: a repository with a huge diff, for Changes.
+if [ "$2" = panes ]; then
+  node test/showcase/changes-setup.mjs "$SUPEREGO_HOME/huge"
 fi
 # `browser-drive`: its scene's turns.
 if [ "$2" = browser-drive ]; then

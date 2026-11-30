@@ -1,0 +1,229 @@
+// The kit's diffs, drawn: changed files and their diffs by @pierre/diffs in one virtualized scroll (its CodeView). Only
+// the rows on screen are in the page, a file's lines too, so thousands of files and a file of tens of thousands of lines
+// scroll alike. Loaded by view.tsx only as a list is first shown: this module, the library and its highlighter (Shiki,
+// with each language as it's needed) are a chunk of their own. Each file's row is ours: drawn as it scrolls into view,
+// which tells `DiffFiles` to fetch its patch. A diff over `PLAIN` lines is shown as plain text, unhighlighted.
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { processFile, type ChangeTypes, type CodeViewItem, type DiffLineAnnotation, type FileDiffMetadata } from '@pierre/diffs'
+import { CodeView, type CodeViewAnnotationArgs, type CodeViewHandle, type CodeViewReactOptions } from '@pierre/diffs/react'
+import { CaretDownIcon } from '@superego/ui'
+import { useAppDark } from '../appearance.ts'
+import { folded, type DiffChange, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
+import type { DiffFilesViewProps, DiffNote } from './view.tsx'
+import './diffs.css'
+
+/** Over this many lines, a diff is drawn as plain text: highlighting it would take too long. */
+const PLAIN = 2_000
+/** A file's row's height and a line's, as drawn (diffs.css): the list lays out by them before it measures. */
+const ROW = 34
+const LINE = 18
+/** Within this far of the list's end, its next page is asked for. */
+const NEAR_END = 2_000
+
+const CHANGE: Record<FileChange, ChangeTypes> = { added: 'new', removed: 'deleted', renamed: 'rename-changed', copied: 'change', modified: 'change', changed: 'change' }
+const LETTER: Record<FileChange, string> = { added: 'A', removed: 'D', renamed: 'R', copied: 'C', modified: 'M', changed: 'M' }
+const FOLDED_WORD = { lockfile: 'Lockfile', generated: 'Generated', minified: 'Minified', large: 'Large diff' } as const
+
+/** A file before its patch is here: no lines, its row only. */
+const empty = (file: DiffEntry): FileDiffMetadata => ({
+  name: file.path, type: CHANGE[file.change], hunks: [], splitLineCount: 0, unifiedLineCount: 0, isPartial: true,
+  deletionLines: [], additionLines: [], deletionCharacterCount: 0, additionCharacterCount: 0,
+})
+
+/** Each diff made from a patch gets a key of its own: what the library caches its highlighting by. */
+let made = 0
+
+/** A file's diff from its patch (its hunks only): given the head git's diff would have, to say how it changed. */
+function diffOf(file: DiffEntry, patch: DiffPatch, key: string): FileDiffMetadata | undefined {
+  if (!patch.patch) return undefined
+  const was = patch.previous ?? file.previous ?? file.path
+  const lines = [`diff --git a/${was} b/${file.path}`]
+  if (file.change === 'added') lines.push('new file mode 100644', '--- /dev/null', `+++ b/${file.path}`)
+  else if (file.change === 'removed') lines.push('deleted file mode 100644', `--- a/${file.path}`, '+++ /dev/null')
+  else {
+    if (was !== file.path) lines.push(`rename from ${was}`, `rename to ${file.path}`)
+    lines.push(`--- a/${was}`, `+++ b/${file.path}`)
+  }
+  return processFile(`${lines.join('\n')}\n${patch.patch}\n`, { cacheKey: `${key}:${file.path}:${++made}`, isGitDiff: true })
+}
+
+/** What an item was last made of, so it's given to the list again only as it changes. */
+type Made = { patch?: DiffPatch; diff?: FileDiffMetadata; collapsed: boolean; notes: string; version: number }
+
+export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, note, extra, annotations, renderAnnotation, footer, className }: DiffFilesViewProps<F, A>) {
+  const dark = useAppDark()
+  const view = useRef<CodeViewHandle<A, undefined>>(null)
+  const box = useRef<HTMLDivElement | null>(null)
+  // Each file's item as last made, by its path.
+  const made = useRef(new Map<string, Made>())
+
+  const itemOf = useCallback((index: number, fresh = false): CodeViewItem<A> => {
+    const file = files.files[index]!
+    const state = files.state(index)
+    const open = files.open(index)
+    const was = made.current.get(file.path)
+    let diff = was?.diff
+    if (open && state.patch && state.patch !== was?.patch) {
+      diff = undefined
+      try { diff = diffOf(file, state.patch, files.key) } catch (error) { console.error(`diffs: reading ${file.path}'s patch failed:`, error) }
+    }
+    const at = diff && annotations ? annotations(file) : []
+    const notes = JSON.stringify(at.map((a) => [a.side, a.line]))
+    const collapsed = !open || !diff
+    const same = !fresh && was && was.diff === diff && was.collapsed === collapsed && was.notes === notes
+    const version = same ? was.version : (was?.version ?? 0) + 1
+    made.current.set(file.path, { patch: open && state.patch ? state.patch : was?.patch, diff, collapsed, notes, version })
+    // (Cast: the library's type of an annotation's metadata turns on whether `A` is undefined, which a generic can't say.)
+    return {
+      id: file.path, type: 'diff', fileDiff: diff ?? empty(file), collapsed, version,
+      ...(at.length ? { annotations: at.map((a) => ({ side: a.side === 'old' ? 'deletions' : 'additions', lineNumber: a.line, metadata: a.data }) as unknown as DiffLineAnnotation<A>) } : {}),
+    }
+  }, [files, annotations])
+
+  // The files listed when it's first drawn; then the list as it changes (more of it, or given again), and each file.
+  const initialItems = useMemo(() => files.files.map((_, i) => itemOf(i)), [files]) // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = useRef(files.files)
+  useEffect(() => {
+    const off = files.subscribe(changed)
+    // What changed before it listened (the list given as it mounted).
+    changed({ kind: 'list' })
+    return off
+  }, [files, itemOf]) // eslint-disable-line react-hooks/exhaustive-deps
+  function changed(change: DiffChange) {
+    const handle = view.current
+    if (!handle) return
+    if (change.kind === 'list' && files.files !== listed.current) {
+      const was = listed.current
+      listed.current = files.files
+      const appended = files.files.length > was.length && was.every((f, i) => files.files[i] === f)
+      if (appended) handle.addItems(files.files.slice(was.length).map((_, j) => itemOf(was.length + j)))
+      else {
+        const paths = new Set(files.files.map((f) => f.path))
+        for (const path of made.current.keys()) if (!paths.has(path)) made.current.delete(path)
+        handle.getInstance()?.setItems(files.files.map((_, i) => itemOf(i)))
+      }
+      nearEnd()
+    }
+    if (change.kind === 'file' && change.index < listed.current.length) {
+      const path = files.files[change.index]?.path
+      const before = path === undefined ? undefined : made.current.get(path)?.version
+      const item = itemOf(change.index)
+      if (item.version !== before) handle.updateItem(item)
+    }
+  }
+  // What's said at lines, changed: the files with any made again.
+  const notesSeen = useRef(annotations)
+  useEffect(() => {
+    if (notesSeen.current === annotations) return
+    notesSeen.current = annotations
+    view.current?.getInstance()?.setItems(files.files.map((_, i) => itemOf(i, Boolean(made.current.get(files.files[i]!.path)?.notes !== '[]'))))
+  }, [annotations, files, itemOf])
+
+  /** The list's next page, once its end is near (or it doesn't fill the pane). */
+  const nearEnd = useCallback(() => {
+    const el = box.current
+    if (el && more && onMore && el.scrollTop + el.clientHeight > el.scrollHeight - NEAR_END) onMore()
+  }, [more, onMore])
+  useEffect(() => { const frame = requestAnimationFrame(nearEnd); return () => cancelAnimationFrame(frame) }, [nearEnd])
+  useEffect(() => { const el = box.current; if (el) return dropSelectionScrolledAway(el) }, [])
+
+  const options = useMemo<CodeViewReactOptions<A, undefined>>(() => ({
+    theme: { light: 'pierre-light', dark: 'pierre-dark' }, themeType: dark ? 'dark' : 'light',
+    diffStyle: 'unified', overflow: 'scroll', stickyHeaders: true, hunkSeparators: 'line-info-basic',
+    tokenizeMaxLength: PLAIN, tokenizeMaxLineLength: 1_000, maxLineDiffLength: 1_000,
+    itemMetrics: { diffHeaderHeight: ROW, lineHeight: LINE }, layout: { paddingTop: 0, paddingBottom: 24, gap: 0 },
+  }), [dark])
+
+  const header = useCallback((item: CodeViewItem<A>) => <FileRow files={files} path={item.id} note={note} extra={extra} />, [files, note, extra])
+  const annotation = useCallback((...[at]: CodeViewAnnotationArgs<A>) => renderAnnotation?.(at.metadata as A) ?? null, [renderAnnotation])
+  const end = useCallback(() => footer ?? null, [footer])
+
+  return (
+    <CodeView<A, undefined> ref={view} className={`diffs superego-selectable${className ? ` ${className}` : ''}`} initialItems={initialItems} options={options}
+      containerRef={box} onScroll={nearEnd} renderCustomHeader={header} renderAnnotation={annotation} {...(footer ? { renderCodeViewFooter: end } : {})} />
+  )
+}
+
+/**
+ * A file's row: how it changed, its path, what the pane adds (`extra`) and +N −N, and what's to be had of its diff
+ * (Loading…, Show diff for a folded one, what there's none of, what failed with Retry). Drawn only while it's on
+ * screen, which tells the list it's seen.
+ */
+function FileRow<F extends DiffEntry>({ files, path, note, extra }: { files: DiffFiles<F>; path: string; note: DiffNote<F> | undefined; extra: ((file: F) => ReactNode) | undefined }) {
+  useSyncExternalStore(
+    (changed) => files.subscribe((c) => { if (c.kind === 'list' || c.index === files.indexOf(path)) changed() }),
+    () => { const i = files.indexOf(path); return `${files.generation}/${i}/${i < 0 ? 0 : files.state(i).version}` },
+  )
+  useEffect(() => {
+    files.seen(path, true)
+    return () => files.seen(path, false)
+  }, [files, path])
+  const index = files.indexOf(path)
+  const file = files.files[index]
+  if (!file) return null
+  const state = files.state(index)
+  const open = files.open(index)
+  const why = folded(file)
+  const patch = state.patch
+  const previous = patch?.previous ?? file.previous
+  const slash = file.path.lastIndexOf('/') + 1
+  const said = patch && note?.(file, patch)
+  const shown = state.error ? <span className="diffs-file__problem" title={state.error}>Failed: {state.error} <button type="button" onClick={(e) => { e.stopPropagation(); files.retry(index) }}>Retry</button></span>
+    : state.loading && open && !patch ? <span>Loading…</span>
+    : !open ? <button type="button" className="diffs-file__show" onClick={(e) => { e.stopPropagation(); files.toggle(index, true) }}>{why && state.open === undefined ? `${FOLDED_WORD[why]} · ` : ''}Show diff</button>
+    : said !== undefined && said !== null ? said
+    : patch?.tooLarge ? <span>Too large to show here</span>
+    : patch && !patch.patch ? <span>{file.additions + file.deletions === 0 && file.change === 'renamed' ? 'Renamed, no changes' : 'Binary, or no changes to its text'}</span>
+    : null
+  const toggles = Boolean(patch?.patch) || !open
+  return (
+    <div className={`diffs-file is-${file.change}`} data-open={open ? '' : undefined} onClick={toggles ? (e) => { if (!selecting(e.currentTarget)) files.toggle(index) } : undefined}>
+      <CaretDownIcon className="diffs-file__caret" size={11} weight="bold" aria-hidden />
+      <span className="diffs-file__change" title={file.change}>{LETTER[file.change]}</span>
+      <span className="diffs-file__path superego-selectable" title={previous ? `${previous} → ${file.path}` : file.path}>
+        {previous && <span className="diffs-file__dir">{previous} → </span>}<span className="diffs-file__dir">{file.path.slice(0, slash)}</span>{file.path.slice(slash)}
+      </span>
+      <span className="diffs-file__note">{shown}</span>
+      {extra?.(file)}
+      <span className="diffs-file__stat"><span className="stat--add">+{file.additions}</span> <span className="stat--del">−{file.deletions}</span></span>
+    </div>
+  )
+}
+
+/**
+ * Text selected in the list, dropped once what it's in is taken out as the list scrolls (it keeps only what's on
+ * screen): left to itself, the selection would land on whatever is drawn there next, another file's lines. The nodes it
+ * ends in are noted as it changes (in a diff's shadow root, its `diffs-container`), and checked as the list scrolls.
+ */
+function dropSelectionScrolledAway(list: HTMLElement) {
+  const doc = list.ownerDocument
+  let held: Node[] = []
+  const note = () => {
+    const selection = doc.getSelection()
+    const inList = Boolean(selection && !selection.isCollapsed && selection.anchorNode && list.contains(selection.anchorNode))
+    const lost = held.some((node) => !node.isConnected)
+    held = []
+    if (!inList) return
+    if (lost) return selection!.removeAllRanges()
+    for (const node of [selection!.anchorNode, selection!.focusNode]) if (node && list.contains(node)) held.push(node)
+    for (const host of list.querySelectorAll('diffs-container')) {
+      const inner = (host.shadowRoot as (ShadowRoot & { getSelection?(): Selection | null }) | null)?.getSelection?.()
+      if (inner && !inner.isCollapsed) held.push(host, ...[inner.anchorNode, inner.focusNode].filter((n): n is Node => n !== null))
+    }
+  }
+  let frame = 0
+  const scrolled = () => { note(); cancelAnimationFrame(frame); frame = requestAnimationFrame(note) }
+  doc.addEventListener('selectionchange', note)
+  list.addEventListener('scroll', scrolled, { passive: true })
+  return () => {
+    doc.removeEventListener('selectionchange', note)
+    list.removeEventListener('scroll', scrolled)
+    cancelAnimationFrame(frame)
+  }
+}
+
+/** Whether a click on `row` ended selecting some of its text (its path), rather than asking to fold or unfold it. */
+function selecting(row: Element) {
+  const selection = row.ownerDocument.getSelection()
+  return Boolean(selection && !selection.isCollapsed && selection.anchorNode && row.contains(selection.anchorNode))
+}

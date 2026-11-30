@@ -1,7 +1,10 @@
-/* The changes, scrolling under the pane's header. */
-.git-changes { flex: 1; overflow: auto; }
-/* Under the diff: the files git doesn't track yet, each a link to open it beside. */
-.git-untracked { padding: 8px var(--superego-space-3) 12px; font-size: var(--superego-text-sm); color: var(--superego-muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* The changes under the pane's header: the kit's list of files and diffs filling the rest. */
+.git-changes { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* In a file's row: open it beside the thread. */
+.git-open { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--superego-muted); cursor: default; }
+.git-open:hover { background: var(--superego-fill); color: var(--superego-text); }
+/* Under the diffs (or alone): the files git doesn't track yet, each a link to open it beside. */
+.git-untracked { padding: 8px var(--superego-space-3) 12px; font-size: var(--superego-text-sm); color: var(--superego-muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow: auto; }
 .git-untracked__file { font: var(--superego-text-sm) var(--superego-mono); color: var(--superego-accent); background: none; border: 0; padding: 0; cursor: default; }
 /* The header's base picker: a small button saying what the changes are from, a caret for its menu. */
 .git-base { display: inline-flex; align-items: center; gap: 4px; }

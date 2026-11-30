@@ -1,0 +1,31 @@
+/* The kit's diffs (list.tsx): every file and its diff in one scroll, @pierre/diffs' own in its shadow DOM. Loaded with
+   the list. Its line height is the list's LINE, a row's height its ROW. Added and removed lines take the window's colours for them (a theme's inserted and deleted). */
+.diffs {
+  flex: 1; min-height: 0; overflow: auto;
+  --diffs-font-family: var(--superego-mono); --diffs-header-font-family: var(--superego-font); --diffs-font-size: 12px; --diffs-line-height: 18px; --diffs-tab-size: 4;
+  --diffs-addition-color-override: var(--superego-diff-added-text); --diffs-deletion-color-override: var(--superego-diff-removed-text);
+  --diffs-modified: light-dark(#c98a00, #ffcc00); --diffs-renamed: light-dark(#7a4cc2, #b89cf6);
+}
+/* Its colours on the pane's own ground. */
+.diffs diffs-container { --diffs-light-bg: var(--superego-bg); --diffs-dark-bg: var(--superego-bg); }
+
+/* A file's row: drawn by us (its height the list's ROW), sticky while its diff scrolls under it. A click folds it, so
+   only its path is text to select. */
+.diffs-file { -webkit-user-select: none; user-select: none; box-sizing: border-box; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 var(--superego-space-4) 0 10px; border-bottom: 1px solid var(--superego-border); background: var(--superego-bg); font: var(--superego-text-sm) var(--superego-font); color: var(--superego-text); cursor: default; white-space: nowrap; }
+.diffs-file__caret { flex: none; color: var(--superego-faint); transition: rotate .12s; }
+.diffs-file:not([data-open]) .diffs-file__caret { rotate: -90deg; }
+.diffs-file__change { flex: none; width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; font: 600 9.5px var(--superego-mono); color: var(--superego-bg); background: var(--superego-faint); }
+.diffs-file.is-added .diffs-file__change { background: var(--superego-diff-added); }
+.diffs-file.is-removed .diffs-file__change { background: var(--superego-diff-removed); }
+.diffs-file.is-modified .diffs-file__change, .diffs-file.is-changed .diffs-file__change { background: var(--diffs-modified); }
+.diffs-file.is-renamed .diffs-file__change, .diffs-file.is-copied .diffs-file__change { background: var(--diffs-renamed); }
+.diffs-file__path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-family: var(--superego-mono); font-size: 11.5px; }
+.diffs-file__dir { color: var(--superego-muted); }
+/* What's to be had of its diff, and its path, both cut short as the row narrows. */
+.diffs-file__note { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--superego-muted); font-size: 11.5px; }
+.diffs-file__note a, .diffs-file__note button { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-link, var(--superego-accent)); text-decoration: none; cursor: default; }
+.diffs-file__note a:hover, .diffs-file__note button:hover { text-decoration: underline; }
+.diffs-file__show { padding: 1px 7px !important; border-radius: 5px !important; background: var(--superego-fill) !important; color: var(--superego-text) !important; }
+.diffs-file__show:hover { text-decoration: none !important; background: var(--superego-selected) !important; }
+.diffs-file__problem { color: var(--superego-status-error-text); }
+.diffs-file__stat { flex: none; font-family: var(--superego-mono); font-size: 11px; font-variant-numeric: tabular-nums; }

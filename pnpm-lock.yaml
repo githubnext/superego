@@ -554,9 +554,6 @@ importers:
       '@earendil-works/pi-schema':
         specifier: file:../../vendor/earendil-works-pi-schema-1.6.0.tgz
         version: file:vendor/earendil-works-pi-schema-1.6.0.tgz
-      '@pierre/diffs':
-        specifier: 1.7.1
-        version: 1.7.1(@shikijs/themes@4.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@superego/app':
         specifier: workspace:*
         version: link:../../packages/app
@@ -1099,6 +1096,9 @@ importers:
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5
+      '@pierre/diffs':
+        specifier: 1.7.1
+        version: 1.7.1(@shikijs/themes@4.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@superego/client':
         specifier: workspace:*
         version: link:../client

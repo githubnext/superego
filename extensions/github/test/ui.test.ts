@@ -143,16 +143,16 @@ it("shows a pull request's files changed: each file's row, its diff fetched as i
   await ui.until(() => pane.text().includes('3 files'), 'the files counted')
   expect(pane.text()).toContain('+902')
   expect(ui.calls.find((c) => c.method === FILES)?.params).toEqual({ url: URL, page: 0, head })
-  await ui.until(() => document.querySelectorAll('.github-file').length === 3, 'a row for each file', 10_000)
+  await ui.until(() => document.querySelectorAll('.diffs-file').length === 3, 'a row for each file', 10_000)
   await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown files fetched')
   expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params)).toEqual([{ url: URL, head, chunk: 0 }])
-  await ui.until(() => document.querySelector('.github-file.is-added')?.textContent?.includes('Binary, or no changes to its text') ?? false, "what GitHub doesn't show, said")
-  const lock = [...document.querySelectorAll<HTMLElement>('.github-file')].find((r) => r.textContent?.includes('pnpm-lock.yaml'))!
+  await ui.until(() => document.querySelector('.diffs-file.is-added')?.textContent?.includes('Binary, or no changes to its text') ?? false, "what GitHub doesn't show, said")
+  const lock = [...document.querySelectorAll<HTMLElement>('.diffs-file')].find((r) => r.textContent?.includes('pnpm-lock.yaml'))!
   expect(lock.textContent).toContain('Lockfile · Show diff')
   expect(lock.hasAttribute('data-open')).toBe(false)
-  expect([...document.querySelectorAll('.github-file')].find((r) => r.textContent?.includes('src/app.ts'))!.querySelector('.github-file__said')?.textContent).toBe('1')
+  expect([...document.querySelectorAll('.diffs-file')].find((r) => r.textContent?.includes('src/app.ts'))!.querySelector('.github-file__said')?.textContent).toBe('1')
   // Asked for, the lockfile's diff shows: its patch is here already, fetched with the others.
-  lock.querySelector<HTMLButtonElement>('.github-file__show')!.click()
-  await ui.until(() => [...document.querySelectorAll('.github-file')].some((r) => r.textContent?.includes('pnpm-lock.yaml') && r.hasAttribute('data-open')), 'the lockfile shown')
+  lock.querySelector<HTMLButtonElement>('.diffs-file__show')!.click()
+  await ui.until(() => [...document.querySelectorAll('.diffs-file')].some((r) => r.textContent?.includes('pnpm-lock.yaml') && r.hasAttribute('data-open')), 'the lockfile shown')
   expect(ui.calls.filter((c) => c.method === PATCHES)).toHaveLength(1)
 })

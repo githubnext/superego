@@ -193,7 +193,7 @@
 .transcript__error { color: var(--superego-status-error); font-size: var(--superego-text-ui); border-left: 2px solid currentColor; padding-left: var(--superego-space-3); }
 .msg, .md { overflow-wrap: anywhere; }
 /* What's read and copied: messages, the agent's thinking and output, a tool call's body, diffs, files, errors. */
-:is(.msg, details.step > :not(summary), .step__note, .step__thinking, .step__context, .step__output, .transcript__error, .composer__error, .diff-file__body, .file-editor .cm-editor, .file-editor__rendered, .service-notice__detail, .setting__error) { -webkit-user-select: text; user-select: text; }
+:is(.msg, details.step > :not(summary), .step__note, .step__thinking, .step__context, .step__output, .transcript__error, .composer__error, .file-editor .cm-editor, .file-editor__rendered, .service-notice__detail, .setting__error) { -webkit-user-select: text; user-select: text; }
 /* Your turns: a bubble on the right, with clear air above; the agent's work reads down the column. */
 .msg--user { white-space: pre-wrap; align-self: flex-end; max-width: 78%; background: var(--superego-bubble); border-radius: 14px; padding: 8px 13px; line-height: 1.5; }
 /* A turn starts well clear of the last one (56px against 12px inside a turn). */
@@ -328,10 +328,10 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 .md code { font: 0.86em var(--superego-mono); letter-spacing: -0.01em; background: var(--superego-code-chip); border-radius: 4px; padding: 1px 3px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .md pre { font: calc(12.5px * var(--superego-text-scale))/1.5 var(--superego-mono); background: var(--superego-surface); border-radius: 10px; padding: 10px var(--superego-space-3); white-space: pre; overflow-x: auto; }
 /* Sideways-scrolling code and diffs: the scrollbar thumb shows on hover, without changing height (no layout shift); code's edge fades only while a line runs past it. */
-:is(.md pre, .step__output pre, .diff-file__body)::-webkit-scrollbar { height: 8px; }
-:is(.md pre, .step__output pre, .diff-file__body)::-webkit-scrollbar-thumb { background: transparent; border-width: 2px; }
-:is(.md pre, .step__output pre, .diff-file__body):hover::-webkit-scrollbar-thumb { background: light-dark(rgb(0 0 0 / .18), rgb(255 255 255 / .2)); }
-:is(.md pre, .step__output pre, .diff-file__body)::-webkit-scrollbar-thumb:hover { background: light-dark(rgb(0 0 0 / .32), rgb(255 255 255 / .34)); }
+:is(.md pre, .step__output pre)::-webkit-scrollbar { height: 8px; }
+:is(.md pre, .step__output pre)::-webkit-scrollbar-thumb { background: transparent; border-width: 2px; }
+:is(.md pre, .step__output pre):hover::-webkit-scrollbar-thumb { background: light-dark(rgb(0 0 0 / .18), rgb(255 255 255 / .2)); }
+:is(.md pre, .step__output pre)::-webkit-scrollbar-thumb:hover { background: light-dark(rgb(0 0 0 / .32), rgb(255 255 255 / .34)); }
 .md pre.is-overflowing, .step__output:not(.is-cut) pre.is-overflowing { mask-image: linear-gradient(to left, transparent, #000 32px); }
 .md pre code { font: inherit; background: none; padding: 0; white-space: pre; }
 /* A diff's added and removed lines, tinted across the block. */
@@ -1199,21 +1199,6 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .web-view--framed iframe { flex: 1; border: 0; width: 100%; background: #fff; }
 .web-view__framed { flex: none; margin: 0; padding: 6px var(--superego-space-3); border-top: 1px solid var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .web-view__framed a { color: var(--superego-link); text-decoration: none; }
-.diff-file { padding-bottom: 4px; }
-.diff-file summary { display: flex; gap: var(--superego-space-2); align-items: center; height: 30px; margin: 0 8px; padding: 0 10px 0 8px; border-radius: 6px; background: var(--superego-fill); font: calc(11.5px * var(--superego-text-scale)) var(--superego-mono); cursor: default; list-style: none; }
-.diff-file summary::-webkit-details-marker { display: none; }
-.diff-file__caret { flex: none; color: var(--superego-faint); transition: transform .12s; }
-.diff-file:not([open]) .diff-file__caret { transform: rotate(-90deg); }
-.diff-file__dir { color: var(--superego-faint); }
-.diff-file__stat { flex: none; white-space: nowrap; }
-.diff-file__path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-.diff-file__body { margin: 0; font: calc(11.5px * var(--superego-text-scale))/20px var(--superego-mono); overflow-x: auto; padding: 8px 0; color: var(--superego-muted); }
-.diff-row { display: block; padding: 0 14px 0 0; white-space: pre; min-width: max-content; }
-.diff-row__num { display: inline-block; width: 42px; padding-right: 10px; text-align: right; color: var(--superego-faint); user-select: none; }
-.diff-row--add { background: var(--superego-diff-added-bg); color: var(--superego-diff-added-text); }
-.diff-row--del { background: var(--superego-diff-removed-bg); color: var(--superego-diff-removed-text); }
-:is(.diff-row--add, .diff-row--del) .diff-row__num { color: inherit; opacity: .6; }
-.diff-row--hunk { color: var(--superego-faint); padding-left: 14px; overflow: hidden; text-overflow: ellipsis; }
 .thread-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* The file editor: source (monospace, line numbers) or, for Markdown, live preview (as it reads, Obsidian-like). */

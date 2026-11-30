@@ -373,7 +373,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await swipes()
   // The Diff pane, from its tab.
   await p.run(`[...document.querySelectorAll('.strip__tab')].find((tab) => tab.dataset.pane)?.click()`)
-  await p.until(`!!document.querySelector('.git-changes, .diff-file')`, 'the Diff pane')
+  await p.until(`!!document.querySelector('.git-changes, .diffs-file')`, 'the Diff pane')
   await both('pane')
   await p.run(`document.querySelector('.strip__tab:not([data-pane])')?.click()`)
   // Settings: from the drawer's foot.

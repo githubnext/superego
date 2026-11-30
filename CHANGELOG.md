@@ -11,6 +11,7 @@
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
+- Changes stays quick on huge diffs, highlights code and folds lockfiles and large files until asked. Open a file from its row.
 - A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
 - A pull request's pane is easier to scan: how it stands sits right under its title, then its checks, reviews and threads a row each.
 - A pane's @ button adds what it shows (a file, folder, thread, pull request, process, terminal, browser page or changes) to your message. Type `@pr:`, `@terminal:`, `@browser:` or `@changes:` to mention one.
@@ -27,6 +28,7 @@
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
+- Extensions: `Diff` draws as the Changes pane does, filling what it's in: give that a height.
 - Extensions: `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent (API 5.23).
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.
 

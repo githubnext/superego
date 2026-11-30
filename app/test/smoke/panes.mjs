@@ -20,7 +20,7 @@ export default async function panes(t, s) {
   await openRow(t, 'panes')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'panes'`, 'pane thread open')
   t.key('d', ['meta', 'shift'])
-  await t.until(`[...document.querySelectorAll('.diff-row--add')].some((r) => r.textContent.endsWith('+two'))`, 'changes pane shows the edit')
+  await t.until(`[...document.querySelectorAll('.git-changes diffs-container')].some((d) => [...d.shadowRoot?.querySelectorAll('[data-line-type="change-addition"]') ?? []].some((l) => l.textContent.includes('two')))`, 'changes pane shows the edit', 30_000)
   await t.call('pane.open', { thread: paned, kind: 'editor', params: { path: 'notes.md' } })
   await t.until(`document.querySelector('.cm-content')?.textContent.includes('two')`, 'editor pane shows the file')
   // Rendered: read as a message reads, following the file as it changes; the editor kept behind it, for Live again.

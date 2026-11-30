@@ -116,18 +116,18 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   // and the lockfile folded until asked for.
   const files = `document.querySelector('.github-files').closest('[data-column]')`
   const tab = (name) => `[...document.querySelectorAll('.github-pane__tabs button')].find((b) => b.textContent === ${JSON.stringify(name)}).click()`
-  const fileRow = (path) => `[...document.querySelectorAll('.github-file')].find((r) => r.querySelector('.github-file__path')?.title.endsWith(${JSON.stringify(path)}))`
-  const highlighted = `[...document.querySelectorAll('.github-diffs diffs-container')].some((d) => d.shadowRoot?.querySelector('[data-line] span[style]'))`
+  const fileRow = (path) => `[...document.querySelectorAll('.diffs-file')].find((r) => r.querySelector('.diffs-file__path')?.title.endsWith(${JSON.stringify(path)}))`
+  const highlighted = `[...document.querySelectorAll('.github-files .diffs diffs-container')].some((d) => d.shadowRoot?.querySelector('[data-line] span[style]'))`
   await run(tab('Files'))
-  await until(`document.querySelectorAll('.github-file').length >= 4`, 'the files listed', 30_000)
+  await until(`document.querySelectorAll('.diffs-file').length >= 4`, 'the files listed', 30_000)
   await until(`Boolean(document.querySelector('.github-annotation')) && ${highlighted}`, 'a diff highlighted, a comment at its line', 30_000)
   // A diff's lines are text to select (in its shadow root), their numbers and the file's row aren't, its path is.
-  const diff = `[...document.querySelectorAll('.github-diffs diffs-container')].find((d) => d.shadowRoot?.querySelector('[data-line] span[style]'))`
+  const diff = `[...document.querySelectorAll('.github-files .diffs diffs-container')].find((d) => d.shadowRoot?.querySelector('[data-line] span[style]'))`
   await t.selectable([
     ['a diff\'s line', `${diff}.shadowRoot.querySelector('[data-line]')`, 'text'],
     ['a line\'s number', `${diff}.shadowRoot.querySelector('[data-column-number]')`, 'none'],
-    ['a file\'s row', `document.querySelector('.github-file')`, 'none'],
-    ['a file\'s path', `document.querySelector('.github-file__path')`, 'text'],
+    ['a file\'s row', `document.querySelector('.diffs-file')`, 'none'],
+    ['a file\'s path', `document.querySelector('.diffs-file__path')`, 'text'],
     ['a comment at its line', `document.querySelector('.github-annotation .md')`, 'text'],
   ])
   // Dragged over from the start of its second line's text to the end of its fifth's: those lines, without their numbers.
@@ -167,9 +167,9 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   const selected = await until(`document.getSelection().toString() || false`, 'lines selected by a drag')
   if (selected.trim() !== drag.want.trim()) t.fail(`github: a drag over a diff's lines selected ${JSON.stringify(selected)}, not ${JSON.stringify(drag.want)}`)
   // Scrolled away, the list takes those lines out: the selection goes with them rather than landing on other lines.
-  await run(`document.querySelector('.github-diffs').scrollTop = 1e9`)
+  await run(`document.querySelector('.github-files .diffs').scrollTop = 1e9`)
   await until(`document.getSelection().toString() === ''`, 'the selection dropped once its lines are scrolled away')
-  await run(`document.querySelector('.github-diffs').scrollTop = 0`)
+  await run(`document.querySelector('.github-files .diffs').scrollTop = 0`)
   await until(highlighted, 'highlighted at the top again')
   await t.check(`document.getSelection().toString() === ''`, 'github: nothing selected back at the top')
   for (const theme of ['light', 'dark']) {
@@ -178,17 +178,17 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.shot(`github-files-${theme}`, files)
   }
   // Scrolled to its end: the lockfile, folded.
-  await run(`document.querySelector('.github-diffs').scrollTop = 1e9`)
+  await run(`document.querySelector('.github-files .diffs').scrollTop = 1e9`)
   await until(`${fileRow('pnpm-lock.yaml')}?.textContent.includes('Lockfile · Show diff')`, 'the lockfile folded')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`github-files-end-${theme}`, files)
   }
   // The huge file asked for: 12,000 lines, as plain text.
-  await run(`document.querySelector('.github-diffs').scrollTop = 0`)
+  await run(`document.querySelector('.github-files .diffs').scrollTop = 0`)
   await until(`${fileRow('emoji-data.ts')}?.textContent.includes('Large diff · Show diff')`, 'the huge file folded')
-  await run(`${fileRow('emoji-data.ts')}.querySelector('.github-file__show').click()`)
-  await until(`${fileRow('emoji-data.ts')}?.hasAttribute('data-open') && [...document.querySelectorAll('.github-diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('emoji_3'))`, 'the huge file shown', 30_000)
+  await run(`${fileRow('emoji-data.ts')}.querySelector('.diffs-file__show').click()`)
+  await until(`${fileRow('emoji-data.ts')}?.hasAttribute('data-open') && [...document.querySelectorAll('.github-files .diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('emoji_3'))`, 'the huge file shown', 30_000)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`github-files-huge-${theme}`, files)
@@ -245,12 +245,12 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   await t.call('pane.open', { thread: big, kind: 'pull-request', params: { url: URL(430) } })
   await until(`Boolean(document.querySelector('.github-pane__tabs'))`, 'its pane', 30_000)
   await run(`[...document.querySelectorAll('.github-pane__tabs button')].find((b) => b.textContent === 'Files').click()`)
-  await until(`document.querySelectorAll('.github-file').length > 5`, 'its files listed', 30_000)
+  await until(`document.querySelectorAll('.diffs-file').length > 5`, 'its files listed', 30_000)
   const firstRows = Date.now() - opened
   // Scrolled to its end a screen a frame, the list fetched a page at a time as the end nears.
   const scrolled = Date.now()
   await run(`new Promise((done) => {
-    const box = document.querySelector('.github-diffs')
+    const box = document.querySelector('.github-files .diffs')
     let frames = 0, last = performance.now(), worst = 0
     const step = () => {
       const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++
@@ -268,14 +268,14 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.shot(`github-files-10k-end-${theme}`, files)
   }
   // Its huge file (20,000 lines) shown, and scrolled through.
-  await run(`document.querySelector('.github-diffs').scrollTop = 0`)
+  await run(`document.querySelector('.github-files .diffs').scrollTop = 0`)
   await until(`${fileRow('src/huge.ts')}?.textContent.includes('Large diff · Show diff')`, 'the huge file folded', 30_000)
   const asked = Date.now()
-  await run(`${fileRow('src/huge.ts')}.querySelector('.github-file__show').click()`)
-  await until(`[...document.querySelectorAll('.github-diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('value19'))`, 'the huge file drawn', 30_000)
+  await run(`${fileRow('src/huge.ts')}.querySelector('.diffs-file__show').click()`)
+  await until(`[...document.querySelectorAll('.github-files .diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('value19'))`, 'the huge file drawn', 30_000)
   const hugeMs = Date.now() - asked
   await run(`new Promise((done) => {
-    const box = document.querySelector('.github-diffs')
+    const box = document.querySelector('.github-files .diffs')
     let frames = 0, last = performance.now(), worst = 0
     const step = () => {
       const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++

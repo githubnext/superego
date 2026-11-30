@@ -26,6 +26,9 @@ export { SpelledBadges } from './marks.tsx'
 export { Output } from './tool-rows.tsx'
 export { copyText } from './copy-text.ts'
 export { useAppDark } from './appearance.ts'
+// Changed files and their diffs, fetched as they're scrolled to and drawn by @pierre/diffs (loaded only when shown).
+export { DiffFiles, folded, LARGE_DIFF, splitDiff, type DiffChange, type DiffEntry, type DiffPatch, type FileChange, type FileState, type FoldReason, type PatchFetcher } from './diffs/files.ts'
+export { DiffFilesView, type DiffAnnotation, type DiffFilesViewProps, type DiffNote } from './diffs/view.tsx'
 export { ToolSteps } from './transcript.tsx'
 // What's unread: one rule for the bell, notifications and the counts (see @superego/protocol's status.ts); in the
 // window, as `unreadList` (projects.ts).

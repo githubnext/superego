@@ -56,8 +56,8 @@ Extensions) or per profile (`without`).
 | `thread-reports` | a thread started by another tells it when it finishes, fails or waits on a question |
 | `ego` | Ego, Superego's own agent: one hidden thread per machine, its prompt and setup tools |
 | `agent-ui` | `ask_user`, `ask_ui`, `show_ui`, `open_ui`/`update_ui`: questions and blocks from the agent |
-| `git` | Changes (`⌘⇧D`): the thread's folder's changes |
-| `github` | a thread's pull requests: attached by `gh pr create`, its branch or by hand; their state in the title bar and sidebar, their own pane (with the description and conversation, and the files changed with their diffs, drawn by @pierre/diffs, loaded only when shown), `pr_view` |
+| `git` | Changes (`⌘⇧D`): the thread's folder's changes, drawn by the kit's diffs (@pierre/diffs, loaded only when shown), each file's patch read as it's scrolled to |
+| `github` | a thread's pull requests: attached by `gh pr create`, its branch or by hand; their state in the title bar and sidebar, their own pane (with the description and conversation, and the files changed with their diffs, drawn by the kit's diffs as Changes draws them), `pr_view` |
 | `browser` | Browser: a web page or an HTML file the agent wrote, beside the thread, and the agent's `browser_*` tools to use its page |
 | `files` | the file tree beside the editor and quick open (`⌘P`) |
 | `images` | `show_images`, and the images in the thread |

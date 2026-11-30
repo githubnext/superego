@@ -1,23 +1,73 @@
 // @vitest-environment happy-dom
-// Changes in a window over a real daemon: its header's @ puts the changes it shows in the composer, by their base
-// (`@changes:staged`).
+// Changes in a window over a real daemon and a real repository: the files listed with their counts, a patch fetched
+// only for the files shown (a lockfile folded until asked for), Open from a file's row and the files git doesn't track
+// yet, and the list looked at afresh as the thread moves on, keeping each file's place. Its header's @ puts the changes
+// it shows in the composer, by their base (`@changes:staged`).
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
+import type { Pane, ThreadInfo } from '@superego/protocol'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
-import gitDaemon from '../src/daemon.ts'
-import git from '../src/ui.tsx'
-import { CHANGES } from '../src/shared.ts'
-
-const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+import git from '../src/daemon.ts'
+import gitUi from '../src/ui.tsx'
+import { CHANGES, PATCHES } from '../src/shared.ts'
 
 let daemon: TestDaemon | undefined
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon?.close(); daemon = undefined })
 
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const row = (path: string) => $$('.diffs-file').find((r) => r.querySelector('.diffs-file__path')?.getAttribute('title') === path)
+
+it("lists a folder's changes, fetches the patches of the files shown, opens a file, and keeps up as the thread moves on", { timeout: 60_000 }, async () => {
+  daemon = await testDaemon({ extensions: [git] })
+  const repo = join(daemon.dataDir, 'repo')
+  await mkdir(join(repo, 'src'), { recursive: true })
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
+  run('init', '-q', '-b', 'main')
+  await writeFile(join(repo, 'src', 'app.ts'), 'a\nb\n')
+  await writeFile(join(repo, 'pnpm-lock.yaml'), 'lock: 1\n')
+  run('add', '.'); run('commit', '-qm', 'start')
+  await writeFile(join(repo, 'src', 'app.ts'), 'a\nB\nc\n')
+  await writeFile(join(repo, 'pnpm-lock.yaml'), 'lock: 2\n')
+  await writeFile(join(repo, 'notes.md'), 'new\n')
+  const thread = await daemon.thread(undefined, { cwd: repo })
+
+  ui = await mountUi({ extensions: [gitUi], machines: [daemon] })
+  const pane = await ui.render({ pane: { kind: 'diff', id: 'changes' }, thread: thread.id })
+  await ui.until(() => $$('.diffs-file').length === 2, 'a row for each file', 20_000)
+  expect(pane.text()).toContain('Uncommitted')
+  expect(pane.text()).toContain('2 files · 1 new')
+  expect(row('src/app.ts')!.textContent).toContain('+2 −1')
+  // Only the file shown is fetched; the lockfile is folded until asked for.
+  await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown file fetched')
+  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'pnpm-lock.yaml' }, { path: 'src/app.ts' }]])
+  const lock = row('pnpm-lock.yaml')!
+  expect(lock.textContent).toContain('Lockfile · Show diff')
+  expect(lock.hasAttribute('data-open')).toBe(false)
+  expect(row('src/app.ts')!.hasAttribute('data-open')).toBe(true)
+  lock.querySelector<HTMLButtonElement>('.diffs-file__show')!.click()
+  await ui.until(() => row('pnpm-lock.yaml')?.hasAttribute('data-open') ?? false, 'the lockfile shown')
+
+  // Open, from a file's row and from the files not tracked yet: beside the thread.
+  const panes = async () => ((await daemon!.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!.panes ?? []) as Pane[]
+  row('src/app.ts')!.querySelector<HTMLButtonElement>('.git-open')!.click()
+  await ui.until(async () => (await panes()).some((p) => p.kind === 'editor' && (p.params as { path?: string })?.path === 'src/app.ts'), 'src/app.ts opened')
+  $$('.git-untracked__file').find((b) => b.textContent === 'notes.md')!.click()
+  await ui.until(async () => (await panes()).some((p) => (p.params as { path?: string })?.path === 'notes.md'), 'notes.md opened')
+
+  // Committed meanwhile, and refreshed: the list looked at afresh, the file kept in its place, the lockfile still shown.
+  run('add', 'src/app.ts'); run('commit', '-qm', 'app')
+  await writeFile(join(repo, 'src', 'app.ts'), 'a\nB\nc\nd\n')
+  await pane.click('Refresh')
+  await ui.until(() => row('src/app.ts')?.textContent?.includes('+1 −0') ?? false, 'the list again')
+  expect(row('pnpm-lock.yaml')!.hasAttribute('data-open')).toBe(true)
+})
+
 it("puts the changes the pane shows in the composer from its header's @, by their base", async () => {
-  daemon = await testDaemon({ model: 'echo', extensions: [gitDaemon] })
+  daemon = await testDaemon({ model: 'echo', extensions: [git] })
   const repo = join(daemon.dataDir, 'repo')
   await mkdir(repo)
   const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
@@ -27,7 +77,7 @@ it("puts the changes the pane shows in the composer from its header's @, by thei
   const thread = await daemon.thread(undefined, { title: 'Changes', cwd: repo })
   await daemon.dispatch('pane.open', { thread: thread.id, kind: CHANGES, params: { base: 'staged' } })
 
-  ui = await mountUi({ window: true, extensions: [git], machines: [daemon], select: { thread: thread.id } })
+  ui = await mountUi({ window: true, extensions: [gitUi], machines: [daemon], select: { thread: thread.id } })
   await ui.until(() => Boolean($('.panes__mention')), "the pane's @")
   expect($('.panes__mention')!.getAttribute('aria-label')).toBe('Add Staged changes to message')
   const box = () => $('.composer textarea') as HTMLTextAreaElement

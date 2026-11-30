@@ -1,0 +1,79 @@
+// The kit's diffs, as a pane shows them: `DiffFilesView` draws a `DiffFiles` (files.ts) with the list (list.tsx), which
+// is loaded with @pierre/diffs only as one is first shown, so it costs nothing at startup or to whoever never looks.
+// `Diff` draws a unified diff's text the same way.
+import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
+import { PaneMessage } from '../panes.tsx'
+import { DiffFiles, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
+
+/**
+ * What a file's row says once its patch is here, in place of what the list says itself ("Binary, or no changes to its
+ * text", "Too large to show here"); undefined: what the list says.
+ */
+export type DiffNote<F extends DiffEntry> = (file: F, patch: DiffPatch) => ReactNode | undefined
+/** Something said at a line of a file's diff: on the old side (a removed line) or the new. */
+export type DiffAnnotation<A> = { side: 'old' | 'new'; line: number; data: A }
+
+export type DiffFilesViewProps<F extends DiffEntry, A = undefined> = {
+  files: DiffFiles<F>
+  /** More of the list to come: asked for (`onMore`) as its end nears. */
+  more?: boolean
+  onMore?(): void
+  note?: DiffNote<F>
+  /** In a file's row, before its counts: a pane's own (an Open button, a count of comments). */
+  extra?(file: F): ReactNode
+  /** What's said at a file's lines, drawn under them by `renderAnnotation`. */
+  annotations?(file: F): DiffAnnotation<A>[]
+  renderAnnotation?(data: A): ReactNode
+  /** Under the last file, in the same scroll. */
+  footer?: ReactNode
+  className?: string
+}
+
+/** The list, drawn with @pierre/diffs: loaded as one is first shown, never before. */
+const DiffList = lazy(() => import('./list.tsx')) as unknown as <F extends DiffEntry, A>(props: DiffFilesViewProps<F, A>) => ReactNode
+
+/**
+ * Changed files and their diffs in one virtualized scroll that fills what it's in: each file's row (how it changed, its
+ * path, +N −N), its diff fetched as it's scrolled to, highlighted (as plain text past 2,000 lines); lockfiles, generated
+ * and minified files and large diffs folded until asked for. Its text is selectable; a diff's line numbers aren't copied.
+ */
+export function DiffFilesView<F extends DiffEntry, A = undefined>(props: DiffFilesViewProps<F, A>) {
+  useEffect(() => {
+    props.files.resume()
+    return () => props.files.close()
+  }, [props.files])
+  return (
+    <Suspense fallback={<PaneMessage>Loading…</PaneMessage>}>
+      <DiffList<F, A> {...props} />
+    </Suspense>
+  )
+}
+
+/** One file's part of a diff: its path, how many lines it adds and removes, and its lines from the first hunk on. */
+export type DiffFile = { path: string; added: number; removed: number; lines: string[] }
+
+/** The files of a unified diff (`git diff`), in order. */
+export function parseDiff(diff: string): DiffFile[] {
+  const { files, patches } = splitDiff(diff)
+  return files.map((f, i) => ({ path: f.path, added: f.additions, removed: f.deletions, lines: patches[i]!.patch?.split('\n') ?? [] }))
+}
+
+let diffs = 0
+
+/**
+ * A unified diff's files (`git diff`'s text, or `parseDiff`'s files), drawn as `DiffFilesView` draws them, filling what
+ * it's in.
+ */
+export function Diff({ diff }: { diff: string | DiffFile[] }) {
+  const files = useMemo(() => {
+    const { files: listed, patches } = typeof diff === 'string' ? splitDiff(diff) : {
+      files: diff.map((f): DiffEntry => ({ path: f.path, change: 'modified', additions: f.added, deletions: f.removed })),
+      patches: diff.map((f): DiffPatch => f.lines.length ? { patch: f.lines.join('\n') } : {}),
+    }
+    const made = new DiffFiles(async (from, chunk) => chunk.map((_, j) => patches[from + j]), { chunk: 50, atOnce: 1 })
+    made.set(listed, `diff-${++diffs}`)
+    return made
+  }, [diff])
+  if (!files.files.length) return <PaneMessage>No changes.</PaneMessage>
+  return <DiffFilesView files={files} />
+}

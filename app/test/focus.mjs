@@ -61,7 +61,7 @@ await openApp({ name: 'focus', timeout: 240_000 }, async (t) => {
   await t.settled()
   await both('editor-tree', '.files-tree__row')
   await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', metaKey: true, shiftKey: true, bubbles: true }))`)
-  await open('diff', {}, `!!document.querySelector('.diff-file, .pane-empty')`)
+  await open('diff', {}, `!!document.querySelector('.diffs-file, .pane-empty')`)
   await both('changes', '[data-column]:not([data-column="thread"])')
   await open('browser', { url: `http://127.0.0.1:${server.address().port}/` }, `!!document.querySelector('.browser-frame .web-view')`)
   await both('browser', '.browser-frame .web-view')

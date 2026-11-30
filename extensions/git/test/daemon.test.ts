@@ -1,5 +1,6 @@
-// git's daemon half against a real daemon: the changes in a thread's folder as a read, and Changes told to the agent
-// while the machine has git on.
+// git's daemon half against a real daemon: the changes in a thread's folder as reads (the files listed, then the patches
+// of those asked for), and Changes told to the agent while the machine has git on. Then a folder of 2,000 changed files
+// and a 20,000-line one: listed and a file's patch read in a moment, the daemon answering all along.
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -8,7 +9,7 @@ import type { ActionInfo, Pane, ThreadInfo } from '@superego/protocol'
 import { defineDaemonExtension } from '@superego/daemon'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import git from '../src/daemon.ts'
-import { baseLabel, BASES_OF, changesLabel, DIFF, type Base, type BaseChoice, type Changes } from '../src/shared.ts'
+import { baseLabel, BASES_OF, changesLabel, DIFF, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
 
 /** What a thread's resolver of `@changes:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
 const asker = defineDaemonExtension({
@@ -32,7 +33,9 @@ describe("a thread's changes, by git, from the base asked for", () => {
   const changes = async (base?: Base, id = thread.id) => {
     const got = await daemon.call<Changes>(DIFF, { thread: id, ...(base ? { base } : {}) })
     if (!got.repo) throw new Error('not a repository')
-    return got
+    // Every file's patch, read as the pane reads them: a few at a time, against the commit listed.
+    const { patches } = await daemon.call<Patches>(PATCHES, { thread: id, base: got.base, ref: got.ref, files: got.files.map((f) => ({ path: f.path })) })
+    return { ...got, diff: patches.map((p) => p.patch ?? '').join('\n') }
   }
   beforeAll(async () => {
     daemon = await testDaemon({ extensions: [git, asker] })
@@ -59,7 +62,15 @@ describe("a thread's changes, by git, from the base asked for", () => {
     expect(branch).toMatchObject({ base: 'branch', ref: at('main'), untracked: ['new.md'] })
     expect(branch.bases).toEqual([{ base: 'uncommitted' }, { base: 'staged' }, { base: 'branch', branch: 'main' }, { base: 'upstream', branch: 'origin/feature' }])
     expect(branch.bases.map(baseLabel)).toEqual(['Uncommitted', 'Staged', 'Since main', 'Since origin/feature'])
-    for (const line of ['+++ b/pushed.md', '+unpushed', '+staged', '+unstaged']) expect(branch.diff).toContain(line)
+    expect(branch.files).toEqual([
+      { path: 'main.md', change: 'modified', additions: 1, deletions: 1 },
+      { path: 'pushed.md', change: 'added', additions: 1, deletions: 0 },
+      { path: 'unpushed.md', change: 'added', additions: 1, deletions: 0 },
+    ])
+    expect(branch).toMatchObject({ additions: 3, deletions: 1 })
+    for (const line of ['+unpushed', '+staged', '+unstaged']) expect(branch.diff).toContain(line)
+    // Its hunks only: git's head left out.
+    expect(branch.diff).not.toContain('+++ b/')
     expect(await changes('branch')).toEqual(branch)
   })
 
@@ -117,6 +128,14 @@ describe("a thread's changes, by git, from the base asked for", () => {
   })
 })
 
+/** The changes in `thread`'s folder from `base`, each file's patch read as the pane reads them. */
+async function read(daemon: TestDaemon, thread: string, base?: Base) {
+  const got = await daemon.call<Changes>(DIFF, { thread, ...(base ? { base } : {}) })
+  if (!got.repo) throw new Error('not a repository')
+  const { patches } = await daemon.call<Patches>(PATCHES, { thread, base: got.base, ref: got.ref, files: got.files.map((f) => ({ path: f.path, ...(f.previous ? { previous: f.previous } : {}) })) })
+  return { ...got, patches }
+}
+
 it('measures a repository with no commits yet from nothing', async () => {
   const daemon = await testDaemon({ extensions: [git] })
   const repo = join(daemon.dataDir, 'fresh')
@@ -126,14 +145,112 @@ it('measures a repository with no commits yet from nothing', async () => {
   execFileSync('git', ['-C', repo, 'add', 'first.md'])
   await writeFile(join(repo, 'first.md'), 'second\n')
   const thread = await daemon.thread(undefined, { cwd: repo })
-  const staged = await daemon.call<Changes>(DIFF, { thread: thread.id, base: 'staged' })
-  expect(staged).toMatchObject({ repo: true, base: 'staged', bases: [{ base: 'uncommitted' }, { base: 'staged' }] })
-  expect(staged.repo && staged.diff).toContain('+first')
-  const uncommitted = await daemon.call<Changes>(DIFF, { thread: thread.id })
+  const staged = await read(daemon, thread.id, 'staged')
+  expect(staged).toMatchObject({ repo: true, base: 'staged', bases: [{ base: 'uncommitted' }, { base: 'staged' }], files: [{ path: 'first.md', change: 'added' }] })
+  expect(staged.patches[0]!.patch).toContain('+first')
+  const uncommitted = await read(daemon, thread.id)
   expect(uncommitted).toMatchObject({ repo: true, base: 'uncommitted' })
-  expect(uncommitted.repo && uncommitted.diff).toContain('+second')
+  expect(uncommitted.patches[0]!.patch).toContain('+second')
   await daemon.close()
 })
+
+it("lists how each file changed, without reading its patch: renamed, binary, generated; then a file's patch alone", async () => {
+  const daemon = await testDaemon({ extensions: [git] })
+  const repo = join(daemon.dataDir, 'kinds')
+  await mkdir(join(repo, 'gen'), { recursive: true })
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
+  run('init', '-q', '-b', 'main')
+  await writeFile(join(repo, '.gitattributes'), 'gen/** linguist-generated\n')
+  await writeFile(join(repo, 'old name.md'), Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n') + '\n')
+  await writeFile(join(repo, 'logo.png'), Buffer.from([0, 1, 2, 3]))
+  await writeFile(join(repo, 'gen', 'api.ts'), 'export {}\n')
+  await writeFile(join(repo, '[x]*.md'), 'stars\n')
+  await writeFile(join(repo, 'gone.md'), 'gone\n')
+  run('add', '.'); run('commit', '-qm', 'start')
+  run('mv', 'old name.md', 'new name.md')
+  await writeFile(join(repo, 'logo.png'), Buffer.from([0, 1, 2, 4]))
+  await writeFile(join(repo, 'gen', 'api.ts'), 'export const a = 1\n')
+  await writeFile(join(repo, '[x]*.md'), 'stars, changed\n')
+  run('rm', '-q', 'gone.md')
+  const thread = await daemon.thread(undefined, { cwd: repo })
+  const got = await read(daemon, thread.id)
+  expect(got.files).toEqual([
+    { path: '[x]*.md', change: 'modified', additions: 1, deletions: 1 },
+    { path: 'gen/api.ts', change: 'modified', additions: 1, deletions: 1, generated: true },
+    { path: 'gone.md', change: 'removed', additions: 0, deletions: 1 },
+    { path: 'logo.png', change: 'modified', additions: 0, deletions: 0, binary: true },
+    { path: 'new name.md', previous: 'old name.md', change: 'renamed', additions: 0, deletions: 0 },
+  ])
+  // A name with a glob's characters is that file only; a binary file and a rename without changes have no patch.
+  expect(got.patches).toEqual([
+    { patch: '@@ -1 +1 @@\n-stars\n+stars, changed' },
+    { patch: '@@ -1 +1 @@\n-export {}\n+export const a = 1' },
+    { patch: '@@ -1 +0,0 @@\n-gone' },
+    {},
+    { previous: 'old name.md' },
+  ])
+  // A commit by its id only: never an option or a range.
+  for (const ref of ['--output=/tmp/x', 'HEAD', 'main..HEAD']) {
+    await expect(daemon.call(PATCHES, { thread: thread.id, base: 'uncommitted', ref, files: [{ path: 'gone.md' }] })).rejects.toThrow()
+  }
+  await daemon.close()
+})
+
+it('lists 2,000 changed files and reads a 20,000-line one in a moment, the daemon answering all along', { timeout: 120_000 }, async () => {
+  const daemon = await testDaemon({ extensions: [git] })
+  const repo = join(daemon.dataDir, 'huge')
+  const { files, ms } = await hugeRepo(repo, 2_000)
+  const thread = await daemon.thread(undefined, { cwd: repo })
+  // The daemon asked something else every 20 ms throughout: its slowest answer.
+  let slowest = 0
+  let pinging = true
+  const pings = (async () => {
+    while (pinging) {
+      const at = performance.now()
+      await daemon.call('thread.list')
+      slowest = Math.max(slowest, performance.now() - at)
+      await new Promise((done) => setTimeout(done, 20))
+    }
+  })()
+  const listedAt = performance.now()
+  const got = await daemon.call<Changes>(DIFF, { thread: thread.id })
+  const listMs = performance.now() - listedAt
+  if (!got.repo) throw new Error('not a repository')
+  expect(got.files).toHaveLength(files + 1)
+  expect(got.files.find((f) => f.path === 'src/huge.ts')).toMatchObject({ additions: 20_000, deletions: 20_000 })
+  const readAt = performance.now()
+  const { patches } = await daemon.call<Patches>(PATCHES, { thread: thread.id, base: got.base, ref: got.ref, files: [{ path: 'src/huge.ts' }] })
+  const hugeMs = performance.now() - readAt
+  expect(patches[0]!.patch!.split('\n').length).toBeGreaterThan(40_000)
+  // The first screen's files: 8 at a time, as the pane asks.
+  const screenAt = performance.now()
+  await daemon.call<Patches>(PATCHES, { thread: thread.id, base: got.base, ref: got.ref, files: got.files.slice(0, 8).map((f) => ({ path: f.path })) })
+  const screenMs = performance.now() - screenAt
+  pinging = false
+  await pings
+  const json = JSON.stringify(got).length
+  console.log('git: 2,000 changed files and a 20,000-line one:', JSON.stringify({ setupMs: Math.round(ms), listMs: Math.round(listMs), listBytes: json, hugePatchMs: Math.round(hugeMs), firstScreenPatchesMs: Math.round(screenMs), slowestOtherAnswerMs: Math.round(slowest) }))
+  // How long git takes to list them turns on the machine (its disk, what else runs); the daemon's answers don't wait on it.
+  expect(hugeMs).toBeLessThan(5_000)
+  expect(slowest).toBeLessThan(1_000)
+  await daemon.close()
+})
+
+/** A repository with `files` small files changed and a 20,000-line file each of whose lines changed, uncommitted. */
+async function hugeRepo(repo: string, files: number) {
+  const at = performance.now()
+  await mkdir(join(repo, 'src'), { recursive: true })
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { maxBuffer: 256 * 1024 * 1024 })
+  run('init', '-q', '-b', 'main')
+  const write = (round: number) => Promise.all([
+    ...Array.from({ length: files }, (_, i) => writeFile(join(repo, 'src', `f${String(i).padStart(5, '0')}.ts`), `export const f${i} = ${round}\n`)),
+    writeFile(join(repo, 'src', 'huge.ts'), Array.from({ length: 20_000 }, (_, i) => `export const value${i} = ${round ? `'${i}'` : i}`).join('\n') + '\n'),
+  ])
+  await write(0)
+  run('add', '.'); run('commit', '-qm', 'start')
+  await write(1)
+  return { files, ms: performance.now() - at }
+}
 
 type Result = { role?: string; toolCallId?: string; isError?: boolean; content?: { text?: string }[] }
 /** A thread's tool result for the call `id`. */

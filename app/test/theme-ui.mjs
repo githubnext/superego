@@ -36,7 +36,7 @@ await openApp({ name: 'theme-ui', timeout: 300_000 }, async (t) => {
   await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)}.slice(0, 12)))?.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'diff' })`)
-  await until(`!!document.querySelector('.git-changes, .diff-file')`, 'changes')
+  await until(`!!document.querySelector('.git-changes, .diffs-file')`, 'changes')
   // A task opened, its tool calls (an edit, a command) and their output shown, and the answer with its code block under it.
   await run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing parseDate')); task.open = true })()`)
   await until(`[...document.querySelectorAll('details.task[open] .step')].length > 0`, 'the task’s steps')

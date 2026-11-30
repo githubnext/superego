@@ -12,7 +12,6 @@
   "dependencies": {
     "@earendil-works/pi-durable": "1.6.0",
     "@earendil-works/pi-schema": "1.6.0",
-    "@pierre/diffs": "1.7.1",
     "@superego/app": "workspace:*",
     "@superego/daemon": "workspace:*",
     "@superego/protocol": "workspace:*",

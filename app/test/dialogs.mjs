@@ -25,7 +25,7 @@ await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   await t.click('.app__titlebar .thread__pin')
   await until(`document.querySelectorAll('.threads-pinned .superego-list-item').length === 1`, 'pinned')
   await t.call('pane.open', { thread: ids['Reconcile March'], kind: 'diff' })
-  await until(`Boolean(document.querySelector('.git-changes, .diff-file, .panes__column:not(.panes__column--thread)'))`, 'a pane beside the thread')
+  await until(`Boolean(document.querySelector('.git-changes, .diffs-file, .panes__column:not(.panes__column--thread)'))`, 'a pane beside the thread')
 
   const input = `document.querySelector('.superego-dialog input')`
   const type = (text) => t.type('.superego-dialog input', text)

@@ -2,8 +2,8 @@
 // in view, and not), then stacked
 // from the strip's switch, a pane brought to the front by ⌃Tab and one opened from outside the window, then scrolled again
 // by its shortcut; a pane's tab mid-drag; a pane maximized in each, and restored (Esc, a double click, another pane opening). Checks on the way that a stack never passes the window's edge, and that the last pane's handle is
-// clear of it and drags the pane wider. Light and dark, into
-// $SUPEREGO_SHOWCASE_OUT.
+// clear of it and drags the pane wider. Changes in a worktree thread, highlighted, from each base; then on a huge diff
+// (10,000 files, a 20,000-line file), its numbers in changes-numbers.json. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import { openApp } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 
-await openApp({ name: 'panes', timeout: 240_000 }, async (t) => {
+await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1300, 820)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
@@ -62,7 +62,7 @@ await openApp({ name: 'panes', timeout: 240_000 }, async (t) => {
     console.log(`panes: ${name} at 1000 wide:`, JSON.stringify(await columnWidths()))
     await t.resize(1300, 820)
   }
-  await open('diff', {}, `!!document.querySelector('.diff-file, .pane-empty')`)
+  await open('diff', {}, `!!document.querySelector('.diffs-file, .pane-empty')`)
   await opened('one')
   await open('editor', { path: 'README.md' }, `!!document.querySelector('.file-editor .cm-content')`)
   await opened('two')
@@ -349,13 +349,33 @@ await openApp({ name: 'panes', timeout: 240_000 }, async (t) => {
   const cwd = await run(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${branchId}').cwd)`)
   const git = (...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=x', '-c', 'user.email=x@x', ...args])
   appendFileSync(join(cwd, 'README.md'), '\nCommitted on the branch.\n')
-  git('commit', '-qam', 'branch work')
+  writeFileSync(join(cwd, 'src', 'dates.mjs'), `// Parses the dates found in bank exports into UTC midnight: day/month/year, or ISO.
+export function parseDate(input) {
+  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(input)) return new Date(\`\${input}T00:00:00Z\`)
+  const [day, month, year] = input.split('/').map(Number)
+  return new Date(Date.UTC(year, month - 1, day))
+}
+`)
+  writeFileSync(join(cwd, 'pnpm-lock.yaml'), Array.from({ length: 40 }, (_, i) => `  pkg-${i}: 1.0.${i}`).join('\n') + '\n')
+  git('add', '-A')
+  git('commit', '-qm', 'branch work')
   writeFileSync(join(cwd, 'NOTES.md'), 'Staged.\n')
   git('add', 'NOTES.md')
   appendFileSync(join(cwd, 'README.md'), 'Not committed yet.\n')
   await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('On a branch'))?.click(), document.querySelector('.thread__title')?.title === 'On a branch')`, 'the branch thread shown')
   await run(`window.superego.call('local', 'pane.open', { thread: '${branchId}', kind: 'diff' })`)
   await until(`document.querySelector('.git-base')?.textContent.startsWith('Since ')`, 'Changes since main')
+  // Each file's diff highlighted, the lockfile folded.
+  const highlighted = `[...document.querySelectorAll('.git-changes diffs-container')].some((d) => d.shadowRoot?.querySelector('[data-line] span[style]'))`
+  await until(`document.querySelectorAll('.diffs-file').length === 4 && ${highlighted}`, 'the changes since main, highlighted', 30_000)
+  if (!await run(`[...document.querySelectorAll('.diffs-file')].find((r) => r.textContent.includes('pnpm-lock.yaml'))?.textContent.includes('Lockfile · Show diff')`)) t.fail('the lockfile folded')
+  const changesPane = `document.querySelector('.git-changes').closest('[data-column]')`
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await until(highlighted, 'highlighted again')
+    await t.shot(`panes-changes-${theme}`)
+    await t.shot(`panes-changes-pane-${theme}`, changesPane)
+  }
   await run(`document.querySelector('.git-base').click()`)
   await until(`document.querySelectorAll('.superego-menu__item').length === 3`, 'the base picker')
   const bases = await items('.superego-menu')
@@ -363,6 +383,90 @@ await openApp({ name: 'panes', timeout: 240_000 }, async (t) => {
   await both('changes-base')
   await run(`[...document.querySelectorAll('.superego-menu__item')].find((i) => i.textContent.startsWith('Staged')).click()`)
   await until(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${branchId}').panes[0].params?.base === 'staged')`, 'staged kept in the pane')
-  await until(`!document.querySelector('.superego-menu') && document.querySelector('.git-base')?.textContent === 'Staged' && document.querySelectorAll('.diff-file').length === 1`, 'the staged changes')
+  await until(`!document.querySelector('.superego-menu') && document.querySelector('.git-base')?.textContent === 'Staged' && document.querySelectorAll('.diffs-file').length === 1`, 'the staged changes')
   await both('changes-staged')
+
+  // A huge diff: 10,000 files changed and a 20,000-line file each of whose lines changed, uncommitted. Changes opened
+  // on it, scrolled through to its end, then its 20,000-line file shown and scrolled through; the window's long tasks
+  // and the daemon's answers to another call (every 50 ms) timed all along (changes-numbers.json).
+  // Made before the app started (test/showcase/changes-setup.mjs).
+  const huge = join(process.env.SUPEREGO_HOME, 'huge')
+  const { id: hugeId } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(huge)}, title: 'Every icon, regenerated' })`)
+  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Every icon'))?.click(), document.querySelector('.thread__title')?.title === 'Every icon, regenerated')`, 'the huge thread shown')
+  await run(`(() => {
+    window.__long = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push(e.duration) }).observe({ type: 'longtask', buffered: false })
+    window.__pings = { worst: 0, count: 0, on: true }
+    window.__pings.slow = []
+    const ping = () => { if (!window.__pings.on) return; const at = performance.now(); window.superego.call('local', 'thread.list', {}).then(() => { const ms = performance.now() - at; if (ms > 250) window.__pings.slow.push([Math.round(at - (window.__opened ?? at)), Math.round(ms)]); window.__pings.worst = Math.max(window.__pings.worst, ms); window.__pings.count++; setTimeout(ping, 50) }) }
+    ping()
+  })()`)
+  const hugeOpened = Date.now()
+  await run(`window.__opened = performance.now()`)
+  await run(`window.superego.call('local', 'pane.open', { thread: '${hugeId}', kind: 'diff' })`)
+  await until(`document.querySelectorAll('.diffs-file').length > 5`, 'its files listed', 180_000)
+  const firstRows = Date.now() - hugeOpened
+  console.log('panes: answers slower than 250 ms ([since Changes opened, ms]):', await run(`JSON.stringify(window.__pings.slow)`))
+  await until(`[...document.querySelectorAll('.git-changes diffs-container')].some((d) => d.shadowRoot?.querySelector('[data-line]'))`, 'the first diffs drawn', 30_000)
+  const firstDiffs = Date.now() - hugeOpened
+  const hugePane = `document.querySelector('.git-changes').closest('[data-column]')`
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`panes-changes-huge-${theme}`, hugePane)
+  }
+  // Scrolled to its end a screen a frame.
+  const scrolled = Date.now()
+  await run(`new Promise((done) => {
+    const box = document.querySelector('.git-changes .diffs')
+    let frames = 0, last = performance.now(), worst = 0
+    const step = () => {
+      const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++
+      box.scrollTop += box.clientHeight
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2 || frames > 20000) { window.__scroll = { frames, worst }; done() } else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })`)
+  const scrollMs = Date.now() - scrolled
+  const scroll = JSON.parse(await run(`JSON.stringify(window.__scroll)`))
+  await until(`[...document.querySelectorAll('.diffs-file')].some((r) => r.textContent.includes('icon-09999.ts'))`, 'its last file')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`panes-changes-huge-end-${theme}`, hugePane)
+  }
+  // Its 20,000-line file, folded as large until asked for: shown, and scrolled through.
+  const hugeRow = `[...document.querySelectorAll('.diffs-file')].find((r) => r.querySelector('.diffs-file__path')?.title === 'src/huge.ts')`
+  await run(`document.querySelector('.git-changes .diffs').scrollTop = 0`)
+  await until(`${hugeRow}?.textContent.includes('Large diff · Show diff')`, 'the huge file folded', 30_000)
+  const asked = Date.now()
+  await run(`${hugeRow}.querySelector('.diffs-file__show').click()`)
+  await until(`[...document.querySelectorAll('.git-changes diffs-container')].some((d) => d.shadowRoot?.textContent.includes('value19'))`, 'the huge file drawn', 60_000)
+  const hugeMs = Date.now() - asked
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`panes-changes-huge-file-${theme}`, hugePane)
+  }
+  await run(`new Promise((done) => {
+    const box = document.querySelector('.git-changes .diffs')
+    let frames = 0, last = performance.now(), worst = 0
+    const step = () => {
+      const now = performance.now(); worst = Math.max(worst, now - last); last = now; frames++
+      box.scrollTop += box.clientHeight
+      if (frames >= 300) { window.__hugeScroll = { frames, worst }; done() } else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })`)
+  const hugeScroll = JSON.parse(await run(`JSON.stringify(window.__hugeScroll)`))
+  // Listed again (as Refresh and the thread's moving on do), git's reads of the files now warm.
+  const warmList = await run(`(async () => { const at = performance.now(); await window.superego.call('local', 'git.diff', { thread: '${hugeId}' }); return Math.round(performance.now() - at) })()`)
+  await run(`window.__pings.on = false`)
+  const long = JSON.parse(await run(`JSON.stringify(window.__long)`))
+  const pings = JSON.parse(await run(`JSON.stringify(window.__pings)`))
+  const numbers = {
+    files: 10_001, hugeFileLines: 20_000,
+    firstRowsMs: firstRows, firstDiffsMs: firstDiffs, listedAgainMs: warmList, scrollToEndMs: scrollMs, scrollFrames: scroll.frames, worstScrollFrameMs: Math.round(scroll.worst),
+    hugeFileShownMs: hugeMs, hugeScrollFrames: hugeScroll.frames, worstHugeScrollFrameMs: Math.round(hugeScroll.worst),
+    longTasks: long.length, longestTaskMs: Math.round(Math.max(0, ...long)), longTaskMs: Math.round(long.reduce((a, b) => a + b, 0)),
+    daemonPings: pings.count, slowestDaemonAnswerMs: Math.round(pings.worst),
+  }
+  console.log('panes: Changes on 10,000 files and a 20,000-line one:', JSON.stringify(numbers))
+  writeFileSync(join(process.env.SUPEREGO_SHOWCASE_OUT, 'changes-numbers.json'), JSON.stringify(numbers, null, 2) + '\n')
 })

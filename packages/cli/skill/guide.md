@@ -355,7 +355,7 @@ The build queue is in [`examples/`](examples). The bundled extensions are in Sup
 | `suggestions` | a hook, a side call, a `scopedValue` per thread, a `composer.above` slot |
 | `agent-ui` | tools that wait on you (one queue, a `scopedValue` per thread, `status` while it asks, an action to answer, one `composer.above` card claiming the composer), tools that draw blocks (`tool` views, some `{ fold: false }`), a pane kind drawn from its `state` with each thread, published per thread (`state({ publish })`), and a prompt section the tools' descriptions point to |
 | `images` | a tool with `{ fold: false }`, files kept with `threads.attachments` |
-| `git` | Changes: a `method` (a read), a `pane` the agent is told of, built on the kit's `Diff`, an `action` with keys |
+| `git` | Changes: `method`s (reads: the files listed, then a few files' patches as they're scrolled to), a `pane` the agent is told of, built on the kit's diffs (the GitHub pane's Files too), an `action` with keys |
 | `browser` | a pane kind, described in `about.panes` (so no daemon half: the daemon lists its `about`); `urls: true` makes web links open in it, `menu: true` offers it in the pane menu, an app setting (its search engine) and an action with keys (`⌘T`) |
 | `skills` | a prompt section, a `beforeSend` transform, a `method`; `composer.complete` and `composer.sentWith` |
 | `mentions` | a `beforeSend` transform (with `mentionResolver`); `composer.complete` (with `superego.window`'s threads, `files.list` and `composer.mentionSources`) and `composer.sentWith`'s `words` |

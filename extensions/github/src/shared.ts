@@ -254,25 +254,6 @@ export type FilePatch = { path: string; previous?: string; patch?: string; tooLa
 /** `github.patches`' answer: the patches of files `chunk * PATCH_CHUNK` on; `moved` as `FilesPage`'s. */
 export type PatchesAnswer = { files: FilePatch[]; moved?: boolean }
 
-/** Over this many lines added and removed, a file's diff is folded until asked for. */
-export const LARGE_DIFF = 800
-/** Lockfiles, by name: what a package manager writes. */
-const LOCKFILES = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|go\.sum|flake\.lock|mix\.lock|pubspec\.lock|Podfile\.lock|packages\.lock\.json|[^/]*\.lock)$/
-/** Minified and bundled code, and source maps. */
-const MINIFIED = /\.min\.(js|mjs|cjs|css)$|[.-]bundle\.js$|\.(js|mjs|cjs|css)\.map$/
-
-/**
- * Why a file's diff is folded until the user asks for it (none: shown as it's scrolled to): a lockfile, generated (its
- * .gitattributes says so), minified, or large.
- */
-export function folded(file: Pick<ChangedFile, 'path' | 'additions' | 'deletions' | 'generated'>): 'lockfile' | 'generated' | 'minified' | 'large' | undefined {
-  if (LOCKFILES.test(file.path)) return 'lockfile'
-  if (file.generated) return 'generated'
-  if (MINIFIED.test(file.path)) return 'minified'
-  if (file.additions + file.deletions > LARGE_DIFF) return 'large'
-  return undefined
-}
-
 /**
  * Which paths a .gitattributes marks `linguist-generated` (`-linguist-generated`, `!linguist-generated` or `=false`
  * unmarking them again, the last line that matches a path deciding). Patterns as git reads them: one without a slash

@@ -1,5 +1,5 @@
 // What both halves of git agree on: what it is (its pane described to the agent, so pane_open can show the user the
-// changes), the read the Changes pane makes, and its kind.
+// changes), the reads the Changes pane makes, and its kind.
 import type { ExtensionAbout } from '@superego/protocol'
 
 /**
@@ -14,13 +14,35 @@ export type BaseChoice = { base: Base; branch?: string }
 
 /**
  * What changed in a thread's folder, from `base` (or the folder's own default: `branch` off the default branch,
- * `uncommitted` on it): the unified diff, the commit it's against (`ref`), the files git doesn't track yet (but for
- * `staged`), and the bases the folder offers.
+ * `uncommitted` on it): the files changed (no patches: those are fetched apart, `PATCHES`, as they're looked at) and the
+ * lines they add and remove in all, the commit it's against (`ref`), the files git doesn't track yet (but for `staged`),
+ * and the bases the folder offers.
  */
 export const DIFF = 'git.diff'
 export type Changes =
   | { repo: false }
-  | { repo: true; base: Base; ref: string; diff: string; untracked: string[]; bases: BaseChoice[] }
+  | { repo: true; base: Base; ref: string; files: ChangedFile[]; additions: number; deletions: number; untracked: string[]; bases: BaseChoice[] }
+
+/**
+ * A file changed, as listed: how (git's status letter, in words), the lines it adds and removes (none counted for a
+ * binary file), its path before a rename, and whether .gitattributes marks it `linguist-generated`.
+ */
+export type ChangedFile = {
+  path: string; previous?: string; additions: number; deletions: number; binary?: boolean; generated?: boolean
+  change: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
+}
+
+/**
+ * Reads: the patches of a few files of the changes from `base`, against `ref` (as `DIFF` answered): each file's hunks
+ * (from its first `@@`, git's head left out), none for a binary file or one with no changes to its text, `tooLarge`
+ * past `MAX_PATCH` characters.
+ */
+export const PATCHES = 'git.patches'
+export type PatchesParams = { thread: string; base: Base; ref: string; files: { path: string; previous?: string }[] }
+export type FilePatch = { patch?: string; previous?: string; tooLarge?: boolean }
+export type Patches = { patches: FilePatch[] }
+/** Over this many characters, a file's patch isn't sent to the window. */
+export const MAX_PATCH = 4_000_000
 /** The bases a thread's folder offers, `{ thread }`: `BaseChoice[]` (none, when it isn't a git repository). */
 export const BASES_OF = 'git.bases'
 /** Changes as a mention, `@changes:<base>` (`@changes:staged`): the agent's told which, and how to read them. */
@@ -38,6 +60,6 @@ export const changesLabel = ({ base, branch }: BaseChoice) =>
   base === 'uncommitted' ? 'Uncommitted changes' : base === 'staged' ? 'Staged changes' : `Changes since ${branch}`
 
 export const about = {
-  name: 'git', version: '1.1.0', api: '^5.23', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '2.0.0', api: '^5.23', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: { [CHANGES]: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }` },
 } satisfies ExtensionAbout
