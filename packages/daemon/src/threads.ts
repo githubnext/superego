@@ -12,7 +12,7 @@ import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
 import { git } from './git.ts'
-import { Catalog, clone, context, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
+import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { titleOf } from './names.ts'
 import type { ProfileHost } from './profile-host.ts'
 import { findProfile, profileThere, relocated, type ProfileRef } from './profiles.ts'
@@ -132,6 +132,14 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       conversation,
       meta: (await harness.snapshot(ThreadDoc, id, context)) ?? { title: '', cwd: defaultCwd, createdAt: 0 },
       stop: () => watch.stop(),
+    }
+    // Kept by an older daemon, read by nothing now: gone from what's kept too.
+    if (dropStale(clone(entry.meta))) {
+      entry.meta = await conversation.commit(async (tx) => {
+        const meta = await tx.doc(ThreadDoc, conversation.id)
+        dropStale(meta)
+        return clone(meta)
+      }, context)
     }
     const absorb = (view: ConversationView) => {
       const wasRunning = Boolean(entry.live?.run)

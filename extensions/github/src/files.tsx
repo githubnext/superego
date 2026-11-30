@@ -103,6 +103,8 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
   }, [source])
   const version = useSyncExternalStore((changed) => source.diffs.subscribe((c) => { if (c.kind === 'list') changed() }), () => `${source.diffs.files.length}/${source.listing}/${source.listError}/${source.moved}`)
   const reload = () => setSource(new FilesSource(machine, pr.url, undefined))
+  // Wrap lines failing, said under the bar with the list's own failure.
+  const [wrapFailed, setWrapFailed] = useState<string>()
   const newer = source.moved || (pr.head && source.head && pr.head !== source.head)
   void version
   return (
@@ -113,8 +115,9 @@ export function FilesTab({ machine, pr }: { machine: string; pr: PrDetail }) {
         {source.listing === 'loading' && source.diffs.files.length > 0 && <span>Listing more…</span>}
         {source.total > FILES_CAP && <a className="github-files__cap" href={`${pr.url}/files`} target="_blank" rel="noreferrer">GitHub lists the first {FILES_CAP.toLocaleString()}: the rest on GitHub</a>}
         {newer && <button type="button" className="github-files__reload" onClick={reload}>Pushed to since: Reload</button>}
-        {source.diffs.files.length > 0 && <DiffWrapToggle />}
+        {source.diffs.files.length > 0 && <DiffWrapToggle onError={setWrapFailed} />}
       </div>
+      {wrapFailed && <div className="github-pane__problem github-files__problem superego-selectable" role="alert">{wrapFailed}</div>}
       {source.listError && (
         <div className="github-pane__problem github-files__problem superego-selectable">
           Listing its files failed: {source.listError} <button type="button" className="github-files__retry" onClick={() => void source.loadMore(true)}>Retry</button>

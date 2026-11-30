@@ -65,9 +65,9 @@ export class AskBoard {
   private hosts = new Map<string, Held[]>()
   private listeners = new Set<() => void>()
   private sorted: Held[] = []
-  /** The option the composer's ↑/↓ highlight, on which ask. */
-  highlight: { id: string; index: number } | undefined
-  /** Why answering an ask failed, by its id; those being answered. */
+  /** The option the composer's ↑/↓ highlight, on which ask (by its `key`). */
+  highlight: { key: string; index: number } | undefined
+  /** Why answering an ask failed, by its `key` (unique among every extension's, as its id isn't); those being answered. */
   errors = new Map<string, string>()
   busy = new Set<string>()
   version = 0
@@ -84,41 +84,41 @@ export class AskBoard {
     else if (!this.hosts.delete(host)) return
     // Oldest first; asked at once, as each extension lists them.
     this.sorted = [...this.hosts.values()].flat().map((ask, order) => ({ ask, order })).sort((a, b) => a.ask.at - b.ask.at || a.order - b.order).map(({ ask }) => ask)
-    const ids = new Set(this.sorted.map((ask) => ask.id))
-    for (const id of this.errors.keys()) if (!ids.has(id)) this.errors.delete(id)
-    if (this.highlight && !ids.has(this.highlight.id)) this.highlight = undefined
+    const keys = new Set(this.sorted.map((ask) => ask.key))
+    for (const key of this.errors.keys()) if (!keys.has(key)) this.errors.delete(key)
+    if (this.highlight && !keys.has(this.highlight.key)) this.highlight = undefined
     this.changed()
   }
 
   /** Every ask waiting, oldest first. */
   get list(): readonly Held[] { return this.sorted }
 
-  setHighlight(id: string, index: number | undefined) {
-    if (index === undefined ? this.highlight?.id !== id : this.highlight?.id === id && this.highlight.index === index) return
-    this.highlight = index === undefined ? undefined : { id, index }
+  setHighlight(key: string, index: number | undefined) {
+    if (index === undefined ? this.highlight?.key !== key : this.highlight?.key === key && this.highlight.index === index) return
+    this.highlight = index === undefined ? undefined : { key, index }
     this.changed()
   }
 
   /** Answer `ask` by `run`: busy meanwhile; a failure is kept to say on its card and the line, and thrown on. */
   async answer(ask: Held, run: () => Promise<unknown>): Promise<unknown> {
-    this.errors.delete(ask.id)
-    this.busy.add(ask.id)
+    this.errors.delete(ask.key)
+    this.busy.add(ask.key)
     this.changed()
     try {
       return await run()
     } catch (error) {
       console.error(`Answering ${ask.owner.extension}'s "${lineOf(ask)}":`, error)
-      this.errors.set(ask.id, error instanceof Error ? error.message : String(error))
+      this.errors.set(ask.key, error instanceof Error ? error.message : String(error))
       throw error
     } finally {
-      this.busy.delete(ask.id)
+      this.busy.delete(ask.key)
       this.changed()
     }
   }
 
   /** Answer with an option, from its card or the composer's keys: a failure is said where it shows, so not thrown on. */
   pick(ask: Held, index: number) {
-    if (!ask.pick || this.busy.has(ask.id)) return
+    if (!ask.pick || this.busy.has(ask.key)) return
     // Said on its card and the line (`errors`), and logged.
     this.answer(ask, () => ask.pick!(index)).catch(() => {})
   }
@@ -184,14 +184,14 @@ export function AskCards() {
 
 function AskCard({ board, ask, place, answers }: { board: AskBoard; ask: Held; place: string | undefined; answers: boolean }) {
   const kind = ask.kind ?? 'question'
-  const error = board.errors.get(ask.id)
+  const error = board.errors.get(ask.key)
   return (
     <section className="ask" data-ask={ask.id} role="group" aria-label={STATUS_WORDS[kind]}>
       <div className="ask__label"><Glyph shape={kind} />{STATUS_WORDS[kind]}{place && <span className="ask__place">{place}</span>}</div>
       <Contained name={ask.owner.extension} scope={ask.owner.profile}>
         <QuestionView context={ask.context} question={ask.question} detail={ask.detail} options={ask.options}
-          keys={answers} active={answers && board.highlight?.id === ask.id ? board.highlight.index : undefined}
-          busy={board.busy.has(ask.id)} pick={ask.pick ? (index) => board.pick(ask, index) : undefined} />
+          keys={answers} active={answers && board.highlight?.key === ask.key ? board.highlight.index : undefined}
+          busy={board.busy.has(ask.key)} pick={ask.pick ? (index) => board.pick(ask, index) : undefined} />
       </Contained>
       {error && <div className="ask__error superego-selectable" role="alert">{error}</div>}
     </section>
@@ -277,26 +277,31 @@ export function Answering() {
 
 function AnsweringOne({ board, ask, count }: { board: AskBoard; ask: Held; count: number }) {
   const line = useRef<HTMLButtonElement>(null)
-  const own = board.highlight?.id === ask.id ? board.highlight.index : undefined
+  const own = board.highlight?.key === ask.key ? board.highlight.index : undefined
   // Typing an answer in words drops the highlight: ⏎ then sends what's typed.
   const active = useComposer().text.trim() ? undefined : own
   const latest = useRef({ ask, active })
   latest.current = { ask, active }
-  useEffect(() => { if (own !== undefined && active === undefined) board.setHighlight(ask.id, undefined) }, [own, active])
-  useEffect(() => () => board.setHighlight(ask.id, undefined), [ask.id])
+  useEffect(() => { if (own !== undefined && active === undefined) board.setHighlight(ask.key, undefined) }, [own, active])
+  useEffect(() => () => board.setHighlight(ask.key, undefined), [ask.key])
   useComposerClaim({
     placeholder: ask.reply.placeholder,
-    submit: (typed) => board.answer(latest.current.ask, () => latest.current.ask.reply.send(typed)),
+    submit: async (typed) => {
+      const { ask: now } = latest.current
+      // One answer at a time: what's typed while one is sent isn't a second, but comes back to the composer, saying so.
+      if (board.busy.has(now.key)) throw new Error('Still sending your answer: try again once it’s sent.')
+      return await board.answer(now, () => now.reply.send(typed))
+    },
     keyDown(event, typed) {
       const { ask: now, active: at } = latest.current
       const move = keyMove(event, typed, at, now.options ?? [], now.safe)
       if (!move) return false
       if ('pick' in move) board.pick(now, move.pick)
-      else board.setHighlight(now.id, move.active)
+      else board.setHighlight(now.key, move.active)
       return true
     },
   })
-  const error = board.errors.get(ask.id)
+  const error = board.errors.get(ask.key)
   return (
     <div className="answering dock__join">
       <button ref={line} type="button" className="answering__line" title="Show it" onClick={() => revealAsk(line.current, ask.id)}>

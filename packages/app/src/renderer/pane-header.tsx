@@ -45,7 +45,7 @@ export function PaneNote({ children, title, code, href }: { children: ReactNode;
   return code ? <code className="pane-header__note" data-keep="0" title={title}>{text}</code> : <span className="pane-header__note" data-keep="0" title={title}>{text}</span>
 }
 
-/** A small button (Reconnect, in a pane's body). In a header, a `PaneAction`: one that gives way, short of room. */
+/** A small button in a pane's body (Reconnect). Not for a header, where it'd never give way short of room: a `PaneAction`. */
 export const PaneButton = (props: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'type'>) => <button type="button" className="pane-header__button" {...props} />
 
 /**

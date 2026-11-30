@@ -6,8 +6,9 @@
 - **Upgrade, scripts:** `git.diff` (Git 2.0.0) lists the files without their diffs: read those with `git.patches`.
 - The agent's questions, forms and Claude Agent's permission requests show in the thread, after its last message, rather than over it. A line above the message box says which one you're answering and takes you to it.
 - In a Claude Agent permission request, ↑ from an empty message box highlights Allow; Always allow is ⌃3 or a click.
+- Only you answer Claude Agent's permission requests, from the app, your phone or your own terminal: an agent's command line can't approve them.
 - **The agent can use a Browser pane's page**: read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
-- The agent asks before using a site beyond your computer, once per thread, in the thread with its questions: Allow, Always allow or Don't allow, from the app or your phone, or type to say no and why. Remove an Always in Settings → Site permissions.
+- The agent asks before using a site beyond your computer, once per thread, in the thread with its questions: Allow, Always allow or Don't allow, from the app or your phone, or type to say no this time and why. Remove an Always in Settings → Site permissions.
 - The agent can also answer a page's dialogs, choose in lists, hover and scroll.
 - It can read a page's console and requests, and run script in pages on your computer or its network.
 - It can put files from the thread's folder into a page. On a site beyond your computer, it asks you each time, naming the files.
@@ -39,7 +40,6 @@
 - Extensions (API 5.23): `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
-- Extensions (API 5.26): the `transcript.end` slot draws at the end of a thread's transcript.
 - Extensions (API 5.27, bundled): `pages.allowUpload` passes on the user's yes to files going into a page beyond this computer; a page's own world runs script only on local pages.
 - Extensions (API 5.28): `paneSuggestion(useSuggestion, { order })` suggests a pane on the mat beside a thread; Processes' `processes.list` gives a running server's `url`.
 - Extensions (API 5.29): a pane kind's `defaultWidth` says how wide its panes open, in px or from the room.

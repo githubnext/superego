@@ -1284,6 +1284,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .pane-mat__name:hover, .pane-mat__ask:hover, .pane-mat__pick:hover { color: var(--superego-text); background: var(--superego-hover); }
 .pane-mat__ask { gap: 7px; padding: 3px 8px; font-size: var(--superego-text-ui); }
 .pane-mat__pick { gap: 8px; padding: 1px 6px; font-size: var(--superego-text-sm); color: var(--superego-faint); }
+.pane-mat__failed { margin: 0; max-width: 420px; text-align: center; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
 .pane-mat__pick kbd { font: var(--superego-text-xs) var(--superego-mono); letter-spacing: .04em; color: var(--superego-faint); }
 .panes__mat-end { flex: none; width: 8px; }
 /* "Mat hidden · Undo", for a moment over the thread's foot, where the mat was. */
@@ -1312,7 +1313,6 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* "Wrap lines" (diffs/view.tsx): a quiet checkbox at the end of the bar over a pane's diffs. */
 .diffs-wrap { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--superego-muted); font-size: calc(11.5px * var(--superego-text-scale)); white-space: nowrap; cursor: default; }
 .diffs-wrap input { margin: 0; accent-color: var(--superego-accent); }
-.diffs-wrap__failed { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; color: var(--superego-status-error-text); }
 /* A PaneAction with its icon: beside its label, or in its place (shrunk, or always). */
 .pane-action.has-icon { display: inline-flex; align-items: center; gap: 5px; }
 .pane-action.is-icon { padding: 0 5px; }

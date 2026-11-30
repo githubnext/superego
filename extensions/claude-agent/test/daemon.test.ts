@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { LiveState } from '@earendil-works/pi-durable'
-import type { ModelCatalog, ThreadInfo } from '@superego/protocol'
+import { PROTOCOL_VERSION, type ModelCatalog, type ThreadInfo } from '@superego/protocol'
 import { defineDaemonExtension, type ToolCallRecord } from '@superego/daemon'
 import { githubExtension } from '@superego/github/daemon'
 import type { GithubFacts } from '@superego/github/shared'
@@ -43,6 +43,26 @@ const profileOf = (claudeAgent?: object, prompt?: string) => ({
 // folder above its own too, so a folder's settings under a shared one (the system's /tmp) can't be allowed (project.ts).
 const SCRATCH = join(import.meta.dirname, '..', 'node_modules', '.tmp')
 const scratch = (prefix: string) => { mkdirSync(SCRATCH, { recursive: true }); return mkdtempSync(join(SCRATCH, prefix)) }
+
+/** An extension that answers Claude Code for the user, given what waits: refused, as the user's consent. */
+const answerer = defineDaemonExtension({
+  name: 'answerer',
+  setup(superego) { superego.method('answerer.answer', async ({ id }) => { await superego.dispatch(ANSWER, { id, choice: 'always' }); return null }) },
+})
+
+it("is answered only by the user: an agent's command line or an extension is refused before anything is looked up", async () => {
+  const d = await testDaemon({ extensions: [claudeAgent({ executable: async () => '/bin/false' }), answerer] })
+  try {
+    const thread = await d.thread()
+    const shell = await d.connect()
+    await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+    await expect(shell.peer.call('action.run', { id: ANSWER, params: { id: 'toolu_1', choice: 'always' } })).rejects.toMatchObject({ kind: 'consent' })
+    shell.close()
+    await expect(d.call('answerer.answer', { id: 'toolu_1' })).rejects.toMatchObject({ kind: 'consent' })
+    // The user's own: on to what's waiting (here, nothing).
+    await expect(d.dispatch(ANSWER, { id: 'toolu_1', choice: 'allow' })).rejects.toMatchObject({ kind: 'not_found' })
+  } finally { await d.close() }
+})
 
 describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a mock API", () => {
   let api: MockAnthropic
@@ -589,11 +609,21 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
     }, 60_000)
 
     it('"Always" allows it, and Superego remembers it for the folder: the same call goes ahead next time without asking', async () => {
-      const d = await start({ profile: asking })
+      const d = await start({ profile: asking, extensions: [answerer] })
       const cwd = folder()
       const thread = await d.thread(undefined, { cwd })
-      const { approval } = await ask(d, thread, 'Run touch always.txt')
+      const { approval, waiting } = await ask(d, thread, 'Run touch always.txt')
       expect(approval.always).toMatch(/^Always allow /)
+      // Only the user answers: not an agent's command line (this thread's own, or another's), nor an extension.
+      for (const from of [thread.id, (await d.thread()).id]) {
+        const shell = await d.connect()
+        await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from })
+        await expect(shell.peer.call('action.run', { id: ANSWER, params: { id: approval.id, choice: 'always' } })).rejects.toMatchObject({ kind: 'consent' })
+        shell.close()
+      }
+      await expect(d.call('answerer.answer', { id: approval.id })).rejects.toMatchObject({ kind: 'consent' })
+      expect(waiting.value.map((a) => a.id)).toEqual([approval.id])
+      expect(existsSync(join(cwd, 'always.txt'))).toBe(false)
       await d.dispatch(ANSWER, { id: approval.id, choice: 'always' })
       expect((await d.idle(thread)).status.state).toBe('done')
       expect(existsSync(join(cwd, 'always.txt'))).toBe(true)

@@ -48,15 +48,17 @@ const suggesting = (say: { pr?: boolean; changes?: boolean; unknown?: boolean })
 })
 
 /** A window `windowWidth` wide whose pane row has `row` for its columns, showing `alone` (no panes) or `paned`. */
-async function shown({ row = 1300, say = {}, narrow = false, thread = 'alone', server = null }: {
+async function shown({ row = 1300, say = {}, narrow = false, thread = 'alone', server = null, refuse }: {
   row?: number; say?: Parameters<typeof suggesting>[0]; narrow?: boolean; thread?: string; server?: string | null
+  /** Why opening a pane fails, when it does. */
+  refuse?: string
 } = {}) {
   vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(row + 300)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? row : 0 })
   const machine = fakeMachine({
     threads: [testThread({ id: 'alone', title: 'alone' }), testThread({ id: 'paned', title: 'paned', panes: [{ id: 'p1', kind: 'files' }] })],
     values: { 'test.server': server },
-    methods: { 'pane.open': () => null },
+    methods: { 'pane.open': () => { if (refuse) throw new Error(refuse); return null } },
   })
   ui = await mountUi({ window: true, narrow, extensions: [kinds, suggesting(say)], machines: [machine], select: { thread } })
   await ui.until(() => Boolean($('.panes > [data-column="thread"]')) && (narrow || $('.thread__title')?.textContent === thread), 'the thread shown')
@@ -80,6 +82,17 @@ it('leads with the pull request, then names the rest and the pane menu’s other
   await ui!.window!.click('.pane-mat__lead')
   await ui!.until(() => machine.calls.some((c) => c.method === 'action.run' && c.params.id === 'pane.open'), 'the pull request opened')
   expect(machine.calls.find((c) => c.params?.id === 'pane.open')!.params.params).toEqual({ thread: 'alone', kind: 'pr', params: { url: 'https://github.com/o/r/pull/142' } })
+})
+
+it('says on the mat when what it offers fails to open', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  await shown({ say: { pr: true }, refuse: 'The thread is archived.' })
+  await ui!.until(() => lead() === '#142', 'the pull request leads')
+  await ui!.window!.click('.pane-mat__lead')
+  await ui!.until(() => Boolean($('.pane-mat__failed')), 'the failure said')
+  expect($('.pane-mat__failed')!.textContent).toBe("Couldn't open #142: The thread is archived.")
+  expect($('.pane-mat__failed')!.getAttribute('role')).toBe('alert')
+  expect(error).toHaveBeenCalledWith('The mat: open #142 failed:', expect.anything())
 })
 
 it('leads with a dev server once one says where it is, then with the changes once it stops', async () => {

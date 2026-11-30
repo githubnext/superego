@@ -107,6 +107,41 @@ it('says why an answer failed, on its card and the line', async () => {
   expect($('.answering__error')!.textContent).toBe('It was answered elsewhere.')
 })
 
+it("keeps two extensions' asks of the same id apart: one's failure isn't the other's", async () => {
+  const said: Said[] = []
+  await shown({ 'one.asks': [{ id: 'x', at: 1 }], 'two.asks': [{ id: 'x', at: 2 }] }, [asking('one', [], 'It was answered elsewhere.'), asking('two', said)])
+  await ui!.until(() => cards().length === 2, 'both')
+  option('red', cards()[0])!.click()
+  await ui!.until(() => Boolean(cards()[0]!.querySelector('.ask__error')), 'the first one failing')
+  expect(cards()[1]!.querySelector('.ask__error')).toBeNull()
+  // The other's still answered, not held as busy by the first.
+  option('blue', cards()[1])!.click()
+  await ui!.until(() => said.length === 1, 'the second answered')
+  expect(said).toEqual([{ by: 'two', id: 'x', how: 'pick 2' }])
+})
+
+it('sends one typed answer at a time: what is typed meanwhile comes back, saying so', async () => {
+  const sent: string[] = []
+  let release!: () => void
+  const slow = defineUiExtension({
+    name: 'slow',
+    setup(superego) {
+      superego.asks(() => [{ id: 'q', at: 1, question: 'q?', reply: { placeholder: 'Or say…', send: (text) => { sent.push(text); return new Promise<void>((done) => { release = done }) } } }])
+    },
+  })
+  await shown({}, [slow])
+  await ui!.until(() => cards().length === 1, 'the ask')
+  await ui!.type('.composer textarea', 'first')
+  await ui!.key('enter')
+  await ui!.until(() => sent.length === 1, 'the first sent')
+  await ui!.type('.composer textarea', 'second')
+  await ui!.key('enter')
+  await ui!.until(() => box().value === 'second' && Boolean($('.composer__error')), 'the second back, and why')
+  expect($('.composer__error')!.textContent).toContain('Still sending your answer')
+  expect(sent).toEqual(['first'])
+  release()
+})
+
 it('goes when its extension stops asking', async () => {
   const machine = await shown({ 'one.asks': [{ id: 'x', at: 1 }] })
   await ui!.until(() => cards().length === 1 && line() !== '', 'the ask')

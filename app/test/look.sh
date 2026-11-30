@@ -110,7 +110,8 @@ if [ "$2" = claude-agent ]; then
   mkdir -p "$SUPEREGO_HOME/bin" "$SUPEREGO_HOME/profiles/claude"
   # Its sign-in, as Settings tells it, a plan's (it's the stand-in's API key that really answers); signed out while
   # $SUPEREGO_HOME/claude-signed-out is there. What $SUPEREGO_HOME/claude-inject holds goes out after Claude Code's next
-  # `system:init` (the plan's limits, which Claude Code reports only on a plan's sign-in).
+  # `system:init` (the plan's limits, which Claude Code reports only on a plan's sign-in). What Claude Code says is kept in
+  # $SUPEREGO_HOME/claude-stream.jsonl, for when the scene fails.
   cat > "$SUPEREGO_HOME/bin/claude" <<EOF
 #!/bin/bash
 if [ -f "$SUPEREGO_HOME/claude-signed-out" ]; then
@@ -118,10 +119,12 @@ if [ -f "$SUPEREGO_HOME/claude-signed-out" ]; then
   exec env ANTHROPIC_BASE_URL="\$(cat "$SUPEREGO_HOME/claude-mock-url")" CLAUDE_CONFIG_DIR="$SUPEREGO_HOME/claude-config" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 "$CLAUDE" "\$@"
 fi
 [ "\$1 \$2" = "auth status" ] && { echo '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max"}'; exit 0; }
-env ANTHROPIC_BASE_URL="\$(cat "$SUPEREGO_HOME/claude-mock-url")" ANTHROPIC_API_KEY=sk-ant-api03-look CLAUDE_CONFIG_DIR="$SUPEREGO_HOME/claude-config" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 "$CLAUDE" "\$@" | "$(command -v node)" "$PWD/../extensions/claude-agent/test/inject.mjs" "$SUPEREGO_HOME/claude-inject"
+env ANTHROPIC_BASE_URL="\$(cat "$SUPEREGO_HOME/claude-mock-url")" ANTHROPIC_API_KEY=sk-ant-api03-look CLAUDE_CONFIG_DIR="$SUPEREGO_HOME/claude-config" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 "$CLAUDE" "\$@" | tee -a "$SUPEREGO_HOME/claude-stream.jsonl" | "$(command -v node)" "$PWD/../extensions/claude-agent/test/inject.mjs" "$SUPEREGO_HOME/claude-inject"
 EOF
   chmod +x "$SUPEREGO_HOME/bin/claude"
-  echo "export default { agent: 'claude-agent' }" > "$SUPEREGO_HOME/profiles/claude/profile.ts"
+  # Asking before tools run, as `default` does: Auto (the default) asks Anthropic's servers instead, which the stand-in
+  # can't answer, and refuses the call without asking the user.
+  echo "export default { agent: 'claude-agent', claudeAgent: { permissionMode: 'default' } }" > "$SUPEREGO_HOME/profiles/claude/profile.ts"
   export SUPEREGO_CLAUDE="$SUPEREGO_HOME/bin/claude"
 fi
 # `staff`: the chief-of-staff profile as one of this home's own (test/showcase/profiles), and its scene's turns.

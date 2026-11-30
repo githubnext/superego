@@ -9,7 +9,8 @@
 //
 // Sites: a page beyond this computer and its network is used only once the user says so, for its site (`github.com`),
 // once per thread: asked as the thread's question (the thread shows as waiting; a window or a phone answers): Allow
-// (this thread), Always allow (kept in Settings → Site permissions), Don't allow (not asked again in the thread). Asked
+// (this thread), Always allow (kept in Settings → Site permissions), Don't allow (not asked again in the thread), or
+// words typed instead (no, this once: the agent gets them, and asks again if it comes back to the site). Asked
 // before the agent's first step there, even on a page the user opened themselves; a frame of another site in a page is
 // its own. A page the agent opened there in a new pane waits for the same answer (the pane shows the question too, as
 // its gate), loading once allowed. Files the agent puts into a page beyond this computer are asked about each time, the
@@ -148,9 +149,12 @@ export default defineDaemonExtension({
     async function consent(thread: string, site: string, signal: AbortSignal | undefined, about: { url?: string; pane?: string } = {}): Promise<void> {
       if (refused.get(thread)?.has(site)) throw new DriveError(`The user didn't let the agent use ${site} in this thread: don't try it again here.`)
       const { answer, message } = await ask(thread, { site, ...about }, signal)
+      // Don't allow says no for the thread; words typed say no to this ask only (they may be "yes, but…", or what to do
+      // first), so the site is asked about again if the agent comes back to it.
+      if (answer === 'deny' && message) throw new DriveError(`The user didn't let the agent use ${site} this time.${saying(message)}`)
       if (answer === 'deny') {
         refused.set(thread, new Set([...refused.get(thread) ?? [], site]))
-        throw new DriveError(`The user didn't let the agent use ${site} in this thread: don't try it again here.${saying(message)}`)
+        throw new DriveError(`The user didn't let the agent use ${site} in this thread: don't try it again here.`)
       }
       await superego.pages.allow(thread, site, answer === 'always')
     }

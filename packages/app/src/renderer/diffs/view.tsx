@@ -1,7 +1,7 @@
 // The kit's diffs, as a pane shows them: `DiffFilesView` draws a `DiffFiles` (files.ts) with the list (list.tsx), which
 // is loaded with @pierre/diffs only as one is first shown, so it costs nothing at startup or to whoever never looks.
 // `Diff` draws a unified diff's text the same way. `DiffWrapToggle` is the checkbox a pane puts in its bar over them.
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppSetting } from '../client.ts'
 import { Menu } from '@superego/ui'
@@ -55,17 +55,17 @@ export function DiffFilesView<F extends DiffEntry, A = undefined>(props: DiffFil
 
 /**
  * "Wrap lines": a quiet checkbox for the bar over a pane's diffs, at its end. One setting of the app's (Settings →
- * Appearance), so every diff in every window follows it; what failed in changing it is said beside it. In a pane's
- * header, short of room, it's among the first to go: a checkbox row of its ···.
+ * Appearance), so every diff in every window follows it. In a pane's header, short of room, it's among the first to go:
+ * a checkbox row of its ···. What failed in changing it goes to `onError` (none: a try again began), for the pane to say
+ * where its other failures show, under its bar: the checkbox may be in the ··· by then.
  */
-export function DiffWrapToggle() {
+export function DiffWrapToggle({ onError }: { onError(message: string | undefined): void }) {
   const [wrap, setWrap] = useAppSetting<boolean>(DIFF_WRAP)
-  const [failed, setFailed] = useState<string>()
   const turn = (on: boolean) => {
-    setFailed(undefined)
+    onError(undefined)
     setWrap(on).catch((error: unknown) => {
       console.error(`diffs: ${on ? 'wrapping' : 'unwrapping'} lines failed:`, error)
-      setFailed(`Couldn't ${on ? 'wrap' : 'unwrap'} lines: ${error instanceof Error ? error.message : String(error)}`)
+      onError(`Couldn't ${on ? 'wrap' : 'unwrap'} lines: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
   return (
@@ -73,7 +73,6 @@ export function DiffWrapToggle() {
       <label className="diffs-wrap">
         <input type="checkbox" checked={wrap === true} onChange={(e) => turn(e.target.checked)} />
         Wrap lines
-        {failed && <span className="diffs-wrap__failed superego-selectable" role="alert" title={failed}>{failed}</span>}
       </label>
     </PaneItem>
   )

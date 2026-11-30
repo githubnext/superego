@@ -5,7 +5,7 @@
 // ⌘N's model menu with its group. Light and dark, into $SUPEREGO_SHOWCASE_OUT. `claude` talks to a stand-in for
 // the Messages API here, so nothing needs an account or costs anything.
 import { createServer } from 'node:http'
-import { rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { openApp } from './harness.mjs'
 
 const home = process.env.SUPEREGO_HOME
@@ -50,7 +50,11 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
   // Asked within a minute, or what the thread did instead is said.
   const status = async () => (await t.call('thread.list', {})).find((thread) => thread.id === id)?.status
   for (let tries = 0; (await status())?.kind !== 'permission'; tries++) {
-    if (tries > 120 || (await status())?.state === 'error' || (await status())?.state === 'done') t.fail(`the thread didn't ask: ${JSON.stringify(await status())}`)
+    if (tries > 120 || (await status())?.state === 'error' || (await status())?.state === 'done') {
+      // What Claude Code said (look.sh's wrapper keeps it): why it went on without asking.
+      const said = existsSync(`${home}/claude-stream.jsonl`) ? readFileSync(`${home}/claude-stream.jsonl`, 'utf8').trim().split('\n').slice(-8).join('\n') : '(nothing)'
+      t.fail(`the thread didn't ask: ${JSON.stringify(await status())}\nClaude Code said, last:\n${said}`)
+    }
     await new Promise((r) => setTimeout(r, 500))
   }
   const row = `[...document.querySelectorAll('.superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === 'Fix the flaky ledger test')`

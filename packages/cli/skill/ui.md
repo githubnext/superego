@@ -143,7 +143,6 @@ Each gets `{ machine, thread }`; the editor's also `path` and `open(path)`.
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
 | `sidebar.heading` | (API ^5.13; the app's, no thread: `{}`) in the Threads sidebar's heading, before ··· and +: a small `<IconButton>`. The phone's drawer has it too |
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](window.md#asking-the-user)) |
-| `transcript.end` | (API ^5.26) at the end of the transcript, after its last message. It scrolls with the transcript, which follows it there as it follows new messages. For what waits on the user, ask instead ([Asking the user](window.md#asking-the-user)) |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
 | `overlay` | over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |

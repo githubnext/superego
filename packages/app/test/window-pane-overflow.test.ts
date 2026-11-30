@@ -4,7 +4,7 @@
 // in the header's order and runs it; widened, everything's back. Laid out by a stand-in for the browser's flex layout
 // (happy-dom lays nothing out): each thing as wide as its words and glyphs, the title squeezed before anything spills.
 import { createElement as h } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon } from '@superego/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { defineUiExtension, PaneAction, PaneHeader, PaneNote, PaneTabs, usePaneMention, type PaneProps } from '../src/renderer/sdk-ui.ts'
@@ -198,4 +198,41 @@ it('gives way the same on a phone, with no maximize to go', async () => {
   await resize(250)
   expect(shown()).toEqual(['Show', 'Refresh (icon)', 'Add PR to message'])
   expect(await openMore()).toEqual(['Ask to merge', 'Open on GitHub'])
+})
+
+it('stops listening for fonts once a header is gone: a pane closed leaves nothing behind', async () => {
+  // The window's fonts, counting who listens.
+  const listening = new Set<unknown>()
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: {
+      addEventListener: (_: string, listener: unknown) => { listening.add(listener) },
+      removeEventListener: (_: string, listener: unknown) => { listening.delete(listener) },
+    },
+  })
+  onTestFinished(() => { delete (document as { fonts?: unknown }).fonts })
+  // A machine that can say its thread's pane closed: to the window's watch of its threads.
+  const opened = machine()
+  const subs: string[] = []
+  const heard = new Set<(method: string, params: unknown) => void>()
+  const call = opened.call.bind(opened)
+  opened.call = async (method: string, params: any) => {
+    const answer = await call(method, params)
+    if (method === 'threads.watch' && !params?.hidden) subs.push((answer as { sub: string }).sub)
+    return answer
+  }
+  const listen = opened.listen.bind(opened)
+  opened.listen = (listener) => { heard.add(listener); const off = listen(listener); return () => { heard.delete(listener); off() } }
+  ui = await mountUi({ window: true, extensions: [prs], select: { thread: 't' }, machines: [opened] })
+  await ui.until(() => Boolean(tab()?.querySelector('.pane-action')), 'the header')
+  // The title bar's and the pane's header.
+  const withPane = listening.size
+  expect(withPane).toBeGreaterThanOrEqual(2)
+  const closed = [testThread({ id: 't', title: 't', cwd: '/work', panes: [] })]
+  for (const listener of heard) for (const sub of subs) listener('threads.changed', { sub, value: closed })
+  await ui.until(() => !tab(), 'the pane closed')
+  expect(listening.size).toBe(withPane - 1)
+  await ui.unmount()
+  ui = undefined
+  expect(listening.size).toBe(0)
 })

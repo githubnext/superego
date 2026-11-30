@@ -14,8 +14,9 @@
 // loaded says so (its facts), for the window's notice.
 //
 // What Claude Code asks before it goes on (a tool call to allow, a plan to approve) waits here, one queue per thread,
-// oldest first, published in the thread's scope for every client to answer (`claude-agent.answer`); while it waits,
-// the thread shows as blocked on a permission. Its questions go through agent-ui's question card instead (turn.ts).
+// oldest first, published in the thread's scope for the user to answer from any window (`claude-agent.answer`, their
+// consent alone); while it waits, the thread shows as blocked on a permission. Its questions go through agent-ui's
+// question card instead (turn.ts).
 // What the user says to always allow is kept here, by folder (always.ts), not in the folder's own settings.
 // What its subagents do is kept with the thread, by their Agent call, for those calls' rows.
 import { existsSync } from 'node:fs'
@@ -148,6 +149,10 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
 
       superego.action(defineAction({
         id: ANSWER, title: 'Answer what Claude Code asks', runs: 'machine', expose: ['ui', 'cli'],
+        // Allowing a tool call (Always, for good) is the user's to say, from a window, a phone or their own terminal: a
+        // consent action, so never an agent's command line (another thread's, or this one's own allowed Bash) nor an
+        // extension's `dispatch`.
+        consent: true,
         description: 'Allow what a Claude Agent thread waits on (once, or always, as Claude Code offers), or deny it, saying why or what to do instead.',
         params: obj({ id: str(), choice: union([lit('allow'), lit('always'), lit('deny')]), message: opt(str()) }),
         run({ id, choice, message }) {

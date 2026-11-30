@@ -74,13 +74,19 @@ function MatOffers({ machine, thread }: { machine: MachineEntry; thread: ThreadI
   const [lead, ...others] = suggested
   const rest = [...others, ...menu]
 
-  const open = (offer: Offer) => {
-    // A failure shows in the action log, as every dispatch's does.
-    dispatch('pane.open', { thread: thread.id, kind: offer.kind, ...(offer.params ? { params: offer.params } : {}) }, { machine: machine.id, source: 'mat' })
-      .catch((error) => console.error(`Opening ${offer.title}`, error))
+  // What the mat was asked that failed, said on it under what it offers (and logged).
+  const [failed, setFailed] = useState<string>()
+  const tried = (what: string, done: Promise<unknown>) => {
+    setFailed(undefined)
+    done.catch((error: unknown) => {
+      console.error(`The mat: ${what} failed:`, error)
+      setFailed(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`)
+    })
   }
+  const open = (offer: Offer) =>
+    tried(`open ${offer.title}`, dispatch('pane.open', { thread: thread.id, kind: offer.kind, ...(offer.params ? { params: offer.params } : {}) }, { machine: machine.id, source: 'mat' }))
   const ask = () => insertInComposer({ machine: machine.id, thread: thread.id }, ASK_TEXT)
-  const pick = () => void dispatch('pane.pick', {}, { source: 'mat' }).catch((error) => console.error('Opening the pane picker', error))
+  const pick = () => tried('open the pane picker', dispatch('pane.pick', {}, { source: 'mat' }))
 
   return (
     <>
@@ -113,6 +119,7 @@ function MatOffers({ machine, thread }: { machine: MachineEntry; thread: ThreadI
         {!lead && (
           <button type="button" className="pane-mat__pick" onClick={pick}>Open a pane{keys && <kbd>{keys}</kbd>}</button>
         )}
+        {failed && <p className="pane-mat__failed superego-selectable" role="alert">{failed}</p>}
       </div>
     </>
   )

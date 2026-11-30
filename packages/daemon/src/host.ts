@@ -75,6 +75,20 @@ export const ThreadDoc = defineDoc<ThreadMeta>({
   initial: () => ({ title: '', cwd: '', createdAt: 0 }), checkpointWhen: () => true,
 })
 
+/**
+ * Drop from `meta` what older daemons kept that nothing reads now: a pane's `lastWidth`, from when a pane had a width of
+ * its own while it was last. True when there was some.
+ */
+export function dropStale(meta: ThreadMeta): boolean {
+  let dropped = false
+  for (const pane of meta.panes ?? []) {
+    if (!Object.hasOwn(pane, 'lastWidth')) continue
+    delete (pane as Pane & { lastWidth?: unknown }).lastWidth
+    dropped = true
+  }
+  return dropped
+}
+
 /** An extension's state with a thread. */
 export const stateOf = (meta: ThreadMeta, name: string): Json | undefined =>
   meta.ext && Object.hasOwn(meta.ext, name) ? meta.ext[name] : undefined

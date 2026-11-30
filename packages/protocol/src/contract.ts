@@ -117,9 +117,8 @@ import type { ExtensionAbout } from './app.ts'
  * refused for its site says so (`site_not_allowed`, `RpcError.data` `{ site }`); `PageSession.answer` for the page's
  * dialog (`PAGE_EVENTS.dialog`); `RpcError`'s `data`; the UI half's `WebView`: the page's dialogs (`state.dialog`,
  * `PageDialog`), drawn by the extension and answered with `answerDialog`.
- * 5.26: the UI half's `transcript.end` slot: at the end of a thread's transcript, after its last message (what the agent
- * waits on the user for, drawn where it asked). The kit's `Diff` draws as the Changes pane does and fills what it's in,
- * which needs a height of its own (a change to what an extension using it draws).
+ * 5.26: the kit's `Diff` draws as the Changes pane does and fills what it's in, which needs a height of its own (a change
+ * to what an extension using it draws).
  * 5.27: browser uploads beyond this computer: files going into a page there are refused until the user says yes to
  * them, each time (`upload_not_allowed`, `RpcError.data` `UploadRefusal`: `{ site, files }`); the daemon half's
  * `pages.allowUpload(thread, site, files)` passes their answer on. A page's own world runs script only on pages on this

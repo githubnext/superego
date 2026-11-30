@@ -119,17 +119,30 @@ export class Overflow {
   private observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => this.update())
   version = 0
 
+  /** A font arriving changes what everything measures. */
+  private readonly fontsLoaded = () => this.dirty()
+
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
+  /**
+   * The bar, as it's drawn; none once it's gone from the page, when it stops watching anything (the fonts, sizes), so
+   * an `Overflow` of a pane closed is left for the garbage collector. Drawn again, it watches its items again too.
+   */
   setBar = (el: HTMLElement | null) => {
-    if (this.bar) this.observer?.unobserve(this.bar)
+    if (el === this.bar) return
+    if (this.bar) {
+      this.observer?.disconnect()
+      document.fonts?.removeEventListener('loadingdone', this.fontsLoaded)
+    }
     this.bar = el
-    if (el) { this.observer?.observe(el); this.dirty() }
+    if (!el) return
+    document.fonts?.addEventListener('loadingdone', this.fontsLoaded)
+    this.observer?.observe(el)
+    for (const entry of this.entries.values()) if (entry.el && entry.compactAt === undefined) this.observer?.observe(entry.el)
+    this.dirty()
   }
   constructor({ name, slack = keptSlack }: { name: string; slack?: Slack }) {
     this.name = name
     this.slack = slack
-    // A font arriving changes what everything measures.
-    if (typeof document !== 'undefined') document.fonts?.addEventListener('loadingdone', () => this.dirty())
   }
   setMore = (el: HTMLElement | null) => { this.more = el; this.dirty() }
 

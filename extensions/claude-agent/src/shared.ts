@@ -103,7 +103,10 @@ export type SettingSource = (typeof SETTING_SOURCES)[number]
 
 /** A profile's `claudeAgent`: how its Claude Agent threads run. */
 export type ClaudeAgentOptions = {
-  /** How Claude Code asks before using tools: `default` (ask, unless its settings allow), unless the profile says. */
+  /**
+   * How Claude Code asks before using tools (`default`: ask, unless its settings allow). Unset, Settings → Claude Agent's
+   * mode, `auto` unless changed there.
+   */
   permissionMode?: PermissionMode
   /**
    * Which of its settings Claude Code reads, of those it may: `user`, and `project` and `local` once the folder's are

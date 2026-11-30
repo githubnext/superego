@@ -97,7 +97,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   useTabNote(added || removed ? <DiffStat added={added} removed={removed} /> : null, `${added}/${removed}`)
   const choice = changes?.repo ? changes.bases.find((b) => b.base === changes.base) : undefined
   usePaneMention(choice ? { kind: MENTION, id: choice.base, title: changesLabel(choice) } : undefined)
-  // What a button here asked that failed (a file's pane, another base), said under the header.
+  // What a button here asked that failed (a file's pane, another base, Wrap lines), said under the header.
   const [failed, setFailed] = useState<string>()
   const act = useCallback((action: string, params: Record<string, unknown>, what: string) => {
     setFailed(undefined)
@@ -131,7 +131,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
         <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}</PaneNote>
         <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
-        {changes.files.length > 0 && <DiffWrapToggle />}
+        {changes.files.length > 0 && <DiffWrapToggle onError={setFailed} />}
       </PaneHeader>
       {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
       {changes.files.length

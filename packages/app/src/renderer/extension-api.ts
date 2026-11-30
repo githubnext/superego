@@ -39,8 +39,6 @@ export type BehaviourSlot =
   | 'sidebar.heading'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
-  /** At the end of a thread's transcript, after its last message (what waits on the user, `asks`, comes after it). */
-  | 'transcript.end'
   /** In a thread's details (⌘I), after what the core says of it: what an extension knows of the thread. Draw a `<h5>` and a `<dl>`, or nothing. */
   | 'details.section'
   /** Beside a file being edited: a file tree, an outline. `open` shows another file there (`beside`: in a pane of its own). */
@@ -70,7 +68,6 @@ export type SlotProps = {
   'thread.menu': { machine: MachineEntry; thread: ThreadInfo }
   'sidebar.heading': Record<string, never>
   'composer.above': { machine: MachineEntry; thread: ThreadInfo }
-  'transcript.end': { machine: MachineEntry; thread: ThreadInfo }
   'details.section': { machine: MachineEntry; thread: ThreadInfo }
   'editor.side': EditorSlotProps
   'editor.bar': EditorSlotProps
@@ -415,7 +412,11 @@ export type PaneSuggestion = {
   params?: Record<string, Json>
   /** What it's called: `#142`, `Browser`, `Changes`. */
   title: string
-  /** A few words more, under the title when it leads: `localhost:5173`, `3 files +25 −5`. */
+  /**
+   * A few words more, under the title when it leads: `localhost:5173`, `3 files +25 −5`. Taken again only once what it
+   * draws changes (its text, and its elements' types and plain props): an element's object or callback props are kept
+   * as first given, so give it what it shows as plain values.
+   */
   detail?: ReactNode
   /** Its glyph; unset, its kind's. */
   icon?: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>

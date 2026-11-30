@@ -10,6 +10,7 @@ import type { ConversationView } from '@earendil-works/pi-durable'
 import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, PROTOCOL_VERSION, versionOf, type ActionInfo, type ActionLogEntry, type AuthEvent, type Hello, type ModelCatalog, type Notifications, type ProviderAuthInfo, type RpcPeer, type ThreadInfo, type SettingsSnapshot } from '@superego/protocol'
 import { MemorySettingsStore } from '@superego/settings'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
+import { dropStale, type ThreadMeta } from '../src/host.ts'
 import { until } from './until.ts'
 
 // Only the scripted model, whatever keys the machine running the tests has.
@@ -415,7 +416,8 @@ describe('record and replay', () => {
     await peer.call('pane.resize', { thread: thread.id, width: 0.42 })
     await peer.call('pane.resize', { thread: thread.id, width: 0.6, last: true })
     await peer.call('pane.resize', { thread: thread.id, pane: folder.id, width: 0.3 })
-    await expect(peer.call('pane.resize', { thread: thread.id, pane: folder.id, width: 0.25, last: true })).rejects.toMatchObject({ kind: 'invalid' })
+    // An older window still sends `last` for its last pane: told to update.
+    await expect(peer.call('pane.resize', { thread: thread.id, pane: folder.id, width: 0.25, last: true })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('This window is older than the machine\'s Superego') })
     await peer.call('pane.move', { thread: thread.id, pane: folder.id, to: 0 })
     expect(await current()).toMatchObject({ width: 0.42, lastWidth: 0.6 })
     expect((await current()).panes?.find((p) => p.id === folder.id)).toEqual(expect.objectContaining({ width: 0.3 }))
@@ -431,6 +433,14 @@ describe('record and replay', () => {
     const note = await peer.call<{ params: unknown }>('pane.open', { thread: thread.id, kind: 'editor', params: '{"path": "a.md"}' })
     expect(note.params).toEqual({ path: 'a.md' })
     await close()
+  })
+
+  it("drops a pane's width kept apart while it was last, which older daemons kept: nothing reads it now", () => {
+    const meta = { title: '', cwd: dir, createdAt: 0, lastWidth: 0.6, panes: [{ id: 'a', kind: 'diff', width: 0.3, lastWidth: 0.5 }, { id: 'b', kind: 'folder' }] } as ThreadMeta
+    expect(dropStale(meta)).toBe(true)
+    // The thread's own, alone, is still its own.
+    expect(meta).toEqual({ title: '', cwd: dir, createdAt: 0, lastWidth: 0.6, panes: [{ id: 'a', kind: 'diff', width: 0.3 }, { id: 'b', kind: 'folder' }] })
+    expect(dropStale(meta)).toBe(false)
   })
 
   it("reads and writes a thread's files: relative to its folder, or anywhere else on its machine", async () => {

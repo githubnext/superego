@@ -2,7 +2,8 @@
 // the window draws it at the transcript's end with the agent's questions, and above the composer a line about it. And
 // the same question in a pane the agent opened at the site, where its page would load (SiteAskGate). Allow lets the
 // agent use it in this thread, Always allow in every thread (Settings → Site permissions lists it; a deliberate pick),
-// Don't allow keeps it from asking again here; what's typed in the composer doesn't allow it, telling the agent why.
+// Don't allow keeps it from asking again here; what's typed in the composer says no to this ask only, telling the agent
+// why (it asks again if it comes back to the site).
 // Either place answers it, in a window or on a phone. And files the agent would put into a page on another site, asked
 // each time: the files in full, Allow or Don't allow.
 import { useState } from 'react'
@@ -34,7 +35,7 @@ export function useBrowserAsks({ machine, thread }: { machine: MachineEntry; thr
     return {
       id: ask.id, at: ask.at, kind: 'permission',
       // Its site and files as written, not Markdown.
-      question: <>{askLine(ask)}</>, line: askLine(ask),
+      question: <span className="superego-selectable">{askLine(ask)}</span>, line: askLine(ask),
       detail: (
         <div className="browser-ask-detail">
           {ask.files

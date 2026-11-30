@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { Pane, ThreadInfo } from '@superego/protocol'
 import { fakeMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import git from '../src/daemon.ts'
@@ -15,7 +15,7 @@ import { CHANGES, DIFF, PATCHES } from '../src/shared.ts'
 
 let daemon: TestDaemon | undefined
 let ui: TestWindow | undefined
-afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon?.close(); daemon = undefined })
+afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon?.close(); daemon = undefined; vi.restoreAllMocks() })
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -105,6 +105,10 @@ it('wraps long lines from Wrap lines in its header, remembered as the app\'s set
     [PATCHES]: () => ({ patches: [{ patch: `@@ -1 +1 @@\n-short\n+${long}` }] }),
   } as never })
   ui = await mountUi({ extensions: [gitUi], machines: [machine] })
+  // The app's settings, failing to change once `failing`.
+  let failing = false
+  const dispatch = ui.registry.router.dispatch
+  vi.spyOn(ui.registry.router, 'dispatch').mockImplementation((action, ...rest) => failing && action === 'app.settings.set' ? Promise.reject(new Error('The disk is full.')) : dispatch(action, ...rest))
   let pane = await ui.render({ pane: { kind: 'diff', id: 'changes' } })
   const box = () => pane.container.querySelector<HTMLInputElement>('.diffs-wrap input')
   const overflow = () => $('diffs-container')?.shadowRoot?.querySelector('pre')?.getAttribute('data-overflow')
@@ -122,4 +126,16 @@ it('wraps long lines from Wrap lines in its header, remembered as the app\'s set
   expect(box()!.checked).toBe(true)
   box()!.click()
   await ui.until(() => overflow() === 'scroll', 'unwrapped')
+
+  // Failing, it's said under the header with the pane's other failures: not in the checkbox's label (where selecting
+  // it would toggle it), nor in the item, which may be in the ··· by then.
+  failing = true
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  box()!.click()
+  await ui.until(() => Boolean(pane.container.querySelector('.git-failed')), 'the failure said')
+  const failed = pane.container.querySelector('.git-failed')!
+  expect(failed.textContent).toBe("Couldn't wrap lines: The disk is full.")
+  expect(failed.getAttribute('role')).toBe('alert')
+  expect(failed.closest('label, .pane-item, .pane-header')).toBeNull()
+  expect(error).toHaveBeenCalledWith('diffs: wrapping lines failed:', expect.any(Error))
 })

@@ -211,7 +211,8 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     description: "Set how wide the thread's own column (no `pane`) or a pane's is, as a factor of the window's width (0.42): the same proportion in any window. `last`: the thread's width alone (no panes beside it), which left as it is takes the row; not for a pane. No `width`: back to its default.",
     params: obj({ thread: str(), pane: opt(str()), width: opt(num({ exclusiveMinimum: 0, maximum: 1 })), last: opt(bool()) }),
     async run({ thread: id, pane, width, last }) {
-      if (pane && last) throw new RpcError('invalid', "`last` is the thread's own width alone: a pane has one width")
+      // A window older than this daemon keeps a pane's width apart while it's last: tell it to update.
+      if (pane && last) throw new RpcError('invalid', "This window is older than the machine's Superego, which keeps one width for a pane: update the app (or restart it, if it's updated already)", { hint: "`last` is the thread's own width alone." })
       let found = !pane
       await threads.updateMeta(id, (meta) => {
         const target: { width?: number; lastWidth?: number } | undefined = pane ? meta.panes?.find((p) => p.id === pane) : meta

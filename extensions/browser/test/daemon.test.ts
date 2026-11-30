@@ -158,8 +158,9 @@ it("asks the user before the agent uses another site, once in the thread: allowe
   await daemon.close()
 })
 
-it("doesn't use a site the user said no to, nor asks again in the thread; Always allow is kept for every thread", async () => {
-  const daemon = await testDaemon({ extensions: [browser], model: [callTool('browser_snapshot', {}), callTool('browser_snapshot', {}), say('No.'), callTool('browser_snapshot', {}), say('Read.')] })
+it("doesn't use a site the user said no to, nor asks again in the thread; words say no this once; Always allow is kept for every thread", async () => {
+  const snapshot = callTool('browser_snapshot', {})
+  const daemon = await testDaemon({ extensions: [browser], model: [snapshot, snapshot, snapshot, say('No.'), snapshot, say('Read.')] })
   const app = await fakeApp(daemon)
   const thread = await daemon.thread()
   const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://example.com/' } })
@@ -176,14 +177,20 @@ it("doesn't use a site the user said no to, nor asks again in the thread; Always
   shell.close()
   // Words go with a no only: they tell the agent why, or what to do instead.
   await expect(daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'allow', message: 'Go ahead.' })).rejects.toMatchObject({ kind: 'invalid_params' })
-  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny', message: 'Use its API instead.' })
+  // Typed words (a "yes, but…" too) say no to this ask only: the agent hears them, and the site is asked about again.
+  const typed = asks.value[0]!.id
+  await daemon.dispatch(ANSWER, { id: typed, answer: 'deny', message: 'Yes, but log in first.' })
+  await asks.until((list) => list.length === 1 && list[0]!.id !== typed, 'asked again')
+  // Don't allow: no for the thread, asked no more.
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny' })
   await daemon.idle(thread.id)
-  const [first, second] = await results(daemon, thread.id)
+  const [first, second, third] = await results(daemon, thread.id)
   expect(first).toMatchObject({ isError: true })
-  expect(first!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
-  expect(first!.content?.[0]?.text).toContain('They said: "Use its API instead."')
+  expect(first!.content?.[0]?.text).toContain("The user didn't let the agent use example.com this time.")
+  expect(first!.content?.[0]?.text).toContain('They said: "Yes, but log in first."')
   expect(second!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
-  expect(asks.seen.filter((list) => list.length).length).toBe(1)
+  expect(third!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
+  expect(asks.seen.filter((list) => list.length).map((list) => list[0]!.id)).toEqual([typed, expect.not.stringMatching(typed)])
   // Always, in another thread: kept, and asked no more.
   const other = await daemon.thread()
   const pane2 = await daemon.call<Pane>('pane.open', { thread: other.id, kind: 'browser', params: { url: 'https://example.com/' } })
