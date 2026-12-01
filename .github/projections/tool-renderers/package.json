@@ -9,7 +9,7 @@
     "test": "npm test --workspaces --if-present"
   },
   "dependencies": {
-    "@githubnext/projections": "https://github.com/githubnext/projections/releases/download/v0.2.0/githubnext-projections-0.2.0.tgz",
+    "@githubnext/projections": "https://github.com/githubnext/projections/releases/download/v0.3.0/githubnext-projections-0.3.0.tgz",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

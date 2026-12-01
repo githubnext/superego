@@ -32,5 +32,8 @@
       ".github/projections/tool-renderers/blast-radius/vite.config.ts",
       ".github/projections/tool-renderers/shared/src"
     ]
+  },
+  "presentation": {
+    "changesOnly": false
   }
 }

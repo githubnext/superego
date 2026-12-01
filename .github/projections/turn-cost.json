@@ -29,5 +29,8 @@
       ".github/projections/tool-renderers/turn-cost/vite.config.ts",
       ".github/projections/tool-renderers/shared/src"
     ]
+  },
+  "presentation": {
+    "changesOnly": false
   }
 }

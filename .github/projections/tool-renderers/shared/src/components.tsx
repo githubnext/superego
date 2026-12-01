@@ -48,20 +48,26 @@ export function Chip({item, selected, onSelect, emphasis, marked, fill = true, p
         alignItems: 'center',
         gap: token.space(1),
         maxWidth: '100%',
-        padding: `${token.space(1)} ${token.space(2)}`,
+        padding: `0 ${token.space(2)}`,
         borderRadius: token.radius('sm'),
         border: `${token.var('border-width')} solid ${token.color('border')}`,
         ...(changed ? {} : {background: token.color('surface-raised')}),
         color: token.color('fg'),
         fontFamily: token.var('font-family'),
-        fontSize: token.fontSize('sm'),
+        // The kit's pill type: a label of this size and line height pads to whole pixels on the space scale.
+        fontSize: token.fontSize('xs'),
+        lineHeight: token.var('line-height'),
         cursor: 'pointer',
         textAlign: 'start',
       }}
     >
       {palette && category && <Swatch palette={palette} category={category} />}
-      <Text tone={quiet ? 'muted' : 'default'}><Identifier className="pk-diff-text" truncate>{item.label}</Identifier></Text>
-      {children}
+      {/* Each run of text is a label centred on its capitals (`pk-label`), so the pill is whole pixels high. */}
+      {/* Cut short by the label, not the identifier: an inline-block that hides its overflow takes the line's baseline with it. */}
+      <span className="pk-label" style={{minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: token.color(quiet ? 'fg-muted' : 'fg')}}>
+        <Identifier className="pk-diff-text">{item.label}</Identifier>
+        {children !== undefined && children !== null && children !== false && <> {children}</>}
+      </span>
       {said && <StatusTab change={item.row} emphasis={emphasis} />}
     </button>
   )
