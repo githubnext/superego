@@ -4,13 +4,13 @@
 // Anthropic credential reached it), then points it at the mock with a key of the mock's, in a config folder of its own.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { LiveState } from '@earendil-works/pi-durable'
 import { PROTOCOL_VERSION, type ModelCatalog, type ThreadInfo } from '@superego/protocol'
-import { defineDaemonExtension, type ToolCallRecord } from '@superego/daemon'
+import { defineDaemonExtension, trusted, type ToolCallRecord } from '@superego/daemon'
 import { githubExtension } from '@superego/github/daemon'
 import type { GithubFacts } from '@superego/github/shared'
 import { testDaemon, type TestDaemon } from '@superego/sdk/testing'
@@ -41,7 +41,18 @@ const profileOf = (claudeAgent?: object, prompt?: string) => ({
 
 // The tests' folders, where no one but this user can write all the way up: Claude Code reads `.mcp.json` from every
 // folder above its own too, so a folder's settings under a shared one (the system's /tmp) can't be allowed (project.ts).
-const SCRATCH = join(import.meta.dirname, '..', 'node_modules', '.tmp')
+// The package's own, unless the checkout is under such a folder (/tmp, say): then the temporary folder, where it's the
+// user's own (macOS), else the user's cache.
+const SCRATCH = (() => {
+  const candidates = [join(import.meta.dirname, '..', 'node_modules', '.tmp'), tmpdir(), join(homedir(), '.cache', 'superego-tests')]
+  const ownAllUp = (dir: string): boolean => trusted(dir) && (dirname(dir) === dir || ownAllUp(dirname(dir)))
+  for (const candidate of candidates) {
+    mkdirSync(candidate, { recursive: true })
+    const dir = realpathSync(candidate)
+    if (ownAllUp(dir)) return dir
+  }
+  throw new Error(`No folder for these tests that only this user can write to all the way up: not ${candidates.join(', ')}`)
+})()
 const scratch = (prefix: string) => { mkdirSync(SCRATCH, { recursive: true }); return mkdtempSync(join(SCRATCH, prefix)) }
 
 /** An extension that answers Claude Code for the user, given what waits: refused, as the user's consent. */
