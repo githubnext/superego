@@ -3,10 +3,11 @@
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, waitingForSignIn, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
-import { ArrowCounterClockwiseIcon, Button, CheckIcon, CornersInIcon, FileIcon, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, XIcon } from '@superego/ui'
+import { ArrowCounterClockwiseIcon, Button, CheckIcon, CornersInIcon, FileIcon, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
+import { useShortcut } from './keys.ts'
 import { divideWork, entryOwner, entryView, extensionTitle, noticeView, sentWithIn, toolGroup, toolOwner, toolRow, toolView, unfoldedTool } from './lookups.ts'
 import { useRejections, useSelection, useShell } from './state.tsx'
 import { Markdown } from './Markdown.tsx'
@@ -445,13 +446,20 @@ function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
       {note.actions?.length ? (
         <div className="notice__actions">
           {note.actions.map((action, index) => (
-            <Button key={index} variant={action.style ?? 'default'} disabled={busy !== undefined} onClick={() => void press(action, index)}>{action.label}</Button>
+            <NoticeButton key={index} action={action} machine={here.machine.id} disabled={busy !== undefined} onClick={() => void press(action, index)} />
           ))}
         </div>
       ) : null}
       {problem && <div className="notice__problem" role="alert">{problem}</div>}
     </div>
   )
+}
+
+/** A notice's button: one that runs an action with keys shows them, as keycaps in its tooltip. */
+function NoticeButton({ action, machine, disabled, onClick }: { action: NoticeAction; machine: string; disabled: boolean; onClick(): void }) {
+  const keys = useShortcut('action' in action ? action.action : '', machine)
+  const button = <Button variant={action.style ?? 'default'} disabled={disabled} onClick={onClick}>{action.label}</Button>
+  return keys ? <Tooltip content={action.label} keys={keys} side="bottom">{button}</Tooltip> : button
 }
 
 /**

@@ -3,7 +3,8 @@
 import { readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { defineDaemonExtension } from '@superego/daemon'
+import { defineAction, defineDaemonExtension } from '@superego/daemon'
+import { obj, opt, str } from '@earendil-works/pi-schema'
 import { callTool, isRunning, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { processesExtension, WAKES } from '../src/daemon.ts'
 import { LIST, TROUBLE, type ProcessInfo } from '../src/shared.ts'
@@ -175,6 +176,52 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     await daemon.dispatch('processes.stop', { id: server.id })
     await daemon.dispatch('processes.stop', { id: gone.id })
     expect(isRunning(server.pid!)).toBe(false)
+    await daemon.close()
+  })
+
+  it('runs a process’s own restart action from its report’s Restart, with the thread told; defined again without it, Processes’ own', async () => {
+    const run = defineDaemonExtension({
+      name: 'run', setup(superego) { superego.action(defineAction({ id: 'run.restart', title: 'Restart', thread: true, params: obj({ thread: opt(str()) }), run: () => null })) },
+    })
+    const daemon = await testDaemon({ extensions: [processes, run], model: [say('Noted.')] })
+    const thread = await daemon.thread()
+    const spec = { owner: { folder: thread.cwd }, name: 'run', command: 'echo up; sleep 0.3; exit 1', ready: 'up', restartAction: 'run.restart' }
+    expect(await daemon.dispatch<ProcessInfo>('processes.define', spec)).toMatchObject({ state: 'idle', restartAction: 'run.restart' })
+    const crash = await daemon.dispatch<ProcessInfo>('processes.restart', { owner: spec.owner, name: 'run' })
+    await daemon.until(async () => (await daemon.transcript(thread)).includes('From process [run]'), 'the report', 10_000)
+    const transcript = await daemon.transcript(thread)
+    expect(transcript).toContain(`"action":"run.restart","params":{"thread":"${thread.id}"}`)
+    expect(transcript).not.toContain('"action":"processes.restart"')
+    // Its definition put again without one: gone.
+    const { restartAction: _, ...plainSpec } = spec
+    expect((await daemon.dispatch<ProcessInfo>('processes.define', plainSpec)).restartAction).toBeUndefined()
+    expect((await list(daemon, thread.id)).find((p) => p.id === crash.id)?.restartAction).toBeUndefined()
+    await daemon.close()
+  })
+
+  it('refuses to start or define one while it’s switched off, saying so with `unavailable`', async () => {
+    // Another extension, as Run is: what its dispatch fails with.
+    const caller = defineDaemonExtension({
+      name: 'caller',
+      setup(superego) {
+        superego.method('caller.try', async ({ id, params }) => {
+          try { await superego.dispatch(String(id), params); return 'done' } catch (error) {
+            const { kind, message } = error as { kind?: string; message: string }
+            return `${kind}: ${message}`
+          }
+        })
+      },
+    })
+    const daemon = await testDaemon({ extensions: [processes, caller] })
+    const thread = await daemon.thread()
+    const defined = await daemon.dispatch<ProcessInfo>('processes.define', { thread: thread.id, name: 'dev', command: 'sleep 30' })
+    await daemon.dispatch('settings.set', { key: 'extensions.processes', value: false })
+    const off = 'unavailable: Processes is switched off on this machine: turn it on in Settings → Extensions.'
+    expect(await daemon.call('caller.try', { id: 'processes.define', params: { thread: thread.id, name: 'dev', command: 'sleep 30' } })).toBe(off)
+    expect(await daemon.call('caller.try', { id: 'processes.start', params: { thread: thread.id, command: 'sleep 30' } })).toBe(off)
+    expect(await daemon.call('caller.try', { id: 'processes.restart', params: { id: defined.id } })).toBe(off)
+    await daemon.dispatch('settings.set', { key: 'extensions.processes', value: true })
+    expect(await daemon.call('caller.try', { id: 'processes.define', params: { thread: thread.id, name: 'dev', command: 'sleep 30' } })).toBe('done')
     await daemon.close()
   })
 

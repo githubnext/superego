@@ -183,6 +183,8 @@ export function createWindowRouter() {
     all(machine?: string): ActionInfo[] {
       return [...router.list(), ...(remote.get(APP) ?? []), ...(machine ? remote.get(machine) ?? [] : [])]
     },
+    /** The machine an action of a machine's runs on unless said: the selected thread's. */
+    selectedMachine: (): string | undefined => context?.selection?.machine,
     /** Changes whenever what `all` returns may have. */
     version: () => version,
     onChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },

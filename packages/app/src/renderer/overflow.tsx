@@ -14,7 +14,8 @@
 // laid out (the room left, how far the title's squeezed, each item's natural width: an item that's gone is still drawn,
 // hidden and out of the flow, so it measures as it would be shown), then the attributes that say what's gone, written
 // before the frame is drawn: no flicker. An item that's gone stays mounted where it was, hidden at the bar's end, under
-// the ···: choosing its row clicks it there, so its menu or popover opens from the ···.
+// the ···: choosing its row clicks it there, so its menu or popover opens from the ···. While the ··· is open, its rows
+// follow what's gone as it changes (a control coming on, what an item says), drawn or not by its own component.
 import { createContext, Fragment, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { DotsThreeIcon, IconButton, Menu } from '@superego/ui'
 
@@ -117,6 +118,14 @@ export class Overflow {
   /** Updates in a row that changed what's shown: each measures again, a few at most. */
   private passes = 0
   private observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => this.update())
+  /**
+   * While the ··· is open: what's gone changing under the items (a control turned on or off, what one says), which the
+   * item's own render doesn't always see (a button of its own state inside it), so its row shows it as it is.
+   */
+  private open = false
+  private mutations = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver((records) => {
+    if (records.some((m) => !this.more?.contains(m.target))) this.emit()
+  })
   version = 0
 
   /** A font arriving changes what everything measures. */
@@ -131,12 +140,14 @@ export class Overflow {
     if (el === this.bar) return
     if (this.bar) {
       this.observer?.disconnect()
+      this.mutations?.disconnect()
       document.fonts?.removeEventListener('loadingdone', this.fontsLoaded)
     }
     this.bar = el
     if (!el) return
     document.fonts?.addEventListener('loadingdone', this.fontsLoaded)
     this.observer?.observe(el)
+    if (this.open) this.watchMutations()
     for (const entry of this.entries.values()) if (entry.el && entry.compactAt === undefined) this.observer?.observe(entry.el)
     this.dirty()
   }
@@ -145,6 +156,20 @@ export class Overflow {
     this.slack = slack
   }
   setMore = (el: HTMLElement | null) => { this.more = el; this.dirty() }
+
+  /** The ··· opened or closed: while it's open, its rows follow what changes in the bar. */
+  setOpen = (open: boolean) => {
+    if (open === this.open) return
+    this.open = open
+    if (open) this.watchMutations()
+    else this.mutations?.disconnect()
+  }
+  private watchMutations() {
+    if (!this.bar) return
+    this.mutations?.observe(this.bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled'] })
+    // What changed before it was watched, since the ··· was last drawn.
+    this.emit()
+  }
 
   /**
    * An item's element and what it is, as it's drawn (none: it's gone from the page, or stays): each render, as what it
@@ -368,7 +393,7 @@ export function OverflowMenu({ className = 'titlebar__more', buttonClassName = '
   const always = extra !== undefined && extra !== null && extra !== false
   return (
     <span ref={overflow.setMore} className={className} data-always={always ? '' : undefined}>
-      <Menu.Root onOpenChangeComplete={(open) => {
+      <Menu.Root onOpenChange={overflow.setOpen} onOpenChangeComplete={(open) => {
         // Once the menu's gone and the focus is back: the item's own menu or popover opens where the ··· is.
         if (open || !pending.current) return
         const key = pending.current

@@ -58,6 +58,8 @@
 - Fix Settings sometimes staying out of date after a quick change, such as a provider still showing Sign out after its API key was refused.
 - Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
 - Fix menus not showing the Archive shortcut on a thread's row.
+- Fix a thread's menus and its chips' menus not showing the shortcuts of extensions' items, such as Show processes.
+- Fix a row of a pane's ··· menu staying greyed out after what it runs became available, until the menu was opened again.
 - Extensions (API 5.23): `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
@@ -75,6 +77,7 @@
 - Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
+- Extensions (API 5.37): a process's `restartAction` names your action that restarts it: its Start and Restart show that action's keys and run it. While Processes is switched off, starting or defining one fails with `unavailable`, saying so. A notice's button shows its action's keys.
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.
 
 ## 0.7.0

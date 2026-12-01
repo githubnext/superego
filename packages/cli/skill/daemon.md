@@ -393,12 +393,20 @@ it's a server when given `ready` or `keep` (or once a run prints where it serves
 
 | | |
 |---|---|
-| `processes.start` | start one: `command`, and whose it is (`thread`, `folder` or `owner`); `name` (unique among its owner's), `cwd` (relative to the thread's folder, or the folder), `env`, `kind` (`'server'` or `'task'`), `ready` (text or `/regex/` in its output that says it's up: `starting` till then), `grace` (ms between SIGTERM and SIGKILL), `notify` (`exit`, `failure`, `never`: when its owner thread is woken by its end, by its kind unless given; a folder's wakes the thread last active there), `restart: 'on-failure'`, `keep` (started again after the machine restarts, if it was running). One of that name running: `ifRunning` `'error'` (`busy`), `'keep'` or `'restart'` |
+| `processes.start` | start one: `command`, and whose it is (`thread`, `folder` or `owner`); `name` (unique among its owner's), `cwd` (relative to the thread's folder, or the folder), `env`, `kind` (`'server'` or `'task'`), `ready` (text or `/regex/` in its output that says it's up: `starting` till then), `grace` (ms between SIGTERM and SIGKILL), `notify` (`exit`, `failure`, `never`: when its owner thread is woken by its end, by its kind unless given; a folder's wakes the thread last active there), `restart: 'on-failure'`, `keep` (started again after the machine restarts, if it was running), (1.5) `restartAction` (below). One of that name running: `ifRunning` `'error'` (`busy`), `'keep'` or `'restart'` |
 | `processes.define` | the same, without starting it: an idle one to start later, or a known one's next run changed |
 | `processes.restart`, `processes.stop`, `processes.remove` | by `id`, or `name` and its owner; `remove` forgets one that ended, and its output |
 | `processes.list` | `{ thread }` (its own and its folder's), `{ folder }` or `{ all: true }`: `ProcessInfo[]`; (1.3) a running one's `url`, where its server is: the first web address on the machine or its network its run printed (`http://localhost:5173/`) |
 | `processes.read` | `{ id, since?, lines?, plain?, own? }`: its output (ANSI colours kept unless `plain`) from a byte position, or its last `lines`; `own`, without the line Processes adds as a run ends ("exited with 1"): `{ text, from, end, start, first }` |
 | `processes.wait` | `{ id, for, timeout }`: `for` is `'ready'`, `'exit'`, or text or `/regex/` in this run's output; `timeout` in seconds (600 at most): `{ outcome: 'matched' \| 'ready' \| 'exited' \| 'timeout', process, tail }` |
+
+(API ^5.37) A process an extension keeps for a command of its own (a folder's dev server, restarted with ⌃R) names
+that action as its `restartAction`: wherever the window offers its Start or Restart (the chip's menu, the pane, a
+report), it shows the action's keys and runs it with `{ thread }`, the thread it's offered in, as its keys would
+(while that action is there; else Processes restarts it).
+`processes.restart` and the agent's `process_restart` still restart it themselves. While Processes is switched off on
+the machine, `processes.start`, `define` and `restart` are refused with `unavailable` ("Processes is switched off on
+this machine: turn it on in Settings → Extensions."): say that, not that what you asked for was wrong.
 
 <!-- check: daemon -->
 ```ts

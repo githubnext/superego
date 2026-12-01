@@ -51,6 +51,7 @@ export type ProcessSpec = {
   notify?: Notify
   restart?: 'never' | 'on-failure'
   keep?: boolean
+  restartAction?: string
   by?: ProcessInfo['by']
 }
 
@@ -309,11 +310,13 @@ export class Runner {
       kind: spec.kind ?? kindOf(spec), restart: spec.restart ?? 'never', keep: spec.keep ?? false,
       ...(spec.name ? { name: spec.name } : {}), ...(spec.ready ? { ready: spec.ready } : {}),
       ...(spec.notify ? { notify: spec.notify } : {}), ...(spec.kind ? { kindGiven: true } : {}),
+      ...(spec.restartAction ? { restartAction: spec.restartAction } : {}),
     } satisfies Partial<ProcessRecord>
     if (known) {
       delete known.ready
       delete known.notify
       delete known.kindGiven
+      delete known.restartAction
       Object.assign(known, definition, spec.by ? { by: spec.by } : {})
       return known
     }

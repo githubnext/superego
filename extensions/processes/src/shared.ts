@@ -5,7 +5,7 @@ import type { ExtensionAbout } from '@superego/protocol'
 export const PANE = 'processes'
 
 export const about = {
-  name: 'processes', version: '1.4.0', api: '^5.36', title: 'Processes', group: 'beside',
+  name: 'processes', version: '1.5.0', api: '^5.37', title: 'Processes', group: 'beside',
   description: 'Servers, watchers and long builds a thread starts, run by the machine: their output, and a word when one ends.',
   panes: { [PANE]: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }" },
 } satisfies ExtensionAbout
@@ -77,6 +77,12 @@ export type ProcessInfo = {
   restart: 'never' | 'on-failure'
   /** Started again when the daemon starts after a restart of the machine, if it was running then. */
   keep: boolean
+  /**
+   * (1.5) The action that restarts it, an extension's own (`run.restart`): wherever the window offers its Start or
+   * Restart (the chip's menu, the pane, a report), it shows that action's keys, and runs it as its keys would, with the
+   * thread it's offered in (`{ thread }`), instead of `processes.restart` (still used while that action isn't there).
+   */
+  restartAction?: string
   /** Who started it. */
   by: { thread?: string; extension?: string; user?: true }
   state: ProcessState

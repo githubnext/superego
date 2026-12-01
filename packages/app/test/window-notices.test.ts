@@ -11,6 +11,7 @@ import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk
 import { defineUiExtension, type EntryProps, type SlotProps } from '../src/renderer/extension-api.ts'
 import { HeaderChip } from '../src/renderer/marks.tsx'
 import { ThreadMenuItem } from '../src/renderer/thread-menu.tsx'
+import { keyLabel } from '../src/renderer/keys.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -23,7 +24,7 @@ const checks = defineDaemonExtension({
   setup(superego) {
     api = superego
     superego.action(defineAction({
-      id: 'checks.rerun', title: 'Rerun checks', runs: 'machine', expose: ['ui'], params: obj({ pr: num() }),
+      id: 'checks.rerun', title: 'Rerun checks', runs: 'machine', expose: ['ui'], params: obj({ pr: num() }), keys: 'alt+shift+r',
       run({ pr }) {
         if (pr === 0) throw new RpcError('invalid', 'No such pull request')
         reruns.push(pr)
@@ -36,7 +37,7 @@ const Failed = ({ entry }: EntryProps) => createElement('div', { className: 'che
 const Chip = ({ thread }: SlotProps['header.chips']) => createElement(HeaderChip, {
   title: 'Checks', children: '● 2 failing',
   menu: [
-    createElement(ThreadMenuItem, { key: 'rerun', onClick: () => { void api.threads.notice(thread.id, { text: 'Rerun from the chip.' }) }, children: 'Rerun checks' }),
+    createElement(ThreadMenuItem, { key: 'rerun', keys: 'checks.rerun', onClick: () => { void api.threads.notice(thread.id, { text: 'Rerun from the chip.' }) }, children: 'Rerun checks' }),
     createElement(ThreadMenuItem, { key: 'open', onClick: () => {}, children: 'Open on GitHub' }),
   ],
 })
@@ -114,8 +115,10 @@ it('opens a header chip with a menu as a menu', async () => {
   await ui.until(() => Boolean($('.header__chip--menu')), 'the chip')
   expect($('.header__chip--menu')!.textContent).toBe('● 2 failing')
   await ui.window!.click('.header__chip--menu')
-  await ui.until(() => $$('.superego-menu__item').some((i) => i.textContent === 'Rerun checks'), 'its menu')
-  expect($$('.superego-menu .superego-menu__item').map((i) => i.textContent)).toEqual(['Rerun checks', 'Open on GitHub'])
+  await ui.until(() => $$('.superego-menu__item').some((i) => i.textContent?.startsWith('Rerun checks')), 'its menu')
+  expect($$('.superego-menu .superego-menu__item').map((i) => i.querySelector('.superego-menu__text')?.textContent ?? i.textContent)).toEqual(['Rerun checks', 'Open on GitHub'])
+  // An item's keys, of an action of the thread's machine.
+  expect($$('.superego-menu__item')[0]!.querySelector('.superego-menu__hint')?.textContent).toBe(keyLabel('alt+shift+r'))
   await ui.window!.click('Rerun checks')
   await ui.until(() => $$('.notice').some((n) => n.textContent?.includes('Rerun from the chip.')), 'the item chosen')
 })
@@ -126,12 +129,12 @@ it("puts a header chip's menu in the phone's sheet: its rows after the chip's", 
   await ui.until(() => $('.app.is-narrow .app__mobiletitle-text')?.textContent === 'PR', 'the narrow layout')
   $('.app__mobiletitle')!.click()
   const sheet = () => $('.app__sheet .thread-sheet')
-  await ui.until(() => Boolean(sheet()?.querySelector('[data-item="Rerun checks"]')), "the chip's items in the sheet")
+  await ui.until(() => Boolean(sheet()?.querySelector('[data-item="checks.rerun"]')), "the chip's items in the sheet")
   const rows = [...sheet()!.querySelectorAll<HTMLElement>('[role="group"][aria-label="Thread"] .thread-sheet__item')].map((r) => r.textContent)
   const at = rows.indexOf('● 2 failing')
   expect(at).toBeGreaterThanOrEqual(0)
   expect(rows.slice(at, at + 3)).toEqual(['● 2 failing', 'Rerun checks', 'Open on GitHub'])
-  sheet()!.querySelector<HTMLElement>('[data-item="Rerun checks"]')!.click()
+  sheet()!.querySelector<HTMLElement>('[data-item="checks.rerun"]')!.click()
   await ui.until(() => !sheet(), 'the sheet closed')
   await ui.until(() => $$('.notice').some((n) => n.textContent?.includes('Rerun from the chip.')), 'the item chosen')
 })

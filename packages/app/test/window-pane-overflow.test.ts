@@ -3,11 +3,11 @@
 // to its ··· in their order, then its tabs, then its @ and maximize; its close and title stay. The ··· lists what's gone
 // in the header's order and runs it; widened, everything's back. Laid out by a stand-in for the browser's flex layout
 // (happy-dom lays nothing out): each thing as wide as its words and glyphs, the title squeezed before anything spills.
-import { createElement as h } from 'react'
+import { act, createElement as h, useState } from 'react'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon } from '@superego/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
-import { defineUiExtension, PaneAction, PaneHeader, PaneNote, PaneTabs, usePaneMention, type PaneProps } from '../src/renderer/sdk-ui.ts'
+import { defineUiExtension, PaneAction, PaneHeader, PaneItem, PaneNote, PaneTabs, usePaneMention, type PaneProps } from '../src/renderer/sdk-ui.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -235,4 +235,28 @@ it('stops listening for fonts once a header is gone: a pane closed leaves nothin
   await ui.unmount()
   ui = undefined
   expect(listening.size).toBe(0)
+})
+
+it('keeps the ···’s rows as their items are while it’s open: one that comes on there is chosen', async () => {
+  // A button that comes on by itself (its own state), drawn inside an item: the item isn't drawn again.
+  let turnOn = () => {}
+  function Deploy() {
+    const [on, setOn] = useState(false)
+    turnOn = () => setOn(true)
+    return h('button', { type: 'button', disabled: !on, onClick: () => done.push('deploy') }, 'Deploy')
+  }
+  function DeployPane(_: PaneProps) {
+    return h(PaneHeader, null, h(PaneItem, { label: 'Deploy', priority: 10, children: h(Deploy) }))
+  }
+  const deploys = defineUiExtension({ name: 'deploys', setup: (superego) => { superego.pane('pr', { title: 'PR', component: DeployPane }) } })
+  ui = await mountUi({ window: true, extensions: [deploys], select: { thread: 't' }, machines: [machine()] })
+  await ui.until(() => Boolean(tab()?.querySelector('.pane-item')), 'the header')
+  await resize(60)
+  expect(await openMore()).toContain('Deploy')
+  const row = () => $$('.overflow-menu [role^="menuitem"]').find((r) => rowText(r) === 'Deploy')!
+  expect(row().hasAttribute('data-disabled')).toBe(true)
+  await act(async () => turnOn())
+  await ui.until(() => !row().hasAttribute('data-disabled'), 'the row on, the menu still open')
+  await choose('Deploy')
+  await ui.until(() => done.includes('deploy'), 'Deploy run from the ···')
 })

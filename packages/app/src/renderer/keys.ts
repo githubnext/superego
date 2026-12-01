@@ -19,9 +19,13 @@ export function useActions(machine?: string): ActionInfo[] {
 /** The user's keymap, kept in the app's settings. */
 export const useKeymap = () => useAppSetting<Keymap>(KEYMAP)
 
-/** The label of the shortcut that runs `id` now (one of `machine`'s, given one), for hints in menus and buttons; undefined when it has none. */
+/**
+ * The label of the shortcut that runs `id` now, for hints in menus and buttons; undefined when it has none. One of
+ * `machine`'s, given one, else of the selected thread's machine, where its keys run it.
+ */
 export function useShortcut(id: string, machine?: string): string | undefined {
-  const action = useActions(machine).find((a) => a.id === id)
+  const { router } = useRegistry()
+  const action = useActions(machine ?? router.selectedMachine()).find((a) => a.id === id)
   const [keymap] = useKeymap()
   const keys = action && bound(action, keymap)
   return keys ? keyLabel(keys) : undefined

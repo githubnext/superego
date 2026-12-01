@@ -4,7 +4,7 @@
 // with its runs set apart, a failure seen once shown, a report's card, and what each offers by its kind: a server its
 // Restart, a task its Stop while it runs and a quiet Run again once it's done.
 import { afterEach, expect, it } from 'vitest'
-import { defineUiExtension } from '@superego/app/ui'
+import { defineUiExtension, keyLabel } from '@superego/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import processes from '../src/ui.tsx'
 import { LIST, OUTPUT, PANE, READ, REPORT, TROUBLE, type ProcessInfo } from '../src/shared.ts'
@@ -124,4 +124,48 @@ it('offers by its kind: a server Stop and Restart, a running task only Stop, a f
   await ui.until(() => document.body.textContent!.includes('Stop pnpm release'), 'its menu')
   const items = [...document.querySelectorAll('.superego-menu__item')].map((i) => i.textContent)
   expect(items).toEqual(['Show processes', 'Restart pnpm test --watch', 'Stop pnpm release', 'Restart pnpm test --watch', 'Run again pnpm build'])
+})
+
+it('offers one with its own restart action by that action: its keys in the chip’s menu and the pane, run with the thread', async () => {
+  const run: ProcessInfo = { ...dev, state: 'failed', exitCode: 1, endedAt: now - 1000, restartAction: 'run.restart' }
+  const fake = fakeMachine({
+    threads: [thread], extensions: ['processes'],
+    values: { [LIST]: { t1: [run] } },
+    actions: [{ id: 'run.restart', title: 'Restart the dev command', runs: 'machine', expose: ['ui', 'cli'], keys: 'ctrl+r', thread: true }],
+    methods: { [READ]: () => ({ text: '', from: 0, end: 0, start: 0, first: 0 }), 'run.restart': () => null, 'processes.seen': () => null },
+  })
+  // Selected: its keys run on its machine.
+  ui = await mountUi({ extensions: [processes], machines: [fake], select: { thread: 't1' } })
+  const ran = () => fake.calls.filter((c) => c.method === 'action.run' && c.params.id === 'run.restart').map((c) => c.params.params)
+  const chip = await ui.render({ slot: 'header.chips', thread: 't1' })
+  await ui.until(() => chip.text().includes('Failed'), 'the chip')
+  await chip.click('Failed')
+  await ui.until(() => document.body.textContent!.includes('Restart pnpm dev'), 'its menu')
+  const item = [...document.querySelectorAll('.superego-menu__item')].find((i) => i.textContent!.startsWith('Restart pnpm dev'))!
+  expect(item.querySelector('.superego-menu__hint')?.textContent).toBe(keyLabel('ctrl+r'))
+  ;(item as HTMLElement).click()
+  await ui.until(() => ran().length === 1, 'run.restart from the menu')
+  expect(ran()[0]).toEqual({ thread: 't1' })
+  // The pane's Restart, in its bar and its row: the same.
+  const pane = await ui.render({ pane: { kind: PANE }, thread: 't1' })
+  await ui.until(() => Boolean(pane.find('.processes-bar__buttons')), 'its bar')
+  expect(pane.container.querySelector('.processes-row__actions button[aria-label="Restart"]')).not.toBeNull()
+  await pane.click('Restart')
+  await ui.until(() => ran().length === 2, 'run.restart from the pane')
+  expect(fake.calls.some((c) => c.params?.id === 'processes.restart')).toBe(false)
+  await pane.unmount()
+})
+
+it('restarts one by Processes when its own restart action isn’t on the machine', async () => {
+  const fake = fakeMachine({
+    threads: [thread], extensions: ['processes'],
+    values: { [LIST]: { t1: [{ ...dev, restartAction: 'run.restart' }] } },
+    methods: { [READ]: () => ({ text: '', from: 0, end: 0, start: 0, first: 0 }), 'processes.restart': () => null },
+  })
+  ui = await mountUi({ extensions: [processes], machines: [fake], select: { thread: 't1' } })
+  const pane = await ui.render({ pane: { kind: PANE }, thread: 't1' })
+  await ui.until(() => Boolean(pane.find('.processes-bar__buttons')), 'its bar')
+  await pane.click('Restart')
+  await ui.until(() => fake.calls.some((c) => c.params?.id === 'processes.restart'), 'processes.restart')
+  expect(fake.calls.find((c) => c.params?.id === 'processes.restart')!.params.params).toEqual({ id: 'p_dev' })
 })

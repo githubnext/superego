@@ -6,7 +6,7 @@
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, lit, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, type DaemonApi, type ThreadNotice } from '@superego/daemon'
-import { RpcError, type ThreadInfo } from '@superego/protocol'
+import { RpcError, type NoticeAction, type ThreadInfo } from '@superego/protocol'
 import { isAbsolute, resolve } from 'node:path'
 import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'
@@ -50,6 +50,7 @@ const specFields = {
   notify: opt(oneOf(['exit', 'failure', 'never'] as const)),
   restart: opt(oneOf(['never', 'on-failure'] as const)),
   keep: opt(bool({ description: 'started again after a restart of the machine, if it was running' })),
+  restartAction: opt(str({ minLength: 1, description: 'the action that restarts it (an extension’s own): the window’s Start and Restart run it, with `{ thread }`, and show its keys' })),
 }
 const targetFields = {
   id: opt(str({ description: 'the process' })),
@@ -178,10 +179,17 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         return there.sort((a, b) => b.activeAt - a.activeAt)[0]?.id
       }
       /**
+       * A report's Restart: its own restart action's, given the thread told (as its keys would run it), while there is
+       * one; else Processes'.
+       */
+      const restartOf = (record: ProcessRecord, thread: string): NoticeAction => record.restartAction && superego.actions().some((a) => a.id === record.restartAction)
+        ? { label: 'Restart', action: record.restartAction, params: { thread } }
+        : { label: 'Restart', action: 'processes.restart', params: { id: record.id } }
+      /**
        * A process's end as its thread is told it: a card for the user (`Report`), a server's Restart (a task's end is its
        * result: nothing to restart); the agent, how and its last lines.
        */
-      async function report(id: string): Promise<ThreadNotice | undefined> {
+      async function report(thread: string, id: string): Promise<ThreadNotice | undefined> {
         const record = runner.records.get(id)
         if (!record) return undefined
         const slice = await runner.logOf(record).read(record.start)
@@ -192,7 +200,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         return {
           text: `${linkTo(record)} ${how}${away}.`, kind: REPORT, data,
           agent: `From process ${linkTo(record)}: ${how}${away}.${lines ? `\n\`\`\`\n${lines.replace(/```/g, '`\u200b``')}\n\`\`\`\n(process_logs has the rest.)` : ''}`,
-          ...(record.kind === 'server' ? { actions: [{ label: 'Restart', action: 'processes.restart', params: { id } }] } : {}),
+          ...(record.kind === 'server' ? { actions: [restartOf(record, thread)] } : {}),
         }
       }
       const reports = reporter({
@@ -206,7 +214,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         // A notice each, the last waking the agent (its run takes them all), within the thread's wake budget: past it
         // (or `WAKES` an hour of Processes'), it's shown without waking it, saying so.
         async send(thread, ids) {
-          const notices = (await Promise.all(ids.map(report))).filter((notice): notice is ThreadNotice => Boolean(notice))
+          const notices = (await Promise.all(ids.map((id) => report(thread, id)))).filter((notice): notice is ThreadNotice => Boolean(notice))
           for (const [i, notice] of notices.entries()) {
             const last = i === notices.length - 1
             await superego.threads.notice(thread, { ...notice, ...(last ? { wake: { most: WAKES } } : {}) })
@@ -231,7 +239,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       fromLoaded.catch(() => { /* each action waiting on it fails with it; the failure itself is said by `ready` */ })
 
       // ── Starting, finding, stopping ─────────────────────────────────────────────────────────────────────────────
-      type SpecParams = { owner?: Owner; thread?: string; folder?: string; name?: string; command: string; cwd?: string; env?: Record<string, string>; kind?: ProcessInfo['kind']; ready?: string; grace?: number; notify?: ProcessInfo['notify']; restart?: ProcessInfo['restart']; keep?: boolean }
+      type SpecParams = { owner?: Owner; thread?: string; folder?: string; name?: string; command: string; cwd?: string; env?: Record<string, string>; kind?: ProcessInfo['kind']; ready?: string; grace?: number; notify?: ProcessInfo['notify']; restart?: ProcessInfo['restart']; keep?: boolean; restartAction?: string }
       const ownerOf = (p: { owner?: Owner; thread?: string; folder?: string }): Owner => {
         if (p.owner) return p.owner
         if (p.folder) return { folder: p.folder }
@@ -253,10 +261,17 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           ...(p.name ? { name: p.name } : {}), ...(p.env ? { env: p.env } : {}), ...(p.kind ? { kind: p.kind } : {}), ...(p.ready ? { ready: p.ready } : {}),
           ...(p.grace !== undefined ? { grace: p.grace } : {}), ...(p.notify ? { notify: p.notify } : {}),
           ...(p.restart ? { restart: p.restart } : {}), ...(p.keep !== undefined ? { keep: p.keep } : {}),
+          ...(p.restartAction ? { restartAction: p.restartAction } : {}),
         }
       }
+      /**
+       * Switched off on this machine, it starts and defines nothing: `unavailable`, so a caller (another extension) can
+       * tell it from a definition that's wrong.
+       */
       function refuseOff() {
-        if (superego.settings.get('extensions.processes') === false) throw new RpcError('refused', 'Processes is switched off on this machine (Settings → Extensions).')
+        if (superego.settings.get('extensions.processes') === false) {
+          throw new RpcError('unavailable', 'Processes is switched off on this machine: turn it on in Settings → Extensions.')
+        }
       }
       /** Start one; a live one of its name: an error, kept as it is, or restarted, as `ifRunning` says. */
       async function start(spec: ProcessSpec, ifRunning: 'error' | 'keep' | 'restart' = 'error'): Promise<ProcessRecord> {
@@ -348,7 +363,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       superego.action(defineAction({
         id: 'processes.define', title: 'Define a process', description: 'Put a process, idle, to start later (its Start in the pane); a stopped one’s command changed.',
         expose: ['ui', 'cli'], params: obj(specFields),
-        run: async (params, context) => { await fromLoaded; return answer(runner.define(await specOf(params, byOf(context)))) },
+        run: async (params, context) => { await fromLoaded; refuseOff(); return answer(runner.define(await specOf(params, byOf(context)))) },
       }))
       superego.action(defineAction({
         id: 'processes.restart', title: 'Restart a process', description: 'Start a process again, stopping it first if it runs.',

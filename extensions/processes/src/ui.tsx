@@ -5,14 +5,15 @@
 // a server's Restart under it); `process:<id>` links open it in the pane; the process_* tools have rows.
 //
 // What each offers goes by its kind: a server (meant to stay up) its Stop and Restart while up, its Restart once it
-// died; a task (runs to completion) its Stop while it runs, and once it's done, a quiet Run again in the pane.
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+// died; a task (runs to completion) its Stop while it runs, and once it's done, a quiet Run again in the pane. One
+// that names its restart action (an extension's own: Run's ⌃R) shows that action's keys where it's offered, and runs it.
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import {
-  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneMention, useRegistry, useValue,
+  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneMention, useRegistry, useShortcut, useValue,
   type EntryProps, type MachineEntry, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
 import {
-  ArrowClockwiseIcon, ArrowDownIcon, Button, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, StopIcon, TerminalIcon, XIcon,
+  ArrowClockwiseIcon, ArrowDownIcon, Button, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
 } from '@superego/ui'
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
@@ -102,23 +103,40 @@ const DOING: Record<string, string> = {
 
 /**
  * Dispatch an action of the pane's, the chip's or a report's: a failure is said in the pane, which `reveal` (a thread,
- * where the pane isn't open: the chip's menu) opens to say it.
+ * where the pane isn't open: the chip's menu) opens to say it. `doing`: what it does, for that, unless `DOING` says.
  */
 function useAct(machine: MachineEntry, reveal?: string) {
   const dispatch = useDispatch()
-  const act = (id: string, params: Record<string, unknown>): void => void dispatch(id, params, { machine: machine.id, source: about.name }).then(
+  const act = (id: string, params: Record<string, unknown>, doing = DOING[id] ?? id): void => void dispatch(id, params, { machine: machine.id, source: about.name }).then(
     () => setFailure(machine.id, undefined),
     (error: Error) => {
       console.error(`processes: ${id}: ${error.message}`)
-      setFailure(machine.id, `Couldn’t ${DOING[id] ?? id}: ${error.message}`)
+      setFailure(machine.id, `Couldn’t ${doing}: ${error.message}`)
       if (reveal && id !== 'pane.open') act('pane.open', { thread: reveal, kind: PANE })
     },
   )
   return act
 }
+type Act = ReturnType<typeof useAct>
+
+/** A button with words, its keys (when it has some) as keycaps in a tooltip saying what it does. */
+const withKeys = (label: string, keys: string | undefined, button: ReactElement) => keys ? <Tooltip content={label} keys={keys} side="bottom">{button}</Tooltip> : button
+
+/**
+ * Start or restart one, in `thread`: by its own restart action, as its keys would run it, else (none, or none on the
+ * machine now: its extension gone) Processes'.
+ */
+function useRestart(machine: MachineEntry, thread: ThreadInfo, act: Act) {
+  const { router } = useRegistry()
+  return (p: Pick<ProcessInfo, 'id' | 'restartAction'>) => {
+    const own = p.restartAction
+    if (own && router.all(machine.id).some((a) => a.id === own)) act(own, { thread: thread.id }, 'start it')
+    else act('processes.restart', { id: p.id })
+  }
+}
 
 /** What went wrong: Processes' own trouble on the machine, and what this window last asked that failed; each dismissable. */
-function Problems({ machine, act }: { machine: MachineEntry; act: ReturnType<typeof useAct> }) {
+function Problems({ machine, act }: { machine: MachineEntry; act: Act }) {
   const trouble = useValue<string | null>(machine, TROUBLE)
   const failure = useFailure(machine.id)
   if (!trouble && !failure) return null
@@ -194,6 +212,7 @@ function chipOf(list: ProcessInfo[]): { state: string; label: string } | undefin
 function ProcessesChip({ machine, thread }: SlotProps['header.chips']) {
   const list = useList(machine, thread)
   const act = useAct(machine, thread.id)
+  const restart = useRestart(machine, thread, act)
   const chip = list && chipOf(list)
   if (!list || !chip) return null
   const show = (id?: string) => act('pane.open', { thread: thread.id, kind: PANE, ...(id ? { params: { id } } : {}) })
@@ -203,7 +222,7 @@ function ProcessesChip({ machine, thread }: SlotProps['header.chips']) {
       {list.filter((p) => live(p.state) || p.state === 'failed' || p.state === 'idle').slice(0, 6).map((p) => {
         const again = againOf(p)
         return again
-          ? <ThreadMenuItem key={p.id} icon={again === 'Start' ? PlayIcon : ArrowClockwiseIcon} onClick={() => act('processes.restart', { id: p.id })}>{again} {shownTitle(p)}</ThreadMenuItem>
+          ? <ThreadMenuItem key={p.id} icon={again === 'Start' ? PlayIcon : ArrowClockwiseIcon} keys={p.restartAction} onClick={() => restart(p)}>{again} {shownTitle(p)}</ThreadMenuItem>
           : <ThreadMenuItem key={p.id} icon={StopIcon} onClick={() => act('processes.stop', { id: p.id })}>Stop {shownTitle(p)}</ThreadMenuItem>
       })}
     </>
@@ -261,7 +280,7 @@ function ProcessesPane({ machine, thread, pane }: PaneProps) {
         {groups.map((group, i) => (
           <div key={i} className="processes-group">
             {group.title && <div className="processes-group__title">{group.title}</div>}
-            {group.items.map((p) => <Row key={p.id} p={p} now={now} selected={p.id === selected.id} onPick={() => pick(p.id)} act={act} />)}
+            {group.items.map((p) => <Row key={p.id} machine={machine} thread={thread} p={p} now={now} selected={p.id === selected.id} onPick={() => pick(p.id)} act={act} />)}
           </div>
         ))}
       </div>
@@ -270,8 +289,12 @@ function ProcessesPane({ machine, thread, pane }: PaneProps) {
   )
 }
 
-function Row({ p, now, selected, onPick, act }: { p: ProcessInfo; now: number; selected: boolean; onPick(): void; act: ReturnType<typeof useAct> }) {
+function Row({ machine, thread, p, now, selected, onPick, act }: {
+  machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; now: number; selected: boolean; onPick(): void; act: Act
+}) {
   const again = againOf(p)
+  const keys = useShortcut(p.restartAction ?? '', machine.id)
+  const restart = useRestart(machine, thread, act)
   return (
     <div role="option" aria-selected={selected} tabIndex={0} className={`processes-row is-${p.state}${selected ? ' is-selected' : ''}`} onClick={onPick}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick() } }} title={p.command}>
@@ -280,12 +303,12 @@ function Row({ p, now, selected, onPick, act }: { p: ProcessInfo; now: number; s
       {p.by.extension && <span className="processes-tag">{p.by.extension}</span>}
       <span className="processes-row__state">
         {p.state === 'idle'
-          ? <Button className="processes-row__start" onClick={(e) => { e.stopPropagation(); act('processes.restart', { id: p.id }) }}>Start</Button>
+          ? withKeys('Start', keys, <Button className="processes-row__start" onClick={(e) => { e.stopPropagation(); restart(p) }}>Start</Button>)
           : stateText(p, now)}
       </span>
       {p.state !== 'idle' && (
         <span className="processes-row__actions" onClick={(e) => e.stopPropagation()}>
-          {again && <IconButton label={again} onClick={() => act('processes.restart', { id: p.id })}><ArrowClockwiseIcon size={13} aria-hidden /></IconButton>}
+          {again && <IconButton label={again} keys={keys} onClick={() => restart(p)}><ArrowClockwiseIcon size={13} aria-hidden /></IconButton>}
           {live(p.state)
             ? <IconButton label="Stop" onClick={() => act('processes.stop', { id: p.id })}><StopIcon size={13} aria-hidden /></IconButton>
             : <IconButton label="Remove" onClick={() => act('processes.remove', { id: p.id })}><XIcon size={13} aria-hidden /></IconButton>}
@@ -296,12 +319,14 @@ function Row({ p, now, selected, onPick, act }: { p: ProcessInfo; now: number; s
 }
 
 /** The selected process: what it runs where (and the page it serves), its buttons, and its output. */
-function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; act: ReturnType<typeof useAct> }) {
+function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; act: Act }) {
   const browser = urlKind(useRegistry(), { machine: machine.id, thread })
   // Seen: its failure no longer marks the thread.
   useEffect(() => { if (p.state === 'failed' && !p.seen) act('processes.seen', { id: p.id }) }, [p.id, p.state, p.seen])
   const home = p.cwd.replace(/^\/(Users|home)\/[^/]+/, '~')
   const again = againOf(p)
+  const keys = useShortcut(p.restartAction ?? '', machine.id)
+  const restart = useRestart(machine, thread, act)
   return (
     <div className="processes-selected">
       <div className="processes-bar">
@@ -310,9 +335,11 @@ function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: 
         <span className="processes-bar__buttons">
           {again && (
             // A task's Run again is quiet: what it came to is its result, running it again only sometimes wanted.
-            <Button variant={again === 'Run again' ? 'ghost' : 'default'} onClick={() => act('processes.restart', { id: p.id })}>
-              {again === 'Start' ? <PlayIcon size={12} aria-hidden /> : <ArrowClockwiseIcon size={12} aria-hidden />}{again}
-            </Button>
+            withKeys(again, keys, (
+              <Button variant={again === 'Run again' ? 'ghost' : 'default'} onClick={() => restart(p)}>
+                {again === 'Start' ? <PlayIcon size={12} aria-hidden /> : <ArrowClockwiseIcon size={12} aria-hidden />}{again}
+              </Button>
+            ))
           )}
           {live(p.state)
             ? <Button onClick={() => act('processes.stop', { id: p.id })}><StopIcon size={12} aria-hidden />Stop</Button>
