@@ -148,8 +148,8 @@ import type { ExtensionAbout } from './app.ts'
  * `HomeSection`s of `HomeRow`s (`useHomeAsk` for a row's ask); the `thread.lead` slot, at the head of a transcript.
  * 5.36: Processes (1.4) tells a server from a task: `kind` (`server`, meant to stay up; `task`, run to completion) on
  * `processes.start` and `processes.define` and in each `ProcessInfo`, inferred when left out; `notify` unset goes by it.
- * 5.37: Processes (1.5): a process's `restartAction` (an extension's action that restarts it: the window's Start and
- * Restart run it, with `{ thread }`, and show its keys); `processes.start`, `define` and `restart` refused with
+ * 5.37: Processes (1.5): a process's `restartAction` (an extension's own action that restarts it: the window's Start
+ * and Restart run it, with `{ thread }`, and show its keys; refused with `forbidden` from anyone else); `processes.start`, `define` and `restart` refused with
  * `unavailable` while Processes is switched off. A notice's button that runs an action shows its keys.
  * 5.38: browser driving into frames run apart from the page (another site's, in a process of their own): the daemon
  * half's `PageSession.frames()` lists them (`PageFrame`), `send(method, params, { frame })` sends a command to one, and

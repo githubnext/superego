@@ -13,7 +13,7 @@ import { reporter, BATCHING, type Batching } from './reports.ts'
 import { checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
 import {
   about, ended, endedHow, LIST, linkTo, live, MENTION, notifyOf, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
-  lastLine, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
+  lastLine, mayRestartWith, ownRestart, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
 } from './shared.ts'
 
 /** What ended is removed after this long. */
@@ -50,7 +50,7 @@ const specFields = {
   notify: opt(oneOf(['exit', 'failure', 'never'] as const)),
   restart: opt(oneOf(['never', 'on-failure'] as const)),
   keep: opt(bool({ description: 'started again after a restart of the machine, if it was running' })),
-  restartAction: opt(str({ minLength: 1, description: 'the action that restarts it (an extension’s own): the window’s Start and Restart run it, with `{ thread }`, and show its keys' })),
+  restartAction: opt(str({ minLength: 1, description: 'the action that restarts it, given only by an extension and only one of its own (`<name>.…`): the window’s Start and Restart run it, with `{ thread }`, and show its keys' })),
 }
 const targetFields = {
   id: opt(str({ description: 'the process' })),
@@ -182,9 +182,12 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
        * A report's Restart: its own restart action's, given the thread told (as its keys would run it), while there is
        * one; else Processes'.
        */
-      const restartOf = (record: ProcessRecord, thread: string): NoticeAction => record.restartAction && superego.actions().some((a) => a.id === record.restartAction)
-        ? { label: 'Restart', action: record.restartAction, params: { thread } }
-        : { label: 'Restart', action: 'processes.restart', params: { id: record.id } }
+      const restartOf = (record: ProcessRecord, thread: string): NoticeAction => {
+        const own = ownRestart(record)
+        return own && superego.actions().some((a) => a.id === own)
+          ? { label: 'Restart', action: own, params: { thread } }
+          : { label: 'Restart', action: 'processes.restart', params: { id: record.id } }
+      }
       /**
        * A process's end as its thread is told it: a card for the user (`Report`), a server's Restart (a task's end is its
        * result: nothing to restart); the agent, how and its last lines.
@@ -248,6 +251,11 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       }
       async function specOf(p: SpecParams, by: ProcessInfo['by']): Promise<ProcessSpec> {
         const owner = ownerOf(p)
+        if (p.restartAction && !mayRestartWith(p.restartAction, by)) {
+          throw new RpcError('forbidden', by.extension
+            ? `restartAction must be an action of ${by.extension}'s own (${by.extension}.<name>), not ${p.restartAction}.`
+            : 'restartAction is for an extension restarting its own process: it can\'t be given from the command line or a thread.')
+        }
         let base: string
         if ('folder' in owner) base = owner.folder
         else if ('thread' in owner) {

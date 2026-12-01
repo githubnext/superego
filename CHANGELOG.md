@@ -31,7 +31,6 @@
 - A process's report and the agent's process steps in the thread are one line each (how it went, a failure's last line); click to see the output.
 - Finished one-off processes, such as a build or a script, no longer offer Restart; the Processes pane offers Run again.
 - A process's output no longer starts with the shell saying it has no job control (bash, and `sh` on Linux), nor ends with bash's "logout".
-- On Linux, a Superego started from one of the service's agents or processes (a second instance, say) now restarts itself instead of stopping.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - A narrow pane keeps its title readable: its header's buttons shrink to icons, then move into a ··· menu, and come back as it widens. The Browser pane's toolbar does the same.
@@ -72,6 +71,7 @@
 - Fix a thread's menus and its chips' menus not showing the shortcuts of extensions' items, such as Show processes.
 - Fix a row of a pane's ··· menu staying greyed out after what it runs became available, until the menu was opened again.
 - Fix a pane you open (from ⌘P, the pane menu or a new file) sometimes not taking the focus on a busy machine.
+- Fix Superego on Linux stopping instead of restarting when it was started from one of its own agents or processes.
 - Extensions (API 5.23): `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
@@ -89,7 +89,7 @@
 - Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
-- Extensions (API 5.37): a process's `restartAction` names your action that restarts it: its Start and Restart show that action's keys and run it. While Processes is switched off, starting or defining one fails with `unavailable`, saying so. A notice's button shows its action's keys.
+- Extensions (API 5.37): a process's `restartAction` names your own action that restarts it: its Start and Restart show that action's keys and run it. While Processes is switched off, starting, defining or restarting one fails with `unavailable`, saying so. A notice's button shows its action's keys.
 - `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.
 
 ## 0.7.0

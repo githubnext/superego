@@ -81,6 +81,7 @@ export type ProcessInfo = {
    * (1.5) The action that restarts it, an extension's own (`run.restart`): wherever the window offers its Start or
    * Restart (the chip's menu, the pane, a report), it shows that action's keys, and runs it as its keys would, with the
    * thread it's offered in (`{ thread }`), instead of `processes.restart` (still used while that action isn't there).
+   * Only an extension's, for an action of its own: see `ownRestart`.
    */
   restartAction?: string
   /** Who started it. */
@@ -108,6 +109,16 @@ export type ProcessInfo = {
    */
   url?: string
 }
+
+/**
+ * Whether `action` may restart a process `by` started: only an extension's, for an action in its own namespace
+ * (`<name>.…`). An agent's shell or another extension naming one would make the user's Restart run what they chose.
+ */
+export const mayRestartWith = (action: string, by: ProcessInfo['by']) => Boolean(by.extension && action.startsWith(`${by.extension}.`))
+
+/** A process's own restart action, when it has one it may use (`mayRestartWith`); else Processes' restart is used. */
+export const ownRestart = (p: Pick<ProcessInfo, 'restartAction' | 'by'>) =>
+  p.restartAction && mayRestartWith(p.restartAction, p.by) ? p.restartAction : undefined
 
 /** Where its output stands, in bytes of all it ever wrote: `end` grows; `start` is where its current (or last) run began. */
 export type OutputMark = { end: number; start: number }

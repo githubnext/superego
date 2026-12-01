@@ -18,7 +18,7 @@ import {
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
 import {
-  about, ended, endedHow, lastLine, LIST, live, MENTION, OUTPUT, PANE, READ, REPORT, SCHEME, span, titleOf, TROUBLE,
+  about, ended, endedHow, lastLine, LIST, live, MENTION, OUTPUT, ownRestart, PANE, READ, REPORT, SCHEME, span, titleOf, TROUBLE,
   type OutputMark, type OutputSlice, type ProcessFacts, type ProcessInfo, type ReportData, type ToolDetails,
 } from './shared.ts'
 
@@ -142,8 +142,8 @@ const withKeys = (label: string, keys: string | undefined, button: ReactElement)
  */
 function useRestart(machine: MachineEntry, thread: ThreadInfo, act: Act) {
   const { router } = useRegistry()
-  return (p: Pick<ProcessInfo, 'id' | 'restartAction'>) => {
-    const own = p.restartAction
+  return (p: Pick<ProcessInfo, 'id' | 'restartAction' | 'by'>) => {
+    const own = ownRestart(p)
     if (own && router.all(machine.id).some((a) => a.id === own)) act(own, { thread: thread.id }, 'start it')
     else act('processes.restart', { id: p.id })
   }
@@ -236,7 +236,7 @@ function ProcessesChip({ machine, thread }: SlotProps['header.chips']) {
       {list.filter((p) => live(p.state) || p.state === 'failed' || p.state === 'idle').slice(0, 6).map((p) => {
         const again = againOf(p)
         return again
-          ? <ThreadMenuItem key={p.id} icon={again === 'Start' ? PlayIcon : ArrowClockwiseIcon} keys={p.restartAction} onClick={() => restart(p)}>{again} {shownTitle(p)}</ThreadMenuItem>
+          ? <ThreadMenuItem key={p.id} icon={again === 'Start' ? PlayIcon : ArrowClockwiseIcon} keys={ownRestart(p)} onClick={() => restart(p)}>{again} {shownTitle(p)}</ThreadMenuItem>
           : <ThreadMenuItem key={p.id} icon={StopIcon} onClick={() => act('processes.stop', { id: p.id })}>Stop {shownTitle(p)}</ThreadMenuItem>
       })}
     </>
@@ -307,7 +307,7 @@ function Row({ machine, thread, p, now, selected, onPick, act }: {
   machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; now: number; selected: boolean; onPick(): void; act: Act
 }) {
   const again = againOf(p)
-  const keys = useShortcut(p.restartAction ?? '', machine.id)
+  const keys = useShortcut(ownRestart(p) ?? '', machine.id)
   const restart = useRestart(machine, thread, act)
   return (
     <div role="option" aria-selected={selected} tabIndex={0} className={`processes-row is-${p.state}${selected ? ' is-selected' : ''}`} onClick={onPick}
@@ -339,7 +339,7 @@ function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: 
   useEffect(() => { if (p.state === 'failed' && !p.seen) act('processes.seen', { id: p.id }) }, [p.id, p.state, p.seen])
   const home = p.cwd.replace(/^\/(Users|home)\/[^/]+/, '~')
   const again = againOf(p)
-  const keys = useShortcut(p.restartAction ?? '', machine.id)
+  const keys = useShortcut(ownRestart(p) ?? '', machine.id)
   const restart = useRestart(machine, thread, act)
   return (
     <div className="processes-selected">

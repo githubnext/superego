@@ -403,7 +403,9 @@ it's a server when given `ready` or `keep` (or once a run prints where it serves
 (API ^5.37) A process an extension keeps for a command of its own (a folder's dev server, restarted with ⌃R) names
 that action as its `restartAction`: wherever the window offers its Start or Restart (the chip's menu, the pane, a
 report), it shows the action's keys and runs it with `{ thread }`, the thread it's offered in, as its keys would
-(while that action is there; else Processes restarts it).
+(while that action is there; else Processes restarts it). Only an extension may give one, and only an action of its
+own (`<name>.…`): from the command line, an agent's shell or for another's action, `start` and `define` are refused
+with `forbidden`.
 `processes.restart` and the agent's `process_restart` still restart it themselves. While Processes is switched off on
 the machine, `processes.start`, `define` and `restart` are refused with `unavailable` ("Processes is switched off on
 this machine: turn it on in Settings → Extensions."): say that, not that what you asked for was wrong.

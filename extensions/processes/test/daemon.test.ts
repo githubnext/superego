@@ -3,7 +3,8 @@
 import { readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { defineAction, defineDaemonExtension } from '@superego/daemon'
+import { connectSocket, defineAction, defineDaemonExtension } from '@superego/daemon'
+import { PROTOCOL_VERSION } from '@superego/protocol'
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import { callTool, isRunning, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { processesExtension, WAKES } from '../src/daemon.ts'
@@ -180,13 +181,17 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
   })
 
   it('runs a process’s own restart action from its report’s Restart, with the thread told; defined again without it, Processes’ own', async () => {
+    // Run, as an extension keeping a folder's dev command: it names its own action.
     const run = defineDaemonExtension({
-      name: 'run', setup(superego) { superego.action(defineAction({ id: 'run.restart', title: 'Restart', thread: true, params: obj({ thread: opt(str()) }), run: () => null })) },
+      name: 'run', setup(superego) {
+        superego.action(defineAction({ id: 'run.restart', title: 'Restart', thread: true, params: obj({ thread: opt(str()) }), run: () => null }))
+        superego.method('run.define', (spec) => superego.dispatch('processes.define', spec as Record<string, unknown>))
+      },
     })
     const daemon = await testDaemon({ extensions: [processes, run], model: [say('Noted.')] })
     const thread = await daemon.thread()
     const spec = { owner: { folder: thread.cwd }, name: 'run', command: 'echo up; sleep 0.3; exit 1', ready: 'up', restartAction: 'run.restart' }
-    expect(await daemon.dispatch<ProcessInfo>('processes.define', spec)).toMatchObject({ state: 'idle', restartAction: 'run.restart' })
+    expect(await daemon.call<ProcessInfo>('run.define', spec)).toMatchObject({ state: 'idle', restartAction: 'run.restart', by: { extension: 'run' } })
     const crash = await daemon.dispatch<ProcessInfo>('processes.restart', { owner: spec.owner, name: 'run' })
     await daemon.until(async () => (await daemon.transcript(thread)).includes('From process [run]'), 'the report', 10_000)
     const transcript = await daemon.transcript(thread)
@@ -194,8 +199,44 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     expect(transcript).not.toContain('"action":"processes.restart"')
     // Its definition put again without one: gone.
     const { restartAction: _, ...plainSpec } = spec
-    expect((await daemon.dispatch<ProcessInfo>('processes.define', plainSpec)).restartAction).toBeUndefined()
+    expect((await daemon.call<ProcessInfo>('run.define', plainSpec)).restartAction).toBeUndefined()
     expect((await list(daemon, thread.id)).find((p) => p.id === crash.id)?.restartAction).toBeUndefined()
+    await daemon.close()
+  })
+
+  it('takes a restart action only from an extension, for an action of its own: not from an agent’s shell, the command line or another extension', async () => {
+    const tried = (name: string) => defineDaemonExtension({
+      name, setup(superego) {
+        superego.method(`${name}.try`, async ({ id, params }) => {
+          try { await superego.dispatch(String(id), params as Record<string, unknown>); return 'done' } catch (error) {
+            const { kind, message } = error as { kind?: string; message: string }
+            return `${kind}: ${message}`
+          }
+        })
+      },
+    })
+    const daemon = await testDaemon({ extensions: [processes, tried('run'), tried('other')] })
+    const thread = await daemon.thread()
+    const spec = (restartAction: string) => ({ thread: thread.id, name: 'dev', command: 'sleep 30', restartAction })
+    // An agent in its own shell, as `superego do processes.start --restartAction thread.archive …` would.
+    const shell = await connectSocket(daemon.socket)
+    try {
+      await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+      for (const id of ['processes.start', 'processes.define']) {
+        await expect(shell.peer.call('action.run', { id, params: spec('thread.archive'), exposure: 'cli' }))
+          .rejects.toMatchObject({ kind: 'forbidden', message: expect.stringContaining('restartAction is for an extension') })
+      }
+    } finally { shell.socket.destroy() }
+    // The user's command line, or a window: the same.
+    await expect(daemon.dispatch('processes.define', spec('run.restart'))).rejects.toMatchObject({ kind: 'forbidden' })
+    // Another extension naming Run's action, or the core's.
+    expect(await daemon.call('other.try', { id: 'processes.start', params: spec('run.restart') }))
+      .toBe("forbidden: restartAction must be an action of other's own (other.<name>), not run.restart.")
+    expect(await daemon.call('other.try', { id: 'processes.define', params: spec('thread.archive') })).toMatch(/^forbidden: /)
+    // Nothing was started or defined by any of them.
+    expect(await list(daemon, thread.id)).toEqual([])
+    // Its own: taken.
+    expect(await daemon.call('run.try', { id: 'processes.define', params: spec('run.restart') })).toBe('done')
     await daemon.close()
   })
 

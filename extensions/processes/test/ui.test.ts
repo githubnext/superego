@@ -170,6 +170,24 @@ it('restarts one by Processes when its own restart action isn’t on the machine
   expect(fake.calls.find((c) => c.params?.id === 'processes.restart')!.params.params).toEqual({ id: 'p_dev' })
 })
 
+it('restarts one by Processes when its restart action isn’t its own extension’s: no keys shown, nothing else run', async () => {
+  // Kept before restart actions were checked: a thread's process naming another's action.
+  const theirs: ProcessInfo = { ...dev, by: { thread: 't1' }, restartAction: 'thread.archive' }
+  const fake = fakeMachine({
+    threads: [thread], extensions: ['processes'],
+    values: { [LIST]: { t1: [theirs] } },
+    actions: [{ id: 'thread.archive', title: 'Archive', runs: 'machine', expose: ['ui', 'cli'], keys: 'ctrl+r', thread: true }],
+    methods: { [READ]: () => ({ text: '', from: 0, end: 0, start: 0, first: 0 }), 'processes.restart': () => null, 'thread.archive': () => null },
+  })
+  ui = await mountUi({ extensions: [processes], machines: [fake], select: { thread: 't1' } })
+  const pane = await ui.render({ pane: { kind: PANE }, thread: 't1' })
+  await ui.until(() => Boolean(pane.find('.processes-bar__buttons')), 'its bar')
+  await pane.click('Restart')
+  await ui.until(() => fake.calls.some((c) => c.params?.id === 'processes.restart'), 'processes.restart')
+  expect(fake.calls.some((c) => c.params?.id === 'thread.archive')).toBe(false)
+  expect(document.body.textContent).not.toContain(keyLabel('ctrl+r'))
+})
+
 it('draws a process_* call as one folded line: the process, how it stands, a failure’s last line', async () => {
   ui = await mountUi({ extensions: [processes], machines: [machine([])] })
   const output = 'p_build build (task): failed: exited with 2 after 8s\nerror TS2322: Type string'
