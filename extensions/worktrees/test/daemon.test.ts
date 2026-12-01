@@ -7,8 +7,8 @@ import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
-import { RpcError, type ThreadInfo } from '@superego/protocol'
+import { connectSocket, defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
+import { PROTOCOL_VERSION, RpcError, type ThreadInfo } from '@superego/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import worktrees from '../src/daemon.ts'
 import { MERGED, type Worktree } from '../src/shared.ts'
@@ -145,9 +145,16 @@ it("keeps an unmerged branch when archiving removes its worktree, and deletes it
   await daemon.close()
 })
 
+/** An extension saying a thread's branch was merged, as GitHub does: `teller.merged`. */
+const teller = defineDaemonExtension({
+  name: 'teller',
+  setup(superego) { superego.method('teller.merged', (params) => superego.dispatch(MERGED, params as Record<string, unknown>)) },
+})
+
 it("deletes a branch said merged elsewhere (a squash merge), unless it moved on since; an archived one's at once", async () => {
   repository()
-  const daemon = await open()
+  const daemon = await open([teller])
+  const tell = (params: { thread: string; commit: string }) => daemon.call('teller.merged', params)
   const commit = (path: string, file: string) => {
     writeFileSync(join(path, file), `${file}\n`)
     execFileSync('git', ['-C', path, 'add', file])
@@ -159,7 +166,7 @@ it("deletes a branch said merged elsewhere (a squash merge), unless it moved on 
   const squashed = await start(daemon, { cwd: dir, title: 'Squashed', options: { worktrees: true } })
   const one = treeOf(squashed)!
   const tip = commit(one.path, 'one.md')
-  await daemon.dispatch(MERGED, { thread: squashed.id, commit: tip })
+  await tell({ thread: squashed.id, commit: tip })
   expect(treeOf(await find(daemon, squashed.id))?.merged).toBe(tip)
   expect(await archive(daemon, squashed.id)).toEqual({ notes: { worktrees: `Removed the worktree ${one.path}; branch ${one.branch} deleted (merged).` } })
   expect(git('branch', '--list', one.branch)).toBe('')
@@ -168,7 +175,7 @@ it("deletes a branch said merged elsewhere (a squash merge), unless it moved on 
   const more = await start(daemon, { cwd: dir, title: 'More after', options: { worktrees: true } })
   const two = treeOf(more)!
   const merged = commit(two.path, 'two.md')
-  await daemon.dispatch(MERGED, { thread: more.id, commit: merged })
+  await tell({ thread: more.id, commit: merged })
   commit(two.path, 'after.md')
   expect(await archive(daemon, more.id)).toEqual({ notes: { worktrees: `Removed the worktree ${two.path}; branch ${two.branch} kept: not merged.` } })
 
@@ -177,12 +184,36 @@ it("deletes a branch said merged elsewhere (a squash merge), unless it moved on 
   const three = treeOf(later)!
   const end = commit(three.path, 'three.md')
   expect((await archive(daemon, later.id)).notes.worktrees).toContain('kept: not merged')
-  expect(await daemon.dispatch(MERGED, { thread: later.id, commit: end })).toEqual({ branch: `branch ${three.branch} deleted (merged)` })
+  expect(await tell({ thread: later.id, commit: end })).toEqual({ branch: `branch ${three.branch} deleted (merged)` })
   expect(git('branch', '--list', three.branch)).toBe('')
 
   // A thread without a worktree has nothing to say it of.
   const plain = await start(daemon, { cwd: dir, title: 'Plain' })
-  await expect(daemon.dispatch(MERGED, { thread: plain.id, commit: end })).rejects.toThrow(/no worktree/)
+  await expect(tell({ thread: plain.id, commit: end })).rejects.toThrow(/no worktree/)
+  await daemon.close()
+})
+
+it("takes a branch said merged only from an extension: not from an agent's shell, the command line or a window", async () => {
+  const git = repository()
+  const daemon = await open()
+  const thread = await start(daemon, { cwd: dir, title: 'Unmerged', options: { worktrees: true } })
+  const tree = treeOf(thread)!
+  writeFileSync(join(tree.path, 'work.md'), 'work\n')
+  execFileSync('git', ['-C', tree.path, 'add', 'work.md'])
+  execFileSync('git', ['-C', tree.path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'work'])
+  const tip = execFileSync('git', ['-C', tree.path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  // Its agent, in its own shell: `superego do worktrees.merged --thread … --commit <its tip>`.
+  const shell = await connectSocket(daemon.socket)
+  try {
+    await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+    await expect(shell.peer.call('action.run', { id: MERGED, params: { thread: thread.id, commit: tip }, exposure: 'cli' })).rejects.toMatchObject({ kind: 'not_exposed' })
+    await expect(shell.peer.call('action.run', { id: MERGED, params: { thread: thread.id, commit: tip } })).rejects.toMatchObject({ kind: 'forbidden' })
+  } finally { shell.socket.destroy() }
+  // A window, or the user's command line, as any client.
+  await expect(daemon.dispatch(MERGED, { thread: thread.id, commit: tip })).rejects.toMatchObject({ kind: 'forbidden' })
+  expect(treeOf(await find(daemon, thread.id))?.merged).toBeUndefined()
+  expect((await archive(daemon, thread.id)).notes.worktrees).toContain('kept: not merged')
+  expect(git('branch', '--list', tree.branch)).toContain(tree.branch)
   await daemon.close()
 })
 

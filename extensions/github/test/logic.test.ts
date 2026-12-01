@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import { conversationOf, detailOf, problemOf, prQuery, splitResponse } from '../src/gh.ts'
 import { digest, promptLine } from '../src/digest.ts'
 import { eventsOf, fixText, noticeForAgent, wakes, wakeText } from '../src/events.ts'
-import { backoff, due, INTERVALS } from '../src/schedule.ts'
+import { backoff, due, INTERVALS, lookAgain } from '../src/schedule.ts'
 import { generatedBy, parsePr, prsIn, refOf, road, spell, word, type PrDetail, type PrSummary } from '../src/shared.ts'
 import { failedCheck, prNode } from './fake-gh.ts'
 
@@ -231,4 +231,17 @@ it("reads which files a .gitattributes marks generated, as git matches its patte
   expect(generated('src/api.ts')).toBe(false)
   expect(generated('icon.svg')).toBe(false)
   expect(generatedBy('')('anything')).toBe(false)
+})
+
+it('looks again for a pushed branch’s pull request now and then while its thread is active, not once it’s been idle a day', () => {
+  const now = 10 * 24 * 3600_000
+  const minute = 60_000
+  // Looked at lately: not again yet, unless asked.
+  expect(lookAgain({ asked: false, lookedAt: now - minute, activeAt: now }, now, INTERVALS)).toBe(false)
+  expect(lookAgain({ asked: true, lookedAt: now - minute, activeAt: now }, now, INTERVALS)).toBe(true)
+  // A while since (or never, this run): again, while its thread was active within a day.
+  expect(lookAgain({ asked: false, lookedAt: 0, activeAt: now - 23 * 60 * minute }, now, INTERVALS)).toBe(true)
+  // Idle for a day: left alone, but for asking.
+  expect(lookAgain({ asked: false, lookedAt: 0, activeAt: now - 25 * 60 * minute }, now, INTERVALS)).toBe(false)
+  expect(lookAgain({ asked: true, lookedAt: 0, activeAt: now - 25 * 60 * minute }, now, INTERVALS)).toBe(true)
 })

@@ -21,7 +21,7 @@ import { digest, promptLine } from './digest.ts'
 import { eventsOf, fixText, NOTICED, noticeForAgent, said, wakes, wakeText, type PrEvent } from './events.ts'
 import { fetchAttributes, fetchDiff, fetchFilesPage, fetchPatches, type Rate } from './files.ts'
 import { fetchPrs, ghRunner, ghStatus, GhError, problemOf, prsOfBranch, type Gh } from './gh.ts'
-import { backoff, due, INTERVALS, type Entry, type Intervals } from './schedule.ts'
+import { backoff, due, INTERVALS, lookAgain, type Entry, type Intervals } from './schedule.ts'
 import {
   about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_CAP, FILES_PAGE, generatedBy, INTENTS, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
   SECTION, STATUS, UNWATCH, VIEW_TOOL, WATCH, WATCH_TOOL, watchWord, type ChangedFile, type Conversation, type FilePatch, type FilesPage, type PatchesAnswer, type PrRef, type GhProblem, type GhStatus, type GithubFacts, type GithubState, type How, type NoticeData, type PrDetail, type PrKey, type PrLink,
@@ -448,7 +448,7 @@ export function githubExtension(options: GithubOptions = {}) {
         // Looked at this push already: again only for a branch that had no pull request then, now and then or when asked
         // (one opened on GitHub since shows, and Open pull request goes).
         const was = await state.get(id)
-        if (!upstream || (was?.looked === upstream && !(was.pushed && (asked || Date.now() - (lookedAt.get(id) ?? 0) > intervals.slow)))) return
+        if (!upstream || (was?.looked === upstream && !(was.pushed && lookAgain({ asked, lookedAt: lookedAt.get(id) ?? 0, activeAt: thread.activeAt }, Date.now(), intervals)))) return
         lookedAt.set(id, Date.now())
         let urls: string[]
         try {
@@ -499,7 +499,16 @@ export function githubExtension(options: GithubOptions = {}) {
         const tree = thread.facts?.worktrees as { branch?: string; removed?: boolean } | undefined
         if (!tree?.branch || tree.removed) return
         await loaded
-        for (const link of (await keptOf(thread.id))?.prs ?? []) {
+        const links = (await keptOf(thread.id))?.prs ?? []
+        // Merged on GitHub since it was last asked (archived right after): asked now, briefly, or the branch would stay,
+        // as an archived thread's pull requests aren't asked about again. Past `intervals.archive`, it goes by what's known.
+        const open = links.map((link) => link.key).filter((key) => !['merged', 'closed'].includes(entries.get(key)?.detail?.state ?? ''))
+        if (open.length && !ghProblem) {
+          let waited: ReturnType<typeof setTimeout> | undefined
+          await Promise.race([poll(open), new Promise<void>((done) => { waited = setTimeout(done, intervals.archive) })])
+          clearTimeout(waited)
+        }
+        for (const link of links) {
           const detail = entries.get(link.key)?.detail
           if (detail?.state !== 'merged' || !detail.head) continue
           await superego.dispatch(WORKTREES_MERGED, { thread: thread.id, commit: detail.head })

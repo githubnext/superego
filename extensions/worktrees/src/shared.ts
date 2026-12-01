@@ -10,7 +10,8 @@ export type Worktree = { path: string; branch: string; root: string; removed?: b
 
 /**
  * An action: `{ thread, commit }`, a commit of the thread's branch merged elsewhere (a pull request squashed on GitHub),
- * kept with it as `merged`: archiving deletes the branch when its tip is that commit or comes before it.
+ * kept with it as `merged`: archiving deletes the branch when its tip is that commit or comes before it. Only from an
+ * extension (`superego.dispatch`): refused with `forbidden` from anyone else.
  */
 export const MERGED = 'worktrees.merged'
 

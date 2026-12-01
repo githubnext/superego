@@ -418,6 +418,16 @@ const dev = await superego.dispatch('processes.start', {
 await superego.call('processes.wait', { id: dev.id, for: 'ready', timeout: 60 })
 ```
 
+## Worktrees
+
+The bundled Worktrees extension gives a thread a git worktree of its own (`options: { worktrees: true }`), and as the
+thread is archived removes it, deleting its branch once that's merged into the main branch. A squash or rebase merge on
+a forge leaves the branch looking unmerged: the extension that knows (GitHub, for a pull request it says is merged)
+tells it with `superego.dispatch('worktrees.merged', { thread, commit })`, the merged head, and archiving then deletes
+the branch when its tip is that commit or comes before it (an archived thread's kept branch at once). Only an extension
+may: from the command line, a window or a thread it's refused with `forbidden`, as it would have unmerged work
+deleted on someone's word. Say it only for a merge you've seen.
+
 ## Watching tool calls
 
 `superego.toolCalls(fn)` calls `fn({ thread, call: { id, name, args }, result: { isError, text? } })` after each tool

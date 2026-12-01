@@ -167,7 +167,8 @@ it("says a worktree's branch is pushed with no pull request; once its pull reque
   execFileSync('git', ['init', '-q', '--bare', join(dir, 'origin.git')])
   git(repo, 'remote', 'add', 'origin', join(dir, 'origin.git'))
   const gh = await fakeGh(dir, { login: 'octocat' })
-  daemon = await testDaemon({ extensions: [worktrees, githubExtension({ env: gh.env, intervals: FAST })], dataDir: join(dir, 'data') })
+  // Asked about only when asked: what archiving finds out it asks itself.
+  daemon = await testDaemon({ extensions: [worktrees, githubExtension({ env: gh.env, intervals: { ...FAST, fast: 3_600_000, slow: 3_600_000 } })], dataDir: join(dir, 'data') })
   const thread = await daemon.call<ThreadInfo>('thread.start', { cwd: repo, title: 'Mentions', options: { worktrees: true } })
   const { branch } = thread.facts!.worktrees as { branch: string }
   await writeFile(join(thread.cwd, 'work.md'), 'work\n')
@@ -185,10 +186,10 @@ it("says a worktree's branch is pushed with no pull request; once its pull reque
   await daemon.dispatch(REFRESH, { thread: thread.id })
   await until('attached', (f) => f?.prs[0]?.how === 'branch' && f.prs[0].state === 'open' && !f.pushed, thread)
 
-  // Squash-merged on GitHub: main never has its commit, yet archiving deletes the branch with the worktree.
+  // Squash-merged on GitHub, and archived before the next look: main never has its commit, yet archiving asks, and
+  // deletes the branch with the worktree.
   await gh.set(opened('MERGED'))
-  await daemon.dispatch(REFRESH, { thread: thread.id })
-  await until('merged', (f) => f?.prs[0]?.state === 'merged', thread)
+  expect((await factsOf(thread))!.prs[0]!.state).toBe('open')
   const { notes } = await daemon.call<{ notes: Record<string, string> }>('thread.archive', { thread: thread.id })
   expect(notes.worktrees).toMatch(new RegExp(`branch ${branch} deleted \\(merged\\)\\.$`))
   expect(git(repo, 'branch', '--list', branch)).toBe('')

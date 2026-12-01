@@ -20,10 +20,15 @@ export type Intervals = {
   recheck: number
   /** How long after a thread's run ends its branch is looked at for a pull request (debounced). */
   settle: number
+  /** The longest archiving a thread waits for GitHub to say whether its open pull requests were merged meanwhile. */
+  archive: number
+  /** How long a pushed branch with no pull request is looked at again for one, after its thread was last active. */
+  pushedFor: number
 }
 
 export const INTERVALS: Intervals = {
   tick: 5_000, fast: 30_000, slow: 5 * 60_000, hot: 15 * 60_000, backoff: 60_000, maxBackoff: 30 * 60_000, recheck: 15 * 60_000, settle: 10_000,
+  archive: 5_000, pushedFor: 24 * 3600_000,
 }
 
 /**
@@ -45,3 +50,11 @@ export function due(entry: Entry, now: number, intervals: Intervals): boolean {
 
 /** The wait after a host's `failures`th failure in a row. */
 export const backoff = (failures: number, intervals: Intervals) => Math.min(intervals.backoff * 2 ** Math.max(0, failures - 1), intervals.maxBackoff)
+
+/**
+ * Whether a pushed branch that had no pull request is looked at again for one, by itself: not within `intervals.slow`
+ * of the last look, and not once its thread has been idle `intervals.pushedFor` (a branch left pushed isn't asked about
+ * at every start, forever). Asked (Refresh, a push seen) always.
+ */
+export const lookAgain = ({ asked, lookedAt, activeAt }: { asked: boolean; lookedAt: number; activeAt: number }, now: number, intervals: Intervals) =>
+  asked || (now - lookedAt > intervals.slow && now - activeAt < intervals.pushedFor)

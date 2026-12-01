@@ -259,11 +259,16 @@ export default defineDaemonExtension({
 
     // Merged elsewhere (a pull request squashed on a forge): said by the extension that knows, kept with the thread for
     // archiving to go by. An archived thread whose branch was kept has it settled now.
+    // Only an extension's word (GitHub's, for a pull request GitHub says merged at that head): an agent's shell or the
+    // command line could otherwise say a branch's own tip is merged and have unmerged work deleted. Nothing here can
+    // check it: a squash merge leaves no trace of the branch in the main branch, and the forge has usually deleted the
+    // branch it pushed (pruned from the remote's refs here too).
     superego.action(defineAction({
-      id: MERGED, title: "Say a thread's branch was merged", expose: ['cli'],
-      description: "Say a commit of a thread's branch was merged elsewhere (a pull request squashed or rebased on GitHub, which leaves the branch looking unmerged): archiving then deletes the branch when its tip is that commit or comes before it.",
+      id: MERGED, title: "Say a thread's branch was merged", expose: [],
+      description: "Say a commit of a thread's branch was merged elsewhere (a pull request squashed or rebased on GitHub, which leaves the branch looking unmerged): archiving then deletes the branch when its tip is that commit or comes before it. Extensions only.",
       params: obj({ thread: str(), commit: str({ pattern: '^[0-9a-f]{7,64}$' }) }),
-      async run({ thread: id, commit }) {
+      async run({ thread: id, commit }, context) {
+        if (!context.by) throw new RpcError('forbidden', `Only an extension may say a thread's branch was merged (${MERGED}), not the command line, a window or a thread.`)
         const tree = await state.get(id)
         if (!tree) throw new RpcError('not_found', `Thread ${id} has no worktree of its own`)
         if (tree.merged !== commit) await state.set(id, { ...tree, merged: commit })
