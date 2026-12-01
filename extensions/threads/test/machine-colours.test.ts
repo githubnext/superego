@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Machines named in the sidebar in their colours, on a project's heading and a pinned thread's row; this computer too,
-// where there are several to tell apart.
+// Machines named in the sidebar in their colours, on a project's heading and a pinned thread's row; this computer never,
+// even beside others.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import threads from '../src/ui.tsx'
@@ -26,9 +26,7 @@ it('draws each machine’s name in its colour, wherever the sidebar names it', a
     ],
   })
   await ui.until(() => Boolean(rowOf('Here') && rowOf('Far') && rowOf('Gone')), 'the threads listed')
-  expect(named('.threads-project__head').sort()).toEqual([
-    ['This computer', 'var(--superego-machine-1)'], ['old box', ''], ['workbox', 'var(--superego-machine-4)'],
-  ])
+  expect(named('.threads-project__head').sort()).toEqual([['old box', ''], ['workbox', 'var(--superego-machine-4)']])
   await ui.dispatch('thread.pin', { machine: 'workbox', thread: 'far' })
   await ui.until(() => named('.threads-pinned .superego-list-item').length === 1, 'pinned')
   expect(named('.threads-pinned .superego-list-item')).toEqual([['workbox', 'var(--superego-machine-4)']])

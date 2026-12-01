@@ -85,12 +85,10 @@ function Threads() {
   // order is held for the whole window, so ⌘⇧[ and ⌘⇧] go down the rows as they stand.
   useEffect(() => () => hold(false), [])
 
-  // The machine is a fact about a project, said where it isn't this computer (or there are several to tell apart), in
-  // its colour.
-  const several = machines.length > 1
+  // The machine is a fact about a project, said where it isn't this computer, in its colour.
   const where = (project: Project): ReactNode => project.machine.state !== 'connected'
     ? <><MachineName machine={project.machine} /> · {STATE_WORDS[project.machine.state] ?? 'offline'}</>
-    : several || project.machine.id !== 'local' ? <MachineName machine={project.machine} /> : undefined
+    : project.machine.id !== 'local' ? <MachineName machine={project.machine} /> : undefined
   const whereThread = (project: Project) => { const machine = where(project); return <>{project.name}{machine && <> · {machine}</>}</> }
   const local = machines.find((m) => m.id === 'local')
   const ready = local?.state === 'connected'

@@ -41,8 +41,9 @@
   --superego-selected: oklch(from var(--on) calc(l + clamp(-.048, (.5 - l) * .3, .048)) c h);
 }
 .app__rail { position: relative; flex: none; width: var(--superego-rail); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0 18px; -webkit-app-region: drag; }
-/* Its groups (the sidebars, their threads' dots; the notices and Settings), each in a hairline round it. */
-.app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--superego-line); -webkit-app-region: no-drag; }
+/* Its groups (the sidebars, their threads' dots; the notices and Settings), each in a hairline round it: the frame's
+   grey in light, where the window's line all but vanishes on the ground; the line in dark. */
+.app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px; border-radius: 13px; box-shadow: inset 0 0 0 1px light-dark(var(--superego-border), var(--superego-line)); -webkit-app-region: no-drag; }
 /* In the rail: the sidebars and Settings (RailButton), the open one raised, as the selected row in a sidebar is, its
    icon in the accent. A sidebar's button is on whatever is shown in the window (its own `on`): with Settings shown,
    Settings is. */

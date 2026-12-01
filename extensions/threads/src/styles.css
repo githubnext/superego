@@ -21,6 +21,8 @@
 .threads__empty { padding: var(--superego-space-2) 8px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .threads-project { margin-top: 14px; }
 .threads:not(.is-narrow) .threads-project { margin-top: 20px; }
+/* Folded ones, one after another, close up: the room above a project is for one whose threads show. */
+.threads:not(.is-narrow) .threads-project.is-folded + .threads-project.is-folded { margin-top: 2px; }
 .threads-project__head { display: flex; align-items: center; gap: 4px; padding: 0 2px 2px 8px; min-height: 22px; }
 .threads-project__name { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-align: left; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .threads:not(.is-narrow) .threads-project__name { font-size: var(--superego-text-sm); color: var(--superego-text); }
