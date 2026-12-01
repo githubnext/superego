@@ -7,17 +7,6 @@ import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { spawnGroup, type SpawnedGroup } from '@superego/daemon/sdk'
 
-/**
- * The wrapper: ignores TERM, HUP and INT itself (caught with a no-op, so the command it runs gets them as usual: a
- * caught signal is reset in a child) so that, stopped, it outlives its command long enough to write how it ended; then
- * exits with the command's status. `$1` is the exit file; `$2`, when not empty, a file the shell starts with its stderr
- * in (the command reads it back into the log and puts stderr back: see `shellArgs`), unless there's no such shell to
- * run, which it then says; what's left there (the shell ended before the command began) goes to the log as it ends,
- * less the same lines.
- * The rest is the shell and its arguments.
- */
-const WRAPPER = 'exit_file=$1; startup=$2; shift 2; trap : TERM HUP INT; if [ -n "$startup" ] && [ -x "$1" ]; then "$@" 2>"$startup"; else "$@"; fi; code=$?; if [ -n "$startup" ]; then [ ! -s "$startup" ] || grep -v -e "no job control in this shell" -e "can.t access tty" -e "cannot set terminal process group" -e "^$" "$startup"; rm -f "$startup"; fi; printf \'%s\\n\' "$code" > "$exit_file.tmp" && mv -f "$exit_file.tmp" "$exit_file"; exit "$code"'
-
 /** The user's shell. */
 export function userShell(): string {
   let file = process.env.SHELL
@@ -29,6 +18,25 @@ export function userShell(): string {
 const NO_TERMINAL = ["*'no job control in this shell'*", `*"can't access tty; job control turned off"*`, "*'cannot set terminal process group'*"]
 
 const quoted = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
+
+/**
+ * Shell code that prints what the startup files said in `file` (a shell word), less the lines that aren't theirs:
+ * blank ones (ksh's) and `NO_TERMINAL`. The one filter, for both where it's read: the command's shell, as the command
+ * begins, and the wrapper, for a shell that ended before. Read in the shell itself, no grep the PATH may lack nor an
+ * alias of it.
+ */
+const startupSaid = (file: string) => `while IFS= read -r superego_line || [ -n "$superego_line" ]; do case $superego_line in ''|${NO_TERMINAL.join('|')}) ;; *) printf '%s\\n' "$superego_line" ;; esac; done < ${file}; unset superego_line`
+
+/**
+ * The wrapper: ignores TERM, HUP and INT itself (caught with a no-op, so the command it runs gets them as usual: a
+ * caught signal is reset in a child) so that, stopped, it outlives its command long enough to write how it ended; then
+ * exits with the command's status. `$1` is the exit file; `$2`, when not empty, a file the shell starts with its stderr
+ * in (the command reads it back into the log and puts stderr back: see `shellArgs`), unless there's no such shell to
+ * run, which it then says; what's left there (the shell ended before the command began) goes to the log as it ends,
+ * less the same lines (`startupSaid`).
+ * The rest is the shell and its arguments.
+ */
+const WRAPPER = `exit_file=$1; startup=$2; shift 2; trap : TERM HUP INT; if [ -n "$startup" ] && [ -x "$1" ]; then "$@" 2>"$startup"; else "$@"; fi; code=$?; if [ -n "$startup" ]; then [ ! -s "$startup" ] || { ${startupSaid('"$startup"')}; }; rm -f "$startup"; fi; printf '%s\\n' "$code" > "$exit_file.tmp" && mv -f "$exit_file.tmp" "$exit_file"; exit "$code"`
 
 /**
  * How to run `command` in `shell`: as a login and interactive shell, so the user's PATH and aliases are there as in
@@ -46,9 +54,8 @@ export function shellArgs(shell: string, command: string, startup: string): { ar
   if (name === 'fish') return { args: ['-l', '-i', '-c', `status job-control none; ${command}`], startup: false }
   if (/^(ba|z|k|da|mk)?sh$/.test(name)) {
     const file = quoted(startup)
-    // Read in the shell itself (no grep the PATH may lack, nor an alias of it), then emptied: the wrapper adds what's
-    // left as it ends, for a shell that ended before getting here.
-    const said = `while IFS= read -r superego_line || [ -n "$superego_line" ]; do case $superego_line in ''|${NO_TERMINAL.join('|')}) ;; *) printf '%s\\n' "$superego_line" ;; esac; done < ${file}; : > ${file}; unset superego_line`
+    // Then emptied: the wrapper says what's left as it ends, for a shell that ended before getting here.
+    const said = `${startupSaid(file)}; : > ${file}`
     // `exit` quiet (an alias, on a line before the command's: one on the same line isn't expanded yet): bash says
     // "logout" as a login shell's `exit` ends it, as sh too where sh is bash, a function wouldn't do in its POSIX mode.
     return { args: ['-l', '-i', '-c', `exec 2>&1; ${said}; set +m; trap 'exit 143 2>/dev/null' TERM; alias exit='exit 2>/dev/null'\n${command}`], startup: true }

@@ -34,12 +34,15 @@ describe.skipIf(process.platform === 'win32')('a process started in a shell', ()
     const dir = await mkdtemp(join(tmpdir(), 'processes-spawn-'))
     try {
       const log = join(dir, 'log')
-      for (const file of ['.profile', '.bash_profile', '.zprofile', '.zshrc']) await writeFile(join(dir, file), 'echo "startup broke: $0" >&2\n')
+      // A blank line too, which isn't worth logging.
+      for (const file of ['.profile', '.bash_profile', '.zprofile', '.zshrc']) await writeFile(join(dir, file), 'echo "startup broke: $0" >&2; echo >&2\n')
       const group = await startDetached({ dir, log, cwd: dir, env: { HOME: dir, ZDOTDIR: dir }, grace: 1000, shell, command: 'echo out; false; exit' })
       expect((await group.exited).code).toBe(1)
       const text = await readFile(log, 'utf8')
-      expect(text).toMatch(/startup broke: .*\n(.*\n)*out\n$/)
-      expect(text).not.toMatch(/job control|tty|logout|^\n/m)
+      // From its own first line on: what the system's startup files print to stdout (Ubuntu's bash.bashrc, its sudo
+      // hint) comes before, as it goes; the startup files' stderr is said as the command begins.
+      expect(text.slice(text.indexOf('startup broke: '))).toMatch(/^(startup broke: .*\n)+out\n$/)
+      expect(text).not.toMatch(/job control|tty|logout/)
       expect(existsSync(join(dir, 'startup'))).toBe(false)
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -50,11 +53,11 @@ describe.skipIf(process.platform === 'win32')('a process started in a shell', ()
     const dir = await mkdtemp(join(tmpdir(), 'processes-spawn-'))
     try {
       const log = join(dir, 'log')
-      await writeFile(join(dir, '.profile'), 'echo "giving up" >&2; exit 7\n')
+      await writeFile(join(dir, '.profile'), 'echo "giving up" >&2; echo >&2; exit 7\n')
       const group = await startDetached({ dir, log, cwd: dir, env: { HOME: dir }, grace: 1000, shell: '/bin/sh', command: 'echo out' })
       expect((await group.exited).code).toBe(7)
       const text = await readFile(log, 'utf8')
-      expect(text).toContain('giving up')
+      expect(text.slice(text.indexOf('giving up'))).toBe('giving up\n')
       expect(text).not.toMatch(/job control|tty|out/)
     } finally {
       await rm(dir, { recursive: true, force: true })
