@@ -7,19 +7,19 @@ type Callout = { ring: [cx: number, cy: number, rx: number, ry: number]; asked: 
 
 const callouts: Callout[] = [
   {
-    ring: [190, 195, 125, 62],
+    ring: [168, 240, 118, 78],
     asked: '…hands each part of the work to a thread of its own, four at most at a time, and tells me as each one finishes.',
   },
   {
-    ring: [1145, 282, 300, 62],
+    ring: [1172, 305, 252, 82],
     asked: '…puts decisions on a board for me to answer when I get to them, instead of stopping to ask.',
   },
   {
-    ring: [569, 720, 285, 105],
+    ring: [603, 578, 322, 102],
     asked: "…asks me in the thread only when it can't go on without an answer.",
   },
   {
-    ring: [1145, 600, 300, 150],
+    ring: [1172, 632, 252, 138],
     asked: "…shows a board beside the thread: the plan in waves, how each thread is doing, and what's waiting on me.",
   },
 ]
@@ -121,7 +121,7 @@ export function homeBody(o: { base: string; download: string; repo: string }) {
 <p class="byline">An experimental project by <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></p>
 
 <figure class="shot">
-<picture><source media="(prefers-color-scheme: dark)" srcset="${o.base}screenshot-dark.webp"><img src="${o.base}screenshot-light.webp" alt="The Superego window: a lead thread with its child threads in the sidebar, a question over the composer, and a board of the work beside it" width="2880" height="1800"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="${o.base}screenshot-dark.webp"><img src="${o.base}screenshot-light.webp" alt="The Superego window: a lead thread with its child threads in the sidebar, a question in the thread, and a board of the work beside it" width="2880" height="1800"></picture>
 <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${rings}</svg>
 ${numbers}
 </figure>
