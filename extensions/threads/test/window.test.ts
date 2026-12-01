@@ -291,12 +291,11 @@ it('folds a thread\'s offshoots and a project, steps past them, keeps them folde
   const caret = (el: HTMLElement) => el.querySelector<HTMLElement>('.threads-caret')!
   expect(rowOf('here')!.querySelector('.threads-caret')).toBeNull()
 
-  // Its caret folds the parent's offshoots, summed up at the end of its row: a spinner while one works, then how many
-  // are new (its answer, unread).
+  // Its caret folds the parent's offshoots, summed up on its row: how many are in each state (its answer, new).
   caret(rowOf('parent')!).click()
   await ui.until(() => !rowOf('offshoot'), 'the offshoot folded away')
   expect(titled()).toBe('here')
-  await ui.until(() => rowOf('parent')!.querySelector('.superego-list-item__trailing')?.textContent === '1 new', 'its answer, new, on the parent')
+  await ui.until(() => rowOf('parent')!.querySelector('.threads-rollup')?.textContent === '1 new', 'its answer, new, on the parent')
   expect(JSON.parse(localStorage.getItem('superego.sidebar.folded')!)).toEqual([`thread:local/${parent.id}`])
   // Stepping goes past it.
   rowOf('parent')!.click()
@@ -319,7 +318,7 @@ it('folds a thread\'s offshoots and a project, steps past them, keeps them folde
   caret(section.querySelector('.threads-project__head')!).click()
   await ui.until(() => section.classList.contains('is-folded'), 'the project folded')
   expect(rows().filter((li) => section.contains(li)).map((li) => li.querySelector('.threads__title')?.textContent)).toEqual(['offshoot'])
-  expect(section.querySelector('.threads-project__head .threads-tucked')?.textContent).toBe('1')
+  expect(section.querySelector('.threads-project__head .threads-tucked')?.textContent).toBe('1 idle')
   section.querySelector<HTMLElement>('.threads-project__name')!.focus()
   await ui.key('right')
   await ui.until(() => !section.classList.contains('is-folded') && Boolean(rowOf('parent')), 'unfolded from its name')

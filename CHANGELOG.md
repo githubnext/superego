@@ -29,6 +29,7 @@
 - The sidebar names a project's machine only when it isn't this computer, and folded projects sit close together.
 - The sidebar's order no longer changes as threads work: newest first (by when each thread was started, a project by its first) is the default, and Alphabetical the other choice. Recently active and Needs you first are gone; a list sorted either way now shows newest first.
 - Group by name, in the sidebar's ··· menu, keeps a project on several machines together.
+- A folded thread or project says what's under it: "3 working, 1 idle".
 - Choosing a sort from the sidebar's ··· menu reorders the list at once.
 - Drag the rail's buttons into the order you want; a new button is added at the end. ⌘1–⌘9 follow the rail's order, every button counted.
 - Once a thread's pull request is merged, archive the thread in one click: from the merged notice, beside its pull request in the title bar, or in the pull request's pane. Its worktree's branch is deleted with it, squash merges included.

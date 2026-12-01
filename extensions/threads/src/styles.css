@@ -49,14 +49,14 @@
 /* Wide, a thread's row is two lines: its status and title, then, smaller, what it waits on or when, and its marks. A
    grid: the status, the title (over the end's column too), a pin or a fold's caret; under the title, the end, then the
    marks. (The phone's drawer lays its rows out in app.css.) */
-.threads:not(.is-narrow) .threads-row { height: auto; min-height: 40px; display: grid; grid-template-columns: 18px auto minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 1px 6px;
+.threads:not(.is-narrow) .threads-row { height: auto; min-height: 40px; display: grid; grid-template-columns: 18px minmax(0, max-content) minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 1px 6px;
   padding: 5px 8px 5px calc(6px + var(--depth, 0) * 14px); line-height: 1.3; }
 .threads:not(.is-narrow) .threads-row .superego-list-item__leading { grid-area: 1 / 1; justify-self: center; }
 .threads:not(.is-narrow) .threads-row .superego-list-item__body { display: contents; }
 .threads:not(.is-narrow) .threads-row .threads__title { grid-area: 1 / 2 / 2 / 4; font-weight: 500; white-space: nowrap; }
 .threads:not(.is-narrow) .threads-row .threads__title.is-unread { font-weight: 650; }
 .threads:not(.is-narrow) .threads-row :is(.threads__pin, .threads-caret) { grid-area: 1 / 4; justify-self: end; }
-.threads:not(.is-narrow) .threads-row .superego-list-item__trailing { grid-area: 2 / 2; justify-self: start; font-size: var(--superego-text-xs); color: var(--superego-muted); }
+.threads:not(.is-narrow) .threads-row .superego-list-item__trailing { grid-area: 2 / 2; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .threads:not(.is-narrow) .threads-row .threads__more { grid-area: 2 / 3 / 3 / 5; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); }
 .threads:not(.is-narrow) .threads-row .threads-pinned__where::before { content: '· '; }
 /* A machine that isn't connected: its rows the last thing known, at half strength, their spinners still. */
@@ -71,9 +71,11 @@
 @media (hover: none) { .threads-caret { opacity: 1; } }
 .threads-project.is-folded > .threads-project__head > .threads-caret svg, .superego-list-item.is-folded .threads-caret svg { transform: none; }
 .threads-tucked { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: var(--superego-text-xs); font-weight: 400; color: var(--superego-faint); font-variant-numeric: tabular-nums; }
-.threads-rollup { display: inline-flex; align-items: center; gap: 4px; }
-.threads-rollup__spin { font-size: 12px; }
-.threads-rollup__new { color: var(--superego-accent); font-weight: 500; }
+.threads-rollup { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-rollup__sep { margin: 0 4px; }
+.threads-rollup__part.is-question, .threads-rollup__part.is-permission { color: var(--superego-status-blocked-text); font-weight: 500; }
+.threads-rollup__part.is-error { color: var(--superego-status-error-text); font-weight: 500; }
+.threads-rollup__part.is-working, .threads-rollup__part.is-done { color: var(--superego-accent); }
 /* Pinned: from every project, each saying where it is, quietly; a row being dragged shows where it would land. */
 .threads-pinned .superego-list-item.is-stale { opacity: .5; }
 .threads-pinned__where { flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; font-style: normal; color: var(--superego-faint); font-size: var(--superego-text-xs); }

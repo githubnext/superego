@@ -23,7 +23,7 @@ import {
   call, defineAction, defineUiExtension, fold, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
-import { rollup, statusLabel, statusShape, unread, type ThreadInfo } from '@superego/protocol'
+import { rollup, statusLabel, statusShape, unread, type StatusShape, type ThreadInfo } from '@superego/protocol'
 import { ArchiveIcon, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
 import './styles.css'
 import { ago } from './ago.ts'
@@ -365,7 +365,7 @@ function ThreadRow({ machine, thread, selected, row, where, className = '', ...d
             {...(row?.fold ? { 'aria-expanded': !row.folded } : {})} onKeyDown={(event) => rowKeys(event, row, setFold)}
             {...swipe.rowProps} className={`threads-row ${level ? 'threads-child' : ''} ${row?.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''} ${className}`} {...(level ? { style: { '--depth': level } as CSSProperties } : {})}
             onDragStart={(event) => { event.dataTransfer.setData(DRAGGED, JSON.stringify(at)); event.dataTransfer.effectAllowed = 'move' }}
-            trailing={(row?.folded && rolledUp([thread, ...row.tucked])) || <RowEnd thread={thread} />}
+            trailing={row?.folded && row.tucked.length ? <><RowEnd thread={thread} /><span className="threads-rollup__sep">·</span>{rolledUp(row.tucked)}</> : <RowEnd thread={thread} />}
             onClick={() => select(at)} {...hover}>
             <span className={`threads__title ${unread(thread) ? 'is-unread' : ''}`}>{thread.title}</span>
             {row?.fold && <Caret fold={row.fold} folded={row.folded} tucked={row.tucked} label={thread.title} />}
@@ -398,17 +398,21 @@ function RowEnd({ thread }: { thread: ThreadInfo }) {
   return <StatusWord status={thread.status} />
 }
 
+/** How a folded summary counts each state, most pressing first: a count, then what it is. */
+const TALLY: [StatusShape, (n: number) => string][] = [
+  ['question', (n) => n === 1 ? 'question' : 'questions'], ['permission', (n) => n === 1 ? 'permission' : 'permissions'],
+  ['error', () => 'failed'], ['signin', () => 'to sign in'], ['working', () => 'working'], ['done', () => 'new'], ['idle', () => 'idle'],
+]
+
 /**
- * Threads out of sight, summed up where they're folded: a spinner (grey) while any of them works, then the most pressing
- * word (Question, Permission, Failed) or how many are new. Nothing when they're all quiet.
+ * Threads out of sight, summed up where they're folded: how many are in each state, most pressing first ("1 question,
+ * 3 working, 1 idle"), each in its state's colour.
  */
 function rolledUp(threads: ThreadInfo[]) {
-  const working = threads.some((t) => t.status.state === 'working')
-  const wanting = threads.filter(unread)
-  const top = rollup(wanting.map((t) => t.status))
-  const said = top.state === 'blocked' || top.state === 'error' ? <StatusWord status={top} /> : wanting.length ? <span className="threads-rollup__new">{wanting.length} new</span> : null
-  if (!working && !said) return null
-  return <span className="threads-rollup">{working && <Glyph shape="working" quiet label="Working" className="threads-rollup__spin" />}{said}</span>
+  const counts = new Map<StatusShape, number>()
+  for (const t of threads) { const shape = statusShape(t.status, t.quiet); counts.set(shape, (counts.get(shape) ?? 0) + 1) }
+  const parts = TALLY.flatMap(([shape, word]) => { const n = counts.get(shape); return n ? [<span key={shape} className={`threads-rollup__part is-${shape}`}>{n} {word(n)}</span>] : [] })
+  return <span className="threads-rollup">{parts.flatMap((part, i) => i ? [', ', part] : [part])}</span>
 }
 
 /**
@@ -424,7 +428,7 @@ function Caret({ fold: key, folded, tucked, label, section = false }: { fold: st
         <CaretRightIcon size={10} weight="bold" aria-hidden />
       </button>
       {section && folded && tucked.length > 0 && (
-        <span className="threads-tucked">{rolledUp(tucked) ?? tucked.length}</span>
+        <span className="threads-tucked">{rolledUp(tucked)}</span>
       )}
     </>
   )
