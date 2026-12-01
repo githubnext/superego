@@ -1288,7 +1288,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
     repeating-linear-gradient(90deg, var(--mat-minor) 0 .75px, transparent .75px 14px),
     repeating-linear-gradient(180deg, var(--mat-minor) 0 .75px, transparent .75px 14px);
 }
-.pane-mat__ruler, .pane-mat__corner { position: absolute; background: light-dark(var(--superego-chrome), color-mix(in oklab, var(--superego-chrome) 40%, var(--superego-ground))); }
+.pane-mat__ruler, .pane-mat__corner { position: absolute; background: light-dark(var(--superego-chrome), color-mix(in oklab, var(--superego-chrome) 15%, var(--superego-ground))); }
 .pane-mat__ruler > i { position: absolute; inset: 0; opacity: .7; background-repeat: no-repeat; }
 .pane-mat__ruler--top { top: 0; left: var(--mat-ruler); right: 0; height: var(--mat-ruler); border-bottom: .5px solid var(--superego-line); }
 .pane-mat__ruler--top > i {
