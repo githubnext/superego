@@ -14,17 +14,7 @@ allowBuilds:
 # Resolve only versions a week old or more: a mirror that lags npm by a few days (docs/development.md#a-registry-mirror)
 # then carries every version the lockfile names, and a compromised release has time to be caught.
 minimumReleaseAge: 10080
-minimumReleaseAgeExclude:
-  - '@earendil-works/*'
-# The six @earendil-works packages Superego is built on aren't on the approved package feed at 1.6.0 (npmjs.org is
-# blocked here): they come from vendor/, the published 1.6.0 tarballs as npm serves them (`npm pack`).
 overrides:
-  '@earendil-works/chord': file:vendor/earendil-works-chord-1.6.0.tgz
-  '@earendil-works/pi-ai': file:vendor/earendil-works-pi-ai-1.6.0.tgz
-  '@earendil-works/pi-codemode': file:vendor/earendil-works-pi-codemode-1.6.0.tgz
-  '@earendil-works/pi-durable': file:vendor/earendil-works-pi-durable-1.6.0.tgz
-  '@earendil-works/pi-schema': file:vendor/earendil-works-pi-schema-1.6.0.tgz
-  '@earendil-works/pi-telemetry': file:vendor/earendil-works-pi-telemetry-1.6.0.tgz
   # The Claude Agent SDK's per-platform packages each hold a `claude` of their own: removed, so Superego never ships
   # Claude Code. A Claude Agent thread runs the user's own install (extensions/claude-agent).
   '@anthropic-ai/claude-agent-sdk-darwin-arm64': '-'
