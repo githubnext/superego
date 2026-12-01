@@ -13,7 +13,7 @@ import { reporter, BATCHING, type Batching } from './reports.ts'
 import { checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
 import {
   about, ended, endedHow, LIST, linkTo, live, MENTION, notifyOf, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
-  type OutputMark, type ReportData, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
+  lastLine, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
 } from './shared.ts'
 
 /** What ended is removed after this long. */
@@ -528,14 +528,20 @@ export function describe(p: ProcessInfo): string {
   return `${p.id}${p.name ? ` ${p.name}` : ''} (${p.kind}): ${state}${owner}\n  $ ${p.command}${p.error && p.state !== 'lost' ? `\n  error: ${p.error}` : ''}`
 }
 
-const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
+const text = (value: string, details?: ToolDetails) => ({ output: [{ type: 'text' as const, text: value }], ...(details ? { details } : {}) })
+
+/** What a call's row says of the process (`ToolDetails`): how it stands unless `state` says how the call went; a failure's last line. */
+const detailsOf = (p: ProcessInfo, state = stateWords(p), output = ''): ToolDetails => {
+  const last = p.state === 'failed' ? lastLine(output) : undefined
+  return { id: p.id, title: titleOf(p), state, failed: p.state === 'failed', ...(last ? { last } : {}) }
+}
 
 function agentPart(superego: DaemonApi, host: ToolHost) {
   const waited = async (record: ProcessRecord, seconds: number, signal?: AbortSignal) => {
-    if (!seconds) return describe(infoOf(record))
+    if (!seconds) { const p = infoOf(record); return text(describe(p), detailsOf(p)) }
     const { outcome, process, tail: lines } = await host.wait(record, record.ready ? 'ready' : 'exit', seconds, signal)
     const said = outcome === 'timeout' ? `still ${process.state} after ${seconds}s` : outcome === 'ready' ? 'ready' : endedHow(process)
-    return `${describe(process)}\n${said}${lines ? `:\n${lines}` : ''}`
+    return text(`${describe(process)}\n${said}${lines ? `:\n${lines}` : ''}`, detailsOf(process, outcome === 'timeout' ? said : stateWords(process), lines))
   }
   superego.agent(defineExtension({
     name: 'processes',
@@ -560,7 +566,7 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
         async execute(args, api, context) {
           const thread = host.threadOf(api.conversationId)
           const record = await host.start(thread, args)
-          return text(await waited(record, args.wait ?? 0, context.abortSignal))
+          return waited(record, args.wait ?? 0, context.abortSignal)
         },
       }),
       defineTool({
@@ -588,7 +594,8 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
           const test = grep ? matcher(grep) : undefined
           const out = tail(slice.text, lines ?? 100, test)
           const cut = slice.from > (all ? slice.first : record.start) ? '(earlier output is in its log)\n' : ''
-          return text(`${describe(infoOf(record))}\n${cut}${out || '(no output)'}`)
+          const p = infoOf(record)
+          return text(`${describe(p)}\n${cut}${out || '(no output)'}`, detailsOf(p, stateWords(p), tail(slice.text, 20)))
         },
       }),
       defineTool({
@@ -606,7 +613,8 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
           const { outcome, process, tail: lines } = await host.wait(record, args.for, args.timeout, context.abortSignal)
           const said = outcome === 'matched' ? `matched ${JSON.stringify(args.for)}` : outcome === 'ready' ? 'ready'
             : outcome === 'timeout' ? `timed out after ${args.timeout}s (${process.state})` : endedHow(process)
-          return text(`${said}\n${describe(process)}${lines ? `\n${lines}` : ''}`)
+          const state = outcome === 'exited' ? endedHow(process) : outcome === 'ready' ? stateWords(process) : said
+          return text(`${said}\n${describe(process)}${lines ? `\n${lines}` : ''}`, detailsOf(process, state, lines))
         },
       }),
       defineTool({
@@ -616,7 +624,8 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
         executionMode: 'sequential',
         async execute({ id }, api) {
           const record = await host.stop(await host.find(host.threadOf(api.conversationId), id))
-          return text(describe(infoOf(record)))
+          const p = infoOf(record)
+          return text(describe(p), detailsOf(p))
         },
       }),
       defineTool({
@@ -626,7 +635,8 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
         executionMode: 'sequential',
         async execute({ id }, api) {
           const record = await host.restart(await host.find(host.threadOf(api.conversationId), id))
-          return text(describe(infoOf(record)))
+          const p = infoOf(record)
+          return text(describe(p), detailsOf(p))
         },
       }),
     ],

@@ -130,6 +130,43 @@ export type ProcessFacts = { running: number; starting: number; failed: number }
 /** What a report in the transcript carries: the process, how it ended, and its last lines. */
 export type ReportData = { id: string; title: string; how: string; failed: boolean; tail: string; whileAway?: boolean }
 
+/**
+ * What a process_* tool's call says of it, for its row's one line (`ToolDetails`): what it's called, how it stands (or how
+ * the call went: "done in 6m", "ready on :5173", "timed out after 30s"), and, when it failed, its last line.
+ */
+export type ToolDetails = { id: string; title: string; state: string; failed: boolean; last?: string }
+
+/** Where it serves, short: `:5173` on this machine, else its host. */
+export function servedAt(url: string) {
+  const u = URL.parse(url)
+  if (!u) return url
+  return /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/.test(u.hostname) && u.port ? `:${u.port}` : u.host
+}
+
+/** How it stands, in a few words: "starting", "ready on :5173", "running", "done in 6m", "exited with 1 after 4m". */
+export function stateWords(p: Pick<ProcessInfo, 'state' | 'kind' | 'url' | 'exitCode' | 'signal' | 'stopped' | 'error' | 'startedAt' | 'endedAt'>) {
+  if (p.state === 'idle') return 'not started'
+  if (p.state === 'starting' || p.state === 'stopping') return p.state
+  if (p.state === 'running') return p.url ? `ready on ${servedAt(p.url)}` : p.kind === 'server' ? 'up' : 'running'
+  return endedHow(p)
+}
+
+/**
+ * Its last line of output worth showing: not a blank one, nor one of Processes' own (`── exited with 1 ──`), nor the
+ * `logout` a login shell (bash's, sh's) prints as a command line's `exit` ends it.
+ */
+export function lastLine(text: string) {
+  const lines = text.split('\n')
+  let end = true
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!.trim()
+    if (!line || /^── .* ──$/.test(line)) continue
+    if (end && line === 'logout') { end = false; continue }
+    return line.length > 200 ? `${line.slice(0, 199)}…` : line
+  }
+  return undefined
+}
+
 /** Live: it runs, or is on its way up or down. */
 export const live = (state: ProcessState) => state === 'starting' || state === 'running' || state === 'stopping'
 /** Ended: it ran and isn't running now. */
