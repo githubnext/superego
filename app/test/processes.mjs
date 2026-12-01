@@ -1,8 +1,9 @@
 // Screenshots of Processes (run by `test/look.sh <dir> processes`): the folder's dev server started from the window, and
-// a thread that started the tests and a build, woken by the build failing (its report in the transcript, the chip saying
-// Failed, the row's mark); the Processes pane on the failed build's output, on a process gone with a restart of the
-// machine, on the dev server, and the chip's menu; then a phone: the thread's sheet with the chip's rows, and the pane
-// full screen. Light and dark, into $SUPEREGO_SHOWCASE_OUT as processes-report-, processes-pane-, processes-lost-,
+// a thread that started the tests, a test watcher and a build, woken as they end (their reports in the transcript: the
+// tests done and the build failed, tasks with no Restart; the watcher died, a server offering its Restart; the chip
+// saying Failed, the row's mark); the Processes pane on the failed build's output (a task's quiet Run again), on a
+// process gone with a restart of the machine, on the dev server, and the chip's menu; then a phone: the thread's sheet with the chip's rows, and the pane
+// full screen. Light and dark, into $SUPEREGO_SHOWCASE_OUT as processes-report-, processes-reports-, processes-pane-, processes-lost-,
 // processes-dev-, processes-menu-, processes-phone-sheet- and processes-phone-pane-<light|dark>.png.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
@@ -18,7 +19,7 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   const call = (method, params) => run(`window.superego.call('local', ${JSON.stringify(method)}, ${JSON.stringify(params)})`)
   const list = (id) => call('processes.list', { thread: id })
 
-  step('a thread starting the tests and a build, the folder’s dev server up')
+  step('a thread starting the tests, a watcher and a build, the folder’s dev server up')
   const { id } = await call('thread.start', { cwd: project, title: 'Fix the import’s month totals' })
   // The folder's dev server, started from the window: shared by the threads there.
   await call('action.run', { id: 'processes.start', params: { folder: project, name: 'dev', command: 'npm run dev', ready: 'ready in', notify: 'failure' } })
@@ -29,10 +30,15 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   const answered = `window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}')?.status).then((s) => s?.state === 'done' && /no entries in the month/.test(s.msg ?? ''))`
   await until(answered, 'woken by the report, and answered', 60_000)
   await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('month totals'))?.click()`)
-  await until(`!!document.querySelector('.processes-report') && !!document.querySelector('.processes-chip.is-failed')`, 'the report and the chip')
+  await until(`document.querySelectorAll('.processes-report').length === 3 && !!document.querySelector('.processes-chip.is-failed')`, 'the reports and the chip')
+  // A task's report is its result; a server's offers its Restart.
+  const restarts = await run(`[...document.querySelectorAll('.transcript button')].filter((b) => b.textContent.trim() === 'Restart').length`)
+  if (restarts !== 1) t.fail(`one Restart among the reports, the watcher's: ${restarts}`)
   await until(`!!document.querySelector('.processes-badge')`, 'the row’s mark')
   await t.lights()
   await t.both('processes-report', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
+  // The reports from the first: the tests done, the watcher died (its Restart), the build failed.
+  await t.both('processes-reports', `document.querySelector('.processes-report')?.scrollIntoView({ block: 'start' })`)
 
   step('the pane')
   const build = (await list(id)).find((p) => p.command === 'npm run build')
@@ -45,7 +51,7 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
     ['its command', `document.querySelector('.processes-bar__command')`, 'text'],
     ['its folder', `document.querySelector('.processes-bar__cwd')`, 'text'],
     ['a row', `document.querySelector('.processes-row__title')`, 'none'],
-    ['Restart', `document.querySelector('.processes-bar__buttons button')`, 'none'],
+    ['Run again', `document.querySelector('.processes-bar__buttons button')`, 'none'],
   ])
   await t.both('processes-pane', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
 

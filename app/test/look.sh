@@ -60,8 +60,9 @@
 #   its search (empty, with matches, with none), a thread, the keyboard up, the thread's menu, New thread, a pane, Settings.
 # - `header`: threads in three projects, one building a page with the page in a Browser pane beside it (the README's
 #   header and the site's link preview: ../site/shots.sh).
-# - `processes`: a thread woken by its build failing (the report, the chip, the row's mark), the Processes pane on the
-#   build's output and on a process gone with a restart of the machine, the chip's menu, and a phone's sheet and pane.
+# - `processes`: a thread woken by its tests done, its build failing and its watcher dying (a task's report, a server's
+#   with its Restart, the chip, the row's mark), the Processes pane on the build's output and on a process gone with a
+#   restart of the machine, the chip's menu, and a phone's sheet and pane.
 # - `files`: a folder pane's New file: the name typed in place, a taken one refused there, the file made open in the
 #   editor, light and dark.
 # - `github`: threads' pull requests in every state, from a stand-in `gh` on PATH (the machine's own never runs): the

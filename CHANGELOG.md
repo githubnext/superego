@@ -20,6 +20,7 @@
 - With no pane open, the room beside a thread is a mat where one would open, suggesting what to show there: the thread's pull request, its dev server's page or its changes. Hide it from its corner; Settings → Appearance brings it back.
 - Wrap long lines in a pull request's Files and in Changes with "Wrap lines" (also in Settings → Appearance).
 - The Processes pane shows where a dev server is serving, with Open in Browser.
+- Finished one-off processes, such as a build or a script, no longer offer Restart; the Processes pane offers Run again.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - A narrow pane keeps its title readable: its header's buttons shrink to icons, then move into a ··· menu, and come back as it widens. The Browser pane's toolbar does the same.
@@ -70,6 +71,7 @@
 - Extensions (API 5.34): `useMethod` keeps answers for the window, showing one asked before at once while it asks again, and calls for `refresh` at most once a second (`throttleMs`); `preloadMethod` and a pane kind's `preload` fetch ahead.
 - Extensions (API 5.35): the `home.section` slot puts a section on Home, drawn with `HomeSection` and `HomeRow`; `thread.lead` draws at the head of a thread's transcript.
 - Extensions: a theme from `superego.theme` colours the whole window when chosen, its colours kept to WCAG AA.
+- Extensions (API 5.36): `processes.start` takes a `kind`, `server` or `task`, which decides what the user is offered once it ends and when its thread is woken.
 - Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
 - Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
 - Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.

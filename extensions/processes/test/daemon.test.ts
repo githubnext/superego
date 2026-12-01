@@ -34,15 +34,17 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     ] })
     const thread = await daemon.thread('Build it')
     const [started] = await daemon.toolCalls(thread)
-    expect(started!.result).toMatchObject({ isError: false, text: expect.stringMatching(/^p_[0-9a-f]{8} build: (running|failed)/) })
+    expect(started!.result).toMatchObject({ isError: false, text: expect.stringMatching(/^p_[0-9a-f]{8} build \(task\): (running|failed)/) })
     // The report comes as a message from processes, and the agent answers it.
     await daemon.until(async () => (await daemon.info(thread)).status.msg === 'It failed: a.ts.', 'the report answered', 10_000)
     const transcript = await daemon.transcript(thread)
     expect(transcript).toContain('From process [build](process:p_')
     expect(transcript).toContain('exited with 3 after')
     expect(transcript).toContain('src/a.ts(1,2): error')
+    // A task: what it came to is its result, no Restart under it.
+    expect(transcript).not.toContain('processes.restart')
     const build = await one(daemon, thread.id)
-    expect(build).toMatchObject({ name: 'build', state: 'failed', exitCode: 3, owner: { thread: thread.id } })
+    expect(build).toMatchObject({ name: 'build', kind: 'task', state: 'failed', exitCode: 3, owner: { thread: thread.id } })
     expect((await daemon.facts(thread)).processes).toEqual({ running: 0, starting: 0, failed: 1 })
     // Seen in the pane: no longer marked on the row.
     await daemon.dispatch('processes.seen', { id: build.id })
@@ -59,7 +61,7 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     ] })
     const thread = await daemon.thread('Serve it')
     const [started, logs] = await daemon.toolCalls(thread)
-    expect(started!.result!.text).toMatch(/dev: running, pid \d+/)
+    expect(started!.result!.text).toMatch(/dev \(server\): running, pid \d+/)
     expect(plain(started!.result!.text)).toMatch(/ready:\nbooting\n.*Local:.*\nready in 5ms/)
     expect(logs!.result!.text).toContain('ready in 5ms')
     const watched = await daemon.watch<ProcessInfo[]>(LIST, { scope: thread.id })
@@ -73,6 +75,37 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     const [stopped] = await daemon.call<ProcessInfo[]>('processes.list', { all: true })
     expect(stopped).toMatchObject({ state: 'exited', stopped: true })
     expect(stopped!.url).toBeUndefined()
+    await daemon.close()
+  })
+
+  it('tells a server from a task: as said, else by `ready`, `keep` or a page it serves; a server’s report offers its Restart', async () => {
+    const daemon = await testDaemon({ extensions: [processes], model: [say('Noted.')] })
+    const thread = await daemon.thread()
+    const start = (spec: Record<string, unknown>) => daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, ...spec })
+    const ready = await start({ name: 'ready', command: 'echo up; sleep 30', ready: 'up' })
+    const kept = await start({ name: 'kept', command: 'sleep 30', keep: true, owner: { folder: thread.cwd } })
+    const script = await start({ name: 'script', command: 'sleep 30' })
+    const said = await start({ name: 'said', command: 'sleep 30', ready: 'never', kind: 'task' })
+    expect([ready.kind, kept.kind, script.kind, said.kind]).toEqual(['server', 'server', 'task', 'task'])
+    // A server's death wakes the thread (a task's any end does); a stop wakes nobody.
+    expect([ready.notify, script.notify]).toEqual([undefined, undefined])
+    // Printing where it serves makes one a server, unless it was said to be a task.
+    const serves = await start({ name: 'serves', command: 'echo "Local: http://localhost:5173/"; sleep 30' })
+    const told = await start({ name: 'told', command: 'echo "Local: http://localhost:5174/"; sleep 30', kind: 'task' })
+    expect(serves.kind).toBe('task')
+    const byName = async () => Object.fromEntries((await list(daemon, thread.id)).map((p) => [p.name, p]))
+    await daemon.until(async () => Boolean((await byName()).serves?.url && (await byName()).told?.url), 'their pages')
+    expect((await byName()).serves!.kind).toBe('server')
+    expect((await byName()).told!.kind).toBe('task')
+    // Defined again without a kind: inferred again.
+    await daemon.dispatch('processes.stop', { id: said.id })
+    expect(await daemon.dispatch<ProcessInfo>('processes.define', { thread: thread.id, name: 'said', command: 'sleep 30', ready: 'never' })).toMatchObject({ kind: 'server' })
+    // A server that dies: its report offers its Restart.
+    for (const p of [kept, script, serves, told]) await daemon.dispatch('processes.stop', { id: p.id })
+    const crash = await start({ name: 'crash', command: 'echo up; sleep 0.3; exit 1', ready: 'up' })
+    await daemon.until(async () => (await daemon.transcript(thread)).includes('From process [crash]'), 'the report', 10_000)
+    expect(await daemon.transcript(thread)).toContain(`"action":"processes.restart","params":{"id":"${crash.id}"}`)
+    await daemon.dispatch('processes.stop', { id: ready.id })
     await daemon.close()
   })
 
@@ -120,17 +153,20 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
         // The build ends while no daemon runs; the third's pid is taken as gone (as after a reboot): its start time no
         // longer matches.
         await daemon.until(async () => (await readFile(join(daemon.dataDir, 'extensions', 'processes', build.id, 'exit'), 'utf8').catch(() => '')) === '2\n', 'the build ended')
-        const data = JSON.parse(await readFile(file, 'utf8')) as { processes: { id: string; pidStart?: string; pid?: number }[] }
+        const data = JSON.parse(await readFile(file, 'utf8')) as { processes: { id: string; pidStart?: string; pid?: number; kind?: string }[] }
         const third = data.processes.find((p) => p.id === gone.id)!
         process.kill(-third.pid!, 'SIGKILL')
         third.pidStart = 'another process'
+        // Kept before processes had a kind: given the one it'd be started as now.
+        for (const p of data.processes) delete p.kind
         await writeFile(file, JSON.stringify(data))
       },
     })
     const byName = async () => Object.fromEntries((await list(daemon, thread.id)).map((p) => [p.name, p]))
     await daemon.until(async () => (await byName()).build?.state !== 'running', 'adopted')
     // Still running: the same process.
-    expect((await byName()).server).toMatchObject({ state: 'running', pid: server.pid })
+    expect((await byName()).server).toMatchObject({ state: 'running', pid: server.pid, kind: 'task' })
+    expect((await byName()).gone).toMatchObject({ kind: 'server' })
     // Ended meanwhile: its exit file said how, and the thread hears of it.
     expect((await byName()).build).toMatchObject({ state: 'failed', exitCode: 2, whileAway: true })
     await daemon.until(async () => (await daemon.transcript(thread)).includes('while Superego was stopped'), 'the report', 10_000)

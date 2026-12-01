@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // processes in the window: the chip saying the most pressing state (and less on a phone), the row's mark from the
 // thread's facts, the pane's list (scope headings only once a folder's process is in it) and the selected one's output
-// with its runs set apart, a failure seen once shown, and a report's card.
+// with its runs set apart, a failure seen once shown, a report's card, and what each offers by its kind: a server its
+// Restart, a task its Stop while it runs and a quiet Run again once it's done.
 import { afterEach, expect, it } from 'vitest'
 import { defineUiExtension } from '@superego/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
@@ -14,9 +15,9 @@ afterEach(async () => { await ui?.unmount(); ui = undefined })
 const now = Date.now()
 const thread = testThread({ id: 't1', title: 'Fix the pane', cwd: '/dev/app', project: { root: '/dev/app', name: 'app' }, facts: { processes: { running: 1, starting: 0, failed: 1 } } })
 const base = { owner: { thread: 't1' }, cwd: '/dev/app', grace: 5000, notify: 'exit', restart: 'never', keep: false, by: { thread: 't1' }, run: 1 } as const
-const build: ProcessInfo = { ...base, id: 'p_build', command: 'pnpm build', state: 'failed', exitCode: 2, startedAt: now - 9000, endedAt: now - 1000 }
-const test: ProcessInfo = { ...base, id: 'p_test', command: 'pnpm test --watch', state: 'running', pid: 42, startedAt: now - 31_000 }
-const dev: ProcessInfo = { ...base, id: 'p_dev', owner: { folder: '/dev/app' }, name: 'run', command: 'pnpm dev', ready: 'ready in', notify: 'failure', keep: true, by: { extension: 'run' }, state: 'running', startedAt: now - 60_000 }
+const build: ProcessInfo = { ...base, kind: 'task', id: 'p_build', command: 'pnpm build', state: 'failed', exitCode: 2, startedAt: now - 9000, endedAt: now - 1000 }
+const test: ProcessInfo = { ...base, kind: 'server', id: 'p_test', command: 'pnpm test --watch', state: 'running', pid: 42, startedAt: now - 31_000 }
+const dev: ProcessInfo = { ...base, kind: 'server', id: 'p_dev', owner: { folder: '/dev/app' }, name: 'run', command: 'pnpm dev', ready: 'ready in', notify: 'failure', keep: true, by: { extension: 'run' }, state: 'running', startedAt: now - 60_000 }
 const output = 'packages/app build$ tsc\n\u001b[31merror TS2322\u001b[0m: Type string\n\u001b[2m── exited with 2 after 8s ──\u001b[0m\n'
 
 const machine = (list: ProcessInfo[]) => fakeMachine({
@@ -94,4 +95,33 @@ it('shows where a server serves, opening it in the Browser, and suggests its pag
   expect(fake.calls.find((c) => c.params?.id === 'pane.open')!.params.params).toEqual({ thread: 't1', kind: 'web.page', params: { url: 'http://localhost:5173/' } })
   const [suggest] = ui.registry.paneSuggestions.filter((s) => s.owner.extension === 'processes')
   expect(suggest!.order).toBe(20)
+})
+
+it('offers by its kind: a server Stop and Restart, a running task only Stop, a finished task a quiet Run again', async () => {
+  const running: ProcessInfo = { ...build, id: 'p_run', command: 'pnpm release', state: 'running', exitCode: undefined, endedAt: undefined }
+  const done: ProcessInfo = { ...build, id: 'p_done', command: 'pnpm release', state: 'exited', exitCode: 0 }
+  const died: ProcessInfo = { ...test, id: 'p_died', state: 'failed', exitCode: 1, endedAt: now - 1000 }
+  const fake = machine([test, running, done, died, build])
+  ui = await mountUi({ extensions: [processes], machines: [fake] })
+  const buttons = async (id: string) => {
+    const pane = await ui!.render({ pane: { kind: PANE, params: { id } }, thread: 't1' })
+    await ui!.until(() => Boolean(pane.find('.processes-bar__buttons')), 'its bar')
+    const bar = [...pane.container.querySelectorAll('.processes-bar__buttons button')].map((b) => `${b.textContent}${b.className.includes('--ghost') ? ' (quiet)' : ''}`)
+    const row = pane.container.querySelector(`.processes-row.is-selected .processes-row__actions`)
+    const icons = [...row!.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
+    await pane.unmount()
+    return { bar, icons }
+  }
+  expect(await buttons('p_test')).toEqual({ bar: ['Restart', 'Stop'], icons: ['Restart', 'Stop'] })
+  expect(await buttons('p_died')).toEqual({ bar: ['Restart', 'Remove'], icons: ['Restart', 'Remove'] })
+  expect(await buttons('p_run')).toEqual({ bar: ['Stop'], icons: ['Stop'] })
+  expect(await buttons('p_done')).toEqual({ bar: ['Run again (quiet)', 'Remove'], icons: ['Run again', 'Remove'] })
+  expect(await buttons('p_build')).toEqual({ bar: ['Run again (quiet)', 'Remove'], icons: ['Run again', 'Remove'] })
+  // The chip's menu: a running task's Stop, a server's Restart, a failed task's Run again.
+  const chip = await ui.render({ slot: 'header.chips', thread: 't1' })
+  await ui.until(() => chip.text().includes('Failed'), 'the chip')
+  await chip.click('Failed · 4')
+  await ui.until(() => document.body.textContent!.includes('Stop pnpm release'), 'its menu')
+  const items = [...document.querySelectorAll('.superego-menu__item')].map((i) => i.textContent)
+  expect(items).toEqual(['Show processes', 'Restart pnpm test --watch', 'Stop pnpm release', 'Restart pnpm test --watch', 'Run again pnpm build'])
 })

@@ -12,7 +12,7 @@ import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'
 import { checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
 import {
-  about, ended, endedHow, LIST, linkTo, live, MENTION, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
+  about, ended, endedHow, LIST, linkTo, live, MENTION, notifyOf, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
   type OutputMark, type ReportData, type OutputSlice, type Owner, type ProcessFacts, type ProcessInfo,
 } from './shared.ts'
 
@@ -28,7 +28,7 @@ export const WAKES = 5
 
 /** What a process shows: its record less what stays on the machine. */
 export function infoOf(record: ProcessRecord): ProcessInfo {
-  const { env: _env, base: _base, start: _start, stop: _stop, pidStart: _pidStart, createdAt: _createdAt, learnt: _learnt, ...info } = record
+  const { env: _env, base: _base, start: _start, stop: _stop, pidStart: _pidStart, createdAt: _createdAt, learnt: _learnt, kindGiven: _kindGiven, ...info } = record
   return info
 }
 
@@ -44,6 +44,7 @@ const specFields = {
   command: str({ minLength: 1, description: 'a shell command line' }),
   cwd: opt(str({ description: 'where it runs: the thread’s (or the folder) unless given' })),
   env: opt(map(str())),
+  kind: opt(oneOf(['server', 'task'] as const, { description: 'server: meant to stay up (a dev server, a watcher); task: runs to completion (a build, a script). Unset: a server given `ready` or `keep`, else a task' })),
   ready: opt(str({ description: 'text (or /regex/) in its output that marks it ready' })),
   grace: opt(int({ minimum: 0, description: 'ms between SIGTERM and SIGKILL as it stops (5000)' })),
   notify: opt(oneOf(['exit', 'failure', 'never'] as const)),
@@ -155,7 +156,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           if (!markTimer && !superego.signal.aborted) markTimer = setTimeout(flushMarks, OUTPUT_EVERY)
         },
         ended: (record) => {
-          const wake = record.notify === 'exit' || (record.notify === 'failure' && record.state === 'failed')
+          const notify = notifyOf(record)
+          const wake = notify === 'exit' || (notify === 'failure' && record.state === 'failed')
           if (!wake || record.state === 'lost') return
           const owner = record.owner
           if ('thread' in owner) reports.report(owner.thread, record.id)
@@ -175,7 +177,10 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         const there = (await superego.threads.list()).filter((t) => t.cwd === folder && !t.archived && !t.continuedIn)
         return there.sort((a, b) => b.activeAt - a.activeAt)[0]?.id
       }
-      /** A process's end as its thread is told it: a card for the user (`Report`), its Restart; the agent, how and its last lines. */
+      /**
+       * A process's end as its thread is told it: a card for the user (`Report`), a server's Restart (a task's end is its
+       * result: nothing to restart); the agent, how and its last lines.
+       */
       async function report(id: string): Promise<ThreadNotice | undefined> {
         const record = runner.records.get(id)
         if (!record) return undefined
@@ -187,7 +192,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         return {
           text: `${linkTo(record)} ${how}${away}.`, kind: REPORT, data,
           agent: `From process ${linkTo(record)}: ${how}${away}.${lines ? `\n\`\`\`\n${lines.replace(/```/g, '`\u200b``')}\n\`\`\`\n(process_logs has the rest.)` : ''}`,
-          actions: [{ label: 'Restart', action: 'processes.restart', params: { id } }],
+          ...(record.kind === 'server' ? { actions: [{ label: 'Restart', action: 'processes.restart', params: { id } }] } : {}),
         }
       }
       const reports = reporter({
@@ -226,7 +231,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       fromLoaded.catch(() => { /* each action waiting on it fails with it; the failure itself is said by `ready` */ })
 
       // ── Starting, finding, stopping ─────────────────────────────────────────────────────────────────────────────
-      type SpecParams = { owner?: Owner; thread?: string; folder?: string; name?: string; command: string; cwd?: string; env?: Record<string, string>; ready?: string; grace?: number; notify?: ProcessInfo['notify']; restart?: ProcessInfo['restart']; keep?: boolean }
+      type SpecParams = { owner?: Owner; thread?: string; folder?: string; name?: string; command: string; cwd?: string; env?: Record<string, string>; kind?: ProcessInfo['kind']; ready?: string; grace?: number; notify?: ProcessInfo['notify']; restart?: ProcessInfo['restart']; keep?: boolean }
       const ownerOf = (p: { owner?: Owner; thread?: string; folder?: string }): Owner => {
         if (p.owner) return p.owner
         if (p.folder) return { folder: p.folder }
@@ -245,7 +250,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         const cwd = p.cwd ? (isAbsolute(p.cwd) ? p.cwd : resolve(base, p.cwd)) : base
         return {
           owner, command: p.command, cwd, by,
-          ...(p.name ? { name: p.name } : {}), ...(p.env ? { env: p.env } : {}), ...(p.ready ? { ready: p.ready } : {}),
+          ...(p.name ? { name: p.name } : {}), ...(p.env ? { env: p.env } : {}), ...(p.kind ? { kind: p.kind } : {}), ...(p.ready ? { ready: p.ready } : {}),
           ...(p.grace !== undefined ? { grace: p.grace } : {}), ...(p.notify ? { notify: p.notify } : {}),
           ...(p.restart ? { restart: p.restart } : {}), ...(p.keep !== undefined ? { keep: p.keep } : {}),
         }
@@ -488,7 +493,7 @@ export default processesExtension()
 
 type ToolHost = {
   threadOf(conversationId: unknown): string
-  start(thread: string, args: { command: string; name?: string; cwd?: string; ready?: string; notify?: ProcessInfo['notify']; env?: Record<string, string> }): Promise<ProcessRecord>
+  start(thread: string, args: { command: string; name?: string; cwd?: string; kind?: ProcessInfo['kind']; ready?: string; notify?: ProcessInfo['notify']; env?: Record<string, string> }): Promise<ProcessRecord>
   find(thread: string, ref: string): Promise<ProcessRecord>
   list(thread: string, all: boolean): Promise<ProcessRecord[]>
   read(record: ProcessRecord, options: { lines?: number; all?: boolean }): Promise<OutputSlice>
@@ -505,7 +510,7 @@ export function describe(p: ProcessInfo): string {
     ? `${p.state}${p.pid ? `, pid ${p.pid}` : ''}${p.startedAt ? `, up ${span(now - p.startedAt)}` : ''}${p.state === 'starting' && p.ready ? `, waiting for ${JSON.stringify(p.ready)}` : ''}${p.url ? `, at ${p.url}` : ''}`
     : p.state === 'idle' ? 'idle (defined, not started)' : `${p.state}: ${endedHow(p)}${p.endedAt ? ` (${span(now - p.endedAt)} ago)` : ''}`
   const owner = 'folder' in p.owner ? ` [folder ${p.owner.folder}]` : 'machine' in p.owner ? ' [machine]' : ''
-  return `${p.id}${p.name ? ` ${p.name}` : ''}: ${state}${owner}\n  $ ${p.command}${p.error && p.state !== 'lost' ? `\n  error: ${p.error}` : ''}`
+  return `${p.id}${p.name ? ` ${p.name}` : ''} (${p.kind}): ${state}${owner}\n  $ ${p.command}${p.error && p.state !== 'lost' ? `\n  error: ${p.error}` : ''}`
 }
 
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
@@ -522,16 +527,18 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
     tools: [
       defineTool({
         name: 'process_start',
-        description: 'Start a long-running command (a server, a watcher, a long build or test run) as a process of this thread, on this machine. '
-          + 'It runs on after your turn, its output kept; you are told when it ends (a build) or fails (a server, given `ready`). '
+        description: 'Start a long-running command as a process of this thread, on this machine: a server (a dev server, a watcher: '
+          + 'meant to stay up) or a task (a long build, a test run, a script: runs to completion). Say which with `kind`. '
+          + 'It runs on after your turn, its output kept; you are told when a task ends, or when a server fails. '
           + 'Answers its id at once, or after `wait` seconds for it to be ready (or exit) with its last lines.',
         parameters: obj({
           command: str({ minLength: 1, description: 'a shell command line, run in the user’s login shell' }),
           name: opt(str({ description: 'a short name, unique among this thread’s processes (dev, tests)' })),
           cwd: opt(str({ description: 'where it runs: the thread’s folder unless given (relative to it)' })),
+          kind: opt(oneOf(['server', 'task'] as const, { description: '"server": meant to stay up, offered a Restart when it dies; "task": runs to completion, its end its result. Left out: a server given `ready`, else a task' })),
           ready: opt(str({ description: 'text, or /regex/, in its output that says it’s ready (a server’s “ready in”)' })),
           wait: opt(int({ minimum: 0, maximum: MOST_WAIT, description: 'seconds to wait for it to be ready (or to exit, without `ready`): 0, return at once' })),
-          notify: opt(oneOf(['exit', 'failure', 'never'] as const, { description: 'when to wake you as it ends: any end (the default without `ready`), only a failure (with `ready`), never' })),
+          notify: opt(oneOf(['exit', 'failure', 'never'] as const, { description: 'when to wake you as it ends: any end (a task’s default), only a failure (a server’s), never' })),
           env: opt(map(str())),
         }),
         executionMode: 'sequential',
@@ -609,8 +616,9 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
       }),
     ],
     sections: [section('processes', () =>
-      'Anything that runs longer than a command (a server, a watcher, a long build or test run): process_start, not `&`, `nohup` '
-      + "or a bash call that waits. It runs on this machine; its localhost is this machine's. You're told when one ends "
-      + '(or, given `ready`, fails); process_wait waits for it, process_logs reads its output.')],
+      'Anything that runs longer than a command: process_start, not `&`, `nohup` or a bash call that waits; `kind` "server" '
+      + 'for what should stay up (a dev server, a watcher), "task" for what runs to completion (a long build, a test run, a script). '
+      + "It runs on this machine; its localhost is this machine's. You're told when a task ends, or a server fails; "
+      + 'process_wait waits for it, process_logs reads its output.')],
   }))
 }

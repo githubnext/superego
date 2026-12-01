@@ -381,13 +381,19 @@ await file.save(kept)
 pane; call it with `superego.dispatch` (actions) and `superego.call` (methods). A process belongs to a thread
 (`{ thread }`, stopped as it's archived), a folder (`{ folder }`, shared by the threads there, stopped with the last
 of them: a folder's dev server, say) or the machine (`{ machine: true }`). Each answers a `ProcessInfo`
-(`@superego/processes/shared`): `id`, `name`, `owner`, `command`, `cwd`, `state` (`idle`, `starting`, `running`,
+(`@superego/processes/shared`): `id`, `name`, `owner`, `command`, `cwd`, `kind`, `state` (`idle`, `starting`, `running`,
 `stopping`, `exited`, `failed`, `lost`), `pid`, `run` (how many times it ran), `exitCode`, `error`, … The pane shows
 one an extension started by its command, tagged with the extension's name.
 
+(API ^5.36) A process is a `server` or a `task`, its `kind`. A server is meant to stay up (a dev server, a watcher):
+the user is offered Stop and Restart while it's up, and Restart once it dies. A task runs to completion (a build, a
+test run, a script): Stop while it runs, and once it's done its result, with only a quiet Run again in the pane.
+Unless `notify` says otherwise, a task's end wakes its thread, and only a server's failure does. Say which; left out,
+it's a server when given `ready` or `keep` (or once a run prints where it serves, its `url`), else a task.
+
 | | |
 |---|---|
-| `processes.start` | start one: `command`, and whose it is (`thread`, `folder` or `owner`); `name` (unique among its owner's), `cwd` (relative to the thread's folder, or the folder), `env`, `ready` (text or `/regex/` in its output that says it's up: `starting` till then), `grace` (ms between SIGTERM and SIGKILL), `notify` (`exit`, `failure`, `never`: when its owner thread is woken by its end; a folder's wakes the thread last active there), `restart: 'on-failure'`, `keep` (started again after the machine restarts, if it was running). One of that name running: `ifRunning` `'error'` (`busy`), `'keep'` or `'restart'` |
+| `processes.start` | start one: `command`, and whose it is (`thread`, `folder` or `owner`); `name` (unique among its owner's), `cwd` (relative to the thread's folder, or the folder), `env`, `kind` (`'server'` or `'task'`), `ready` (text or `/regex/` in its output that says it's up: `starting` till then), `grace` (ms between SIGTERM and SIGKILL), `notify` (`exit`, `failure`, `never`: when its owner thread is woken by its end, by its kind unless given; a folder's wakes the thread last active there), `restart: 'on-failure'`, `keep` (started again after the machine restarts, if it was running). One of that name running: `ifRunning` `'error'` (`busy`), `'keep'` or `'restart'` |
 | `processes.define` | the same, without starting it: an idle one to start later, or a known one's next run changed |
 | `processes.restart`, `processes.stop`, `processes.remove` | by `id`, or `name` and its owner; `remove` forgets one that ended, and its output |
 | `processes.list` | `{ thread }` (its own and its folder's), `{ folder }` or `{ all: true }`: `ProcessInfo[]`; (1.3) a running one's `url`, where its server is: the first web address on the machine or its network its run printed (`http://localhost:5173/`) |
@@ -397,7 +403,7 @@ one an extension started by its command, tagged with the extension's name.
 <!-- check: daemon -->
 ```ts
 const dev = await superego.dispatch('processes.start', {
-  folder: '/src/app', name: 'preview', command: 'npm run preview', ready: 'Local:', notify: 'failure', ifRunning: 'keep',
+  folder: '/src/app', name: 'preview', command: 'npm run preview', kind: 'server', ready: 'Local:', ifRunning: 'keep',
 }) as { id: string }
 await superego.call('processes.wait', { id: dev.id, for: 'ready', timeout: 60 })
 ```

@@ -2,7 +2,10 @@
 // a menu to show them or restart one), a mark on its row in the sidebar while one runs or failed unseen, and a pane
 // shaped like Changes: the list on top, the selected one's output below (live, in colour, following the end until
 // scrolled up). A report when one wakes the thread is a card with its last lines (a notice of kind `processes.report`,
-// its Restart under it); `process:<id>` links open it in the pane; the process_* tools have rows.
+// a server's Restart under it); `process:<id>` links open it in the pane; the process_* tools have rows.
+//
+// What each offers goes by its kind: a server (meant to stay up) its Stop and Restart while up, its Restart once it
+// died; a task (runs to completion) its Stop while it runs, and once it's done, a quiet Run again in the pane.
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import {
   call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneMention, useRegistry, useValue,
@@ -85,6 +88,13 @@ const useFailure = (machine: string) => useSyncExternalStore((change) => {
   failureListeners.add(change)
   return () => { failureListeners.delete(change) }
 }, () => failures.get(machine))
+
+/** What starts it again, by its kind and state: Start (never run), Restart (a server), Run again (a task that ended); none for a running task. */
+function againOf(p: Pick<ProcessInfo, 'kind' | 'state'>): 'Start' | 'Restart' | 'Run again' | undefined {
+  if (p.state === 'idle') return 'Start'
+  if (p.kind === 'server') return 'Restart'
+  return live(p.state) ? undefined : 'Run again'
+}
 
 const DOING: Record<string, string> = {
   'processes.restart': 'start it', 'processes.stop': 'stop it', 'processes.remove': 'remove it', 'processes.seen': 'mark it seen', 'pane.open': 'show it',
@@ -190,9 +200,12 @@ function ProcessesChip({ machine, thread }: SlotProps['header.chips']) {
   const menu = (
     <>
       <ThreadMenuItem icon={TerminalIcon} keys="processes.show" onClick={() => show()}>Show processes</ThreadMenuItem>
-      {list.filter((p) => live(p.state) || p.state === 'failed' || p.state === 'idle').slice(0, 6).map((p) => live(p.state)
-        ? <ThreadMenuItem key={p.id} icon={ArrowClockwiseIcon} onClick={() => act('processes.restart', { id: p.id })}>Restart {shownTitle(p)}</ThreadMenuItem>
-        : <ThreadMenuItem key={p.id} icon={p.state === 'idle' ? PlayIcon : ArrowClockwiseIcon} onClick={() => act('processes.restart', { id: p.id })}>{p.state === 'idle' ? 'Start' : 'Restart'} {shownTitle(p)}</ThreadMenuItem>)}
+      {list.filter((p) => live(p.state) || p.state === 'failed' || p.state === 'idle').slice(0, 6).map((p) => {
+        const again = againOf(p)
+        return again
+          ? <ThreadMenuItem key={p.id} icon={again === 'Start' ? PlayIcon : ArrowClockwiseIcon} onClick={() => act('processes.restart', { id: p.id })}>{again} {shownTitle(p)}</ThreadMenuItem>
+          : <ThreadMenuItem key={p.id} icon={StopIcon} onClick={() => act('processes.stop', { id: p.id })}>Stop {shownTitle(p)}</ThreadMenuItem>
+      })}
     </>
   )
   const title = list.filter((p) => !ended(p.state) || p.state === 'failed').map((p) => `${shownTitle(p)}: ${stateText(p, Date.now())}`).join('\n')
@@ -258,6 +271,7 @@ function ProcessesPane({ machine, thread, pane }: PaneProps) {
 }
 
 function Row({ p, now, selected, onPick, act }: { p: ProcessInfo; now: number; selected: boolean; onPick(): void; act: ReturnType<typeof useAct> }) {
+  const again = againOf(p)
   return (
     <div role="option" aria-selected={selected} tabIndex={0} className={`processes-row is-${p.state}${selected ? ' is-selected' : ''}`} onClick={onPick}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick() } }} title={p.command}>
@@ -271,7 +285,7 @@ function Row({ p, now, selected, onPick, act }: { p: ProcessInfo; now: number; s
       </span>
       {p.state !== 'idle' && (
         <span className="processes-row__actions" onClick={(e) => e.stopPropagation()}>
-          <IconButton label="Restart" onClick={() => act('processes.restart', { id: p.id })}><ArrowClockwiseIcon size={13} aria-hidden /></IconButton>
+          {again && <IconButton label={again} onClick={() => act('processes.restart', { id: p.id })}><ArrowClockwiseIcon size={13} aria-hidden /></IconButton>}
           {live(p.state)
             ? <IconButton label="Stop" onClick={() => act('processes.stop', { id: p.id })}><StopIcon size={13} aria-hidden /></IconButton>
             : <IconButton label="Remove" onClick={() => act('processes.remove', { id: p.id })}><XIcon size={13} aria-hidden /></IconButton>}
@@ -287,15 +301,19 @@ function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: 
   // Seen: its failure no longer marks the thread.
   useEffect(() => { if (p.state === 'failed' && !p.seen) act('processes.seen', { id: p.id }) }, [p.id, p.state, p.seen])
   const home = p.cwd.replace(/^\/(Users|home)\/[^/]+/, '~')
+  const again = againOf(p)
   return (
     <div className="processes-selected">
       <div className="processes-bar">
         <span className="processes-bar__command superego-selectable" title={`${p.command}\n${p.cwd}`}>{p.command}</span>
         <span className="processes-bar__cwd superego-selectable" title={p.cwd}><bdi dir="ltr">{home}</bdi></span>
         <span className="processes-bar__buttons">
-          <Button onClick={() => act('processes.restart', { id: p.id })}>
-            {p.state === 'idle' ? <PlayIcon size={12} aria-hidden /> : <ArrowClockwiseIcon size={12} aria-hidden />}{p.state === 'idle' ? 'Start' : 'Restart'}
-          </Button>
+          {again && (
+            // A task's Run again is quiet: what it came to is its result, running it again only sometimes wanted.
+            <Button variant={again === 'Run again' ? 'ghost' : 'default'} onClick={() => act('processes.restart', { id: p.id })}>
+              {again === 'Start' ? <PlayIcon size={12} aria-hidden /> : <ArrowClockwiseIcon size={12} aria-hidden />}{again}
+            </Button>
+          )}
           {live(p.state)
             ? <Button onClick={() => act('processes.stop', { id: p.id })}><StopIcon size={12} aria-hidden />Stop</Button>
             : p.state !== 'idle' && <Button onClick={() => act('processes.remove', { id: p.id })}>Remove</Button>}
@@ -433,7 +451,7 @@ function Output({ machine, p }: { machine: MachineEntry; p: ProcessInfo }) {
 
 // ── A report in the transcript ───────────────────────────────────────────────────────────────────────────────────────
 
-/** A process's end, as it woke the thread: how it ended, its last lines, and a way to its output. */
+/** A process's end, as it woke the thread: how it ended, its last lines, and a way to its output (a server's Restart is the notice's action). */
 function Report({ machine, thread, entry }: EntryProps) {
   const act = useAct(machine)
   const data = entry.data as ReportData | undefined

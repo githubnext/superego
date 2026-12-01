@@ -5,7 +5,7 @@ import type { ExtensionAbout } from '@superego/protocol'
 export const PANE = 'processes'
 
 export const about = {
-  name: 'processes', version: '1.3.0', api: '^5.28', title: 'Processes', group: 'beside',
+  name: 'processes', version: '1.4.0', api: '^5.36', title: 'Processes', group: 'beside',
   description: 'Servers, watchers and long builds a thread starts, run by the machine: their output, and a word when one ends.',
   panes: { [PANE]: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }" },
 } satisfies ExtensionAbout
@@ -41,6 +41,18 @@ export type Owner = { thread: string } | { folder: string } | { machine: true }
 /** When its owner thread is woken by its end: any end, only a failure, or never. A stop never wakes it. */
 export type Notify = 'exit' | 'failure' | 'never'
 
+/**
+ * What it's for: a `server` is meant to stay up (a dev server, a watcher), so it's restarted when it dies; a `task` runs
+ * to completion (a build, a test run, a script), and what it came to is its result.
+ */
+export type ProcessKind = 'server' | 'task'
+
+/** The kind a process is when it isn't said: a server if it says when it's ready or is kept up across restarts, else a task. */
+export const kindOf = (spec: { ready?: string; keep?: boolean }): ProcessKind => spec.ready || spec.keep ? 'server' : 'task'
+
+/** When a thread is woken by its end, unless it said: a task's any end, a server's only a failure. */
+export const notifyOf = (p: { notify?: Notify; kind: ProcessKind }): Notify => p.notify ?? (p.kind === 'server' ? 'failure' : 'exit')
+
 /** A process as Processes keeps it (its env aside: that stays on the machine). */
 export type ProcessInfo = {
   /** `p_<8 hex>`, unique on the machine. */
@@ -50,11 +62,17 @@ export type ProcessInfo = {
   owner: Owner
   cwd: string
   command: string
+  /**
+   * (1.4) A `server` (meant to stay up) or a `task` (runs to completion). Unless said, a server if it has `ready` or
+   * `keep`, or once a run prints where it serves (`url`); else a task.
+   */
+  kind: ProcessKind
   /** Text (or `/regex/`) in its output that marks it ready: till then it's `starting`. */
   ready?: string
   /** Milliseconds between SIGTERM and SIGKILL as it's stopped. */
   grace: number
-  notify: Notify
+  /** (1.4) As it was given; unset, by its kind (`notifyOf`). */
+  notify?: Notify
   /** `on-failure`: started again after a failure (1s, then longer, up to 60s; given up after 5 in 2 minutes). */
   restart: 'never' | 'on-failure'
   /** Started again when the daemon starts after a restart of the machine, if it was running then. */

@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { adoptGroup, processTable, type JsonFile, type ProcessTable } from '@superego/daemon/sdk'
 import { matcher, OutputLog, stripAnsi } from './log.ts'
-import { endedHow, live, type Notify, type OutputMark, type Owner, type ProcessInfo, type ProcessState } from './shared.ts'
+import { endedHow, kindOf, live, type Notify, type OutputMark, type Owner, type ProcessInfo, type ProcessKind, type ProcessState } from './shared.ts'
 import { exitFile, startDetached } from './spawn.ts'
 import { serverUrl } from './server-url.ts'
 
@@ -34,6 +34,8 @@ export type ProcessRecord = ProcessInfo & {
   /** `restart: 'on-failure'`: when it's due to start again, and when it failed lately (it's given up on after too many). */
   retryAt?: number
   failures?: number[]
+  /** Its kind was said, not inferred: a run printing where it serves doesn't make a task a server. */
+  kindGiven?: boolean
 }
 
 /** What a start or a definition says (and `define` keeps for the next start). */
@@ -43,6 +45,7 @@ export type ProcessSpec = {
   command: string
   cwd: string
   env?: Record<string, string>
+  kind?: ProcessKind
   ready?: string
   grace?: number
   notify?: Notify
@@ -55,6 +58,12 @@ export type ProcessSpec = {
 export type Kept = { processes: ProcessRecord[] }
 export const EMPTY: Kept = { processes: [] }
 export const checkKept = (data: unknown) => Array.isArray((data as Partial<Kept> | null)?.processes) ? undefined : 'it has no list of processes'
+
+/** A record as kept before processes had a kind: given the one it would be started as now. */
+const settled = (record: ProcessRecord): ProcessRecord => {
+  record.kind ??= record.url ? 'server' : kindOf(record)
+  return record
+}
 
 /** Each run's copy of its record, in its folder. */
 const RECORD = 'record.json'
@@ -206,7 +215,7 @@ export class Runner {
       await this.save()
       return { rebuilt: found }
     }
-    for (const record of kept.processes) this.records.set(record.id, record)
+    for (const record of kept.processes) this.records.set(record.id, settled(record))
     this.loaded = true
     return {}
   }
@@ -228,7 +237,7 @@ export class Runner {
       }
       if (record.id !== name) continue
       if (!live(record.state)) record.learnt = true
-      this.records.set(record.id, record)
+      this.records.set(record.id, settled(record))
     }
     return this.records.size
   }
@@ -297,11 +306,14 @@ export class Runner {
     const known = spec.name ? this.find(spec.owner, spec.name) : undefined
     const definition = {
       owner: spec.owner, cwd: spec.cwd, command: spec.command, env: spec.env ?? {}, grace: spec.grace ?? DEFAULT_GRACE,
-      notify: spec.notify ?? (spec.ready ? 'failure' : 'exit'), restart: spec.restart ?? 'never', keep: spec.keep ?? false,
+      kind: spec.kind ?? kindOf(spec), restart: spec.restart ?? 'never', keep: spec.keep ?? false,
       ...(spec.name ? { name: spec.name } : {}), ...(spec.ready ? { ready: spec.ready } : {}),
+      ...(spec.notify ? { notify: spec.notify } : {}), ...(spec.kind ? { kindGiven: true } : {}),
     } satisfies Partial<ProcessRecord>
     if (known) {
       delete known.ready
+      delete known.notify
+      delete known.kindGiven
       Object.assign(known, definition, spec.by ? { by: spec.by } : {})
       return known
     }
@@ -442,7 +454,12 @@ export class Runner {
         const lines = (line + plain).split('\n')
         line = (lines.pop() ?? '').slice(-READY_WINDOW)
         const url = serverUrl(lines.join('\n'))
-        if (url) { record.url = url; this.touch(record) }
+        if (url) {
+          record.url = url
+          // It serves a page: a server, unless it was said to be a task.
+          if (!record.kindGiven) record.kind = 'server'
+          this.touch(record)
+        }
       }
     }, () => { record.base = tail.log.base; void this.save() }, (error) => this.host.error(`couldn't read ${record.id}'s output`, error))
     state.tail = tail

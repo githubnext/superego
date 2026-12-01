@@ -146,11 +146,13 @@ import type { ExtensionAbout } from './app.ts'
  * as the pane picker points at it.
  * 5.35: Home, on Ego's page: the UI half's `home.section` slot (`{ machines }`), what's worth a look now, drawn as
  * `HomeSection`s of `HomeRow`s (`useHomeAsk` for a row's ask); the `thread.lead` slot, at the head of a transcript.
+ * 5.36: Processes (1.4) tells a server from a task: `kind` (`server`, meant to stay up; `task`, run to completion) on
+ * `processes.start` and `processes.define` and in each `ProcessInfo`, inferred when left out; `notify` unset goes by it.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.35.0'
+export const EXTENSION_API = '5.36.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
