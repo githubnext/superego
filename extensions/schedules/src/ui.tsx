@@ -82,14 +82,15 @@ export default defineUiExtension({
     superego.tool(TOOLS.schedule, {
       icon: ClockIcon, verbs: ['Scheduled', 'Scheduling', 'Couldn’t schedule'],
       verb: (c) => scheduled(c)?.action === 'notify' || (!c.result && c.call.arguments.action === 'notify') ? (c.result?.isError ? 'Couldn’t set a reminder' : 'Reminder') : undefined,
-      subject: (c) => { const label = scheduled(c)?.label ?? c.call.arguments.label; return typeof label === 'string' ? <span className="schedules-subject">{label}</span> : null },
+      subject: (c) => { const label = scheduled(c)?.label ?? c.call.arguments.label; return typeof label === 'string' ? <Subject label={label} /> : null },
       meta: (c) => <ScheduledMeta call={c} />,
+      body: (c) => { const details = scheduled(c); return details ? <ScheduledBody call={c} details={details} /> : undefined },
       phrase: (k) => k === 1 ? 'scheduled something' : `scheduled ${k} things`,
     }, { fold: false })
     superego.tool(TOOLS.list, { icon: ClockIcon, verbs: ['Listed schedules', 'Listing schedules', 'Couldn’t list schedules'], subject: () => null, phrase: () => 'listed schedules' })
     superego.tool(TOOLS.cancel, {
       icon: ClockIcon, verbs: ['Cancelled', 'Cancelling', 'Couldn’t cancel'],
-      subject: (c) => { const label = (c.result?.details as { label?: string } | undefined)?.label; return label ? <span className="schedules-subject">{label}</span> : typeof c.call.arguments.id === 'string' ? c.call.arguments.id : null },
+      subject: (c) => { const label = (c.result?.details as { label?: string } | undefined)?.label; return label ? <Subject label={label} /> : typeof c.call.arguments.id === 'string' ? c.call.arguments.id : null },
       meta: (c) => typeof c.call.arguments.reason === 'string' ? c.call.arguments.reason : undefined,
       phrase: (k) => k === 1 ? 'cancelled a schedule' : `cancelled ${k} schedules`,
     }, { fold: false })
@@ -561,20 +562,38 @@ function FiringChip({ items }: { items: Firing[] }) {
 /** A `schedule` call's details, once it answered. */
 const scheduled = (c: ToolRowCall) => c.result?.details as ScheduleDetails | undefined
 
-/** After what was scheduled: how often, and its next times (the agent's words while it's being made). */
+/** A schedule's name in a tool row: the text's face, cut to the row (the whole on hover). */
+const Subject = ({ label }: { label: string }) => <span className="row__arg schedules-subject" title={label}>{label}</span>
+
+/** After what was scheduled, on the row's one line: how often, its next times, and until when; cut to the row, the whole on hover and when opened. While it's being made, the agent's words. */
 function ScheduledMeta({ call }: { call: ToolRowCall }) {
   const details = scheduled(call)
   if (!details) return <>{typeof call.call.arguments.when === 'string' ? call.call.arguments.when : null}</>
+  const words = metaWords(details, Date.now())
+  return <span className="schedules-meta" title={words}>{words}</span>
+}
+
+/** "every 10 min · 00:58, 01:08, 01:18 · until CI is green"; once, just when. */
+export function metaWords(details: ScheduleDetails, now: number) {
+  const repeating = details.how !== 'once'
+  return [repeating && details.how, details.times.map((at) => shortWhen(at, now)).join(', '), details.until && `until ${details.until}`].filter(Boolean).join(' · ')
+}
+
+/** Opened: what it says when it runs, how often and until when, its next times, and the command it runs. */
+function ScheduledBody({ call, details }: { call: ToolRowCall; details: ScheduleDetails }) {
   const now = Date.now()
   const repeating = details.how !== 'once'
-  const how = [repeating && (details.how ?? ''), details.until && `until ${details.until}`].filter(Boolean).join(' ')
+  const message = call.call.arguments.message
   return (
-    <span className="schedules-times">
-      {how && <span>{how}</span>}
-      {details.times.map((at) => <span key={at} className="schedules-times__time">{shortWhen(at, now)}</span>)}
-      {repeating && <span>at most {details.maxRuns}</span>}
-      {details.command && <span className="schedules-times__command" title={details.command.run}>{details.command.asks ? 'asks to run' : 'runs'} <code>{details.command.run}</code>, acts when {details.command.when}</span>}
-    </span>
+    <div className="schedules-call superego-selectable">
+      {typeof message === 'string' && <p className="schedules-call__message">{message}</p>}
+      {repeating && <p>{capital([details.how, details.until && `until ${details.until}`].filter(Boolean).join(', '))}; at most {details.maxRuns} runs.</p>}
+      <p className="schedules-times">
+        <span>{repeating ? 'Next' : 'At'}</span>
+        {details.times.map((at) => <span key={at} className="schedules-times__time">{shortWhen(at, now)}</span>)}
+      </p>
+      {details.command && <p>{details.command.asks ? 'Asks to run' : 'Runs'} <code className="schedules-call__command">{details.command.run}</code>, acts when {details.command.when}.</p>}
+    </div>
   )
 }
 

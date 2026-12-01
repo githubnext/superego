@@ -71,7 +71,8 @@
 #   checks and a review, Settings → GitHub; light and dark.
 # - `schedules`: a thread's schedules: the agent's `schedule` row with its next times, the clock chip and its popover, the
 #   sidebar's clock, a firing, a run that went late while Superego wasn't running, a schedule that runs a command (its
-#   row, its form, its failing run waking the agent), and the phone's sheet; light and dark.
+#   row, its form, its failing run waking the agent), and the phone's sheet; the long case (a long `until`, a long
+#   command and label) on one line each, wide, narrow, on a phone and opened; light and dark.
 # - `browser-drive`: the agent using a Browser pane's page on a dev server: its steps as rows (a crop, a screenshot),
 #   the bar over the page while it holds it, the page taken over by a click, and a run's steps as a filmstrip; then the
 #   ask before it uses a site beyond this computer, in the thread with a question of the agent's (on a phone too), a

@@ -36,11 +36,17 @@
 .schedules-row__time { color: var(--superego-muted); font-variant-numeric: tabular-nums; }
 .schedules-row__buttons { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
-/* The schedule tool's row: the schedule's name in the text's face, not a path's. */
+/* The schedule tools' rows: the schedule's name in the text's face, not a path's (cut by .row__arg). */
 .schedules-subject { font-family: var(--superego-font); color: var(--superego-text); }
+.schedules-meta { font-variant-numeric: tabular-nums; }
 
-/* The schedule tool's row: how often, then its next times as small chips. */
-.schedules-times { display: inline-flex; font-family: var(--superego-font); flex-wrap: wrap; align-items: center; gap: 4px; }
+/* The schedule tool's row, opened: what it says, how often, its next times as small chips, its command. */
+.steps:not(.steps--run) > .step > .schedules-call { margin-left: 21px; }
+.schedules-call { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 var(--superego-space-2); font-size: var(--superego-text-sm); line-height: 1.45; color: var(--superego-muted); overflow-wrap: anywhere; }
+.schedules-call p { margin: 0; }
+.schedules-call__message { color: var(--superego-text); }
+.schedules-call__command { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); }
+.schedules-times { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .schedules-times__time { padding: 0 5px; border-radius: 4px; background: var(--superego-hover); font: var(--superego-text-xs) var(--superego-mono); font-variant-numeric: tabular-nums; color: var(--superego-text); }
 
 /* The popover's foot: New schedule…, and every schedule. */
@@ -93,5 +99,4 @@ span.schedules-row__icon { display: inline-flex; }
 .schedules-form__if { display: flex; gap: 6px; min-width: 0; }
 .schedules-form__if .superego-select { flex: none; }
 .schedules-form__pattern { flex: 1; min-width: 0; }
-.schedules-times__command code { font: var(--superego-text-xs) var(--superego-mono); }
 .schedules-reminder__line { margin-top: 2px; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); overflow-wrap: anywhere; }

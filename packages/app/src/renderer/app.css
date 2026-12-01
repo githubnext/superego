@@ -334,6 +334,8 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 .row { max-width: calc(100% + 33px); }
 .steps, .step, .run__steps { min-width: 0; max-width: 100%; }
 .row__meta { flex: none; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+/* A tool's own meta (any length) has what the subject leaves: cut first, the line never wrapping. */
+.row__meta--said { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row__failed { flex: none; white-space: nowrap; color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 .step--error > .row .row__label, .step--error > .row .row__icon { color: var(--superego-status-error); }
 .stat--add { color: var(--superego-diff-added); }

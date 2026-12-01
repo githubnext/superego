@@ -3,8 +3,8 @@
 // and a firing's context read back out of its message.
 import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import schedules, { commandResult, describe, nextWords, readFirings, reminderCaption } from '../src/ui.tsx'
-import type { Facts, Schedule } from '../src/shared.ts'
+import schedules, { commandResult, describe, metaWords, nextWords, readFirings, reminderCaption } from '../src/ui.tsx'
+import type { Facts, Schedule, ScheduleDetails } from '../src/shared.ts'
 import { HOUR, MINUTE } from '../src/when.ts'
 
 const NOW = new Date(2026, 4, 5, 14, 0).getTime()
@@ -23,6 +23,15 @@ it('says when the next run is, short', () => {
   expect(nextWords({ ...facts, next: NOW + 20 * HOUR }, NOW)).toBe('tomorrow 10:00')
   expect(nextWords({ ...facts, next: null, paused: 1 }, NOW)).toBe('paused')
   expect(nextWords({ ...facts, next: NOW - MINUTE, pending: 1 }, NOW)).toBe('waiting')
+})
+
+it("says what the schedule tool's row shows on its one line: how often, the next times, until when", () => {
+  const details: ScheduleDetails = {
+    id: 's_1', label: 'Watch workbox rebase', said: 'every 10m', action: 'wake', next: NOW + 10 * MINUTE, how: 'every 10 min', maxRuns: 48,
+    times: [NOW + 10 * MINUTE, NOW + 20 * MINUTE, NOW + 30 * MINUTE], until: "workbox's rebase is pushed",
+  }
+  expect(metaWords(details, NOW)).toBe("every 10 min · 14:10, 14:20, 14:30 · until workbox's rebase is pushed")
+  expect(metaWords({ ...details, how: 'once', times: [NOW + 20 * HOUR], until: undefined }, NOW)).toBe('tomorrow 10:00')
 })
 
 it("describes a schedule's row: when, where it stands, its runs and who made it", () => {

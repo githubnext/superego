@@ -281,11 +281,11 @@ export type ToolRow = {
   verbs?: [done: string, working: string, failed: string]
   /** This call's verb instead of `verbs`' (one cut off by a restart, say); `undefined`, `verbs`'. */
   verb?: (call: ToolRowCall) => ReactNode
-  /** What it acted on, after the verb. Text shows in the mono face (a path, a command); a node as itself (a thread). Default: its `command`, `path` or `pattern`, else its arguments. */
+  /** What it acted on, after the verb. Text shows in the mono face (a path, a command); a node as itself (a thread; `row__arg` cuts it to the row as text is). Default: its `command`, `path` or `pattern`, else its arguments. */
   subject?: (call: ToolRowCall) => ReactNode
   /** Lines it added and removed: shown in the row, and summed in its run's line and its turn's. */
   stat?: (call: ToolRowCall) => { added: number; removed: number } | undefined
-  /** A little more at the row's end: "12 lines". */
+  /** A little more at the row's end: "12 lines". The row is one line: it's cut first when narrow (put what's longer in `body`). */
   meta?: (call: ToolRowCall) => ReactNode
   /** What the row opens to. Default: its output (cut to a dozen lines, or the error it ended with). */
   body?: (call: ToolRowCall) => ReactNode

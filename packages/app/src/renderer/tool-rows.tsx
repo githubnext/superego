@@ -41,7 +41,7 @@ export function DescribedCall({ row, call }: { row: ToolRow; call: ToolRowCall }
         <span className="row__label">{verb}</span>
         {typeof subject === 'string' ? <span className="row__arg" title={subject}>{subject}</span> : subject}
         {stat && <span className="row__meta"><DiffStat {...stat} /></span>}
-        {meta !== undefined && meta !== null && <span className="row__meta">{meta}</span>}
+        {meta !== undefined && meta !== null && <span className="row__meta row__meta--said">{meta}</span>}
       </summary>
       {body !== undefined ? body : <DefaultBody call={call} />}
     </details>

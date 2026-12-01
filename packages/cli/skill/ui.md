@@ -107,9 +107,9 @@ row; what's left out (or returns `undefined`) is the default: its name, its `com
 | | |
 |---|---|
 | `verbs` | done, working, failed: `['Read', 'Reading', 'Read failed']`; `verb(call)` for a call's own |
-| `subject` | what it acted on, after the verb: text (in mono) or a node (`<ThreadRef machine id />`); `null`: nothing |
+| `subject` | what it acted on, after the verb: text (in mono) or a node (`<ThreadRef machine id />`; give it `row__arg` to be cut to the row as text is); `null`: nothing |
 | `stat` | `{ added, removed }` lines |
-| `meta` | a little more at the row's end |
+| `meta` | a little more at the row's end, on its one line: cut first when the row is narrow (put what's longer in `body`) |
 | `body` | what it opens to; `null`: nothing |
 | `phrase(count)` | what `count` calls did, in a run's line (`read 2 files`) |
 | `file(args)` | the one file a lone call was about |

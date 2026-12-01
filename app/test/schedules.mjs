@@ -4,13 +4,16 @@
 // calendar time and what it comes to; `/schedule` in the composer; the clock on its row and another thread's in the
 // sidebar; a firing (Run now from the popover); a run missed while Superego wasn't running, fired once it's back, late;
 // the reminder, a notice with no run; every schedule on the machine; and the phone's sheet. A schedule that runs a
-// command (a staging health check): its row, its form, and its run failing, which wakes the agent with its output.
+// command (a staging health check): its row, its form, and its run failing, which wakes the agent with its output. The
+// long case, in a thread of its own: a long `until` and a long command's rows, each on one line, wide, narrow, on a
+// phone and opened.
 // Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 
 const PROMPT = "Open the PR and check CI every 30 min until it's green."
+const WATCH = "Watch workbox's rebase and tell me once it's synced."
 const TITLE = 'Land the bank-sync retries'
 
 await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
@@ -53,7 +56,7 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await until(`Boolean(${row(TITLE)}?.querySelector('.schedules-clock'))`, 'the sidebar’s clock')
   await run(`${row(TITLE)}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(TITLE)}`, 'the thread shown')
-  await until(`document.querySelectorAll('.transcript .row').length >= 2 && Boolean(document.querySelector('.schedules-times__time'))`, 'the schedule rows')
+  await until(`document.querySelectorAll('.transcript .row').length >= 2 && Boolean(document.querySelector('.transcript .schedules-meta'))`, 'the schedule rows')
   await until(`Boolean(document.querySelector('.schedules-chip'))`, 'the chip')
   await t.both('schedules-thread', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
 
@@ -148,9 +151,10 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   const check = stored.schedules.find((s) => s.label === 'Check CI')
   check.next = Date.now() - 2 * 60 * 60_000 - 3 * 60_000
   writeFileSync(file, JSON.stringify(stored, null, 2))
-  // The replay starts over with the daemon: from here on, only the late run's answer.
+  // The replay starts over with the daemon: from here on, only the late run's answer, and the long case's thread's turns.
   const turns = readFileSync(join(process.env.SUPEREGO_HOME, 'schedules-turns.jsonl'), 'utf8').trim().split('\n')
-  writeFileSync(join(process.env.SUPEREGO_HOME, 'schedules-turns.jsonl'), `${turns.at(-1)}\n`)
+  const kept = turns.filter((line) => line.includes('4 of 5 checks pass now') || JSON.parse(line).message.thread === WATCH)
+  writeFileSync(join(process.env.SUPEREGO_HOME, 'schedules-turns.jsonl'), `${kept.join('\n')}\n`)
   const hello = await call('hello', { client: 'look', version: 2 })
   const restarted = await call('daemon.restart', { build: hello.machine.build, interrupt: true })
   if (!restarted.restarted) t.fail('the daemon didn’t restart')
@@ -174,6 +178,51 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await t.both('schedules-all')
   await run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   await until(`!document.querySelector('.schedules-all')`, 'every schedule closed')
+
+  // The long case, in a thread of its own: a long `until`, and a command under a long label. Each row one line, its
+  // label cut before it wraps and its meta before that, nothing past the row's end; opened, all of it, wrapped.
+  const WATCH_TITLE = 'Watch the workbox rebase'
+  const watch = await call('thread.start', { cwd: project, title: WATCH_TITLE })
+  await call('thread.send', { thread: watch.id, text: WATCH })
+  await settle(watch.id)
+  await until(`Boolean(${row(WATCH_TITLE)})`, 'the long case’s thread')
+  await run(`${row(WATCH_TITLE)}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(WATCH_TITLE)}`, 'the long case shown')
+  await until(`document.querySelectorAll('.transcript .schedules-subject').length === 2`, 'its schedule rows')
+  const scheduleRows = `[...document.querySelectorAll('.transcript .step')].filter((s) => s.querySelector(':scope > .row .schedules-subject'))`
+  const oneLine = async (what) => {
+    const bad = await run(`${scheduleRows}.flatMap((step) => {
+      const row = step.querySelector(':scope > .row').getBoundingClientRect()
+      const parts = [...step.querySelectorAll(':scope > .row > *')].filter((el) => el.getBoundingClientRect().width)
+      return [
+        ...(row.height > 27 ? [\`a row \${row.height}px tall\`] : []),
+        ...parts.filter((el) => el.getBoundingClientRect().height > 22).map((el) => \`\${el.className} wraps\`),
+        ...parts.filter((el) => el.getBoundingClientRect().right > row.right + 0.5).map((el) => \`\${el.className} past the row's end\`),
+      ]
+    })`)
+    if (bad.length) t.fail(`${what}: ${bad.join('; ')}`)
+  }
+  const bottom = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
+  await oneLine('the long case')
+  await t.both('schedules-long', bottom)
+  // Opened: what it says, how often and until when, the next times, the command.
+  await run(`${scheduleRows}.forEach((step) => { step.open = true })`)
+  await until(`document.querySelectorAll('.transcript .schedules-call').length === 2`, 'the rows opened')
+  await t.both('schedules-long-open', bottom)
+  await t.selectable([['an opened schedule', `document.querySelector('.transcript .schedules-call__message')`, 'text']])
+  await run(`${scheduleRows}.forEach((step) => { step.open = false })`)
+  // Narrow, then a phone's.
+  await t.resize(720, 720)
+  await oneLine('the long case, narrow')
+  await t.both('schedules-long-narrow', bottom)
+  await t.resize(600, 1000)
+  await t.zoom(1.5)
+  await oneLine('the long case on a phone')
+  await t.both('schedules-long-phone', bottom)
+  await t.zoom(1)
+  await t.resize(1100, 720)
+  await run(`${row(TITLE)}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(TITLE)}`, 'the first thread again')
 
   // A phone: the thread's menu, then the schedules' sheet.
   await t.resize(600, 1000)
