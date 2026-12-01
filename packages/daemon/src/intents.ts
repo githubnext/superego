@@ -221,14 +221,22 @@ export function intentGrouper({ complete, dir }: { complete(request: CompletionR
     cache,
     async group({ diff, model, thread, group, signal }: IntentAsk): Promise<IntentsAnswer> {
       const key = IntentCache.key(model, diff)
-      const kept = await cache.get(key)
-      if (kept) return { state: 'grouped', diff, intents: kept.intents, model: kept.model, cached: true }
-      const { system, prompt, hunks } = intentRequest(diff)
-      if (!hunks.length) return { state: 'grouped', diff, intents: [], model: '', cached: false }
+      // A grouping under way is the answer, asked to group or not. Looked at before anything is awaited: a grouping
+      // asked for first is under way (in `going`) from the moment it's asked, its own cache read included, so one asked
+      // after it never answers `ungrouped` because its read came back first.
       const already = going.get(key)
       if (already) return already
-      if (!group) return { state: 'ungrouped', diff }
+      const keptOrEmpty = async (): Promise<IntentsAnswer | undefined> => {
+        const kept = await cache.get(key)
+        if (kept) return { state: 'grouped', diff, intents: kept.intents, model: kept.model, cached: true }
+        if (!intentRequest(diff).hunks.length) return { state: 'grouped', diff, intents: [], model: '', cached: false }
+        return undefined
+      }
+      if (!group) return keptOrEmpty().then((answer) => answer ?? going.get(key) ?? { state: 'ungrouped', diff })
       const work = (async (): Promise<IntentsAnswer> => {
+        const known = await keptOrEmpty()
+        if (known) return known
+        const { system, prompt, hunks } = intentRequest(diff)
         const reply = await complete({ ...thread ? { thread } : {}, tier: 'thread', system, prompt, maxTokens: 4000, ...signal ? { signal } : {} })
         let checked: CheckedIntents
         try { checked = checkIntents(reply.text, hunks) } catch (error) {

@@ -190,6 +190,22 @@ describe('grouping a diff', () => {
     expect(complete).toHaveBeenCalledTimes(1)
   })
 
+  it('answers a look meanwhile with the grouping under way, though its read of what was kept comes back first', async () => {
+    const complete = model(groups)
+    const grouper = intentGrouper({ complete, dir })
+    // The first read slow (a busy disk), the rest at once: the look's read is back before the grouping's.
+    const read = grouper.cache.get.bind(grouper.cache)
+    let first = true
+    vi.spyOn(grouper.cache, 'get').mockImplementation(async (key) => {
+      if (first) { first = false; await new Promise((done) => setTimeout(done, 50)) }
+      return read(key)
+    })
+    const [a, c] = await Promise.all([grouper.group({ diff, model: 'm', group: true }), grouper.group({ diff, model: 'm' })])
+    expect(a).toMatchObject({ state: 'grouped', cached: false })
+    expect(c).toEqual(a)
+    expect(complete).toHaveBeenCalledTimes(1)
+  })
+
   it('asks nothing of an empty diff, and says why a cut-off answer failed', async () => {
     const complete = model(groups)
     expect(await intentGrouper({ complete, dir }).group({ diff: '', model: 'm', group: true })).toEqual({ state: 'grouped', diff: '', intents: [], model: '', cached: false })
