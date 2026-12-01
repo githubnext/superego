@@ -15,7 +15,7 @@ const callouts: Callout[] = [
     asked: '…puts decisions on a board for me to answer when I get to them, instead of stopping to ask.',
   },
   {
-    ring: [603, 578, 322, 102],
+    ring: [603, 655, 322, 102],
     asked: "…asks me in the thread only when it can't go on without an answer.",
   },
   {
