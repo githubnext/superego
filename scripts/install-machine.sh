@@ -117,7 +117,7 @@ rm -f "$bin/superego"
 cat > "$bin/superego" << EOF
 #!/bin/sh
 # Written by $dir/scripts/install-machine.sh
-if [ -x "$mise" ]; then exec "$mise" exec -C "$dir" -- node "$dir/app/bin/superego.ts" "\$@"; fi
+if [ -x "$mise" ]; then MISE_EXEC_AUTO_INSTALL=0 exec "$mise" exec -C "$dir" -- node "$dir/app/bin/superego.ts" "\$@"; fi
 exec node "$dir/app/bin/superego.ts" "\$@"
 EOF
 chmod +x "$bin/superego"
