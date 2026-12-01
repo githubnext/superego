@@ -22,7 +22,7 @@
   --superego-card-edge: 0 0 0 .5px var(--superego-border), 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .3));
   --superego-surface: light-dark(#f3f3f6, #262628);     /* wells: code, tool output */
   --superego-pane-tab: light-dark(#f9f9fc, #232325);   /* a pane's tab and its bars, a step off the sheet */
-  --superego-bubble: light-dark(#ffffff, #262c38);      /* your messages */
+  --superego-bubble: light-dark(#eef4fd, #262c38);      /* your messages */
   --superego-code-chip: light-dark(#2626280e, #e3e4e514);
   --superego-raised: light-dark(#ffffff, #2c2c2e);      /* what stands off its ground: notices, small lists, a chosen segment */
   --superego-border: light-dark(#d1d1d4, #444446);      /* frames: fields, menus */

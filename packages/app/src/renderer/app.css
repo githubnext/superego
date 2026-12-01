@@ -1274,11 +1274,14 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* The mat (pane-mat.tsx): the room beside a thread with no pane open, laid out as a pane would be, drawn as Tremolo's
    cutting mat on the window's ground: 14px cells, 70px divisions, .75px lines at .7, plain 20px rulers in the side's
    grey at 30%, the ground through it, ticked as the grid is. On it, centred, the lead (a raised card), the rest as a row of names, and the ask; each
-   knocked out of the grid by a little of the ground round it, so it reads as laid on the mat. Never louder than the thread. */
+   knocked out of the grid by a little of the ground round it, so it reads as laid on the mat. Never louder than the thread.
+   Its edges (--mat-edge) are on the ground, not the sheet: in light the ground is a step toward the window's line, which
+   all but vanishes there, so the light side's edge is a frame's (--superego-border). */
 .pane-mat {
   --mat-ruler: 20px; --mat-minor: color-mix(in oklab, var(--superego-border) 45%, transparent); --mat-major: light-dark(var(--superego-border), #3a3a3d);
+  --mat-edge: light-dark(var(--superego-border), var(--superego-line));
   flex: none; position: relative; overflow: hidden; border-radius: var(--side-radius); background: var(--superego-ground);
-  box-shadow: inset 0 0 0 .5px var(--superego-line); user-select: none;
+  box-shadow: inset 0 0 0 .5px var(--mat-edge); user-select: none;
 }
 .pane-mat__grid {
   position: absolute; inset: var(--mat-ruler) 0 0 var(--mat-ruler); opacity: .7; pointer-events: none;
@@ -1290,12 +1293,12 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 }
 .pane-mat__ruler, .pane-mat__corner { position: absolute; background: color-mix(in oklab, var(--superego-chrome) 30%, transparent); }
 .pane-mat__ruler > i { position: absolute; inset: 0; opacity: .7; background-repeat: no-repeat; }
-.pane-mat__ruler--top { top: 0; left: var(--mat-ruler); right: 0; height: var(--mat-ruler); border-bottom: .5px solid var(--superego-line); }
+.pane-mat__ruler--top { top: 0; left: var(--mat-ruler); right: 0; height: var(--mat-ruler); border-bottom: .5px solid var(--mat-edge); }
 .pane-mat__ruler--top > i {
   background-image: repeating-linear-gradient(90deg, var(--mat-major) 0 .75px, transparent .75px 70px), repeating-linear-gradient(90deg, var(--mat-minor) 0 .75px, transparent .75px 14px);
   background-size: 100% 70%, 100% 30%; background-position: bottom left, bottom left;
 }
-.pane-mat__ruler--left { left: 0; top: var(--mat-ruler); bottom: 0; width: var(--mat-ruler); border-right: .5px solid var(--superego-line); }
+.pane-mat__ruler--left { left: 0; top: var(--mat-ruler); bottom: 0; width: var(--mat-ruler); border-right: .5px solid var(--mat-edge); }
 .pane-mat__ruler--left > i {
   background-image: repeating-linear-gradient(180deg, var(--mat-major) 0 .75px, transparent .75px 70px), repeating-linear-gradient(180deg, var(--mat-minor) 0 .75px, transparent .75px 14px);
   background-size: 70% 100%, 30% 100%; background-position: top right, top right;

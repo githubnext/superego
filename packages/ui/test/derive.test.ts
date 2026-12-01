@@ -61,6 +61,23 @@ describe('the floors', () => {
     expect(failures.slice(0, 20)).toEqual([])
   }, 60_000)
 
+  // A fill only shows by standing off what it's on: your messages on the sheet, and what's drawn on the window's ground
+  // (the pane mat: its edge is the border in light, the line in dark) off the ground. In light the bubble once took the
+  // sheet's white and vanished.
+  it('keep fills and edges apart from what they’re on, light and dark', () => {
+    const failures: string[] = []
+    for (const options of cases) {
+      const theme = generateTheme(options)
+      const edge = options.appearance === 'light' ? '--superego-border' : '--superego-line'
+      const pairs: [keyof GeneratedTheme, keyof GeneratedTheme, number][] = [['--superego-bubble', '--superego-bg', 1.04], [edge, '--superego-ground', 1.12]]
+      for (const [token, ground, floor] of pairs) {
+        const ratio = contrastOf(theme[token], theme[ground])
+        if (ratio < floor) failures.push(`${token} on ${ground} ${ratio.toFixed(3)} < ${floor}: ${JSON.stringify(options)}`)
+      }
+    }
+    expect(failures.slice(0, 20)).toEqual([])
+  })
+
   it('give every token as hex, with alpha only for tints over what they’re on', () => {
     const tints = new Set(['--superego-selected', '--superego-hover', '--superego-fill', '--superego-code-chip',
       '--superego-diff-added-bg', '--superego-diff-removed-bg', '--superego-diff-edit-added-bg', '--superego-diff-edit-removed-bg',

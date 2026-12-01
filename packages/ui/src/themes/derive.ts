@@ -195,7 +195,12 @@ const TINTS: Partial<Record<GeneratedToken, { colour?: Pair<Color>; from?: (h: H
 }
 
 const LIFT_IN_DARK = 0.08
-const BUBBLE: Pair<number> = [0.09, 0.14]
+/**
+ * Your messages: how much of the accent tints them, and how far their lightness sits from what they're on (light, dark;
+ * contrast scales it as it does the surfaces'). In the light the ground is near white, where a tint alone barely shows:
+ * the bubble steps down off it as a well does, or it's the sheet's own white.
+ */
+const BUBBLE: { tint: Pair<number>; step: Pair<number> } = { tint: [0.09, 0.14], step: [-0.035, 0] }
 
 /** Contrast clamped into 0–1: anything else (NaN, a typo) is Superego's .5. */
 export const clampContrast = (contrast: number | undefined) =>
@@ -295,10 +300,11 @@ export function generateTheme(options: GenerateOptions): GeneratedTheme {
   out['--superego-accent'] = solve(accent, accent.l, dir, along(MARK, c, dark), bg, MARK[0], [bg])
   out['--superego-status-working'] = out['--superego-accent']
   out['--superego-status-done'] = out['--superego-accent']
-  // Your messages: a touch of the accent's colour on the ground (on what floats, in the dark), at the ground's lightness
-  // so text reads on it as on the ground.
+  // Your messages: a touch of the accent's colour on the ground (on what floats, in the dark), a step off its lightness
+  // (BUBBLE); text is solved to read on it as on the ground (TEXT_GROUNDS).
   const under = dark ? out['--superego-raised'] : out['--superego-bg']
-  out['--superego-bubble'] = quantise(fitGamut({ ...mixLab(under, out['--superego-accent'], BUBBLE[side]), l: under.l }))
+  const bubbleL = Math.min(1, Math.max(0, under.l + BUBBLE.step[side] * spread))
+  out['--superego-bubble'] = quantise(fitGamut({ ...mixLab(under, out['--superego-accent'], BUBBLE.tint[side]), l: bubbleL }))
 
   // Text: a theme's hue (or the ground's, a touch of it), at its own contrast where that's above the floor.
   const hint = options.text ? read(options.text, 'Text') : undefined
