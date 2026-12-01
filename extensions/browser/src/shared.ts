@@ -51,7 +51,17 @@ export type StepDetails = {
   still?: StepImage
   /** A snapshot's: how many elements it read. */
   count?: number
+  /** Used where no window showed it (none open, or none drawing its pane). */
+  unseen?: boolean
 }
+
+/**
+ * The page the agent is using in a thread, in its facts (`ThreadInfo.facts.browser[DRIVING]`) while it holds it: which
+ * pane, the computer whose app has it (`host`), and whether no window shows it there (`unseen`): the thread's header
+ * and its row say so, the header with a way to show it.
+ */
+export const DRIVING = 'driving'
+export type DrivingFact = { pane: string; host: string; unseen: boolean }
 
 /**
  * What the agent waits on, published in the thread's scope (oldest first): may it use a site's pages (`site`), asked
@@ -77,7 +87,7 @@ export const uploadQuestion = (site: string, files: readonly string[]) => {
 export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.9.0', api: '^5.38', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.10.0', api: '^5.39', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     [BROWSER]: '{ url } (a web page: a dev server running here at its localhost address, or any site, which loads once the user says so) or { path } (an HTML file in the working folder; write it first); optional viewport: { width, height? } in px, to show it at that size',
   },

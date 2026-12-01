@@ -21,6 +21,8 @@ import { OVERLAY_SCRIPT, overlayCall } from './overlay.ts'
 export type DrivenPage = {
   host: string
   page: { url: string; title: string }
+  /** Whether no window shows the page now (`PageSession.unseen`). */
+  readonly unseen?: boolean
   send<T = Json>(method: string, params?: Json, options?: { frame?: string }): Promise<T>
   on(method: string, listener: (params: Json | undefined, frame?: string) => void): () => void
   frames(): Promise<PageFrame[]>

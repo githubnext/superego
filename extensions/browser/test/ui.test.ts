@@ -86,7 +86,7 @@ it('shows a page in a view of its own on the desktop: placed over the pane, its 
     views.push(view)
     const op = (name: string) => (...args: unknown[]) => { view.ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (listener) => { view.listener = listener }, close: () => { view.closed = true },
     }
   }
@@ -150,7 +150,7 @@ it("asks for what the page asks for, under its toolbar, until the user answers; 
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -229,7 +229,7 @@ it('shows a page loading: a line under the toolbar, from a moment in, at its pro
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -301,7 +301,7 @@ it('starts the line at once when sent somewhere from the pane, before the page s
   window.superego.webView = () => {
     const op = () => () => {}
     return {
-      place: op(), load: op(), go: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(), answerDialog: op(), drive: op(),
+      place: op(), load: op(), go: op(), claim: op(), reload: op(), stop: op(), focus: op(), reveal: op(), answer: op(), answerDialog: op(), drive: op(),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -333,7 +333,7 @@ it('says while the agent uses the page, with Take over and Stop; and while the u
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }
@@ -407,7 +407,7 @@ it("draws the page's dialogs over it in place of native ones, answered by the us
   window.superego.webView = () => {
     const op = (name: string) => (...args: unknown[]) => { ops.push([name, ...args]) }
     return {
-      place: op('place'), load: op('load'), go: op('go'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
+      place: op('place'), load: op('load'), go: op('go'), claim: op('claim'), reload: op('reload'), stop: op('stop'), focus: op('focus'), reveal: op('reveal'), answer: op('answer'), answerDialog: op('answerDialog'), drive: op('drive'),
       snapshot: async () => null, run: async () => undefined, capture: async () => null, onEvent: (next) => { listener = next }, close: () => {},
     }
   }

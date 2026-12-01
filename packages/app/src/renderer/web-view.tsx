@@ -16,10 +16,12 @@
 //
 // A pane's page is kept for the pane, not for the component drawing it (kept-web-views.ts): leaving its thread hides
 // it, as it was, and coming back shows it again; it only goes somewhere else when the pane points it there (`src`).
+// It's the app's one page for the pane: shown in another window, this one shows a still of it and Show here.
 //
 // The pane takes the focus as other panes do (⌃Tab, a click on its tab or bar), and keeps it: Return passes it into the
 // page, as a click into the page does. The window's shortcuts (⌃Tab, ⌘W) still work from inside it, and take it out.
 import { createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref } from 'react'
+import { Button } from '@superego/ui'
 import type { BridgeWebView, PageDialogAnswer, WebViewEvent, WebViewPartition, WebViewRect, WebViewState } from '../shared/bridge.ts'
 import { BRING_FORWARD } from './focus.ts'
 import { holdWebView, type HeldWebView, type PaneRef, type WebViewAsk } from './kept-web-views.ts'
@@ -172,6 +174,8 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
   const placer = useRef<Placer>(undefined)
   const [still, setStill] = useState<Still>()
   const [error, setError] = useState<WebViewState['error']>()
+  // The pane's page is another window's now: a still of it here, and Show here.
+  const [elsewhere, setElsewhere] = useState(false)
   const listener = useRef(onEvent)
   listener.current = onEvent
   // The box has the window's focus (the pane's), and the page has the keyboard: the pane waits for Return while it has
@@ -201,6 +205,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
         column?.dispatchEvent(new Event(BRING_FORWARD, { bubbles: true }))
         requestAnimationFrame(() => (column ?? el).scrollIntoView({ inline: 'nearest', block: 'nearest' }))
       }
+      if (event.type === 'elsewhere') setElsewhere(event.elsewhere)
       if (event.type === 'state') {
         failed = Boolean(event.state.error)
         setError(event.state.error)
@@ -268,6 +273,12 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
     <div ref={host} className="web-view" tabIndex={-1} data-focus onFocus={() => setHasFocus(true)} onBlur={blur} onKeyDown={onReturn(enter)}>
       {still && !error && <img className="web-view__still" src={still.url} style={{ width: still.width }} alt="" draggable={false} />}
       {error && <div className="pane-empty web-view__error">{error.url ? <code>{error.url}</code> : null} didn't load: {error.description}</div>}
+      {elsewhere && !error && (
+        <div className="web-view__elsewhere" role="group" aria-label="Shown in another window">
+          <p>Shown in another window</p>
+          <Button variant="primary" onClick={() => view()?.claim()}>Show here</Button>
+        </div>
+      )}
     </div>
   )
 }

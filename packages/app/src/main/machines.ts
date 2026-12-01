@@ -36,8 +36,8 @@ export type MachinesOptions = {
   /** A machine's providers that rejected its credentials (`auth.rejected`), as for `threads`. */
   rejected(machine: string, rejections: ProviderRejection[]): void
   /**
-   * Host pages for a machine's daemon to drive (`page.drive`), on each connection to it as it opens. This computer's
-   * only, for now: another machine's `localhost` isn't this one's (the browser-driving plan's phase 3).
+   * Host pages for a machine's daemon to drive (`page.drive`), on each connection to it as it opens: this computer's,
+   * and every other machine's (its `localhost` loaded here through a forward, pages.ts).
    */
   servePages?(machine: string, peer: RpcPeer): void
 }
@@ -62,6 +62,7 @@ export function createMachines({ app: appConfig, dataDir, headless, broadcast, o
     // The local daemon is a machine connected already: a configured one that turns out to be it is refused.
     others: () => local?.state === 'connected' && local.hello ? [{ label: local.label, id: local.hello.machine.id }] : [],
     onChange: changed,
+    ...(servePages ? { features: ['pages'], serve: servePages } : {}),
   })
   const linkOf = (id: string) => id === 'local' ? local : remotes.get(id)
   const allLinks = () => [...(local ? [local] : []), ...remotes.list()]

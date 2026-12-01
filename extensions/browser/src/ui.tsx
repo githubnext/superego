@@ -31,11 +31,11 @@
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, Chip, defineAction, defineUiExtension, has, hasWebViews, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
+import { askText, call, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
 import type { Pane } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superego/ui'
 import './styles.css'
-import { about, BROWSER, MENTION, mentionTitle, type BrowserParams, type Viewport } from './shared.ts'
+import { about, BROWSER, DRIVING, MENTION, mentionTitle, type BrowserParams, type DrivingFact, type Viewport } from './shared.ts'
 import { fit, isViewport, parseViewport, PRESETS, presetOf, viewportText, type Fit } from './viewport.ts'
 import { PickButton, PickedCard, usePicking } from './pick.tsx'
 import { readElement, type SentElement } from './element.ts'
@@ -45,6 +45,44 @@ import { PageDialogSheet } from './page-dialog.tsx'
 import { asksFirst, DEFAULT_SEARCH_ENGINE, destination, SEARCH_ENGINE, SEARCH_ENGINES, webAddress, type Destination, type SearchEngine } from './address.ts'
 
 const params = (pane: Pane) => (pane.params ?? {}) as BrowserParams
+/** The page the thread's agent uses where no window shows it, as its facts say; none while a window shows it. */
+const unseenOf = (thread: SlotProps['header.chips']['thread']) => {
+  const fact = factsOf<Record<string, DrivingFact>>(thread, about)?.[DRIVING]
+  return fact?.unseen ? fact : undefined
+}
+
+/**
+ * The thread's header, while its agent uses a page no window shows (none is open there, or none draws its pane): it
+ * says so, and where. The user can't take over a page they can't see: showing it (Show, on this computer; its thread
+ * opened from the menu bar where no window is open) brings it into a window, with its driving bar and Take over.
+ */
+function UnseenChip({ machine, thread }: SlotProps['header.chips']) {
+  const dispatch = useDispatch()
+  const machines = useMachines()
+  const fact = unseenOf(thread)
+  if (!fact) return null
+  const here = hasWebViews() && machines.find((m) => !m.remote)?.machine?.hostname
+  const onThisComputer = Boolean(here && here.toLowerCase() === fact.host.toLowerCase())
+  const show = () => dispatch('pane.focus', { thread: thread.id, pane: fact.pane }, { machine: machine.id, source: about.name })
+    .catch((error: Error) => console.error('Showing the page the agent uses:', error))
+  const title = onThisComputer ? 'No window shows the page the agent is using. Show it to watch, or to take over.' : `The agent is using this thread's page in Superego on ${fact.host}, where no window shows it.`
+  return (
+    <HeaderChip title={title} menu={onThisComputer ? <ThreadMenuItem icon={CursorClickIcon} onClick={() => void show()}>Show the page</ThreadMenuItem> : undefined}>
+      <span className="browser-unseen-chip"><CursorClickIcon size={13} aria-hidden /><span>{onThisComputer ? 'Using a page out of sight' : `Using a page on ${fact.host}`}</span></span>
+    </HeaderChip>
+  )
+}
+
+/** The thread's row, while its agent uses a page no window shows. */
+function UnseenMark({ thread }: SlotProps['thread.badge']) {
+  const fact = unseenOf(thread)
+  if (!fact) return null
+  return (
+    <ThreadBadge label={`The agent is using a page no window shows, on ${fact.host}`}>
+      <CursorClickIcon className="browser-unseen-badge" size={12} weight="bold" aria-hidden />
+    </ThreadBadge>
+  )
+}
 /** The file a pane shows, by name: its tab's title. */
 const fileName = (pane: Pane) => params(pane).path?.split('/').at(-1)
 
@@ -56,6 +94,9 @@ export default defineUiExtension({
       component: BrowserPane, urls: true, menu: true,
     })
     registerSteps(superego)
+    // A page the agent uses where no window shows it: said in the thread's header (with Show) and on its row.
+    superego.slot('header.chips', UnseenChip)
+    superego.slot('thread.badge', UnseenMark)
     // `@browser:` offers the thread's pages; a sent one links to its pane, brought to the front while it's open.
     superego.composer.mention({
       kind: MENTION, title: 'Pages', icon: GlobeIcon,

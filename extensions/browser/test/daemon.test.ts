@@ -68,7 +68,7 @@ it('tells the agent it can use the page, and says why it cannot when no app show
   expect(results[0]).toMatchObject({ isError: true })
   expect(results[0]!.content?.[0]?.text).toContain('No Browser pane is open beside this thread')
   // Opened all the same, and said why it can't be used yet.
-  expect(results[1]!.content?.[0]?.text).toContain('No Superego app is open on this computer to show the page.')
+  expect(results[1]!.content?.[0]?.text).toContain('No Superego app is open to show the page.')
   expect((await daemon.info(thread)).panes).toMatchObject([{ kind: 'browser', params: { url: 'http://localhost:5173' }, by: 'agent' }])
   await daemon.close()
 })

@@ -129,6 +129,9 @@ a.superego-icon-button { text-decoration: none; }
 /* Not editable while the agent has the page. */
 .browser-address[aria-disabled] { cursor: default; }
 .browser-tab-driven { color: var(--superego-accent); }
+/* The agent uses a page no window shows: the header's chip and the row's mark. */
+.browser-unseen-chip { display: inline-flex; align-items: center; gap: 5px; color: var(--superego-accent); }
+.browser-unseen-badge { color: var(--superego-accent); }
 /* A step's crop of the element it acted on, at its row's end (as the element looked before). */
 .browser-crop { display: block; max-height: 20px; max-width: 120px; border-radius: 4px; box-shadow: 0 0 0 .5px var(--superego-line); object-fit: contain; }
 .browser-row__into { color: var(--superego-muted); font-family: var(--superego-font); }

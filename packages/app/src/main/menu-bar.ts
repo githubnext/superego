@@ -11,6 +11,8 @@ import type { ServiceState } from '../shared/service.ts'
 export type MenuBarModel = {
   machines(): MachineEntry[]
   threads(machine: string): ThreadInfo[]
+  /** The threads whose agent uses a Browser pane's page here where no window shows it (pages.ts's `unseen`). */
+  unseen(): { machine: string; thread: string }[]
   open(): void
   openThread(machine: string, thread: string): void
   openSettings(): void
@@ -76,6 +78,17 @@ export class MenuBar {
       click: () => this.#model.openThread(machine.id, thread.id),
     })
     const listed = [...wanting, ...working].slice(0, 12)
+    // A page the agent uses that no window shows: said, and shown (its thread opened, where the page comes to its pane).
+    const unseen = this.#model.unseen().flatMap(({ machine, thread }) => {
+      const found = all.find((t) => t.machine.id === machine && t.thread.id === thread)
+      return found ? [found] : []
+    }).filter((t, i, list) => list.indexOf(t) === i)
+    const hidden: MenuItemConstructorOptions[] = unseen.length ? [
+      ...unseen.map(({ machine, thread }): MenuItemConstructorOptions => ({
+        label: `Show the page the agent is using: ${thread.title}`, click: () => this.#model.openThread(machine.id, thread.id),
+      })),
+      { type: 'separator' },
+    ] : []
     const service = this.#model.service()
     const restart: MenuItemConstructorOptions[] = service.phase === 'current' ? [] : [{
       label: service.phase === 'restarting' ? 'Restarting the daemon…' : service.phase === 'waiting' ? 'Restart waits until agents are idle'
@@ -87,6 +100,7 @@ export class MenuBar {
       { label: `Open ${this.#app.name}`, click: () => this.#model.open() },
       { type: 'separator' },
       ...restart,
+      ...hidden,
       ...(listed.length ? listed.map(item) : [{ label: 'Nothing running', enabled: false }]),
       { type: 'separator' },
       ...machines.map((m): MenuItemConstructorOptions => ({

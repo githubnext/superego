@@ -8,6 +8,7 @@ import { HIDE_DOCK, MENU_BAR } from '../shared/app-settings.ts'
 import type { Windows } from './app-windows.ts'
 import type { Machines } from './machines.ts'
 import { MenuBar } from './menu-bar.ts'
+import type { Pages } from './pages.ts'
 import type { Service } from './service.ts'
 import type { AppUpdates } from './app-updates.ts'
 
@@ -22,11 +23,13 @@ export type DesktopOptions = {
   windows: Pick<Windows, 'all' | 'show' | 'focused' | 'recent' | 'reopen' | 'putAway'>
   /** Count the app icon's threads again. */
   refreshBadge(): void
+  /** The pages the agent uses where no window shows them. */
+  pages: Pick<Pages, 'unseen'>
 }
 
 export type Desktop = ReturnType<typeof createDesktop>
 
-export function createDesktop({ app: appConfig, headless, settings, machines, service, updates, windows, refreshBadge }: DesktopOptions) {
+export function createDesktop({ app: appConfig, headless, settings, machines, service, updates, windows, refreshBadge, pages }: DesktopOptions) {
   const mac = process.platform === 'darwin'
   const menuBarOn = () => settings.get<boolean>(MENU_BAR)
   const dockHidden = () => menuBarOn() && settings.get<boolean>(HIDE_DOCK)
@@ -52,6 +55,7 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
   const menuBar = new MenuBar(appConfig, {
     machines: () => machines.entries(),
     threads: (machine) => machines.threads(machine),
+    unseen: () => pages.unseen(),
     open: () => windows.show(),
     openThread: (machine, thread) => windows.show({ open: { machine, thread } }),
     openSettings: () => windows.show({ settings: true }),

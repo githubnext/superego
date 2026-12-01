@@ -92,7 +92,14 @@ export function startApp(appConfig: AppConfig) {
   // the machines), so each is made from those before it, and its callbacks may name those after it: none calls one
   // while it's being made (each Options type says so), and nothing starts before every part is made (app.whenReady).
   /** The pane pages the agent may drive (pages.ts): served to this computer's daemon, registered by the web views. */
-  const pages = createPages({ sites: { always: (site) => sites.agentAllowed(site), allowAlways: (site) => sites.allowAgent(site) } })
+  /** Quitting: the windows closing then aren't the user closing the last one. */
+  let quitting = false
+  const pages = createPages({
+    sites: { always: (site) => sites.agentAllowed(site), allowAlways: (site) => sites.allowAgent(site) },
+    // Another machine's localhost, loaded here through a forward and said back in its own terms.
+    addresses: { here: (machine, url) => forwards.urlFor(machine, url), back: (machine, url) => forwards.back(machine, url), ports: (machine) => forwards.ports(machine) },
+    changed: () => desktop.refresh(),
+  })
   const machines = createMachines({
     app: appConfig, dataDir, headless,
     servePages: (machine, peer) => pages.serve(machine, peer),
@@ -153,9 +160,12 @@ export function startApp(appConfig: AppConfig) {
     lookedAtChanged: () => notifier.refreshBadge(),
     closed(window) {
       if (window.declaredViews) void layoutFile.setViews(window.id, undefined).catch((error) => console.error('layout.json:', error))
+      // The last of the app's windows: not Electron's \`window-all-closed\`, which a page the agent uses where no window
+      // shows it (in a window of its own, never shown: web-views.ts) would hold off.
+      if (!windows.all().length && !quitting) desktop.allClosed()
     },
   })
-  const desktop = createDesktop({ app: appConfig, headless, settings, machines, service, updates, windows, refreshBadge: notifier.refreshBadge })
+  const desktop = createDesktop({ app: appConfig, headless, settings, machines, service, updates, windows, refreshBadge: notifier.refreshBadge, pages })
   const forwards = createForwards({ machines: machines.entries, linkOf: machines.linkOf })
   serveIpc({
     machines: machines.entries, linkOf: machines.linkOf, windowOf: windows.of, callApp: (window, method, params) => callApp(router, window, method, params),
@@ -196,9 +206,13 @@ export function startApp(appConfig: AppConfig) {
     app.on('activate', () => { if (!windows.all().length) windows.reopen() })
   })
 
-  app.on('window-all-closed', () => desktop.allClosed())
+  // Heard instead as the app's own last window closes (`closed` above); listened to so Electron doesn't quit by itself.
+  app.on('window-all-closed', () => {})
   // Every window open as it quits comes back at the next launch.
-  app.on('before-quit', () => { appSocket?.close(); windows.quitting(); layoutFile.stop(); forwards.close(); machines.stop() })
+  app.on('before-quit', () => {
+    quitting = true
+    appSocket?.close(); windows.quitting(); layoutFile.stop(); forwards.close(); machines.stop()
+  })
 }
 
 /**

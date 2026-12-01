@@ -5,6 +5,11 @@
 // it draws above the window's page, so the page hides it, and shows a still of it instead, while something of its own is
 // over it. The page is told when a view has come to rest after changing (`settled`), to keep a still of it on hand.
 //
+// A pane's page is the app's, one for the pane (`byPane`): in one window at a time (another window showing the pane has
+// a handle on it, told it's `elsewhere`, and takes it once the first stops drawing it, or on Show here), and while the
+// agent uses it where no window of the user's has it, in the attic (a window of the app's own, never shown), until a
+// window shows its pane.
+//
 // What a page in one may do: what a browser tab may, short of the app's powers (no Node, sandboxed, isolated; its
 // preload, preload/page.ts, only takes its dialogs). Its dialogs (alert, confirm, prompt, and asking to stay as it's
 // left) are drawn by its pane over it, in place of Electron's native sheets, which nothing closes once the agent has
@@ -18,7 +23,7 @@
 // cookies and storage, kept between launches (`persist:browser`); an artifact's are its own, gone as the app quits.
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
-import { app, ipcMain, session, shell, systemPreferences, WebContentsView, type Input, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
+import { app, BaseWindow, ipcMain, session, shell, systemPreferences, WebContentsView, type Input, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
 import { CHANNEL, type PageDialogAnswer, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
 import { PAGE_DIALOG } from '../shared/page-dialog.ts'
 import { createPageDialogs, type PageDialogs } from './page-dialogs.ts'
@@ -80,14 +85,28 @@ export function browserKey(input: Pick<Input, 'type' | 'key' | 'meta' | 'control
 export type AskingView = { asking(ask: PermissionAsk | undefined): void }
 
 type Held = AskingView & {
-  window: AppWindow; id: string; partition: WebViewPartition; view: WebContentsView; error?: WebViewState['error']; ask?: PermissionAsk; stillFailed?: boolean
+  /** The window it's in, as its handle `id` there; none: in no window (driven by the agent where nobody sees it). */
+  window?: AppWindow; id?: string
+  partition: WebViewPartition; view: WebContentsView; error?: WebViewState['error']; ask?: PermissionAsk; stillFailed?: boolean
+  /** Its pane, by `paneKey`: it's the app's one page for that pane (`byPane`). */
+  key?: string
+  /** Its size where it was last placed, in the window's pixels: drawn at that where no pane draws it. */
+  size?: { width: number; height: number }
+  /** Drawn for the agent where no pane draws it (pages.ts's `unseen`). */
+  driven?: boolean
+  /** In the attic (no window of the user's has it, and the agent uses it). */
+  attic?: boolean
+  /** Its closing, in no window once the agent let go of it, unless a window or the agent takes it again first. */
+  closing?: ReturnType<typeof setTimeout>
+  /** Who's using it, as last told: told again to a window it goes to. */
+  driving?: Extract<WebViewEvent, { type: 'driving' }>
   /** How far the load under way has come (`WebViewState.progress`). */
   progress?: number
   /** The device emulation it's under (a page at a set size, `WebViewRect.layout`); none when it isn't. */
   emulated?: Electron.Parameters
   /** Until it's said to have settled, after it last changed. */
   settling?: ReturnType<typeof setTimeout>
-  /** Placed in its window (shown, or drawn out of sight): only then does it answer input. */
+  /** Placed in its window by its pane (shown, or drawn out of sight while something's over it). */
   placed?: boolean
   /** Shown where its pane is (not drawn out of sight while something's over it): in the user's sight. */
   shown?: boolean
@@ -100,6 +119,21 @@ type Held = AskingView & {
   /** Until when it may be left without asking: the user said to leave. */
   leaving?: number
 }
+
+/** A window's handle on a pane's page that another window has: where its pane would draw it, to take it there. */
+type Stub = { window: AppWindow; id: string; key: string; rect?: WebViewRect | null; shown?: boolean }
+
+/** A pane, as the app keeps its one page. */
+const paneKey = ({ machine, thread, pane }: WebViewPane) => JSON.stringify([machine, thread, pane])
+/** A window's handle, by its window and id. */
+const stubKey = (window: AppWindow, id: string) => `${window.contents.id}\n${id}`
+
+/** How long a page in no window is kept once the agent let go of it: for its next run, or a window to show it. */
+const UNSEEN_KEPT_MS = 10 * 60_000
+/** The size of a page the agent uses where no pane has ever drawn it. */
+const UNSEEN_SIZE = { width: 1280, height: 800 }
+/** How long a page opened for the agent in no window has to load before it's used as it is. */
+const OPEN_LOAD_MS = 10_000
 
 /** A load's milestones, as its progress: started, its response in (the page committed), its document parsed. */
 export const PROGRESS = { started: 0.1, committed: 0.4, parsed: 0.7 } as const
@@ -118,11 +152,42 @@ export type WebViewsOptions = {
 export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOptions) {
   /** Every view open, by its page's id. */
   const held = new Map<number, Held>()
+  /** Each pane's page, by `paneKey`: one for the app, in one window at a time, or in none. */
+  const byPane = new Map<string, Held>()
+  /** The handles windows have on a pane's page another window has (`elsewhere`), by `stubKey`. */
+  const stubs = new Map<string, Stub>()
+  /**
+   * Where the pages the agent uses go while no window of the user's has them: a window of the app's own, never shown.
+   * A page in no window at all draws once and then never again, so its screenshots would hang (seen on Electron 45);
+   * in a window, even one never shown, it draws on. Made as the first comes, closed with the last.
+   */
+  let attic: BaseWindow | undefined
+  const intoAttic = (entry: Held) => {
+    if (entry.attic) return
+    attic ??= new BaseWindow({ show: false, width: UNSEEN_SIZE.width, height: UNSEEN_SIZE.height, skipTaskbar: true, focusable: false })
+    attic.contentView.addChildView(entry.view)
+    entry.attic = true
+  }
+  const outOfAttic = (entry: Held) => {
+    if (!entry.attic) return
+    entry.attic = false
+    if (attic && !attic.isDestroyed()) attic.contentView.removeChildView(entry.view)
+    if (attic && (attic.isDestroyed() || !attic.contentView.children.length)) {
+      if (!attic.isDestroyed()) attic.destroy()
+      attic = undefined
+    }
+  }
   /** The files the views saved: the only ones a window may show in the Finder this way. */
   const saved = new Set<string>()
 
+  const tellAt = (window: AppWindow, id: string, event: WebViewEvent) => {
+    if (!window.contents.isDestroyed()) window.contents.send(CHANNEL.viewEvent, { id, event })
+  }
+  /** Tell the window `view` is in of `event`; where it is and who uses it, the windows with a handle on it too. */
   const tell = (view: Held, event: WebViewEvent) => {
-    if (!view.window.contents.isDestroyed()) view.window.contents.send(CHANNEL.viewEvent, { id: view.id, event })
+    if (event.type === 'driving') view.driving = event
+    if (view.window && view.id !== undefined) tellAt(view.window, view.id, event)
+    if (view.key && (event.type === 'state' || event.type === 'driving')) for (const stub of stubs.values()) if (stub.key === view.key) tellAt(stub.window, stub.id, event)
   }
   const stateOf = (view: Held): WebViewState => {
     const contents = view.view.webContents
@@ -228,8 +293,12 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     })
   }
 
-  function open(window: AppWindow, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | undefined) {
-    if (window.views.has(id) || !PARTITIONS[partition] || !mayNavigate(partition, url)) throw new Error(`No web view for ${url}`)
+  /**
+   * A page at `url`, in no window yet (`give` puts it in one); a pane's (`pane`) is the app's one page for that pane,
+   * the agent's to drive.
+   */
+  function create(url: string, partition: WebViewPartition, pane: WebViewPane | undefined): Held {
+    if (!PARTITIONS[partition] || !mayNavigate(partition, url)) throw new Error(`No web view for ${url}`)
     const view = new WebContentsView({
       webPreferences: {
         partition: PARTITIONS[partition], sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
@@ -242,7 +311,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     })
     const contents = view.webContents
     const entry: Held = {
-      window, id, partition, view,
+      partition, view,
       asking(ask) {
         entry.ask = ask
         changed()
@@ -256,32 +325,30 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     }
     view.setVisible(false)
     view.setBackgroundColor('#ffffff')
-    window.browser.contentView.addChildView(view)
     held.set(contents.id, entry)
     if (pane) {
+      entry.key = paneKey(pane)
+      byPane.set(entry.key, entry)
       entry.page = pages.add({
-        contents, pane, placed: () => Boolean(entry.placed) && !window.browser.isDestroyed(),
-        shown: () => Boolean(entry.placed && entry.shown) && !window.browser.isDestroyed(),
+        contents, pane, placed: () => Boolean(entry.placed && entry.window) && !entry.window!.browser.isDestroyed(),
+        shown: () => Boolean(entry.placed && entry.shown && entry.window) && !entry.window!.browser.isDestroyed(),
+        windowed: () => Boolean(entry.window) && !entry.window!.browser.isDestroyed(),
+        unseen(on) {
+          entry.driven = on
+          clearTimeout(entry.closing)
+          entry.closing = undefined
+          draw(entry)
+          // Let go of in no window: kept a while, for the agent's next run or a window to show it, then closed.
+          if (!on && !entry.window) entry.closing = setTimeout(() => destroy(entry), UNSEEN_KEPT_MS)
+        },
         artifact: (at) => at.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`), tell: (event) => tell(entry, event),
         dialog: () => entry.dialogs.first(),
         answerDialog: (dialog, answer) => entry.dialogs.answer(dialog, answer),
       })
     }
-    window.views.set(id, {
-      close() {
-        clearTimeout(entry.settling)
-        entry.dialogs.clear()
-        entry.page?.close()
-        window.views.delete(id)
-        held.delete(contents.id)
-        sites.drop(entry, true)
-        if (!window.browser.isDestroyed()) window.browser.contentView.removeChildView(view)
-        if (!contents.isDestroyed()) contents.close()
-      },
-    })
 
     // Inspect Element always: what's previewed is most often what's being made.
-    attachContextMenu(contents, { dev: true, window: () => window.browser })
+    attachContextMenu(contents, { dev: true, window: () => entry.window?.browser })
     // A new window (a link to another tab, window.open) opens in the user's browser; an artifact's own file, in its place.
     // Not while the agent has the page: it's the agent's click, and the user's browser has their sign-ins (it's told).
     contents.setWindowOpenHandler(({ url: to }) => {
@@ -304,7 +371,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     })
     // The window's shortcuts first (⌘W closes the pane, from inside it too), then a browser's own.
     contents.on('before-input-event', (event, input) => {
-      if (window.takeKey(input)) return event.preventDefault()
+      if (entry.window?.takeKey(input)) return event.preventDefault()
       const key = browserKey(input, process.platform === 'darwin')
       // A key the user pressed in the page, a browser's own too (the agent's typing never comes this way): theirs from
       // then, if it's driven.
@@ -393,7 +460,134 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     // A click in the page takes it from the agent driving it (pages.ts tells the agent's own clicks apart).
     contents.on('before-mouse-event', (_event, mouse) => { if (mouse.type === 'mouseDown') entry.page?.input('mouse', { x: mouse.x, y: mouse.y }) })
     load(entry, url)
+    return entry
   }
+
+  /** Close `entry` for good: its session ends, its window lets go of it, and any other window's handle on it. */
+  function destroy(entry: Held) {
+    const contents = entry.view.webContents
+    clearTimeout(entry.settling)
+    clearTimeout(entry.closing)
+    entry.dialogs.clear()
+    entry.page?.close()
+    if (entry.window && entry.id !== undefined) entry.window.views.delete(entry.id)
+    held.delete(contents.id)
+    if (entry.key && byPane.get(entry.key) === entry) byPane.delete(entry.key)
+    for (const [at, stub] of stubs) {
+      if (stub.key !== entry.key) continue
+      stubs.delete(at)
+      stub.window.views.delete(stub.id)
+    }
+    sites.drop(entry, true)
+    if (entry.window && !entry.window.browser.isDestroyed()) entry.window.browser.contentView.removeChildView(entry.view)
+    outOfAttic(entry)
+    if (!contents.isDestroyed()) contents.close()
+  }
+
+  /**
+   * Put `entry` in `window`, as its handle `id` there, out of any it was in: a window that had it keeps a handle on it
+   * (a stub, told it's `elsewhere`) for as long as it holds it, to show it there again. Told where it is, and who's
+   * using it.
+   */
+  function give(entry: Held, window: AppWindow, id: string) {
+    const from = entry.window, fromId = entry.id
+    clearTimeout(entry.closing)
+    entry.closing = undefined
+    stubs.delete(stubKey(window, id))
+    if (from && fromId !== undefined) {
+      if (!from.browser.isDestroyed()) from.browser.contentView.removeChildView(entry.view)
+      if (from.views.has(fromId)) {
+        stubs.set(stubKey(from, fromId), { window: from, id: fromId, key: entry.key! })
+        from.views.set(fromId, { close: () => letGoOf(from, fromId) })
+        tellAt(from, fromId, { type: 'elsewhere', elsewhere: true })
+      }
+    }
+    entry.window = window
+    entry.id = id
+    entry.placed = false
+    entry.shown = false
+    outOfAttic(entry)
+    window.browser.contentView.addChildView(entry.view)
+    window.views.set(id, { close: () => letGoOf(window, id) })
+    draw(entry)
+    tell(entry, { type: 'elsewhere', elsewhere: false })
+    tell(entry, { type: 'state', state: stateOf(entry) })
+    if (entry.driving) tell(entry, entry.driving)
+    entry.page?.placedChanged()
+  }
+
+  /**
+   * A window lets go of its handle `id` (its pane closed, its page reloaded, the window closed): a stub just goes; a
+   * page goes to another window holding it, else, while the agent uses it, on in no window, else it closes.
+   */
+  function letGoOf(window: AppWindow, id: string) {
+    window.views.delete(id)
+    if (stubs.delete(stubKey(window, id))) return
+    const entry = [...held.values()].find((v) => v.window === window && v.id === id)
+    if (!entry) return
+    const other = [...stubs.values()].find((stub) => stub.key === entry.key)
+    if (other) {
+      give(entry, other.window, other.id)
+      if (other.rect) placeAt(entry, other.rect, Boolean(other.shown))
+      return
+    }
+    if (entry.page?.inUse()) {
+      if (!window.browser.isDestroyed()) window.browser.contentView.removeChildView(entry.view)
+      entry.window = undefined
+      entry.id = undefined
+      entry.placed = false
+      entry.shown = false
+      entry.page.placedChanged()
+      draw(entry)
+      return
+    }
+    destroy(entry)
+  }
+
+  /**
+   * Where `entry` is drawn while its pane doesn't place it: driven by the agent (`driven`), out of the window's sight at
+   * its last size (in a window), or in the attic, kept awake (in none of the user's), so it answers input and draws for
+   * screenshots; else hidden.
+   */
+  function draw(entry: Held) {
+    const native = entry.view
+    if (native.webContents.isDestroyed()) return
+    // A page nobody draws is hidden to itself, and never answers input: awake while the agent drives it.
+    native.webContents.setBackgroundThrottling(!entry.driven)
+    if (entry.placed) return
+    const { width, height } = entry.size ?? UNSEEN_SIZE
+    if (!entry.driven) {
+      native.setVisible(false)
+      outOfAttic(entry)
+      return
+    }
+    if (!entry.window) intoAttic(entry)
+    native.setBounds(entry.window ? { x: 1 - width, y: 1 - height, width, height } : { x: 0, y: 0, width, height })
+    native.setVisible(true)
+  }
+
+  /** Open a pane's page in no window (pages.ts's `opener`), for the agent: settled once it has loaded, or failed to. */
+  pages.opener(async (pane, url, partition) => {
+    if (byPane.has(paneKey(pane))) return
+    const entry = create(url, partition, pane)
+    // Awake from the start; closed in a while unless the agent's session takes it (or a window does).
+    entry.driven = true
+    draw(entry)
+    entry.closing = setTimeout(() => destroy(entry), UNSEEN_KEPT_MS)
+    const contents = entry.view.webContents
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(done, OPEN_LOAD_MS)
+      function done() {
+        clearTimeout(timer)
+        contents.off('did-stop-loading', done)
+        contents.off('did-fail-load', failed)
+        resolve()
+      }
+      function failed(_event: unknown, _code: number, _description: string, _url: string, isMainFrame: boolean) { if (isMainFrame) done() }
+      contents.on('did-stop-loading', done)
+      contents.on('did-fail-load', failed)
+    })
+  })
 
   function load(view: Held, url: string) {
     if (!mayNavigate(view.partition, url)) throw new Error(`Not a page to show: ${url}`)
@@ -417,6 +611,77 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     const window = windowOf(event.sender)
     return window && [...held.values()].find((v) => v.window === window && v.id === id)
   }
+  /** The window's handle `id` on a pane's page another window has: a stub. */
+  const stubOf = (event: IpcMainEvent | IpcMainInvokeEvent, id: string) => {
+    const window = windowOf(event.sender)
+    return window && stubs.get(stubKey(window, id))
+  }
+
+  /**
+   * A window's pane asks for its page: the app's one for that pane, wherever it is. In no window (the agent's, unseen),
+   * or in a window that doesn't draw it now, it comes here; another window drawing it keeps it, and this one has a
+   * handle on it (a stub: `elsewhere`), which takes it once that one stops drawing it, or the user says Show here
+   * (`claim`). A page without a pane (a pane's second drawing in a window) is its own.
+   */
+  function open(window: AppWindow, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | undefined) {
+    if (window.views.has(id)) throw new Error(`No web view for ${url}`)
+    let existing = pane && byPane.get(paneKey(pane))
+    // Another kind of page now (a file's, where it was a web page): the old one goes.
+    if (existing && existing.partition !== partition) {
+      destroy(existing)
+      existing = undefined
+    }
+    if (existing && existing.window === window) existing = undefined
+    if (existing && existing.window && existing.placed) {
+      stubs.set(stubKey(window, id), { window, id, key: existing.key! })
+      window.views.set(id, { close: () => letGoOf(window, id) })
+      tellAt(window, id, { type: 'elsewhere', elsewhere: true })
+      tellAt(window, id, { type: 'state', state: stateOf(existing) })
+      return
+    }
+    // A pane's page held by this window already (a second drawing of it here): a page of its own, not the pane's.
+    give(existing ?? create(url, partition, pane && !byPane.has(paneKey(pane)) ? pane : undefined), window, id)
+  }
+
+  /**
+   * Place `entry` at `rect` in its window, `shown` there or out of sight at that size (for a still of it); null: its
+   * pane doesn't draw it.
+   */
+  function placeAt(entry: Held, rect: WebViewRect | null, shown: boolean) {
+    const window = entry.window
+    if (!window) return
+    const native = entry.view
+    const was = Boolean(entry.placed)
+    if (!rect) {
+      entry.placed = false
+      entry.shown = false
+      draw(entry)
+    } else {
+      // The page's CSS pixels, at its zoom, in the window's. Not shown, it's put off the window's top left corner at
+      // its size, all but its last pixel, which the window's rounded corner hides: a page wholly off the window, or
+      // hidden, isn't drawn, and a still of it would be of nothing, or of what it was.
+      const zoom = window.contents.getZoomFactor()
+      const width = Math.round(rect.width * zoom), height = Math.round(rect.height * zoom)
+      native.setBounds(shown ? { x: Math.round(rect.x * zoom), y: Math.round(rect.y * zoom), width, height } : { x: 1 - width, y: 1 - height, width, height })
+      // A view can't be cut by the page: rounded itself, as its box is.
+      native.setBorderRadius(Math.round((rect.radius ?? 0) * zoom))
+      emulate(entry, rect)
+      native.setVisible(true)
+      entry.placed = true
+      entry.shown = shown
+      entry.size = { width, height }
+    }
+    if (was === Boolean(entry.placed)) return
+    entry.page?.placedChanged()
+    // No longer drawn here: a window waiting to draw it (a stub placed) takes it.
+    if (!entry.placed) {
+      const waiting = [...stubs.values()].find((stub) => stub.key === entry.key && stub.rect)
+      if (waiting) {
+        give(entry, waiting.window, waiting.id)
+        placeAt(entry, waiting.rect!, Boolean(waiting.shown))
+      }
+    }
+  }
 
   ipcMain.on(CHANNEL.viewOpen, (event, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | null) => {
     const window = windowOf(event.sender)
@@ -428,29 +693,35 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     }
   })
   ipcMain.on(CHANNEL.view, (event, id: string, op: string, ...args: unknown[]) => {
+    const stub = stubOf(event, id)
+    if (stub) {
+      const entry = byPane.get(stub.key)
+      try {
+        // Where its pane would draw it: the page comes once the window that has it doesn't draw it.
+        if (op === 'place') {
+          stub.rect = args[0] as WebViewRect | null
+          stub.shown = args[1] === true
+          if (entry && stub.rect && (!entry.window || !entry.placed)) {
+            give(entry, stub.window, stub.id)
+            placeAt(entry, stub.rect, stub.shown)
+          }
+        } else if (op === 'claim' && entry) {
+          // The user's Show here: the page comes here, from the window that drew it.
+          give(entry, stub.window, stub.id)
+          if (stub.rect) placeAt(entry, stub.rect, Boolean(stub.shown))
+        } else if (op === 'close') stub.window.views.get(id)?.close()
+      } catch (error) { console.error(`Web view ${op}:`, error) }
+      return
+    }
     const view = viewOf(event, id)
-    if (!view) return
+    if (!view?.window) return
     const { window, view: native } = view
     const contents = native.webContents
     try {
       switch (op) {
-        case 'place': {
-          const [rect, shown] = args as [WebViewRect | null, boolean]
-          if (!rect) { native.setVisible(false); view.placed = false; view.shown = false; break }
-          // The page's CSS pixels, at its zoom, in the window's. Not shown, it's put off the window's top left corner at
-          // its size, all but its last pixel, which the window's rounded corner hides: a page wholly off the window, or
-          // hidden, isn't drawn, and a still of it would be of nothing, or of what it was.
-          const zoom = window.contents.getZoomFactor()
-          const width = Math.round(rect.width * zoom), height = Math.round(rect.height * zoom)
-          native.setBounds(shown ? { x: Math.round(rect.x * zoom), y: Math.round(rect.y * zoom), width, height } : { x: 1 - width, y: 1 - height, width, height })
-          // A view can't be cut by the page: rounded itself, as its box is.
-          native.setBorderRadius(Math.round((rect.radius ?? 0) * zoom))
-          emulate(view, rect)
-          native.setVisible(true)
-          view.placed = true
-          view.shown = shown
-          break
-        }
+        case 'place': placeAt(view, args[0] as WebViewRect | null, args[1] === true); break
+        // Shown here already.
+        case 'claim': break
         case 'load': load(view, args[0] as string); break
         // The toolbar's: the user's hand on the page, which takes it from the agent.
         case 'go': view.page?.input('toolbar'); go(view, args[0] === -1 ? -1 : 1); break
@@ -537,7 +808,10 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
   // A still of the whole page, to show in its place: a JPEG, as a PNG of a large pane with pictures in it takes a fifth
   // of a second to make.
   ipcMain.handle(CHANNEL.viewSnapshot, async (event, id: string) => {
-    const view = viewOf(event, id)
+    const stub = stubOf(event, id)
+    // Another window's: a still of it there, for this one to show under Show here.
+    const view = stub ? byPane.get(stub.key) : viewOf(event, id)
+    if (stub && !view?.placed) return null
     if (!view || view.view.webContents.isDestroyed()) return null
     try {
       const image = await view.view.webContents.capturePage()

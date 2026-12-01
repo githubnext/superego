@@ -5,7 +5,7 @@ import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import type { PageDrive } from '@superego/protocol'
+import { PAGE_EVENTS, type PageDrive } from '@superego/protocol'
 import type { Clients } from '../src/clients.ts'
 import { Pages } from '../src/pages.ts'
 
@@ -36,7 +36,7 @@ it('puts into a page only files in the thread\'s folder, as their real paths', a
   writeFileSync(join(root, 'secret.txt'), 'x')
   symlinkSync(join(root, 'secret.txt'), join(folder, 'link.txt'))
   const { clients, heard } = apps()
-  const pages = new Pages(clients, async () => folder)
+  const pages = new Pages(clients, { folderOf: async () => folder })
   const session = await pages.attach({ thread: 't1', pane: 'p1' })
   await session.send('DOM.setFileInputFiles', { files: ['report.csv'], backendNodeId: 5 })
   const sent = heard[0]!.at(-1) as Extract<PageDrive, { op: 'send' }>
@@ -61,4 +61,40 @@ it('says there is no app to ask, with none here', async () => {
   const pages = new Pages({ offering: () => [] } as unknown as Clients)
   await expect(pages.site('t1', 'https://github.com/')).rejects.toMatchObject({ kind: 'no_page' })
   await expect(pages.allow('t1', 'github.com')).rejects.toMatchObject({ kind: 'no_page' })
+})
+
+it('uses the app that shows the pane, on any computer, before the most recently active; the pane\'s address to open it', async () => {
+  const asked: { app: string; drive: PageDrive }[] = []
+  const app = (id: string, label: string, activeAt: number, page: string, extra: Partial<{ from: string; elsewhere: boolean }> = {}) => ({
+    info: { id, label, activeAt, ...extra },
+    async call(_method: string, drive: PageDrive) {
+      asked.push({ app: id, drive })
+      if (drive.op === 'find') return { page }
+      if (drive.op === 'attach') return { url: 'http://localhost:5173/', title: 'Ledger', ...(page === 'none' ? { unseen: true } : {}) }
+      return {}
+    },
+  })
+  let list = [app('mac', 'mac', 3, 'none'), app('laptop', 'laptop', 2, 'shown', { elsewhere: true }), app('shell', 'workbox', 9, 'shown', { from: 't9' })]
+  const clients = { offering: () => list } as unknown as Clients
+  const pages = new Pages(clients, { paneOf: async () => ({ id: 'p1', kind: 'browser', params: { url: 'http://localhost:5173/' } }) as never })
+  const session = await pages.attach({ thread: 't1', pane: 'p1' })
+  // The laptop shows it: used, though the Mac was active more recently. Never an agent's shell, which isn't asked.
+  expect(session.host).toBe('laptop')
+  expect(session.unseen).toBe(false)
+  expect(asked.filter((a) => a.drive.op === 'attach').map((a) => a.app)).toEqual(['laptop'])
+  expect(asked.some((a) => a.app === 'shell')).toBe(false)
+  expect(asked.find((a) => a.drive.op === 'attach')?.drive).toMatchObject({ open: { url: 'http://localhost:5173/' } })
+  // None shows it: the most recently active opens it, where no window shows it, until one does.
+  asked.length = 0
+  list = [app('mac', 'mac', 3, 'none'), app('laptop', 'laptop', 2, 'none')]
+  const unseen = await pages.attach({ thread: 't1', pane: 'p1' })
+  expect(unseen.host).toBe('mac')
+  expect(unseen.unseen).toBe(true)
+  const attached = asked.find((a) => a.drive.op === 'attach')!.drive as Extract<PageDrive, { op: 'attach' }>
+  // Its listeners hear it with the session already saying so.
+  let heard: boolean | undefined
+  unseen.on(PAGE_EVENTS.seen, () => { heard = unseen.unseen })
+  pages.event('mac', { session: attached.session, method: PAGE_EVENTS.seen, params: { unseen: false } })
+  expect(heard).toBe(false)
+  expect(unseen.unseen).toBe(false)
 })

@@ -4,76 +4,21 @@
 // typing into secret fields wherever the focus really is, none of the clipboard's keys, the page in the user's sight,
 // what the session hears of other sites, and the user's hand on the page winning over the agent's.
 import { describe, expect, it } from 'vitest'
-import { PAGE_EVENTS, RpcError, type PageDrive, type PageEvent, type RpcPeer } from '@superego/protocol'
-import { BODY_CAP, createPages, frameAddress, masked, type PageHandle } from '../src/main/pages.ts'
+import { PAGE_EVENTS, RpcError, type PageDrive, type PageOpen, type PageEvent, type RpcPeer } from '@superego/protocol'
+import { BODY_CAP, createPages, frameAddress, masked, toMachine, type PageAddresses, type PageHandle } from '../src/main/pages.ts'
 import { createPageDialogs } from '../src/main/page-dialogs.ts'
 import type { PageDialog, PageDialogAnswer, WebViewEvent } from '../src/shared/bridge.ts'
-
-type Params = Record<string, any>
-type Handler = (params: Params) => unknown
-type Frame = { url: string; origin?: string; frames: Frame[] }
-
-/** A page as Electron gives it: its URL, its frames, and its DevTools attachment answering with `handlers`. */
-function fakePage(url: string, handlers: Record<string, Handler> = {}) {
-  const listeners = new Map<string, Set<(...args: any[]) => void>>()
-  const sent: [string, Params, string?][] = []
-  /** What each frame run apart answers, by its DevTools session. */
-  const frameHandlers: Record<string, Record<string, Handler>> = {}
-  let attached = false
-  const contents = {
-    url,
-    mainFrame: { url, origin: undefined as string | undefined, frames: [] as Frame[] },
-    zoom: 1,
-    getURL: () => contents.url,
-    getTitle: () => 'Ledger',
-    isDestroyed: () => false,
-    getZoomFactor: () => contents.zoom,
-    /** Script the app runs in the page itself (clearing the agent's marks). */
-    ran: [] as string[],
-    async executeJavaScriptInIsolatedWorld(_world: number, scripts: { code: string }[]) { contents.ran.push(...scripts.map((s) => s.code)) },
-    debugger: {
-      attaches: 0,
-      isAttached: () => attached,
-      attach() { if (attached) throw new Error('Debugger is already attached to the target'); attached = true; contents.debugger.attaches++ },
-      detach() { attached = false },
-      async sendCommand(method: string, params: Params = {}, sessionId?: string) {
-        sent.push([method, params, ...(sessionId !== undefined ? [sessionId] : [])] as [string, Params, string?])
-        if (sessionId !== undefined) {
-          const frame = frameHandlers[sessionId]
-          if (!frame) throw new Error(`No session with given id`)
-          const handler = frame[method]
-          return handler ? handler(params) : {}
-        }
-        const handler = handlers[method] ?? DEFAULTS[method]
-        return handler ? handler(params) : {}
-      },
-      on(event: string, fn: (...args: any[]) => void) { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event)!.add(fn) },
-      off(event: string, fn: (...args: any[]) => void) { listeners.get(event)?.delete(fn) },
-    },
-    /** The page (or a frame run apart, by its session) says something (a DevTools event). */
-    emit(method: string, params: Params, sessionId?: string) { for (const fn of listeners.get('message') ?? []) fn({}, method, params, sessionId) },
-    sent,
-    handlers,
-    frameHandlers,
-  }
-  return contents
-}
-
-/** What a page answers when a test doesn't say: one frame, the focus on nothing in particular, a point on a plain element. */
-const DEFAULTS: Record<string, Handler> = {
-  'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'main', url: 'http://localhost:5173/' } } }),
-  'Page.createIsolatedWorld': (p) => ({ executionContextId: p.worldName === 'superego-pages' ? 900 : 7 }),
-  'Runtime.evaluate': () => ({ result: { objectId: 'focused' } }),
-  'DOM.describeNode': () => ({ node: { backendNodeId: 3, nodeName: 'INPUT', attributes: ['type', 'email'] } }),
-  'DOM.getNodeForLocation': () => ({ backendNodeId: 3, frameId: 'main' }),
-  'Page.getLayoutMetrics': () => ({ cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } }),
-  'Page.captureScreenshot': () => ({ data: 'AAAA' }),
-}
+import { fakePage, type Frame, type Params } from './fixtures/fake-page.ts'
 
 /** An app serving one daemon (`page.drive`), with a pane's page in it; what the daemon hears, and what the pane is told. */
-function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () => boolean; platform?: NodeJS.Platform; always?: string[] } = {}) {
+function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () => boolean; platform?: NodeJS.Platform; always?: string[]; machine?: string; addresses?: PageAddresses; placed?: boolean; windowed?: boolean } = {}) {
   const always = new Set(options.always ?? [])
-  const pages = createPages({ revealMs: 120, ...(options.platform ? { platform: options.platform } : {}), sites: { always: (site) => always.has(site), allowAlways: (site) => { always.add(site) } } })
+  let changes = 0
+  const pages = createPages({
+    revealMs: 120, ...(options.platform ? { platform: options.platform } : {}), sites: { always: (site) => always.has(site), allowAlways: (site) => { always.add(site) } },
+    ...(options.addresses ? { addresses: options.addresses } : {}), changed: () => { changes++ },
+  })
+  const machine = options.machine ?? 'local'
   const told: WebViewEvent[] = []
   const heard: PageEvent[] = []
   // The page's dialogs, as its pane draws them; what each was answered.
@@ -81,10 +26,12 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
   const dialogs = createPageDialogs({ changed: () => handle.dialogChanged() })
   const ask = (dialog: { type: PageDialog['type']; message: string; value?: string }, url = 'http://localhost:5173/') =>
     dialogs.open({ ...dialog, origin: URL.parse(url)!.origin }, url, (answer) => replies.push(answer))
-  let placed = true
+  let placed = options.placed ?? true
+  /** What the page was told of being drawn for the agent where no pane draws it. */
+  const unseen: boolean[] = []
   const handle: PageHandle = pages.add({
-    contents: page as never, pane: { machine: 'local', thread: 't1', pane: 'p1' },
-    placed: () => placed, shown: options.shown ?? (() => placed),
+    contents: page as never, pane: { machine, thread: 't1', pane: 'p1' },
+    placed: () => placed, shown: options.shown ?? (() => placed), windowed: () => options.windowed ?? true, unseen: (on) => { unseen.push(on) },
     artifact: (url) => url.startsWith('superego-artifact:'), tell: (event) => told.push(event),
     dialog: () => dialogs.first(), answerDialog: (id, answer) => dialogs.answer(id, answer),
   })
@@ -95,12 +42,12 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
     handle: (_method: string, fn: (drive: PageDrive) => Promise<unknown>) => { handler = fn },
     onClose: (fn: () => void) => { closers.push(fn) },
   } as unknown as RpcPeer
-  pages.serve('local', peer)
+  pages.serve(machine, peer)
   const drive = (op: PageDrive) => handler!(op)
   const attach = (session = 's1') => drive({ op: 'attach', session, thread: 't1', pane: 'p1' })
   const send = (method: string, params?: Params, session = 's1') => drive({ op: 'send', session, method, ...(params ? { params } : {}) }) as Promise<any>
   const allow = (site: string, extra: { always?: boolean; thread?: string } = {}) => drive({ op: 'allow', thread: extra.thread ?? 't1', site, ...(extra.always ? { always: true } : {}) })
-  return { pages, page, handle, told, heard, drive, attach, send, allow, always, ask, replies, dialogs, unplace: () => { placed = false }, close: () => closers.forEach((fn) => fn()) }
+  return { pages, page, handle, told, heard, drive, attach, send, allow, always, ask, replies, dialogs, unseen, changes: () => changes, unplace: () => { placed = false; handle.placedChanged() }, place: () => { placed = true; handle.placedChanged() }, close: () => closers.forEach((fn) => fn()) }
 }
 
 const kindOf = async (work: Promise<unknown>) => {
@@ -388,11 +335,130 @@ describe("the user's sight", () => {
     expect(await kindOf(app.send('Input.insertText', { text: 'x' }))).toBe('passed')
   })
 
-  it("refuses a page not placed in a window", async () => {
+  it('uses a page no window draws out of sight, drawn for the agent there, and says so as that changes', async () => {
+    const app = setup()
+    expect(await app.attach()).toEqual({ url: 'http://localhost:5173/', title: 'Ledger' })
+    expect(app.pages.unseen()).toEqual([])
+    // Its thread left (or its window closed): drawn for the agent where nobody sees it, the session and the app told.
+    app.unplace()
+    expect(app.unseen).toEqual([true])
+    expect(app.heard).toContainEqual({ session: 's1', method: PAGE_EVENTS.seen, params: { unseen: true } })
+    expect(app.pages.unseen()).toEqual([{ machine: 'local', thread: 't1', pane: 'p1' }])
+    expect(app.changes()).toBe(1)
+    // Acting there: its pane asked to come forward once (it may be behind another in the thread shown); not coming,
+    // the page is used out of sight, and not asked again while it stays so.
+    expect(await kindOf(app.send('Input.insertText', { text: 'x' }))).toBe('passed')
+    expect(await kindOf(app.send('Input.insertText', { text: 'y' }))).toBe('passed')
+    expect(app.told.filter((e) => e.type === 'reveal')).toHaveLength(1)
+    // A window shows it again: in sight, as before.
+    app.place()
+    expect(app.heard).toContainEqual({ session: 's1', method: PAGE_EVENTS.seen, params: { unseen: false } })
+    expect(app.pages.unseen()).toEqual([])
+    app.unplace()
+    await app.drive({ op: 'detach', session: 's1' })
+    // Let go of: no longer drawn for the agent, nor listed.
+    expect(app.unseen.at(-1)).toBe(false)
+    expect(app.pages.unseen()).toEqual([])
+  })
+
+  it('attaches to a page no window draws, unseen from the start; in no window, nothing to bring forward', async () => {
+    const app = setup(undefined, { placed: false, windowed: false })
+    expect(await app.attach()).toEqual({ url: 'http://localhost:5173/', title: 'Ledger', unseen: true })
+    expect(app.unseen).toEqual([true])
+    expect(app.pages.unseen()).toHaveLength(1)
+    expect(await kindOf(app.send('Input.insertText', { text: 'x' }))).toBe('passed')
+    expect(app.told.some((e) => e.type === 'reveal')).toBe(false)
+  })
+
+  it('brings forward a pane its window has but doesn\'t draw (behind another), rather than using it unseen', async () => {
     const app = setup()
     await app.attach()
     app.unplace()
-    expect(await kindOf(app.send('Accessibility.getFullAXTree', {}))).toBe('not_shown')
+    // Asked to come forward, it does: in sight, as before.
+    const reveal = new Promise<void>((resolve) => setTimeout(() => { app.place(); resolve() }, 30))
+    expect(await kindOf(app.send('Input.insertText', { text: 'x' }))).toBe('passed')
+    await reveal
+    expect(app.told.some((e) => e.type === 'reveal')).toBe(true)
+    expect(app.pages.unseen()).toEqual([])
+  })
+})
+
+describe('which app, and a page where none is', () => {
+  it('says whether it has the pane\'s page: shown, drawn, kept or not at all', async () => {
+    let shown = true
+    const app = setup(undefined, { shown: () => shown })
+    const find = (pane = 'p1') => app.drive({ op: 'find', thread: 't1', pane })
+    expect(await find()).toEqual({ page: 'shown' })
+    shown = false
+    expect(await find()).toEqual({ page: 'drawn' })
+    app.unplace()
+    expect(await find()).toEqual({ page: 'kept' })
+    expect(await find('p2')).toEqual({ page: 'none' })
+  })
+
+  it('opens a pane\'s page where it has none, at the pane\'s address, only one the agent may use', async () => {
+    const app = setup()
+    const opened: [string, string, string][] = []
+    app.pages.opener(async (pane, url, partition) => { opened.push([pane.pane, url, partition]) })
+    const attach = (pane: string, open?: PageOpen) =>
+      app.drive({ op: 'attach', session: `s-${pane}`, thread: 't1', pane, ...(open ? { open } : {}) })
+    // Nothing to open from.
+    expect(await kindOf(attach('p2'))).toBe('no_page')
+    // Another site, not allowed: not opened at all, the site to ask about said.
+    expect(await siteOfRefusal(attach('p2', { url: 'https://github.com/x' }))).toBe('github.com')
+    expect(opened).toEqual([])
+    // Opened (the opener registers nothing here, so it's still not found), at the address, a file's, or blank.
+    expect(await kindOf(attach('p2', { url: 'http://localhost:3000/' }))).toBe('no_page')
+    await attach('p3', { path: 'out/report.html' }).catch(() => {})
+    await attach('p4', {}).catch(() => {})
+    expect(opened).toEqual([
+      ['p2', 'http://localhost:3000/', 'browser'],
+      ['p3', 'superego-artifact://local/t1/out/report.html', 'artifact'],
+      ['p4', 'about:blank', 'browser'],
+    ])
+    // One it has is used as it is, not opened again.
+    await attach('p1', { url: 'http://localhost:3000/' })
+    expect(opened).toHaveLength(3)
+  })
+})
+
+describe("another machine's pages", () => {
+  /** workbox's localhost:5173 forwarded here at 5174; this computer's own 8080 isn't workbox's. */
+  const addresses: PageAddresses = {
+    async here(machine, url) { return machine === 'box' ? url.replace('localhost:5173', 'localhost:5174') : url },
+    back(machine, url) {
+      if (machine !== 'box' || !/\/\/localhost:/.test(url)) return url
+      return url.includes('localhost:5174') ? url.replace('localhost:5174', 'localhost:5173') : undefined
+    },
+    ports: (machine) => new Map(machine === 'box' ? [[5174, 5173]] : []),
+  }
+
+  it("says every address in the machine's own terms, and takes the agent's to where it loads here", async () => {
+    const app = setup(fakePage('http://localhost:5174/login'), { machine: 'box', addresses })
+    expect(await app.attach()).toEqual({ url: 'http://localhost:5173/login', title: 'Ledger' })
+    app.page.emit('Page.frameNavigated', { frame: { id: 'main', url: 'http://localhost:5174/home' } })
+    expect(app.heard.at(-1)).toMatchObject({ method: 'Page.frameNavigated', params: { frame: { url: 'http://localhost:5173/home' } } })
+    await app.send('Page.navigate', { url: 'http://localhost:5173/settings' })
+    expect(sentOf(app.page, 'Page.navigate').at(-1)).toEqual({ url: 'http://localhost:5174/settings' })
+    app.page.handlers['Accessibility.getFullAXTree'] = () => ({ nodes: [{ name: { value: 'Docs' }, properties: [{ name: 'url', value: { value: 'http://localhost:5174/docs' } }] }] })
+    expect(JSON.stringify(await app.send('Accessibility.getFullAXTree', {}))).toContain('http://localhost:5173/docs')
+  })
+
+  it("never counts this computer's own localhost as the machine's", async () => {
+    const app = setup(fakePage('http://localhost:8080/'), { machine: 'box', addresses })
+    const refused = await app.attach().catch((error: RpcError) => error)
+    expect(refused).toMatchObject({ kind: 'not_allowed' })
+    expect((refused as RpcError).message).toMatch(/not on the thread's machine/)
+    // The machine's own localhost, by its own address: local to it.
+    expect(await app.drive({ op: 'site', thread: 't1', url: 'http://localhost:3000/' })).toEqual({ allowed: true })
+  })
+
+  it('says only forwarded ports, in strings anywhere in a value', () => {
+    const ports = new Map([[5174, 5173]])
+    expect(toMachine({ a: ['see http://localhost:5174/x and //127.0.0.1:5174', 'http://localhost:9000/'], b: 1 }, ports))
+      .toEqual({ a: ['see http://localhost:5173/x and //127.0.0.1:5173', 'http://localhost:9000/'], b: 1 })
+    const same = { a: 'http://localhost:5174/' }
+    expect(toMachine(same, new Map())).toBe(same)
   })
 })
 

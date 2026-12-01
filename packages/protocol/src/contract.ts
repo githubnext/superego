@@ -154,11 +154,14 @@ import type { ExtensionAbout } from './app.ts'
  * 5.38: browser driving into frames run apart from the page (another site's, in a process of their own): the daemon
  * half's `PageSession.frames()` lists them (`PageFrame`), `send(method, params, { frame })` sends a command to one, and
  * `on`'s listener hears which one an event came from; the same rules hold there as in the page.
+ * 5.39: browser driving on other machines and with no window: `pages.attach` uses the app showing the pane on any
+ * computer (another machine's `localhost` forwarded there, its addresses said back in the thread's machine's terms),
+ * else opens the pane's page where no window shows it; `PageSession.unseen` says so, as it changes.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.38.0'
+export const EXTENSION_API = '5.39.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

@@ -114,7 +114,9 @@ Bundled extensions get more than a profile's:
   **`superego.work(divide)`** to group a run of
   work in the transcript (as `tasks` does).
 - **A Browser pane's page** (API ^5.24), from the daemon half: `superego.pages.attach({ thread, pane })` attaches to it
-  in the app on this computer that shows it, `{ host, page, send(method, params), on(event, fn), detach(), signal }`, for
+  in the app that shows it, on this computer or another (API ^5.39: another machine's `localhost` forwarded there, every
+  address said back in the thread's machine's terms); none showing it, the most recently active app opens it where no
+  window shows it, and `unseen` says so (as it changes), `{ host, page, send(method, params), on(event, fn), detach(), signal }`, for
   DevTools commands the app passes on (`PAGE_COMMANDS`: reading, input, navigation, screenshots, files for a file field,
   a response's body; script in worlds the session makes, or for a value in a local page's own). The app keeps the
   rules: local pages, and the sites the user allowed (a page or frame of another is refused, `site_not_allowed` with

@@ -5,7 +5,8 @@
 // steps: a filmstrip). Its third goes to the docs on a site beyond this computer (DOCS: the scene serves it in the
 // app), which the user is asked about (with a question of the agent's, both waiting in the thread) and allows, resets the sample data there (a confirm the agent answers), and
 // answers. Its fourth reads the dev server's Overview, which frames the docs' review widget (another site's frame, run
-// apart from the page, allowed with the docs), marks the export reviewed in it and looks. Refs are `{{ref:<line>}}`, filled in from what the page said (replay.ts). `node browser-drive-setup.mjs
+// apart from the page, allowed with the docs), marks the export reviewed in it and looks. Its fifth searches the
+// transactions while the user looks at another thread (no window shows the page: used out of sight), and asks. Refs are `{{ref:<line>}}`, filled in from what the page said (replay.ts). `node browser-drive-setup.mjs
 // <turns.jsonl>` writes the replay file.
 import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -16,6 +17,7 @@ export const FIRST = 'Click through the transactions page on the dev server. Che
 export const SECOND = 'Go on: export them, then check Reports.'
 export const THIRD = 'Check the export format against the docs, and reset the sample data there.'
 export const FOURTH = 'Mark the export reviewed in the docs widget on the Overview page.'
+export const FIFTH = 'While I look at something else: search the transactions for fees.'
 /** The docs: a site beyond this computer (`.example`, served by the scene inside the app), so the agent asks first. */
 export const DOCS = 'https://docs.ledger.example/export'
 
@@ -47,6 +49,12 @@ export const TURNS = [
   turn([call('browser_click', { ref: '{{ref:button "Mark reviewed"}}' })]),
   turn([call('browser_screenshot', {})]),
   turn([text('Marked the export reviewed in the docs widget on Overview.')]),
+  // Out of sight: the user is on another thread, so no window shows the page.
+  turn([call('browser_navigate', { url: `http://localhost:${PORT}/transactions` })]),
+  turn([call('browser_snapshot', {})]),
+  turn([call('browser_type', { ref: '{{ref:searchbox "Search"}}', text: 'fees' })]),
+  turn([call('ask_user', { question: 'Searched for fees: one row, Netto Pay. Export it?', options: ['Export it', 'Leave it'] })]),
+  turn([text('Left it as it is.')]),
 ]
 
 export function write(path) {

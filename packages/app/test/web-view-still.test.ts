@@ -17,7 +17,7 @@ let placer: Placer | undefined
 const view = (): BridgeWebView => ({
   place: (rect, show) => { placed.push([rect, show]) },
   snapshot: () => new Promise((resolve) => { snapshots.push({ resolve }) }),
-  load: () => {}, go: () => {}, reload: () => {}, stop: () => {}, focus: () => {}, run: async () => undefined, capture: async () => null,
+  load: () => {}, go: () => {}, claim: () => {}, reload: () => {}, stop: () => {}, focus: () => {}, run: async () => undefined, capture: async () => null,
   reveal: () => {}, answer: () => {}, answerDialog: () => {}, drive: () => {}, onEvent: () => {}, close: () => {},
 })
 let decoded = 0

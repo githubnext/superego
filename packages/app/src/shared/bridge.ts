@@ -159,6 +159,11 @@ export type WebViewEvent =
   | { type: 'driving'; driving: Driving | null }
   /** The agent is to act in it, and it isn't in the user's sight: its pane, brought forward and scrolled into view. */
   | { type: 'reveal' }
+  /**
+   * The pane's page is another window's now (`elsewhere`; the app has one page for a pane): this window shows a still
+   * of it, and Show here (`claim`), until it comes here. It comes by itself once the other window stops drawing it.
+   */
+  | { type: 'elsewhere'; elsewhere: boolean }
 
 /**
  * A web page over a pane, held by the main process (main/web-views.ts). It draws above the window's page, wherever it's
@@ -170,6 +175,8 @@ export type BridgeWebView = {
   load(url: string): void
   /** Back or forward: the user's, from the pane's toolbar (it takes the page from the agent driving it). */
   go(by: -1 | 1): void
+  /** The pane's page, shown in another window (`elsewhere`), brought here: the user's Show here. */
+  claim(): void
   /** Load it again: the user's (`user`, from the toolbar: it takes the page from the agent), or the pane's own, as what it shows changed. */
   reload(by?: 'user'): void
   /** Stop loading what it's loading: the user's, from the toolbar. */

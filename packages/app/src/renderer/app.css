@@ -1373,6 +1373,12 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .web-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; outline: none; }
 .web-view__still { position: absolute; top: 0; left: 0; max-width: none; pointer-events: none; user-select: none; }
 .web-view__error { overflow-wrap: anywhere; }
+/* The pane's page is another window's: over the still of it, where it is and how to bring it. */
+.web-view__elsewhere {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--superego-space-3);
+  background: color-mix(in srgb, var(--superego-bg) 70%, transparent); color: var(--superego-muted);
+}
+.web-view__elsewhere p { margin: 0; }
 .web-view__error code { font: var(--superego-text-sm) var(--superego-mono); color: var(--superego-text); }
 .web-view--framed iframe { flex: 1; border: 0; width: 100%; background: #fff; }
 .web-view__framed { flex: none; margin: 0; padding: 6px var(--superego-space-3); border-top: 1px solid var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); }

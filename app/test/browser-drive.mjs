@@ -8,11 +8,13 @@
 // site isn't touched until allowed, its confirm is answered by the agent in the pane, and one the user opens they answer
 // there by hand (the page's dialogs are the pane's, not native sheets). Last, the dev server's Overview, framing the
 // docs' review widget: another site's frame, run apart from the page (in a process of its own), read with refs of its
-// own once its site is allowed, clicked into and screenshotted.
+// own once its site is allowed, clicked into and screenshotted. Then out of sight: the user on another thread, the agent
+// searches the page no window shows (its thread's row says so); back on the thread, the same page comes to its pane,
+// as the agent left it.
 import { net, session, webContents } from 'electron'
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
-import { DOCS, FIRST, FOURTH, PORT, SECOND, THIRD } from './showcase/browser-drive-setup.mjs'
+import { DOCS, FIFTH, FIRST, FOURTH, PORT, SECOND, THIRD } from './showcase/browser-drive-setup.mjs'
 
 const ROWS = [
   ['Nov 28', 'Netto', 'Groceries', '−214.50'], ['Nov 27', 'DSB', 'Transport', '−48.00'], ['Nov 26', 'Irma', 'Groceries', '−89.95'],
@@ -270,6 +272,35 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
     await drawPage()
     await t.shot(`browser-drive-frame-${theme}`, window)
   }
+
+  // The fifth run, out of sight: the user looks at another thread, so no window shows the page; the agent searches it
+  // there, and its thread's row says it uses a page out of sight while it holds it (it asks meanwhile).
+  await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Something else' })`)
+  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Something else'))`, 'the other thread listed')
+  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Something else')).click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Something else'`, 'the other thread shown')
+  const pagesBefore = webContents.getAllWebContents().filter(ours).length
+  await send(FIFTH)
+  const row = `[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Check search and export'))`
+  await until(`Boolean(${row}?.querySelector('.browser-unseen-badge'))`, "the thread's row saying its page is used out of sight", 60_000)
+  await until(() => asked.includes('fees'), "the agent's search, out of sight", 30_000).catch(async (error) => {
+    console.error('the fifth run so far:', (await results()).slice(-6000))
+    throw error
+  })
+  if (!(await results()).includes('"unseen":true')) t.fail("the steps out of sight don't say so")
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`browser-drive-unseen-${theme}`, window)
+  }
+  // Back on its thread: the same page comes to its pane, as the agent left it (not a new one), now in sight.
+  await run(`${row}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Check search and export'`, 'the thread shown again')
+  await until(`!${row}?.querySelector('.browser-unseen-badge')`, 'the mark gone, the page in sight')
+  if (webContents.getAllWebContents().filter(ours).length !== pagesBefore) t.fail('showing the thread opened another page, not the one the agent used')
+  if (await viewOf().executeJavaScript(`document.querySelector('input[type=search]').value`) !== 'fees') t.fail("the pane doesn't show the page as the agent left it")
+  await run(`[...document.querySelectorAll('.thread .ask .ask-option')].find((b) => b.textContent.includes('Leave it')).click()`)
+  await until(`document.body.textContent.includes('Left it as it is.')`, 'the fifth run done', 60_000)
+
   clearInterval(shown)
   server.close()
 })

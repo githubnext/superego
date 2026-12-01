@@ -21,8 +21,25 @@ import type { Json } from './settings.ts'
 export const CLIENT_FEATURES = ['pages'] as const
 export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
-/** A page as attaching to it finds it. */
-export type PageInfo = { url: string; title: string }
+/**
+ * A page as attaching to it finds it. `unseen`: no window shows it (none is open, or none draws its pane), so the agent
+ * uses it out of the user's sight; it changes as a window comes to show it, or stops (`PAGE_EVENTS.seen`).
+ */
+export type PageInfo = { url: string; title: string; unseen?: boolean }
+
+/**
+ * Where a pane points its page, as the thread's machine has it (`attach`'s `open`): an app without the pane's page
+ * opens it there, unseen, to be used (and adopted by the next window to show the pane). A web address (`url`, the
+ * machine's own: its `localhost` is forwarded), or one of the thread's HTML files (`path`); neither, a blank page.
+ */
+export type PageOpen = { url?: string; path?: string }
+
+/**
+ * Whether an app has a pane's page (`page.drive` `find`), to choose which app to use: `shown` in the user's sight,
+ * `drawn` by its pane in a window (behind something now), `kept` (in a window that doesn't draw it now, or in none),
+ * `none`.
+ */
+export type PageFound = { page: 'shown' | 'drawn' | 'kept' | 'none' }
 
 /**
  * What a daemon asks of the page of a thread's pane, in the app that hosts it (`page.drive`). A `session` is the
@@ -35,9 +52,15 @@ export type PageInfo = { url: string; title: string }
  * coordinates its own: a node's box is in the frame's view, from its `<iframe>`'s content box). Input, navigation and
  * screenshots go to the page only: a point in the page lands in a frame as the user's click would. The same rules hold
  * in each frame as in the page.
+ *
+ * The app may be on another computer than the daemon (the thread's machine): it loads that machine's `localhost`
+ * through a forward, and says every address back in the machine's own terms, so the agent sees its own `localhost`.
+ * `find` says whether an app has the pane's page (`PageFound`), so the daemon uses the one showing it; one without it
+ * opens it unseen, at `attach`'s `open`.
  */
 export type PageDrive =
-  | { op: 'attach'; session: string; thread: string; pane: string }
+  | { op: 'attach'; session: string; thread: string; pane: string; open?: PageOpen }
+  | { op: 'find'; thread: string; pane: string }
   | { op: 'send'; session: string; method: string; params?: Json; frame?: string }
   | { op: 'frames'; session: string }
   | { op: 'detach'; session: string }
@@ -63,7 +86,7 @@ export type PageSite = { site?: string; allowed: boolean }
 
 /** The methods a client hosting pages answers (called by the daemon). */
 export type PageMethods = {
-  'page.drive': { params: PageDrive; result: PageInfo | PageSite | PageFrame[] | Json | null }
+  'page.drive': { params: PageDrive; result: PageInfo | PageSite | PageFrame[] | PageFound | Json | null }
 }
 
 /**
@@ -77,7 +100,8 @@ export type PageEvent = { session: string; method: string; params?: Json; frame?
  * The app's own events on a session. `takenOver`: the user took the page (clicked or typed in it, used its toolbar, or
  * Take over), so every command is refused until they hand it back; `handedBack`: they did; `detached`: the session is
  * over (the pane closed, the page went somewhere else entirely, the app's window closed), `{ reason }`; `blocked`: the
- * page tried to go somewhere the agent may not take it, and didn't (`PageBlocked`).
+ * page tried to go somewhere the agent may not take it, and didn't (`PageBlocked`); `seen` (`{ unseen }`): a window
+ * came to show the page, or none does any more (`PageInfo.unseen`).
  */
 /**
  * What a session draws in the page for the user (its pointer, an outline), as elements of this name: the app removes
@@ -87,7 +111,7 @@ export const AGENT_MARKS = 'superego-agent'
 
 export const PAGE_EVENTS = {
   takenOver: 'superego.takenOver', handedBack: 'superego.handedBack', detached: 'superego.detached', blocked: 'superego.blocked',
-  dialog: 'superego.dialog', left: 'superego.left',
+  dialog: 'superego.dialog', left: 'superego.left', seen: 'superego.seen',
 } as const
 
 /**
@@ -107,8 +131,8 @@ export type PageDialogInfo = { id: number; type: 'alert' | 'confirm' | 'prompt' 
 export type PageBlocked = { what: 'window' | 'navigation'; url: string; site?: string }
 
 /**
- * How `page.drive` fails, by its error's kind. `no_page`: no app here shows that pane's page; `not_shown`: its page is
- * kept but isn't in a window now, or isn't in the user's sight there; `taken_over`: the user has it;
+ * How `page.drive` fails, by its error's kind. `no_page`: no app shows that pane's page, or can open it; `not_shown`: a
+ * window draws the page but it isn't in the user's sight there (something of the window's over it); `taken_over`: the user has it;
  * `site_not_allowed`: the page, or what the command reaches (a frame in it, where it would go), is of a site the user
  * hasn't let the agent use in the thread: the error's `data` is `{ site }`, to ask them (`SiteRefusal`);
  * `upload_not_allowed`: files would go into a page beyond this computer and its network, which the user is asked about

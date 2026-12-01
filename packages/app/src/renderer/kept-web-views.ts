@@ -4,8 +4,10 @@
 // drawn again, it's shown as it was. Only the KEPT_WEB_VIEWS most recently shown are kept; the rest are closed, and
 // open again on the address they were last at. A view goes as its pane closes or its thread is archived (`prune`).
 //
-// A view belongs to the window that opened it (this module is the window's own): the same pane in two windows has a
-// view in each.
+// The page itself is the app's, one for each pane (main/web-views.ts): in one window at a time, or in none while the
+// agent uses it where nobody sees it. This window's view of a pane another window has shows a still of it and Show
+// here (`elsewhere`), and takes the page once that window stops drawing it; the agent's page in no window comes to the
+// first window to show its pane.
 import type { BridgeWebView, WebViewEvent, WebViewPane, WebViewPartition } from '../shared/bridge.ts'
 
 /** How many views a window keeps, the ones shown now among them. */
@@ -36,6 +38,8 @@ type Kept = PaneRef & {
   state?: Extract<WebViewEvent, { type: 'state' }>
   /** Who's using it as the agent drives it, told again likewise. */
   driving?: Extract<WebViewEvent, { type: 'driving' }>
+  /** Whether another window has the page now, told again likewise. */
+  elsewhere?: Extract<WebViewEvent, { type: 'elsewhere' }>
   listener?: ((event: WebViewEvent) => void) | undefined
   /** Drawn by a pane now. */
   shown: boolean
@@ -86,6 +90,7 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
     made.view.onEvent((event) => {
       if (event.type === 'state') made.state = event
       if (event.type === 'driving') made.driving = event
+      if (event.type === 'elsewhere') made.elsewhere = event
       made.listener?.(event)
     })
     kept.set(key, made)
@@ -97,6 +102,7 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
   held.listener = listener
   if (held.state) listener(held.state)
   if (held.driving) listener(held.driving)
+  if (held.elsewhere) listener(held.elsewhere)
   const request = (next: WebViewAsk) => {
     if (next.src !== held.src) {
       held.src = next.src

@@ -51,10 +51,10 @@
 // session's, and a still's (`hold` / `release`, for web-views.ts's screenshot fallback). DevTools itself coexists.
 import type { WebContents } from 'electron'
 import {
-  AGENT_MARKS, attributesOf, grantableSite, clipboardKey, KEY_COMMANDS, localPage, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, secretField, siteOf,
-  type Json, type PageBlocked, type UploadRefusal, type PageDialogInfo, type PageDrive, type PageEvent, type PageFrame, type PageInfo, type PageSite, type RpcPeer,
+  AGENT_MARKS, attributesOf, grantableSite, clipboardKey, isLoopback, KEY_COMMANDS, localPage, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, secretField, siteOf,
+  type Json, type PageBlocked, type UploadRefusal, type PageDialogInfo, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite, type RpcPeer,
 } from '@superego/protocol'
-import type { Driving, PageDialog, PageDialogAnswer, WebViewEvent, WebViewPane } from '../shared/bridge.ts'
+import { artifactUrl, type Driving, type PageDialog, type PageDialogAnswer, type WebViewEvent, type WebViewPane, type WebViewPartition } from '../shared/bridge.ts'
 
 /** How long a page has to answer a command before it's given up on: a hidden or wedged page never answers input. */
 export const COMMAND_TIMEOUT = 10_000
@@ -94,10 +94,18 @@ type FrameLike = { url: string; origin?: string; frames: FrameLike[]; parent?: F
 export type HostedPage = {
   contents: WebContents
   pane: WebViewPane
-  /** Whether it's in a window and placed (shown, or drawn out of sight): only then does it answer input. */
+  /** Whether its pane draws it in a window (shown, or drawn out of sight while something's over it). */
   placed(): boolean
   /** Whether it's in the user's sight: placed at its pane, whole, nothing of the window's over it. */
   shown(): boolean
+  /** Whether it's in a window of the user's (drawn there by its pane or not), which may bring its pane forward. */
+  windowed(): boolean
+  /**
+   * Draw it for the agent where no pane does (`on`), so it answers input and draws for screenshots: in a window that
+   * doesn't draw its pane now, out of the window's sight; in none, as a page of no window, kept awake. Off as the
+   * session ends.
+   */
+  unseen(on: boolean): void
   /** Whether a URL is one of the app's own HTML files' (an artifact's), which the agent may drive too. */
   artifact(url: string): boolean
   tell(event: WebViewEvent): void
@@ -126,8 +134,31 @@ export type PageHandle = {
   dialogChanged(): void
   /** The page asks to stay as it's left: whether it's left, as the agent has it (told so). */
   mayLeave(): boolean
+  /** Its pane came to draw it in a window, or stopped (`HostedPage.placed`). */
+  placedChanged(): void
+  /** Whether the agent's session holds it: then it stays, in no window if need be, when its window lets go of it. */
+  inUse(): boolean
   /** The page is gone: its session ends. */
   close(): void
+}
+
+/**
+ * Open a pane's page at `url` (`partition`'s), in no window, for the agent to use where nobody sees it; registered
+ * (`Pages.add`) before it settles, which is once it has loaded (or failed to).
+ */
+export type PageOpener = (pane: WebViewPane, url: string, partition: WebViewPartition) => Promise<void>
+
+/**
+ * Addresses on the threads' machines, and here: another machine's `localhost` loads here through a forward (forwards.ts),
+ * and the agent there hears its own.
+ */
+export type PageAddresses = {
+  /** Where an address on `machine` loads from here (`Forwards.urlFor`). */
+  here(machine: string, url: string): Promise<string>
+  /** What a page here is on `machine` (`Forwards.back`): none for this computer's own loopback, not the machine's. */
+  back(machine: string, url: string): string | undefined
+  /** The machine's forwards listening here at another port than its own: here, to the machine's. */
+  ports(machine: string): ReadonlyMap<number, number>
 }
 
 type Session = {
@@ -157,6 +188,10 @@ type FrameTarget = { session: string; frame: string; parent: string; url: string
 
 type Entry = HostedPage & {
   session?: Session
+  /** Driven where no window draws it, as last told (the session, and the app's list of such pages). */
+  unseenNow?: boolean
+  /** Asked to come into sight while no pane drew it, and it didn't: used out of sight until its pane draws it. */
+  unrevealed?: boolean
   /** The user took it over: theirs until they hand it back. */
   taken?: boolean
   /**
@@ -202,22 +237,39 @@ export type PagesOptions = {
   revealMs?: number
   /** The sites the agent may use always. None: none. */
   sites?: AgentSites
+  /** Other machines' addresses (forwards.ts). None: only this computer's threads' pages, its own loopback theirs. */
+  addresses?: PageAddresses
+  /** The pages driven where no window draws them changed (`unseen()`): the menu bar says so. */
+  changed?(): void
 }
 
-export function createPages({ platform = process.platform, revealMs = REVEAL_MS, sites }: PagesOptions = {}) {
+export function createPages({ platform = process.platform, revealMs = REVEAL_MS, sites, addresses, changed }: PagesOptions = {}) {
   const pages = new Set<Entry>()
+  /** How a pane's page is opened where the app has none (web-views.ts): set once there's a way. */
+  let opener: PageOpener | undefined
   /** The sites the user let the agent use in a thread (`allow`), by machine and thread: until the app quits. */
   const grants = new Map<string, Set<string>>()
   const threadKey = (machine: string, thread: string) => `${machine}\n${thread}`
   /** Files the user let go into a page beyond this computer (`upload`), by machine and thread: each once, for a while. */
   const uploads = new Map<string, { site: string; files: string; until: number }[]>()
   const fileList = (files: readonly string[]) => [...files].sort().join('\n')
-  /** Whether the agent may use a page at `url` in `machine`'s `thread`, without asking: local, or of a site allowed. */
-  const allowedIn = (machine: string, thread: string, url: string) => {
-    if (localPage(url)) return true
+  /**
+   * Whether a page here at `url` is local to `machine` (the thread's): on this computer or its network for this
+   * computer's threads; for another machine's, its own `localhost` (forwarded here) or a network's, but never this
+   * computer's own loopback, which isn't that machine's.
+   */
+  const localFor = (machine: string, url: string) => {
+    if (!localPage(url)) return false
+    if (!addresses) return true
+    return !isLoopback(URL.parse(url)?.hostname.replace(/^\[|\]$/g, '') ?? '') || addresses.back(machine, url) !== undefined
+  }
+  /** Whether the user let the agent use the site of `url` in `machine`'s `thread`, or always. */
+  const granted = (machine: string, thread: string, url: string) => {
     const site = siteOf(url)
     return Boolean(site && (grants.get(threadKey(machine, thread))?.has(site) || sites?.always(site)))
   }
+  /** Whether the agent may use a page here at `url` in `machine`'s `thread`, without asking: local to it, or of a site allowed. */
+  const allowedIn = (machine: string, thread: string, url: string) => localFor(machine, url) || granted(machine, thread, url)
 
   /** Hold the page's one DevTools attachment (attaching it if nobody does). */
   function hold(contents: WebContents) {
@@ -237,9 +289,26 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     entry.tell({ type: 'driving', driving })
   }
 
+  /**
+   * Whether `entry` is driven where no window draws it, told as that changes: to its session, and to the app (the menu
+   * bar's list). Driven so, it's drawn for the agent there (`unseen`).
+   */
+  function sight(entry: Entry) {
+    if (entry.placed()) entry.unrevealed = false
+    const unseen = Boolean(entry.session) && !entry.placed()
+    if (unseen) entry.unseen(true)
+    if (unseen === Boolean(entry.unseenNow)) return
+    entry.unseenNow = unseen
+    changed?.()
+    const session = entry.session
+    if (session) session.notify({ session: session.id, method: PAGE_EVENTS.seen, params: { unseen } })
+  }
+
   /** Let go of `entry`'s session: what it drew in the page goes with it (AGENT_MARKS). */
   function letGo(entry: Entry) {
     entry.session = undefined
+    sight(entry)
+    entry.unseen(false)
     entry.pressed = undefined
     entry.offMessage?.()
     entry.offMessage = undefined
@@ -289,7 +358,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * world is the agent's to run script in. Elsewhere that script could read what the user typed (a password field's
    * value) or fill one in, which nothing else the agent does can.
    */
-  const localTo = (entry: Entry, url: string) => url === 'about:blank' || entry.artifact(url) || localPage(url.startsWith('blob:') ? url.slice('blob:'.length) : url)
+  const localTo = (entry: Entry, url: string) => url === 'about:blank' || entry.artifact(url) || localFor(entry.pane.machine, url.startsWith('blob:') ? url.slice('blob:'.length) : url)
   /** The page's address as the rules judge it (`addressOf`): a blank page it went to itself is its maker's site. */
   const here = (entry: Entry) => addressOf(entry.contents.getURL(), (entry.contents.mainFrame as unknown as FrameLike | null)?.origin)
   /** Whether a frame at `url` may be: a local page's, or one its parent made (blank, `srcdoc`, `data:`) in one. */
@@ -301,7 +370,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
   /** An address as the session may hear it: whole if it's a local page's, else only its origin. */
   const said = (entry: Entry, url: string) => !url || frameOk(entry, url, true) ? url : originOf(url)
-  const notLocal = (url: string) => refusal(url, 'The page is')
+  const notLocal = (url: string, entry?: Entry) => entry && localPage(url) && !localFor(entry.pane.machine, url)
+    ? new RpcError('not_allowed', `The page is at ${hostOf(url)} on the computer showing it, not on the thread's machine, so the agent can't use it.`, { hint: 'Go to the address on the thread\'s own machine (its localhost) instead.' })
+    : refusal(url, 'The page is')
   /**
    * A frame the agent may not use, said by its address; one whose address the page's process doesn't know (another
    * site's, run apart) by the only such frame's, if there's one, so the user can be asked about its site.
@@ -605,14 +676,31 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     await look(undefined, { x: 0, y: 0 }, 0)
   }
 
-  /** The page in the user's sight, brought there if it can be (its pane forward and scrolled to, in the thread shown). */
+  /**
+   * The page in the user's sight, brought there if it can be (its pane forward and scrolled to, in the thread shown),
+   * when a window draws it. One no window draws (none shows its thread, or none is open) is used unseen, as the app
+   * says (`sight`): the user can't take over a page they can't see, so showing it is what they do instead, from where
+   * the app says it's used (the thread's header, the menu bar).
+   */
   async function inSight(entry: Entry) {
     if (entry.shown()) return
+    // No pane draws it: in a window, its pane may be behind another, or under a maximized one, in the thread shown:
+    // brought forward if so. Else (its thread not shown, no window) it's used out of sight; asked once while it stays so.
+    if (!entry.placed()) {
+      if (entry.unrevealed || !entry.windowed()) return
+      entry.tell({ type: 'reveal' })
+      const until = Date.now() + revealMs
+      while (!entry.placed() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
+      if (!entry.placed()) {
+        entry.unrevealed = true
+        return
+      }
+    }
     entry.tell({ type: 'reveal' })
     const until = Date.now() + revealMs
     while (Date.now() < until) {
+      if (entry.shown() || !entry.placed()) return
       await new Promise((resolve) => setTimeout(resolve, 50))
-      if (entry.shown()) return
     }
     throw new RpcError('not_shown', 'The page isn\'t in the user\'s sight (something of the window\'s is over it, or its pane is behind another or scrolled away), so it isn\'t used.', { hint: 'Ask the user to show the Browser pane.' })
   }
@@ -622,7 +710,6 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     const entry = session.page
     if (entry.taken) throw takenOver()
     if (!PAGE_COMMANDS.has(method)) throw new RpcError('not_allowed', `${method} isn't a command the app passes on.`)
-    if (!entry.placed()) throw notShown()
     const target = frame === undefined ? undefined : entry.targets.get(frame)
     if (frame !== undefined && !target) throw new RpcError('command_failed', `${method}: no frame of the page's run apart is ${frame} now (it went, or loads in the page's own process): read the page again.`)
     if (target && PAGE_ONLY.has(method)) throw new RpcError('not_allowed', `${method} goes to the page, not a frame in it: a point in the page lands in the frame there.`)
@@ -630,14 +717,14 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     let args = params
     if (method === 'Page.navigate') {
       const to = String(params?.url ?? '')
-      if (!drivable(entry, to)) throw notLocal(to)
+      if (!drivable(entry, to)) throw notLocal(to, entry)
       // The page itself, nowhere else (a frame of it is reached by its own links).
       args = { url: to }
     } else if (method === 'Page.navigateToHistoryEntry') {
       const { entries } = await command(entry, 'Page.getNavigationHistory', {}) as { entries: { id: number; url: string }[] }
       const to = entries.find((e) => e.id === params?.entryId)?.url
-      if (!to || !drivable(entry, to)) throw notLocal(to ?? 'another page')
-    } else if (method !== 'Page.getNavigationHistory' && !drivable(entry, url)) throw notLocal(url)
+      if (!to || !drivable(entry, to)) throw notLocal(to ?? 'another page', entry)
+    } else if (method !== 'Page.getNavigationHistory' && !drivable(entry, url)) throw notLocal(url, entry)
     // A frame run apart: one of a site the agent may use, as the page must be.
     if (target && !targetOk(entry, target)) throw refusal(target.url || undefined, 'That frame is')
     let pageWorld = false
@@ -692,7 +779,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       const result = await command(entry, method, args, frame) as Record<string, unknown> | undefined
       // What it did, it did on the page as it was: one that went elsewhere meanwhile (a click just sent, a redirect)
       // isn't answered for.
-      if ((method.startsWith('Input.') || method === 'Page.captureScreenshot') && !drivable(entry, here(entry))) throw notLocal(here(entry))
+      if ((method.startsWith('Input.') || method === 'Page.captureScreenshot') && !drivable(entry, here(entry))) throw notLocal(here(entry), entry)
       if (method === 'Page.captureScreenshot' && foreignFrames(entry).length > before) throw notLocalFrame(undefined, 'The screenshot may show', entry)
       if (method === 'Page.createIsolatedWorld' && typeof result?.executionContextId === 'number') session.worlds.add(keyIn(frame, result.executionContextId))
       const object = (method === 'DOM.resolveNode' ? result?.object : method.startsWith('Runtime.') ? result?.result : undefined) as { objectId?: string } | undefined
@@ -960,6 +1047,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           session.notify({ session: session.id, method: PAGE_EVENTS.left, params: { url: said(entry, entry.contents.getURL()) } })
           return true
         },
+        placedChanged: () => sight(entry),
+        inUse: () => Boolean(entry.session),
         close() {
           end(entry, PAGE_EVENTS.detached, { reason: 'The page closed.' })
           pages.delete(entry)
@@ -967,25 +1056,66 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       }
     },
 
-    /** Answer `machine`'s daemon's `page.drive` on `peer` (a link's connection to it). */
+    /** Open a pane's page where the app has none (web-views.ts's way), for `attach`'s `open`. */
+    opener(open: PageOpener) { opener = open },
+
+    /** The panes whose pages are driven where no window draws them: the menu bar says so, and shows them. */
+    unseen(): WebViewPane[] {
+      return [...pages].filter((entry) => entry.unseenNow).map((entry) => entry.pane)
+    },
+
+    /**
+     * Answer `machine`'s daemon's `page.drive` on `peer` (a link's connection to it). Another machine's addresses are
+     * said in its own terms both ways: its `localhost` loads here through a forward (`addresses`), and every address
+     * the session hears (results, events, refusals) is said back as the machine's.
+     */
     serve(machine: string, peer: RpcPeer) {
       const sessions = new Map<string, Session>()
-      const notify = (event: PageEvent) => peer.notify('page.event', event)
+      /** What the session hears, its addresses the machine's own. */
+      const out = <T>(value: T): T => addresses ? toMachine(value, addresses.ports(machine)) : value
+      const notify = (event: PageEvent) => peer.notify('page.event', out(event))
+      /** An address of the machine's, where it loads from here. */
+      const inward = async (url: string) => addresses && URL.parse(url) ? addresses.here(machine, url) : url
+      const pageOf = (thread: string, pane: string) => {
+        const mine = [...pages].filter((p) => p.pane.machine === machine && p.pane.thread === thread && p.pane.pane === pane && !p.contents.isDestroyed())
+        return mine.find((p) => p.shown()) ?? mine.find((p) => p.placed()) ?? mine[0]
+      }
+      /** Open the pane's page where nobody sees it, at `open` (the machine's address): one the agent may use, only. */
+      const openUnseen = async (thread: string, pane: string, open: PageOpen) => {
+        if (!opener) throw new RpcError('no_page', 'The app can\'t open pages here.')
+        const url = open.url !== undefined ? await inward(open.url) : open.path !== undefined ? artifactUrl(machine, thread, open.path) : 'about:blank'
+        const partition: WebViewPartition = open.url === undefined && open.path !== undefined ? 'artifact' : 'browser'
+        if (partition === 'browser' && url !== 'about:blank' && !allowedIn(machine, thread, url)) {
+          throw localPage(url) && !localFor(machine, url)
+            ? new RpcError('not_allowed', `The page is at ${hostOf(url)} on the computer showing it, not on the thread's machine, so the agent can't use it.`)
+            : refusal(url, 'The page is')
+        }
+        await opener({ machine, thread, pane }, url, partition)
+        return pageOf(thread, pane)
+      }
       peer.onClose(() => {
         for (const session of sessions.values()) if (session.page.session === session) end(session.page, PAGE_EVENTS.detached, { reason: 'The daemon went.' })
         sessions.clear()
       })
-      peer.handle('page.drive', async (drive: PageDrive): Promise<PageInfo | unknown> => {
+      peer.handle('page.drive', async (drive: PageDrive) => {
+        try {
+          return out(await answer(drive))
+        } catch (error) {
+          throw error instanceof RpcError ? new RpcError(error.kind, out(error.message), { ...(error.hint ? { hint: out(error.hint) } : {}), ...(error.data ? { data: out(error.data) } : {}) }) : error
+        }
+      })
+      async function answer(drive: PageDrive): Promise<PageInfo | PageFound | unknown> {
         switch (drive?.op) {
+          case 'find': {
+            const entry = pageOf(drive.thread, drive.pane)
+            return { page: !entry ? 'none' : entry.shown() ? 'shown' : entry.placed() ? 'drawn' : 'kept' } satisfies PageFound
+          }
           case 'attach': {
-            const mine = [...pages].filter((p) => p.pane.machine === machine && p.pane.thread === drive.thread && p.pane.pane === drive.pane && !p.contents.isDestroyed())
-            if (!mine.length) throw new RpcError('no_page', 'The Browser pane isn\'t open in a window here.', { hint: 'Open the thread in the app to show its page, or open a page (browser_navigate).' })
-            // Several windows show it: the one placed.
-            const entry = mine.find((p) => p.placed()) ?? mine[0]!
+            const entry = pageOf(drive.thread, drive.pane) ?? (drive.open ? await openUnseen(drive.thread, drive.pane, drive.open) : undefined)
+            if (!entry) throw new RpcError('no_page', 'The Browser pane isn\'t open in a window here.', { hint: 'Open the thread in the app to show its page, or open a page (browser_navigate).' })
             if (entry.taken) throw takenOver()
-            if (!entry.placed()) throw notShown()
             const url = entry.contents.getURL()
-            if (url && !drivable(entry, here(entry))) throw notLocal(here(entry))
+            if (url && !drivable(entry, here(entry))) throw notLocal(here(entry), entry)
             // Another session (the agent's from before its daemon restarted) gives way.
             end(entry, PAGE_EVENTS.detached, { reason: 'Another session took the page.' })
             hold(entry.contents)
@@ -993,6 +1123,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             entry.session = session
             sessions.set(session.id, session)
             listen(entry, session)
+            // Drawn for the agent where no window draws it, before anything's asked of it.
+            entry.unrevealed = false
+            sight(entry)
             try {
               await attachFrames(entry)
             } catch (error) {
@@ -1004,19 +1137,22 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             // A dialog already open: the session hears of it at once.
             const open = dialogInfo(entry)
             if (open) notify({ session: session.id, method: PAGE_EVENTS.dialog, params: { dialog: open } as Json })
-            return { url, title: entry.contents.getTitle() } satisfies PageInfo
+            return { url, title: entry.contents.getTitle(), ...(entry.unseenNow ? { unseen: true } : {}) } satisfies PageInfo
           }
           case 'send': {
             const session = sessions.get(drive.session)
             if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
-            return send(session, drive.method, drive.params as Record<string, unknown> | undefined, drive.frame)
+            let params = drive.params as Record<string, unknown> | undefined
+            // Where the machine's agent sends it: its own address, as it loads here.
+            if (drive.method === 'Page.navigate' && typeof params?.url === 'string') params = { ...params, url: await inward(params.url) }
+            return send(session, drive.method, params, drive.frame)
           }
           case 'frames': {
             const session = sessions.get(drive.session)
             if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
             const entry = session.page
             if (entry.taken) throw takenOver()
-            if (!drivable(entry, here(entry))) throw notLocal(here(entry))
+            if (!drivable(entry, here(entry))) throw notLocal(here(entry), entry)
             return [...entry.targets.values()].map((t) => ({ frame: t.frame, parent: t.parent, url: said(entry, t.url), allowed: targetOk(entry, t) }) satisfies PageFrame)
           }
           case 'detach': {
@@ -1046,7 +1182,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           }
           case 'site': {
             const site = siteOf(String(drive.url ?? ''))
-            return { ...(site ? { site } : {}), allowed: allowedIn(machine, drive.thread, String(drive.url ?? '')) } satisfies PageSite
+            // The machine's own address: its `localhost` is its own.
+            const url = String(drive.url ?? '')
+            return { ...(site ? { site } : {}), allowed: localPage(url) || granted(machine, drive.thread, url) } satisfies PageSite
           }
           case 'allow': {
             // The user's answer to the daemon's ask (the thread's question): theirs to give, never an extension's.
@@ -1072,9 +1210,27 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           }
           default: throw new RpcError('invalid_params', `No page.drive op ${String((drive as { op?: unknown })?.op)}`)
         }
-      })
+      }
     },
   }
+}
+
+/** A loopback address with its port: `//localhost:5174`, as a URL or an origin has it. */
+const LOOPBACK_PORT = /(\/\/(?:localhost|127\.0\.0\.1|\[::1\]):)(\d+)/gi
+
+/**
+ * `value` (a result, an event, a refusal) with each address of a forward here (`ports`: here, to the machine's) said
+ * as the machine's own: `localhost:5174` here is the machine's `localhost:5173`. Everything else as it is.
+ */
+export function toMachine<T>(value: T, ports: ReadonlyMap<number, number>): T {
+  if (!ports.size) return value
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return v.includes('//') ? v.replace(LOOPBACK_PORT, (whole, start: string, port: string) => ports.has(Number(port)) ? `${start}${ports.get(Number(port))}` : whole) : v
+    if (Array.isArray(v)) return v.map(walk)
+    if (v && typeof v === 'object' && !(v instanceof Uint8Array)) return Object.fromEntries(Object.entries(v).map(([key, inner]) => [key, walk(inner)]))
+    return v
+  }
+  return walk(value) as T
 }
 
 /** What a session hears while the page itself is elsewhere: that it loads, and where to (an origin). */
@@ -1148,7 +1304,6 @@ export function frameAddress(frame: FrameLike | null | undefined): string {
   return 'about:blank'
 }
 
-const notShown = () => new RpcError('not_shown', "The page isn't showing in a window now, so it can't be used.", { hint: 'Ask the user to open the thread in the app.' })
 const hostOf = (url: string) => URL.parse(url)?.host || url
 /** An address's origin (`https://github.com`), or nothing for one without (a `mailto:`). */
 const originOf = (url: string) => { const origin = URL.parse(url)?.origin; return origin && origin !== 'null' ? origin : '' }

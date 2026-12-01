@@ -2,7 +2,7 @@
 // restarted as its route changes. Identity is not the route: the first daemon to answer at a target is remembered, and
 // later a different one there is refused until the user trusts it; one machine reached two ways is refused too. The
 // app's main process keeps one set, and so does a daemon that reaches the others (see hub.ts).
-import { RpcError, type AppConfig } from '@superego/protocol'
+import { RpcError, type AppConfig, type RpcPeer } from '@superego/protocol'
 import { checkIdentity } from './identity.ts'
 import { Link, type LinkOptions } from './link.ts'
 import type { MachineStore } from './machines.ts'
@@ -25,6 +25,9 @@ export type MachineLinksOptions = {
   /** The daemon keeping these links, which never links to itself. */
   self?: string
   heartbeat?: LinkOptions['heartbeat']
+  /** What the links offer each daemon back, said in hello (`pages`), and its serving on each connection as it opens. */
+  features?: string[]
+  serve?(machine: string, peer: RpcPeer): void
 }
 
 export class MachineLinks {
@@ -106,6 +109,8 @@ export class MachineLinks {
       id: config.id, label: config.label, client: this.#options.client,
       ...(this.#options.clientLabel ? { clientLabel: this.#options.clientLabel } : {}),
       ...(this.#options.heartbeat ? { heartbeat: this.#options.heartbeat } : {}),
+      ...(this.#options.features?.length ? { features: this.#options.features } : {}),
+      ...(this.#options.serve ? { serve: (peer: RpcPeer) => this.#options.serve!(config.id, peer) } : {}),
       open: () => openMachine(config, app, dataDir),
       // A link that was dropped says nothing more.
       onEvent: (method, params) => { if (this.#links.get(config.id) === link) this.#options.onEvent(config.id, method, params) },

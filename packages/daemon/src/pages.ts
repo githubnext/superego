@@ -6,16 +6,22 @@
 // aborts) until they hand the page back. The daemon keeps one rule itself, as only it knows the thread's folder: files
 // go into a page's file field only from there (`DOM.setFileInputFiles`).
 //
-// Phase 1 of the browser-driving plan: an app on this computer only (not one reaching this daemon from elsewhere, whose
-// `localhost` isn't this machine's).
+// Which app: the user's apps on any computer offer pages (an agent's shell doesn't), and an app on another computer
+// loads this machine's `localhost` through a forward, saying every address back in this machine's terms. The one that
+// shows the pane is used (`find`: in the user's sight, then drawn, then kept); none showing it, the most recently
+// active app opens the pane's page where no window shows it (`attach`'s `open`), and its session says so (`unseen`).
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { PAGE_EVENTS, RpcError, type Json, type PageDrive, type PageEvent, type PageFrame, type PageInfo, type PageSite } from '@superego/protocol'
+import { PAGE_EVENTS, RpcError, type Json, type Pane, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite } from '@superego/protocol'
 import type { Clients } from './clients.ts'
 
 /** How long the app has to answer a command: past it, the call fails (`timeout`), the page possibly wedged. */
 export const DRIVE_TIMEOUT = 20_000
+/** How long an app has to say whether it has a pane's page (`find`): past it, it's taken not to. */
+export const FIND_TIMEOUT = 3_000
+/** How much each `PageFound` counts for, choosing an app: the one showing the page first. */
+const FOUND_RANK: Record<PageFound['page'], number> = { shown: 3, drawn: 2, kept: 1, none: 0 }
 
 /** A thread's pane's page, attached to (`superego.pages.attach`). */
 export type PageSession = {
@@ -23,6 +29,11 @@ export type PageSession = {
   host: string
   /** The page as it was found. */
   page: PageInfo
+  /**
+   * (API ^5.39) Whether no window shows the page now (none is open, or none draws its pane): the agent uses it out of
+   * the user's sight. Changes as a window comes to show it (`PAGE_EVENTS.seen`).
+   */
+  readonly unseen: boolean
   /**
    * A DevTools command (one the app passes on: `PAGE_COMMANDS`), answered with its result. (API ^5.38) `frame`: to a
    * frame of the page run apart from it (another site's, in a process of its own: `frames`), not the page.
@@ -52,6 +63,7 @@ export type PageSession = {
 type Session = {
   id: string
   client: string
+  unseen: boolean
   listeners: Map<string, Set<(params: Json | undefined, frame?: string) => void>>
   abort: AbortController
 }
@@ -59,16 +71,41 @@ type Session = {
 export class Pages {
   #clients: Clients
   #folderOf: (thread: string) => Promise<string | undefined>
+  #paneOf: (thread: string, pane: string) => Promise<Pane | undefined>
   #sessions = new Map<string, Session>()
 
-  /** `folderOf`: a thread's folder, what files may be put into a page from. */
-  constructor(clients: Clients, folderOf: (thread: string) => Promise<string | undefined> = async () => undefined) {
+  /**
+   * `folderOf`: a thread's folder, what files may be put into a page from. `paneOf`: a thread's pane, where an app
+   * without its page opens it.
+   */
+  constructor(clients: Clients, { folderOf = async () => undefined, paneOf = async () => undefined }: {
+    folderOf?(thread: string): Promise<string | undefined>
+    paneOf?(thread: string, pane: string): Promise<Pane | undefined>
+  } = {}) {
     this.#clients = clients
     this.#folderOf = folderOf
+    this.#paneOf = paneOf
   }
 
+  /** The user's apps that show pages, on any computer, the most recently active first: never an agent's shell. */
   #hosts() {
-    return this.#clients.offering('pages').filter(({ info }) => !info.elsewhere && !info.from)
+    return this.#clients.offering('pages').filter(({ info }) => !info.from)
+  }
+
+  /**
+   * The apps to try for `pane`'s page, best first: the one showing it, then one drawing it, then one keeping it, then
+   * the rest (the most recently active first within each). An app that doesn't say in time is taken not to have it.
+   */
+  async #ranked(thread: string, pane: string) {
+    const hosts = this.#hosts()
+    if (hosts.length < 2) return hosts
+    const found = await Promise.all(hosts.map((host) => within(host.call<PageFound>('page.drive', { op: 'find', thread, pane } satisfies PageDrive), FIND_TIMEOUT)
+      .then((answer) => FOUND_RANK[answer?.page] ?? 0, (error: unknown) => {
+        // An app from before `find` doesn't know it: tried after those that say they have the page, as it may.
+        if (!(error instanceof RpcError && error.kind === 'invalid_params')) console.error(`Asking ${host.info.label} for ${thread}'s page:`, error)
+        return 0
+      })))
+    return hosts.map((host, i) => ({ host, rank: found[i]!, i })).sort((a, b) => b.rank - a.rank || a.i - b.i).map(({ host }) => host)
   }
 
   /**
@@ -77,7 +114,7 @@ export class Pages {
    */
   async site(thread: string, url: string): Promise<PageSite> {
     const host = this.#hosts()[0]
-    if (!host) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
+    if (!host) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
     return within(host.call<PageSite>('page.drive', { op: 'site', thread, url } satisfies PageDrive))
   }
 
@@ -87,7 +124,7 @@ export class Pages {
    */
   async allow(thread: string, site: string, always = false): Promise<void> {
     const hosts = this.#hosts()
-    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
+    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
     await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'allow', thread, site, ...(always ? { always } : {}) } satisfies PageDrive))))
   }
 
@@ -98,24 +135,28 @@ export class Pages {
    */
   async allowUpload(thread: string, site: string, files: string[]): Promise<void> {
     const hosts = this.#hosts()
-    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
+    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
     await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'upload', thread, site, files } satisfies PageDrive))))
   }
 
   /**
-   * Attach to the page of `pane` (a Browser pane of `thread`): in the most recently active app on this computer that
-   * shows it. Throws an `RpcError` saying why there's none (`PageErrorKind`).
+   * Attach to the page of `pane` (a Browser pane of `thread`): in the app that shows it, on any computer; none showing
+   * it, the most recently active app opens it where no window shows it (`unseen`). Throws an `RpcError` saying why
+   * there's none (`PageErrorKind`).
    */
   async attach({ thread, pane }: { thread: string; pane: string }): Promise<PageSession> {
-    const hosts = this.#hosts()
-    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open on this computer to show the page.', { hint: 'Open the app, then try again.' })
+    const hosts = await this.#ranked(thread, pane)
+    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
+    const params = (await this.#paneOf(thread, pane))?.params as { url?: unknown; path?: unknown } | undefined
+    const open: PageOpen = typeof params?.url === 'string' ? { url: params.url } : typeof params?.path === 'string' ? { path: params.path } : {}
     let refused: RpcError | undefined
     for (const host of hosts) {
       const id = randomUUID()
-      const session: Session = { id, client: host.info.id, listeners: new Map(), abort: new AbortController() }
+      const session: Session = { id, client: host.info.id, unseen: false, listeners: new Map(), abort: new AbortController() }
       this.#sessions.set(id, session)
       try {
-        const page = await within(host.call<PageInfo>('page.drive', { op: 'attach', session: id, thread, pane } satisfies PageDrive))
+        const page = await within(host.call<PageInfo>('page.drive', { op: 'attach', session: id, thread, pane, open } satisfies PageDrive))
+        session.unseen = page.unseen === true
         return this.#session(session, host, page, thread)
       } catch (error) {
         this.#sessions.delete(id)
@@ -140,6 +181,8 @@ export class Pages {
   event(client: string, event: PageEvent) {
     const session = this.#sessions.get(event?.session)
     if (!session || session.client !== client) return
+    // Said before its listeners hear it: they read it.
+    if (event.method === PAGE_EVENTS.seen) session.unseen = (event.params as { unseen?: unknown } | undefined)?.unseen === true
     for (const listener of session.listeners.get(event.method) ?? []) {
       try { listener(event.params, event.frame) } catch (error) { console.error(`A listener of ${event.method}:`, error) }
     }
@@ -186,6 +229,7 @@ export class Pages {
     return {
       host: host.info.label,
       page,
+      get unseen() { return session.unseen },
       signal: session.abort.signal,
       async send<T>(method: string, params?: Json, options?: { frame?: string }): Promise<T> {
         if (session.abort.signal.aborted) throw ended()
@@ -229,10 +273,10 @@ export class Pages {
 }
 
 /** A call to the app, failing (`timeout`) if it doesn't answer in DRIVE_TIMEOUT. */
-function within<T>(call: Promise<T>): Promise<T> {
+function within<T>(call: Promise<T>, ms = DRIVE_TIMEOUT): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   return Promise.race([
     call,
-    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RpcError('timeout', "The app didn't answer in time.")), DRIVE_TIMEOUT) }),
+    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RpcError('timeout', "The app didn't answer in time.")), ms) }),
   ]).finally(() => clearTimeout(timer))
 }

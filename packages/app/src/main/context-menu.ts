@@ -65,7 +65,7 @@ export function contextMenuItems(params: MenuParams, { dev, mac, actions }: { de
 }
 
 /** Gives `contents` the menu; once, where each window (or web view, in `window`) is made. */
-export function attachContextMenu(contents: WebContents, { dev, window }: { dev: boolean; window?: () => BrowserWindow }) {
+export function attachContextMenu(contents: WebContents, { dev, window }: { dev: boolean; window?: () => BrowserWindow | undefined }) {
   const actions: MenuActions = {
     open: (url) => void shell.openExternal(url),
     copyText: (text) => clipboard.writeText(text),

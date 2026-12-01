@@ -12,6 +12,14 @@ import type { MachineEntry } from '../shared/bridge.ts'
 export type Forwards = {
   /** Where `url` (on `machine`) loads from on this computer: a localhost address on another machine, forwarded; anything else, as it is. */
   urlFor(machine: string, url: string): Promise<string>
+  /**
+   * What a page here at `url` is on `machine`, `urlFor` the other way: a forward of the machine's (`localhost:<here>`)
+   * as the machine's own `localhost:<port>`; this computer's loopback that isn't one of its forwards, none (it isn't
+   * that machine's at all); anything else, and anything for this computer itself, as it is.
+   */
+  back(machine: string, url: string): string | undefined
+  /** `machine`'s forwards listening here at another port than its own: the port here, to the machine's. */
+  ports(machine: string): ReadonlyMap<number, number>
   close(): void
 }
 
@@ -21,6 +29,8 @@ const TRIES = 5
 export function createForwards({ machines, linkOf }: { machines(): MachineEntry[]; linkOf(machine: string): Link | undefined }): Forwards {
   /** Each forward by `<machine> <host> <port>`: the port it listens at here. */
   const held = new Map<string, { port: Promise<number>; servers: Server[] }>()
+  /** Each machine's forwards listening now: the port here, to the machine's own. */
+  const listening = new Map<string, Map<number, number>>()
 
   const connection = (machine: string, host: string, port: number) => (socket: Socket) => {
     const link = linkOf(machine)
@@ -66,9 +76,9 @@ export function createForwards({ machines, linkOf }: { machines(): MachineEntry[
       let last: unknown
       for (let attempt = 0; attempt <= TRIES; attempt++) {
         try {
-          const listening = await listen(attempt ? 0 : port, accept)
-          servers.push(...listening.servers)
-          return listening.port
+          const got = await listen(attempt ? 0 : port, accept)
+          servers.push(...got.servers)
+          return got.port
         } catch (error) {
           // Taken here, or not ours to take (a port below 1024 on Linux): another one.
           const code = (error as NodeJS.ErrnoException).code
@@ -79,7 +89,12 @@ export function createForwards({ machines, linkOf }: { machines(): MachineEntry[
       throw last
     })()
     held.set(key, { port: opened, servers })
-    opened.catch(() => held.delete(key))
+    opened.then((here) => {
+      if (held.get(key)?.port !== opened) return
+      const ports = listening.get(machine) ?? new Map<number, number>()
+      ports.set(here, port)
+      listening.set(machine, ports)
+    }, () => held.delete(key))
     return opened
   }
 
@@ -98,9 +113,23 @@ export function createForwards({ machines, linkOf }: { machines(): MachineEntry[
       if (here !== port) parsed.port = String(here)
       return parsed.toString()
     },
+    back(machine, url) {
+      const entry = machines().find((m) => m.id === machine)
+      const parsed = URL.parse(url)
+      if (!entry?.remote || !parsed || !/^https?:$/.test(parsed.protocol) || !isLoopback(parsed.hostname.replace(/^\[|\]$/g, ''))) return url
+      const here = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80))
+      const there = listening.get(machine)?.get(here)
+      if (there === undefined) return undefined
+      if (there !== here) parsed.port = String(there)
+      return parsed.toString()
+    },
+    ports(machine) {
+      return new Map([...listening.get(machine) ?? []].filter(([here, there]) => here !== there))
+    },
     close() {
       for (const { servers } of held.values()) for (const server of servers) server.close()
       held.clear()
+      listening.clear()
     },
   }
 }
