@@ -65,7 +65,7 @@ export function servicePath(context: ServiceContext): string {
  * A service runs the default instance: the one in `~/.<id>`. A copy with its own data dir or socket (tests, a second
  * instance) is never started or restarted by it.
  */
-const isDefaultInstance = (app: AppConfig) => !process.env[envName(app, 'HOME')] && !process.env[envName(app, 'SOCKET')]
+const isDefaultInstance = (app: AppConfig, env: NodeJS.ProcessEnv = process.env) => !env[envName(app, 'HOME')] && !env[envName(app, 'SOCKET')]
 
 /** Whether a service is installed for this app on this computer. False where there is no service manager. */
 export function serviceInstalled(context: ServiceContext): boolean {
@@ -208,8 +208,8 @@ function isLingering(c: Resolved): boolean | null {
  * it starts the service and exits (`service`). Else, or when starting the service failed, it spawns the successor
  * itself (`self`).
  */
-export function restartVia(context: ServiceContext, env: NodeJS.ProcessEnv = process.env): 'manager' | 'service' | 'self' {
-  if (runningUnder(context.app, env)) return 'manager'
+export function restartVia(context: ServiceContext, under: Service | null): 'manager' | 'service' | 'self' {
+  if (under) return 'manager'
   return startService(context) ? 'service' : 'self'
 }
 
@@ -230,10 +230,19 @@ export function takeRestartEnv(dataDir: string): Record<string, string> {
   } catch { return {} } finally { rmSync(path, { force: true }) }
 }
 
-/** The service the running daemon was started by (from its environment), if any. */
-export const runningUnder = (app: AppConfig, env: NodeJS.ProcessEnv = process.env): 'systemd' | 'launchd' | null => {
-  const value = env[envName(app, 'SERVICE')]
-  return value === 'systemd' || value === 'launchd' ? value : null
+export type Service = 'systemd' | 'launchd'
+
+/**
+ * The service that started this daemon, if any: what its unit or agent put in its environment (`<ID>_SERVICE`), taken
+ * out of it as the daemon starts. It says so of this process alone: what the daemon runs (agents, processes, a daemon
+ * one of them starts, the tests of one) wasn't started by the service, and would otherwise hand its restarts to a
+ * service that isn't running it. Nor is a copy with a data dir or socket of its own, whatever it inherited.
+ */
+export function takeService(app: AppConfig, env: NodeJS.ProcessEnv = process.env): Service | null {
+  const name = envName(app, 'SERVICE')
+  const value = env[name]
+  delete env[name]
+  return isDefaultInstance(app, env) && (value === 'systemd' || value === 'launchd') ? value : null
 }
 
 /**
@@ -241,8 +250,7 @@ export const runningUnder = (app: AppConfig, env: NodeJS.ProcessEnv = process.en
  * agent on the login session (a Mac that stays logged in keeps it), so that is not known; with no service nothing
  * brings it back. Asking systemd takes a moment, so this doesn't block: the daemon asks once a minute at most.
  */
-export async function keepsRunning(app: AppConfig, options: { env?: NodeJS.ProcessEnv; run?: (command: string, args: string[]) => RunResult | Promise<RunResult>; user?: string } = {}): Promise<KeepsRunning> {
-  const service = runningUnder(app, options.env)
+export async function keepsRunning(app: AppConfig, service: Service | null, options: { run?: (command: string, args: string[]) => RunResult | Promise<RunResult>; user?: string } = {}): Promise<KeepsRunning> {
   if (service !== 'systemd') return { service, afterLogout: service === 'launchd' ? null : false }
   const run = options.run ?? runnerFor(app, realRunAsync)
   const result = await run('loginctl', ['show-user', options.user ?? userInfo().username, '--property=Linger'])

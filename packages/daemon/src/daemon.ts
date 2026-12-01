@@ -36,7 +36,7 @@ import { Allowances, provideSdk } from './profiles.ts'
 import { ProfileSources } from './profile-sources.ts'
 import { createRelay, type MachineReach } from './relay.ts'
 import * as sdk from './sdk.ts'
-import { keepsRunning } from './service.ts'
+import { keepsRunning, type Service } from './service.ts'
 import { FileSecretStore } from './secrets.ts'
 import { createThreads } from './threads.ts'
 import { Values } from './values.ts'
@@ -93,6 +93,8 @@ export type DaemonOptions = {
   loginEnv?: () => Promise<LoginEnv>
   /** The local model servers first-run setup looks for (Ollama's and LM Studio's usual addresses unset). */
   localServers?: LocalServer[]
+  /** The service that started it, if one did (see `takeService`). */
+  service?: Service | null
 }
 
 export type Daemon = {
@@ -195,11 +197,11 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   }
   // Whether this daemon outlives a logout, for hello: asked now, then again in the background at most once a minute,
   // so hello never waits on loginctl.
-  let keeps = { at: Date.now(), value: await keepsRunning(options.app), asking: false }
+  let keeps = { at: Date.now(), value: await keepsRunning(options.app, options.service ?? null), asking: false }
   const kept = () => {
     if (Date.now() - keeps.at > 60_000 && !keeps.asking) {
       keeps.asking = true
-      void keepsRunning(options.app).then((value) => { keeps = { at: Date.now(), value, asking: false } }, () => { keeps = { ...keeps, at: Date.now(), asking: false } })
+      void keepsRunning(options.app, options.service ?? null).then((value) => { keeps = { at: Date.now(), value, asking: false } }, () => { keeps = { ...keeps, at: Date.now(), asking: false } })
     }
     return keeps.value
   }

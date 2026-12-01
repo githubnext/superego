@@ -22,6 +22,7 @@
 - The Processes pane shows where a dev server is serving, with Open in Browser.
 - Finished one-off processes, such as a build or a script, no longer offer Restart; the Processes pane offers Run again.
 - A process's output no longer starts with the shell saying it has no job control (bash, and `sh` on Linux), nor ends with bash's "logout" when stopped.
+- On Linux, a Superego started from one of the service's agents or processes (a second instance, say) now restarts itself instead of stopping.
 - Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
 - A file's pane has one header: its folder, modes and save state sit in its tab.
 - A narrow pane keeps its title readable: its header's buttons shrink to icons, then move into a ··· menu, and come back as it widens. The Browser pane's toolbar does the same.

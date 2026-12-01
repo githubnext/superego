@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineApp } from '@superego/protocol'
 import {
-  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceInstalled, servicePath, startService, systemdUnit,
+  installService, keepsRunning, launchdLabel, launchdPlist, RESTART_EXIT, restartVia, saveRestartEnv, serviceInstalled, servicePath, startService, systemdUnit, takeService,
   takeRestartEnv, uninstallService, type Run,
 } from '../src/service.ts'
 
@@ -130,20 +130,31 @@ describe('installing a service', () => {
 })
 
 describe('restarting', () => {
+  it("takes the service's mark out of the daemon's environment: what it starts wasn't started by the service", () => {
+    const env: NodeJS.ProcessEnv = { SUPEREGO_SERVICE: 'systemd', PATH: '/bin' }
+    expect(takeService(app, env)).toBe('systemd')
+    expect(env).toEqual({ PATH: '/bin' })
+    expect(takeService(app, env)).toBe(null)
+    expect(takeService(app, { SUPEREGO_SERVICE: 'launchd' })).toBe('launchd')
+    expect(takeService(app, { SUPEREGO_SERVICE: 'cron' })).toBe(null)
+    // A copy of its own (a test's daemon, a second instance) started from what the service runs: not the service's.
+    expect(takeService(app, { SUPEREGO_SERVICE: 'systemd', SUPEREGO_HOME: '/tmp/x' })).toBe(null)
+  })
+
   it('under a service, leaves it to the service; with one installed, starts it; else, or when that fails, spawns', () => {
     const h = home()
     const nothing = recorder()
-    expect(restartVia({ app, platform: 'linux', home: h, run: nothing.run }, {})).toBe('self')
+    expect(restartVia({ app, platform: 'linux', home: h, run: nothing.run }, null)).toBe('self')
     expect(nothing.calls).toEqual([])
-    expect(restartVia({ app, platform: 'linux', home: h, run: nothing.run }, { SUPEREGO_SERVICE: 'systemd' })).toBe('manager')
+    expect(restartVia({ app, platform: 'linux', home: h, run: nothing.run }, 'systemd')).toBe('manager')
     expect(nothing.calls).toEqual([])
 
     installService({ app, platform: 'linux', home: h, user: 'me', run: recorder().run }, { command: ['/n'], log: '/l' })
     const started = recorder()
-    expect(restartVia({ app, platform: 'linux', home: h, run: started.run }, {})).toBe('service')
+    expect(restartVia({ app, platform: 'linux', home: h, run: started.run }, null)).toBe('service')
     expect(started.calls).toEqual(['systemctl --user start superego.service'])
     const failed = recorder({ 'systemctl --user start': { code: 1 } })
-    expect(restartVia({ app, platform: 'linux', home: h, run: failed.run }, {})).toBe('self')
+    expect(restartVia({ app, platform: 'linux', home: h, run: failed.run }, null)).toBe('self')
   })
 
   it('leaves the restart\'s environment for the successor a service starts, once', async () => {
@@ -158,17 +169,16 @@ describe('restarting', () => {
 
 describe('keepsRunning, as hello reports it', () => {
   it('is nothing for a daemon no service started: it ends with the machine', async () => {
-    expect(await keepsRunning(app, { env: {} })).toEqual({ service: null, afterLogout: false })
+    expect(await keepsRunning(app, null)).toEqual({ service: null, afterLogout: false })
   })
 
   it('under systemd it is whether the user lingers', async () => {
-    const env = { SUPEREGO_SERVICE: 'systemd' }
-    expect(await keepsRunning(app, { env, user: 'me', run: recorder({ 'loginctl show-user me': { stdout: 'Linger=yes\n' } }).run })).toEqual({ service: 'systemd', afterLogout: true })
-    expect(await keepsRunning(app, { env, user: 'me', run: recorder({ 'loginctl show-user me': { stdout: 'Linger=no\n' } }).run })).toEqual({ service: 'systemd', afterLogout: false })
-    expect(await keepsRunning(app, { env, user: 'me', run: recorder({ 'loginctl show-user me': { code: 1 } }).run })).toEqual({ service: 'systemd', afterLogout: null })
+    expect(await keepsRunning(app, 'systemd', { user: 'me', run: recorder({ 'loginctl show-user me': { stdout: 'Linger=yes\n' } }).run })).toEqual({ service: 'systemd', afterLogout: true })
+    expect(await keepsRunning(app, 'systemd', { user: 'me', run: recorder({ 'loginctl show-user me': { stdout: 'Linger=no\n' } }).run })).toEqual({ service: 'systemd', afterLogout: false })
+    expect(await keepsRunning(app, 'systemd', { user: 'me', run: recorder({ 'loginctl show-user me': { code: 1 } }).run })).toEqual({ service: 'systemd', afterLogout: null })
   })
 
   it('under launchd it is not known: the agent lasts as long as the login session', async () => {
-    expect(await keepsRunning(app, { env: { SUPEREGO_SERVICE: 'launchd' } })).toEqual({ service: 'launchd', afterLogout: null })
+    expect(await keepsRunning(app, 'launchd')).toEqual({ service: 'launchd', afterLogout: null })
   })
 })

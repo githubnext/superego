@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { rm, writeFile } from 'node:fs/promises'
 import { readBuild } from './build.ts'
 import { openDaemon } from './daemon.ts'
-import { RESTART_EXIT, restartVia, saveRestartEnv, takeRestartEnv } from './service.ts'
+import { RESTART_EXIT, restartVia, saveRestartEnv, takeRestartEnv, takeService } from './service.ts'
 import { listen } from './server.ts'
 import { sweepSnapshots } from './snapshot.ts'
 import { appEnv, defaultDataDir, pidPath, socketPath } from './paths.ts'
@@ -23,6 +23,8 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // A promise something forgot to wait on, failing (a request a listener didn't answer, say): one mistake of the daemon's,
   // said in its log, not a reason to drop every thread and client it serves, as Node would by default.
   process.on('unhandledRejection', (reason) => console.error('Unhandled failure (the daemon carries on):', reason))
+  // Before anything it starts could inherit it.
+  const service = takeService(app)
   const build = readBuild(import.meta.dirname)
   // What the restart that started this daemon brought, when a service started it (see restart below).
   const carried = takeRestartEnv(dataDir)
@@ -33,7 +35,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // <ID>_LMSTUDIO: where setup looks for them instead of their usual address.
   const loginEnv = appEnv(app)('LOGIN_ENV') === 'off' ? undefined : () => readLoginEnv()
   const localServers = LOCAL_SERVERS.map((server) => ({ ...server, baseUrl: appEnv(app)(server.id.toUpperCase()) ?? server.baseUrl }))
-  const daemon = await openDaemon({ app, dataDir, localServers, ...(loginEnv ? { loginEnv } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
+  const daemon = await openDaemon({ app, dataDir, service, localServers, ...(loginEnv ? { loginEnv } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
   const server = await listen(daemon, socket)
   const pidFile = pidPath(dataDir)
   await writeFile(pidFile, String(process.pid))
@@ -60,7 +62,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
     await close()
     const extra = { ...carried, ...env }
     await saveRestartEnv(dataDir, extra)
-    const via = restartVia({ app })
+    const via = restartVia({ app }, service)
     if (via === 'manager') { await rm(pidFile, { force: true }); process.exit(RESTART_EXIT) }
     if (via === 'service') { await rm(pidFile, { force: true }); process.exit(0) }
     takeRestartEnv(dataDir)
