@@ -87,7 +87,10 @@ cd "$dir"
 mise=$(command -v mise || true)
 if [[ -n $mise ]]; then
   mise trust --quiet "$dir/mise.toml"
-  mise install --quiet
+  # Only this checkout's tools: the machine's own mise config may name others, and one failing to install (a tool's
+  # download, its attestation) isn't Superego's to stop on.
+  tools=$(sed -n '/^\[tools\]/,/^\[/s/^\([A-Za-z0-9_.-]*\) *=.*/\1/p' "$dir/mise.toml")
+  mise install --quiet $tools
   eval "$(mise env -s bash -C "$dir")"
 fi
 
