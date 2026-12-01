@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connectSocket, defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
-import { PROTOCOL_VERSION, RpcError, type ThreadInfo } from '@superego/protocol'
+import { PROTOCOL_VERSION, RpcError, type Json, type ThreadInfo } from '@superego/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import worktrees from '../src/daemon.ts'
 import { MERGED, type Worktree } from '../src/shared.ts'
@@ -148,7 +148,7 @@ it("keeps an unmerged branch when archiving removes its worktree, and deletes it
 /** An extension saying a thread's branch was merged, as GitHub does: `teller.merged`. */
 const teller = defineDaemonExtension({
   name: 'teller',
-  setup(superego) { superego.method('teller.merged', (params) => superego.dispatch(MERGED, params as Record<string, unknown>)) },
+  setup(superego) { superego.method('teller.merged', (params) => superego.dispatch(MERGED, params) as Promise<Json>) },
 })
 
 it("deletes a branch said merged elsewhere (a squash merge), unless it moved on since; an archived one's at once", async () => {

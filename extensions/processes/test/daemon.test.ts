@@ -4,7 +4,7 @@ import { readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { connectSocket, defineAction, defineDaemonExtension } from '@superego/daemon'
-import { PROTOCOL_VERSION } from '@superego/protocol'
+import { PROTOCOL_VERSION, type Json } from '@superego/protocol'
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import { callTool, isRunning, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { processesExtension, WAKES } from '../src/daemon.ts'
@@ -185,7 +185,7 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     const run = defineDaemonExtension({
       name: 'run', setup(superego) {
         superego.action(defineAction({ id: 'run.restart', title: 'Restart', thread: true, params: obj({ thread: opt(str()) }), run: () => null }))
-        superego.method('run.define', (spec) => superego.dispatch('processes.define', spec as Record<string, unknown>))
+        superego.method('run.define', (spec) => superego.dispatch('processes.define', spec) as Promise<Json>)
       },
     })
     const daemon = await testDaemon({ extensions: [processes, run], model: [say('Noted.')] })
