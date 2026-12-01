@@ -133,7 +133,8 @@ export function startApp(appConfig: AppConfig) {
   // The released app updating itself; Settings → About shows where that stands.
   const updates = createAppUpdates({
     app: appConfig, headless, translocated, offerMove: offerMoveApp, service,
-    quitting: () => windows.quitting(),
+    // quitAndInstall closes the windows before `before-quit`: quitting from here, so their closing isn't the user's.
+    quitting: () => { quitting = true; windows.quitting() },
     changed(state) {
       windows.broadcast({ machine: APP, method: 'update.changed', params: state })
       settings.invalidate()
