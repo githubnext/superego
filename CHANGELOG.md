@@ -67,6 +67,7 @@
 - Fix menus not showing the Archive shortcut on a thread's row.
 - Fix a thread's menus and its chips' menus not showing the shortcuts of extensions' items, such as Show processes.
 - Fix a row of a pane's ··· menu staying greyed out after what it runs became available, until the menu was opened again.
+- Fix a pane you open (from ⌘P, the pane menu or a new file) sometimes not taking the focus on a busy machine.
 - Extensions (API 5.23): `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent.
 - Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
 - Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.

@@ -1,0 +1,51 @@
+// @vitest-environment happy-dom
+// A pane opened from the window takes the focus once it's drawn: when the thread's list says it's there, which can come
+// long after the answer to opening it. A key or a click meanwhile, or another column asked for, lets it go.
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { focusColumn } from '../src/renderer/focus.ts'
+
+const frames = (n: number) => new Promise<void>((resolve) => {
+  const step = (left: number) => left ? requestAnimationFrame(() => step(left - 1)) : resolve()
+  step(n)
+})
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+const draw = (id: string) => {
+  const column = document.createElement('div')
+  column.dataset.column = id
+  column.tabIndex = -1
+  document.querySelector('.app__main')!.append(column)
+  return column
+}
+
+beforeEach(() => { document.body.innerHTML = '<div class="app__main"><div data-column="thread" tabindex="-1"></div></div>' })
+afterEach(() => { focusColumn('none') })
+
+it('focuses a column drawn long after it was asked for', async () => {
+  focusColumn('late')
+  await frames(40)
+  const column = draw('late')
+  await settled()
+  expect(document.activeElement).toBe(column)
+})
+
+it('focuses one already drawn', async () => {
+  const column = draw('here')
+  focusColumn('here')
+  await frames(1)
+  expect(document.activeElement).toBe(column)
+})
+
+it('lets it go when a key is pressed meanwhile, or another column is asked for', async () => {
+  focusColumn('late')
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+  draw('late')
+  await settled()
+  expect(document.activeElement).toBe(document.body)
+
+  focusColumn('first')
+  focusColumn('thread')
+  await frames(1)
+  draw('first')
+  await settled()
+  expect(document.activeElement).toBe(document.querySelector('[data-column="thread"]'))
+})

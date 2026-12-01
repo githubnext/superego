@@ -88,16 +88,49 @@ export function focusPrompt() {
   shown?.focus()
 }
 
-/** A thread's column (a pane's id, or the thread's own), once it's drawn: after a pane was brought forward. */
+/** The focus asked for by `focusColumn` and not yet taken: let go of. */
+let pendingColumn: (() => void) | undefined
+/** How long a column asked for may take to be drawn before it's let go of (ms): far past any busy window's. */
+const COLUMN_WAIT = 10_000
+
+/**
+ * A thread's column (a pane's id, or the thread's own), once it's drawn: after a pane was brought forward, or opened
+ * from this window. A pane opened is drawn when the thread's list says it's there, which comes after the answer to
+ * opening it, a long while after on a busy machine: so it's waited for as the page changes, not for some frames. Let go
+ * of when the user presses a key or clicks meanwhile (they've moved on), when another column is asked for, or if it
+ * never shows (its thread no longer shown).
+ */
 export function focusColumn(id: string | undefined) {
-  let tries = 0
-  const attempt = () => {
-    const column = document.querySelector<HTMLElement>(`.app__main [data-column="${id ?? 'thread'}"]`)
-      ?? (id ? null : document.querySelector<HTMLElement>('.app__main .thread'))
-    if (column && focusRegion(column)) return
-    if (++tries < 20) requestAnimationFrame(attempt)
+  pendingColumn?.()
+  const find = () => document.querySelector<HTMLElement>(`.app__main [data-column="${id ?? 'thread'}"]`)
+    ?? (id ? null : document.querySelector<HTMLElement>('.app__main .thread'))
+  const observer = new MutationObserver(() => attempt())
+  const timer = setTimeout(() => letGo(), COLUMN_WAIT)
+  let frame = 0
+  const letGo = () => {
+    if (pendingColumn !== letGo) return
+    pendingColumn = undefined
+    observer.disconnect()
+    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    window.removeEventListener('keydown', letGo, true)
+    window.removeEventListener('pointerdown', letGo, true)
   }
-  requestAnimationFrame(attempt)
+  // Taken once the focus is in it: one at the back of a stack is brought forward first, and can take it once it's not
+  // inert any more.
+  const attempt = () => {
+    if (pendingColumn !== letGo) return
+    const column = find()
+    if (column && focusRegion(column) && column.contains(document.activeElement)) letGo()
+  }
+  pendingColumn = letGo
+  window.addEventListener('keydown', letGo, true)
+  window.addEventListener('pointerdown', letGo, true)
+  // Tried first once what's being drawn now is, then as the page changes.
+  frame = requestAnimationFrame(() => {
+    attempt()
+    if (pendingColumn === letGo) observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['inert'] })
+  })
 }
 
 /** The sidebar `id`, once it's drawn: what's used there (its selected row, else its first). */
