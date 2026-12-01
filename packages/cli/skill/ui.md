@@ -106,13 +106,13 @@ row; what's left out (or returns `undefined`) is the default: its name, its `com
 
 | | |
 |---|---|
-| `verbs` | done, working, failed: `['Read', 'Reading', 'Read failed']`; `verb(call)` for a call's own |
-| `subject` | what it acted on, after the verb: text (in mono) or a node (`<ThreadRef machine id />`; `row__arg` cuts it as text is); `null`: nothing |
+| `verbs` | done, working, failed: `['Read', 'Reading', 'Read failed']`; `verb(call)`: a call's own |
+| `subject` | what it acted on: text (mono) or a node (`<ThreadRef machine id />`; `row__arg` cuts it as text is); `null`: none |
 | `stat` | `{ added, removed }` lines |
-| `meta` | a little more at the row's end, cut first when narrow (longer: `body`) |
+| `meta` | a little more at the end, cut first when narrow |
 | `body` | what it opens to; `null`: nothing |
-| `phrase(count)` | what `count` calls did, in a run's line (`read 2 files`) |
-| `file(args)` | the one file a lone call was about |
+| `phrase(count)` | what `count` calls did (`read 2 files`) |
+| `file(args)` | the file a lone call was about |
 | `weight` | which kind leads a run's line |
 | `fold: false` | show calls open under their run, not folded in (as `images` does) |
 | `group: { after, component }` | (API ^5.24; with `fold: false`) once a run shows more than `after` such calls, `component` draws them together (`{ machine, thread, calls }`), as the browser's filmstrip does |
