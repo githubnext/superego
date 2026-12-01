@@ -15,7 +15,8 @@ const until = async (check: () => Promise<boolean>) => {
   throw new Error('never')
 }
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'colours-')) })
-afterEach(async () => { for (const store of stores.splice(0)) store.close(); await rm(dir, { recursive: true, force: true }) })
+// Each store closed waits for its saves under way: they write in the folder taken away next.
+afterEach(async () => { await Promise.all(stores.splice(0).map((store) => store.close())); await rm(dir, { recursive: true, force: true }) })
 
 it('gives the first free slot, then the least used, the first of those', () => {
   expect(nextColour([])).toBe(1)
@@ -55,7 +56,8 @@ it('colours a list from before colours on first load, in its order, and saves th
   expect(store.hereColour()).toBe(1)
   expect(store.list().map((m) => m.colour)).toEqual([2, 3])
   store.watch()
-  await until(async () => (await saved()).map((m: { colour: number }) => m.colour).join() === '2,3')
+  // Saved machines first, then this computer: both are there once the second is.
+  await until(async () => (await saved()).map((m: { colour: number }) => m.colour).join() === '2,3' && (await saved('this-computer.json')).colour === 1)
   expect(await saved('this-computer.json')).toEqual({ colour: 1 })
   // Another process adds one the old way, without a colour: it's given the next, and kept.
   await writeFile(join(dir, 'machines.json'), JSON.stringify([...await saved(), { id: 'c', label: 'c', target: 'c', enabled: true }]))

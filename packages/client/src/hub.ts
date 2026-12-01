@@ -46,6 +46,6 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
     },
     onEvent(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     reconnect: (id) => links.restart(id),
-    close() { unfollow(); links.close(); store.close() },
+    close() { unfollow(); links.close(); return store.close() },
   }
 }

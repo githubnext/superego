@@ -69,7 +69,12 @@ export class MachineStore {
     })
   }
 
-  close() { this.#watcher?.close() }
+  /** Stop following the files; resolves once the saves under way (a colour kept as it was read) have landed. */
+  async close() {
+    this.#watcher?.close()
+    this.#watcher = undefined
+    await this.#saving
+  }
 
   /** A machine by id, or by its name when that is unambiguous. */
   find(nameOrId: string): MachineConfig | undefined {

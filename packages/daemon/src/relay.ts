@@ -34,7 +34,8 @@ export type MachineReach = {
   /** Their notifications; `$connection` when a link's state changes, `$machines` when the list does. */
   onEvent(listener: (machine: string, method: string, params: unknown) => void): () => void
   reconnect(id: string): void
-  close(): void
+  /** Resolves once what it writes in the data folder (the machines' colours) has landed. */
+  close(): Promise<void>
 }
 
 /** What only the link's own connection may say: its hello, its heartbeat, its channels, who its calls are for. */
@@ -177,6 +178,6 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
         },
       }
     },
-    close() { off?.(); reach?.close() },
+    async close() { off?.(); await reach?.close() },
   }
 }

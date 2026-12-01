@@ -75,7 +75,7 @@ async function hubReaching(box: { socket: string }, extra: { label: string; via:
   const store = new MachineStore(hubDir)
   const added = await store.add({ label: 'Box', via: await viaTo(box.socket) })
   for (const machine of extra) await store.add(machine)
-  store.close()
+  await store.close()
   const calls: { machine: string; method: string; params: unknown }[] = []
   const hub = await start(hubApp, 'hub', (self) => {
     const reach = machineHub({ app: hubApp, dataDir: hubDir, self })
