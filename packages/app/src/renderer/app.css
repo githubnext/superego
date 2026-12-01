@@ -40,10 +40,9 @@
   --superego-fill: oklch(from var(--on) calc(l + clamp(-.036, (.5 - l) * .2, .036)) c h);
   --superego-selected: oklch(from var(--on) calc(l + clamp(-.048, (.5 - l) * .3, .048)) c h);
 }
-.app__rail { position: relative; flex: none; width: var(--superego-rail); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0 18px; -webkit-app-region: drag; }
-/* With no sidebar beside it, the sheets start --side-inset past it: the rail keeps as much at the window's edge, so its
-   groups have the same room either side. */
-.app:not(.is-narrow):not(:has(.app__sidebar > :not(template)), :has(.settings--pane)) .app__rail { padding-left: var(--side-inset); }
+.app__rail { position: relative; flex: none; width: var(--superego-rail); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0 18px var(--side-inset); -webkit-app-region: drag; }
+/* Its groups --side-inset from the window's edge, as the sheets are from the rail with no sidebar beside it: the same
+   room either side, and nothing moves as the sidebar shows or hides. */
 /* Its groups (the sidebars, their threads' dots; the notices and Settings), each in a hairline round it: the frame's
    grey in light, where the window's line all but vanishes on the ground; the line in dark. */
 .app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px; border-radius: 13px; box-shadow: inset 0 0 0 1px light-dark(var(--superego-border), var(--superego-line)); -webkit-app-region: no-drag; }
