@@ -261,3 +261,39 @@ it("shows on Home the pull requests failing checks and those ready to merge, eac
   ui = await mountUi({ extensions: [github], machines: [fakeMachine({ threads: [testThread({ facts: { github: { prs: [waiting] } } })] })] })
   expect((await ui.render({ slot: 'home.section' })).container.innerHTML).toBe('')
 })
+
+it("offers to archive a thread whose pull request merged, beside its chip and in the pane; not with another open, nor once archived", async () => {
+  const merged = pr({ state: 'merged', checks: 'passing', failing: 0, review: 'approved', unresolved: 0 })
+  const done = testThread({ id: 't1', title: 'Mentions from extensions', facts: { github: { prs: [merged] } } })
+  const detail: PrDetail = { ...merged, checkList: [], reviews: [], comments: [] }
+  const machine = fakeMachine({ threads: [done], methods: { 'action.run': () => ({ notes: {} }), [PR]: () => ({ pr: detail, threads: [] }) } })
+  ui = await mountUi({ extensions: [github], machines: [machine] })
+  const chips = await ui.render({ slot: 'header.chips', thread: 't1' })
+  await chips.click('Archive')
+  await ui.until(() => machine.calls.some((c) => c.method === 'action.run'), 'archived')
+  expect(machine.calls.find((c) => c.method === 'action.run')?.params).toEqual({ id: 'thread.archive', params: { thread: 't1' } })
+  await chips.unmount()
+  const pane = await ui.render({ pane: { kind: PANE, params: { url: URL } }, thread: 't1' })
+  await ui.until(() => pane.text().includes('Archive thread'), "the pane's Archive thread")
+  await pane.unmount()
+
+  // Another of its pull requests still open, or archived already: not offered.
+  expect((await drawn('header.chips', merged, pr({ key: 'github.com/acme/app#8', number: 8, at: 2 }))).html).not.toContain('github-offer')
+  const archived = await ui.render({ slot: 'header.chips', thread: testThread({ id: 't2', archived: true, facts: { github: { prs: [merged] } } }) })
+  expect(archived.container.innerHTML).not.toContain('github-offer')
+  await archived.unmount()
+})
+
+it("offers to ask the agent for a pull request for a pushed branch without one, where its chip would be", async () => {
+  const pushed = testThread({ id: 't1', title: 'Mentions from extensions', facts: { github: { prs: [], pushed: 'superego/mentions' } } })
+  const machine = fakeMachine({ threads: [pushed], methods: { 'action.run': () => ({}) } })
+  ui = await mountUi({ extensions: [github], machines: [machine] })
+  const chips = await ui.render({ slot: 'header.chips', thread: 't1' })
+  expect(chips.text()).toBe('Open pull request')
+  await chips.click('Open pull request')
+  await ui.until(() => machine.calls.some((c) => c.method === 'action.run'), 'asked')
+  expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: 'thread.send', params: { thread: 't1', text: 'Open a pull request for this branch', whenBusy: 'followUp' } })
+  await chips.unmount()
+  // With one attached (its agent's `gh pr create`), not again.
+  expect((await drawn('header.chips', pr())).text).not.toContain('Open pull request')
+})

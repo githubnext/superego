@@ -8,8 +8,11 @@
 // huge one shown; what's text to select, a drag over a diff's lines, the selection dropped as they're scrolled away; its
 // lines wrapped by Wrap lines, the comment still at its line and a drag still selecting whole lines);
 // thread details; Settings → GitHub. Then a pull request of 10,000 files and 100,000 lines: its Files
-// scrolled through and its 20,000-line file shown, the window's long tasks measured (github-files-numbers.json).
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+// scrolled through and its 20,000-line file shown, the window's long tasks measured (github-files-numbers.json). Then
+// what's next for a thread: merged, its notice, chip, menu and pane offering to archive it; a worktree's branch pushed
+// with no pull request, Open pull request beside its title.
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 
@@ -237,7 +240,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.github-pane__body'))`, 'the Overview again')
 
   // The chip in each state: the title bar from the thread's title to its end.
-  const bar = `({ getBoundingClientRect: () => { const c = document.querySelector('.github-chip').getBoundingClientRect(); const b = document.querySelector('.thread__title').getBoundingClientRect(); return { x: b.left - 12, y: c.top - 10, width: c.right - b.left + 40, height: c.height + 20 } } })`
+  const bar = `({ getBoundingClientRect: () => { const c = [...document.querySelectorAll('.github-chip, .github-offer')].map((e) => e.getBoundingClientRect()).reduce((a, r) => ({ top: Math.min(a.top, r.top), right: Math.max(a.right, r.right), height: Math.max(a.height, r.height) })); const b = document.querySelector('.thread__title').getBoundingClientRect(); return { x: b.left - 12, y: c.top - 10, width: c.right - b.left + 40, height: c.height + 20 } } })`
   for (const [title, , state] of [...THREADS, [MAIN, 418, 'failing']]) {
     await run(`${row(title)}.click()`)
     await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} && Boolean(document.querySelector('.github-chip'))`, `${title}'s chip`)
@@ -338,6 +341,69 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   }
   console.log('github: a 10,000-file pull request:', JSON.stringify(numbers))
   writeFileSync(join(process.env.SUPEREGO_SHOWCASE_OUT, 'github-files-numbers.json'), JSON.stringify(numbers, null, 2) + '\n')
+
+  // Merged: its notice offers to archive the thread, and so do the chip (beside it, and leading its menu) and the pane.
+  const notes = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Release notes' })}).then((t) => t.id)`)
+  await t.call('action.run', { id: 'github.attach', params: { thread: notes, url: URL(422) } })
+  await run(`${row('Release notes')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Release notes' && Boolean(document.querySelector('.github-chip .github-glyph.is-open'))`, 'its chip, open', 30_000)
+  const ghFile = join(process.env.SUPEREGO_HOME, 'gh', 'github.json')
+  const gh = JSON.parse(readFileSync(ghFile, 'utf8'))
+  gh.prs['acme/ledger#422'] = { ...gh.prs['acme/ledger#422'], state: 'MERGED' }
+  writeFileSync(ghFile, JSON.stringify(gh))
+  await t.call('action.run', { id: 'github.refresh', params: { pr: URL(422) } })
+  await until(`Boolean(document.querySelector('.notice .github-notice.is-merged'))`, 'the merged notice', 30_000)
+  await t.check(`[...document.querySelector('.notice .github-notice.is-merged').closest('.notice').querySelectorAll('.notice__actions button')].map((b) => b.textContent).join() === 'Archive thread,Show'`, 'github: the merged notice offers Archive thread')
+  await until(`document.querySelector('.github-offer')?.textContent === 'Archive'`, 'Archive beside the chip')
+  const notice = `({ getBoundingClientRect: () => { const n = document.querySelector('.github-notice.is-merged').closest('.notice').getBoundingClientRect(); return { x: n.left - 16, y: n.top - 12, width: n.width + 32, height: n.height + 24 } } })`
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-notice-merged-${theme}`, notice)
+    await t.shot(`github-chip-archive-${theme}`, bar)
+  }
+  await t.click('.github-chip')
+  await until(`[...document.querySelectorAll('.superego-menu__item')][0]?.textContent.startsWith('Archive thread')`, 'its menu, Archive thread first')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-menu-merged-${theme}`, menu)
+  }
+  t.key('Escape', [])
+  await until(`!document.querySelector('.github-menu__head')`, 'the menu closed')
+  await t.call('pane.open', { thread: notes, kind: 'pull-request', params: { url: URL(422) } })
+  await until(`[...document.querySelectorAll('.pane-header__button')].some((b) => b.textContent === 'Archive thread')`, "the pane's Archive thread", 30_000)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-pane-merged-${theme}`, pane)
+  }
+  // Pressed: archived.
+  await run(`[...document.querySelectorAll('.pane-header__button')].find((b) => b.textContent === 'Archive thread').click()`)
+  await until(`!${row('Release notes')}`, 'archived, out of the list', 30_000)
+
+  // A worktree's branch pushed with no pull request: Open pull request beside its title (and in its menu).
+  const origin = join(process.env.SUPEREGO_HOME, 'origin.git')
+  mkdirSync(origin)
+  execFileSync('git', ['init', '-q', '--bare', origin])
+  execFileSync('git', ['-C', project, 'remote', 'add', 'origin', origin])
+  const shipping = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Export to CSV', options: { worktrees: true } })}).then((t) => ({ id: t.id, cwd: t.cwd, branch: t.facts.worktrees.branch }))`)
+  writeFileSync(join(shipping.cwd, 'export.md'), 'CSV\n')
+  const git = (...args) => execFileSync('git', ['-C', shipping.cwd, '-c', 'user.name=x', '-c', 'user.email=x@x', ...args])
+  git('add', '.'); git('commit', '-qm', 'Export to CSV'); git('push', '-q', '-u', 'origin', shipping.branch)
+  await t.call('action.run', { id: 'github.refresh', params: { thread: shipping.id } })
+  await run(`${row('Export to CSV')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Export to CSV' && document.querySelector('.github-offer')?.textContent === 'Open pull request'`, 'Open pull request offered', 30_000)
+  const offer = `({ getBoundingClientRect: () => { const c = document.querySelector('.github-offer').getBoundingClientRect(); const b = document.querySelector('.thread__title').getBoundingClientRect(); return { x: b.left - 12, y: c.top - 10, width: c.right - b.left + 40, height: c.height + 20 } } })`
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-chip-unopened-${theme}`, offer)
+  }
+  await t.hover('.github-offer')
+  await until(`Boolean(document.querySelector('.superego-tooltip'))`, 'its tooltip')
+  const tip = `({ getBoundingClientRect: () => { const c = document.querySelector('.github-offer').getBoundingClientRect(); const p = document.querySelector('.superego-tooltip').getBoundingClientRect(); const b = document.querySelector('.thread__title').getBoundingClientRect(); return { x: b.left - 12, y: c.top - 10, width: Math.max(p.right, c.right) - b.left + 40, height: p.bottom - c.top + 24 } } })`
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`github-chip-unopened-tooltip-${theme}`, tip)
+  }
+  await t.hover('.thread__title')
 
   // Settings → GitHub: gh signed in.
   await t.click('.app__settings')

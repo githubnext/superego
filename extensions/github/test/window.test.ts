@@ -66,6 +66,29 @@ it('draws a notice of failed checks, its Fix it asking the agent; Watch… from 
   await ui.until(() => $$('.superego-menu__item').some((i) => i.textContent === 'Watching checks…'), 'its menu, watching')
 })
 
+it("offers to archive a thread once its pull request merged: in the notice, the chip's menu and beside the chip", { timeout: 60_000 }, async () => {
+  const gh = await fakeGh(dir, world())
+  daemon = await testDaemon({ model: 'echo', extensions: [githubExtension({ env: gh.env, intervals: FAST })] })
+  const thread = await daemon.thread('hello', { title: 'Mentions' })
+  await daemon.dispatch(ATTACH, { thread: thread.id, url: URL })
+  await daemon.until(async () => ((await daemon!.facts(thread)).github as GithubFacts | undefined)?.prs[0]?.state === 'open', 'open', 30_000)
+  ui = await mountUi({ window: true, extensions: [github], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => Boolean($('.github-chip')), 'the chip', 30_000)
+  expect($('.github-offer')).toBeNull()
+
+  await gh.set({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7, { title: 'Mentions', state: 'MERGED' }) } })
+  await ui.until(() => Boolean($('.notice .github-notice.is-merged')), 'the merged notice', 30_000)
+  expect([...$('.notice')!.querySelectorAll('.notice__actions button')].map((b) => b.textContent)).toEqual(['Archive thread', 'Show'])
+  await ui.until(() => $('.github-offer')?.textContent === 'Archive', 'Archive beside the chip')
+  await ui.window!.click('.header__chip--menu')
+  await ui.until(() => $$('.superego-menu__item').some((i) => i.textContent?.startsWith('Archive thread')), 'its menu')
+  expect($$('.superego-menu__item')[0]!.textContent).toMatch(/^Archive thread/)
+  await ui.key('escape')
+
+  await ui.window!.click('.notice__actions button')
+  await daemon.until(async () => Boolean((await daemon!.info(thread)).archived), 'archived', 30_000)
+})
+
 /** What a thread's resolver of `@pr:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
 const asker = defineDaemonExtension({
   name: 'asker',

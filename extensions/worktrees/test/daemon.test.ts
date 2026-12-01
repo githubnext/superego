@@ -11,7 +11,7 @@ import { defineDaemonExtension, type DaemonExtension } from '@superego/daemon'
 import { RpcError, type ThreadInfo } from '@superego/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import worktrees from '../src/daemon.ts'
-import type { Worktree } from '../src/shared.ts'
+import { MERGED, type Worktree } from '../src/shared.ts'
 
 // The test's folder: the daemon's data, and (most tests) the repository too.
 let dir: string
@@ -142,6 +142,47 @@ it("keeps an unmerged branch when archiving removes its worktree, and deletes it
   // Merged later, by hand, while the daemon is stopped: gone the next time it starts.
   const daemon = await first.restart({ whileStopped: () => git('merge', '-q', '--ff-only', tree.branch) })
   await daemon.until(() => git('branch', '--list', tree.branch) === '', 'the merged branch deleted')
+  await daemon.close()
+})
+
+it("deletes a branch said merged elsewhere (a squash merge), unless it moved on since; an archived one's at once", async () => {
+  repository()
+  const daemon = await open()
+  const commit = (path: string, file: string) => {
+    writeFileSync(join(path, file), `${file}\n`)
+    execFileSync('git', ['-C', path, 'add', file])
+    execFileSync('git', ['-C', path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', file])
+    return execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  }
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
+  // Said merged at its tip: deleted with its worktree, though main never had its commits.
+  const squashed = await start(daemon, { cwd: dir, title: 'Squashed', options: { worktrees: true } })
+  const one = treeOf(squashed)!
+  const tip = commit(one.path, 'one.md')
+  await daemon.dispatch(MERGED, { thread: squashed.id, commit: tip })
+  expect(treeOf(await find(daemon, squashed.id))?.merged).toBe(tip)
+  expect(await archive(daemon, squashed.id)).toEqual({ notes: { worktrees: `Removed the worktree ${one.path}; branch ${one.branch} deleted (merged).` } })
+  expect(git('branch', '--list', one.branch)).toBe('')
+
+  // Committed to after what was merged: kept.
+  const more = await start(daemon, { cwd: dir, title: 'More after', options: { worktrees: true } })
+  const two = treeOf(more)!
+  const merged = commit(two.path, 'two.md')
+  await daemon.dispatch(MERGED, { thread: more.id, commit: merged })
+  commit(two.path, 'after.md')
+  expect(await archive(daemon, more.id)).toEqual({ notes: { worktrees: `Removed the worktree ${two.path}; branch ${two.branch} kept: not merged.` } })
+
+  // Archived, its branch kept, then said merged: deleted then.
+  const later = await start(daemon, { cwd: dir, title: 'Merged later', options: { worktrees: true } })
+  const three = treeOf(later)!
+  const end = commit(three.path, 'three.md')
+  expect((await archive(daemon, later.id)).notes.worktrees).toContain('kept: not merged')
+  expect(await daemon.dispatch(MERGED, { thread: later.id, commit: end })).toEqual({ branch: `branch ${three.branch} deleted (merged)` })
+  expect(git('branch', '--list', three.branch)).toBe('')
+
+  // A thread without a worktree has nothing to say it of.
+  const plain = await start(daemon, { cwd: dir, title: 'Plain' })
+  await expect(daemon.dispatch(MERGED, { thread: plain.id, commit: end })).rejects.toThrow(/no worktree/)
   await daemon.close()
 })
 

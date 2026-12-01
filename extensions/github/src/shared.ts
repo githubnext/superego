@@ -7,7 +7,7 @@ import { mentionRef, type ExtensionAbout } from '@superego/protocol'
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.3.0', api: '^5.35', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.4.0', api: '^5.35', title: 'GitHub', group: 'beside',
   description: "A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane. Uses this machine's gh.",
   panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
 } satisfies ExtensionAbout
@@ -82,6 +82,12 @@ export const mentionIdOf = (ref: Pick<PrRef, 'host' | 'owner' | 'repo' | 'number
  */
 export const mergeAsk = (ref: Pick<PrRef, 'host' | 'owner' | 'repo' | 'number'>) => `Merge ${mentionRef(MENTION, mentionIdOf(ref))}`
 
+/**
+ * What Open pull request sends the thread, as the user's words: the agent opens it as the repository's own rules say
+ * (its title, description and template), with `gh pr create`, which attaches it.
+ */
+export const OPEN_ASK = 'Open a pull request for this branch'
+
 /** The pull request a mention names (`mentionIdOf`), or undefined when it names none. */
 export function prOfMention(id: string): PrRef | undefined {
   const m = /^(?:([\w.-]+(?::\d+)?)\/)?([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(id.trim())
@@ -152,14 +158,18 @@ export type PrSummary = {
 
 /** A thread's pull request as clients see it (`facts.github.prs`): its summary and how it came. */
 export type PrFact = PrSummary & { how: How; at: number; watch?: Watch }
-/** `facts.github`: the thread's pull requests, newest first. Absent while it has none. */
-export type GithubFacts = { prs: PrFact[] }
+/**
+ * `facts.github`: the thread's pull requests, newest first; `pushed`, its own branch (a worktree's), pushed with no pull
+ * request on GitHub when last looked at: Open pull request offers to ask the agent for one. Absent while it has neither.
+ */
+export type GithubFacts = { prs: PrFact[]; pushed?: string }
 
 /**
  * What the daemon half keeps with each thread: its pull requests, those detached by hand (never attached again by
- * itself), their summaries, and the tip of the thread's branch's upstream when it last looked for a pull request there.
+ * itself), their summaries, and the tip of the thread's branch's upstream when it last looked for a pull request there
+ * (`pushed`: the branch, when it found none).
  */
-export type GithubState = { prs: PrLink[]; detached: PrKey[]; summaries: Record<PrKey, PrSummary>; looked?: string }
+export type GithubState = { prs: PrLink[]; detached: PrKey[]; summaries: Record<PrKey, PrSummary>; looked?: string; pushed?: string }
 
 /**
  * A notice's data (`NOTICE`): what happened (an event's kind: `checks-failed`, `checks-passed`, `changes`, `approved`,

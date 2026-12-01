@@ -19,9 +19,10 @@
 - A page's alerts, confirms and prompts show in its Browser pane, where you or the agent answer them. Prompts now work, and a page asking you to stay lets you leave anyway.
 - Beside its panes, a thread and each pane open at half the window, between 640 and 760px wide; on a wide screen the room past the last pane stays open as the mat.
 - With no pane open, the room beside a thread is a mat where one would open, suggesting what to show there: the thread's pull request, its dev server's page or its changes. Hide it from its corner; Settings → Appearance brings it back.
+- Once a thread's pull request is merged, archive the thread in one click: from the merged notice, beside its pull request in the title bar, or in the pull request's pane. Its worktree's branch is deleted with it, squash merges included.
+- A worktree thread whose branch is pushed without a pull request offers "Open pull request", which asks the agent to open one.
 - Wrap long lines in a pull request's Files and in Changes with "Wrap lines" (also in Settings → Appearance).
 - The Processes pane shows where a dev server is serving, with Open in Browser.
-- A process's report and the agent's process steps in the thread are one line each (how it went, a failure's last line); click to see the output.
 - Finished one-off processes, such as a build or a script, no longer offer Restart; the Processes pane offers Run again.
 - A process's output no longer starts with the shell saying it has no job control (bash, and `sh` on Linux), nor ends with bash's "logout" when stopped.
 - On Linux, a Superego started from one of the service's agents or processes (a second instance, say) now restarts itself instead of stopping.

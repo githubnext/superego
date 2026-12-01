@@ -158,6 +158,42 @@ it("attaches a worktree thread's branch's pull request once it's pushed, but nev
   await status.until((s) => !s?.troubles, 'gone right')
 })
 
+it("says a worktree's branch is pushed with no pull request; once its pull request is squash-merged, archiving deletes the branch", async () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
+  const repo = join(dir, 'repo')
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  await writeFile(join(repo, 'readme.md'), 'hi\n')
+  git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'start')
+  execFileSync('git', ['init', '-q', '--bare', join(dir, 'origin.git')])
+  git(repo, 'remote', 'add', 'origin', join(dir, 'origin.git'))
+  const gh = await fakeGh(dir, { login: 'octocat' })
+  daemon = await testDaemon({ extensions: [worktrees, githubExtension({ env: gh.env, intervals: FAST })], dataDir: join(dir, 'data') })
+  const thread = await daemon.call<ThreadInfo>('thread.start', { cwd: repo, title: 'Mentions', options: { worktrees: true } })
+  const { branch } = thread.facts!.worktrees as { branch: string }
+  await writeFile(join(thread.cwd, 'work.md'), 'work\n')
+  git(thread.cwd, 'add', '.'); git(thread.cwd, 'commit', '-q', '-m', 'work')
+  const tip = git(thread.cwd, 'rev-parse', 'HEAD')
+
+  // Pushed, and GitHub has no pull request of it: said, for Open pull request.
+  git(thread.cwd, 'push', '-q', '-u', 'origin', branch)
+  await daemon.dispatch(REFRESH, { thread: thread.id })
+  await until('pushed, without one', (f) => f?.pushed === branch && f.prs.length === 0, thread)
+
+  // Opened (on GitHub, say): looked at again when asked, attached, and no longer said.
+  const opened = (state: string) => ({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7, { state, headRefName: branch, headRefOid: tip }) }, branches: { [branch]: [URL] } })
+  await gh.set(opened('OPEN'))
+  await daemon.dispatch(REFRESH, { thread: thread.id })
+  await until('attached', (f) => f?.prs[0]?.how === 'branch' && f.prs[0].state === 'open' && !f.pushed, thread)
+
+  // Squash-merged on GitHub: main never has its commit, yet archiving deletes the branch with the worktree.
+  await gh.set(opened('MERGED'))
+  await daemon.dispatch(REFRESH, { thread: thread.id })
+  await until('merged', (f) => f?.prs[0]?.state === 'merged', thread)
+  const { notes } = await daemon.call<{ notes: Record<string, string> }>('thread.archive', { thread: thread.id })
+  expect(notes.worktrees).toMatch(new RegExp(`branch ${branch} deleted \\(merged\\)\\.$`))
+  expect(git(repo, 'branch', '--list', branch)).toBe('')
+})
+
 it("keeps an unreadable prs.json aside rather than writing over it, and says so in Settings", async () => {
   const gh = await fakeGh(dir, { login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7, { title: 'Mentions' }) } })
   daemon = await testDaemon({ extensions: [githubExtension({ env: gh.env, intervals: FAST })] })
@@ -337,6 +373,11 @@ it("tells the user what happened, once: failed checks and changes requested with
   await gh.set(world({ state: 'MERGED' }))
   await daemon.until(async () => (await notices(thread)).length === 4, 'merged', 10_000)
   expect((await notices(thread))[3]).toMatchObject({ text: '#7 was merged: Mentions', data: { event: 'merged' } })
+  // Its work done: archiving it leads.
+  expect((await notices(thread))[3]!.actions).toEqual([
+    { label: 'Archive thread', style: 'primary', action: 'thread.archive', params: { thread: thread.id } },
+    { label: 'Show', action: 'pane.open', params: { thread: thread.id, kind: 'pull-request', params: { url: URL } } },
+  ])
   expect(await wakesOf(thread)).toEqual([])
 })
 

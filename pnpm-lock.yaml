@@ -1032,6 +1032,9 @@ importers:
 
   extensions/worktrees:
     dependencies:
+      '@earendil-works/pi-schema':
+        specifier: file:../../vendor/earendil-works-pi-schema-1.6.0.tgz
+        version: file:vendor/earendil-works-pi-schema-1.6.0.tgz
       '@superego/app':
         specifier: workspace:*
         version: link:../../packages/app

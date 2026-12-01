@@ -7,19 +7,19 @@
 // What each offers goes by its kind: a server (meant to stay up) its Stop and Restart while up, its Restart once it
 // died; a task (runs to completion) its Stop while it runs, and once it's done, a quiet Run again in the pane. One
 // that names its restart action (an extension's own: Run's ⌃R) shows that action's keys where it's offered, and runs it.
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import {
   call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneMention, useRegistry, useShortcut, useValue,
-  type EntryProps, type MachineEntry, type ToolRowCall, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
+  type EntryProps, type MachineEntry, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
 } from '@superego/app/ui'
 import {
-  ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
+  ArrowClockwiseIcon, ArrowDownIcon, Button, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
 } from '@superego/ui'
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
 import {
-  about, ended, endedHow, lastLine, LIST, live, MENTION, OUTPUT, PANE, READ, REPORT, SCHEME, span, titleOf, TROUBLE,
-  type OutputMark, type OutputSlice, type ProcessFacts, type ProcessInfo, type ReportData, type ToolDetails,
+  about, ended, endedHow, LIST, live, MENTION, OUTPUT, PANE, READ, REPORT, SCHEME, span, titleOf, TROUBLE,
+  type OutputMark, type OutputSlice, type ProcessFacts, type ProcessInfo, type ReportData,
 } from './shared.ts'
 
 export default defineUiExtension({
@@ -49,32 +49,18 @@ export default defineUiExtension({
       },
       target: (href) => `Process ${href.slice(SCHEME.length + 1)}`,
     })
-    // A call's row is one quiet line: the process, and how it stands (or how the call went), a failure's last line
-    // after; what it answered is folded under it.
-    const subject = (c: ToolRowCall) => {
-      const said = toolDetails(c)
-      if (said) return said.title
+    const subject = (c: { call: { arguments: Record<string, unknown> } }) => {
       const { name, command, id } = c.call.arguments as { name?: string; command?: string; id?: string }
       return name ?? (command ? titleOf({ command }) : id) ?? null
     }
-    const meta = (c: ToolRowCall) => {
-      const said = toolDetails(c)
-      return said ? <span className="processes-said">{said.state}{said.last && <span className="processes-said__last"> · {said.last}</span>}</span> : undefined
-    }
-    superego.tool('process_start', { meta, icon: TerminalIcon, verbs: ['Started', 'Starting', 'Couldn’t start'], subject, phrase: (n) => n === 1 ? 'started a process' : `started ${n} processes` })
-    superego.tool('process_restart', { meta, icon: ArrowClockwiseIcon, verbs: ['Restarted', 'Restarting', 'Couldn’t restart'], subject, phrase: (n) => n === 1 ? 'restarted a process' : `restarted ${n} processes` })
-    superego.tool('process_stop', { meta, icon: StopIcon, verbs: ['Stopped', 'Stopping', 'Couldn’t stop'], subject, phrase: (n) => n === 1 ? 'stopped a process' : `stopped ${n} processes` })
-    superego.tool('process_logs', { meta, icon: TerminalIcon, verbs: ['Read', 'Reading', 'Couldn’t read'], subject, phrase: (n) => n === 1 ? 'read a process’s output' : `read processes’ output ${n}×` })
-    superego.tool('process_wait', { meta, icon: TerminalIcon, verbs: ['Waited on', 'Waiting on', 'Couldn’t wait on'], subject, phrase: (n) => n === 1 ? 'waited on a process' : `waited on processes ${n}×` })
+    superego.tool('process_start', { icon: TerminalIcon, verbs: ['Started', 'Starting', 'Couldn’t start'], subject, phrase: (n) => n === 1 ? 'started a process' : `started ${n} processes` })
+    superego.tool('process_restart', { icon: ArrowClockwiseIcon, verbs: ['Restarted', 'Restarting', 'Couldn’t restart'], subject, phrase: (n) => n === 1 ? 'restarted a process' : `restarted ${n} processes` })
+    superego.tool('process_stop', { icon: StopIcon, verbs: ['Stopped', 'Stopping', 'Couldn’t stop'], subject, phrase: (n) => n === 1 ? 'stopped a process' : `stopped ${n} processes` })
+    superego.tool('process_logs', { icon: TerminalIcon, verbs: ['Read', 'Reading', 'Couldn’t read'], subject, phrase: (n) => n === 1 ? 'read a process’s output' : `read processes’ output ${n}×` })
+    superego.tool('process_wait', { icon: TerminalIcon, verbs: ['Waited on', 'Waiting on', 'Couldn’t wait on'], subject, phrase: (n) => n === 1 ? 'waited on a process' : `waited on processes ${n}×` })
     superego.tool('process_list', { icon: TerminalIcon, verbs: ['Listed processes', 'Listing processes', 'Couldn’t list processes'], subject: () => null, phrase: () => 'listed processes' })
   },
 })
-
-/** What a process_* call's result says of its process (none from before they said, or from one that failed). */
-const toolDetails = (c: ToolRowCall) => {
-  const d = c.state === 'error' ? undefined : c.result?.details as ToolDetails | undefined
-  return d && typeof d.title === 'string' && typeof d.state === 'string' ? d : undefined
-}
 
 const useList = (machine: MachineEntry, thread: ThreadInfo) => useValue<ProcessInfo[]>(machine, LIST, { scope: thread.id }) ?? undefined
 
@@ -492,32 +478,22 @@ function Output({ machine, p }: { machine: MachineEntry; p: ProcessInfo }) {
 
 // ── A report in the transcript ───────────────────────────────────────────────────────────────────────────────────────
 
-/**
- * A process's end, as it woke the thread: one quiet line (how it ended, a failure's last line) that opens to its last
- * lines, folded as a tool call's row is; Open shows it in the pane (a server's Restart is the notice's action).
- */
+/** A process's end, as it woke the thread: how it ended, its last lines, and a way to its output (a server's Restart is the notice's action). */
 function Report({ machine, thread, entry }: EntryProps) {
   const act = useAct(machine)
   const data = entry.data as ReportData | undefined
   if (!data) return null
   const open = () => act('pane.open', { thread: thread.id, kind: PANE, params: { id: data.id } })
-  const last = data.failed ? lastLine(data.tail) : undefined
+  const lines: ReactNode = data.tail ? <pre className="processes-report__tail">{data.tail}</pre> : null
   return (
     <div className={`processes-report${data.failed ? ' is-failed' : ''}`}>
-      <details className="processes-report__fold">
-        <summary className="processes-report__head">
-          <CaretRightIcon className="processes-report__chevron" size={12} aria-hidden />
-          <Mark p={{ state: data.failed ? 'failed' : 'exited', exitCode: data.failed ? 1 : 0 }} />
-          <span className="processes-report__title">{data.title}</span>
-          <span className="processes-report__how">
-            {data.how}{data.whileAway ? ', while Superego was stopped' : ''}
-            {last && <span className="processes-report__last"> · {last}</span>}
-          </span>
-        </summary>
-        {data.tail ? <pre className="processes-report__tail superego-selectable">{data.tail}</pre> : <div className="processes-report__none">No output.</div>}
-      </details>
-      {/* Over the line's end, not in it: a click on it opens the pane, not the fold. */}
-      <button type="button" className="processes-report__open" onClick={open}>Open</button>
+      <div className="processes-report__head">
+        <Mark p={{ state: data.failed ? 'failed' : 'exited', exitCode: data.failed ? 1 : 0 }} />
+        <span className="processes-report__title">{data.title}</span>
+        <span className="processes-report__how">{data.how}{data.whileAway ? ', while Superego was stopped' : ''}</span>
+        <button type="button" className="processes-report__open" onClick={open}>Open</button>
+      </div>
+      {lines}
     </div>
   )
 }

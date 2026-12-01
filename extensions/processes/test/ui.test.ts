@@ -169,22 +169,3 @@ it('restarts one by Processes when its own restart action isn’t on the machine
   await ui.until(() => fake.calls.some((c) => c.params?.id === 'processes.restart'), 'processes.restart')
   expect(fake.calls.find((c) => c.params?.id === 'processes.restart')!.params.params).toEqual({ id: 'p_dev' })
 })
-
-it('draws a process_* call as one folded line: the process, how it stands, a failure’s last line', async () => {
-  ui = await mountUi({ extensions: [processes], machines: [machine([])] })
-  const output = 'p_build build (task): failed: exited with 2 after 8s\nerror TS2322: Type string'
-  const failed = await ui.render({ tool: { name: 'process_wait', arguments: { id: 'p_build', for: 'exit', timeout: 60 },
-    result: { text: output, isError: false, details: { id: 'p_build', title: 'build', state: 'exited with 2 after 8s', failed: true, last: 'error TS2322: Type string' } } } })
-  const row = failed.find('details.step') as HTMLDetailsElement
-  expect(row.open).toBe(false)
-  expect(row.querySelector('.row__arg')!.textContent).toBe('build')
-  expect(row.querySelector('.row__meta')!.textContent).toBe('exited with 2 after 8s · error TS2322: Type string')
-  expect(row.querySelector('.processes-said__last')!.textContent).toBe(' · error TS2322: Type string')
-  const dev = await ui.render({ tool: { name: 'process_start', arguments: { command: 'pnpm dev', ready: 'ready in' },
-    result: { text: 'p_dev (server): running', isError: false, details: { id: 'p_dev', title: 'pnpm dev', state: 'ready on :5173', failed: false } } } })
-  expect(dev.find('.row__meta')!.textContent).toBe('ready on :5173')
-  // One from before calls said: its arguments, as before.
-  const old = await ui.render({ tool: { name: 'process_logs', arguments: { id: 'dev' }, result: { text: 'p_dev', isError: false } } })
-  expect(old.find('.row__arg')!.textContent).toBe('dev')
-  expect(old.find('.row__meta')).toBeNull()
-})

@@ -70,6 +70,8 @@ const prs = {
   'acme/ledger#415': pr(415, 'Phone composer: one line level with + and send', { reviewDecision: 'APPROVED', latestReviews: { nodes: [{ author: { login: 'alice' }, state: 'APPROVED', submittedAt: at(40) }] } }),
   'acme/ledger#417': pr(417, 'UI playground: every @superego/ui component', { state: 'MERGED', reviewDecision: 'APPROVED' }),
   'acme/ledger#414': pr(414, 'Mermaid: ```mermaid blocks drawn by Pele', { isDraft: true, reviewDecision: null }, []),
+  // Merged as the scene looks (github.mjs marks it so): its notice offers to archive the thread.
+  'acme/ledger#422': pr(422, 'Release notes: one line per change', { reviewDecision: 'APPROVED' }),
   'acme/ledger#409': pr(409, "Phone: Commands from the drawer's foot", { state: 'CLOSED' }, []),
 }
 // #418's files changed (the pane's Files): a few with patches, review comments at their lines, a lockfile and a huge

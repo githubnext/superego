@@ -63,8 +63,6 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     expect(started!.result!.text).toMatch(/dev \(server\): running, pid \d+/)
     expect(started!.result!.text).toMatch(/ready:\nbooting\n.*Local:.*\nready in 5ms/)
     expect(logs!.result!.text).toContain('ready in 5ms')
-    // Their rows' one line: the process, and how it stands.
-    expect(await daemon.transcript(thread)).toContain('"title":"dev","state":"ready on :5173","failed":false')
     const watched = await daemon.watch<ProcessInfo[]>(LIST, { scope: thread.id })
     const dev = await watched.until((l) => l[0]?.state === 'running' && Boolean(l[0].url))
     expect(dev[0]!.url).toBe('http://localhost:5173/')

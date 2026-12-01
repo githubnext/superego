@@ -1,12 +1,10 @@
 // Screenshots of Processes (run by `test/look.sh <dir> processes`): the folder's dev server started from the window, and
-// a thread that started the tests, a test watcher and a build, woken as they end (their reports in the transcript, each
-// a folded line: the tests done and the build failed with its last line, tasks with no Restart; the watcher died, a
-// server offering its Restart; the chip saying Failed, the row's mark); the build's report opened to its last lines; the
-// Processes pane on the failed build's output (a task's quiet Run again), on a process gone with a restart of the
-// machine, on the dev server, and the chip's menu; then a phone: its reports folded in the transcript, the thread's sheet
-// with the chip's rows, and the pane full screen. Light and dark, into $SUPEREGO_SHOWCASE_OUT as processes-report-,
-// processes-reports-, processes-report-open-, processes-pane-, processes-lost-, processes-dev-, processes-menu-,
-// processes-phone-reports-, processes-phone-sheet- and processes-phone-pane-<light|dark>.png.
+// a thread that started the tests, a test watcher and a build, woken as they end (their reports in the transcript: the
+// tests done and the build failed, tasks with no Restart; the watcher died, a server offering its Restart; the chip
+// saying Failed, the row's mark); the Processes pane on the failed build's output (a task's quiet Run again), on a
+// process gone with a restart of the machine, on the dev server, and the chip's menu; then a phone: the thread's sheet with the chip's rows, and the pane
+// full screen. Light and dark, into $SUPEREGO_SHOWCASE_OUT as processes-report-, processes-reports-, processes-pane-, processes-lost-,
+// processes-dev-, processes-menu-, processes-phone-sheet- and processes-phone-pane-<light|dark>.png.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { openApp } from './harness.mjs'
@@ -41,17 +39,6 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   await t.both('processes-report', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
   // The reports from the first: the tests done, the watcher died (its Restart), the build failed.
   await t.both('processes-reports', `document.querySelector('.processes-report')?.scrollIntoView({ block: 'start' })`)
-  // Folded, each a line; the build's opens to its last lines on a click, selectable, its line not.
-  const open = await run(`document.querySelectorAll('.processes-report__fold[open]').length`)
-  if (open !== 0) t.fail(`the reports folded: ${open} open`)
-  await run(`[...document.querySelectorAll('.processes-report')].find((r) => r.textContent.includes('npm run build'))?.querySelector('summary')?.click()`)
-  await until(`!!document.querySelector('.processes-report__fold[open] .processes-report__tail')`, 'the build’s report open')
-  await t.selectable([
-    ['a report’s last lines', `document.querySelector('.processes-report__fold[open] .processes-report__tail')`, 'text'],
-    ['a report’s line', `document.querySelector('.processes-report__title')`, 'none'],
-  ])
-  await t.both('processes-report-open', `document.querySelector('.processes-report__fold[open]')?.scrollIntoView({ block: 'center' })`)
-  await run(`document.querySelector('.processes-report__fold[open] summary')?.click()`)
 
   step('the pane')
   const build = (await list(id)).find((p) => p.command === 'npm run build')
@@ -123,9 +110,6 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   await p.until(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].some((li) => li.textContent.includes('month totals'))`, 'the thread in the drawer')
   await p.run(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].find((li) => li.textContent.includes('month totals')).click()`)
   await p.until(`!document.querySelector('.app__drawer') && document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread')
-  // Its reports in the transcript: folded lines, as on the desktop.
-  await p.until(`document.querySelectorAll('.processes-report').length === 3 && !document.querySelector('.processes-report__fold[open]')`, 'the reports, folded')
-  await both('processes-phone-reports', `document.querySelector('.processes-report')?.scrollIntoView({ block: 'start' })`)
   // The thread's sheet, from its title: the chip's row, and its menu's rows under it.
   await p.run(`document.querySelector('button.app__mobiletitle').click()`)
   await p.until(`!!document.querySelector('.thread-sheet .processes-chip')`, 'the chip in the thread’s sheet')

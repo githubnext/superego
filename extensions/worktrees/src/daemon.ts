@@ -1,16 +1,18 @@
 // worktrees, daemon half: a thread in a git repository can work in a worktree of its own, on a branch of its own, when
 // it's started with `options: { worktrees: true }` or its profile's `options` say so. As each run ends it counts what's
 // uncommitted there (`dirty`, for Home's Uncommitted worktrees). Archiving removes the worktree when
-// nothing in it is uncommitted, and its branch too once that's merged into the main branch (its tip kept with the
-// thread); unarchiving puts both back. Built on thread hooks, state with each thread, and a fact clients see
+// nothing in it is uncommitted, and its branch too once that's merged into the main branch, or merged elsewhere as
+// another extension says (`worktrees.merged`: a pull request squashed on GitHub) (its tip kept with the thread);
+// unarchiving puts both back. Built on thread hooks, state with each thread, and a fact clients see
 // (`facts.worktrees`).
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, realpath, rename, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
-import { defineDaemonExtension, slugOf, titleOf } from '@superego/daemon'
+import { defineAction, defineDaemonExtension, slugOf, titleOf } from '@superego/daemon'
+import { obj, str } from '@earendil-works/pi-schema'
 import { RpcError } from '@superego/protocol'
-import { about, type Worktree } from './shared.ts'
+import { about, MERGED, type Worktree } from './shared.ts'
 
 /** What a worktree being deleted is renamed with, between its name and a random suffix (see removeWorktree). */
 const REMOVING = '.removing-'
@@ -130,16 +132,22 @@ async function sweepAll(root: string, signal: AbortSignal) {
 /** A branch's tip, or undefined when there's no such branch. */
 const tipOf = (root: string, branch: string) => git(root, ['rev-parse', '-q', '--verify', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
 
+/** Whether `commit` is `into`, or comes before it. */
+const isAncestor = (root: string, commit: string, into: string) =>
+  commit === into || git(root, ['merge-base', '--is-ancestor', commit, into]).then(() => true, () => false)
+
 /**
  * Whether `commit` is merged: reachable from the repository's main branch (the branch its main checkout is on), or
- * from that branch's upstream. Not when the main checkout is on no branch.
+ * from that branch's upstream; or it's the commit said merged elsewhere (`elsewhere`, see `MERGED`), or comes before
+ * it: a squash or rebase merge leaves no trace of the branch's own commits in the main branch.
  */
-async function merged(root: string, commit: string) {
+async function merged(root: string, commit: string, elsewhere?: string) {
+  if (elsewhere && await isAncestor(root, commit, elsewhere)) return true
   const main = await git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(() => '')
   if (!main) return false
   const upstream = await git(root, ['rev-parse', '-q', '--verify', `${main}@{upstream}`]).catch(() => '')
   for (const into of [main, upstream].filter(Boolean)) {
-    if (await git(root, ['merge-base', '--is-ancestor', commit, into]).then(() => true, () => false)) return true
+    if (await isAncestor(root, commit, into)) return true
   }
   return false
 }
@@ -240,7 +248,7 @@ export default defineDaemonExtension({
       // Written only when changed: the sweep comes here for every archived thread with its branch, each start.
       if (JSON.stringify(next) !== JSON.stringify(await state.get(id))) await state.set(id, next)
       if (!tip) return `branch ${tree.branch} already gone`
-      if (!await merged(tree.root, tip)) return `branch ${tree.branch} kept: not merged`
+      if (!await merged(tree.root, tip, tree.merged)) return `branch ${tree.branch} kept: not merged`
       // git refuses one checked out in another worktree.
       const gone = await git(tree.root, ['branch', '-D', tree.branch]).then(() => true, (error: Error) => {
         console.error(`worktrees: deleting branch ${tree.branch} failed:`, error.message)
@@ -248,6 +256,21 @@ export default defineDaemonExtension({
       })
       return gone ? `branch ${tree.branch} deleted (merged)` : `branch ${tree.branch} kept: it couldn't be deleted`
     }
+
+    // Merged elsewhere (a pull request squashed on a forge): said by the extension that knows, kept with the thread for
+    // archiving to go by. An archived thread whose branch was kept has it settled now.
+    superego.action(defineAction({
+      id: MERGED, title: "Say a thread's branch was merged", expose: ['cli'],
+      description: "Say a commit of a thread's branch was merged elsewhere (a pull request squashed or rebased on GitHub, which leaves the branch looking unmerged): archiving then deletes the branch when its tip is that commit or comes before it.",
+      params: obj({ thread: str(), commit: str({ pattern: '^[0-9a-f]{7,64}$' }) }),
+      async run({ thread: id, commit }) {
+        const tree = await state.get(id)
+        if (!tree) throw new RpcError('not_found', `Thread ${id} has no worktree of its own`)
+        if (tree.merged !== commit) await state.set(id, { ...tree, merged: commit })
+        if (tree.removed && await tipOf(tree.root, tree.branch)) return { branch: await settleBranch(id, { ...tree, merged: commit }) }
+        return {}
+      },
+    }))
 
     /**
      * As the daemon starts: what archiving left half done (the daemon ended mid-way), finished. Leftover folders

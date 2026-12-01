@@ -39,6 +39,12 @@
 .github-chip__more { color: var(--superego-faint); }
 .github-chip__watch { flex: none; color: var(--superego-muted); }
 
+/* Beside it, what's next for the thread: Archive once merged, Open pull request for a pushed branch without one. Quiet,
+   as the chips are, until pointed at. */
+.github-offer { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; margin: -2px -2px -2px 2px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: default; }
+.github-offer:hover, .github-offer:focus-visible { background: var(--superego-hover); color: var(--superego-text); }
+.github-offer > svg { flex: none; }
+
 /* Its menu: the pull request's title, then checks, review and merge, each how it stands. */
 .github-menu__head { min-width: 240px; max-width: 300px; padding: 4px 10px 2px; display: grid; gap: 2px; font-size: var(--superego-text-sm); }
 .github-menu__title { font-weight: 500; color: var(--superego-text); margin-bottom: 4px; overflow-wrap: anywhere; }

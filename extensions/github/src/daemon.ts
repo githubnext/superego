@@ -16,7 +16,7 @@ import { homedir } from 'node:os'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, intentGrouper, intentModel } from '@superego/daemon'
-import { RpcError, type IntentsAnswer, type ThreadInfo } from '@superego/protocol'
+import { RpcError, type IntentsAnswer, type NoticeAction, type ThreadInfo } from '@superego/protocol'
 import { digest, promptLine } from './digest.ts'
 import { eventsOf, fixText, NOTICED, noticeForAgent, said, wakes, wakeText, type PrEvent } from './events.ts'
 import { fetchAttributes, fetchDiff, fetchFilesPage, fetchPatches, type Rate } from './files.ts'
@@ -52,6 +52,8 @@ const OPEN_FRESH = 60_000
 const OPEN_MOST = 100
 /** How long `@pr:` waits on gh for a folder's open pull requests before it answers with what it has. */
 const OPEN_WAIT = 500
+/** worktrees' action: a commit of a thread's branch merged elsewhere (its `MERGED`; worktrees is required, so it's there). */
+const WORKTREES_MERGED = 'worktrees.merged'
 /** How many told events' keys are kept per pull request. */
 const TOLD = 200
 
@@ -86,9 +88,9 @@ export function githubExtension(options: GithubOptions = {}) {
 
       // ── The thread's pull requests, as clients see them ──────────────────────────────────────────────────────────
       superego.facts<GithubState>(({ state }) => {
-        if (!state?.prs.length) return undefined
-        const prs = [...state.prs].sort((a, b) => b.at - a.at).map((link) => ({ ...state.summaries[link.key] ?? summaryOf(link.key, undefined, undefined), how: link.how, at: link.at, ...(link.watch ? { watch: link.watch } : {}) }))
-        return { prs } satisfies GithubFacts
+        if (!state?.prs.length && !state?.pushed) return undefined
+        const prs = [...state?.prs ?? []].sort((a, b) => b.at - a.at).map((link) => ({ ...state.summaries[link.key] ?? summaryOf(link.key, undefined, undefined), how: link.how, at: link.at, ...(link.watch ? { watch: link.watch } : {}) }))
+        return { prs, ...(state.pushed ? { pushed: state.pushed } : {}) } satisfies GithubFacts
       })
 
       // ── gh's status (Settings) ───────────────────────────────────────────────────────────────────────────────────
@@ -206,8 +208,10 @@ export function githubExtension(options: GithubOptions = {}) {
           if (kept.detached.includes(ref.key) && (how === 'created' || how === 'branch')) { refused = true; return kept }
           added = true
           const pr: PrLink = { key: ref.key, url: ref.url, how, at: Date.now() }
+          // Opened from the thread's branch: it isn't without one any more (until it's looked at again).
+          const { pushed: _pushed, ...rest } = kept
           return {
-            ...kept, prs: [...kept.prs, pr], detached: kept.detached.filter((k) => k !== ref.key),
+            ...(how === 'created' || how === 'branch' ? rest : kept), prs: [...kept.prs, pr], detached: kept.detached.filter((k) => k !== ref.key),
             summaries: { ...kept.summaries, [ref.key]: summaryOf(ref.key, entries.get(ref.key), problems.get(ref.key) ?? ghProblem) },
           }
         })
@@ -362,8 +366,11 @@ export function githubExtension(options: GithubOptions = {}) {
       }
 
       async function tellThread(thread: string, key: PrKey, pr: PrDetail, events: PrEvent[]) {
-        const link = (await keptOf(thread))?.prs.find((p) => p.key === key)
-        if (!link) return
+        const kept = await keptOf(thread)
+        const link = kept?.prs.find((p) => p.key === key)
+        if (!kept || !link) return
+        // Merged, with no other pull request of the thread's still open: its work is done, and the notice offers to archive it.
+        const done = !kept.prs.some((p) => p.key !== key && (kept.summaries[p.key]?.state === 'open' || kept.summaries[p.key]?.state === 'draft'))
         const watch = link.watch
         const waking = watch ? events.filter((ev) => wakes(watch, ev)) : []
         const over = events.some((ev) => ev.kind === 'merged' || ev.kind === 'closed')
@@ -371,21 +378,22 @@ export function githubExtension(options: GithubOptions = {}) {
         if (waking.length) {
           // One notice that wakes it: what happened (each event's headline), the agent told it all with pr_view's digest.
           // Past the thread's wake budget (`WAKES` an hour about this pull request), shown without waking it, saying so.
-          const { held } = await superego.threads.notice(thread, { ...noticeOf(thread, pr, waking[0]!, { events: waking }), agent: wakeText(pr, waking, { stopped: over }), wake: { source: key, most: WAKES } })
+          const { held } = await superego.threads.notice(thread, { ...noticeOf(thread, pr, waking[0]!, { events: waking, done }), agent: wakeText(pr, waking, { stopped: over }), wake: { source: key, most: WAKES } })
           if (held) console.error(`github: not waking thread ${thread} about ${key}: ${held}`)
         }
         // Told the user: what always is, but what the agent's notice says.
         for (const ev of events.filter((ev) => NOTICED.has(ev.kind) && !waking.includes(ev))) {
-          await superego.threads.notice(thread, noticeOf(thread, pr, ev))
+          await superego.threads.notice(thread, noticeOf(thread, pr, ev, { done }))
         }
         if (watch && over) await setWatch(thread, key, undefined)
       }
 
       /**
        * A notice of an event: drawn by the UI half, with "Fix it" for what can be fixed, and Show. One that wakes the
-       * agent (`events`, all it wakes it for, in its detail) has no Fix it: the agent's on it.
+       * agent (`events`, all it wakes it for, in its detail) has no Fix it: the agent's on it. Merged, and the thread
+       * `done` (no other pull request of its open), "Archive thread" leads.
        */
-      function noticeOf(thread: string, pr: PrDetail, event: PrEvent, { events }: { events?: PrEvent[] } = {}) {
+      function noticeOf(thread: string, pr: PrDetail, event: PrEvent, { events, done = false }: { events?: PrEvent[]; done?: boolean } = {}) {
         const all = events ?? [event]
         const lines = all.map((ev) => said(pr, ev))
         const { headline } = lines[0]!
@@ -395,13 +403,12 @@ export function githubExtension(options: GithubOptions = {}) {
           event: event.kind, key: pr.key, url: pr.url, number: pr.number, headline, ...(detail ? { detail } : {}), ...(events ? { watched: true } : {}),
         }
         const text = detail ? `${headline}: ${detail}` : headline
-        return {
-          text, kind: NOTICE, data, agent: noticeForAgent(pr, event),
-          actions: [
-            ...(fix ? [{ label: 'Fix it', send: fix, style: 'primary' as const }] : []),
-            { label: 'Show', action: 'pane.open', params: { thread, kind: PANE, params: { url: pr.url } } },
-          ],
-        }
+        const actions: NoticeAction[] = [
+          ...(done && all.some((ev) => ev.kind === 'merged') ? [{ label: 'Archive thread', action: 'thread.archive', params: { thread }, style: 'primary' as const }] : []),
+          ...(fix ? [{ label: 'Fix it', send: fix, style: 'primary' as const }] : []),
+          { label: 'Show', action: 'pane.open', params: { thread, kind: PANE, params: { url: pr.url } } },
+        ]
+        return { text, kind: NOTICE, data, agent: noticeForAgent(pr, event), actions }
       }
 
       /** Watch a thread's pull request (or stop, with none), as kept with the thread. */
@@ -425,7 +432,7 @@ export function githubExtension(options: GithubOptions = {}) {
        * A thread in a worktree of its own: the pull requests of its branch, attached, once the branch's upstream moved
        * since it last looked. Not a thread in the main checkout: that branch isn't the thread's.
        */
-      async function lookAtBranch(id: string) {
+      async function lookAtBranch(id: string, { asked = false } = {}) {
         const thread = await threadOf(id)
         const tree = thread?.facts?.worktrees as { branch?: string; removed?: boolean } | undefined
         if (!thread || thread.archived || !tree?.branch || tree.removed || ghProblem) return
@@ -438,7 +445,11 @@ export function githubExtension(options: GithubOptions = {}) {
           if ((error as { code?: unknown }).code !== 1) trouble(what, `looking at ${tree.branch}'s upstream failed: ${messageOf(error)}`, error)
           return
         }
-        if (!upstream || (await state.get(id))?.looked === upstream) return
+        // Looked at this push already: again only for a branch that had no pull request then, now and then or when asked
+        // (one opened on GitHub since shows, and Open pull request goes).
+        const was = await state.get(id)
+        if (!upstream || (was?.looked === upstream && !(was.pushed && (asked || Date.now() - (lookedAt.get(id) ?? 0) > intervals.slow)))) return
+        lookedAt.set(id, Date.now())
         let urls: string[]
         try {
           urls = await prsOfBranch(gh, thread.cwd, tree.branch, signal)
@@ -450,14 +461,20 @@ export function githubExtension(options: GithubOptions = {}) {
         }
         trouble(what)
         for (const url of urls) await attach(id, url, 'branch')
-        await state.update(id, (s) => ({ ...s ?? empty(), looked: upstream }))
+        // Pushed with none on GitHub (open, merged or closed): Open pull request offers to ask the agent for one.
+        await state.update(id, (s) => {
+          const { pushed: _was, ...rest } = s ?? empty()
+          return { ...rest, looked: upstream, ...(urls.length ? {} : { pushed: tree.branch! }) }
+        })
       }
+      /** When each thread's branch was last looked at, in this process. */
+      const lookedAt = new Map<string, number>()
       const settling = new Map<string, ReturnType<typeof setTimeout>>()
-      const lookSoon = (id: string, ms = intervals.settle) => {
+      const lookSoon = (id: string, ms = intervals.settle, asked = false) => {
         clearTimeout(settling.get(id))
         settling.set(id, setTimeout(() => {
           settling.delete(id)
-          void lookAtBranch(id).catch((error: unknown) => trouble(`branch ${id}`, `looking at thread ${id}'s branch failed: ${messageOf(error)}`, error))
+          void lookAtBranch(id, { asked }).catch((error: unknown) => trouble(`branch ${id}`, `looking at thread ${id}'s branch failed: ${messageOf(error)}`, error))
         }, ms))
       }
       /**
@@ -474,8 +491,25 @@ export function githubExtension(options: GithubOptions = {}) {
         stir(id, { now }).catch((error: unknown) => trouble('poll', `polling thread ${id}'s pull requests failed: ${messageOf(error)}`, error))
       }
 
+      /**
+       * A thread about to be archived: worktrees told of each of its pull requests merged, by its head commit, so its
+       * branch goes with its worktree though a squash merge left it looking unmerged. Never refusing: what fails is said.
+       */
+      async function tellMerged(thread: ThreadInfo) {
+        const tree = thread.facts?.worktrees as { branch?: string; removed?: boolean } | undefined
+        if (!tree?.branch || tree.removed) return
+        await loaded
+        for (const link of (await keptOf(thread.id))?.prs ?? []) {
+          const detail = entries.get(link.key)?.detail
+          if (detail?.state !== 'merged' || !detail.head) continue
+          await superego.dispatch(WORKTREES_MERGED, { thread: thread.id, commit: detail.head })
+            .then(() => trouble(`merged ${thread.id}`), (error: unknown) => trouble(`merged ${thread.id}`, `telling worktrees ${link.key} of thread ${thread.id} was merged failed: ${messageOf(error)}`, error))
+        }
+      }
+
       superego.thread({
         started(thread) { lookSoon(thread.id, 0) },
+        async archiving(thread) { await tellMerged(thread) },
         turnEnd(thread) {
           lookSoon(thread.id)
           stirred(thread.id)
@@ -492,7 +526,7 @@ export function githubExtension(options: GithubOptions = {}) {
           for (const ref of prsIn(result.text ?? '')) await attach(thread, ref.url, 'created')
         }
         if (/\bgit\s+push\b|\bgh\s+pr\b/.test(command)) {
-          lookSoon(thread, 0)
+          lookSoon(thread, 0, true)
           await stir(thread, { now: true })
         }
       })
@@ -611,7 +645,7 @@ export function githubExtension(options: GithubOptions = {}) {
         async run({ thread, pr }) {
           await checkGh()
           const keys = pr ? [parsePr(pr)?.key ?? pr] : thread ? (await state.get(thread))?.prs.map((p) => p.key) ?? [] : [...linked.keys()]
-          if (thread) lookSoon(thread, 0)
+          if (thread) lookSoon(thread, 0, true)
           await poll(keys, { asked: true })
           return status.get()
         },

@@ -7,7 +7,10 @@
 // ⌘-click showing it beside. In ⌘K: attach one, show the thread's, go to any thread's. Settings: this machine's gh.
 // What happened to it (checks failed, a review, merged), the daemon half's notices in the thread: drawn here, a glyph
 // and a headline. Watch… (the chip's menu) wakes the thread's agent when its checks finish or it's reviewed. Ask to
-// merge (the chip's menu, the pane) asks the agent to, in a message from the user naming it (`@pr:`). On Home, the
+// merge (the chip's menu, the pane) asks the agent to, in a message from the user naming it (`@pr:`). Merged, with none
+// of its others open, the thread's work is done: Archive thread beside the chip, in its menu and the pane (not by
+// itself). A worktree's branch pushed with no pull request: Open pull request (beside where the chip would be, the
+// thread's menu) asks the agent to open one, as the repository's rules say. On Home, the
 // pull requests failing their checks (Fix asks Ego to have the thread fix them) and those ready to merge (Merge asks the
 // thread's agent), from the threads' facts: each shows its thread, beside it.
 import { useState } from 'react'
@@ -16,12 +19,12 @@ import {
   useDispatch, useMachines, useNarrow, useSelection, type ComposerWhere, type LinkProps, type MachineEntry, type MentionItem, type SettingsComponentProps, type SlotProps, type Store, type ThreadInfo, type UiApi,
   type WindowContext,
 } from '@superego/app/ui'
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitMergeIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch } from '@superego/ui'
+import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitMergeIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch, Tooltip } from '@superego/ui'
 import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
-  about, ATTACH, DETACH, homePrs, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
+  about, ATTACH, DETACH, homePrs, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_ASK, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
   type GhStatus, type GithubFacts, type NoticeData, type OpenPrs, type PrFact, type PrSummary, type Watch,
 } from './shared.ts'
 import './styles.css'
@@ -65,6 +68,29 @@ export const askToMerge = (machine: string, thread: string, url: string) => {
   const ref = parsePr(url)
   if (ref) reported(run('thread.send', { thread, text: mergeAsk(ref), requestId: crypto.randomUUID(), whenBusy: 'followUp' }, machine), 'Asking to merge it')
 }
+
+/**
+ * Whether a thread's work is done: a pull request of its merged, and none open (nor a draft). Archive thread is offered
+ * then, unless it's archived already.
+ */
+export const archivable = (thread: ThreadInfo) => {
+  const prs = prsOf(thread)
+  return !thread.archived && prs.some((p) => p.state === 'merged') && !prs.some((p) => p.state === 'open' || p.state === 'draft')
+}
+/** Archive a thread, as its title bar's Archive does: its worktree and branch as archiving goes with them. */
+export const archiveThread = (machine: string, thread: string) => reported(run('thread.archive', { thread }, machine), 'Archiving the thread')
+
+/**
+ * The thread's own branch, pushed with no pull request yet (`GithubFacts.pushed`), unless it has one attached (an
+ * agent's `gh pr create` attaches it before the branch is looked at again).
+ */
+export const unopened = (thread: ThreadInfo) => {
+  const facts = factsOf<GithubFacts>(thread, about)
+  return !thread.archived && !facts?.prs.length ? facts?.pushed : undefined
+}
+/** Ask the thread's agent to open a pull request for its branch: a message from the user, after what it's doing. */
+export const askToOpen = (machine: string, thread: string) =>
+  reported(run('thread.send', { thread, text: OPEN_ASK, requestId: crypto.randomUUID(), whenBusy: 'followUp' }, machine), 'Asking for a pull request')
 
 /** Show a pull request beside a thread. */
 export const showPr = (machine: string, thread: string, url: string, tab?: Tab) => {
@@ -145,17 +171,28 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
   const narrow = useNarrow()
   const prs = prsOf(thread)
   const first = lead(prs)
-  if (!first) return null
+  // On a phone, the chip's own rows of the sheet have them, and the thread's menu.
+  const branch = unopened(thread)
+  if (!first) {
+    return branch && !narrow ? (
+      <Tooltip kind="detail" side="bottom" content={`Ask the agent to open one for ${branch}`}>
+        <button type="button" className="github-offer" onClick={() => askToOpen(machine.id, thread.id)}><GitPullRequestIcon size={13} aria-hidden />Open pull request</button>
+      </Tooltip>
+    ) : null
+  }
+  const done = archivable(thread)
   const others = prs.filter((p) => p !== first)
   // On a phone, the chip's menu is rows of the thread's sheet under it: no head, no separators.
   const menu = <>
     {!narrow && <><PrMenuHead pr={first} machine={machine} /><Menu.Separator /></>}
+    {done && <ThreadMenuItem icon={ArchiveIcon} keys="thread.archive" onClick={() => archiveThread(machine.id, thread.id)}>Archive thread</ThreadMenuItem>}
+    {done && !narrow && <Menu.Separator />}
     <PrActions machine={machine} thread={thread} pr={first} separated={!narrow} />
     {others.map((pr) => (
       <ThreadMenuItem key={pr.key} icon={GitPullRequestIcon} onClick={() => showPr(machine.id, thread.id, pr.url)}>Show #{pr.number}: {word(pr)}</ThreadMenuItem>
     ))}
   </>
-  return (
+  return (<>
     <HeaderChip title={tooltip(first, machine)} menu={menu}>
       <span className={`github-chip${first.state === 'closed' ? ' is-closed' : ''}`} aria-label={`Pull request: ${spell(first)}`}>
         <PrGlyph state={first.state} size={13} />
@@ -165,7 +202,12 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
         {first.watch && <BellIcon className="github-chip__watch" size={12} aria-label={`Watching ${watchWord(first.watch)}`} />}
       </span>
     </HeaderChip>
-  )
+    {done && !narrow && (
+      <Tooltip kind="detail" side="bottom" content={`#${first.number} is merged: archive the thread`}>
+        <button type="button" className="github-offer" onClick={() => archiveThread(machine.id, thread.id)}><ArchiveIcon size={13} aria-hidden />Archive</button>
+      </Tooltip>
+    )}
+  </>)
 }
 
 /** The menu's head: its title, then checks, review and merge, each how it stands. */
@@ -231,6 +273,7 @@ function PrMenuItems({ machine, thread }: SlotProps['thread.menu']) {
     {pr && <ThreadMenuItem icon={GitPullRequestIcon} keys="github.show" onClick={() => showPr(machine.id, thread.id, pr.url)}>Show pull request #{pr.number}</ThreadMenuItem>}
     {pr && <ThreadMenuItem icon={ArrowSquareOutIcon} onClick={() => onGitHub(pr.url)}>Open #{pr.number} on GitHub</ThreadMenuItem>}
     {pr && <ThreadMenuItem icon={LinkBreakIcon} onClick={() => reported(run(DETACH, { thread: thread.id, pr: pr.key }, machine.id), 'Detaching it')}>Detach #{pr.number}</ThreadMenuItem>}
+    {unopened(thread) && <ThreadMenuItem icon={GitPullRequestIcon} onClick={() => askToOpen(machine.id, thread.id)}>Open pull request</ThreadMenuItem>}
     <ThreadMenuItem icon={GitPullRequestIcon} keys="github.attach-prompt" onClick={() => void askAttach(machine.id, thread.id)}>Attach pull request…</ThreadMenuItem>
   </>
 }

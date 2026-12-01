@@ -1,6 +1,6 @@
 /* processes: the chip, the row's mark, the pane (list over output), a report's card. The window's tokens, so light and
    dark both work. */
-.processes-chip, .processes-pane, .processes-report, .processes-badge, .processes-said {
+.processes-chip, .processes-pane, .processes-report, .processes-badge {
   --processes-green: light-dark(#1f9d45, #32d74b); --processes-amber: light-dark(#c27c00, #ffc53d);
   --processes-red: var(--superego-status-error, light-dark(#d70015, #ff6961));
 }
@@ -76,26 +76,13 @@
   border: 1px solid var(--superego-border); border-radius: 999px; background: var(--superego-raised, var(--superego-bg));
   box-shadow: var(--superego-shadow-float, none); font: inherit; font-size: var(--superego-text-xs); color: var(--superego-text); cursor: default; }
 
-/* A report, in its notice's card: one quiet line (how it ended; a failure's last line, tinted) that folds open to its last
-   lines, as a tool call's row does: the chevron shows on hover or while open, and turns. */
-.processes-report { position: relative; min-width: 0; }
-.processes-report__head { display: flex; align-items: center; gap: 8px; height: 26px; min-width: 0; margin: 0 -6px; padding: 0 52px 0 6px; border-radius: 6px;
-  list-style: none; cursor: default; font-size: var(--superego-text-sm); -webkit-user-select: none; user-select: none; }
-.processes-report__head::-webkit-details-marker { display: none; }
-.processes-report__head:hover { background: var(--superego-hover); }
-.processes-report__chevron { flex: none; margin-right: -2px; color: var(--superego-faint); opacity: 0; transition: transform .12s, opacity .12s; }
-.processes-report__head:focus-visible > .processes-report__chevron, .processes-report__fold[open] > .processes-report__head > .processes-report__chevron { opacity: 1; }
-@media (hover: hover) { .processes-report__head:hover > .processes-report__chevron { opacity: 1; } }
-.processes-report__fold[open] > .processes-report__head > .processes-report__chevron { transform: rotate(90deg); }
-.processes-report__title { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--superego-mono); font-size: var(--superego-text-xs); font-weight: 600; }
-.processes-report__how { flex: 1 1 0; color: var(--superego-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.processes-report__last { font-family: var(--superego-mono); font-size: var(--superego-text-xs); color: var(--processes-red); }
-.processes-report__open { position: absolute; top: 3px; right: -2px; height: 20px; border: 0; background: none; font: inherit; font-size: var(--superego-text-sm); line-height: 20px; color: var(--superego-muted); cursor: default; padding: 0 4px; border-radius: 4px; }
+/* A report, in its notice's card: how it ended, then its last lines, tinted when it failed. */
+.processes-report { display: flex; flex-direction: column; gap: 6px; }
+.processes-report__head { display: flex; align-items: center; gap: 8px; font-size: var(--superego-text-sm); }
+.processes-report__title { font-family: var(--superego-mono); font-size: var(--superego-text-xs); font-weight: 600; }
+.processes-report__how { color: var(--superego-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.processes-report__open { margin-left: auto; border: 0; background: none; font: inherit; color: var(--superego-muted); cursor: default; padding: 2px 4px; border-radius: 4px; }
 .processes-report__open:hover { color: var(--superego-text); background: var(--superego-hover); }
-.processes-report__tail { margin: 4px 0 2px; padding: 8px 10px; border-radius: var(--superego-radius); max-height: 14em; overflow: auto; font-family: var(--superego-mono); font-size: 11.5px;
+.processes-report__tail { margin: 0; padding: 8px 10px; border-radius: var(--superego-radius); max-height: 14em; overflow: auto; font-family: var(--superego-mono); font-size: 11.5px;
   line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--superego-muted); background: var(--superego-hover); }
 .processes-report.is-failed .processes-report__tail { background: color-mix(in srgb, var(--processes-red) 7%, transparent); }
-.processes-report__none { margin: 2px 0; color: var(--superego-faint); font-size: var(--superego-text-sm); }
-
-/* A process_* call's row: how it stands, a failure's last line tinted. */
-.processes-said__last { color: var(--processes-red); }
