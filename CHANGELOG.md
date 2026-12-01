@@ -2,106 +2,48 @@
 
 ## Unreleased
 
-- **Upgrade, extensions:** the kit's `Diff` now fills what it's in: give that a height.
-- **Upgrade, scripts:** `git.diff` (Git 2.0.0) lists the files without their diffs: read those with `git.patches`.
-- **Upgrade:** your theme choice and accent colour are reset. Pick a theme again in Settings → Appearance.
-- **Ego's page is Home.** ⌘1 shows what needs you, failing and ready-to-merge pull requests, what runs next and worktrees with uncommitted changes; once you're talking, they fold into a strip of chips. Merge, Fix and Commit… are a tap away, and its composer can start a new thread instead (⌘⏎).
-- The agent's questions, forms and Claude Agent's permission requests show in the thread, after its last message, rather than over it. A line above the message box says which one you're answering and takes you to it.
-- In a Claude Agent permission request, ↑ from an empty message box highlights Allow; Always allow is ⌃3 or a click.
-- Only you answer Claude Agent's permission requests, from the app, your phone or your own terminal: an agent's command line can't approve them.
-- **The agent can use a Browser pane's page**: read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
-- The agent asks before using a site beyond your computer, once per thread, in the thread with its questions: Allow or Don't allow, from the app or your phone, or type to say no this time and why. In the app, Always allow lets it use the site in every thread of that machine; Settings → Site permissions lists these, naming the machine when it isn't this computer, to remove.
-- The agent can also answer a page's dialogs, choose in lists, hover and scroll.
-- It can read a page's console and requests, and run script in pages on your computer or its network.
-- It can put files from the thread's folder into a page. On a site beyond your computer, it asks you each time, naming the files.
-- The agent can read and use frames of other sites in a page, once you allow their site.
-- The agent can use a Browser pane's page for a thread on another machine: the app showing the pane drives it (else the one you used last), and the agent sees its own machine's `localhost`, never this computer's. That machine's pages keep their own cookies and sign-ins, and can't reach this computer by any of its names or addresses.
-- When you can't see the page (you're on another thread, something covers it, or no window is open), the agent uses it out of sight: the thread's row and header say so, the menu bar offers to show it (or a notification, with the menu bar item off), and opening the thread brings that same page into its pane.
-- A Browser pane open in two windows shows its page in one: the other offers Show here.
-- The agent never touches a site you haven't allowed (a framed one included) or your clipboard, never types into password, code or card fields, and opens no windows in your browser.
-- A page's alerts, confirms and prompts show in its Browser pane, where you or the agent answer them. Prompts now work, and a page asking you to stay lets you leave anyway.
-- Beside its panes, a thread and each pane open at half the window, between 640 and 760px wide; on a wide screen the room past the last pane stays open as the mat.
-- With no pane open, the room beside a thread is a mat where one would open, suggesting what to show there: the thread's pull request, its dev server's page or its changes. Hide it from its corner; Settings → Appearance brings it back.
-- Fix your messages and the pane mat's edge blending into the window in light mode.
-- The sidebar sits flush and flat on the window's background; the selected thread and the open sidebar's rail button are raised like the thread itself, and the rail's buttons sit in outlined groups.
-- Each thread in the sidebar shows its title on one line and what it waits on (or when it was last active) with its marks under it.
-- The Threads heading's buttons are one group, and its ··· menu (sort, pinned) shows all the time. Thread details is no longer in it: ⌘I or ⌘K.
-- The sidebar names a project's machine only when it isn't this computer, and folded projects sit close together.
-- The sidebar's order no longer changes as threads work: newest first (by when each thread was started, a project by its first) is the default, and Alphabetical the other choice. Recently active and Needs you first are gone; a list sorted either way now shows newest first.
-- Group by name, in the sidebar's ··· menu, keeps a project on several machines together.
-- A folded thread or project says what's under it: "3 working, 1 idle".
-- A folded thread or project shows a spinner while threads under it work.
-- The sidebar lines up on two edges: a project's folder, a thread's status and the chevrons on one, names and titles on the other; folded or pointed at, a chevron shows where the folder or status was. Rows have more room and lighter titles (bold only when unread).
-- Choosing a sort from the sidebar's ··· menu reorders the list at once.
-- Drag the rail's buttons into the order you want; a new button is added at the end. ⌘1–⌘9 follow the rail's order, every button counted.
-- Once a thread's pull request is merged, archive the thread in one click: from the merged notice, beside its pull request in the title bar, or in the pull request's pane. Its worktree's branch is deleted with it, squash merges included.
-- A worktree thread whose branch is pushed without a pull request offers "Open pull request", which asks the agent to open one.
-- Wrap long lines in a pull request's Files and in Changes with "Wrap lines" (also in Settings → Appearance).
-- The Processes pane shows where a dev server is serving, with Open in Browser.
-- Agents keep Processes for dev servers, watchers and runs you'd want to watch; their one-off commands no longer show up there.
-- A process's report and the agent's process steps in the thread are one line each (how it went, a failure's last line); click to see the output.
-- Finished one-off processes, such as a build or a script, no longer offer Restart; the Processes pane offers Run again.
-- A process's output no longer starts with the shell saying it has no job control (bash, and `sh` on Linux), nor ends with bash's "logout".
-- Widen or narrow a pane in one drag: dragged to the window's edge, the row scrolls along under the pointer.
-- A file's pane has one header: its folder, modes and save state sit in its tab.
-- A narrow pane keeps its title readable: its header's buttons shrink to icons, then move into a ··· menu, and come back as it widens. The Browser pane's toolbar does the same.
-- On a phone, the pane switcher's highlight follows your swipe, and a pane's tab is no longer shaded by the bar above it.
-- Changes stays quick on huge diffs, highlights code and folds lockfiles and large files until asked. Open a file from its row.
-- The app no longer stalls for seconds while the disk is busy (a huge Changes listing, say): threads, panes and the sidebar answer throughout.
-- A pull request's pane shows its files changed, each with its diff and review comments at their lines. Open it from the pane's Files or the chip's menu.
-- Changes and a pull request's files count only the change itself in their +N −N: tests, lockfiles and generated files are counted apart (hover for how much). Changes lists them last, folded.
-- A pull request's pane is easier to scan: how it stands sits right under its title, then its checks, reviews and threads a row each.
-- A pane's @ button adds what it shows (a file, folder, thread, pull request, process, terminal, browser page or changes) to your message. Type `@pr:`, `@terminal:`, `@browser:` or `@changes:` to mention one.
-- The agent can read what a terminal beside the thread printed lately, once you mention it (`@terminal:` or its pane's @), or one it opened itself.
-- Ask to merge, in a pull request's pane and chip menu, asks the thread's agent to merge it.
-- The ◎ in the Threads sidebar turns focus mode on and off in one click; Focus for 1 hour is gone.
-- A schedule can run a command (`gh pr checks`, a health check) and wake the agent or remind you only when it fails, succeeds, its output changes or shows something. Its clock shows the last result.
-- Where Claude Agent's shell asks before running a command, so does a schedule's: you see the command whole, and the agent's changes to it, how often it runs or when it acts ask you again.
-- The sidebar and rail are a notch quieter than the thread, and their lit rows and buttons a shade of the sidebar itself.
-- Tooltips on the title bar's, the rail's and panes' buttons show their shortcut as keys, and once one shows, the next along the bar shows at once.
-- What says more about something you've read, like the project's folder in the title bar or a chip's details, shows as soon as you point at it.
-- New thread puts the prompt first, with where and how it runs under it. It no longer asks for a name: a thread is named from its prompt, and you can rename it.
-- Click the sidebar's edge to hide or show the sidebar. Dragging still resizes it, and a double click still resets its width.
-- Point at the Threads button to see whether the sidebar is shown or hidden.
-- Starring a model in a model menu no longer moves it while the menu is open, so a misclick is undone in place.
-- Choose a **Quick model** in Settings → Model for quick side tasks, like suggesting what to send next. Left on Automatic, they use a light model of the thread's provider (Haiku, Flash, mini) when there is one.
-- Going back to a thread you had open lately shows it at once, without "Loading…", and pointing at one in the sidebar gets it ready.
-- Panes such as Changes, data views and pull requests reopen with what they showed last while it's brought up to date; Changes opens ready when pointed at in the pane picker, and no longer runs git on every step of a working thread.
-- Read changes by intent (turn it on in Settings → Changes): choose By intent in Changes or a pull request's Files, then Group by intent, and the thread's model sorts the hunks by what each part is for, as cards or as an outline beside the diff.
-- **A theme is the window's whole look**: one picker in Settings → Appearance colours the window, code, diffs and the terminal, light and dark. Choose from Superego, GitHub, Catppuccin, Rosé Pine and Zenbones; One, Tokyo Night, Solarized and Gruvbox are gone, and so are the accent colour setting and Match window.
-- **Increase contrast** in Settings → Appearance, also on whenever the system's is.
-- Text, code, links and field edges never drop below WCAG AA in any theme. Secondary text, placeholders and field edges read more clearly.
-- Fix a second daemon starting, or `superego` failing to connect, when the daemon is slow to start on a busy machine.
-- Fix a machine removed while it was still connecting staying connected.
-- Fix `superego daemon stop` saying "Not running" while the daemon is still starting, which then started anyway.
-- Fix your message's text spilling out of its bubble when it names a thread with a long title and a skill.
-- Fix a schedule's row in the thread breaking its name one word per line and running off the edge when it has a long description; open it for the next times and its command.
-- Fix Settings sometimes staying out of date after a quick change, such as a provider still showing Sign out after its API key was refused.
-- Fix selecting text in pull request panes, the Processes pane, Schedules, thread details, MCP servers and other extensions' panes.
-- Fix menus not showing the Archive shortcut on a thread's row.
-- Fix a thread's menus and its chips' menus not showing the shortcuts of extensions' items, such as Show processes.
-- Fix a row of a pane's ··· menu staying greyed out after what it runs became available, until the menu was opened again.
-- Fix a pane you open (from ⌘P, the pane menu or a new file) sometimes not taking the focus on a busy machine.
-- Fix Superego on Linux stopping instead of restarting when it was started from one of its own agents or processes.
-- Extensions (API 5.23): `usePaneMention` gives your pane the @ button, and `superego.mention`'s `noun` names your kind to the agent.
-- Extensions (API 5.24): `tool(name, view, { group })` draws a run's calls of a kind together past a count.
-- Extensions (API 5.25): a `WebView`'s page's dialogs come to you to draw and answer (`state.dialog`, `answerDialog`), and an `RpcError` carries `data` for the caller to act on.
-- Extensions (API 5.27, bundled): `pages.allowUpload` passes on the user's yes to files going into a page beyond this computer; a page's own world runs script only on local pages.
-- Extensions (API 5.28): `paneSuggestion(useSuggestion, { order })` suggests a pane on the mat beside a thread; Processes' `processes.list` gives a running server's `url`.
-- Extensions (API 5.29): a pane kind's `defaultWidth` says how wide its panes open, in px or from the room.
-- Extensions (API 5.30): `asks(useAsks)` puts a question or permission into the thread, drawn and answered as the agent's questions are; `Question` draws one answered.
-- Extensions (API 5.31): a pane's header items give way short of room: `PaneAction`, `PaneItem` and `PaneTabs`, each with a `priority`; `PaneToolbar` for a bar of a pane's own.
-- Extensions (API 5.32): `IconButton` and `RailButton` show their `label` as a tooltip with `keys`; `Tooltip` takes `kind` (`label` or `detail`) and `keys`; `useShortcut` takes a machine for its actions.
-- Extensions (API 5.33): `superego.complete({ system, prompt, tier })` asks a model once, outside any turn, on the Quick model or the thread's own.
-- Extensions (API 5.34): `useMethod` keeps answers for the window, showing one asked before at once while it asks again, and calls for `refresh` at most once a second (`throttleMs`); `preloadMethod` and a pane kind's `preload` fetch ahead.
-- Extensions (API 5.35): the `home.section` slot puts a section on Home, drawn with `HomeSection` and `HomeRow`; `thread.lead` draws at the head of a thread's transcript.
-- Extensions: a theme from `superego.theme` colours the whole window when chosen, its colours kept to WCAG AA.
-- Extensions (API 5.36): `processes.start` takes a `kind`, `server` or `task`, which decides what the user is offered once it ends and when its thread is woken.
-- Extensions: `diffSize`, `diffKind` and `DiffSizeStat` size a diff by its core files, its tests, lockfiles and generated files apart; `Diff` lists those last, folded.
-- Extensions: `superego-selectable` makes text in your UI selectable, the controls in it left out; `Markdown` is selectable everywhere.
-- Extensions: `processes.read`'s `own` leaves out the line Processes adds as a run ends.
-- Extensions (API 5.37): a process's `restartAction` names your own action that restarts it: its Start and Restart show that action's keys and run it. While Processes is switched off, starting, defining or restarting one fails with `unavailable`, saying so. A notice's button shows its action's keys.
-- `superego/testing`: `send` and `idle` wait up to a minute for a thread's run, as a real agent's can take that long.
+## 0.8.0
+
+- **Upgrade:** your theme and accent colour are reset. Pick a theme again in Settings → Appearance.
+- **Upgrade (extensions):** the kit's `Diff` fills what it's in, so give that a height. `git.diff` lists files only; read their diffs with `git.patches`.
+
+### Home and themes
+
+- **Home.** Ego's page shows what needs you, pull requests to fix or merge, what runs next and uncommitted worktrees.
+- **Themes are the window's whole look.** Pick Superego, GitHub, Catppuccin, Rosé Pine or Zenbones in Settings → Appearance, with Increase contrast. Every theme stays readable to WCAG AA.
+
+### Threads and sidebar
+
+- The sidebar sits flat on the window, and the list lines up on two edges with clearer rows.
+- The sidebar's order no longer jumps as threads work: newest first, or Alphabetical.
+- A folded thread or project says what's under it, "3 working, 1 idle", with a spinner while they work.
+- Drag the rail's buttons into your own order; ⌘1–⌘9 follow it.
+- The agent's questions and permission requests show in the thread, not over it.
+- New thread puts the prompt first and names the thread from it.
+- Choose a Quick model for small side tasks in Settings → Model.
+- Threads you had open lately show at once.
+
+### Panes
+
+- **The agent can use a Browser pane's page.** It reads, clicks, types and takes screenshots in your sight; take over any time. It asks before using a site beyond your computer, never types passwords, and works for threads on your other machines too.
+- **The empty space beside a thread** is a mat suggesting what to show there: the thread's pull request, dev server or changes.
+- A thread and its panes open at a readable width; widen a pane in one drag.
+- A pane's @ button adds what it shows to your message.
+- Changes stays quick on huge diffs, with highlighting and lockfiles folded. Wrap lines in Changes and pull requests.
+- A narrow pane's buttons move into a ··· menu.
+
+### Extensions
+
+- **Pull requests:** see their files and diffs, Ask to merge, archive the thread once merged, and Open pull request for a pushed branch.
+- **Processes:** for dev servers and runs you'd watch; one line each in the thread, and a finished task offers Run again.
+- **Schedules:** run a command and wake the agent only when it fails or changes.
+- **Focus:** the ◎ turns focus mode on and off; Focus for 1 hour is gone.
+- Fix the app stalling while the disk is busy.
+- Fix selecting text in extensions' panes.
+- Fix a second daemon starting when the machine is busy.
+- Fix Superego on Linux stopping instead of restarting.
+
+- **API note** (API 5.23–5.37): pane mentions, `asks`, pane header items (`PaneAction`, `PaneItem`, `PaneTabs`), `paneSuggestion`, a pane kind's `defaultWidth`, `superego.complete`, `useMethod` caching and `preloadMethod`, `home.section`, `superego.theme`, process `kind` and `restartAction`, `superego-selectable`, and browser driving for bundled extensions. See the skill's docs.
 
 ## 0.7.0
 
