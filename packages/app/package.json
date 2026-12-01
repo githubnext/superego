@@ -25,7 +25,7 @@
     "@superego/ui": "workspace:*",
     "@vitejs/plugin-react": "^6.0.4",
     "codemirror": "^6.0.2",
-    "electron": "45.3.3",
+    "electron": "45.4.1",
     "electron-vite": "6.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
