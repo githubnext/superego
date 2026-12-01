@@ -548,8 +548,10 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
     tools: [
       defineTool({
         name: 'process_start',
-        description: 'Start a long-running command as a process of this thread, on this machine: a server (a dev server, a watcher: '
-          + 'meant to stay up) or a task (a long build, a test run, a script: runs to completion). Say which with `kind`. '
+        description: 'Start a process of this thread, on this machine, that the user sees in the Processes pane: a server (a dev '
+          + 'server, a watcher: meant to stay up) or a task (a test run or long build the user would want to watch, or one that '
+          + 'must keep running after your turn). Say which with `kind`. A one-off command you wait on and read (a script, a '
+          + 'quick build, a grep) is plain bash with a timeout, not this. '
           + 'It runs on after your turn, its output kept; you are told when a task ends, or when a server fails. '
           + 'Answers its id at once, or after `wait` seconds for it to be ready (or exit) with its last lines.',
         parameters: obj({
@@ -641,9 +643,10 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
       }),
     ],
     sections: [section('processes', () =>
-      'Anything that runs longer than a command: process_start, not `&`, `nohup` or a bash call that waits; `kind` "server" '
-      + 'for what should stay up (a dev server, a watcher), "task" for what runs to completion (a long build, a test run, a script). '
-      + "It runs on this machine; its localhost is this machine's. You're told when a task ends, or a server fails; "
+      'Processes are for what the user would want to see, or what must outlive your turn: dev servers and watchers '
+      + '(process_start, `kind` "server"), test runs and long builds they would want to watch (`kind` "task"). A one-off '
+      + 'command you wait on and read (a script, a quick build, a grep) is plain bash with a timeout; never `&` or `nohup`. '
+      + "A process runs on this machine; its localhost is this machine's. You're told when a task ends, or a server fails; "
       + 'process_wait waits for it, process_logs reads its output.')],
   }))
 }

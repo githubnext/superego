@@ -27,7 +27,7 @@ export function userShell(): string {
  * How to run `command` in `shell`: as a login and interactive shell, so the user's PATH and aliases are there as in
  * their terminal; with job control off, so what it starts in the background stays in its process group (and stops
  * with it); and ending on SIGTERM, which an interactive shell otherwise ignores (a loop would last till the SIGKILL),
- * without the "logout" an interactive bash says as it exits.
+ * without the "logout" an interactive bash says as it exits, stopped or by the command's own `exit`.
  *
  * An sh-like shell started interactive with no terminal complains as it starts ("no job control in this shell", "can't
  * access tty": bash and dash always, whatever its flags): that isn't the command's output, so it starts with its stderr
@@ -36,7 +36,9 @@ export function userShell(): string {
 export function shellArgs(shell: string, command: string): { args: string[]; quiet: boolean } {
   const name = shell.split('/').pop() ?? ''
   if (name === 'fish') return { args: ['-l', '-i', '-c', `status job-control none; ${command}`], quiet: false }
-  if (/^(ba|z|k|da|mk)?sh$/.test(name)) return { args: ['-l', '-i', '-c', `exec 2>&1; set +m; trap 'exit 143 2>/dev/null' TERM; ${command}`], quiet: true }
+  // `exit` quiet (an alias, on a line before the command's: one on the same line isn't expanded yet): bash says
+  // "logout" as a login shell's `exit` ends it, as sh too where sh is bash, a function wouldn't do in its POSIX mode.
+  if (/^(ba|z|k|da|mk)?sh$/.test(name)) return { args: ['-l', '-i', '-c', `exec 2>&1; set +m; trap 'exit 143 2>/dev/null' TERM; alias exit='exit 2>/dev/null'\n${command}`], quiet: true }
   return { args: ['-l', '-i', '-c', command], quiet: false }
 }
 

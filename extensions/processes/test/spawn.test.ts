@@ -10,13 +10,14 @@ import { exitFile, startDetached } from '../src/spawn.ts'
 const shells = ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/usr/bin/zsh'].filter((shell) => existsSync(shell))
 
 describe.skipIf(process.platform === 'win32')('a process started in a shell', () => {
-  it.each(shells)('in %s, logs its output and errors alone, not what the shell says of having no terminal', async (shell) => {
+  it.each(shells)('in %s, logs its output and errors alone, not what the shell says of having no terminal nor its logout', async (shell) => {
     const dir = await mkdtemp(join(tmpdir(), 'processes-spawn-'))
     try {
       const log = join(dir, 'log')
       const group = await startDetached({
         dir, log, cwd: dir, env: { HOME: dir }, grace: 1000, shell,
-        command: "echo out; echo err >&2; sh -c 'echo child >&2; exit 3'",
+        // Its own `exit`: a login bash's "logout" as it goes isn't the command's.
+        command: "echo out; echo err >&2; sh -c 'echo child >&2; exit 3' || exit 3",
       })
       expect((await group.exited).code).toBe(3)
       // After what the system's startup files print (Ubuntu's bash.bashrc, its sudo hint): the machine's, not the shell's.

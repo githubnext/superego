@@ -151,18 +151,12 @@ export function stateWords(p: Pick<ProcessInfo, 'state' | 'kind' | 'url' | 'exit
   return endedHow(p)
 }
 
-/**
- * Its last line of output worth showing: not a blank one, nor one of Processes' own (`── exited with 1 ──`), nor the
- * `logout` a login shell (bash's, sh's) prints as a command line's `exit` ends it.
- */
+/** Its last line of output worth showing: not a blank one, nor one of Processes' own (`── exited with 1 ──`). */
 export function lastLine(text: string) {
   const lines = text.split('\n')
-  let end = true
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!.trim()
-    if (!line || /^── .* ──$/.test(line)) continue
-    if (end && line === 'logout') { end = false; continue }
-    return line.length > 200 ? `${line.slice(0, 199)}…` : line
+    if (line && !/^── .* ──$/.test(line)) return line.length > 200 ? `${line.slice(0, 199)}…` : line
   }
   return undefined
 }
