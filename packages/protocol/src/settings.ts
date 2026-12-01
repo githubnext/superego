@@ -34,6 +34,8 @@ export type SettingType =
   | { type: 'layout' }
   /** Threads pinned to the top of the sidebar, in their order: each by its machine and id (`[{ machine, thread }]`). */
   | { type: 'pins' }
+  /** Ids, in their order (`["ego.button", "threads.list"]`): the rail's buttons, say. */
+  | { type: 'ids' }
   /** Models, in their order, each as `provider/model` (`["anthropic/claude-opus-5-5"]`). */
   | { type: 'models' }
   /** The window's theme, by id (a family's, with its light and dark, or a single one's): the client lists those it has. */

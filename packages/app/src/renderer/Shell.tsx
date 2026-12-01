@@ -15,7 +15,7 @@ import type { SidebarRailProps, View, ViewProps } from './extension-api.ts'
 import { scopeOfEntry, useRegistry, whose, type Registry } from './registry.tsx'
 import { shownPanes } from './lookups.ts'
 import { focusSidebar } from './focus.ts'
-import { paneMenu, PlacedViews, Slot, useLayout, viewsIn } from './placement.tsx'
+import { paneMenu, PlacedView, PlacedViews, Slot, useLayout, viewsIn } from './placement.tsx'
 import { Contained } from './contained.tsx'
 import { RailButton } from './marks.tsx'
 import { forgetWindows } from './local-state.ts'
@@ -44,7 +44,8 @@ import { NewThreadDialog } from './NewThread.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
 import { bound, RailTabNumber, shortcutOf, useActions, useRailShortcut, useShortcut, type Keymap } from './keys.ts'
-import { railTabs } from './rail-tabs.ts'
+import { moveBefore, RAIL_ORDER, railItems, railTabs, withNewAtEnd } from './rail-tabs.ts'
+import { RailColumn } from './rail-order.tsx'
 import { useAllThreads, useFold, useHistory, useMachines, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
 import { ALONE } from './sections.ts'
 import { SpaceMain, SpaceTitle } from './spaces.tsx'
@@ -118,11 +119,25 @@ export function Shell() {
   const holdsSpaces = Boolean(sections.list.find((s) => s.id === sections.section)?.owns)
   const emptyText = () => !sidebarViews.length ? `Start a thread with: ${registry.app.id}`
     : holdsSpaces ? `Nothing open in ${sidebarView?.title ?? 'this section'}.` : 'Select or start a thread.'
+  // The rail's buttons, wide: the rail's own views and the sidebars' in one column, in the user's order; a button new to
+  // the rail goes at its end, the order kept as soon as the settings are heard (see rail-tabs.ts).
+  const appSettings = useSettings(APP, true)
+  const railOrder = appSettings?.values[RAIL_ORDER] as string[] | undefined
+  const rail = narrow ? [] : railItems(viewsIn(registry, placed, 'rail'), sidebarViews, railOrder)
+  const orderRail = (order: string[]) => void registry.router.dispatch('app.settings.set', { key: RAIL_ORDER, value: order }, { machine: APP, source: 'rail' }).catch((error) => console.error(error))
+  const railIds = rail.map((item) => item.view.id).join('\n')
+  useEffect(() => {
+    if (!appSettings) return
+    const next = withNewAtEnd(railOrder, railIds ? railIds.split('\n') : [])
+    if (next) orderRail(next)
+  }, [Boolean(appSettings), railIds, railOrder?.join('\n')])
   // The rail's tabs, which ⌘1–⌘9 go to (see rail-tabs.ts): as the rail is when asked.
-  const tabsNow = () => narrow ? [] : railTabs(viewsIn(registry, placed, 'rail'), sidebarViews, {
+  const tabsNow = () => railTabs(rail, {
     offered: registry.router.offered,
     run: (action) => void registry.router.dispatch(action, {}, { source: 'keys' }).catch((error) => console.error(error)),
     show: (view) => showSidebarView(view),
+    // A button with no action of its own, pressed as a click would.
+    press: (view) => document.querySelector<HTMLElement>(`.app__rail [data-rail-item="${CSS.escape(view.id)}"] :is(button, [role="button"])`)?.click(),
   })
   // The thread's places, as the views it sees resolve.
   const threadPlaced = useLayout(where).placed
@@ -233,14 +248,15 @@ export function Shell() {
         {!narrow && (
           <nav className="app__rail" aria-label="App" data-tab={tab}>
             <div className="app__rail-group">
-              <PlacedViews place="rail" frame={(view, drawn) => <RailTabNumber.Provider value={tabNumber.get(view.id)}>{withContextMenu('rail')(view, drawn)}</RailTabNumber.Provider>} />
-              {sidebarViews.map((view) => (
-                <ViewContextMenu key={view.id} view={view.id} place="sidebar">
-                  <RailTabNumber.Provider value={tabNumber.get(view.id)}>
-                    <SidebarButton view={view} open={tab === 'sidebar' && view.id === sidebarView?.id} sidebarHidden={sidebar.hidden} show={(open = true) => showSidebarView(view, open)} />
-                  </RailTabNumber.Provider>
-                </ViewContextMenu>
-              ))}
+              <RailColumn items={rail} move={(id, before) => orderRail(moveBefore(railOrder ?? rail.map((item) => item.view.id), id, before))} render={({ view, kind }) => (
+                <RailTabNumber.Provider value={tabNumber.get(view.id)}>
+                  {kind === 'rail'
+                    ? <PlacedView view={view} place="rail" frame={withContextMenu('rail')} />
+                    : <ViewContextMenu view={view.id} place="sidebar">
+                      <SidebarButton view={view} open={tab === 'sidebar' && view.id === sidebarView?.id} sidebarHidden={sidebar.hidden} show={(open = true) => showSidebarView(view, open)} />
+                    </ViewContextMenu>}
+                </RailTabNumber.Provider>
+              )} />
             </div>
             <div className="app__rail-group">{notices}{settingsButton}</div>
           </nav>

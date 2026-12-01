@@ -1,9 +1,10 @@
-// ⌘1–⌘9: the rail's tabs in order, through actions the keymap can rebind.
+// The rail's buttons in the user's order, new ones at the end; ⌘1–⌘9 go to them as they stand, through actions the keymap
+// can rebind.
 import { describe, expect, it, vi } from 'vitest'
 import { defineApp } from '@superego/protocol'
 import { coreActions, type WindowContext } from '../src/renderer/actions.tsx'
 import { conflicts } from '../src/shared/shortcuts.ts'
-import { RAIL_TABS, railTabs, tabAction, type RailTab } from '../src/renderer/rail-tabs.ts'
+import { moveBefore, RAIL_TABS, railItems, railTabs, tabAction, withNewAtEnd, type RailTab } from '../src/renderer/rail-tabs.ts'
 
 const app = defineApp({ name: 'superego', id: 'superego' })
 const actions = coreActions(app)
@@ -16,22 +17,42 @@ describe("the rail's tabs", () => {
     expect(conflicts(actions, undefined)).toEqual(new Map())
   })
 
-  it('go to the rail buttons that say what they do, then the sidebars, in order', () => {
+  it('stand in the user\'s order, the rail\'s views and the sidebars together; the rest after, as the layout puts them', () => {
+    const rail = [{ id: 'ego.button' }, { id: 'board.button' }]
+    const sidebars = [{ id: 'threads.list' }, { id: 'files.folder' }]
+    expect(railItems(rail, sidebars).map((i) => `${i.kind}:${i.view.id}`)).toEqual(['rail:ego.button', 'rail:board.button', 'sidebar:threads.list', 'sidebar:files.folder'])
+    expect(railItems(rail, sidebars, ['threads.list', 'gone.view', 'ego.button']).map((i) => i.view.id)).toEqual(['threads.list', 'ego.button', 'board.button', 'files.folder'])
+  })
+
+  it('add a button new to the rail at the end, and move one before another, or to the end', () => {
+    expect(withNewAtEnd(undefined, ['ego.button', 'threads.list'])).toEqual(['ego.button', 'threads.list'])
+    expect(withNewAtEnd(['threads.list', 'gone.view'], ['ego.button', 'threads.list', 'new.view'])).toEqual(['threads.list', 'gone.view', 'ego.button', 'new.view'])
+    expect(withNewAtEnd(['threads.list', 'ego.button'], ['ego.button', 'threads.list'])).toBeUndefined()
+    expect(moveBefore(['a', 'b', 'c', 'd'], 'd', 'b')).toEqual(['a', 'd', 'b', 'c'])
+    expect(moveBefore(['a', 'b', 'c', 'd'], 'a', undefined)).toEqual(['b', 'c', 'd', 'a'])
+    expect(moveBefore(['a', 'b', 'c'], 'b', 'gone')).toEqual(['a', 'c', 'b'])
+  })
+
+  it('go to the buttons as they stand: an action run, a sidebar shown, a button with no action pressed; one whose action isn\'t offered has no number', () => {
     const run = vi.fn()
     const show = vi.fn()
-    const rail = [{ id: 'ego.button', action: 'ego.open' }, { id: 'unread.bell' }, { id: 'other.button', action: 'other.open' }]
+    const press = vi.fn()
+    const rail = [{ id: 'ego.button', action: 'ego.open' }, { id: 'board.button' }, { id: 'other.button', action: 'other.open' }]
     const sidebars = [{ id: 'threads.list' }, { id: 'files.folder' }]
-    const tabs = railTabs(rail, sidebars, { offered: (action) => action !== 'other.open', run, show })
-    expect(tabs.map((t) => t.id)).toEqual(['ego.button', 'threads.list', 'files.folder'])
+    const items = railItems(rail, sidebars, ['threads.list', 'board.button'])
+    const tabs = railTabs(items, { offered: (action) => action !== 'other.open', run, show, press })
+    expect(tabs.map((t) => t.id)).toEqual(['threads.list', 'board.button', 'ego.button', 'files.folder'])
     tabs[0]!.open()
-    expect(run).toHaveBeenCalledWith('ego.open')
+    expect(show).toHaveBeenCalledWith(sidebars[0])
+    tabs[1]!.open()
+    expect(press).toHaveBeenCalledWith(rail[1])
     tabs[2]!.open()
-    expect(show).toHaveBeenCalledWith(sidebars[1])
+    expect(run).toHaveBeenCalledWith('ego.open')
   })
 
   it('number nine at most', () => {
     const sidebars = Array.from({ length: 12 }, (_, i) => ({ id: `s.v${i}` }))
-    const tabs = railTabs([], sidebars, { offered: () => true, run() {}, show() {} })
+    const tabs = railTabs(railItems([], sidebars), { offered: () => true, run() {}, show() {}, press() {} })
     expect(tabs.map((t) => t.id)).toEqual(sidebars.slice(0, 9).map((s) => s.id))
   })
 

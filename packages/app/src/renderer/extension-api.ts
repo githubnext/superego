@@ -139,8 +139,9 @@ export type View<C extends ViewContext = ViewContext> = {
   /** As a `sidebar`: what it draws in the rail instead of a button with its icon (the sidebar hidden, a list as dots, say). */
   railButton?: ComponentType<SidebarRailProps>
   /**
-   * In the rail: the action pressing its button runs (Ego's: open its thread). It makes the button one of the rail's
-   * tabs, which ⌘1–⌘9 go to in order, before the sidebars; its tooltip says its number (`useRailShortcut`).
+   * In the rail: the action pressing its button runs (Ego's: open its thread). ⌘1–⌘9 go to the rail's buttons as they
+   * stand (the sidebars' among them): this one's number runs it, offered only while the action is; with none, its
+   * number presses its button. Its tooltip says its number (`useRailShortcut`).
    */
   action?: string
 }

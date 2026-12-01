@@ -27,6 +27,7 @@ import { ConnectedClients } from './connected.tsx'
 import { Shell, ThreadPicker } from './Shell.tsx'
 import { GROUP_BY_NAME, SORT } from './projects.ts'
 import { PINS, SHOW_PINNED } from './pins.ts'
+import { RAIL_ORDER } from './rail-tabs.ts'
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH, SIDEBAR_WIDTH } from './sidebar-width.ts'
 import { ShellStateProvider } from './state.tsx'
 import { coreActions, defineWindowAction } from './actions.tsx'
@@ -126,6 +127,7 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
       settings: [
         { key: SIDEBAR_WIDTH, title: 'Sidebar width', default: DEFAULT_WIDTH, type: 'number', min: MIN_WIDTH, max: MAX_WIDTH, step: 1, hidden: true },
         { key: PINS, title: 'Pinned threads', default: [], type: 'pins', hidden: true },
+        { key: RAIL_ORDER, title: 'Rail', default: [], type: 'ids', hidden: true },
       ],
     })
     registerBuiltInPanes(core)

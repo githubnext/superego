@@ -141,6 +141,9 @@ function check(spec: SettingSpec, value: Json): void {
       if (!Array.isArray(value) || !value.every((pin) => pin !== null && typeof pin === 'object' && !Array.isArray(pin)
         && typeof pin.machine === 'string' && typeof pin.thread === 'string')) throw bad('expected threads, each { machine, thread }')
       return
+    case 'ids':
+      if (!Array.isArray(value) || !value.every((id) => typeof id === 'string')) throw bad('expected ids, each as text')
+      return
     case 'models':
       if (!Array.isArray(value) || !value.every((model) => typeof model === 'string' && /^[^/]+\/./.test(model))) throw bad('expected models, each as provider/model')
       return

@@ -44,6 +44,12 @@
 /* Its groups (the sidebars, their threads' dots; the notices and Settings), each in a hairline round it: the frame's
    grey in light, where the window's line all but vanishes on the ground; the line in dark. */
 .app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px; border-radius: 13px; box-shadow: inset 0 0 0 1px light-dark(var(--superego-border), var(--superego-line)); -webkit-app-region: no-drag; }
+/* Each button in it, dragged into the user's order: the one dragged faint, a line where it would land, in the gap. */
+.app__rail-item { position: relative; display: flex; flex-direction: column; align-items: center; }
+.app__rail-item.is-dragged { opacity: .4; }
+.app__rail-item:is(.is-drop-before, .is-drop-after)::before { content: ''; position: absolute; left: 4px; right: 4px; height: 2px; border-radius: 1px; background: var(--superego-accent); pointer-events: none; }
+.app__rail-item.is-drop-before::before { top: -4px; }
+.app__rail-item.is-drop-after::before { bottom: -4px; }
 /* In the rail: the sidebars and Settings (RailButton), the open one raised, as the selected row in a sidebar is, its
    icon in the accent. A sidebar's button is on whatever is shown in the window (its own `on`): with Settings shown,
    Settings is. */

@@ -54,6 +54,7 @@ export function Setting({ setting, value, apply, mixed, note }: {
     case 'layout': control = <LayoutControl />; break
     // Pinned and unpinned from the threads themselves, never in Settings.
     case 'pins': return null
+    case 'ids': return null
     // The Model section's own list draws them (settings/models.tsx).
     case 'models': return null
     case 'string': control = <TextField type="text" aria-label={setting.title} defaultValue={typeof value === 'string' ? value : ''}

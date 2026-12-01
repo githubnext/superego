@@ -61,6 +61,10 @@ now is kept, for when it's back. Its head of `//` comments lists the views and t
 }
 ```
 
+The rail is one column, the rail's views and the sidebars' buttons together, in the app setting `app.rail` (their ids,
+of either kind), not the layout: the user drags them into place, a button new to the rail is added at its end, and
+⌘1–⌘9 go to them as they stand.
+
 Also: right-click a view (its ··· beside the thread, its pane-menu entry) for *Move to*, *Remove from here* and *Edit
 layout…*; a pane's ··· has *Move to*, *Maximize*, *Close*. ⌘K offers each view in each place it fits (*Show Files
 beside the thread*) and *Reset layout*; so does Settings → Appearance → Layout. Settings can't be laid out away (the

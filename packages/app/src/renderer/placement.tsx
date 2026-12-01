@@ -83,11 +83,19 @@ export function PlacedViews({ place, machine, thread, frame }: {
   const where = machine && thread ? { machine: machine.id, thread } : undefined
   const { placed } = useLayout(where)
   // A view that needs a thread isn't drawn without one.
-  return <>{viewsIn(registry, placed, place, where).filter((view) => view.context === 'window' || where).map((view) => {
-    const Component = view.component as ComponentType<ViewProps>
-    const drawn = <ViewScope.Provider value={where}><Contained name={view.owner.extension} scope={view.owner.profile} inline={place === 'header' || place === 'titlebar' || place === 'rail'}><Component place={place} {...(machine && thread ? { machine, thread } : {})} /></Contained></ViewScope.Provider>
-    return <Fragment key={`${view.owner.profile ?? ''}/${view.id}`}><Inspected info={() => viewInfo(view, place)}>{frame ? frame(view, drawn) : drawn}</Inspected></Fragment>
-  })}</>
+  return <>{viewsIn(registry, placed, place, where).filter((view) => view.context === 'window' || where).map((view) => (
+    <Fragment key={`${view.owner.profile ?? ''}/${view.id}`}><PlacedView view={view} place={place} {...(machine && thread ? { machine, thread } : {})} frame={frame} /></Fragment>
+  ))}</>
+}
+
+/** One view drawn in a place, as `PlacedViews` draws each: a thread's (`machine`, `thread`), or the window's; in its `frame`, if given. */
+export function PlacedView({ view, place, machine, thread, frame }: {
+  view: Registry['views'][number]; place: Place; machine?: MachineEntry; thread?: ThreadInfo; frame?: (view: Registry['views'][number], drawn: ReactNode) => ReactNode
+}) {
+  const where = machine && thread ? { machine: machine.id, thread } : undefined
+  const Component = view.component as ComponentType<ViewProps>
+  const drawn = <ViewScope.Provider value={where}><Contained name={view.owner.extension} scope={view.owner.profile} inline={place === 'header' || place === 'titlebar' || place === 'rail'}><Component place={place} {...(machine && thread ? { machine, thread } : {})} /></Contained></ViewScope.Provider>
+  return <Inspected info={() => viewInfo(view, place)}>{frame ? frame(view, drawn) : drawn}</Inspected>
 }
 
 /**
