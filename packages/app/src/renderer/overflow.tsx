@@ -7,7 +7,8 @@
 // The title bar: the thread's title keeps up to TITLE_KEPT of its width, the strip's focused tab and the crumbs stay;
 // the rest (the header's chips and buttons, the profile, pin and archive, the strip's other tabs and its switch) are
 // items. A strip tab shrinks to its icon before it goes. A pane's header (pane-header.tsx): its title keeps up to
-// PANE_TITLE_KEPT, what its kind puts there are items, then its @ and maximize; its close stays.
+// PANE_TITLE_KEPT, what its kind puts there are items, then its @ and maximize; its close stays. A phone's drawer's foot
+// (Shell.tsx): its views and other sidebars are items (`DRAWER_PRIORITY`), the room before Commands and Settings kept.
 //
 // Measured, not guessed: a ResizeObserver on the bar (the window resizing) and on each item (an extension's chip
 // changing what it says), and each render of an item (`useOverflowItem`) or of the title. Each time, one read of what's
@@ -32,6 +33,12 @@ const FIT = 4
  * icons, then go; the pane opener last.
  */
 export const PRIORITY = { map: 10, parent: 20, chips: 25, header: 30, keepThread: 39, layout: 40, profile: 50, archive: 60, pin: 64, rename: 68, tabsCompact: 80, tabs: 90, panes: 95 }
+
+/**
+ * Who goes first at a phone's drawer's foot (Commands and Settings stay): what the layout puts there (the last first),
+ * then the other sidebars, the one shown last.
+ */
+export const DRAWER_PRIORITY = { views: 10, sidebars: 20, shown: 30 }
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 

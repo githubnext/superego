@@ -869,12 +869,16 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   background: var(--superego-glass); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur);
   box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background-color .2s; }
 .app__mobilebar .superego-button:active:not(:disabled) { transform: scale(1.08); background: color-mix(in srgb, var(--superego-glass) 70%, var(--superego-bg)); transition-duration: .08s; }
-/* The drawer's foot: the sidebars to switch to and the drawer's views, Commands and Settings at the end. */
-.app__drawer-bar { flex: 1 0 100%; display: flex; align-items: center; gap: 6px; }
+/* The drawer's foot: the sidebars to switch to and the drawer's views, Commands and Settings at the end. As wide as the
+   drawer, never wider: short of room, what's in it goes to a ··· beside Commands (overflow.tsx), the room left (the
+   space before it) what brings it back. */
+.app__drawer-bar { --overflow-end: 0px; position: relative; flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: 6px; }
 .app__drawer-bar .app__rail-button { width: 40px; height: 40px; min-height: 40px; }
-.app__drawer-end { margin-left: auto; display: flex; gap: 6px; }
-.app__drawer-sep { width: 1px; height: 20px; margin: 0 2px; background: var(--superego-line); }
-.app__drawer-sep:last-child, .app__drawer-sep:has(+ .app__drawer-end) { display: none; }
+.app__drawer-space { flex: 1 1 0; min-width: 0; align-self: stretch; }
+.app__drawer-more, .app__drawer-end { flex: none; display: flex; gap: 6px; }
+.app__drawer-more-button { width: 40px; height: 40px; min-height: 40px; border-radius: 10px; box-shadow: none; background: none; color: var(--superego-muted); }
+.app__drawer-sep { flex: none; width: 1px; height: 20px; margin: 0 2px; background: var(--superego-line); }
+.app__drawer-sep:has(+ .app__drawer-space) { display: none; }
 /* A phone's thread sheet: the title bar's and what's beside the thread, up from the foot over the thread. */
 /* The thread's sheet (Base UI's Drawer, see Shell.tsx): up from the foot over a scrim. Under a finger it follows the
    swipe down (`--drawer-swipe-movement-y`, the scrim `--drawer-swipe-progress`); let go, it slides the rest of the way,
@@ -950,7 +954,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
    bold), its groups' names as section headers, rows 44 high in Body size (17), the open thread a rounded fill; at its
    foot, the other sidebars and Settings as glass circles over what scrolls under them. The title, the headers and the
    rows' titles on one rail, 12 in from the rows' fill. */
-.app__drawer > .app__sidebar { width: min(86vw, 340px); padding: env(safe-area-inset-top) 10px 0 max(10px, env(safe-area-inset-left)); background: var(--phone-grouped); font-size: calc(17px * var(--superego-text-size)); }
+.app__drawer > .app__sidebar { width: min(86vw, 340px); overflow: hidden auto; padding: env(safe-area-inset-top) 10px 0 max(10px, env(safe-area-inset-left)); background: var(--phone-grouped); font-size: calc(17px * var(--superego-text-size)); }
 .app__drawer > .app__sidebar .app__drag { height: 8px; }
 .app__drawer > .app__sidebar .threads__head { height: 52px; padding: 0 0 0 12px; font-size: calc(34px * var(--superego-text-size)); font-weight: 700; letter-spacing: -.01em; color: var(--superego-text); }
 .app__drawer > .app__sidebar .threads__actions { gap: var(--superego-space-2); }

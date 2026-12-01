@@ -29,7 +29,7 @@ import { refreshFontsSoon } from './fonts.ts'
 import { AuthNotice } from './AuthNotice.tsx'
 import { ThreadView } from './ThreadView.tsx'
 import { ThreadTitle, ThreadTools } from './thread-header.tsx'
-import { Overflow, OverflowMenu, OverflowProvider, titlebarSlack } from './overflow.tsx'
+import { DRAWER_PRIORITY, Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, ShownText, titlebarSlack } from './overflow.tsx'
 import { ThreadSheet } from './thread-sheet.tsx'
 import { StripSlot, SwipeEdgeRef } from './panes.tsx'
 import { useSidebarEdge } from './sidebar-edge.tsx'
@@ -146,6 +146,8 @@ export function Shell() {
   const [swipeEdgeHost, setSwipeEdgeHost] = useState<HTMLElement | null>(null)
   // What the title bar gives way with, short of room (overflow.tsx).
   const [overflow] = useState(() => new Overflow({ name: 'The title bar', slack: titlebarSlack }))
+  // What the drawer's foot gives way with: its sidebars and views to a ··· beside Commands and Settings.
+  const [drawerOverflow] = useState(() => new Overflow({ name: "The drawer's foot" }))
   // Another thread shown closes what was open over the last; the drawer stays while it's a section picked in it
   // (its foot's buttons), on that section's list.
   const shownSection = useRef(sections.section)
@@ -209,17 +211,30 @@ export function Shell() {
     {narrow && <div className="app__drag" />}
     {sidebarView && <SidebarContent key={sidebarView.id} view={sidebarView} />}
     {narrow && <div className="app__footer">{notices}
-      {/* A phone's drawer: the other sidebars to switch to, what the layout puts in the drawer, and Commands and Settings at the end. */}
-      <div className="app__drawer-bar">
+      {/* A phone's drawer: the other sidebars to switch to, what the layout puts in the drawer, and Commands and Settings
+          at the end. Short of room, the views go to a ··· beside Commands, then the other sidebars; the one shown last. */}
+      <OverflowProvider value={drawerOverflow}>
+      <div className="app__drawer-bar overflow-bar" ref={drawerOverflow.setBar}>
         {sidebarViews.length > 1 && <>
-          {sidebarViews.map((view) => (
-            <ViewContextMenu key={view.id} view={view.id} place="sidebar"><SidebarButton view={view} open={view.id === sections.section && !shownAlone} sidebarHidden={false} show={() => { if (view.id !== sections.section || shownAlone) sections.show(view.id) }} narrow /></ViewContextMenu>
-          ))}
+          {sidebarViews.map((view) => {
+            const open = view.id === sections.section && !shownAlone
+            return (
+              <OverflowBox key={view.id} id={`sidebar:${view.id}`} priority={open ? DRAWER_PRIORITY.shown : DRAWER_PRIORITY.sidebars} row={<OverflowRow icon={view.icon}>{view.title}</OverflowRow>}>
+                <ViewContextMenu view={view.id} place="sidebar"><SidebarButton view={view} open={open} sidebarHidden={false} show={() => { if (!open) sections.show(view.id) }} narrow /></ViewContextMenu>
+              </OverflowBox>
+            )
+          })}
           <span className="app__drawer-sep" aria-hidden />
         </>}
-        <PlacedViews place="drawer" frame={withContextMenu('drawer')} />
+        <PlacedViews place="drawer" frame={(view, drawn) => (
+          <OverflowBox id={`view:${view.id}`} priority={DRAWER_PRIORITY.views} row={<DrawerViewRow view={view} />}>{inDrawer(view, drawn)}</OverflowBox>
+        )} />
+        {/* The room left: what comes back as the drawer widens. */}
+        <span className="app__drawer-space" data-keep="0" />
+        <OverflowMenu className="app__drawer-more" buttonClassName="app__drawer-more-button" label="More" />
         <span className="app__drawer-end">{commandsButton}{settingsButton}</span>
       </div>
+      </OverflowProvider>
     </div>}
   </>
   // Wide: across the top a title bar (the window's buttons, then where you are, the thread's columns and what the thread
@@ -375,6 +390,20 @@ function SidebarButton({ view, open, sidebarHidden, show, narrow = false }: { vi
         {Icon ? <Icon size={18} aria-hidden /> : view.title.slice(0, 1)}
       </RailButton>
     </Inspected>
+  )
+}
+
+const inDrawer = withContextMenu('drawer')
+
+/** A drawer view's row in the drawer foot's ···: its icon, then what its `menuItem` says, else its title and what it shows ("Unread: 3"). */
+function DrawerViewRow({ view }: { view: Registry['views'][number] }) {
+  const Item = view.menuItem as ComponentType<ViewProps> | undefined
+  return (
+    <OverflowRow icon={view.icon}>
+      {Item
+        ? <Contained name={whose(view)} scope={scopeOfEntry(view)} inline><Item place="drawer" /></Contained>
+        : <ShownText id={`view:${view.id}`} title={view.title} />}
+    </OverflowRow>
   )
 }
 

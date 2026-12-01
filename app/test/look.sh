@@ -56,7 +56,7 @@
 #   composer) under each built-in family, light and dark, as <family>-<appearance>.png.
 # - `mac-look`: the window's macOS look, light and dark: the sidebar open, folded (a narrow window too) and full screen,
 #   a menu, and Settings (a narrow window too).
-# - `phone-look`: the web build on an iPhone (402×874 at 3×, a finger, its safe areas), paired by Web access: the drawer (a row swiped open),
+# - `phone-look`: the web build on an iPhone (402×874 at 3×, a finger, its safe areas), paired by Web access: the drawer (a row swiped open; its foot narrowed, to its ···),
 #   its search (empty, with matches, with none), a thread, the keyboard up, the thread's menu, New thread, a pane, Settings.
 # - `header`: threads in three projects, one building a page with the page in a Browser pane beside it (the README's
 #   header and the site's link preview: ../site/shots.sh).

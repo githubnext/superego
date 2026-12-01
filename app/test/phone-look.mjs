@@ -6,7 +6,7 @@
 // in (after checking the swipe: it follows the finger, springs back, closes past 30%, leaves a scrolled body to
 // scroll, ends at the keyboard); the Diff pane's tab; Settings' list and a page of it (checked to keep its page, scroll
 // and controls as the window widens and narrows again). In light and dark, into
-// $SUPEREGO_SHOWCASE_OUT as drawer-, swipe- (a row swiped open), swipe-pin-, swipe-full- (held most of the way across), search-empty-, search-results-, search-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-swiping-, new-thread-discard-, pane-, settings- and settings-page-<light|dark>.png.
+// $SUPEREGO_SHOWCASE_OUT as drawer-, drawer-narrow- (its foot short of room, checked not to spill), drawer-more- (its ··· open), swipe- (a row swiped open), swipe-pin-, swipe-full- (held most of the way across), search-empty-, search-results-, search-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-swiping-, new-thread-discard-, pane-, settings- and settings-page-<light|dark>.png.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { openApp } from './harness.mjs'
@@ -261,6 +261,26 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
   await p.until(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].some((li) => li.textContent.includes('Group spending'))`, 'the drawer, its threads')
   await both('drawer')
+  // Its foot never wider than the drawer, nor the drawer scrolled sideways: narrowed, what's in the foot goes to a ···
+  // beside Commands and Settings.
+  const sideways = (what) => p.run(`(() => {
+    const side = document.querySelector('.app__drawer > .app__sidebar'), foot = side.querySelector('.app__drawer-bar')
+    return { sidebar: side.scrollWidth - side.clientWidth, foot: foot.scrollWidth - foot.clientWidth, left: side.scrollLeft }
+  })()`).then((spill) => { if (spill.sidebar > 0 || spill.foot > 0 || spill.left) t.fail(`the drawer ${what}, spilling sideways: ${JSON.stringify(spill)}`) })
+  await sideways('as it opens')
+  // Narrower than its rows take (they're not what's checked here): the foot alone, then.
+  await p.run(`document.querySelector('.app__drawer-bar').style.maxWidth = '158px'`)
+  await p.until(`Boolean(document.querySelector('.app__drawer-more:not([data-out])'))`, "the drawer's foot short of room, its ···")
+  await sideways('narrowed')
+  await both('drawer-narrow')
+  await p.run(`document.querySelector('.app__drawer-more button').click()`)
+  await p.until(`document.querySelectorAll('.overflow-menu [role^="menuitem"]').length > 0`, "the foot's ··· open")
+  await both('drawer-more')
+  // Shut by its button again (Escape would shut the drawer too).
+  await p.run(`document.querySelector('.app__drawer-more button').click()`)
+  await p.until(`!document.querySelector('.overflow-menu')`, "the foot's ··· shut")
+  await p.run(`document.querySelector('.app__drawer-bar').style.maxWidth = ''`)
+  await p.until(`Boolean(document.querySelector('.app__drawer-more[data-out]'))`, "the drawer's foot whole again")
   // Swipe actions, by a finger: a row swiped left and let go, open on More and Archive; another swiped right, open on
   // Pin; one swiped most of the way across and held, Archive stretched over it (let go back where it began). Touch
   // pointer events dispatched in the page: a hidden window takes real touches only as it draws, slower than a long press.
