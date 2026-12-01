@@ -408,12 +408,12 @@ const TALLY: [StatusShape, (n: number) => string][] = [
 
 /**
  * Threads out of sight, summed up where they're folded: how many are in each state, most pressing first ("1 question,
- * 3 working, 1 idle"), each in its state's colour.
+ * 3 working, 1 idle"), each in its state's colour; a spinner before those working, so it's seen they're at it.
  */
 function rolledUp(threads: ThreadInfo[]) {
   const counts = new Map<StatusShape, number>()
   for (const t of threads) { const shape = statusShape(t.status, t.quiet); counts.set(shape, (counts.get(shape) ?? 0) + 1) }
-  const parts = TALLY.flatMap(([shape, word]) => { const n = counts.get(shape); return n ? [<span key={shape} className={`threads-rollup__part is-${shape}`}>{n} {word(n)}</span>] : [] })
+  const parts = TALLY.flatMap(([shape, word]) => { const n = counts.get(shape); return n ? [<span key={shape} className={`threads-rollup__part is-${shape}`}>{shape === 'working' && <Glyph shape="working" className="threads-rollup__spin" />}{n} {word(n)}</span>] : [] })
   return <span className="threads-rollup">{parts.flatMap((part, i) => i ? [', ', part] : [part])}</span>
 }
 

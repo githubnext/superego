@@ -6,7 +6,7 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { daemonMachine, fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import threads from '../src/ui.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -329,4 +329,33 @@ it('folds a thread\'s offshoots and a project, steps past them, keeps them folde
   await ui.dispatch('threads.expand')
   await ui.until(() => !$('.threads-project.is-folded') && Boolean(rowOf('parent') && rowOf('offshoot') && rowOf('here')), 'all unfolded')
   expect(localStorage.getItem('superego.sidebar.folded')).toBeNull()
+})
+
+it('turns a spinner before "N working" where threads at work are folded away: a parent\'s row, a project\'s heading', async () => {
+  const site = { root: '/work/site', name: 'site' }
+  const machine = fakeMachine({ threads: [
+    testThread({ id: 'p', title: 'parent', activeAt: 3 }),
+    testThread({ id: 'c1', title: 'busy offshoot', parent: 'p', quiet: true, status: { state: 'working' }, activeAt: 2 }),
+    testThread({ id: 'c2', title: 'quiet offshoot', parent: 'p', quiet: true, activeAt: 1 }),
+    testThread({ id: 's', title: 'site work', cwd: site.root, project: site, status: { state: 'working' } }),
+  ] })
+  ui = await mountUi({ window: true, extensions: [threads], machines: [machine] })
+  await ui.until(() => Boolean(rowOf('busy offshoot') && rowOf('site work')), 'the threads listed')
+  const spinner = (el: Element) => el.querySelector('.threads-rollup__part.is-working .superego-glyph__spin')
+  // Unfolded, the offshoots turn their own spinners: the parent says nothing.
+  expect(rowOf('parent')!.querySelector('.threads-rollup')).toBeNull()
+
+  rowOf('parent')!.querySelector<HTMLElement>('.threads-caret')!.click()
+  await ui.until(() => !rowOf('busy offshoot'), 'the offshoots folded')
+  const parent = rowOf('parent')!
+  expect(parent.querySelector('.threads-rollup')?.textContent).toBe('1 working, 1 idle')
+  expect(spinner(parent)).not.toBeNull()
+  // Only before those working.
+  expect(parent.querySelectorAll('.threads-rollup .superego-glyph__spin')).toHaveLength(1)
+
+  const section = rowOf('site work')!.closest('section')!
+  section.querySelector<HTMLElement>('.threads-project__head .threads-caret')!.click()
+  await ui.until(() => section.classList.contains('is-folded'), 'the project folded')
+  expect(section.querySelector('.threads-project__head .threads-tucked')?.textContent).toBe('1 working')
+  expect(spinner(section.querySelector('.threads-project__head')!)).not.toBeNull()
 })

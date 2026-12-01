@@ -30,6 +30,7 @@
 - The sidebar's order no longer changes as threads work: newest first (by when each thread was started, a project by its first) is the default, and Alphabetical the other choice. Recently active and Needs you first are gone; a list sorted either way now shows newest first.
 - Group by name, in the sidebar's ··· menu, keeps a project on several machines together.
 - A folded thread or project says what's under it: "3 working, 1 idle".
+- A folded thread or project shows a spinner while threads under it work.
 - The sidebar lines up on two edges: a project's folder, a thread's status and the chevrons on one, names and titles on the other; folded or pointed at, a chevron shows where the folder or status was. Rows have more room and lighter titles (bold only when unread).
 - Choosing a sort from the sidebar's ··· menu reorders the list at once.
 - Drag the rail's buttons into the order you want; a new button is added at the end. ⌘1–⌘9 follow the rail's order, every button counted.

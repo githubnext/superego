@@ -94,6 +94,7 @@
 .threads-rollup__part.is-question, .threads-rollup__part.is-permission { color: var(--superego-status-blocked-text); font-weight: 500; }
 .threads-rollup__part.is-error { color: var(--superego-status-error-text); font-weight: 500; }
 .threads-rollup__part.is-working, .threads-rollup__part.is-done { color: var(--superego-accent); }
+.threads-rollup__spin { margin-right: 3px; }
 /* Pinned: from every project, each saying where it is, quietly; a row being dragged shows where it would land. */
 .threads-pinned .superego-list-item.is-stale { opacity: .5; }
 .threads-pinned__where { flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; font-style: normal; color: var(--superego-faint); font-size: var(--superego-text-xs); }
