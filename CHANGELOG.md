@@ -27,6 +27,9 @@
 - Each thread in the sidebar shows its title on one line and what it waits on (or when it was last active) with its marks under it.
 - The Threads heading's buttons are one group, and its ··· menu (sort, pinned, details) shows all the time.
 - The sidebar names a project's machine only when it isn't this computer, and folded projects sit close together.
+- The sidebar's order no longer changes as threads work: newest first (by when each thread was started, a project by its first) is the default, and Alphabetical the other choice. Recently active and Needs you first are gone; a list sorted either way now shows newest first.
+- Group by name, in the sidebar's ··· menu, keeps a project on several machines together.
+- Choosing a sort from the sidebar's ··· menu reorders the list at once.
 - Once a thread's pull request is merged, archive the thread in one click: from the merged notice, beside its pull request in the title bar, or in the pull request's pane. Its worktree's branch is deleted with it, squash merges included.
 - A worktree thread whose branch is pushed without a pull request offers "Open pull request", which asks the agent to open one.
 - Wrap long lines in a pull request's Files and in Changes with "Wrap lines" (also in Settings → Appearance).

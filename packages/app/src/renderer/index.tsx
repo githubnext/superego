@@ -25,7 +25,7 @@ import { SitePermissions } from './site-permissions.tsx'
 import { WebAccess } from './web-access.tsx'
 import { ConnectedClients } from './connected.tsx'
 import { Shell, ThreadPicker } from './Shell.tsx'
-import { SORT } from './projects.ts'
+import { GROUP_BY_NAME, SORT } from './projects.ts'
 import { PINS, SHOW_PINNED } from './pins.ts'
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH, SIDEBAR_WIDTH } from './sidebar-width.ts'
 import { ShellStateProvider } from './state.tsx'
@@ -106,9 +106,10 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
     core.appSettings({
       id: 'navigation', title: 'Navigation', order: 60,
       settings: [
-        { key: SORT, title: 'Sort projects and threads', default: 'recent', type: 'choice', options: [
-          { value: 'recent', label: 'Recently active' }, { value: 'created', label: 'Newest first' }, { value: 'status', label: 'Needs you first' }, { value: 'name', label: 'Alphabetical' },
+        { key: SORT, title: 'Sort projects and threads', default: 'created', type: 'choice', options: [
+          { value: 'created', label: 'Newest first' }, { value: 'name', label: 'Alphabetical' },
         ] },
+        { key: GROUP_BY_NAME, title: 'Group projects by name', description: 'Keeps a project on several machines together.', default: false, type: 'boolean' },
         { key: SHOW_PINNED, title: 'Show pinned', default: true, type: 'boolean' },
       ],
     })

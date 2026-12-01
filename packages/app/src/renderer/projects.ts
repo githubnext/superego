@@ -4,18 +4,24 @@
 // shows, top to bottom, whether it's open or not; pinned threads first (see pins.ts), then each project's (its pinned
 // at its top, again). The sidebar's sections (Pinned, each project) and the threads with others under them fold, as
 // the window was left (`folded`); ⌘⇧[ and ⌘⇧] go down the rows still shown, the selected one always among them. The
-// sort (an app setting, `app.sort`, which the sidebar's menu changes) sets it; a thread another started sits right
-// under it. An extension's narrowing (`superego.sidebarFilter`) takes out the threads it hides (`narrowProjects`) before
+// sort (an app setting, `app.sort`, which the sidebar's menu changes) sets it, and `app.sort.group` keeps projects of
+// one name (on several machines) together; a thread another started sits right under it. Neither order moves a row as
+// threads work or change state: only a thread started, or a project's first, comes in at the top. An extension's narrowing (`superego.sidebarFilter`) takes out the threads it hides (`narrowProjects`) before
 // any of it, so every walk follows it too.
 import { useMemo, type ComponentType } from 'react'
-import { rollup, statusRank, unreadThreads, type Status, type ThreadInfo } from '@superego/protocol'
+import { rollup, unreadThreads, type Status, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useAppSetting } from './client.ts'
 import type { Pin } from './pins.ts'
 
-export type Sort = 'recent' | 'created' | 'status' | 'name'
+/** Newest first (`created`): threads by when they were started, projects by their first thread; or alphabetical. */
+export type Sort = 'created' | 'name'
 /** App setting: the order of projects, and of the threads in each. */
 export const SORT = 'app.sort'
+/** App setting: projects of one name together, wherever the sort puts the first of them. */
+export const GROUP_BY_NAME = 'app.sort.group'
+/** The sort a stored value says: one an older Superego stored (by activity, by status) reads as newest first. */
+export const sortOf = (value: unknown): Sort => value === 'name' ? 'name' : 'created'
 
 /** A project on a machine, as the sidebar groups threads: its folder, and its threads in order. */
 export type Project = {
@@ -199,13 +205,12 @@ export function unreadList(projects: Project[], selection?: { machine: string; t
 /** Names as people sort them: case aside, numbers by value ("Wave 2" before "Wave 10"). */
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare
 
-/** Every machine's threads, as projects, in `sort`'s order: projects and the threads in each. */
-export function groupProjects(machines: MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>, sort: Sort = 'recent'): Project[] {
-  const byThread = (a: ThreadInfo, b: ThreadInfo) =>
-    sort === 'created' ? b.createdAt - a.createdAt
-      : sort === 'status' ? statusRank(b.status) - statusRank(a.status) || b.activeAt - a.activeAt
-        : sort === 'name' ? byName(a.title, b.title) || b.activeAt - a.activeAt
-          : b.activeAt - a.activeAt
+/**
+ * Every machine's threads, as projects, in `sort`'s order: projects and the threads in each; `group`, projects of one
+ * name (case aside) together, where the first of them stands.
+ */
+export function groupProjects(machines: MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>, sort: Sort = 'created', group = false): Project[] {
+  const byThread = (a: ThreadInfo, b: ThreadInfo) => sort === 'name' ? byName(a.title, b.title) || b.createdAt - a.createdAt : b.createdAt - a.createdAt
   const projects = new Map<string, Project>()
   for (const machine of machines) {
     for (const thread of threads[machine.id] ?? []) {
@@ -222,12 +227,17 @@ export function groupProjects(machines: MachineEntry[], threads: Record<string, 
     project.activeAt = Math.max(...project.threads.map((t) => t.activeAt))
     project.status = rollup(project.threads.map((t) => t.status))
   }
-  const newest = (s: Project) => Math.max(...s.threads.map((t) => t.createdAt))
-  return list.sort((a, b) =>
-    sort === 'created' ? newest(b) - newest(a)
-      : sort === 'status' ? statusRank(b.status) - statusRank(a.status) || b.activeAt - a.activeAt
-        : sort === 'name' ? byName(a.name, b.name) || byName(a.machine.label, b.machine.label)
-          : b.activeAt - a.activeAt)
+  const first = (s: Project) => Math.min(...s.threads.map((t) => t.createdAt))
+  const sorted = list.sort((a, b) => sort === 'name'
+    ? byName(a.name, b.name) || byName(a.machine.label, b.machine.label)
+    : first(b) - first(a) || byName(a.name, b.name))
+  if (!group) return sorted
+  const named = new Map<string, Project[]>()
+  for (const project of sorted) {
+    const name = project.name.toLocaleLowerCase()
+    named.set(name, [...named.get(name) ?? [], project])
+  }
+  return [...named.values()].flat()
 }
 
 /**
@@ -282,8 +292,11 @@ export function threadBeside(sidebar: Sidebar, from: { machine: string; thread: 
   return order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]
 }
 
-/** The projects as the sidebar orders them. */
-export function useProjectList(machines: MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>): Project[] {
+/** The projects as the sidebar orders them, and that order's name (it changes as the sort or the grouping does). */
+export function useProjectList(machines: MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>): { projects: Project[]; order: string } {
   const [sort] = useAppSetting<Sort>(SORT)
-  return useMemo(() => groupProjects(machines.filter((m) => m.state !== 'disabled'), threads, sort ?? 'recent'), [machines, threads, sort])
+  const [group] = useAppSetting<boolean>(GROUP_BY_NAME)
+  const order = `${sortOf(sort)}${group === true ? ', grouped' : ''}`
+  const projects = useMemo(() => groupProjects(machines.filter((m) => m.state !== 'disabled'), threads, sortOf(sort), group === true), [machines, threads, sort, group])
+  return { projects, order }
 }

@@ -257,13 +257,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     setRejections((all) => all[machine] === list ? all : { ...all, [machine]: list })
   }, [])
   useImageRechecks(threads)
-  // One order for the sidebar and everything that walks it (⌘⇧[ ⌘⇧], the navigator): held, a thread changing state
-  // doesn't move under the pointer, nor out from under the next press.
-  const live = useProjectList(machines, threads)
+  // One order for the sidebar and everything that walks it (⌘⇧[ ⌘⇧], the navigator): held, a thread started doesn't
+  // move what's under the pointer, nor out from under the next press. A sort or grouping chosen (from the list's own
+  // menu, under the pointer) applies at once.
+  const { projects: live, order } = useProjectList(machines, threads)
   const [held, hold] = useState(false)
-  const frozen = useRef(live)
-  if (!held) frozen.current = live
-  const projects = useMemo(() => held ? freeze(frozen.current, live) : live, [held, live])
+  const frozen = useRef({ projects: live, order })
+  if (!held || frozen.current.order !== order) frozen.current = { projects: live, order }
+  const projects = useMemo(() => held ? freeze(frozen.current.projects, live) : live, [held, live])
   // Pinned threads go to the top, in the order they were pinned; one no longer listed (archived) leaves the pins.
   const [pinsValue, setPins] = useAppSetting<Pin[]>(PINS)
   const pins = useMemo(() => pinsOf(pinsValue), [pinsValue])

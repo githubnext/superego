@@ -36,12 +36,12 @@ const now = Date.now()
 const status = (state: Status['state'], kind?: 'question'): Status => ({ state, ...(kind ? { kind } : {}) })
 // Newest first: the list's order. The transcript of the thread shown never comes: only the list is under test.
 const listed = (): ThreadInfo[] => [
-  testThread({ id: 'mine', title: 'Mine', activeAt: now }),
-  testThread({ id: 'asks', title: 'Asks', activeAt: now - 1000, status: status('blocked', 'question') }),
-  testThread({ id: 'rest', title: 'Rest', activeAt: now - 2000 }),
-  testThread({ id: 'also', title: 'Also mine', activeAt: now - 3000, cwd: '/site', project: { root: '/site', name: 'site' } }),
-  testThread({ id: 'broke', title: 'Broke', activeAt: now - 4000, status: status('error') }),
-  testThread({ id: 'other', title: 'Other', activeAt: now - 5000, cwd: '/site', project: { root: '/site', name: 'site' } }),
+  testThread({ id: 'mine', title: 'Mine', createdAt: now, activeAt: now }),
+  testThread({ id: 'asks', title: 'Asks', createdAt: now - 1000, activeAt: now - 1000, status: status('blocked', 'question') }),
+  testThread({ id: 'rest', title: 'Rest', createdAt: now - 2000, activeAt: now - 2000 }),
+  testThread({ id: 'also', title: 'Also mine', createdAt: now - 3000, activeAt: now - 3000, cwd: '/site', project: { root: '/site', name: 'site' } }),
+  testThread({ id: 'broke', title: 'Broke', createdAt: now - 4000, activeAt: now - 4000, status: status('error') }),
+  testThread({ id: 'other', title: 'Other', createdAt: now - 5000, activeAt: now - 5000, cwd: '/site', project: { root: '/site', name: 'site' } }),
 ]
 const fake = () => fakeMachine({ threads: listed(), extensions: ['focus'], methods: { 'thread.watch': () => new Promise(() => {}) } })
 const mount = (machine = fake(), select = 'mine') => mountUi({ window: true, extensions: [threads, focus], machines: [machine], select: { thread: select } })

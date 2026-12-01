@@ -13,8 +13,8 @@ const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(sele
 const titles = () => $$('.unread-list .unread-list__title').map((t) => t.textContent)
 
 const machine = (id: string): MachineEntry => ({ id, label: id, state: 'connected' })
-const thread = (id: string, root: string, activeAt: number, status: Status): ThreadInfo =>
-  ({ id, title: id, cwd: root, createdAt: 0, activeAt, project: { root, name: root.slice(1) }, status })
+const thread = (id: string, root: string, createdAt: number, status: Status): ThreadInfo =>
+  ({ id, title: id, cwd: root, createdAt, activeAt: createdAt, project: { root, name: root.slice(1) }, status })
 
 const projects = groupProjects([machine('local'), machine('box')], {
   local: [
@@ -24,7 +24,7 @@ const projects = groupProjects([machine('local'), machine('box')], {
     thread('idle', '/site', 25, { state: 'idle' }),
   ],
   box: [thread('asks', '/app', 20, { state: 'blocked', kind: 'question', msg: 'Which branch?' }), thread('done-old', '/app', 10, { state: 'done' })],
-}, 'recent')
+})
 const ids = (list: readonly { thread: ThreadInfo }[]) => list.map((u) => u.thread.id)
 
 it('narrows to what matches the title, project, machine or message, in the same order', () => {

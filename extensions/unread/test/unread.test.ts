@@ -4,14 +4,14 @@ import type { Status, ThreadInfo } from '@superego/protocol'
 import { nextUnread } from '../src/unread.ts'
 
 const machine = (id: string): MachineEntry => ({ id, label: id, state: 'connected' })
-const thread = (id: string, root: string, activeAt: number, state: Status['state']): ThreadInfo =>
-  ({ id, title: id, cwd: root, createdAt: 0, activeAt, project: { root, name: root }, status: { state } })
+const thread = (id: string, root: string, createdAt: number, state: Status['state']): ThreadInfo =>
+  ({ id, title: id, cwd: root, createdAt, activeAt: createdAt, project: { root, name: root }, status: { state } })
 
-// Sorted by recent activity: box's project first (far), then local's /a (a1, a2), then /b (b1, b2).
+// Newest first: box's project first (far), then local's /a (a1, a2), then /b (b1, b2).
 const projects = groupProjects([machine('local'), machine('box')], {
   local: [thread('a1', '/a', 50, 'done'), thread('a2', '/a', 40, 'idle'), thread('b1', '/b', 30, 'error'), thread('b2', '/b', 20, 'blocked')],
   box: [thread('far', '/a', 60, 'done')],
-}, 'recent')
+})
 const at = (machine: string, thread: string) => ({ machine, thread })
 
 it('goes to the next unread thread in the sidebar\'s order, around to the start, never the one shown', () => {

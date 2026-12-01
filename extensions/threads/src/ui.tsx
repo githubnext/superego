@@ -20,7 +20,7 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  call, defineAction, defineUiExtension, fold, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
+  call, defineAction, defineUiExtension, fold, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
 import { rollup, statusLabel, statusShape, unread, type ThreadInfo } from '@superego/protocol'
@@ -538,12 +538,13 @@ function NewThreadButton({ label, machine, cwd }: { label: string; machine?: Mac
   )
 }
 
-const SORTS: { value: Sort; label: string }[] = [{ value: 'recent', label: 'Recently active' }, { value: 'created', label: 'Newest first' }, { value: 'status', label: 'Needs you first' }, { value: 'name', label: 'Alphabetical' }]
+const SORTS: { value: Sort; label: string }[] = [{ value: 'created', label: 'Newest first' }, { value: 'name', label: 'Alphabetical' }]
 
 /** The ··· menu: sort, the Pinned section shown or not, details, hiding the sidebar. */
 function Options() {
   const [sort, setSort] = useAppSetting<Sort>(SORT)
   const [showPinned, setShowPinned] = useAppSetting<boolean>(SHOW_PINNED)
+  const [group, setGroup] = useAppSetting<boolean>(GROUP_BY_NAME)
   const [details, setDetails] = usePlacement(DETAILS, 'beside')
   const dispatch = useDispatch()
   const sidebarKeys = useShortcut(SIDEBAR)
@@ -554,11 +555,12 @@ function Options() {
       <Menu.Popup className="threads-menu">
         <Menu.Group>
           <Menu.GroupLabel>Sort</Menu.GroupLabel>
-          <Menu.RadioGroup value={sort ?? 'recent'} onValueChange={(value) => void setSort(value as Sort)}>
+          <Menu.RadioGroup value={sortOf(sort)} onValueChange={(value) => void setSort(value as Sort)}>
             {SORTS.map((s) => <Menu.RadioItem key={s.value} value={s.value}>{s.label}</Menu.RadioItem>)}
           </Menu.RadioGroup>
         </Menu.Group>
         <Menu.Separator />
+        <Menu.CheckboxItem checked={group === true} onCheckedChange={(checked) => void setGroup(checked).catch((error) => console.error(error))}>Group by name</Menu.CheckboxItem>
         <Menu.CheckboxItem checked={showPinned !== false} onCheckedChange={(checked) => void setShowPinned(checked).catch((error) => console.error(error))}>Show pinned</Menu.CheckboxItem>
         <Menu.CheckboxItem checked={details} onCheckedChange={(checked) => setDetails(checked)} hint={detailsKeys}>Thread details</Menu.CheckboxItem>
         <Menu.Item onClick={() => void dispatch(SIDEBAR, {}, { source: 'threads' }).catch((error) => console.error(error))} hint={sidebarKeys}>Hide sidebar</Menu.Item>
