@@ -540,15 +540,13 @@ function NewThreadButton({ label, machine, cwd }: { label: string; machine?: Mac
 
 const SORTS: { value: Sort; label: string }[] = [{ value: 'created', label: 'Newest first' }, { value: 'name', label: 'Alphabetical' }]
 
-/** The ··· menu: sort, the Pinned section shown or not, details, hiding the sidebar. */
+/** The ··· menu: the list's order, the Pinned section shown or not, hiding the sidebar. */
 function Options() {
   const [sort, setSort] = useAppSetting<Sort>(SORT)
   const [showPinned, setShowPinned] = useAppSetting<boolean>(SHOW_PINNED)
   const [group, setGroup] = useAppSetting<boolean>(GROUP_BY_NAME)
-  const [details, setDetails] = usePlacement(DETAILS, 'beside')
   const dispatch = useDispatch()
   const sidebarKeys = useShortcut(SIDEBAR)
-  const detailsKeys = useShortcut(DETAILS)
   return (
     <Menu.Root>
       <Menu.Trigger render={<IconButton label="Threads options" className="threads-menu-trigger" />}><DotsThreeIcon size={16} weight="bold" aria-hidden /></Menu.Trigger>
@@ -562,7 +560,6 @@ function Options() {
         <Menu.Separator />
         <Menu.CheckboxItem checked={group === true} onCheckedChange={(checked) => void setGroup(checked).catch((error) => console.error(error))}>Group by name</Menu.CheckboxItem>
         <Menu.CheckboxItem checked={showPinned !== false} onCheckedChange={(checked) => void setShowPinned(checked).catch((error) => console.error(error))}>Show pinned</Menu.CheckboxItem>
-        <Menu.CheckboxItem checked={details} onCheckedChange={(checked) => setDetails(checked)} hint={detailsKeys}>Thread details</Menu.CheckboxItem>
         <Menu.Item onClick={() => void dispatch(SIDEBAR, {}, { source: 'threads' }).catch((error) => console.error(error))} hint={sidebarKeys}>Hide sidebar</Menu.Item>
       </Menu.Popup>
     </Menu.Root>

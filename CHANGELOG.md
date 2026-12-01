@@ -25,7 +25,7 @@
 - Fix your messages and the pane mat's edge blending into the window in light mode.
 - The sidebar sits flush and flat on the window's background; the selected thread and the open sidebar's rail button are raised like the thread itself, and the rail's buttons sit in outlined groups.
 - Each thread in the sidebar shows its title on one line and what it waits on (or when it was last active) with its marks under it.
-- The Threads heading's buttons are one group, and its ··· menu (sort, pinned, details) shows all the time.
+- The Threads heading's buttons are one group, and its ··· menu (sort, pinned) shows all the time. Thread details is no longer in it: ⌘I or ⌘K.
 - The sidebar names a project's machine only when it isn't this computer, and folded projects sit close together.
 - The sidebar's order no longer changes as threads work: newest first (by when each thread was started, a project by its first) is the default, and Alphabetical the other choice. Recently active and Needs you first are gone; a list sorted either way now shows newest first.
 - Group by name, in the sidebar's ··· menu, keeps a project on several machines together.
