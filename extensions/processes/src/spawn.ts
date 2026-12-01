@@ -10,9 +10,11 @@ import { spawnGroup, type SpawnedGroup } from '@superego/daemon/sdk'
 /**
  * The wrapper: ignores TERM, HUP and INT itself (caught with a no-op, so the command it runs gets them as usual: a
  * caught signal is reset in a child) so that, stopped, it outlives its command long enough to write how it ended; then
- * exits with the command's status. `$1` is the exit file; the rest is the command.
+ * exits with the command's status. `$1` is the exit file; `$2`, when not empty, says to start the shell with its stderr
+ * to /dev/null (the command puts it back: see `shellArgs`), unless there's no such shell to run, which it then says;
+ * the rest is the shell and its arguments.
  */
-const WRAPPER = 'exit_file=$1; shift; trap : TERM HUP INT; "$@"; code=$?; printf \'%s\\n\' "$code" > "$exit_file.tmp" && mv -f "$exit_file.tmp" "$exit_file"; exit "$code"'
+const WRAPPER = 'exit_file=$1; quiet=$2; shift 2; trap : TERM HUP INT; if [ -n "$quiet" ] && [ -x "$1" ]; then "$@" 2>/dev/null; else "$@"; fi; code=$?; printf \'%s\\n\' "$code" > "$exit_file.tmp" && mv -f "$exit_file.tmp" "$exit_file"; exit "$code"'
 
 /** The user's shell. */
 export function userShell(): string {
@@ -24,12 +26,18 @@ export function userShell(): string {
 /**
  * How to run `command` in `shell`: as a login and interactive shell, so the user's PATH and aliases are there as in
  * their terminal; with job control off, so what it starts in the background stays in its process group (and stops
- * with it); and ending on SIGTERM, which an interactive shell otherwise ignores (a loop would last till the SIGKILL).
+ * with it); and ending on SIGTERM, which an interactive shell otherwise ignores (a loop would last till the SIGKILL),
+ * without the "logout" an interactive bash says as it exits.
+ *
+ * An sh-like shell started interactive with no terminal complains as it starts ("no job control in this shell", "can't
+ * access tty": bash and dash always, whatever its flags): that isn't the command's output, so it starts with its stderr
+ * to /dev/null (`quiet`) and the command first puts it back with its stdout, the log.
  */
-export function shellArgs(shell: string, command: string): string[] {
+export function shellArgs(shell: string, command: string): { args: string[]; quiet: boolean } {
   const name = shell.split('/').pop() ?? ''
-  const off = name === 'fish' ? 'status job-control none; ' : /^(ba|z|k|da|mk)?sh$/.test(name) ? "set +m; trap 'exit 143' TERM; " : ''
-  return ['-l', '-i', '-c', `${off}${command}`]
+  if (name === 'fish') return { args: ['-l', '-i', '-c', `status job-control none; ${command}`], quiet: false }
+  if (/^(ba|z|k|da|mk)?sh$/.test(name)) return { args: ['-l', '-i', '-c', `exec 2>&1; set +m; trap 'exit 143 2>/dev/null' TERM; ${command}`], quiet: true }
+  return { args: ['-l', '-i', '-c', command], quiet: false }
 }
 
 /**
@@ -56,8 +64,9 @@ export async function startDetached({ dir, log, command, cwd, env, grace, shell 
 }): Promise<SpawnedGroup> {
   await rm(exitFile(dir), { force: true })
   const out = openSync(log, 'a')
+  const { args, quiet } = shellArgs(shell, command)
   try {
-    return spawnGroup('/bin/sh', ['-c', WRAPPER, 'superego-process', exitFile(dir), shell, ...shellArgs(shell, command)], {
+    return spawnGroup('/bin/sh', ['-c', WRAPPER, 'superego-process', exitFile(dir), quiet ? 'quiet' : '', shell, ...args], {
       cwd, env: processEnv(env), stdio: ['ignore', out, out], grace, outlive: true,
     })
   } finally {

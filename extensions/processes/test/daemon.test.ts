@@ -12,8 +12,6 @@ import { LIST, TROUBLE, type ProcessInfo } from '../src/shared.ts'
 // A plain shell: the user's own startup files have no place in a test.
 const processes = processesExtension({ shell: '/bin/sh', batching: { quietMs: 50, maxMs: 300 } })
 const list = (daemon: TestDaemon, thread: string) => daemon.call<ProcessInfo[]>('processes.list', { thread })
-/** Output as a test expects it: without what an interactive `sh` with no terminal says first. */
-const plain = (text: string) => text.replace(/^.*no job control in this shell\n/gm, '')
 const one = async (daemon: TestDaemon, thread: string) => (await list(daemon, thread))[0]!
 /** What a thread's resolver of `@process:` says of a mention (the Mentions extension asks it so as a message is sent). */
 const asker = defineDaemonExtension({
@@ -63,7 +61,7 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     const thread = await daemon.thread('Serve it')
     const [started, logs] = await daemon.toolCalls(thread)
     expect(started!.result!.text).toMatch(/dev \(server\): running, pid \d+/)
-    expect(plain(started!.result!.text)).toMatch(/ready:\nbooting\n.*Local:.*\nready in 5ms/)
+    expect(started!.result!.text).toMatch(/ready:\nbooting\n.*Local:.*\nready in 5ms/)
     expect(logs!.result!.text).toContain('ready in 5ms')
     const watched = await daemon.watch<ProcessInfo[]>(LIST, { scope: thread.id })
     const dev = await watched.until((l) => l[0]?.state === 'running' && Boolean(l[0].url))
@@ -119,12 +117,12 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     const done = await daemon.call<{ outcome: string; process: ProcessInfo }>('processes.wait', { id: started.id, for: 'exit', timeout: 10 })
     expect(done).toMatchObject({ outcome: 'exited', process: { run: 2, state: 'exited', exitCode: 0 } })
     const all = await daemon.call<{ text: string; from: number; start: number }>('processes.read', { id: started.id, since: 0, plain: true })
-    expect(plain(all.text)).toMatch(/^one\n── done in \d+s ──\n\n── run 2 · \d\d:\d\d ──\none\n── done in \d+s ──$/)
+    expect(all.text).toMatch(/^one\n── done in \d+s ──\n\n── run 2 · \d\d:\d\d ──\none\n── done in \d+s ──$/)
     const run = await daemon.call<{ text: string }>('processes.read', { id: started.id, lines: 5 })
-    expect(plain(run.text)).toMatch(/^one\n── done in \d+s ──$/)
+    expect(run.text).toMatch(/^one\n── done in \d+s ──$/)
     // Its own output alone: the line Processes adds as it ends left out.
     const own = await daemon.call<{ text: string }>('processes.read', { id: started.id, plain: true, own: true })
-    expect(plain(own.text)).toBe('one')
+    expect(own.text).toBe('one')
     await daemon.close()
   })
 
