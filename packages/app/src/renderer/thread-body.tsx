@@ -82,20 +82,23 @@ export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread:
 
   // At the end, the transcript stays at its end as anything changes size: a reply streaming in, a step opening, code
   // laid out, the composer floating over the end growing (suggestions, a question, files; the transcript keeps room for
-  // it below its end, --dock). Scrolled up past the dead zone (PINNED), it stays where it was put.
+  // it below its end, --dock: from the composer's top to the thread's foot, its offset from the foot included, as on a
+  // phone over the home indicator or the keyboard). Scrolled up past the dead zone (PINNED), it stays where it was put.
   useLayoutEffect(() => {
     const el = scroller.current
     const column = el?.querySelector<HTMLElement>('.thread__column')
     const dock = el?.parentElement?.querySelector<HTMLElement>(':scope > .dock')
     if (!el || !column || !dock) return
     const observer = new ResizeObserver(() => {
-      el.parentElement!.style.setProperty('--dock', `${dock.offsetHeight}px`)
+      el.parentElement!.style.setProperty('--dock', `${Math.ceil(el.getBoundingClientRect().bottom - dock.getBoundingClientRect().top)}px`)
       if (pinned.current) { el.scrollTop = el.scrollHeight; end.current = el.scrollTop }
       // Its end can move away without a scroll (a reply coming in below where it was left): offer the way back then too.
       setAway(isAway(el))
     })
     observer.observe(column)
     observer.observe(dock)
+    // The thread's own height: the keyboard coming up moves the composer without resizing it.
+    observer.observe(el)
     return () => observer.disconnect()
   }, [])
 

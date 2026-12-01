@@ -230,22 +230,24 @@
 /* The thread: a crumb, a title and a reading column; the composer floats at the bottom. */
 .thread { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
 .thread__scroll { flex: 1; overflow: auto; scrollbar-gutter: stable; }
-/* Room below the end for the composer floating over it (--dock: its height, kept by ThreadBody), its bar above it, and air. */
-.thread__column { width: var(--superego-column); max-width: calc(100% - 2 * var(--superego-space-6)); margin: 0 auto; padding: var(--superego-space-4) 0 calc(var(--dock, 70px) + 100px); }
-/* Text scrolls away under soft edges: at the top, and behind the floating composer. */
+/* Room below the end for the composer floating over it (--dock: from its top to the thread's foot, kept by ThreadBody),
+   and air: scrolled to the end, the last thing sits that far above the composer, however tall it is. */
+.thread__column { width: var(--superego-column); max-width: calc(100% - 2 * var(--superego-space-6)); margin: 0 auto; padding: var(--superego-space-4) 0 calc(var(--dock, 80px) + var(--superego-space-5)); }
+/* Text scrolls away under soft edges: at the top, and behind the floating composer (from the air above it, clear of the
+   transcript's end when scrolled to it, to solid a little way into it). */
 .thread::before, .thread::after { content: ''; position: absolute; left: 0; right: 12px; pointer-events: none; z-index: 1; }
 .thread::before { top: 0; height: 48px; background: linear-gradient(var(--superego-bg), transparent); opacity: 0; transition: opacity .15s; }
 .thread.is-scrolled::before { opacity: 1; }
-.thread::after { bottom: 0; height: 150px; background: linear-gradient(transparent, var(--superego-bg) 58%); }
+.thread::after { bottom: 0; height: calc(var(--dock, 80px) + var(--superego-space-5)); background: linear-gradient(transparent, var(--superego-bg) calc(var(--superego-space-5) + 36px)); }
 .thread .dock { z-index: 2; }
 
 .transcript { display: flex; flex-direction: column; gap: 14px; font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
 
 /* What waits on the user, at the end of the transcript (asks.tsx): a card at the reply's own size, "Question" over it.
    Kept clear of the composer floating over the transcript's end (--dock) when scrolled to. */
-.asks { display: flex; flex-direction: column; margin-top: calc(14px + var(--superego-space-4)); }
+.asks { display: flex; flex-direction: column; gap: var(--superego-space-4); margin-top: calc(14px + var(--superego-space-4)); }
 .ask, .question { display: flex; flex-direction: column; gap: var(--superego-space-2); font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
-.ask { margin: 0 0 var(--superego-space-4); padding: 12px 14px 10px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--superego-line); scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
+.ask { padding: 12px 14px 10px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--superego-line); scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
 .ask__label { display: flex; align-items: center; gap: 6px; font-size: var(--superego-text-xs); font-weight: 500; line-height: 18px; color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
 .ask__place { margin-left: auto; color: var(--superego-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .ask__question { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
@@ -1015,7 +1017,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app__main > .app__swipe-edge { top: var(--phone-top); }
 @media (pointer: coarse) { .app__swipe-edge { display: block; } }
 .app.is-narrow .thread__scroll { scroll-padding-top: var(--phone-top); }
-.app.is-narrow .thread__column { width: auto; max-width: none; padding: calc(var(--phone-top) + var(--superego-space-4)) var(--superego-space-4) calc(var(--dock, 100px) + 50px); }
+.app.is-narrow .thread__column { width: auto; max-width: none; padding: calc(var(--phone-top) + var(--superego-space-4)) var(--superego-space-4) calc(var(--dock, 100px) + var(--superego-space-5)); }
 /* A pane starts under the bar and the segmented control: it doesn't scroll under them as the thread does (its head
    is its own bar). */
 .panes--narrow > .panes__column:not(.panes__column--thread) { padding-top: var(--phone-top); }

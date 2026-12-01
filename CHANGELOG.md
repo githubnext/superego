@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix an empty gap between a thread's last message and the message box.
+
 ## 0.8.0
 
 - **Upgrade:** your theme and accent colour are reset. Pick a theme again in Settings → Appearance.
