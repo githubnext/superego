@@ -169,20 +169,24 @@ export type SpaceEntry = Registry['spaces'][number]
 /**
  * The space of `kind` that `at` opens: of its project, for a project's (`project`, its root on `machine`), else the
  * app's (an extension's, a global profile's). Of two of the project's profiles that declare it, the project's default
- * profile's; else the first set up.
+ * profile's (`picked` for it on its machine, else its profile named default); else the first set up.
  */
-export function spaceFor(registry: Registry, at: { kind: string; machine?: string; project?: string | undefined }): SpaceEntry | undefined {
+export function spaceFor(registry: Registry, at: { kind: string; machine?: string; project?: string | undefined; picked?: string | null }): SpaceEntry | undefined {
   const of = registry.spaces.filter((s) => s.kind === at.kind && (at.project
     ? sameProject(s.owner.project, { machine: at.machine ?? 'local', root: at.project })
     : !s.owner.project))
-  return of.find((s) => s.owner.project?.profile === DEFAULT_PROFILE) ?? of[0]
+  return of.find((s) => s.owner.project?.profile === (at.picked ?? DEFAULT_PROFILE)) ?? of[0]
 }
 
-/** A project's spaces, one per kind (`spaceFor`'s), in the order they were set up. */
-export function projectSpaces(registry: Registry, project: InProject): SpaceEntry[] {
+/** A project's spaces, one per kind (`spaceFor`'s), in the order they were set up. `picked`: its default profile, as picked. */
+export function projectSpaces(registry: Registry, project: InProject, picked?: string | null): SpaceEntry[] {
   const kinds = [...new Set(registry.spaces.filter((s) => sameProject(s.owner.project, project)).map((s) => s.kind))]
-  return kinds.map((kind) => spaceFor(registry, { kind, machine: project.machine, project: project.root })!)
+  return kinds.map((kind) => spaceFor(registry, { kind, machine: project.machine, project: project.root, picked })!)
 }
 
-/** The profile a thread starts with where none is named: a project's, of this name, before the user's. */
+/** A project's default profile by convention, where none is picked for it: its own of this name. */
 const DEFAULT_PROFILE = 'default'
+
+/** The default profile picked for each project on a machine (PROJECT_PROFILES): of `root`, a name, null for none, else undefined. */
+export const pickedFor = (picks: unknown, root: string | undefined): string | null | undefined =>
+  root && picks && typeof picks === 'object' && Object.hasOwn(picks, root) ? (picks as Record<string, string | null>)[root] : undefined

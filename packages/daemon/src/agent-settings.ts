@@ -220,6 +220,8 @@ export type AgentSettings = {
    * started on another provider instead.
    */
   kindDefault(): Promise<{ model: string; unavailable?: string } | undefined>
+  /** The default model when it's another kind of agent's, without asking whether it can run: none, Superego's own. */
+  kindModel(): string | undefined
   /**
    * Sign in to a provider, as a flow of `flows` (auth-flows.ts): its id. `key`: the key a key's sign-in asks for.
    * `check`: a key is tried on one of its models before the flow is done, and the credentials it had before are put
@@ -636,6 +638,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     offered: usable,
     useKinds(given) { kinds = given; settings.invalidate() },
     kindDefault,
+    kindModel: kindSet,
     login(provider, type, emit, { key, check, domain } = {}) {
       if (!models.getProviders().some((p) => p.id === provider)) throw new RpcError('unknown_provider', `No provider ${provider}`)
       if (type === 'oauth' && !OAUTH.has(provider)) throw new RpcError('unsupported', `Sign-in is not offered for ${provider}; use an API key`)

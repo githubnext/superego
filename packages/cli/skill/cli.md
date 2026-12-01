@@ -58,7 +58,7 @@ superego actions log                            # the latest runs, from anywhere
 
 | Action | Does |
 |---|---|
-| `thread.start` `cwd? title? prompt? profile? model? parent? options?` | start a thread; `options: { worktrees: true }` gives it a worktree |
+| `thread.start` `cwd? title? prompt? profile? noProfile? model? parent? options?` | start a thread; without `profile`, the folder's default (`noProfile`: none); `options: { worktrees: true }` gives it a worktree |
 | `thread.send` `thread text whenBusy?=steer\|followUp` | send a message |
 | `thread.stop` `thread` | stop the agent and its queued messages. Answers `{ returned }`: the user's own (each its `content` and `attachments`), to write again; others' are withdrawn, and the transcript says so |
 | `thread.compact` `thread instructions?` | summarize the conversation so far to free its context, `instructions` saying what to keep. Waits until it's done; refused while it's too short to compact |
@@ -68,6 +68,7 @@ superego actions log                            # the latest runs, from anywhere
 | `pane.move` `thread pane to` | move a pane (`to`: 0 is first) |
 | `pane.resize` `thread pane? width? last?` | the thread's column (no `pane`) or a pane's width, a share of the window (no `width`: the default; `last`: the thread's alone) |
 | `profile.list` `cwd? user?`, `profile.allow` `cwd? name?` | `user`: yours only |
+| `profile.default` `cwd?`, `profile.setDefault` `project profile? noProfile?` | the profile new threads in a folder start with, and whose choice it is; pick a project's (neither: unpick). Yours is the `profile.default` setting |
 | `profile.sources`, `profile.install` `source`, `profile.remove` `source`, `profile.update` `source?` | profile sources (`install` is the user's consent) |
 | `ego.ask` `prompt?` | ask Ego, Superego's own agent (one hidden thread per machine) |
 | `ego.clear` | empty Ego's thread |
@@ -90,7 +91,7 @@ superego mcp -m <machine>                       # one server per machine
 - Each action exposed to `outside` is a tool named for its id with `_` for `.` (`thread_start`), its schema the
   action's. It runs with `exposure: 'outside'` (`superego actions log` shows it so).
 - Exposed: `thread.send`, `thread.stop`, `thread.rename`, `thread.archive`, `thread.unarchive`, `pane.open`,
-  `profile.list`, `ego.ask`, and `thread.start` once the machine allows it:
+  `profile.list`, `profile.default`, `ego.ask`, and `thread.start` once the machine allows it:
   `superego settings set outside.startThreads true` (Settings → Outside agents → Can start threads; off by default).
 - Its own tools: `thread_list` (`archived?`) and `thread_read` (`thread wait?`; Ego's thread too).
 - Nothing that changes settings, signs in, allows a profile, writes files or restarts the daemon. An extension's action
@@ -104,6 +105,8 @@ superego profile                    # the profiles a thread here could start wit
 superego profile new [name]         # .superego/profiles/<name>/profile.ts here, allowed (an agent's waits for the user)
 superego profile new [name] --user  # ~/.superego/profiles/<name>: yours, everywhere
 superego profile types [name]       # types for an editor: tsconfig.json, node_modules → ~/.superego/types (--user: yours)
+superego profile default [name]     # which profile new threads here start with; name one for this project
+                                    #   (--user: yours; --none: none for it; --reset: unpick)
 superego profile allow [name]       # let this project's profile run (again, after it changed)
 superego profile allow-ui <name> -m <machine>   # let that machine's profile UI run in this window, as it is now
 superego profile revoke-ui <name> -m <machine>
@@ -113,7 +116,7 @@ superego profile update [source]    # git pull --ff-only the git sources
 superego profile sources            # each source, its state and profiles
 ```
 
-`name` defaults to `default`. See [profiles](profiles.md).
+`new`'s `name` defaults to `default`; `allow`'s, to the folder's default profile. See [profiles](profiles.md).
 
 Allowing is the user's consent. From an agent's shell (marked by `SUPEREGO_THREAD`), `profile allow`,
 `profile allow-ui`, `machines trust`, `web pair` and every `consent` action are refused: tell the user what to allow

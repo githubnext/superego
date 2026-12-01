@@ -252,6 +252,33 @@
     },
     "additionalProperties": false
   },
+  "profile.default": {
+    "type": "object",
+    "properties": {
+      "cwd": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "profile.setDefault": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string"
+      },
+      "profile": {
+        "type": "string"
+      },
+      "noProfile": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "project"
+    ],
+    "additionalProperties": false
+  },
   "profile.list": {
     "type": "object",
     "properties": {
@@ -430,6 +457,9 @@
       },
       "profile": {
         "type": "string"
+      },
+      "noProfile": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -481,6 +511,9 @@
       },
       "profile": {
         "type": "string"
+      },
+      "noProfile": {
+        "type": "boolean"
       },
       "parent": {
         "type": "string"

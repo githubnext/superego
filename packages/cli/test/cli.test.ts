@@ -170,6 +170,25 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     expect(await superegoJson(['profile'], undefined, project)).toMatchObject([{ name: 'support', allowed: true }])
   })
 
+  it("says and picks the profile new threads start with: this project's, or yours", async () => {
+    mkdirSync(join(home, 'shop'), { recursive: true })
+    const project = realpathSync(join(home, 'shop'))
+    await superego(['profile', 'new', 'support'], undefined, project)
+    await superego(['profile', 'new', 'lead', '--user'])
+    onTestFinished(async () => {
+      await superego(['settings', 'reset', 'profile.default']).catch(() => {})
+      rmSync(join(home, 'profiles', 'lead'), { recursive: true, force: true })
+    })
+    expect(await superego(['profile', 'default'], undefined, project)).toMatch(/^New threads here start with (no profile|default \(your default\))\n$/)
+    expect(await superego(['profile', 'default', 'lead', '--user'], undefined, project)).toBe('New threads here start with lead (your default)\n')
+    expect(await superego(['profile', 'default', 'support'], undefined, project)).toBe(
+      "New threads here start with support (this project's default)\nWithout this project's pick: lead (your default). Unpick it: superego profile default --reset\n")
+    expect((await superegoJson(['start', project])).profile).toMatchObject({ name: 'support', scope: 'project' })
+    expect(await superegoJson(['profile', 'default', '--none'], undefined, project)).toMatchObject({ from: 'project', picked: null })
+    expect(await superego(['profile', 'default', '--reset'], undefined, project)).toBe('New threads here start with lead (your default)\n')
+    await expect(superego(['profile', 'default', 'nope'], undefined, project)).rejects.toThrow(/No profile nope/)
+  })
+
   it('installs a folder of profiles as a source: yours, found by name and by folder, until removed', async () => {
     const sources = realpathSync(home)
     const folder = join(sources, 'my-profiles')

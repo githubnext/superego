@@ -62,7 +62,7 @@ describe("a project's spaces", () => {
     expect(seenIn(registry.tools, { machine: 'local', thread: thread('/src/shop') })).toHaveLength(0)
   })
 
-  it("is one per kind: of two of the project's profiles, the default's", () => {
+  it("is one per kind: of two of the project's profiles, its default's", () => {
     const registry = createRegistry(app, [], () => {})
     registry.installProfile('local', ofProject('/src/shop', 'ops'), [board('Ops board')])
     registry.installProfile('local', ofProject('/src/shop'), [board('Board')])
@@ -72,6 +72,9 @@ describe("a project's spaces", () => {
     const shop = projectSpaces(registry, { machine: 'local', root: '/src/shop' })
     expect(shop.map((s) => [s.kind, s.title])).toEqual([['board.main', 'Board']])
     expect(projectSpaces(registry, { machine: 'local', root: '/src/blog' }).map((s) => s.title)).toEqual(['Blog board'])
+    // The one picked as the project's default on its machine, over its profile named default.
+    expect(projectSpaces(registry, { machine: 'local', root: '/src/shop' }, 'ops').map((s) => s.title)).toEqual(['Ops board'])
+    expect(spaceFor(registry, { kind: 'board.main', machine: 'local', project: '/src/shop', picked: 'ops' })?.title).toBe('Ops board')
     // Without a default among them, the first set up.
     registry.installProfile('local', ofProject('/src/shop'), [])
     expect(projectSpaces(registry, { machine: 'local', root: '/src/shop' }).map((s) => s.title)).toEqual(['Ops board'])

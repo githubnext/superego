@@ -81,10 +81,11 @@ export const linkTo = (thread: Pick<ThreadInfo, 'id' | 'title'>) => `[${thread.t
  * `auth.signIn`'s `check`. `secrets`: the `secrets.set` action, and settings of type `secret`. `pane-resize`: the
  * `pane.resize` action, and the column widths kept with a thread (`ThreadInfo.width`, `Pane.width`). `relay-as`: the
  * `relay.as` method, so a call passed on from another machine is refused the user's consent as its caller is there. `file-create`: the
- * `file.create` action. `pages`: it reads a client's `hello.features`, and may call a client that offers `pages` back
+ * `file.create` action. `default-profile`: the `profile.default` and `profile.setDefault` actions, the
+ * `profile.default` setting, the PROJECT_PROFILES value, and `noProfile` on `thread.start` and `thread.setProfile`. `pages`: it reads a client's `hello.features`, and may call a client that offers `pages` back
  * (`page.drive`, pages.ts), hearing its `page.event`s.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -275,6 +276,20 @@ export type ProfileInfo = ProfileRef & {
 }
 
 /**
+ * What a new thread in a folder starts with where it names no profile (`profile.default`): the profile's name (none:
+ * Superego's own agent, on the machine's default model), and whose choice it is: the project's (picked for it here, or
+ * its own profile named `default`), the user's (picked in Settings, or theirs named `default`), or nobody's (`none`).
+ * `root`: the project, by its folder. `picked`: what's picked for the project here, a name or null for none (unset:
+ * nothing is); `fallback`, what it'd be without that. `yours`: the user's default, wherever (picked, or theirs named
+ * `default`).
+ */
+export type ProfileDefault = {
+  root: string; profile?: string; from: 'project' | 'user' | 'none'
+  picked?: string | null; fallback: { profile?: string; from: 'project' | 'user' | 'none' }
+  yours?: string
+}
+
+/**
  * A profile source as `profile.sources` tells it: where the user's profiles beyond `~/.superego/profiles` come from, a
  * git repo (`git:<host>/<owner>/<repo>[@ref]`, cloned to `~/.superego/sources/<host>/<owner>/<repo>`) or a folder, read
  * in place. Its profiles are its `profiles/<name>/profile.ts`; one whose name an earlier source (or
@@ -319,8 +334,10 @@ export type NewThread = {
   prompt?: string
   /** Files sent with the first message. */
   attachments?: AttachmentRef[]
-  /** The profile to run with; unset takes the folder's default (the project's, else the user's). */
+  /** The profile to run with; unset, the folder's default (`profile.default`: the project's, else the user's). */
   profile?: string
+  /** None, whatever the default: Superego's own agent, on the machine's default model. With the `default-profile` feature. */
+  noProfile?: boolean
   /** The thread starting it, on the same machine. */
   parent?: string
   /**
@@ -484,10 +501,10 @@ export type Methods = {
   'profile.module': { params: ProfileRef & { path: string }; result: { path: string; code: string } }
   'thread.rename': { params: { thread: ThreadId; title: string }; result: null }
   /**
-   * Run a thread with another profile from its next turn: by name, as `profile.list` gives them for its folder; none,
-   * the default there (none of those either: no profile). The one it runs now, or null.
+   * Run a thread with another profile from its next turn: by name, as `profile.list` gives them for its folder; unset,
+   * the default there (`profile.default`); `noProfile`, none. The one it runs now, or null.
    */
-  'thread.setProfile': { params: { thread: ThreadId; profile?: string }; result: ProfileRef | null }
+  'thread.setProfile': { params: { thread: ThreadId; profile?: string; noProfile?: boolean }; result: ProfileRef | null }
   'thread.send': { params: { thread: ThreadId; text: string; attachments?: AttachmentRef[]; requestId?: string; whenBusy?: 'steer' | 'followUp' }; result: { submission: string } }
   /**
    * Stop a thread: its run, and the messages waiting their turn. Yours (a window's, the command line's: no `by` or

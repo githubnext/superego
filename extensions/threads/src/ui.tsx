@@ -7,6 +7,7 @@
 //   setting); with the sidebar hidden, a rail of status glyphs; the key to go anywhere (⌘L) beside its heading, while
 //   pointed at; ⌃T puts the keyboard in it, on the selected thread's row (and again, back in the prompt). A row's title is followed by other extensions' marks (the `thread.badge` slot: a worktree's branch,
 //   say); a right-click on it pins or unpins it, does what extensions add (`thread.menu`), or archives it; on a phone, a swipe pins or archives (swipe.tsx).
+//   A right-click on a project's heading picks the profile its new threads start with on its machine (profile.setDefault).
 //   Extensions' buttons sit in its heading (`sidebar.heading`). Narrowed by an extension (`superego.sidebarFilter`), it
 //   shows what that lets through, its heading what the narrowing calls itself, and at its end what it hides instead of
 //   the archived. Pinned rows are dragged to reorder them, and a
@@ -20,10 +21,10 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  call, defineAction, defineUiExtension, fold, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
+  call, defineAction, defineUiExtension, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
-import { rollup, statusLabel, statusShape, unread, type StatusShape, type ThreadInfo } from '@superego/protocol'
+import { rollup, statusLabel, statusShape, unread, type ProfileDefault, type ProfileInfo, type StatusShape, type ThreadInfo } from '@superego/protocol'
 import { ArchiveIcon, CaretRightIcon, FolderSimpleIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
 import './styles.css'
 import { ago } from './ago.ts'
@@ -134,16 +135,18 @@ function Threads() {
       {sidebar.pinned.length > 0 && <Pinned section={shown.pinned} where={whereThread} />}
       {shown.projects.map(({ project, ...section }) => (
         <section key={project.key} className={`threads-project ${project.machine.state !== 'connected' ? 'is-stale' : ''} ${section.folded ? 'is-folded' : ''}`}>
-          <div className="threads-project__head" onKeyDown={foldKeys(section, setFold)}>
-            <span className="threads-project__icon" aria-hidden><FolderSimpleIcon size={14} /></span>
-            <button className="threads-project__name" title={project.root} onClick={() => showProject({ select, lastThread }, project)}>
-              {project.name}
-              {where(project) && <em>{where(project)}</em>}
-              {project.machine.remote && <MachineDrift machine={project.machine} />}
-            </button>
-            <Caret {...section} label={project.name} section />
-            <NewThreadButton label={`New thread in ${project.name}`} machine={project.machine} cwd={project.root} />
-          </div>
+          <ProjectMenu project={project}>
+            <div className="threads-project__head" onKeyDown={foldKeys(section, setFold)}>
+              <span className="threads-project__icon" aria-hidden><FolderSimpleIcon size={14} /></span>
+              <button className="threads-project__name" title={project.root} onClick={() => showProject({ select, lastThread }, project)}>
+                {project.name}
+                {where(project) && <em>{where(project)}</em>}
+                {project.machine.remote && <MachineDrift machine={project.machine} />}
+              </button>
+              <Caret {...section} label={project.name} section />
+              <NewThreadButton label={`New thread in ${project.name}`} machine={project.machine} cwd={project.root} />
+            </div>
+          </ProjectMenu>
           {!section.folded && <ProjectSpaces machine={project.machine.id} root={project.root} />}
           {section.rows.length > 0 && (
             <List>
@@ -532,6 +535,64 @@ function ArchivedRow({ machine, thread }: { machine: MachineEntry; thread: Threa
       <span className="threads-archived__title">{thread.title}</span>
       <em className="threads-archived__where">{thread.project.name}{machine.id !== 'local' && <> · <MachineName machine={machine} /></>}</em>
     </ListItem>
+  )
+}
+
+/** A project's pick of none for its default profile, as the menu's radio has it (no profile's name has a slash). */
+const NO_PROFILE = '/none'
+/** The menu's radio for unpicked: what it'd be without a pick. */
+const UNPICKED = ''
+
+/**
+ * A project's heading's right-click (a long press): the profile its new threads start with on its machine. Unpicked, its
+ * own named default, else yours; or none, or any profile there. Asked of its machine as it opens.
+ */
+function ProjectMenu({ project, children }: { project: Project; children: ReactNode }) {
+  const dispatch = useDispatch()
+  const [said, setSaid] = useState<{ profiles: ProfileInfo[]; now: ProfileDefault } | { error: string }>()
+  const machine = project.machine.id
+  const can = has(project.machine, 'default-profile') && project.machine.state === 'connected'
+  const ask = () => {
+    setSaid(undefined)
+    Promise.all([
+      dispatch('profile.list', { cwd: project.root }, { machine, source: 'threads' }),
+      dispatch('profile.default', { cwd: project.root }, { machine, source: 'threads' }),
+    ]).then(([profiles, now]) => setSaid({ profiles: profiles as ProfileInfo[], now: now as ProfileDefault }), (error: Error) => {
+      console.error(`Asking ${project.machine.label} for ${project.name}'s profiles`, error)
+      setSaid({ error: error.message })
+    })
+  }
+  const pick = (value: string) => {
+    const params = value === NO_PROFILE ? { noProfile: true } : value === UNPICKED ? {} : { profile: value }
+    dispatch('profile.setDefault', { project: project.root, ...params }, { machine, source: 'threads' }).then(
+      (now) => setSaid((was) => was && 'profiles' in was ? { ...was, now: now as ProfileDefault } : was),
+      (error: Error) => {
+        console.error(`Picking ${project.name}'s default profile`, error)
+        setSaid({ error: error.message })
+      })
+  }
+  if (!can) return <>{children}</>
+  const now = said && 'now' in said ? said.now : undefined
+  const fallback = now?.fallback
+  return (
+    <ContextMenu.Root onOpenChange={(open) => { if (open) ask() }}>
+      <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+      <ContextMenu.Popup className="threads-project-menu">
+        <Menu.Group>
+          <Menu.GroupLabel>Default profile</Menu.GroupLabel>
+          {!said ? <Menu.Item disabled>Loading…</Menu.Item>
+            : 'error' in said ? <Menu.Item disabled className="threads-project-menu__error">{said.error}</Menu.Item>
+            : (
+              <Menu.RadioGroup value={now!.picked === undefined ? UNPICKED : now!.picked ?? NO_PROFILE} onValueChange={(value) => pick(value as string)}>
+                <Menu.RadioItem value={UNPICKED}>{fallback!.from === 'project' ? 'Its own' : 'Your default'} ({fallback!.profile ?? 'none'})</Menu.RadioItem>
+                <Menu.Separator />
+                {said.profiles.map((p) => <Menu.RadioItem key={p.name} value={p.name}>{p.name}{p.scope === 'user' ? ' (yours)' : ''}</Menu.RadioItem>)}
+                <Menu.RadioItem value={NO_PROFILE}>None</Menu.RadioItem>
+              </Menu.RadioGroup>
+            )}
+        </Menu.Group>
+      </ContextMenu.Popup>
+    </ContextMenu.Root>
   )
 }
 

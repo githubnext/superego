@@ -13,7 +13,7 @@ setup sends it a test request and is done once it answers, or says why it didn't
 - an API key in your environment or shell startup files (`OPENAI_API_KEY` in `~/.zshrc`);
 - Ollama or LM Studio at its default address;
 - Claude Code, installed and signed in (experimental). Choosing it makes Claude Code the default for new threads, on a
-  profile named `claude`, except in a project with a default profile of its own. Not signed in yet: run `claude`, then
+  profile named `claude`, unless you picked a default profile, or the project has one. Not signed in yet: run `claude`, then
   `/login`, and choose Check again.
 
 Or connect another way:

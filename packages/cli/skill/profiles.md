@@ -8,12 +8,23 @@ A profile is what an agent is: a folder with a `profile.ts`, and the files it na
 | `<source>/profiles/<name>/` | yours, from an installed [profile source](#profile-sources) | always |
 | `<project>/.superego/profiles/<name>/` | the project's, for threads in it and below (up to its repository's top) | once [allowed](#allowing) |
 
-A thread takes its profile when it starts and keeps it. Without `-P`, it gets `default`: the project's, else yours,
-else none. A project's profile replaces yours of the same name, unless it `extends` it.
+A thread takes its profile when it starts and keeps it. A project's profile replaces yours of the same name, unless it
+`extends` it. Without `-P`, it gets the folder's default:
+
+1. the project's: picked for it on this machine (`superego profile default <name>`, or a right-click on its heading in
+   the sidebar), else its own profile named `default`
+2. yours: picked in Settings → Profiles (`profile.default`), else yours named `default` (unless the default model is
+   another kind of agent's, Claude Code's, which brings its own profile)
+3. none: Superego's own agent, on the machine's default model
+
+`superego profile default` says which, and whose choice it is; `profile.default` (`cwd?`) answers the same. A project
+is its repository's main checkout (or its folder, outside git), so a worktree's threads take its project's.
 
 ```sh
 superego profile new support           # .superego/profiles/support/profile.ts here, allowed
 superego profile new --user            # ~/.superego/profiles/default
+superego profile default lead --user   # yours: what new threads start with
+superego profile default support       # this project's, on this machine (--none: none; --reset: unpick)
 superego profile types                 # types for this project's existing profiles (--user: yours)
 superego -P support -p "Order 1234?"   # a thread with it
 ```

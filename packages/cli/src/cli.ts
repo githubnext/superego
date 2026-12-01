@@ -27,8 +27,8 @@ import {
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
 import { appEnv, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
 import {
-  AUTH_REJECTED, compareVersions, consentRefused, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
-  type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
+  AUTH_REJECTED, compareVersions, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
+  type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
 } from '@superego/protocol'
 
 export type CliOptions = {
@@ -728,7 +728,7 @@ async function profileTypesCommand(name: string | undefined, values: { machine?:
   })
 }
 
-async function profileCommand(sub: string | undefined, rest: string[], values: { machine?: string; user?: boolean }) {
+async function profileCommand(sub: string | undefined, rest: string[], values: { machine?: string; user?: boolean; none?: boolean; reset?: boolean }) {
   const machine = resolveMachine(values.machine)
   const run = (id: string, params: Record<string, unknown>) => on(machine, (call) => call('action.run', { id, params, exposure: 'cli' }))
   const cwd = machine.config ? undefined : process.cwd()
@@ -792,12 +792,37 @@ async function profileCommand(sub: string | undefined, rest: string[], values: {
     })
   }
   if (sub === 'types') return profileTypesCommand(rest[0], values, run)
+  if (sub === 'default') return defaultProfileCommand(rest[0], values, machine, cwd)
   if (sub === 'allow') {
     const allowed = await run('profile.allow', { ...(cwd ? { cwd } : {}), ...(rest[0] ? { name: rest[0] } : {}) }) as ProfileInfo
     return print(allowed, () => console.log(`Allowed ${allowed.name} (${allowed.dir}) as it is now`))
   }
   if (sub === 'allow-ui' || sub === 'revoke-ui') return profileUiCommand(sub, machine, rest[0])
   throw new RpcError('usage', `Unknown: ${app.id} profile ${sub}`)
+}
+
+/** What a default is, in words: the profile, and whose choice it is. */
+const sayDefault = (d: Pick<ProfileDefault, 'profile' | 'from'>) => `${d.profile ?? 'no profile'}${d.from === 'project' ? " (this project's default)" : d.from === 'user' ? ' (your default)' : ''}`
+
+/**
+ * `profile default`: what new threads here start with, and whose choice it is; `<name>`, pick it for this project
+ * (`--user`, as yours on the machine); `--none`, none for this project; `--reset`, unpick this project's (or yours).
+ */
+async function defaultProfileCommand(name: string | undefined, values: { user?: boolean; none?: boolean; reset?: boolean }, machine: Machine, cwd: string | undefined) {
+  const run = (id: string, params: Record<string, unknown>) => on(machine, (call) => call('action.run', { id, params, exposure: 'cli' }))
+  if (name && (values.none || values.reset)) throw new RpcError('usage', `${app.id} profile default <name> | --none | --reset`)
+  if (values.user) {
+    if (values.none) throw new RpcError('usage', `Yours is a profile, or none picked: ${app.id} profile default --reset --user`)
+    if (name || values.reset) await on(machine, (call) => call('settings.set', { key: DEFAULT_PROFILE_SETTING, value: name ?? null }))
+  } else if (name || values.none || values.reset) {
+    if (!cwd) throw new RpcError('usage', `A project's default is set in it, on its machine; yours there: ${app.id} profile default <name> --user -m <machine>`)
+    await run('profile.setDefault', { project: cwd, ...(name ? { profile: name } : {}), ...(values.none ? { noProfile: true } : {}) })
+  }
+  const now = await run('profile.default', cwd ? { cwd } : {}) as ProfileDefault
+  return print(now, () => {
+    console.log(`New threads${cwd ? ' here' : ''} start with ${sayDefault(now)}`)
+    if (now.picked !== undefined) console.log(`Without this project's pick: ${sayDefault(now.fallback)}. Unpick it: ${app.id} profile default --reset`)
+  })
 }
 
 /** A source as given here: a folder as a path from here made absolute (the daemon has no "here"); git ones and `~/…` as they are. */
@@ -822,8 +847,9 @@ const sayProfile = (p: Chosen) => `Profile ${p.name} (${scopeOf(p)}, ${p.dir})${
 
 /**
  * The profile `extension …` acts on: the one `-P` names (with `--user`, yours), else the one whose folder holds the
- * working directory, else the one a thread here starts with (the project's default before yours). `make`: one to make
- * an extension in, which may not be there yet (the project's default, unless named otherwise or you're in another).
+ * working directory, else the one a thread here starts with (profile.default: the project's before yours). `make`: one
+ * to make an extension in, which may not be there yet (the project's default, else its profile named default, unless
+ * named otherwise or you're in another).
  */
 async function profileHere(values: { profile?: string; user?: boolean }, command: string, make = false): Promise<Chosen> {
   const here = realPath(process.cwd())
@@ -840,8 +866,9 @@ async function profileHere(values: { profile?: string; user?: boolean }, command
   // Yours you're in, a project's of that name or not.
   const yoursHere = mine.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
   const exists = (p: ProfileRef) => existsSync(join(p.dir, 'profile.ts'))
+  const defaults = await on(resolveMachine(undefined), (call) => call('action.run', { id: 'profile.default', params: { cwd: process.cwd() }, exposure: 'cli' })) as ProfileDefault
   if (values.user || (yoursHere && !values.profile)) {
-    const picked = values.profile ? yours(values.profile, 'name') : yoursHere ? chosen(yoursHere, 'folder') : yours('default', 'default')
+    const picked = values.profile ? yours(values.profile, 'name') : yoursHere ? chosen(yoursHere, 'folder') : yours(defaults.yours ?? 'default', 'default')
     if (make || exists(picked)) return picked
   }
   const list = await profiles({})
@@ -854,7 +881,7 @@ async function profileHere(values: { profile?: string; user?: boolean }, command
       // The innermost one you're in.
       const enclosing = list.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
       if (enclosing) return chosen(enclosing, 'folder')
-      const fallback = list.find((p) => p.name === 'default' && (!make || p.scope === 'project'))
+      const fallback = defaults.profile ? list.find((p) => p.name === defaults.profile && (!make || p.scope === 'project')) : undefined
       if (fallback) return chosen(fallback, 'default')
       if (make) return { scope: 'project', name: 'default', dir: join(process.cwd(), '.superego', 'profiles', 'default'), by: 'default' }
     }
@@ -916,7 +943,7 @@ async function extensionCommand(sub: string | undefined, rest: string[], values:
     const machine = resolveMachine(values.machine)
     // Here: the profile as `test` picks it, by its own folder. Elsewhere: by name, as a thread in its default folder would.
     const profile = machine.config ? undefined : await profileHere(values, 'reload')
-    const params = profile ? { cwd: profile.dir, name: profile.name } : { name: values.profile ?? 'default' }
+    const params = profile ? { cwd: profile.dir, name: profile.name } : values.profile ? { name: values.profile } : {}
     const ref = await on(machine, (call) => call('action.run', { id: 'profile.reload', params, exposure: 'cli' })) as ProfileRef
     return print(ref, () => console.log(profile ? `${sayProfile(profile)}\nLoaded it again` : `Loaded ${ref.name} (${ref.dir}) again`))
   }
@@ -1159,7 +1186,7 @@ async function main() {
   const core = {
     machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
     user: { type: 'boolean' }, archived: { type: 'boolean' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
-    all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' },
+    all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' },
     start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
     wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
     'base-url': { type: 'string' }, key: { type: 'string' }, model: { type: 'string', multiple: true },

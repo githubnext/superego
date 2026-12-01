@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
 - Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.

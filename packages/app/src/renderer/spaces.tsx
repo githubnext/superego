@@ -4,17 +4,17 @@
 // window's (state.tsx); with none, the column asks what to start one with. A project's spaces are its own: rows under
 // its heading in the Threads sidebar (`useProjectSpaces`), shown in the Threads section (sections.ts).
 import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
+import { PROJECT_PROFILES, type ThreadInfo } from '@superego/protocol'
 import { ArrowSquareOutIcon, Button, ChatCircleIcon, IconButton, StatusGlyph, TextArea, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { SpaceKind } from './extension-api.ts'
 import { sameSpace, type SpaceAt } from './history.ts'
-import { machine as client } from './client.ts'
+import { machine as client, useValue } from './client.ts'
 import { Contained } from './contained.tsx'
 import { Inspected, spaceInfo } from './inspect.tsx'
 import { useProfileUi } from './profile-ui.ts'
 import { scopeOfEntry, useRegistry, whose, type InProject, type Owned } from './registry.tsx'
-import { projectSpaces, spaceFor } from './lookups.ts'
+import { pickedFor, projectSpaces, spaceFor } from './lookups.ts'
 import { LinkPlace, type LinkPlaceValue } from './links.tsx'
 import { useAllThreads, useMachines, useSelection, useSpace } from './state.tsx'
 import { ThreadBody } from './thread-body.tsx'
@@ -24,8 +24,11 @@ type Space = Owned<SpaceKind & { kind: string }>
 /** What a floating thread covers of a space's right side: its width (340px) and its 12px off the edge (app.css). */
 const FLOATING_COVERS = 352
 
-/** The space kind `at` is of, as this window has it (a project's, of its project), if any. */
-export const useSpaceKind = (at: SpaceAt): Space | undefined => spaceFor(useRegistry(), at)
+/** The space kind `at` is of, as this window has it (a project's, of its project, its default profile's of two), if any. */
+export function useSpaceKind(at: SpaceAt): Space | undefined {
+  const picks = useValue<unknown>(useMachines().find((m) => m.id === at.machine), PROJECT_PROFILES)
+  return spaceFor(useRegistry(), { ...at, picked: pickedFor(picks, at.project) })
+}
 
 /** The space a component draws in, for `useSpaceTitle`. */
 const Drawing = createContext<SpaceAt | undefined>(undefined)
@@ -197,9 +200,10 @@ export type ProjectSpace = {
 export function useProjectSpaces(project: InProject | undefined): ProjectSpace[] {
   const registry = useRegistry()
   const { space } = useSpace()
+  const picks = useValue<unknown>(useMachines().find((m) => m.id === project?.machine), PROJECT_PROFILES)
   if (!project) return []
   const { machine, root } = project
-  return projectSpaces(registry, project).map((kind) => {
+  return projectSpaces(registry, project, pickedFor(picks, root)).map((kind) => {
     const at: SpaceAt = { machine, kind: kind.kind, params: kind.entry ?? {}, project: root }
     return {
       kind: kind.kind, of: kind, title: spaceTitle(kind, at), ...(kind.icon ? { icon: kind.icon } : {}),

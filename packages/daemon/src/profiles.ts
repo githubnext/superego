@@ -173,6 +173,10 @@ export function broughtBy(profile: LoadedProfile, keys: ProfileKeys): { extensio
   }
 }
 
+/**
+ * The name that's a default by convention, at each level of `defaultProfile`: a project's own profile of this name is
+ * its default, and yours is yours, until one is picked.
+ */
 export const DEFAULT_PROFILE = 'default'
 
 /** A path as it really is: symlinks followed, where it exists. */
@@ -238,12 +242,37 @@ export function listProfiles(cwd: string, roots: UserRoot[]): ProfileRef[] {
   return [...own, ...user]
 }
 
-/** The profile a thread in `cwd` starts with: `name` if given, else the default; the project's before the user's. */
-export function findProfile(cwd: string, roots: UserRoot[], name?: string): ProfileRef | undefined {
-  const wanted = name ?? DEFAULT_PROFILE
-  const found = listProfiles(cwd, roots).find((p) => p.name === wanted)
-  if (!found && name) throw new RpcError('not_found', `No profile ${name} for ${cwd}`, { hint: `Make one: superego profile new ${name}` })
+/** The profile named `name` for a thread in `cwd`: the project's before the user's. */
+export function findProfile(cwd: string, roots: UserRoot[], name: string): ProfileRef {
+  const found = listProfiles(cwd, roots).find((p) => p.name === name)
+  if (!found) throw new RpcError('not_found', `No profile ${name} for ${cwd}`, { hint: `Make one: superego profile new ${name}` })
   return found
+}
+
+/**
+ * What a new thread starts with where it names no profile, and whose choice that is. In order: the project's default
+ * (picked for it on this machine, `project`: a name, or null for none; else the project's own profile named
+ * `default`), then the user's (`user`: picked in Settings, else their profile named `default`, unless `kind`, the default
+ * model being another kind of agent's, which brings its own), else none: Superego's own agent on the machine's default
+ * model.
+ */
+export type DefaultProfile = { name?: string; from: 'project' | 'user' | 'none' }
+export function defaultProfile(cwd: string, roots: UserRoot[], picked: { project?: string | null; user?: string | null; kind?: boolean }): DefaultProfile {
+  if (picked.project !== undefined) return picked.project === null ? { from: 'project' } : { name: picked.project, from: 'project' }
+  const named = listProfiles(cwd, roots).find((p) => p.name === DEFAULT_PROFILE)
+  if (named?.scope === 'project') return { name: named.name, from: 'project' }
+  if (picked.user) return { name: picked.user, from: 'user' }
+  return named && !picked.kind ? { name: named.name, from: 'user' } : { from: 'none' }
+}
+
+/** A default's profile for a thread in `cwd`; one that's gone is refused, saying whose default it is and how to pick another. */
+export function findDefault(cwd: string, roots: UserRoot[], picked: DefaultProfile): ProfileRef | undefined {
+  if (!picked.name) return undefined
+  const found = listProfiles(cwd, roots).find((p) => p.name === picked.name)
+  if (found) return found
+  throw new RpcError('not_found', `${picked.from === 'project' ? "This project's" : 'Your'} default profile, ${picked.name}, isn't here`, {
+    hint: picked.from === 'project' ? 'Pick another with superego profile default <name>, or another for this thread.' : 'Pick another in Settings → Profiles, or another for this thread.',
+  })
 }
 
 /** Whether a profile's folder is still there to load: its `profile.ts`. */
@@ -322,6 +351,34 @@ export class Allowances {
     all[ref.dir] = { hash, files }
     await writeAtomic(this.#path, JSON.stringify(all, null, 2) + '\n')
     return hash
+  }
+}
+
+/**
+ * The default profile picked for each project on this machine, by its folder (a repository's main checkout, else the
+ * folder): a profile's name, or null for none. Kept in the daemon's data dir.
+ */
+export class ProjectDefaults {
+  #path: string
+  #picked: Record<string, string | null> | undefined
+  constructor(dataDir: string) { this.#path = join(dataDir, 'project-profiles.json') }
+  async all() {
+    if (this.#picked) return this.#picked
+    const text = await readFile(this.#path, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return '{}'; throw error })
+    try {
+      return this.#picked = JSON.parse(text) as Record<string, string | null>
+    } catch (error) {
+      throw new RpcError('invalid', `${this.#path} isn't JSON: ${(error as Error).message}`, { hint: 'Fix the file (or remove it), then try again.' })
+    }
+  }
+  /** The project's: a name, null for none, undefined when none is picked. */
+  async of(root: string) { const all = await this.all(); return Object.hasOwn(all, root) ? all[root] : undefined }
+  /** Pick one for the project: a name, null for none, undefined to go back to what it'd be without. */
+  async set(root: string, picked: string | null | undefined) {
+    const all = { ...await this.all() }
+    if (picked === undefined) delete all[root]; else all[root] = picked
+    await writeAtomic(this.#path, JSON.stringify(all, null, 2) + '\n')
+    this.#picked = all
   }
 }
 

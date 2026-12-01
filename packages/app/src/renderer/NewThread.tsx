@@ -7,12 +7,12 @@
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
 // offers that kind's models alone: a thread runs on one kind for its whole life.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import type { Attachment, Json, ModelCatalog, ProfileInfo, ThreadInfo } from '@superego/protocol'
+import { PROJECT_PROFILES, type Attachment, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo, type ThreadInfo } from '@superego/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, Dialog, Select } from '@superego/ui'
-import { has, machine as client } from './client.ts'
-import { ProfileSelect } from './profile-pick.tsx'
+import { has, machine as client, useValue } from './client.ts'
+import { NO_PROFILE, profileOf, profileParams, ProfileSelect } from './profile-pick.tsx'
 import { useLocalState } from './local-state.ts'
 import { useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
 import { APP } from '../shared/app-settings.ts'
@@ -105,6 +105,9 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   const [catalog, setCatalog] = useState<ModelCatalog | Failure>()
   const [error, setError] = useState<Failure>()
   const [profiles, setProfiles] = useState<ProfileInfo[] | Failure>()
+  /** What it starts with unless another's picked (profile.default): null where the machine can't say. */
+  const [fallback, setFallback] = useState<ProfileDefault | null>()
+  /** The profile picked: by name, none (`NO_PROFILE`), or null for the default. */
   const [profile, setProfile] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const narrow = useNarrow()
@@ -142,45 +145,68 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
     return () => { live = false }
   }, [machine?.id])
 
-  // The profiles a thread in this folder could start with: at once, then as the folder is typed (a moment after the
-  // last key).
+  // The profiles a thread in this folder could start with, and the one it starts with unless another's picked: at once,
+  // then as the folder is typed (a moment after the last key), and as a project's default is picked anywhere.
   const profilesAsked = useRef(false)
+  /** The machine and folder the profile was last set for. */
+  const pickedIn = useRef<string | undefined>(undefined)
+  const projectDefaults = useValue<Json>(machine, PROJECT_PROFILES)
   useEffect(() => {
     if (!machine) return
     let live = true
     const wait = profilesAsked.current ? 250 : 0
     profilesAsked.current = true
+    const at = cwd.trim() ? { cwd: cwd.trim() } : {}
     const timer = setTimeout(() => {
-      dispatch('profile.list', cwd.trim() ? { cwd: cwd.trim() } : {}, { machine: machine.id, source: 'new thread' })
-        .then((list) => {
+      const says = has(machine, 'default-profile')
+        ? dispatch('profile.default', at, { machine: machine.id, source: 'new thread' }).then((d) => d as ProfileDefault, (e: Error) => {
+          console.error(`Asking for the default profile in ${cwd || 'the home folder'} failed`, e)
+          return null
+        })
+        : Promise.resolve(null)
+      Promise.all([dispatch('profile.list', at, { machine: machine.id, source: 'new thread' }), says])
+        .then(([list, said]) => {
           if (!live) return
           const found = list as ProfileInfo[]
           setProfiles(found)
-          // The profile it started with, while the folder is the one it started in (any, when it named none).
-          setProfile(start.profile && start.profile !== 'default' && (start.cwd === undefined || cwd.trim() === start.cwd) && found.some((p) => p.name === start.profile) ? start.profile : null)
+          setFallback(said)
+          // Once per folder (not as a default's picked meanwhile): the profile it started with, while the folder is the
+          // one it started in (any, when it named none); as the default, when that's the one.
+          const where = `${machine.id}\n${cwd.trim()}`
+          if (pickedIn.current === where) return
+          pickedIn.current = where
+          const keep = start.profile && start.profile !== said?.profile && (start.cwd === undefined || cwd.trim() === start.cwd) && found.some((p) => p.name === start.profile)
+          // Else what's picked already, while there's one of that name here (another kind's, made as it starts).
+          setProfile((now) => keep ? start.profile!
+            : now === null || now === NO_PROFILE || found.some((p) => p.name === now) || agentProfiles.current.includes(now) ? now : null)
         }, (e: Error) => {
           console.error(`Listing the profiles for ${cwd || 'the home folder'} failed`, e)
           if (live) setProfiles({ message: e.message })
         })
     }, wait)
     return () => { live = false; clearTimeout(timer) }
-  }, [machine?.id, cwd])
+  }, [machine?.id, cwd, JSON.stringify(projectDefaults ?? null)])
   const models = catalog && 'models' in catalog ? catalog : undefined
+  /** The profiles other kinds' models start with (Claude Agent's `claude`), for the effect above. */
+  const agentProfiles = useRef<string[]>([])
+  agentProfiles.current = models?.agents?.map((a) => a.profile) ?? []
   const modelsFailed = catalog && !('models' in catalog) ? catalog : undefined
   /** The kind of agent a model is another's (Claude Agent's), with its group. */
   const agentOf = (value: string | null) => value ? models?.agents?.find((a) => a.models.some((m) => m.value === value)) : undefined
   // The machine's default may be another kind's model (Claude Code, picked in setup): with neither a model nor a profile
   // picked, the thread starts on it, with that kind's profile.
   const defaultKind = agentOf(models?.default.model ?? null)
-  const agentModel = agentOf(model) ?? (model === null && profile === null ? defaultKind : undefined)
+  // The profile it runs: picked, or the default's (none: unknown, on a machine that can't say, as no profile).
+  const runs = profileOf(profile, fallback)
+  const agentModel = agentOf(model) ?? (model === null && !runs ? defaultKind : undefined)
   const found = Array.isArray(profiles) ? profiles : undefined
   // The profile another kind's model starts with, listed before it's made (starting makes it).
   const profileList = found && agentModel && !found.some((p) => p.name === agentModel.profile)
     ? [...found, { name: agentModel.profile, scope: 'user' as const, dir: '', allowed: true, agent: agentModel.kind }]
     : found
   const profilesFailed = profiles && !Array.isArray(profiles) ? profiles : undefined
-  const shownProfile = profile ?? agentModel?.profile ?? null
-  const picked = profileList?.find((p) => p.name === (shownProfile ?? 'default'))
+  const shownProfile = !runs && agentModel ? agentModel.profile : profile
+  const picked = profileList?.find((p) => p.name === profileOf(shownProfile, fallback))
   /** The kind of agent the profile picked runs on, when it's another's: its models alone are offered. */
   const pickedKind = picked?.agent
 
@@ -198,7 +224,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   /** Pick a profile; one on another kind than the model's leaves the model to it. */
   const pickProfile = (name: string | null) => {
     setProfile(name)
-    const kind = profileList?.find((p) => p.name === (name ?? 'default'))?.agent
+    const kind = profileList?.find((p) => p.name === profileOf(name, fallback))?.agent
     if (model && agentOf(model)?.kind !== kind) { setModel(null); setThinking(null) }
   }
 
@@ -216,7 +242,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
     try {
       if (allow && picked) await dispatch('profile.allow', { ...(cwd.trim() ? { cwd: cwd.trim() } : {}), name: picked.name }, { machine: machine.id, source: 'new thread' })
       const created = await dispatch('thread.start', {
-        ...(profile ? { profile } : {}),
+        ...profileParams(profile),
         ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
         ...(model ? { model } : {}), ...(thinking && levels.length ? { thinking } : {}),
         ...(text ? { prompt: text } : {}), ...(files.length ? { attachments: files } : {}),
@@ -291,7 +317,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
           <div className="new-thread__how">
             <Field name="profile" label="Profile">
               {profileList
-                ? <ProfileSelect profiles={profileList} value={shownProfile} onChange={pickProfile} />
+                ? <ProfileSelect profiles={profileList} fallback={fallback} value={shownProfile} onChange={pickProfile} />
                 : <Select aria-label="Profile" options={[]} value={null} nullLabel={profiles ? 'Unavailable' : 'Loading…'} disabled onChange={() => {}} />}
             </Field>
             <Field name="model" label="Model">

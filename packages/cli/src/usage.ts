@@ -50,6 +50,10 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
         use: 'profile types [name] [--user]', does: `Give this project's profiles (or one, or yours) types for an editor: a tsconfig.json,\nand node_modules linked to this computer's ~/.${id}/types`,
         options: [user],
       },
+      {
+        use: 'profile default [name] [--none] [--reset] [--user]', does: "Which profile new threads here start with; pick one for this project (or yours, with --user),\nnone for it, or --reset to unpick",
+        options: [user], examples: [`${id} profile default lead --user`, `${id} profile default support`],
+      },
       { use: 'profile allow [name]', does: "Let this project's profile run (again, after it changed)" },
       { use: 'profile allow-ui <name|dir> -m <machine>', does: "Let that machine's profile UI run in this computer's window, as it is now" },
       { use: 'profile revoke-ui <name|dir> -m <machine>', does: 'Stop it running here' },

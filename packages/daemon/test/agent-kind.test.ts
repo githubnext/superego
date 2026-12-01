@@ -266,6 +266,17 @@ it("checks another kind's default each time: refused while that kind can't run, 
     const own = await runsOn({ cwd: project })
     expect(own.profile).toMatchObject({ name: 'default', scope: 'project' })
     expect(own.status.msg).toMatch(/^echo: /)
+
+    // Yours named default doesn't stand in for it; one you pick does.
+    mkdirSync(join(dir, 'profiles', 'default'), { recursive: true })
+    writeFileSync(join(dir, 'profiles', 'default', 'profile.ts'), 'export default {}\n')
+    mkdirSync(join(dir, 'profiles', 'lead'), { recursive: true })
+    writeFileSync(join(dir, 'profiles', 'lead', 'profile.ts'), 'export default {}\n')
+    expect((await runsOn({})).status.msg).toBe('Echo: Hi')
+    await peer.call('settings.set', { key: 'profile.default', value: 'lead' })
+    const picked = await runsOn({})
+    expect(picked.profile).toMatchObject({ name: 'lead', scope: 'user' })
+    expect(picked.status.msg).toMatch(/^echo: /)
   } finally {
     delete process.env.SUPEREGO_MODEL
     socket.destroy(); server.close(); await daemon.close(); await rm(dir, { recursive: true, force: true })

@@ -71,8 +71,8 @@ it("offers Claude Agent's models in the New thread dialog, and starts a thread o
   expect(rows()).toEqual(expect.arrayContaining(['Opus', 'Sonnet', 'Haiku']))
   $$('.model-picker__item').find((row) => row.textContent === 'Sonnet')!.click()
   await ui!.until(() => $('.new-thread [aria-label="Model"]')?.textContent === 'Claude Agent · Sonnet', 'Sonnet picked')
-  // The profile that runs on it is picked with it.
-  expect($<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')?.value ?? $('.new-thread [aria-label="Profile"]')?.textContent).toContain('claude')
+  // The profile that runs on it is picked with it (once the folder's profiles are listed).
+  await ui!.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')?.value === 'claude', 'the claude profile picked')
   $$('.new-thread__foot button').find((b) => b.textContent?.startsWith('Start'))!.click()
   // It asks for that model with that profile (a happy-dom test can't load a profile's module, so the daemon's side,
   // starting it, is daemon.test.ts's).

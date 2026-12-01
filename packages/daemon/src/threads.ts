@@ -4,14 +4,14 @@
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { basename, dirname } from 'node:path'
+import { basename } from 'node:path'
 import { InboxDoc, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState } from '@earendil-works/pi-durable'
 import { deriveStatus, linkTo, MESSAGE_ENTRY, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superego/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
-import { git } from './git.ts'
+import { checkoutOf } from './git.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { titleOf } from './names.ts'
 import type { ProfileHost } from './profile-host.ts'
@@ -26,14 +26,6 @@ type Usage = { cost?: { total?: number } }
 /** Everything a thread spent: every model's answers and every tool's own usage. */
 const costOf = (usage: { models?: Record<string, Usage>; tools?: Record<string, Usage> } | undefined) =>
   usage && [...Object.values(usage.models ?? {}), ...Object.values(usage.tools ?? {})].reduce((sum, u) => sum + (u.cost?.total ?? 0), 0)
-
-/** The repository `dir` is in: its checkout's top, and the project it belongs to (the main checkout, for a worktree). */
-async function checkoutOf(dir: string): Promise<{ top: string; root: string } | undefined> {
-  const top = await git(dir, ['rev-parse', '--show-toplevel']).catch(() => undefined)
-  if (!top) return undefined
-  const common = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => '')
-  return { top, root: basename(common) === '.git' ? dirname(common) : top }
-}
 
 /** A pane's params as given: models sometimes send them as a string of JSON, which is taken for what it says. */
 export function paneParams(params: unknown): Json {
@@ -748,30 +740,32 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
    * may move it (a worktree) and give it state.
    */
-  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, parent, options: asked, hidden, by, exposure, from }: ThreadStart) {
+  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, options: asked, hidden, by, exposure, from }: ThreadStart) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
-    // Given neither a model nor a profile, the machine's default: another kind's (Claude Code's, picked in setup) starts
-    // it on that kind, unless the project has a default profile of its own. Refused while that kind can't run here,
-    // never started on another provider instead.
-    const plain = !given && !profileName?.trim() && !hidden
-    const kindDefault = plain && findProfile(dir, profileSources.roots())?.scope !== 'project' ? await agent.kindDefault() : undefined
+    const named = profileName?.trim() || undefined
+    if (named && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
+    // Another kind of agent's model (Claude Agent's): the thread runs on that kind, with a profile of it.
+    const givenKind = given ? await extensions.kindOfModel(given) : undefined
+    // Naming no profile, the folder's default (the project's, else the user's); none for an extension's own thread, which
+    // runs as that extension makes it, whatever profiles say, nor for one started on another kind's model.
+    const fallback = !named && !noProfile && !hidden && !givenKind ? await profiles.defaultRefFor(dir) : undefined
+    // With no model and no profile, the machine's default: another kind's (Claude Code's, picked in setup) starts it on
+    // that kind. Refused while that kind can't run here, never started on another provider instead.
+    const kindDefault = !given && !named && !fallback && !hidden ? await agent.kindDefault() : undefined
     if (kindDefault?.unavailable) throw new RpcError('model_unavailable', kindDefault.unavailable, { hint: 'Pick another model with Set up models.' })
     const ownModel = given ?? kindDefault?.model
-    // Another kind of agent's model (Claude Agent's): the thread runs on that kind, with a profile of it.
-    const modelKind = ownModel ? await extensions.kindOfModel(ownModel) : undefined
+    const modelKind = given ? givenKind : ownModel ? await extensions.kindOfModel(ownModel) : undefined
     if (ownModel && !modelKind && !agent.catalog().models.some((m) => m.value === ownModel)) throw new RpcError('invalid', `No model ${ownModel} here; sign in to its provider first`)
     if (modelKind && hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${extensions.kindTitle(modelKind)}`)
     // A parent that's there (`not_found` otherwise).
     if (parent) await get(parent)
-    // The project's profile (or the user's) of that name, else the default one there is; checked (and allowed) now.
-    // None for an extension's own thread: it runs as that extension makes it, whatever profiles say. Started on another
-    // kind's model with no profile named, the kind's own; that one made first if need be.
+    // The profile named (the project's of that name, else the user's), else the default; checked (and allowed) now.
+    // Started on another kind's model with no profile named, the kind's own; that one made first if need be.
     const own = modelKind ? extensions.kindProfile(modelKind) : undefined
-    const named = profileName?.trim() || own?.name
-    if (own && named === own.name) await own.make()
-    const ref = hidden ? undefined : findProfile(dir, profileSources.roots(), named)
+    if (own && (named ?? own.name) === own.name) await own.make()
+    const ref = hidden ? undefined : named ? findProfile(dir, profileSources.roots(), named) : own ? findProfile(dir, profileSources.roots(), own.name) : fallback
     const loaded = ref ? await profiles.profileOf(ref) : undefined
     // Its kind of agent, for its whole life: only one that's here.
     const kind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
@@ -1054,11 +1048,12 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
    * (one profile's Claude Agent, the other's Superego's own) only while the thread has no conversation: the two keep
    * different histories. Its own model goes with its kind.
    */
-  async function setProfile(id: string, name: string | undefined) {
+  /** Run a thread with profile `name` from its next turn: unset, the default where it is; null, none. */
+  async function setProfile(id: string, name: string | null | undefined) {
     const m = await get(id)
     if (m.meta.owner) throw new RpcError('invalid', `This thread is the ${m.meta.owner} extension's: it runs as that extension makes it`)
     if (m.live?.run) throw new RpcError('busy', 'This thread is working', { hint: 'Change its profile once it finishes.' })
-    const ref = findProfile(m.meta.cwd, profileSources.roots(), name)
+    const ref = name ? findProfile(m.meta.cwd, profileSources.roots(), name) : name === undefined ? await profiles.defaultRefFor(m.meta.cwd) : undefined
     // Checked (and allowed) now, as a new thread's is: a thread isn't left with one it can't run.
     const loaded = ref ? await profiles.profileOf(ref) : undefined
     const kind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined

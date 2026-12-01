@@ -5,15 +5,16 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
-import { bool, GLOBAL_PROFILES, Lifetime, PROFILES_ALLOWED, obj, opt, RpcError, str, type Json, type ProfileRef as Ref } from '@superego/protocol'
+import { bool, DEFAULT_PROFILE_SETTING, GLOBAL_PROFILES, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILES, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
 import { describeProfile } from './extension-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, findProfile, hashProfile, isGlobal, isProfileDir, listProfiles, loadProfile, profileModule, shadowing, type LoadedProfile, type ProfileDaemonExtension,
-  type ProfileRef,
+  allUserProfiles, broughtBy, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isGlobal, isProfileDir, listProfiles, loadProfile, profileModule,
+  ProjectDefaults, shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
+import { projectRootOf } from './git.ts'
 import type { Threads } from './threads.ts'
 
 /**
@@ -208,6 +209,54 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     })()
   }
 
+  // The default profile: the user's (a setting, in Settings → Profiles), and each project's on this machine
+  // (PROJECT_PROFILES, for the window), over the profiles named `default` (see defaultProfile).
+  const projectDefaults = new ProjectDefaults(host.options.dataDir)
+  const setProjects = host.values.core(PROJECT_PROFILES, {})
+  const publishProjects = () => projectDefaults.all().then((all) => setProjects(all), (error: Error) => {
+    console.error(`Reading the projects' default profiles: ${error.message}`)
+  })
+  void publishProjects()
+  /** What a new thread in `dir` starts with where it names no profile, and whose choice that is. */
+  async function defaultFor(dir: string): Promise<ProfileDefault> {
+    const root = await projectRootOf(dir)
+    const roots = profileSources.roots()
+    const user = settings.get<string | null>(DEFAULT_PROFILE_SETTING)
+    const kind = Boolean(host.agent.kindModel())
+    const picked = await projectDefaults.of(root)
+    const said = ({ name, from }: ReturnType<typeof defaultProfile>) => ({ ...(name ? { profile: name } : {}), from })
+    const fallback = said(defaultProfile(dir, roots, { user, kind }))
+    const yours = user ?? (!kind && userProfiles(roots).some((p) => p.name === DEFAULT_PROFILE) ? DEFAULT_PROFILE : undefined)
+    return {
+      root, ...(picked === undefined ? fallback : said(defaultProfile(dir, roots, { project: picked, user, kind }))), ...(picked !== undefined ? { picked } : {}), fallback,
+      ...(yours ? { yours } : {}),
+    }
+  }
+  /** The profile a new thread in `dir` starts with where it names none: refused, saying so, when that one's gone. */
+  async function defaultRefFor(dir: string): Promise<ProfileRef | undefined> {
+    const found = await defaultFor(dir)
+    return findDefault(dir, profileSources.roots(), { ...(found.profile ? { name: found.profile } : {}), from: found.from })
+  }
+  router.register(defineAction({
+    id: 'profile.default', title: 'Default profile', expose: ['ui', 'cli', 'outside'],
+    description: "What a thread in `cwd` starts with when it names no profile, and whose choice that is: the project's (picked for it with profile.setDefault, else its own profile named default), the user's (the profile.default setting, else theirs named default), or none.",
+    params: obj({ cwd: opt(str()) }),
+    run: ({ cwd }) => defaultFor(folderOf(cwd)),
+  }))
+  router.register(defineAction({
+    id: 'profile.setDefault', title: "Set a project's default profile", expose: ['ui', 'cli'],
+    description: "Pick the profile new threads in a project start with on this machine (`project`: a folder in it): `profile` by name, as profile.list gives them there; `noProfile`, none; neither, what it'd be without (its own profile named default, else the user's). The user's own default is the profile.default setting.",
+    params: obj({ project: str(), profile: opt(str()), noProfile: opt(bool()) }),
+    async run({ project, profile, noProfile }) {
+      const dir = folderOf(project)
+      const name = profile?.trim() || undefined
+      if (name && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
+      if (name) findProfile(dir, profileSources.roots(), name)
+      await projectDefaults.set(await projectRootOf(dir), name ?? (noProfile ? null : undefined))
+      await publishProjects()
+      return defaultFor(dir)
+    },
+  }))
   router.register(defineAction({
     id: 'profile.list', title: 'List profiles', expose: ['ui', 'cli', 'outside'],
     description: 'The profiles a thread in `cwd` could start with (thread.start\'s `profile`), and whether each may run. `user`: the user\'s own only, whatever the folder: those a project\'s replaces too, and those shadowed by another of theirs (their `problems` say so), the one used first.',
@@ -232,8 +281,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     params: obj({ cwd: opt(str()), name: opt(str()) }),
     async run({ cwd, name }) {
       const dir = folderOf(cwd)
-      const ref = findProfile(dir, profileSources.roots(), name?.trim() || undefined)
-      if (!ref) throw new RpcError('not_found', `No profile in ${dir}`)
+      const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
+      if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to allow.' })
       const hash = await allowances.allow(ref)
       await publishAllowed()
       return { ...ref, hash }
@@ -246,8 +295,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     // extensions torn down and set up again. Fails with why it doesn't load.
     async run({ cwd, name }) {
       const dir = folderOf(cwd)
-      const ref = findProfile(dir, profileSources.roots(), name?.trim() || undefined)
-      if (!ref) throw new RpcError('not_found', `No profile ${name ?? ''} in ${dir}`.replace('  ', ' '))
+      const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
+      if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to load.' })
       await profileOf(ref)
       return ref
     },
@@ -296,8 +345,20 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }))
   // The profiles threads here can start with: the user's, and those of the projects that have threads.
   settings.register({
-    id: 'profiles', title: 'Profiles', order: 75, ui: 'profiles', settings: [],
+    id: 'profiles', title: 'Profiles', order: 75, ui: 'profiles',
     description: 'Your own, and those of the projects you have threads in.',
+    settings: [{
+      key: DEFAULT_PROFILE_SETTING, title: 'Default profile', default: null,
+      description: 'New threads start with it, unless their project has its own.',
+      // Yours; unpicked, yours named default, if you have one (and no other kind of agent is the default model).
+      type: () => {
+        const mine = userProfiles(profileSources.roots())
+        return {
+          type: 'choice', nullable: true, nullLabel: mine.some((p) => p.name === DEFAULT_PROFILE) && !host.agent.kindModel() ? DEFAULT_PROFILE : 'None',
+          options: mine.filter((p) => p.name !== DEFAULT_PROFILE).map((p) => ({ value: p.name, label: p.name, ...(p.source ? { description: p.source } : {}) })),
+        }
+      },
+    }],
     data: async () => {
       const found = new Map<string, ProfileRef>()
       const roots = profileSources.roots()
@@ -310,7 +371,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   })
 
   return {
-    profileOf, partsOf, loadGlobals,
+    profileOf, partsOf, loadGlobals, defaultFor, defaultRefFor,
     /** A thread's profile, if it's loaded yet. */
     loaded: (meta: ThreadMeta) => meta.profile && profiles.get(meta.profile.dir),
     all: () => [...profiles.values()],

@@ -46,9 +46,9 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
   const outsideMayStart = () => settings.get(OUTSIDE_THREADS) === true
   router.register(defineAction({
     id: 'thread.start', title: 'Start a thread (no dialog)', expose: ['ui', 'cli', 'outside'],
-    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more.',
+    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none.',
     params: obj({
-      cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()),
+      cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()), noProfile: opt(bool()),
       parent: opt(str()), options: opt(obj({}, { open: true })),
     }),
     run(params, { exposure, from }) {
@@ -253,9 +253,9 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
   }))
   router.register(defineAction({
     id: 'thread.setProfile', title: "Change the thread's profile", expose: ['ui', 'cli'], ...thread,
-    description: "Run the thread with another profile from its next turn: `profile` by name, as profile.list gives them for its folder; none, the default (if there's none of those, plain Superego). Refused while it runs, for a project's profile not allowed yet (profile.allow), and for one on another kind of agent (Claude Agent's, say) once the thread has a conversation: a thread keeps its kind for its whole life.",
-    params: obj({ thread: str(), profile: opt(str()) }),
-    run: ({ thread: id, profile: name }) => threads.setProfile(id, name?.trim() || undefined),
+    description: "Run the thread with another profile from its next turn: `profile` by name, as profile.list gives them for its folder; unset, the default there (profile.default); `noProfile`, none (plain Superego). Refused while it runs, for a project's profile not allowed yet (profile.allow), and for one on another kind of agent (Claude Agent's, say) once the thread has a conversation: a thread keeps its kind for its whole life.",
+    params: obj({ thread: str(), profile: opt(str()), noProfile: opt(bool()) }),
+    run: ({ thread: id, profile: name, noProfile }) => threads.setProfile(id, noProfile ? null : name?.trim() || undefined),
   }))
   router.register(defineAction({
     id: 'thread.seen', title: 'Mark as seen', expose: ['ui', 'cli'], ...thread,
