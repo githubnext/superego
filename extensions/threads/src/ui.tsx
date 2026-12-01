@@ -24,7 +24,7 @@ import {
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
 import { rollup, statusLabel, statusShape, unread, type StatusShape, type ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
+import { ArchiveIcon, CaretRightIcon, FolderSimpleIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
 import './styles.css'
 import { ago } from './ago.ts'
 import { ThreadCard } from './card.tsx'
@@ -135,6 +135,7 @@ function Threads() {
       {shown.projects.map(({ project, ...section }) => (
         <section key={project.key} className={`threads-project ${project.machine.state !== 'connected' ? 'is-stale' : ''} ${section.folded ? 'is-folded' : ''}`}>
           <div className="threads-project__head" onKeyDown={foldKeys(section, setFold)}>
+            <span className="threads-project__icon" aria-hidden><FolderSimpleIcon size={14} /></span>
             <button className="threads-project__name" title={project.root} onClick={() => showProject({ select, lastThread }, project)}>
               {project.name}
               {where(project) && <em>{where(project)}</em>}
@@ -300,6 +301,7 @@ function Pinned({ section, where }: { section: ShownSection; where(project: Proj
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setGap(undefined)
     }}>
       <div className="threads-project__head" onKeyDown={foldKeys(section, setFold)}>
+        <span className="threads-project__icon" aria-hidden><PushPinIcon size={13} /></span>
         <button className="threads-project__name" onClick={() => setFold([section.fold], !section.folded)}>Pinned</button>
         <Caret {...section} label="Pinned" section />
       </div>

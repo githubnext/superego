@@ -16,7 +16,7 @@
 .threads__actions .superego-icon-button:hover { background: var(--superego-hover); color: var(--superego-text); }
 /* Wide, on the side's ground: "Threads" in the text's colour, and its buttons (an extension's, ···, +) one group on a
    quiet fill, the one pointed at or on a raised key in it. */
-.threads:not(.is-narrow) .threads__head { height: 34px; padding: 0 0 0 7px; margin-bottom: 2px; font-size: var(--superego-text-ui); color: var(--superego-text); }
+.threads:not(.is-narrow) .threads__head { height: 34px; padding: 0 0 0 5px; margin-bottom: 2px; font-size: var(--superego-text-ui); color: var(--superego-text); }
 .threads:not(.is-narrow) .threads__actions { gap: 0; padding: 2px; border-radius: 9px; background: var(--superego-fill); }
 .threads:not(.is-narrow) .threads__actions .superego-icon-button { border-radius: 7px; }
 .threads:not(.is-narrow) .threads__actions .superego-icon-button:is(:hover, .is-on, [data-popup-open]) { background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
@@ -28,8 +28,14 @@
 .threads:not(.is-narrow) .threads-project.is-folded + .threads-project.is-folded { margin-top: 0; }
 .threads-project__head { display: flex; align-items: center; gap: 4px; padding: 0 2px 2px 8px; min-height: 22px; }
 /* Wide, a heading is a line of its own, 28 high: its name, machine and what's folded under it on one baseline. */
-.threads:not(.is-narrow) .threads-project__head { gap: 5px; min-height: 28px; padding: 5px 2px 5px 4px; align-items: baseline; }
-.threads:not(.is-narrow) .threads-project__head > :is(.threads-caret, .threads__new) { align-self: center; }
+.threads:not(.is-narrow) .threads-project__head { position: relative; gap: 5px; min-height: 28px; padding: 5px 2px 5px 4px; align-items: baseline; }
+.threads:not(.is-narrow) .threads-project__head > :is(.threads-caret, .threads__new, .threads-project__icon) { align-self: center; }
+/* Its icon (a folder; a pin for Pinned) in the status column, as a row's status is: the chevron over it while it's
+   folded or pointed at, the icon out of sight meanwhile. Wide only: a phone's drawer has neither. */
+.threads-project__icon { display: none; }
+.threads:not(.is-narrow) .threads-project__icon { display: grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--superego-faint); }
+.threads:not(.is-narrow) .threads-project.is-folded > .threads-project__head > .threads-project__icon { visibility: hidden; }
+@media (hover: hover) { .threads:not(.is-narrow) .threads-project__head:hover > .threads-project__icon { visibility: hidden; } }
 .threads-project__name { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-align: left; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .threads:not(.is-narrow) .threads-project__name { font-size: var(--superego-text-sm); color: var(--superego-text); }
 .threads-project__name em { font-style: normal; font-weight: 400; color: var(--superego-faint); overflow: hidden; text-overflow: ellipsis; }
@@ -64,7 +70,7 @@
 /* A row a level in is set in as a whole, its fill too, so the fill starts where it does. The chevrons, in the status
    column: a heading's before its name (its room kept while it's hidden); a row's over its status while it's folded or
    pointed at, the status out of sight meanwhile. Out of the grid, so a row's own columns stay as they are. */
-.threads:not(.is-narrow) .threads-project__head > .threads-caret { order: -1; margin: 0; }
+.threads:not(.is-narrow) .threads-project__head > .threads-caret { position: absolute; left: 4px; top: 6px; margin: 0; }
 .threads:not(.is-narrow) .threads-row .threads-caret { position: absolute; grid-area: auto; left: 4px; top: 7px; margin: 0; }
 .threads:not(.is-narrow) .threads-row.is-folded:has(.threads-caret) > .superego-list-item__leading { visibility: hidden; }
 @media (hover: hover) { .threads:not(.is-narrow) .threads-row:hover:has(.threads-caret) > .superego-list-item__leading { visibility: hidden; } }
