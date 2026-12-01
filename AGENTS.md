@@ -61,7 +61,7 @@ Each is stopped if it runs too long: smoke, showcase and look after 8 minutes (`
 the app first only when its sources changed. A new package or extension also goes in the root `tsconfig.json`'s
 references, or `pnpm typecheck` skips it.
 
-Never make artificial load to reproduce a flake (`yes`, busy loops, many parallel full runs): this is the user's own machine. Find the race by reading the code, and confirm a fix with a single run.
+Load to reproduce a flake (busy loops, parallel full runs) goes on another machine, not this Mac, which the user works on: workbox (`ssh workbox`, node and pnpm through `zsh -ilc`; never its `~/dev/superego` checkout: a scratch worktree of your own, your commits carried over with `git bundle`, removed after). Keep it bounded, with room left for the work itself, and stop it before you report.
 
 Give any other long-running command a timeout of its own. Never use ImageMagick's `compare -subimage-search` on
 screenshots: it can run for hours.
