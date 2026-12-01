@@ -115,7 +115,7 @@ function Threads() {
   const searching = narrow && query.trim() !== ''
 
   return (
-    <div className={`threads ${ready ? 'is-ready' : ''}`} data-focus-scope onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)}>
+    <div className={`threads ${ready ? 'is-ready' : ''} ${narrow ? 'is-narrow' : ''}`} data-focus-scope onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)}>
       <div className="threads__head">
         <span>{sidebar.narrowed?.by.find((n) => n.title)?.title ?? 'Threads'}</span>
         <GoKeys />
@@ -365,7 +365,7 @@ function ThreadRow({ machine, thread, selected, row, where, className = '', ...d
         <HoverCard card={<ThreadCard machine={machine} thread={thread} {...(row?.folded ? { tucked: row.tucked } : {})} />}>
           <ListItem selected={selected} leading={<span className="threads__lead">{LEADS.has(shape) && <StatusGlyph status={thread.status} quiet={thread.quiet} />}</span>} draggable {...data} data-depth={level}
             {...(row?.fold ? { 'aria-expanded': !row.folded } : {})} onKeyDown={(event) => rowKeys(event, row, setFold)}
-            {...swipe.rowProps} className={`${level ? 'threads-child' : ''} ${row?.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''} ${className}`} {...(level ? { style: { '--depth': level } as CSSProperties } : {})}
+            {...swipe.rowProps} className={`threads-row ${level ? 'threads-child' : ''} ${row?.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''} ${className}`} {...(level ? { style: { '--depth': level } as CSSProperties } : {})}
             onDragStart={(event) => { event.dataTransfer.setData(DRAGGED, JSON.stringify(at)); event.dataTransfer.effectAllowed = 'move' }}
             trailing={(row?.folded && rolledUp([thread, ...row.tucked])) || <RowEnd thread={thread} />}
             onClick={() => select(at)} {...hover}>

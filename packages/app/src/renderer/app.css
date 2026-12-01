@@ -1,6 +1,6 @@
-/* The window: the thread and its panes on the sheet, edge to edge; down the left, over it, the side (the rail and the
-   sidebar) as one panel of glass inset from the window's edges, as macOS draws a sidebar, the window's buttons in it.
-   The title bar runs on across the sheet with no line under it. */
+/* The window: the thread and its panes on sheets, on the window's ground; down the left, the side (the rail and the
+   sidebar), flush to the window's edges and square, on that same ground, the window's buttons in it. The title bar runs
+   on across the window with no line under it: the sheets are the only things raised. */
 /* What holds the app (index.tsx): what steps back behind a phone's sheet. */
 .app__indent { height: 100%; }
 .app { position: relative; display: flex; flex-direction: column; height: 100%; background: var(--behind); overflow: hidden; --behind: var(--superego-bg); }
@@ -11,52 +11,52 @@
    start. None in a browser, nor full screen. */
 .app { --lights: 84px; }
 .app:is(.is-web, .is-full-screen) { --lights: 12px; }
-/* The panel: drawn once behind the rail and the sidebar (and the title bar over them, the window's buttons in its
-   corner), as wide as they are. Folded to the rail it's too narrow for the buttons: it starts under the title bar,
-   which runs on over the sheet, the buttons in clear space at its start, as they are with no sidebar on macOS. */
-/* Its corners against the window's are concentric with them: the window's radius less the inset, the curves parallel.
-   The sheets (a thread's columns, a space) start --sheet-top under the title bar, room for the focus's ring; folded,
-   the panel starts there too, its top in line with theirs. */
+/* The side: drawn once behind the rail and the sidebar (and the title bar over them, the window's buttons in its
+   corner), as wide as they are, flush to the window's top, left and bottom. Its fill is the window's ground, as the
+   title bar's and the sheets' gutters are beside a thread, so the side and the title bar are one chrome; always the
+   ground (not --behind), so in Settings or Home, where the page is the sheet's white, the side still steps off it.
+   Folded to the rail it's too narrow for the buttons: it starts where the sheets do, under the title bar.
+   The sheets (a thread's columns, a space) start --sheet-top under the title bar, room for the focus's ring, inset
+   --side-inset from the window's edges, their corners concentric with the window's (--side-radius). */
 .app:not(.is-narrow) {
   --side-inset: 8px; --side-radius: calc(var(--superego-window-radius) - var(--side-inset)); --sheet-top: 4px;
   --side-width: var(--superego-rail); --side-top: calc(var(--superego-titlebar) + env(safe-area-inset-top, 0px) + var(--sheet-top));
-  /* What it casts on the ground round it: the focus's ring (see Focus), its edge, its shadow. */
-  --side-shadow: var(--side-ring, 0 0 #0000), var(--superego-glass-edge), 0 6px 24px light-dark(rgb(0 0 0 / .07), rgb(0 0 0 / .35));
 }
-.app:not(.is-narrow):is(:has(.app__sidebar > :not(template)), :has(.settings--pane)) { --side-width: calc(var(--superego-rail) + var(--superego-sidebar)); --side-top: var(--side-inset); }
+.app:not(.is-narrow):is(:has(.app__sidebar > :not(template)), :has(.settings--pane)) { --side-width: calc(var(--superego-rail) + var(--superego-sidebar)); --side-top: 0px; }
 .app:not(.is-narrow)::before {
-  content: ''; position: absolute; z-index: 0; top: var(--side-top); left: var(--side-inset); bottom: var(--side-inset); width: calc(var(--side-width) - var(--side-inset)); pointer-events: none;
-  border-radius: var(--side-radius); background: var(--superego-chrome);
-  box-shadow: var(--side-shadow); transition: box-shadow .15s;
+  content: ''; position: absolute; z-index: 0; top: var(--side-top); left: 0; bottom: 0; width: var(--side-width); pointer-events: none;
+  background: var(--superego-ground); box-shadow: var(--side-ring, 0 0 #0000); transition: box-shadow .15s;
 }
 .app__titlebar, .app__body > * { position: relative; z-index: 1; }
 /* The side is quieter than the sheet: its words a notch under the sheet's. Its fills, and the title bar's, are steps of
    the surface they're on (`--on`), in OKLCH: a step toward the middle grey, its hue and chroma kept, so a row lit on a
    tinted theme's side is the side's tint, not a grey wash over it. The same step either way, darker on a light ground
    and lighter on a dark one. */
-.app:not(.is-narrow) :is(.app__rail, .app__sidebar) { --on: var(--superego-chrome); --superego-text: var(--superego-chrome-text); color: var(--superego-text); }
+.app:not(.is-narrow) :is(.app__rail, .app__sidebar) { --on: var(--superego-ground); --superego-text: var(--superego-chrome-text); color: var(--superego-text); }
 .app:not(.is-narrow) :is(.app__titlebar, .app__history) { --on: var(--behind); }
-.app.has-sidebar:not(.is-narrow):has(.app__sidebar > :not(template)) .app__history { --on: var(--superego-chrome); }
+.app.has-sidebar:not(.is-narrow):has(.app__sidebar > :not(template)) .app__history { --on: var(--superego-ground); }
 .app:not(.is-narrow) :is(.app__rail, .app__sidebar, .app__titlebar, .app__history) {
   --superego-hover: oklch(from var(--on) calc(l + clamp(-.028, (.5 - l) * .2, .028)) c h);
   --superego-fill: oklch(from var(--on) calc(l + clamp(-.036, (.5 - l) * .2, .036)) c h);
   --superego-selected: oklch(from var(--on) calc(l + clamp(-.048, (.5 - l) * .3, .048)) c h);
 }
-.app__rail { position: relative; flex: none; width: var(--superego-rail); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0 18px var(--side-inset); -webkit-app-region: drag; }
-.app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
-/* In the rail: the sidebars and Settings (RailButton), the open one lit in the accent on a quiet fill, as a sidebar's
-   icons. A sidebar's button is on whatever is shown in the window (its own `on`): with Settings shown, Settings is. */
+.app__rail { position: relative; flex: none; width: var(--superego-rail); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0 18px; -webkit-app-region: drag; }
+/* Its groups (the sidebars, their threads' dots; the notices and Settings), each in a hairline round it. */
+.app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--superego-line); -webkit-app-region: no-drag; }
+/* In the rail: the sidebars and Settings (RailButton), the open one raised, as the selected row in a sidebar is, its
+   icon in the accent. A sidebar's button is on whatever is shown in the window (its own `on`): with Settings shown,
+   Settings is. */
 .app__rail-button { position: relative; width: 34px; height: 34px; min-height: 34px; border-radius: 10px; color: var(--superego-muted); box-shadow: none; background: none; }
 .app__rail-button:hover { color: var(--superego-text); background: var(--superego-hover); }
-.app__rail-button.is-on { color: var(--superego-accent); background: var(--superego-selected); }
-.app__rail[data-tab="settings"] .app__rail-button.is-on:not(.app__settings) { color: var(--superego-muted); background: none; }
+.app__rail-button.is-on { color: var(--superego-accent); background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
+.app__rail[data-tab="settings"] .app__rail-button.is-on:not(.app__settings) { color: var(--superego-muted); background: none; box-shadow: none; }
 .app__rail .app__rail-button svg { width: 17px; height: 17px; }
 /* The project you're in, its spaces: a group of their own after the app's, between lines (spaces.tsx). */
 /* The notices, wide (rail-notice.tsx): above Settings, a quiet icon with a dot in its tone; quiet (put off), no dot.
    Opened, all it says in a popover beside the rail. */
 .rail-notice { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--superego-muted); -webkit-app-region: no-drag; }
 .rail-notice:hover, .rail-notice.is-open { color: var(--superego-text); background: var(--superego-hover); }
-.rail-notice::after { content: ''; position: absolute; top: 3px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 2px var(--superego-chrome); }
+.rail-notice::after { content: ''; position: absolute; top: 3px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 2px var(--on, var(--superego-chrome)); }
 .rail-notice--accent { --tone: var(--superego-accent); }
 .rail-notice--blocked { --tone: var(--superego-status-blocked); }
 .rail-notice--error { --tone: var(--superego-status-error); }
@@ -64,10 +64,12 @@
 .rail-notice.is-quiet::after { display: none; }
 .rail-notice__popup { width: 260px; padding: 4px; }
 .rail-notice__popup .service-notice { margin: 0; background: none; box-shadow: none; }
-/* The sidebar: in the side's panel beside the rail. Hidden while what's in it shows nothing. A region (its ring: see
-   the end). */
+/* The sidebar: in the side beside the rail. Hidden while what's in it shows nothing. A region (its ring: see the end).
+   Its rows are steps of the ground pointed at; the selected one raised, a sheet of its own, as the thread it opens. */
 .app__sidebar { position: relative; width: var(--superego-sidebar); flex: none; min-height: 0; overflow: auto; padding: 7px 10px 18px 6px; display: flex; flex-direction: column; }
 .app__sidebar:not(:has(> :not(template))) { display: none; }
+.app:not(.is-narrow) .app__sidebar .superego-list-item:hover { background: var(--superego-fill); }
+.app:not(.is-narrow) .app__sidebar .superego-list-item.is-selected { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
 /* Its edge (sidebar-edge.tsx), at the panel's (with it hidden, the rail's): a strip to drag, quiet until it's pointed
    at or dragged, when a line and a grip show on it, as on the panes' handles.
    Dragged short enough to hide it, the sidebar dims. */
@@ -84,7 +86,7 @@
 .app__tools .superego-icon-button:hover { color: var(--superego-text); }
 /* The thread and its panes (or Settings), beside the side. */
 .app__main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
-/* The title bar: past the window's buttons (or, with the list open, past the side's panel), where you are; the
+/* The title bar: past the window's buttons (or, with the list open, past the side), where you are; the
    thread's columns and what it says about itself at the right. With the list open, the panel runs up behind the
    window's buttons, with back and forward at its right edge. */
 .app__titlebar { position: relative; height: var(--superego-titlebar); display: flex; align-items: center; gap: var(--superego-space-3); min-width: 0; padding: 0 12px 0 var(--lights); container-type: inline-size; overflow: hidden; }
@@ -1176,10 +1178,10 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .panes { -webkit-app-region: drag; }
 .panes > * { -webkit-app-region: no-drag; }
 
-/* Wide, the columns are sheets inset on the window's ground, as the side's panel is: room around the row (its foot
+/* Wide, the columns are sheets inset on the window's ground: room around the row (its foot
    and start the side's inset; its top just the focus ring's, --sheet-top, under the title bar), and after each column (GAP in
    pane-layout.ts) the same room, its handle, with a grip that's quiet until it's pointed at or dragged. Each column's
-   corners are the panel's, concentric with the window's (--side-radius). Past the last column, the row's ground. */
+   corners are concentric with the window's (--side-radius). Past the last column, the row's ground. */
 .app:not(.is-narrow):has(.sheet) { --behind: var(--superego-ground); }
 .panes:not(.panes--narrow) { padding: var(--sheet-top) 0 var(--side-inset) var(--side-inset); scroll-padding-inline: var(--side-inset); }
 .panes:not(.panes--narrow) > .panes__column { border-radius: var(--side-radius); }
@@ -1249,27 +1251,18 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .panes:not(.panes--narrow) > .panes__column.is-maximized { inset: var(--sheet-top) var(--side-inset) var(--side-inset); }
 .panes__kept { flex: none; }
 /* The thread kept in view (scrolled): it and its handle stand still at the start, and so does the room before it,
-   between it and the side's panel. The panes pass under the thread's card itself: its handle has no ground of its
+   between it and the side. The panes pass under the thread's card itself: its handle has no ground of its
    own, so a pane shows through it as it goes under, its corners and edge too, and the thread's edge and the shadow it
    casts fall on it. Its grip, quiet over a pane passing, shows only when pointed at or dragged. A soft shadow falls
    from the thread once they've started to. */
 .panes--keep > :is(.panes__column--thread, .panes__gap--thread) { position: sticky; left: 0; z-index: 2; }
 .panes--keep.is-scrolled > .panes__gap--thread:not(:hover, :active)::after { opacity: 0; }
 .panes--keep.is-scrolled > .panes__column--thread { --column-lift: 3px 0 8px light-dark(rgb(0 0 0 / .1), rgb(0 0 0 / .5)); }
-/* That room, the sheet's full height (the row's start padding, --side-inset): the ground as it is there, the side's
-   panel casting on it (its shadow, its ring), so it reads as the ground round the panel above and below. The panel is
-   drawn under the window's body (.app::before), so what covers the panes there covers what it casts too: the room is
-   the ground (::before), and over it a stand-in for the panel in its place (::after), past the sheet's start where the
-   body clips it, casting the panel's --side-shadow into the room only. */
+/* That room, the sheet's full height (the row's start padding, --side-inset): the ground as it is there, so panes
+   scrolled under the thread don't show in it. */
 .app:not(.is-narrow) .sheet:has(> .panes--keep)::before {
   content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: var(--side-inset); pointer-events: none;
   background: var(--superego-ground);
-}
-.app:not(.is-narrow) .sheet:has(> .panes--keep)::after {
-  content: ''; position: absolute; z-index: 1; pointer-events: none; right: 100%; width: calc(var(--side-width) - var(--side-inset));
-  top: calc(var(--side-top) - var(--superego-titlebar) - env(safe-area-inset-top, 0px)); bottom: var(--side-inset);
-  border-radius: var(--side-radius); box-shadow: var(--side-shadow); transition: box-shadow .15s;
-  clip-path: inset(-100vh calc(-1 * var(--side-inset)) -100vh 0);
 }
 /* The mat (pane-mat.tsx): the room beside a thread with no pane open, laid out as a pane would be, drawn as Tremolo's
    cutting mat on the window's ground: 14px cells, 70px divisions, .75px lines at .7, plain 20px rulers in the side's
@@ -1590,7 +1583,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 
 /* Focus: the region holding it (the sidebar, the thread, a pane) wears the ring (--superego-region-ring): wide, round
    its sheet, following its corners, in the room around it, so nothing in it (scrolled text, a page, an editor) can
-   paint over it; the sidebar's is round the side's panel, and its selected row is lit in the accent while it has it.
+   paint over it; the sidebar's is inside the side, flush to the window's edges with no room round it, and its selected
+   row is lit in the accent while it has it.
    Narrow, a region fills the screen, with no room around it: its ring is its own border, always there, clear until
    then, so nothing moves, and outside what's in it, which it clips, so nothing paints over it. Nothing inside a region
    wears a ring of its own, but a small control reached from the keyboard (see @superego/ui's styles).
@@ -1599,7 +1593,9 @@ a.pane-header__url:hover { color: var(--superego-link); }
 :root:not([data-finger]) .panes:not(.panes--narrow) > .panes__column:focus-within { --column-ring: var(--superego-region-ring); }
 /* The sidebar's only once it's worked from the keyboard (:focus-visible): a click in it hands the focus on (a thread
    opened takes it to its prompt), and its ring would show for the moment between the press and that. */
-:root:not([data-finger]) .app:not(.is-narrow):has(.app__sidebar :focus-visible) { --side-ring: var(--superego-region-ring); }
+:root:not([data-finger]) .app:not(.is-narrow):has(.app__sidebar :focus-visible) {
+  --side-ring: inset 0 0 0 1px color-mix(in srgb, var(--superego-ring) 80%, transparent), inset 0 0 0 4px color-mix(in srgb, var(--superego-ring) 22%, transparent);
+}
 :root:not([data-finger]) :is(.app:not(.is-narrow) .app__sidebar:has(:focus-visible), .app.is-narrow .app__sidebar:focus-within) .superego-list-item.is-selected {
   background: color-mix(in srgb, var(--superego-accent) 16%, transparent);
 }

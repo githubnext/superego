@@ -23,6 +23,9 @@
 - Beside its panes, a thread and each pane open at half the window, between 640 and 760px wide; on a wide screen the room past the last pane stays open as the mat.
 - With no pane open, the room beside a thread is a mat where one would open, suggesting what to show there: the thread's pull request, its dev server's page or its changes. Hide it from its corner; Settings → Appearance brings it back.
 - Fix your messages and the pane mat's edge blending into the window in light mode.
+- The sidebar sits flush and flat on the window's background; the selected thread and the open sidebar's rail button are raised like the thread itself, and the rail's buttons sit in outlined groups.
+- Each thread in the sidebar shows its title on one line and what it waits on (or when it was last active) with its marks under it.
+- The Threads heading's buttons are one group, and its ··· menu (sort, pinned, details) shows all the time.
 - Once a thread's pull request is merged, archive the thread in one click: from the merged notice, beside its pull request in the title bar, or in the pull request's pane. Its worktree's branch is deleted with it, squash merges included.
 - A worktree thread whose branch is pushed without a pull request offers "Open pull request", which asks the agent to open one.
 - Wrap long lines in a pull request's Files and in Changes with "Wrap lines" (also in Settings → Appearance).

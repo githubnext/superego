@@ -12,14 +12,18 @@
 .threads__actions { display: flex; align-items: center; gap: 2px; }
 .threads__actions .superego-icon-button { width: 22px; height: 22px; min-height: 22px; box-shadow: none; background: none; color: var(--superego-muted); }
 .threads__actions .superego-icon-button:hover { background: var(--superego-hover); color: var(--superego-text); }
-.threads-menu-trigger { opacity: 0; transition: opacity .1s; }
-.threads-menu-trigger:focus-visible, .threads-menu-trigger[data-popup-open] { opacity: 1; }
-@media (hover: hover) { .threads:hover .threads-menu-trigger { opacity: 1; } }
-@media (hover: none) { .threads-menu-trigger { opacity: 1; } }
+/* Wide, on the side's ground: "Threads" in the text's colour, and its buttons (an extension's, ···, +) one group on a
+   quiet fill, the one pointed at or on a raised key in it. */
+.threads:not(.is-narrow) .threads__head { height: 34px; padding: 0 0 0 8px; margin-bottom: 2px; font-size: var(--superego-text-ui); color: var(--superego-text); }
+.threads:not(.is-narrow) .threads__actions { gap: 0; padding: 2px; border-radius: 9px; background: var(--superego-fill); }
+.threads:not(.is-narrow) .threads__actions .superego-icon-button { border-radius: 7px; }
+.threads:not(.is-narrow) .threads__actions .superego-icon-button:is(:hover, .is-on, [data-popup-open]) { background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
 .threads__empty { padding: var(--superego-space-2) 8px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .threads-project { margin-top: 14px; }
+.threads:not(.is-narrow) .threads-project { margin-top: 20px; }
 .threads-project__head { display: flex; align-items: center; gap: 4px; padding: 0 2px 2px 8px; min-height: 22px; }
 .threads-project__name { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-muted); text-align: left; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.threads:not(.is-narrow) .threads-project__name { font-size: var(--superego-text-sm); color: var(--superego-text); }
 .threads-project__name em { font-style: normal; font-weight: 400; color: var(--superego-faint); overflow: hidden; text-overflow: ellipsis; }
 .threads-project .threads__new { margin-left: auto; width: 20px; height: 20px; min-height: 20px; box-shadow: none; background: none; color: var(--superego-muted); opacity: 0; transition: opacity .1s; }
 .threads-project .threads__new:focus-visible { opacity: 1; }
@@ -40,6 +44,19 @@
    line under the title (app.css). */
 .threads__more { display: contents; }
 .superego-list-item.threads-child { padding-left: calc(8px + var(--depth) * 14px); }
+/* Wide, a thread's row is two lines: its status and title, then, smaller, what it waits on or when, and its marks. A
+   grid: the status, the title (over the end's column too), a pin or a fold's caret; under the title, the end, then the
+   marks. (The phone's drawer lays its rows out in app.css.) */
+.threads:not(.is-narrow) .threads-row { height: auto; min-height: 40px; display: grid; grid-template-columns: 18px auto minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 1px 6px;
+  padding: 5px 8px 5px calc(6px + var(--depth, 0) * 14px); line-height: 1.3; }
+.threads:not(.is-narrow) .threads-row .superego-list-item__leading { grid-area: 1 / 1; justify-self: center; }
+.threads:not(.is-narrow) .threads-row .superego-list-item__body { display: contents; }
+.threads:not(.is-narrow) .threads-row .threads__title { grid-area: 1 / 2 / 2 / 4; font-weight: 500; white-space: nowrap; }
+.threads:not(.is-narrow) .threads-row .threads__title.is-unread { font-weight: 650; }
+.threads:not(.is-narrow) .threads-row :is(.threads__pin, .threads-caret) { grid-area: 1 / 4; justify-self: end; }
+.threads:not(.is-narrow) .threads-row .superego-list-item__trailing { grid-area: 2 / 2; justify-self: start; font-size: var(--superego-text-xs); color: var(--superego-muted); }
+.threads:not(.is-narrow) .threads-row .threads__more { grid-area: 2 / 3 / 3 / 5; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); }
+.threads:not(.is-narrow) .threads-row .threads-pinned__where::before { content: '· '; }
 /* A machine that isn't connected: its rows the last thing known, at half strength, their spinners still. */
 .threads-project.is-stale .superego-list-item, .threads-project.is-stale .threads-project__name { opacity: .5; }
 /* Folding: a caret after a section's name or a thread's title, shown on hover and while folded (pointing right); folded,
@@ -72,14 +89,14 @@
 .threads-rail__sidebar-column { transform: translateX(-48px); transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
 .threads-rail__sidebar.is-open .threads-rail__sidebar-column { transform: none; }
 @media (prefers-reduced-motion: reduce) { .threads-rail__sidebar, .threads-rail__icon, .threads-rail__sidebar-column { transition: none; } }
-.threads-rail__badge { position: absolute; right: 9px; top: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--superego-status-done); box-shadow: 0 0 0 2px var(--superego-chrome); }
+.threads-rail__badge { position: absolute; right: 9px; top: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--superego-status-done); box-shadow: 0 0 0 2px var(--on, var(--superego-chrome)); }
 .threads-rail__badge--blocked { background: var(--superego-status-blocked); }
 .threads-rail__badge--error { background: var(--superego-status-error); }
 .threads-rail { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 2px 0; max-height: 50vh; overflow-y: auto; scrollbar-width: none; }
 .threads-rail__group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .threads-rail__dot { width: 26px; height: 20px; flex: none; border-radius: 6px; border: 0; background: none; display: grid; place-items: center; padding: 0; color: inherit; font-size: 12px; }
 .threads-rail__dot:hover { background: var(--superego-hover); }
-.threads-rail__dot.is-on { background: var(--superego-selected); }
+.threads-rail__dot.is-on { background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
 .threads-rail__dot.is-stale { opacity: .4; }
 /* Between groups (the pinned, each project's): room, not a line; the dots within one sit closer. */
 .threads-rail__sep { height: 0; margin: 4px 0; }
