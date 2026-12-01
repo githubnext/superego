@@ -6,17 +6,19 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { asked, checkAsks, createSitePermissions, fileStore, originOf, type AnswerStore } from '../src/main/site-permissions.ts'
 import { askText, permissionName, wants } from '../src/shared/site-permissions.ts'
-import type { PermissionAsk, SitePermissions } from '../src/shared/bridge.ts'
+import type { AgentSites, PermissionAsk, SitePermissions } from '../src/shared/bridge.ts'
 
 const OKTA = 'https://okta.example.com'
 
-function setUp(initial: SitePermissions = {}) {
+function setUp(initial: SitePermissions = {}, initialAgent: AgentSites = {}) {
   let saved = initial
+  let agent = initialAgent
   const store: AnswerStore = { load: () => saved, save: (answers) => { saved = answers } }
+  const agentStore: AnswerStore<AgentSites> = { load: () => agent, save: (sites) => { agent = sites } }
   const asking = new Map<string, PermissionAsk | undefined>()
   const changed = vi.fn()
-  const sites = createSitePermissions<string>({ store, asking: (view, ask) => asking.set(view, ask), changed })
-  return { sites, asking, changed, saved: () => saved }
+  const sites = createSitePermissions<string>({ store, agentStore, asking: (view, ask) => asking.set(view, ask), changed })
+  return { sites, asking, changed, saved: () => saved, agent: () => agent }
 }
 
 describe('what a page is asked about', () => {
@@ -145,11 +147,33 @@ describe("a site's permissions", () => {
 
   it("drops the agent's use of a site kept under a key broader than a site (an older rule's): asked again", () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { sites } = setUp({ 'up.railway.app': { agent: 'granted' }, 's3.amazonaws.com': { agent: 'granted' }, 'github.com': { agent: 'granted' }, [OKTA]: { camera: 'granted' } })
-    expect(Object.keys(sites.list())).toEqual(['github.com', OKTA])
-    expect(sites.agentAllowed('up.railway.app')).toBe(false)
-    expect(sites.agentAllowed('github.com')).toBe(true)
+    const { sites } = setUp({}, { local: ['up.railway.app', 's3.amazonaws.com', 'github.com'], box: ['up.railway.app'] })
+    expect(sites.agentAllowed('local', 'up.railway.app')).toBe(false)
+    expect(sites.agentAllowed('local', 'github.com')).toBe(true)
+    expect(sites.agentSites()).toEqual({ local: ['github.com'] })
     expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
+  })
+
+  it("keeps the agent's sites by machine: one machine's never another's, and older ones this computer's", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // Kept before grants were a machine's: among a site's answers, which only this computer's threads could make.
+    const legacy = { 'github.com': { agent: 'granted' }, 'up.railway.app': { agent: 'granted' }, [OKTA]: { camera: 'granted' } } as unknown as SitePermissions
+    const { sites, saved, agent, changed } = setUp(legacy)
+    expect(saved()).toEqual({ [OKTA]: { camera: 'granted' } })
+    expect(agent()).toEqual({ local: ['github.com'] })
+    expect(sites.agentAllowed('local', 'github.com')).toBe(true)
+    expect(sites.agentAllowed('box', 'github.com')).toBe(false)
+    // Another machine's grant is its own.
+    sites.allowAgent('box', 'linear.app')
+    expect(sites.agentAllowed('box', 'linear.app')).toBe(true)
+    expect(sites.agentAllowed('local', 'linear.app')).toBe(false)
+    expect(agent()).toEqual({ local: ['github.com'], box: ['linear.app'] })
+    expect(changed).toHaveBeenCalledOnce()
+    expect(() => sites.allowAgent('box', 'up.railway.app')).toThrow(/Not a site/)
+    sites.forgetAgent('box', 'linear.app')
+    expect(agent()).toEqual({ local: ['github.com'] })
+    expect(sites.agentAllowed('box', 'linear.app')).toBe(false)
     error.mockRestore()
   })
 })

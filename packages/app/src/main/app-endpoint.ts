@@ -2,7 +2,7 @@
 // extensions declare), the desktop's methods (shared/bridge.ts's AppHandlers), and the app's actions, served under
 // their ids like a daemon's.
 import { dialog, shell } from 'electron'
-import { arr, bool, defineAction, lit, nullable, num, obj, opt, RpcError, str, union, unknown, type AppConfig, type Json, type Router } from '@superego/protocol'
+import { arr, bool, defineAction, grantableSite, lit, nullable, num, obj, opt, RpcError, str, union, unknown, type AppConfig, type Json, type Router } from '@superego/protocol'
 import { declaredSpec, serveSettings, type SettingsRegistry } from '@superego/settings'
 import type { AppHandlers } from '../shared/bridge.ts'
 import type { LayoutView } from '../shared/layout.ts'
@@ -99,8 +99,11 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
   windows: () => Pick<Windows, 'all'>
   settings: SettingsRegistry
   cli: ReturnType<typeof commandLine>
-  /** What sites in Browser panes may use: forgotten from Settings. Granted only in a page's pane, never by an action. */
-  sites: Pick<SitePermissionsHandle<unknown>, 'forget'>
+  /**
+   * What sites in Browser panes may use: forgotten from Settings. Granted only in a page's pane, never by an action; and
+   * the agent's sites, by the user's "Always allow" in a window (a consent action).
+   */
+  sites: Pick<SitePermissionsHandle<unknown>, 'forget' | 'allowAgent' | 'forgetAgent'>
   service: Pick<Service, 'state' | 'act'>
   updates: Pick<AppUpdates, 'state' | 'check' | 'install'>
   /** Move the app to Applications, when macOS runs it from a temporary copy (translocation.ts); unset otherwise. */
@@ -142,6 +145,22 @@ export function registerAppActions(router: Router<AppActionContext>, { app: appC
     id: 'app.sites.forget', title: 'Forget what a site may use', runs: 'app', expose: ['ui'],
     params: obj({ origin: str() }),
     run({ origin }) { sites.forget(origin); return null },
+  }))
+  router.register(defineAction({
+    id: 'app.sites.allowAgent', title: 'Let the agent use a site in every thread of a machine', runs: 'app', expose: ['ui'],
+    // The user's "Always allow", in a window: never a daemon's, an extension's or an agent's to give.
+    consent: true,
+    params: obj({ machine: str(), site: str() }),
+    run({ machine, site }) {
+      if (!grantableSite(site)) throw new RpcError('invalid_params', `Not a site the agent can be let use: ${site}`)
+      sites.allowAgent(machine, site)
+      return null
+    },
+  }))
+  router.register(defineAction({
+    id: 'app.sites.forgetAgent', title: 'Forget that the agent may use a site', runs: 'app', expose: ['ui'],
+    params: obj({ machine: str(), site: str() }),
+    run({ machine, site }) { sites.forgetAgent(machine, site); return null },
   }))
   router.register(defineAction({
     id: 'service.act', title: 'Restart the daemon', runs: 'app', expose: ['ui'],

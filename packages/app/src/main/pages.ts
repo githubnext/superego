@@ -2,9 +2,9 @@
 // through DevTools commands its daemon sends (`page.drive`, protocol/pages.ts), in the user's sight. The app holds the
 // page, so the rules are kept here, whatever extension asks:
 //
-// - Which page: the one of the thread's pane on the machine asking, in a window, placed. Acting in it or taking it
-//   somewhere also needs it in the user's sight (nothing of the window's over it, not scrolled partly away): asked to
-//   be brought into view first (its pane brought forward and scrolled to, in the thread shown), refused if it isn't.
+// - Which page: the one of the thread's pane on the machine asking, wherever it is. Acting in it or taking it somewhere
+//   asks for it in the user's sight first (its pane brought forward and scrolled to, in the thread shown), once; not
+//   coming, it's used out of sight, as one no window has is, and the app says so (`inSight`, `sight`).
 // - Which commands: PAGE_COMMANDS. Script in worlds the session made (`Page.createIsolatedWorld`), on objects it was
 //   handed there; and, deliberately, `Runtime.evaluate` in a page's own world (its default context, in a frame on
 //   this computer or its network: `localTo`) for a value alone, with nothing beyond the page's own powers
@@ -51,7 +51,7 @@
 // session's, and a still's (`hold` / `release`, for web-views.ts's screenshot fallback). DevTools itself coexists.
 import type { WebContents } from 'electron'
 import {
-  AGENT_MARKS, attributesOf, grantableSite, clipboardKey, isLoopback, KEY_COMMANDS, localPage, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, secretField, siteOf,
+  AGENT_MARKS, attributesOf, grantableSite, clipboardKey, KEY_COMMANDS, localPage, loopbackOf, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, secretField, siteOf,
   type Json, type PageBlocked, type UploadRefusal, type PageDialogInfo, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite, type RpcPeer,
 } from '@superego/protocol'
 import { artifactUrl, type Driving, type PageDialog, type PageDialogAnswer, type WebViewEvent, type WebViewPane, type WebViewPartition } from '../shared/bridge.ts'
@@ -60,13 +60,13 @@ import { artifactUrl, type Driving, type PageDialog, type PageDialogAnswer, type
 export const COMMAND_TIMEOUT = 10_000
 /** How long after a dispatched mouse event its echo may still come (`before-mouse-event`), not counted as the user's. */
 const ECHO_MS = 100
-/** How long a page out of the user's sight has to come into it, asked to, before acting in it is refused. */
+/** How long a page out of the user's sight has to come into it, asked to, before it's used out of sight. */
 export const REVEAL_MS = 1_500
 /** The world the app reads the page from itself (where the focus is): never a session's. */
 const APP_WORLD = 'superego-pages'
 /** The isolated world (Electron's numbering) the app clears a session's marks from. */
 const MARKS_WORLD = 1002
-/** The commands that act in the page or take it somewhere: only in the user's sight. */
+/** The commands that act in the page or take it somewhere: the page asked into the user's sight first. */
 const IN_SIGHT = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText', 'Page.navigate', 'Page.reload', 'Page.navigateToHistoryEntry', 'DOM.setFileInputFiles'])
 /** How long the user's yes to an upload holds, for the step to try it again. */
 const UPLOAD_GRANT_MS = 60_000
@@ -190,7 +190,7 @@ type Entry = HostedPage & {
   session?: Session
   /** Driven where no window draws it, as last told (the session, and the app's list of such pages). */
   unseenNow?: boolean
-  /** Asked to come into sight while no pane drew it, and it didn't: used out of sight until its pane draws it. */
+  /** Asked to come into sight, and it didn't: used out of sight until it comes into sight. */
   unrevealed?: boolean
   /** The user took it over: theirs until they hand it back. */
   taken?: boolean
@@ -223,20 +223,19 @@ type Box = { x: number; y: number; width: number; height: number }
 
 export type Pages = ReturnType<typeof createPages>
 
-/** The sites the user let the agent use in every thread (Settings → Site permissions), kept with the app's. */
-export type AgentSites = {
-  always(site: string): boolean
-  /** "Always allow": kept. */
-  allowAlways(site: string): void
-}
+/**
+ * The sites the user let the agent use in every thread of a machine (Settings → Site permissions), kept with the app's:
+ * made only by their "Always allow" in a window here (`app.sites.allowAgent`), never by a daemon.
+ */
+export type AlwaysSites = { always(machine: string, site: string): boolean }
 
 export type PagesOptions = {
   /** The platform the pages run on: a middle click pastes the selection on Linux. */
   platform?: NodeJS.Platform
   /** How long a page out of sight has to come into it (REVEAL_MS). */
   revealMs?: number
-  /** The sites the agent may use always. None: none. */
-  sites?: AgentSites
+  /** The sites the agent may use always, by machine. None: none. */
+  sites?: AlwaysSites
   /** Other machines' addresses (forwards.ts). None: only this computer's threads' pages, its own loopback theirs. */
   addresses?: PageAddresses
   /** The pages driven where no window draws them changed (`unseen()`): the menu bar says so. */
@@ -256,20 +255,30 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   /**
    * Whether a page here at `url` is local to `machine` (the thread's): on this computer or its network for this
    * computer's threads; for another machine's, its own `localhost` (forwarded here) or a network's, but never this
-   * computer's own loopback, which isn't that machine's.
+   * computer itself (its loopback however spelt, its names, its addresses: `Forwards.back`'s rule), which isn't that
+   * machine's.
    */
-  const localFor = (machine: string, url: string) => {
-    if (!localPage(url)) return false
-    if (!addresses) return true
-    return !isLoopback(URL.parse(url)?.hostname.replace(/^\[|\]$/g, '') ?? '') || addresses.back(machine, url) !== undefined
-  }
+  const localFor = (machine: string, url: string) => localPage(url) && (!addresses || addresses.back(machine, url) !== undefined)
+  /**
+   * `localFor` of an address as `machine` says it (`site`'s): its loopback, however spelt, is its own (forwarded here as
+   * it's used); anything else is said alike here and there.
+   */
+  const localThere = (machine: string, url: string) => localPage(url) && (loopbackOf(URL.parse(url)?.hostname ?? '') !== undefined || localFor(machine, url))
+  /** Why the agent of `machine`'s thread can't use a page here at `url`: this computer's own, not the machine's; else `refusal`'s. */
+  const notLocalTo = (machine: string, url: string) => localPage(url) && !localFor(machine, url)
+    ? new RpcError('not_allowed', `The page is at ${hostOf(url)} on the computer showing it, not on the thread's machine, so the agent can't use it.`, { hint: 'Go to the address on the thread\'s own machine (its localhost) instead.' })
+    : refusal(url, 'The page is')
   /** Whether the user let the agent use the site of `url` in `machine`'s `thread`, or always. */
   const granted = (machine: string, thread: string, url: string) => {
     const site = siteOf(url)
-    return Boolean(site && (grants.get(threadKey(machine, thread))?.has(site) || sites?.always(site)))
+    return Boolean(site && (grants.get(threadKey(machine, thread))?.has(site) || sites?.always(machine, site)))
   }
-  /** Whether the agent may use a page here at `url` in `machine`'s `thread`, without asking: local to it, or of a site allowed. */
-  const allowedIn = (machine: string, thread: string, url: string) => localFor(machine, url) || granted(machine, thread, url)
+  /**
+   * Whether the agent may use a page here at `url` in `machine`'s `thread`, without asking: local to it, or of a site
+   * allowed; never this computer itself for another machine's (a site allowed or not).
+   */
+  const allowedIn = (machine: string, thread: string, url: string) =>
+    localFor(machine, url) || (granted(machine, thread, url) && (!addresses || addresses.back(machine, url) !== undefined))
 
   /** Hold the page's one DevTools attachment (attaching it if nobody does). */
   function hold(contents: WebContents) {
@@ -294,7 +303,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * bar's list). Driven so, it's drawn for the agent there (`unseen`).
    */
   function sight(entry: Entry) {
-    if (entry.placed()) entry.unrevealed = false
+    if (entry.shown()) entry.unrevealed = false
     const unseen = Boolean(entry.session) && !entry.placed()
     if (unseen) entry.unseen(true)
     if (unseen === Boolean(entry.unseenNow)) return
@@ -370,9 +379,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
   /** An address as the session may hear it: whole if it's a local page's, else only its origin. */
   const said = (entry: Entry, url: string) => !url || frameOk(entry, url, true) ? url : originOf(url)
-  const notLocal = (url: string, entry?: Entry) => entry && localPage(url) && !localFor(entry.pane.machine, url)
-    ? new RpcError('not_allowed', `The page is at ${hostOf(url)} on the computer showing it, not on the thread's machine, so the agent can't use it.`, { hint: 'Go to the address on the thread\'s own machine (its localhost) instead.' })
-    : refusal(url, 'The page is')
+  const notLocal = (url: string, entry?: Entry) => entry ? notLocalTo(entry.pane.machine, url) : refusal(url, 'The page is')
   /**
    * A frame the agent may not use, said by its address; one whose address the page's process doesn't know (another
    * site's, run apart) by the only such frame's, if there's one, so the user can be asked about its site.
@@ -677,32 +684,19 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
 
   /**
-   * The page in the user's sight, brought there if it can be (its pane forward and scrolled to, in the thread shown),
-   * when a window draws it. One no window draws (none shows its thread, or none is open) is used unseen, as the app
-   * says (`sight`): the user can't take over a page they can't see, so showing it is what they do instead, from where
-   * the app says it's used (the thread's header, the menu bar).
+   * The page in the user's sight, brought there if it can be: one a window of the user's has but doesn't show (something
+   * of the window's over it, its pane behind another, under a maximized one or scrolled away, its thread not shown) is
+   * asked once to come into sight (its pane forward and scrolled to, in the thread shown); if it doesn't, it's used out
+   * of sight, not asked again until it comes into sight. One in no window of the user's is used out of sight at once.
+   * One rule however it's hidden: the user can't take over a page they can't see, so showing it is what they do
+   * instead, from where the app says it's used (the thread's header, the menu bar).
    */
   async function inSight(entry: Entry) {
-    if (entry.shown()) return
-    // No pane draws it: in a window, its pane may be behind another, or under a maximized one, in the thread shown:
-    // brought forward if so. Else (its thread not shown, no window) it's used out of sight; asked once while it stays so.
-    if (!entry.placed()) {
-      if (entry.unrevealed || !entry.windowed()) return
-      entry.tell({ type: 'reveal' })
-      const until = Date.now() + revealMs
-      while (!entry.placed() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
-      if (!entry.placed()) {
-        entry.unrevealed = true
-        return
-      }
-    }
+    if (entry.shown() || entry.unrevealed || !entry.windowed()) return
     entry.tell({ type: 'reveal' })
     const until = Date.now() + revealMs
-    while (Date.now() < until) {
-      if (entry.shown() || !entry.placed()) return
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    throw new RpcError('not_shown', 'The page isn\'t in the user\'s sight (something of the window\'s is over it, or its pane is behind another or scrolled away), so it isn\'t used.', { hint: 'Ask the user to show the Browser pane.' })
+    while (!entry.shown() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (!entry.shown()) entry.unrevealed = true
   }
 
   /** A command from `session` (to the page, or to its frame run apart `frame`), checked against the rules, then sent. */
@@ -1059,6 +1053,14 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     /** Open a pane's page where the app has none (web-views.ts's way), for `attach`'s `open`. */
     opener(open: PageOpener) { opener = open },
 
+    /**
+     * The app quits: every session ends saying so, before its links close (which would say the daemon went, though it
+     * was the app).
+     */
+    quitting() {
+      for (const entry of pages) end(entry, PAGE_EVENTS.detached, { reason: 'The app quit.' })
+    },
+
     /** The panes whose pages are driven where no window draws them: the menu bar says so, and shows them. */
     unseen(): WebViewPane[] {
       return [...pages].filter((entry) => entry.unseenNow).map((entry) => entry.pane)
@@ -1086,9 +1088,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         const url = open.url !== undefined ? await inward(open.url) : open.path !== undefined ? artifactUrl(machine, thread, open.path) : 'about:blank'
         const partition: WebViewPartition = open.url === undefined && open.path !== undefined ? 'artifact' : 'browser'
         if (partition === 'browser' && url !== 'about:blank' && !allowedIn(machine, thread, url)) {
-          throw localPage(url) && !localFor(machine, url)
-            ? new RpcError('not_allowed', `The page is at ${hostOf(url)} on the computer showing it, not on the thread's machine, so the agent can't use it.`)
-            : refusal(url, 'The page is')
+          throw notLocalTo(machine, url)
         }
         await opener({ machine, thread, pane }, url, partition)
         return pageOf(thread, pane)
@@ -1184,19 +1184,15 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             const site = siteOf(String(drive.url ?? ''))
             // The machine's own address: its `localhost` is its own.
             const url = String(drive.url ?? '')
-            return { ...(site ? { site } : {}), allowed: localPage(url) || granted(machine, drive.thread, url) } satisfies PageSite
+            return { ...(site ? { site } : {}), allowed: localThere(machine, url) || granted(machine, drive.thread, url) } satisfies PageSite
           }
           case 'allow': {
-            // The user's answer to the daemon's ask (the thread's question): theirs to give, never an extension's.
+            // The user's answer to the daemon's ask (the thread's question), for that thread alone: a daemon's word
+            // reaches no further. "Always" is the user's to say in a window here (`AlwaysSites`), not a daemon's.
             const site = String(drive.site ?? '')
             if (!grantableSite(site)) throw new RpcError('invalid_params', `Not a site the agent can be let use: ${site}`)
-            if (drive.always) {
-              if (!sites) throw new RpcError('not_allowed', 'Sites can\'t be allowed always here.')
-              sites.allowAlways(site)
-            } else {
-              const key = threadKey(machine, drive.thread)
-              grants.set(key, new Set([...grants.get(key) ?? [], site]))
-            }
+            const key = threadKey(machine, drive.thread)
+            grants.set(key, new Set([...grants.get(key) ?? [], site]))
             return null
           }
           case 'upload': {
@@ -1216,7 +1212,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 }
 
 /** A loopback address with its port: `//localhost:5174`, as a URL or an origin has it. */
-const LOOPBACK_PORT = /(\/\/(?:localhost|127\.0\.0\.1|\[::1\]):)(\d+)/gi
+const LOOPBACK_PORT = /(\/\/(?:(?:[a-z0-9-]+\.)*localhost\.?|127\.0\.0\.1|\[::1\]):)(\d+)/gi
 
 /**
  * `value` (a result, an event, a refusal) with each address of a forward here (`ports`: here, to the machine's) said

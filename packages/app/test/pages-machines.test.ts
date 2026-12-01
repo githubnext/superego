@@ -3,11 +3,13 @@
 // loads the machine's localhost through a forward (at another port here, the machine's own being taken), and says
 // every address back as the machine's, so the agent there sees its own localhost.
 import { createServer, type Server } from 'node:http'
+import { hostname, networkInterfaces } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
-import { Channels, PAGE_EVENTS, RpcError, RpcPeer, type PageEvent, type PageInfo } from '@superego/protocol'
+import { Channels, PAGE_EVENTS, RpcError, RpcPeer, type PageDrive, type PageEvent, type PageInfo } from '@superego/protocol'
 import { serveConnection } from '@superego/daemon'
 import type { Link } from '@superego/client'
 import { createForwards, type Forwards } from '../src/main/forwards.ts'
+import { reachesHere } from '../src/main/own-hosts.ts'
 import { createPages, type PageHandle } from '../src/main/pages.ts'
 import type { MachineEntry, WebViewPane } from '../src/shared/bridge.ts'
 import { fakePage } from './fixtures/fake-page.ts'
@@ -24,18 +26,19 @@ function link() {
   return [a, b] as const
 }
 
-it("drives a page for a thread on another machine, where no window shows it, in that machine's own addresses", async () => {
-  // The machine's dev server (on this computer, so its port is taken here and the forward listens at another).
-  server = createServer((request, response) => response.writeHead(200, { 'content-type': 'text/plain' }).end(`served ${request.url}`))
-  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
-  const port = (server.address() as { port: number }).port
-  const there = `http://localhost:${port}`
-
+/**
+ * The app serving workbox (`box`) on a link of its own: forwards real, pages opened where no window shows them (each
+ * opened page kept), and what workbox's daemon hears.
+ */
+function setup() {
   // The machine's daemon: its link carries forwards (serveConnection) and page.drive (a fake daemon's calls).
   const [daemonSide, appSide] = link()
   serveConnection(daemonSide)
   const machine = { state: 'connected', channel: (kind: string, params: unknown) => Channels.of(appSide).open(kind, params) } as unknown as Link
-  const entries: MachineEntry[] = [{ id: 'box', label: 'workbox', state: 'connected', features: ['forward'], remote: { route: 'ssh box', enabled: true, ssh: true } }]
+  const entries: MachineEntry[] = [
+    { id: 'local', label: 'This computer', state: 'connected', features: ['forward'] },
+    { id: 'box', label: 'workbox', state: 'connected', features: ['forward'], remote: { route: 'ssh box', enabled: true, ssh: true } },
+  ]
   forwards = createForwards({ machines: () => entries, linkOf: (id) => id === 'box' ? machine : undefined })
   const shown: string[][] = []
   const pages = createPages({
@@ -57,6 +60,19 @@ it("drives a page for a thread on another machine, where no window shows it, in 
   pages.serve('box', app)
   const heard: PageEvent[] = []
   daemon.on('page.event', (event: PageEvent) => { heard.push(event) })
+  const drive = (params: PageDrive) => daemon.call('page.drive', params)
+  const kindOf = (work: Promise<unknown>) => work.then(() => 'passed', (e: RpcError) => e.kind)
+  return { pages, opened, shown, heard, daemon, drive, kindOf }
+}
+
+it("drives a page for a thread on another machine, where no window shows it, in that machine's own addresses", async () => {
+  // The machine's dev server (on this computer, so its port is taken here and the forward listens at another).
+  server = createServer((request, response) => response.writeHead(200, { 'content-type': 'text/plain' }).end(`served ${request.url}`))
+  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const there = `http://localhost:${port}`
+
+  const { opened, shown, heard, daemon } = setup()
 
   // Not there yet: the daemon asks, then attaches with the pane's address, its own.
   expect(await daemon.call('page.drive', { op: 'find', thread: 't1', pane: 'p1' })).toEqual({ page: 'none' })
@@ -94,4 +110,62 @@ it("drives a page for a thread on another machine, where no window shows it, in 
   await daemon.call('page.drive', { op: 'detach', session: 's1' })
   expect(opened[0]!.unseen.at(-1)).toBe(false)
   expect(shown.at(-1)).toEqual([])
+})
+
+/** This computer's own names and an address of its own (a LAN or tailnet one, where it has one). */
+const ownNames = () => {
+  const name = hostname().toLowerCase()
+  const address = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === 'IPv4')?.address
+  return [name, name.endsWith('.local') ? name.slice(0, -6) : `${name}.local`, ...(address ? [address] : [])]
+}
+
+it("never lets another machine's thread reach this computer, however its address is spelt", async () => {
+  const { pages, opened, heard, drive, kindOf } = setup()
+  // The machine's dev server, reached through a forward: the page the agent has.
+  server = createServer((_request, response) => response.writeHead(200).end('ok'))
+  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  await drive({ op: 'attach', session: 's1', thread: 't1', pane: 'p1', open: { url: `http://localhost:${port}/` } })
+  const page = opened[0]!.page
+  page.url = opened[0]!.url
+  const navigated = () => page.sent.filter(([m]) => m === 'Page.navigate').at(-1)?.[1].url as string
+
+  // Loopback however spelt is the machine's own, in its terms: forwarded, never this computer's port.
+  for (const there of ['http://localhost.:9/', 'http://app.localhost:9/', 'http://127.0.0.2:9/', 'http://0.0.0.0:9/', 'http://[::ffff:127.0.0.1]:9/', 'http://[::]:9/', 'http://127.1:9/']) {
+    expect(await drive({ op: 'site', thread: 't1', url: there }), there).toEqual({ allowed: true })
+    expect(await kindOf(drive({ op: 'send', session: 's1', method: 'Page.navigate', params: { url: there } })), there).toBe('passed')
+    const here = navigated()
+    expect(forwards!.back('box', here), `${there} → ${here}`).not.toBeUndefined()
+    expect(new URL(here).port, there).not.toBe('9')
+  }
+
+  // This computer's own names and addresses are never the machine's: not used, not opened, not gone to.
+  for (const host of ownNames()) {
+    const url = `http://${host}:9/`
+    expect(await drive({ op: 'site', thread: 't1', url }), url).toMatchObject({ allowed: false })
+    expect(await kindOf(drive({ op: 'send', session: 's1', method: 'Page.navigate', params: { url } })), url).toBe('not_allowed')
+    expect(await kindOf(drive({ op: 'attach', session: `o-${host}`, thread: 't1', pane: `p-${host}`, open: { url } })), url).toBe('not_allowed')
+  }
+  expect(opened).toHaveLength(1)
+
+  // A page here at this computer's own port, however spelt, isn't the machine's: not gone to, not used.
+  const handle = opened[0]!.handle!
+  for (const here of ['http://localhost:9/', 'http://localhost.:9/', 'http://app.localhost:9/', 'http://127.0.0.2:9/', 'http://0.0.0.0:9/', 'http://[::ffff:7f00:1]:9/', 'http://[::]:9/', ...ownNames().map((h) => `http://${h}:9/`)]) {
+    expect(handle.mayGo(here), here).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(heard.at(-1), here).toMatchObject({ method: PAGE_EVENTS.blocked })
+    page.url = here
+    expect(await kindOf(drive({ op: 'send', session: 's1', method: 'Accessibility.getFullAXTree', params: {} })), here).toBe('not_allowed')
+    page.url = opened[0]!.url
+  }
+  expect(pages.unseen()).toHaveLength(1)
+
+  // Nor its page's own requests (its script, a link, a redirect): those to this computer are cancelled, its forwards not.
+  const back = (m: string, url: string) => forwards!.back(m, url)
+  expect(await reachesHere('box', opened[0]!.url, back)).toBe(false)
+  expect(await reachesHere('box', opened[0]!.url.replace('http:', 'ws:'), back)).toBe(false)
+  for (const url of ['http://localhost:9/', 'ws://localhost:9/', 'http://127.0.0.2:9/', 'http://[::]:9/', 'http://app.localhost:9/', ...ownNames().map((h) => `https://${h}/`)]) {
+    expect(await reachesHere('box', url, back), url).toBe(true)
+  }
+  expect(await reachesHere('box', 'superego-artifact://box/t1/page.html', back)).toBe(false)
 })

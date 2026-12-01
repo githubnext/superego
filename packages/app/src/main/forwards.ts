@@ -5,17 +5,22 @@
 // loopback. A forward stays while the app runs: a reload, or the user's browser here, uses it too. A connection made
 // while the machine isn't connected is closed at once.
 import { createServer, type Server, type Socket } from 'node:net'
-import { FORWARD, isLoopback, pipeForward, RpcError } from '@superego/protocol'
+import { FORWARD, loopbackOf, pipeForward, RpcError } from '@superego/protocol'
 import type { Link } from '@superego/client'
 import type { MachineEntry } from '../shared/bridge.ts'
+import { ownHost } from './own-hosts.ts'
 
 export type Forwards = {
-  /** Where `url` (on `machine`) loads from on this computer: a localhost address on another machine, forwarded; anything else, as it is. */
+  /**
+   * Where `url` (on `machine`) loads from on this computer: the machine's loopback (however spelt: `loopbackOf`),
+   * forwarded; anything else, as it is.
+   */
   urlFor(machine: string, url: string): Promise<string>
   /**
    * What a page here at `url` is on `machine`, `urlFor` the other way: a forward of the machine's (`localhost:<here>`)
-   * as the machine's own `localhost:<port>`; this computer's loopback that isn't one of its forwards, none (it isn't
-   * that machine's at all); anything else, and anything for this computer itself, as it is.
+   * as the machine's own `localhost:<port>`; anything else of this computer's own (`ownHost`: its loopback however
+   * spelt, its names, its addresses) none, as it isn't that machine's at all; the rest, and anything for this computer
+   * itself, as it is. The one rule for what of this computer another machine's thread may reach.
    */
   back(machine: string, url: string): string | undefined
   /** `machine`'s forwards listening here at another port than its own: the port here, to the machine's. */
@@ -103,21 +108,27 @@ export function createForwards({ machines, linkOf }: { machines(): MachineEntry[
       const entry = machines().find((m) => m.id === machine)
       if (!entry) throw new RpcError('unknown_machine', `No machine ${machine}`)
       const parsed = new URL(url)
-      const host = parsed.hostname.replace(/^\[|\]$/g, '')
-      if (!entry.remote || !isLoopback(host)) return url
+      const host = loopbackOf(parsed.hostname)
+      if (!entry.remote || !host || !/^https?:$/.test(parsed.protocol)) return url
       if (!entry.features?.includes(FORWARD)) {
         throw new RpcError('unsupported', `Superego on ${entry.label} can't forward its localhost here: update it to show this page.`)
       }
       const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80))
       const here = await forward(machine, host, port)
       if (here !== port) parsed.port = String(here)
+      // The forward listens on 127.0.0.1 and ::1: a name stays (a dev server may answer by it), an address is one of those.
+      if (host !== 'localhost') parsed.hostname = host === '::1' ? '[::1]' : host
       return parsed.toString()
     },
     back(machine, url) {
       const entry = machines().find((m) => m.id === machine)
       const parsed = URL.parse(url)
-      if (!entry?.remote || !parsed || !/^https?:$/.test(parsed.protocol) || !isLoopback(parsed.hostname.replace(/^\[|\]$/g, ''))) return url
-      const here = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80))
+      // A machine not known here (gone from the list) has nothing of this computer's either.
+      if (!entry) return parsed && ownHost(parsed.hostname) ? undefined : url
+      if (!entry.remote || !parsed || !/^(https?|wss?):$/.test(parsed.protocol) || !ownHost(parsed.hostname)) return url
+      // This computer's own name or address: its forwards listen on loopback only, so nothing there is the machine's.
+      if (!loopbackOf(parsed.hostname)) return undefined
+      const here = Number(parsed.port || (/^(https|wss):$/.test(parsed.protocol) ? 443 : 80))
       const there = listening.get(machine)?.get(here)
       if (there === undefined) return undefined
       if (there !== here) parsed.port = String(there)

@@ -68,7 +68,8 @@ let clock = 0
  */
 export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener: (event: WebViewEvent) => void): HeldWebView {
   // Only a pane's kept view is its page, which the agent can drive (main/pages.ts): a second drawing's is a copy.
-  const open = (url: string, page?: PaneRef) => window.superego.webView!({ url, partition: ask.partition, ...(page ? { pane: page } : {}) })
+  // Whose page it is (its machine's session), a copy too.
+  const open = (url: string, page?: PaneRef) => window.superego.webView!({ url, partition: ask.partition, ...(page ? { pane: page } : {}), ...(pane ? { machine: pane.machine } : {}) })
   const key = pane && keyOf(pane)
   const found = key === undefined ? undefined : kept.get(key)
   // Drawn twice at once (two windows' worth in one, or a pane's two pages): the second goes without.

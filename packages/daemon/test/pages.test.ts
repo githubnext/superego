@@ -49,12 +49,21 @@ it('puts into a page only files in the thread\'s folder, as their real paths', a
   expect(heard[0]!.filter((d) => d.op === 'send')).toHaveLength(1)
 })
 
-it("tells every app showing pages here the user's answer about a site, and asks one whether it's allowed", async () => {
+it("tells every app showing pages here the user's answer about a site, for the thread, and asks them all whether it's allowed", async () => {
   const { clients, heard } = apps(2)
   const pages = new Pages(clients)
   expect(await pages.site('t1', 'https://github.com/x')).toEqual({ site: 'github.com', allowed: false })
-  await pages.allow('t1', 'github.com', true)
-  expect(heard.map((list) => list.filter((d) => d.op === 'allow'))).toEqual([[{ op: 'allow', thread: 't1', site: 'github.com', always: true }], [{ op: 'allow', thread: 't1', site: 'github.com', always: true }]])
+  expect(heard.map((list) => list.filter((d) => d.op === 'site').length)).toEqual([1, 1])
+  await pages.allow('t1', 'github.com')
+  expect(heard.map((list) => list.filter((d) => d.op === 'allow'))).toEqual([[{ op: 'allow', thread: 't1', site: 'github.com' }], [{ op: 'allow', thread: 't1', site: 'github.com' }]])
+})
+
+it("says a site is allowed only where every app that may attach says so (each keeps its user's always)", async () => {
+  const app = (id: string, allowed: boolean) => ({ info: { id, label: id, activeAt: 0 }, call: async () => ({ site: 'github.com', allowed }) })
+  const both = (a: boolean, b: boolean) => new Pages({ offering: () => [app('mac', a), app('mini', b)] } as unknown as Clients)
+  expect(await both(true, false).site('t1', 'https://github.com/')).toEqual({ site: 'github.com', allowed: false })
+  expect(await both(false, true).site('t1', 'https://github.com/')).toEqual({ site: 'github.com', allowed: false })
+  expect(await both(true, true).site('t1', 'https://github.com/')).toEqual({ site: 'github.com', allowed: true })
 })
 
 it('says there is no app to ask, with none here', async () => {

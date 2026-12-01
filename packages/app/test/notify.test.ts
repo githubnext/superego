@@ -32,6 +32,24 @@ beforeEach(() => { focused = false; looking = undefined; all = []; (globalThis a
 afterEach(() => { delete (globalThis as { superegoNotifications?: unknown }).superegoNotifications; delete (globalThis as { superegoBadge?: unknown }).superegoBadge })
 
 describe('notifications', () => {
+  it('says once that the agent uses a page no window shows, where nothing else does', () => {
+    all = [{ machine: 'local', thread: thread('t1', { state: 'working' }, { title: 'Fix the login' }) }]
+    const { unseen } = notifier()
+    const page = { machine: 'local', thread: 't1', pane: 'p1' }
+    // A window open, or the menu bar's item, says it: no notification.
+    unseen([page], true)
+    expect(notices()).toEqual([])
+    unseen([], true)
+    // Nothing else does: notified, once while it stays so.
+    unseen([page], false)
+    unseen([page], false)
+    expect(notices()).toEqual([{ machine: 'local', thread: 't1', title: 'Fix the login', text: 'The agent is using a page no window shows. Open the thread to watch it, or take over.' }])
+    // Seen again, then out of sight again: said again.
+    unseen([], false)
+    unseen([page], false)
+    expect(notices()).toHaveLength(2)
+  })
+
   it('notifies of a thread changing to want a look, not of one first heard, on by default', () => {
     const { track } = notifier()
     track('local', [thread('a', { state: 'done' })])

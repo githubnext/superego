@@ -90,8 +90,7 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
     switch (drive.op) {
       case 'site': { const site = siteOf(drive.url); return { ...(site ? { site } : {}), allowed: may(drive.thread, drive.url) } }
       case 'allow':
-        if (drive.always) always.add(drive.site)
-        else allowed.set(drive.thread, new Set([...allowed.get(drive.thread) ?? [], drive.site]))
+        allowed.set(drive.thread, new Set([...allowed.get(drive.thread) ?? [], drive.site]))
         return null
       case 'attach': {
         const url = urls.get(drive.pane) ?? ''
@@ -192,7 +191,7 @@ it("doesn't use a site the user said no to, nor asks again in the thread; words 
   expect(second!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
   expect(third!.content?.[0]?.text).toContain("The user didn't let the agent use example.com in this thread")
   expect(asks.seen.filter((list) => list.length).map((list) => list[0]!.id)).toEqual([typed, expect.not.stringMatching(typed)])
-  // Always, in another thread: kept, and asked no more.
+  // Always, in another thread: the app the user answered in keeps that itself; the daemon tells the apps the thread's yes.
   const other = await daemon.thread()
   const pane2 = await daemon.call<Pane>('pane.open', { thread: other.id, kind: 'browser', params: { url: 'https://example.com/' } })
   app.urls.set(pane2.id, 'https://example.com/')
@@ -201,7 +200,7 @@ it("doesn't use a site the user said no to, nor asks again in the thread; words 
   await asks2.until((list) => list.length === 1, 'the ask')
   await daemon.dispatch(ANSWER, { id: asks2.value[0]!.id, answer: 'always' })
   await daemon.idle(other.id)
-  expect(app.drives).toContainEqual({ op: 'allow', thread: other.id, site: 'example.com', always: true })
+  expect(app.drives).toContainEqual({ op: 'allow', thread: other.id, site: 'example.com' })
   // Answered, the run goes on (the thread no longer waits).
   for (let i = 0; i < 100 && !(await results(daemon, other.id)).length; i++) await new Promise((resolve) => setTimeout(resolve, 20))
   expect((await results(daemon, other.id))[0]!.content?.[0]?.text).toContain('heading "Issues"')

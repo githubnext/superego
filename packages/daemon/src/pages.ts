@@ -109,23 +109,28 @@ export class Pages {
   }
 
   /**
-   * Whether the agent may use a page at `url` in `thread`, as the app showing pages here says: the site to ask the user
-   * about, if any. No app: the site isn't known, and isn't allowed.
+   * Whether the agent may use a page at `url` in `thread`, as the apps showing pages here say: the site to ask the user
+   * about, if any; allowed only where every app says so (whichever attaches). No app: the site isn't known, and isn't
+   * allowed.
    */
   async site(thread: string, url: string): Promise<PageSite> {
-    const host = this.#hosts()[0]
-    if (!host) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
-    return within(host.call<PageSite>('page.drive', { op: 'site', thread, url } satisfies PageDrive))
+    const hosts = this.#hosts()
+    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
+    // Each app keeps its own "always" (its user's word there): allowed only if every one that may be used says so.
+    const answers = await Promise.all(hosts.map((host) => within(host.call<PageSite>('page.drive', { op: 'site', thread, url } satisfies PageDrive))))
+    const site = answers.find((a) => a.site)?.site
+    return { ...(site ? { site } : {}), allowed: answers.every((a) => a.allowed) }
   }
 
   /**
-   * The user let the agent use `site` in `thread` (or `always`), answering its ask: every app showing pages here is
-   * told. Only ever what the user answered (a thread's question): the caller's to make sure of.
+   * The user let the agent use `site` in `thread`, answering its ask: every app showing pages here is told. Only ever
+   * what the user answered (a thread's question): the caller's to make sure of. For that thread alone: letting it use
+   * a site in every thread is the user's to say to an app, in its window (no daemon can).
    */
-  async allow(thread: string, site: string, always = false): Promise<void> {
+  async allow(thread: string, site: string): Promise<void> {
     const hosts = this.#hosts()
     if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
-    await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'allow', thread, site, ...(always ? { always } : {}) } satisfies PageDrive))))
+    await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'allow', thread, site } satisfies PageDrive))))
   }
 
   /**

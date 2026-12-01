@@ -120,7 +120,8 @@ Bundled extensions get more than a profile's:
   DevTools commands the app passes on (`PAGE_COMMANDS`: reading, input, navigation, screenshots, files for a file field,
   a response's body; script in worlds the session makes, or for a value in a local page's own). The app keeps the
   rules: local pages, and the sites the user allowed (a page or frame of another is refused, `site_not_allowed` with
-  `RpcError.data` `{ site }`: ask the user, then `pages.allow(thread, site, always?)`, API ^5.25; `pages.site(thread, url)`
+  `RpcError.data` `{ site }`: ask the user, then `pages.allow(thread, site)`, API ^5.25, for that thread alone ("Always
+  allow" is the user's to say to the app in its window, for one machine's threads); `pages.site(thread, url)`
   says whether one is allowed); files only from the thread's folder, and into a page beyond this computer only once the
   user says yes to them, each time (`upload_not_allowed` with `{ site, files }`, then `pages.allowUpload(thread, site,
   files)`, API ^5.27); and the user's take-over, which aborts `signal`

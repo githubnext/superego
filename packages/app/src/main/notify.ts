@@ -75,5 +75,22 @@ export function createNotifier({ headless, settings, machines, windowFocused, lo
     notification.show()
   }
 
-  return { track, rejected, refreshBadge }
+  /** The pages the agent used where no window shows them, as last heard (`machine thread pane`). */
+  let unseenBefore = new Set<string>()
+  /**
+   * The pages the agent uses where no window shows them, as now (pages.ts's `unseen`): one newly so is notified once
+   * while nothing else says it (`elsewhere`: a window open shows it in the thread's header and row, the menu bar's item
+   * lists it). Clicking it shows the thread, whose window takes the page.
+   */
+  function unseen(panes: { machine: string; thread: string; pane: string }[], elsewhere: boolean) {
+    const now = new Set(panes.map((p) => `${p.machine} ${p.thread} ${p.pane}`))
+    for (const pane of panes) {
+      if (elsewhere || unseenBefore.has(`${pane.machine} ${pane.thread} ${pane.pane}`)) continue
+      const title = machines.allThreads().find((t) => t.machine === pane.machine && t.thread.id === pane.thread)?.thread.title ?? 'A thread'
+      notify({ machine: pane.machine, thread: pane.thread, title, text: 'The agent is using a page no window shows. Open the thread to watch it, or take over.' })
+    }
+    unseenBefore = now
+  }
+
+  return { track, rejected, refreshBadge, unseen }
 }

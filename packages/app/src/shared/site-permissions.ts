@@ -27,7 +27,6 @@ export const askText = (ask: PermissionAsk, computer?: string) => `${siteName(as
 /** A permission by name, as Settings lists a site's. */
 export const permissionName = (kind: SitePermission, computer = 'this Mac'): string => ({
   'loopback-network': `Apps on ${computer}`, 'local-network': 'Devices on your network', camera: 'Camera', microphone: 'Microphone', notifications: 'Notifications',
-  agent: 'Agent use',
 })[kind]
 
 /** What the computer is called here: "this Mac" on macOS. */

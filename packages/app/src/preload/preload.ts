@@ -16,7 +16,7 @@ const bridge = {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   },
-  webView: ({ url, partition, pane }: { url: string; partition: WebViewPartition; pane?: WebViewPane }) => webView(url, partition, pane),
+  webView: ({ url, partition, pane, machine }: { url: string; partition: WebViewPartition; pane?: WebViewPane; machine?: string }) => webView(url, partition, pane, machine ?? pane?.machine),
   async channel(machine: string, kind: string, params: unknown): Promise<CallResult> {
     const response = await ipcRenderer.invoke(CHANNEL.open, machine, kind, params) as CallResult
     return response.ok ? { ok: true, result: held(response.result as string) } : response
@@ -69,12 +69,12 @@ function held(id: string): BridgeChannel {
 const views = new Map<string, (event: WebViewEvent) => void>()
 ipcRenderer.on(CHANNEL.viewEvent, (_event: IpcRendererEvent, { id, event }: { id: string; event: WebViewEvent }) => views.get(id)?.(event))
 
-function webView(url: string, partition: WebViewPartition, pane: WebViewPane | undefined): BridgeWebView {
+function webView(url: string, partition: WebViewPartition, pane: WebViewPane | undefined, machine: string | undefined): BridgeWebView {
   const id = crypto.randomUUID()
   const waiting: WebViewEvent[] = []
   let listener: ((event: WebViewEvent) => void) | undefined
   views.set(id, (event) => { if (listener) listener(event); else waiting.push(event) })
-  ipcRenderer.send(CHANNEL.viewOpen, id, url, partition, pane ?? null)
+  ipcRenderer.send(CHANNEL.viewOpen, id, url, partition, pane ?? null, machine ?? null)
   const op = (name: string, ...args: unknown[]) => ipcRenderer.send(CHANNEL.view, id, name, ...args)
   return {
     place: (rect, shown) => op('place', rect, shown),

@@ -2,6 +2,7 @@
 // a daemon's connection half (serveConnection) on an in-memory peer, and its "dev server" listens on this computer,
 // so its port is taken here: the forward listens at another, and the page loads through it, redirects and cookies too.
 import { createServer, type Server } from 'node:http'
+import { hostname } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
 import { Channels, RpcPeer } from '@superego/protocol'
 import { serveConnection } from '@superego/daemon'
@@ -50,6 +51,23 @@ it('loads a remote machine\'s localhost through its link, at another port when i
   expect(first.headers.get('location')).toBe('/home')
   const page = await fetch(new URL('/home', url), { headers: { cookie: first.headers.get('set-cookie')! } })
   expect(await page.text()).toBe('home, who=me')
+  // Loopback however spelt is the machine's: forwarded too (a name kept for the server to answer by, an address made
+  // one the forward listens on), and said back as the machine's.
+  const named = await forwards.urlFor('box', `http://app.localhost:${port}/x`)
+  expect(new URL(named).hostname).toBe('app.localhost')
+  expect(forwards.back('box', named)).toBe(`http://app.localhost:${port}/x`)
+  for (const spelt of [`http://0.0.0.0:${port}/`, `http://127.0.0.2:${port}/`, `http://[::ffff:127.0.0.1]:${port}/`]) {
+    const at = new URL(await forwards.urlFor('box', spelt))
+    expect(at.hostname, spelt).toBe('127.0.0.1')
+    expect(forwards.back('box', at.href), spelt).toBe(`http://127.0.0.1:${port}/`)
+    expect(await (await fetch(at)).text(), spelt).toBe('home, no cookie')
+  }
+  // This computer's own, however spelt, isn't the machine's; for this computer's threads, everything's as it is.
+  for (const own of [`http://localhost.:${port}/`, `http://127.0.0.3:${port}/`, `http://[::]:${port}/`, `http://${hostname()}:${here}/`]) {
+    expect(forwards.back('box', own), own).toBeUndefined()
+    expect(forwards.back('local', own), own).toBe(own)
+  }
+  expect(forwards.back('box', 'https://example.com/')).toBe('https://example.com/')
   // A big body comes through whole, at the channel's pace.
   server.removeAllListeners('request')
   server.on('request', (_request, response) => response.end('x'.repeat(3_000_000)))

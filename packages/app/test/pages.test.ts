@@ -12,10 +12,11 @@ import { fakePage, type Frame, type Params } from './fixtures/fake-page.ts'
 
 /** An app serving one daemon (`page.drive`), with a pane's page in it; what the daemon hears, and what the pane is told. */
 function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () => boolean; platform?: NodeJS.Platform; always?: string[]; machine?: string; addresses?: PageAddresses; placed?: boolean; windowed?: boolean } = {}) {
+  // The user's "Always allow", by machine (`<machine> <site>`): kept by the app, never told by a daemon.
   const always = new Set(options.always ?? [])
   let changes = 0
   const pages = createPages({
-    revealMs: 120, ...(options.platform ? { platform: options.platform } : {}), sites: { always: (site) => always.has(site), allowAlways: (site) => { always.add(site) } },
+    revealMs: 120, ...(options.platform ? { platform: options.platform } : {}), sites: { always: (on, site) => always.has(`${on} ${site}`) },
     ...(options.addresses ? { addresses: options.addresses } : {}), changed: () => { changes++ },
   })
   const machine = options.machine ?? 'local'
@@ -46,7 +47,7 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
   const drive = (op: PageDrive) => handler!(op)
   const attach = (session = 's1') => drive({ op: 'attach', session, thread: 't1', pane: 'p1' })
   const send = (method: string, params?: Params, session = 's1') => drive({ op: 'send', session, method, ...(params ? { params } : {}) }) as Promise<any>
-  const allow = (site: string, extra: { always?: boolean; thread?: string } = {}) => drive({ op: 'allow', thread: extra.thread ?? 't1', site, ...(extra.always ? { always: true } : {}) })
+  const allow = (site: string, extra: { thread?: string } = {}) => drive({ op: 'allow', thread: extra.thread ?? 't1', site })
   return { pages, page, handle, told, heard, drive, attach, send, allow, always, ask, replies, dialogs, unseen, changes: () => changes, unplace: () => { placed = false; handle.placedChanged() }, place: () => { placed = true; handle.placedChanged() }, close: () => closers.forEach((fn) => fn()) }
 }
 
@@ -149,15 +150,27 @@ describe('local pages, and the sites the user allowed', () => {
     expect(await app.drive({ op: 'site', thread: 't1', url: 'http://localhost:5173/' })).toEqual({ allowed: true })
   })
 
-  it('uses a site allowed always, in every thread, kept with the app\'s site permissions', async () => {
-    const app = setup(fakePage('https://linear.app/team'))
-    await app.allow('linear.app', { always: true })
-    expect(app.always.has('linear.app')).toBe(true)
+  it("uses a site the user allowed always for the machine's threads, in every one of them, and no other machine's", async () => {
+    const app = setup(fakePage('https://linear.app/team'), { always: ['local linear.app', 'box github.com'] })
     expect(await kindOf(app.attach())).toBe('passed')
     expect(await app.drive({ op: 'site', thread: 'other', url: 'https://linear.app/' })).toEqual({ site: 'linear.app', allowed: true })
+    // Another machine's always isn't this one's.
+    expect(await app.drive({ op: 'site', thread: 't1', url: 'https://github.com/' })).toEqual({ site: 'github.com', allowed: false })
     // Removed in Settings: asked again.
-    app.always.delete('linear.app')
+    app.always.delete('local linear.app')
     expect(await kindOf(app.send('Accessibility.getFullAXTree', {}))).toBe('site_not_allowed')
+  })
+
+  it("lets a daemon's word reach its thread alone, never every thread nor another machine's", async () => {
+    // workbox's daemon says "always": what it may say is the thread's answer, for its own thread.
+    const box = setup(fakePage('https://github.com/'), { machine: 'box' })
+    await box.drive({ op: 'allow', thread: 't1', site: 'github.com', always: true } as PageDrive)
+    expect(box.always.size).toBe(0)
+    expect(await box.drive({ op: 'site', thread: 't2', url: 'https://github.com/' })).toEqual({ site: 'github.com', allowed: false })
+    expect(await box.drive({ op: 'site', thread: 't1', url: 'https://github.com/' })).toEqual({ site: 'github.com', allowed: true })
+    // On this computer's threads, nothing changed: workbox's thread t1 isn't this computer's t1.
+    const here = setup(fakePage('https://github.com/'))
+    expect(await kindOf(here.attach())).toBe('site_not_allowed')
   })
 
   it('takes only a site as one, to allow', async () => {
@@ -323,16 +336,27 @@ describe('no secrets, no clipboard', () => {
 })
 
 describe("the user's sight", () => {
-  it('brings the page into view to act in it, and refuses when it stays out of sight', async () => {
+  it('brings the page into view to act in it, and uses it out of sight when it stays covered, as it would hidden', async () => {
     let shown = false
     const app = setup(undefined, { shown: () => shown })
     await app.attach()
     // Reading needs no sight.
     expect(await kindOf(app.send('Accessibility.getFullAXTree', {}))).toBe('passed')
-    expect(await kindOf(app.send('Input.insertText', { text: 'x' }))).toBe('not_shown')
-    expect(app.told).toContainEqual({ type: 'reveal' })
+    // Asked into sight, it comes.
     setTimeout(() => { shown = true }, 40)
     expect(await kindOf(app.send('Input.insertText', { text: 'x' }))).toBe('passed')
+    expect(app.told.filter((e) => e.type === 'reveal')).toHaveLength(1)
+    // Covered (something of the window's over it) and not coming: used out of sight, asked no more while it stays so.
+    shown = false
+    expect(await kindOf(app.send('Input.insertText', { text: 'y' }))).toBe('passed')
+    expect(await kindOf(app.send('Input.insertText', { text: 'z' }))).toBe('passed')
+    expect(app.told.filter((e) => e.type === 'reveal')).toHaveLength(2)
+    // In sight again, then covered again: asked again.
+    shown = true
+    app.place()
+    shown = false
+    expect(await kindOf(app.send('Input.insertText', { text: 'w' }))).toBe('passed')
+    expect(app.told.filter((e) => e.type === 'reveal')).toHaveLength(3)
   })
 
   it('uses a page no window draws out of sight, drawn for the agent there, and says so as that changes', async () => {
@@ -380,6 +404,17 @@ describe("the user's sight", () => {
     await reveal
     expect(app.told.some((e) => e.type === 'reveal')).toBe(true)
     expect(app.pages.unseen()).toEqual([])
+  })
+})
+
+describe('the app quitting', () => {
+  it('ends every session saying the app quit, not that the daemon went', async () => {
+    const app = setup()
+    await app.attach()
+    app.pages.quitting()
+    expect(app.heard.at(-1)).toEqual({ session: 's1', method: PAGE_EVENTS.detached, params: { reason: 'The app quit.' } })
+    app.close()
+    expect(app.heard.filter((e) => e.method === PAGE_EVENTS.detached)).toHaveLength(1)
   })
 })
 
@@ -857,7 +892,7 @@ describe('frames run apart (another site\'s, in a process of their own)', () => 
   })
 
   it('sends input, navigation and screenshots to the page only', async () => {
-    const app = setup(apartPage(), { always: ['widget.example'] })
+    const app = setup(apartPage(), { always: ['local widget.example'] })
     await app.attach()
     for (const method of ['Input.insertText', 'Input.dispatchMouseEvent', 'Page.navigate', 'Page.captureScreenshot']) {
       expect(await kindOf(app.drive({ op: 'send', session: 's1', method, params: {}, frame: 'W' })), method).toBe('not_allowed')
@@ -893,7 +928,7 @@ describe('frames run apart (another site\'s, in a process of their own)', () => 
   })
 
   it("tells its own press in a frame run apart from the user's: its echo comes in the frame's view", async () => {
-    const app = setup(apartPage(), { always: ['widget.example'] })
+    const app = setup(apartPage(), { always: ['local widget.example'] })
     await app.attach()
     app.page.handlers['DOM.getNodeForLocation'] = () => ({ backendNodeId: 9, frameId: 'main' })
     app.page.handlers['DOM.describeNode'] = () => ({ node: { backendNodeId: 9, nodeName: 'IFRAME', frameId: 'W' } })
@@ -906,7 +941,7 @@ describe('frames run apart (another site\'s, in a process of their own)', () => 
   })
 
   it('follows the focus into a frame run apart: no typing into a password there', async () => {
-    const app = setup(apartPage(), { always: ['widget.example'] })
+    const app = setup(apartPage(), { always: ['local widget.example'] })
     await app.attach()
     const type = () => kindOf(app.send('Input.insertText', { text: 'hunter2' }))
     app.page.handlers['DOM.describeNode'] = () => ({ node: { backendNodeId: 9, nodeName: 'IFRAME', frameId: 'W' } })
@@ -925,7 +960,7 @@ describe('frames run apart (another site\'s, in a process of their own)', () => 
   })
 
   it("keeps each process's worlds and objects its own", async () => {
-    const app = setup(apartPage(), { always: ['widget.example'] })
+    const app = setup(apartPage(), { always: ['local widget.example'] })
     await app.attach()
     const world = await app.drive({ op: 'send', session: 's1', method: 'Page.createIsolatedWorld', params: { frameId: 'W', worldName: 'agent' }, frame: 'W' }) as { executionContextId: number }
     expect(await kindOf(app.drive({ op: 'send', session: 's1', method: 'Runtime.evaluate', params: { expression: '1', contextId: world.executionContextId }, frame: 'W' }))).toBe('passed')
@@ -976,7 +1011,7 @@ describe('frames run apart (another site\'s, in a process of their own)', () => 
   })
 
   it('lets go of them with the session', async () => {
-    const app = setup(apartPage(), { always: ['widget.example'] })
+    const app = setup(apartPage(), { always: ['local widget.example'] })
     await app.attach()
     await app.drive({ op: 'detach', session: 's1' })
     await app.attach('s2')

@@ -1,8 +1,10 @@
 // What a web page in a Browser pane may use, as the user said: per site (its origin), per permission. Asked in the
 // page's pane (the browser extension's), answered there by the user alone, never by an agent: a window's click comes over the IPC, and
 // no action grants anything (Settings → Site permissions only forgets). Nothing is granted until then. And which sites
-// the agent may use in every thread (`agent`, by site: `github.com`), as the user answered the agent's ask "Always
-// allow" (its daemon passing the answer on: pages.ts).
+// the agent may use in every thread of a machine (`agent`, by machine and site: `github.com`), as the user answered the
+// agent's ask "Always allow" in a window of this app (`app.sites.allowAgent`, a consent action: never a daemon's word,
+// so another machine can't give its threads, nor this computer's, a site). A grant for one machine's threads is that
+// machine's alone: its pages load in a session of its own (web-views.ts), and another's never use it.
 //
 // A page asks in two ways. A request (Notification.requestPermission, getUserMedia) waits for the answer. A check
 // (navigator.permissions.query, Notification.permission) can only be told yes or no: Electron has no "not asked yet",
@@ -10,7 +12,7 @@
 // loopback port: a check for the local network asks too, and the page is loaded again once allowed, to see it.
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { grantableSite } from '@superego/protocol'
-import type { PermissionAsk, SiteAnswer, SitePermission, SitePermissions } from '../shared/bridge.ts'
+import type { AgentSites, PermissionAsk, SiteAnswer, SitePermission, SitePermissions } from '../shared/bridge.ts'
 
 /** Chromium's local network permissions: the older one for both, and the two it was split into. */
 const NETWORK: Record<string, SitePermission[]> = {
@@ -45,29 +47,29 @@ export function originOf(url: string | undefined): string | undefined {
   } catch { return undefined }
 }
 
-/** Where answers are kept between launches. */
-export type AnswerStore = { load(): SitePermissions; save(answers: SitePermissions): void }
+/** Where something is kept between launches: the answers, the agent's sites. */
+export type AnswerStore<T = SitePermissions> = { load(): T; save(value: T): void }
 
 /**
- * Answers kept in a JSON file. One that can't be read is said (`problem`) and starts empty, and isn't written over until
- * something's answered.
+ * A JSON object kept in a file. One that can't be read is said (`problem`) and starts empty, and isn't written over
+ * until something's answered.
  */
-export function fileStore(path: string): AnswerStore & { problem?: string } {
-  const store: AnswerStore & { problem?: string } = {
+export function fileStore<T extends object = SitePermissions>(path: string): AnswerStore<T> & { problem?: string } {
+  const store: AnswerStore<T> & { problem?: string } = {
     load() {
       try {
         const read = JSON.parse(readFileSync(path, 'utf8')) as unknown
-        if (read && typeof read === 'object' && !Array.isArray(read)) return read as SitePermissions
+        if (read && typeof read === 'object' && !Array.isArray(read)) return read as T
         throw new Error('not an object')
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {} as T
         store.problem = `${path} couldn't be read: ${(error as Error).message}`
         console.error(store.problem)
-        return {}
+        return {} as T
       }
     },
-    save(answers) {
-      writeFileSync(`${path}.tmp`, `${JSON.stringify(answers, null, 2)}\n`)
+    save(value) {
+      writeFileSync(`${path}.tmp`, `${JSON.stringify(value, null, 2)}\n`)
       renameSync(`${path}.tmp`, path)
       store.problem = undefined
     },
@@ -75,16 +77,32 @@ export function fileStore(path: string): AnswerStore & { problem?: string } {
   return store
 }
 
+/** The machine id of this computer's own threads. */
+const HERE = 'local'
+
 /**
- * `answers` without a grant to the agent under a key that isn't a site of its own (`grantableSite`): one an older rule
- * kept, broader than the pages it now names (`up.railway.app`, every Railway app). Dropped, it's asked again; kept, it
- * would never match, but Settings would list it as if it did.
+ * The agent's sites as kept, each machine's only sites as they're judged now (`grantableSite`): one an older rule kept
+ * under a broader key (`up.railway.app`, every Railway app) is dropped, asked again. And answers from before grants were
+ * a machine's (an `agent` answer among a site's permissions): moved to this computer's threads, which alone could make them.
  */
-function withoutStaleSites(answers: SitePermissions): SitePermissions {
-  const stale = Object.keys(answers).filter((key) => answers[key]?.agent && !grantableSite(key))
-  if (!stale.length) return answers
-  console.error(`Forgetting the agent's use of ${stale.join(', ')}: not sites as they're judged now, so asked again.`)
-  return Object.fromEntries(Object.entries(answers).filter(([key]) => !stale.includes(key)))
+function agentSitesFrom(answers: SitePermissions, kept: AgentSites): { answers: SitePermissions; agent: AgentSites; moved: boolean } {
+  const agent: AgentSites = Object.fromEntries(Object.entries(kept).map(([machine, list]) => [machine, Array.isArray(list) ? list.filter((s) => typeof s === 'string') : []]))
+  let moved = false
+  const rest: SitePermissions = {}
+  for (const [key, kinds] of Object.entries(answers)) {
+    const { agent: granted, ...others } = kinds as SitePermissions[string] & { agent?: SiteAnswer }
+    if (granted === undefined) { rest[key] = kinds; continue }
+    moved = true
+    if (granted === 'granted') agent[HERE] = [...new Set([...agent[HERE] ?? [], key])]
+    if (Object.keys(others).length) rest[key] = others
+  }
+  const stale = Object.entries(agent).flatMap(([machine, list]) => list.filter((site) => !grantableSite(site)).map((site) => `${site} (${machine})`))
+  if (stale.length) console.error(`Forgetting the agent's use of ${stale.join(', ')}: not sites as they're judged now, so asked again.`)
+  for (const machine of Object.keys(agent)) {
+    agent[machine] = agent[machine]!.filter(grantableSite)
+    if (!agent[machine]!.length) delete agent[machine]
+  }
+  return { answers: rest, agent, moved: moved || stale.length > 0 }
 }
 
 /** Something waiting for the user's answer: a request (`done` hears it), or a check (`done` hears only a yes). */
@@ -92,6 +110,8 @@ type Pending = PermissionAsk & { done: ((granted: boolean) => void)[]; check: bo
 
 export type SitePermissionsOptions<V> = {
   store: AnswerStore
+  /** The sites the agent may use in every thread of a machine, by machine. */
+  agentStore: AnswerStore<AgentSites>
   /** What `view` asks the user now (none: nothing), as that changes. */
   asking(view: V, ask: PermissionAsk | undefined): void
   /** The answers changed (Settings shows them). */
@@ -102,8 +122,14 @@ export type SitePermissionsOptions<V> = {
  * Web pages' permissions: the answers, and what each view waits on. A view asks one thing at a time (`asking`), the
  * first it asked; another view's ask for the same is answered with it.
  */
-export function createSitePermissions<V>({ store, asking, changed }: SitePermissionsOptions<V>) {
-  let answers = withoutStaleSites(store.load())
+export function createSitePermissions<V>({ store, agentStore, asking, changed }: SitePermissionsOptions<V>) {
+  const loaded = agentSitesFrom(store.load(), agentStore.load())
+  let answers = loaded.answers
+  let agent = loaded.agent
+  if (loaded.moved) {
+    agentStore.save(agent)
+    store.save(answers)
+  }
   const waiting = new Map<V, Pending[]>()
 
   const answerOf = (origin: string, kind: SitePermission): SiteAnswer | undefined => answers[origin]?.[kind]
@@ -193,11 +219,29 @@ export function createSitePermissions<V>({ store, asking, changed }: SitePermiss
       else waiting.delete(view)
       if (!all && left[0] !== before) asking(view, head(view))
     },
-    /** Whether the agent may use `site`'s pages in every thread ("Always allow", asked by its browser tools). */
-    agentAllowed: (site: string) => answerOf(site, 'agent') === 'granted',
-    /** The user said the agent may use `site` always: kept, until they remove it in Settings. */
-    allowAgent(site: string) {
-      if (answerOf(site, 'agent') !== 'granted') record(site, ['agent'], 'granted')
+    /** Whether the agent may use `site`'s pages in every thread of `machine` (the user's "Always allow" there). */
+    agentAllowed: (machine: string, site: string) => agent[machine]?.includes(site) === true,
+    /**
+     * The user said, in a window here, that the agent may use `site` in every thread of `machine`: kept, until they
+     * remove it in Settings. Theirs alone to say (`app.sites.allowAgent`).
+     */
+    allowAgent(machine: string, site: string) {
+      if (!grantableSite(site)) throw new Error(`Not a site the agent can be let use: ${site}`)
+      if (agent[machine]?.includes(site)) return
+      agent = { ...agent, [machine]: [...agent[machine] ?? [], site] }
+      agentStore.save(agent)
+      changed?.()
+    },
+    /** The agent's sites, by machine. */
+    agentSites: (): AgentSites => agent,
+    /** Forget that the agent may use `site` in `machine`'s threads: it asks again. */
+    forgetAgent(machine: string, site: string) {
+      if (!agent[machine]?.includes(site)) return
+      const left = agent[machine]!.filter((s) => s !== site)
+      const { [machine]: _gone, ...rest } = agent
+      agent = left.length ? { ...rest, [machine]: left } : rest
+      agentStore.save(agent)
+      changed?.()
     },
     /** What `view` asks now. */
     asking: head,

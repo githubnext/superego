@@ -10,13 +10,13 @@
 - In a Claude Agent permission request, ↑ from an empty message box highlights Allow; Always allow is ⌃3 or a click.
 - Only you answer Claude Agent's permission requests, from the app, your phone or your own terminal: an agent's command line can't approve them.
 - **The agent can use a Browser pane's page**: read it, click, type and take screenshots, in your sight. Click in the page, use its Back or Reload, or press Take over to take it back.
-- The agent asks before using a site beyond your computer, once per thread, in the thread with its questions: Allow, Always allow or Don't allow, from the app or your phone, or type to say no this time and why. Remove an Always in Settings → Site permissions.
+- The agent asks before using a site beyond your computer, once per thread, in the thread with its questions: Allow or Don't allow, from the app or your phone, or type to say no this time and why. In the app, Always allow lets it use the site in every thread of that machine; Settings → Site permissions lists these, naming the machine when it isn't this computer, to remove.
 - The agent can also answer a page's dialogs, choose in lists, hover and scroll.
 - It can read a page's console and requests, and run script in pages on your computer or its network.
 - It can put files from the thread's folder into a page. On a site beyond your computer, it asks you each time, naming the files.
 - The agent can read and use frames of other sites in a page, once you allow their site.
-- The agent can use a Browser pane's page for a thread on another machine: the app showing the pane drives it (else the one you used last), and the agent sees its own machine's `localhost`.
-- When no window shows the page (you're on another thread, or no window is open), the agent uses it out of sight: the thread's row and header say so, the menu bar offers to show it, and opening the thread brings that same page into its pane.
+- The agent can use a Browser pane's page for a thread on another machine: the app showing the pane drives it (else the one you used last), and the agent sees its own machine's `localhost`, never this computer's. That machine's pages keep their own cookies and sign-ins, and can't reach this computer by any of its names or addresses.
+- When you can't see the page (you're on another thread, something covers it, or no window is open), the agent uses it out of sight: the thread's row and header say so, the menu bar offers to show it (or a notification, with the menu bar item off), and opening the thread brings that same page into its pane.
 - A Browser pane open in two windows shows its page in one: the other offers Show here.
 - The agent never touches a site you haven't allowed (a framed one included) or your clipboard, never types into password, code or card fields, and opens no windows in your browser.
 - A page's alerts, confirms and prompts show in its Browser pane, where you or the agent answer them. Prompts now work, and a page asking you to stay lets you leave anyway.

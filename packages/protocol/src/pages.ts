@@ -8,13 +8,15 @@
 // session made itself, or, deliberately, in a page's own world for a value, on a page on this computer or its network
 // only (`Runtime.evaluate` there answers by value only, with no powers beyond the page's: PAGE_WORLD_PARAMS; elsewhere
 // it could read or fill in a password field); every frame acted on, read or seen must be one the agent may use: a local
-// one (`localPage`), or of a site (`siteOf`) the user let the agent use in that thread (`allow`) or always; files go
+// one (`localPage`), or of a site (`siteOf`) the user let the agent use in that thread (`allow`) or always (in a window
+// of the app, for that machine's threads: never a daemon's word); files go
 // into a page beyond this computer only as the user says, each time (`upload`); the agent never types into a secret
 // field (`secretField`) nor touches the user's clipboard (`clipboardKey`); and a user who takes the page over has it
 // until they hand it back. A world of the session's still reads what the page's own script can (its DOM, its field
 // values, `document.cookie` without HttpOnly, `localStorage`), but runs only the extension's own script, never the
 // agent's. See the browser-driving plan.
 import { getDomain } from 'tldts'
+import { loopbackOf } from './forward.ts'
 import type { Json } from './settings.ts'
 
 /** What a client offers to do for its daemon, said in its hello. `pages`: host pages for `page.drive`. */
@@ -56,7 +58,8 @@ export type PageFound = { page: 'shown' | 'drawn' | 'kept' | 'none' }
  * The app may be on another computer than the daemon (the thread's machine): it loads that machine's `localhost`
  * through a forward, and says every address back in the machine's own terms, so the agent sees its own `localhost`.
  * `find` says whether an app has the pane's page (`PageFound`), so the daemon uses the one showing it; one without it
- * opens it unseen, at `attach`'s `open`.
+ * opens it unseen, at `attach`'s `open`. `allow` lets the agent use a site in that thread alone, as the user answered
+ * the daemon's ask: "Always" is said to the app itself, in its window, never by a daemon.
  */
 export type PageDrive =
   | { op: 'attach'; session: string; thread: string; pane: string; open?: PageOpen }
@@ -66,7 +69,7 @@ export type PageDrive =
   | { op: 'detach'; session: string }
   | { op: 'handBack'; thread: string; pane?: string }
   | { op: 'site'; thread: string; url: string }
-  | { op: 'allow'; thread: string; site: string; always?: boolean }
+  | { op: 'allow'; thread: string; site: string }
   | { op: 'answer'; session: string; dialog?: number; accept: boolean; value?: string }
   | { op: 'upload'; thread: string; site: string; files: string[] }
 
@@ -131,8 +134,7 @@ export type PageDialogInfo = { id: number; type: 'alert' | 'confirm' | 'prompt' 
 export type PageBlocked = { what: 'window' | 'navigation'; url: string; site?: string }
 
 /**
- * How `page.drive` fails, by its error's kind. `no_page`: no app shows that pane's page, or can open it; `not_shown`: a
- * window draws the page but it isn't in the user's sight there (something of the window's over it); `taken_over`: the user has it;
+ * How `page.drive` fails, by its error's kind. `no_page`: no app shows that pane's page, or can open it; `taken_over`: the user has it;
  * `site_not_allowed`: the page, or what the command reaches (a frame in it, where it would go), is of a site the user
  * hasn't let the agent use in the thread: the error's `data` is `{ site }`, to ask them (`SiteRefusal`);
  * `upload_not_allowed`: files would go into a page beyond this computer and its network, which the user is asked about
@@ -140,7 +142,7 @@ export type PageBlocked = { what: 'window' | 'navigation'; url: string; site?: s
  * `not_allowed`: a command the app doesn't pass on, or one it refuses as it stands (typing into a secret field, the
  * clipboard's keys, a page that isn't a web page); `timeout`: the page didn't answer in time.
  */
-export type PageErrorKind = 'no_page' | 'not_shown' | 'taken_over' | 'site_not_allowed' | 'upload_not_allowed' | 'not_allowed' | 'timeout'
+export type PageErrorKind = 'no_page' | 'taken_over' | 'site_not_allowed' | 'upload_not_allowed' | 'not_allowed' | 'timeout'
 
 /** A `site_not_allowed` error's data: the site to ask the user about. */
 export type SiteRefusal = { site: string }
@@ -226,13 +228,14 @@ export function attributesOf(flatList: readonly string[] | undefined): Record<st
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/
 
 /**
- * Whether `host` is this computer or on its network: reached over plain `http://`. Loopback, `0.0.0.0` (where dev
- * servers bind and say they are), private and link-local addresses, a tailnet's (100.64.0.0/10), IPv6's loopback,
+ * Whether `host` is this computer or on its network: reached over plain `http://`. Loopback however spelt (`loopbackOf`:
+ * `0.0.0.0` too, where dev servers bind and say they are), private and link-local addresses, a tailnet's (100.64.0.0/10), IPv6's loopback,
  * unique local (fc00::/7) and link-local (fe80::/10) ones.
  */
 export function isLocalHost(host: string): boolean {
+  if (loopbackOf(host)) return true
   const name = host.toLowerCase().replace(/\.$/, '')
-  if (name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name === '[::1]') return true
+  if (name.endsWith('.local')) return true
   if (/^\[f[cd][0-9a-f]{0,2}:/.test(name) || /^\[fe[89ab][0-9a-f]?:/.test(name)) return true
   const ip = IPV4.exec(name)
   if (!ip) return false

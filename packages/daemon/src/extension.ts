@@ -776,10 +776,11 @@ export type DaemonApi = {
     /** (API ^5.25) Whether the agent may use a page at `url` in `thread`, and the site to ask the user about if not. */
     site(thread: string, url: string): Promise<PageSite>
     /**
-     * (API ^5.25) The user let the agent use `site` in `thread`, or `always` (kept in Settings → Site permissions). Only
-     * ever what the user answered, in a way only they can (a question in the thread a window or phone answers).
+     * (API ^5.25) The user let the agent use `site` in `thread`. Only ever what the user answered, in a way only they
+     * can (a question in the thread a window or phone answers). In that thread alone: "Always allow" is said to the app
+     * in its window (kept in Settings → Site permissions, for that machine's threads), never by a daemon.
      */
-    allow(thread: string, site: string, always?: boolean): Promise<void>
+    allow(thread: string, site: string): Promise<void>
     /**
      * (API ^5.27) The user let `files` go into a page on `site` in `thread`, once: a file field's files beyond this
      * computer are refused until then (`upload_not_allowed` with `{ site, files }`: ask the user, naming both). Only

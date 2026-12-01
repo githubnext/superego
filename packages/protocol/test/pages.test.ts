@@ -1,5 +1,6 @@
 // What counts as a page on this computer or its network (driven without asking), and which keys reach the clipboard.
 import { describe, expect, it } from 'vitest'
+import { loopbackOf } from '../src/forward.ts'
 import { clipboardKey, grantableSite, localPage, siteOf } from '../src/pages.ts'
 
 it('knows a local page from one elsewhere', () => {
@@ -7,6 +8,7 @@ it('knows a local page from one elsewhere', () => {
     'http://localhost:5173/', 'http://app.localhost/', 'http://127.0.0.1:3000/', 'http://0.0.0.0:8080/', 'http://10.0.0.5/', 'http://192.168.1.20/',
     'http://172.16.4.4/', 'http://169.254.1.1/', 'http://100.64.0.1/', 'http://100.127.255.254/', 'http://workbox:5173/', 'http://printer.local/',
     'http://[::1]:5173/', 'http://[fd12:3456::1]/', 'http://[fe80::1]/', 'https://localhost:8443/',
+    'http://localhost.:5173/', 'http://[::]:5173/', 'http://[::ffff:127.0.0.1]:5173/', 'http://127.0.0.2/',
   ]
   const elsewhere = [
     'https://github.com/', 'http://localhost@evil.com/', 'http://evil.com/?localhost', 'http://100.128.0.1/', 'http://172.32.0.1/', 'http://8.8.8.8/',
@@ -15,6 +17,16 @@ it('knows a local page from one elsewhere', () => {
   ]
   for (const url of local) expect(localPage(url), url).toBe(true)
   for (const url of elsewhere) expect(localPage(url), url).toBe(false)
+})
+
+it('knows loopback however it is spelt, as a forward names it', () => {
+  const as = (url: string) => loopbackOf(new URL(url).hostname)
+  for (const url of ['http://localhost/', 'http://LOCALHOST./', 'http://app.localhost/', 'http://a.b.localhost./']) expect(as(url), url).toBe('localhost')
+  for (const url of ['http://127.0.0.1/', 'http://127.0.0.2/', 'http://127.1/', 'http://2130706433/', 'http://0x7f.1/', 'http://0.0.0.0/', 'http://0/', 'http://[::ffff:127.0.0.1]/', 'http://[::ffff:0.0.0.0]/']) expect(as(url), url).toBe('127.0.0.1')
+  for (const url of ['http://[::1]/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[::]/']) expect(as(url), url).toBe('::1')
+  // As a socket says them, too.
+  for (const host of ['::ffff:127.0.0.1', '::1', '127.0.0.1']) expect(loopbackOf(host), host).toBeDefined()
+  for (const url of ['http://localhost.evil.com/', 'http://evil-localhost/', 'http://128.0.0.1/', 'http://[::2]/', 'http://[::ffff:8.8.8.8]/', 'http://192.168.1.2/', 'http://workbox/']) expect(as(url), url).toBeUndefined()
 })
 
 it('knows the keys that copy, cut or paste on any platform', () => {

@@ -28,15 +28,22 @@ const upload: SiteAsk = { id: 'u1', thread: 't1', site: 'github.com', files: ['/
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined })
 
-async function shown(values: Record<string, Json>) {
-  const m = fakeMachine({ extensions: ['browser', 'agent-ui'], threads: [thread], values, methods: { 'action.run': () => null } })
+/** The window, with `values`; `desktop`: in the app (its web views), which keeps "Always allow" itself. */
+async function shown(values: Record<string, Json>, { desktop = false } = {}) {
+  const m = fakeMachine({ extensions: ['browser', 'agent-ui'], threads: [thread], values: desktop ? {} : values, methods: { 'action.run': () => null } })
   ui = await mountUi({ window: true, extensions: [agentUi, browser], machines: [m], select: { thread: thread.id } })
+  if (desktop) {
+    window.superego.webView = (() => ({})) as never
+    for (const [key, value] of Object.entries(values)) for (const [scope, list] of Object.entries(value as Record<string, Json>)) m.setValue(key, list, scope)
+  }
   await ui.until(() => cards().length > 0 && line() !== '', 'the ask in the thread')
   return m
 }
+/** What the window told the app itself: "Always allow", for a machine's threads. */
+const toldApp = () => ui!.calls.filter((c) => c.machine === 'app' && c.method.startsWith('app.sites.'))
 
 it('asks whether the agent may use a site at the end of the thread; ↑ lands on Allow, Always only on purpose', async () => {
-  const m = await shown({ [ASKS]: { t1: [site] } })
+  const m = await shown({ [ASKS]: { t1: [site] } }, { desktop: true })
   const card = cards()[0]!
   expect(card.querySelector('.ask__label')!.textContent).toBe('Permission')
   expect(card.textContent).toContain('Let the agent use github.com?')
@@ -54,13 +61,20 @@ it('asks whether the agent may use a site at the end of the thread; ↑ lands on
   expect(active()).toBe("Don't allow")
   await ui!.key('down')
   expect(active()).toBeUndefined()
-  option('Always allow', card)!.click()
+  option('Always allow', cards()[0]!)!.click()
   await ui!.until(() => answers(m).length === 1, 'the answer')
+  // The app keeps it, for this machine's threads, told by the user's click; the daemon hears the thread's answer.
+  expect(toldApp()).toEqual([{ machine: 'app', method: 'app.sites.allowAgent', params: { machine: m.id, site: 'github.com' } }])
   expect(answers(m)).toEqual([{ id: 'a1', answer: 'always' }])
   // Answered, it's gone from the thread and the line.
   m.setValue(ASKS, [], 't1')
   await ui!.until(() => !cards().length && !line(), 'gone')
   expect(box().placeholder).not.toBe('Or tell the agent what to do instead…')
+})
+
+it('offers no Always where no app can keep it (a phone, a browser)', async () => {
+  await shown({ [ASKS]: { t1: [site] } })
+  expect([...cards()[0]!.querySelectorAll('.ask-option__label')].map((l) => l.textContent)).toEqual(['Allow', "Don't allow"])
 })
 
 it('asks before files go into a page on another site: the files in full, Allow or not, never always; words say no', async () => {

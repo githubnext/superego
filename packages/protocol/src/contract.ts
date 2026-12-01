@@ -156,7 +156,9 @@ import type { ExtensionAbout } from './app.ts'
  * `on`'s listener hears which one an event came from; the same rules hold there as in the page.
  * 5.39: browser driving on other machines and with no window: `pages.attach` uses the app showing the pane on any
  * computer (another machine's `localhost` forwarded there, its addresses said back in the thread's machine's terms),
- * else opens the pane's page where no window shows it; `PageSession.unseen` says so, as it changes.
+ * else opens the pane's page where no window shows it; `PageSession.unseen` says so, as it changes. `pages.allow(thread,
+ * site)` lets the agent use a site in that thread alone: "always" is the user's to say in the app's window, for one
+ * machine's threads, never a daemon's (`always` went; `pages` is bundled-only, so nothing outside relied on it).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

@@ -27,6 +27,7 @@ import { app, BaseWindow, ipcMain, session, shell, systemPreferences, WebContent
 import { CHANNEL, type PageDialogAnswer, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
 import { PAGE_DIALOG } from '../shared/page-dialog.ts'
 import { createPageDialogs, type PageDialogs } from './page-dialogs.ts'
+import { reachesHere } from './own-hosts.ts'
 import type { AppWindow } from './app-windows.ts'
 import { attachContextMenu } from './context-menu.ts'
 import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
@@ -36,6 +37,17 @@ import type { Link } from '@superego/client'
 
 /** The sessions' partitions: web pages' kept on disk, an artifact's in memory. */
 export const PARTITIONS: Record<WebViewPartition, string> = { browser: 'persist:browser', artifact: 'superego-artifact' }
+
+/**
+ * The partition of `machine`'s threads' pages of a kind: this computer's are PARTITIONS'; each other machine's are its
+ * own, so its pages share no cookies or storage with this computer's (its `localhost` isn't this computer's, though a
+ * cookie's host is the same) nor with another machine's.
+ */
+export function partitionOf(partition: WebViewPartition, machine: string | undefined): string {
+  return !machine || machine === HERE ? PARTITIONS[partition] : `${PARTITIONS[partition]}:${encodeURIComponent(machine)}`
+}
+/** This computer's threads' machine id. */
+const HERE = 'local'
 
 /** The world the window's scripts run in, in a page (`BridgeWebView.run`): its own, apart from the page's (0) and Electron's (999). */
 const APP_WORLD = 1001
@@ -146,10 +158,16 @@ export type WebViewsOptions = {
   sites: SitePermissionsHandle<AskingView>
   /** The pages the agent may drive: each pane's page is one, and their DevTools attachment is shared through it. */
   pages: Pages
+  /**
+   * What a page here at `url` is on `machine` (forwards.ts's `back`): none for this computer itself, which isn't that
+   * machine's. Another machine's pages reach none of it: not this computer's loopback (but its forwards), names or
+   * addresses, nor a name resolving to them.
+   */
+  back(machine: string, url: string): string | undefined
 }
 
 /** Answer the windows' web views (shared/bridge.ts's `webView`; the preload is the other half). Once the app is ready. */
-export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOptions) {
+export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViewsOptions) {
   /** Every view open, by its page's id. */
   const held = new Map<number, Held>()
   /** Each pane's page, by `paneKey`: one for the app, in one window at a time, or in none. */
@@ -214,10 +232,42 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     })
   })
 
-  for (const [partition, name] of Object.entries(PARTITIONS) as [WebViewPartition, string][]) {
+  /** The sessions set up, by partition name: this computer's at once, each other machine's as its first page opens. */
+  const ready = new Set<string>()
+  /** The session of `machine`'s pages of a kind, set up the first time. */
+  function sessionOf(partition: WebViewPartition, machine: string | undefined): string {
+    const name = partitionOf(partition, machine)
+    if (ready.has(name)) return name
+    ready.add(name)
     const ses = session.fromPartition(name)
     setUpSession(ses, partition)
     if (partition === 'artifact') serveArtifacts(ses, linkOf)
+    if (machine && machine !== HERE) keepOffHere(ses, machine)
+    return name
+  }
+  for (const partition of Object.keys(PARTITIONS) as WebViewPartition[]) sessionOf(partition, HERE)
+
+  /**
+   * Another machine's pages reach nothing of this computer's (`back`): a request there (the page's script fetching
+   * another port here, a link, a redirect, a name resolving here) is cancelled, as the agent's own use of it is refused
+   * (pages.ts). Its own `localhost`, forwarded here, is its own. Said once per address it tried.
+   */
+  function keepOffHere(ses: Session, machine: string) {
+    const said = new Set<string>()
+    const refuse = (url: string, callback: (response: Electron.CallbackResponse) => void) => {
+      const origin = URL.parse(url)?.origin ?? url
+      if (!said.has(origin)) {
+        said.add(origin)
+        console.error(`A page of ${machine}'s thread tried to reach this computer at ${origin}: refused (it isn't ${machine}'s).`)
+      }
+      callback({ cancel: true })
+    }
+    ses.webRequest.onBeforeRequest((details, callback) => {
+      reachesHere(machine, details.url, back).then((here) => here ? refuse(details.url, callback) : callback({}), (error: unknown) => {
+        console.error(`Judging ${details.url} for ${machine}'s page:`, error)
+        refuse(details.url, callback)
+      })
+    })
   }
 
   /**
@@ -297,11 +347,11 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
    * A page at `url`, in no window yet (`give` puts it in one); a pane's (`pane`) is the app's one page for that pane,
    * the agent's to drive.
    */
-  function create(url: string, partition: WebViewPartition, pane: WebViewPane | undefined): Held {
+  function create(url: string, partition: WebViewPartition, pane: WebViewPane | undefined, machine = pane?.machine): Held {
     if (!PARTITIONS[partition] || !mayNavigate(partition, url)) throw new Error(`No web view for ${url}`)
     const view = new WebContentsView({
       webPreferences: {
-        partition: PARTITIONS[partition], sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+        partition: sessionOf(partition, machine), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
         // Its dialogs its pane's, in every frame (no Node in any: the name's older than sandboxing). One made before
         // the preload ran (a fresh blank frame's own) would reach Electron's native sheet, over the window and never
         // closed by an answer from elsewhere: answered no at once instead. Asking to stay (`will-prevent-unload`) isn't
@@ -623,7 +673,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
    * handle on it (a stub: `elsewhere`), which takes it once that one stops drawing it, or the user says Show here
    * (`claim`). A page without a pane (a pane's second drawing in a window) is its own.
    */
-  function open(window: AppWindow, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | undefined) {
+  function open(window: AppWindow, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | undefined, machine: string | undefined) {
     if (window.views.has(id)) throw new Error(`No web view for ${url}`)
     let existing = pane && byPane.get(paneKey(pane))
     // Another kind of page now (a file's, where it was a web page): the old one goes.
@@ -640,7 +690,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
       return
     }
     // A pane's page held by this window already (a second drawing of it here): a page of its own, not the pane's.
-    give(existing ?? create(url, partition, pane && !byPane.has(paneKey(pane)) ? pane : undefined), window, id)
+    give(existing ?? create(url, partition, pane && !byPane.has(paneKey(pane)) ? pane : undefined, pane?.machine ?? machine), window, id)
   }
 
   /**
@@ -683,11 +733,11 @@ export function serveWebViews({ windowOf, linkOf, sites, pages }: WebViewsOption
     }
   }
 
-  ipcMain.on(CHANNEL.viewOpen, (event, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | null) => {
+  ipcMain.on(CHANNEL.viewOpen, (event, id: string, url: string, partition: WebViewPartition, pane: WebViewPane | null, machine: string | null) => {
     const window = windowOf(event.sender)
     if (!window) return
     const page = pane && typeof pane.machine === 'string' && typeof pane.thread === 'string' && typeof pane.pane === 'string' ? { machine: pane.machine, thread: pane.thread, pane: pane.pane } : undefined
-    try { open(window, id, url, partition, page) } catch (error) {
+    try { open(window, id, url, partition, page, typeof machine === 'string' ? machine : undefined) } catch (error) {
       console.error(error)
       event.sender.send(CHANNEL.viewEvent, { id, event: { type: 'state', state: { url, title: '', loading: false, canGoBack: false, canGoForward: false, error: { code: 0, description: (error as Error).message, url } } } })
     }

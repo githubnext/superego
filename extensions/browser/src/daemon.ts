@@ -179,7 +179,9 @@ export default defineDaemonExtension({
         refused.set(thread, new Set([...refused.get(thread) ?? [], site]))
         throw new DriveError(`The user didn't let the agent use ${site} in this thread: don't try it again here.`)
       }
-      await superego.pages.allow(thread, site, answer === 'always')
+      // Always allow is kept by the app the user answered in (its window told it first, for this machine's threads):
+      // what's told here is the thread's alone.
+      await superego.pages.allow(thread, site)
     }
 
     /** Whether `files` may go into a page on `site`: the user asked, each time. Allowed, the app is told (`pages.allowUpload`). */

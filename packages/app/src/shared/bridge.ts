@@ -53,8 +53,10 @@ export type SuperegoBridge = {
   /**
    * A web page in a view of its own laid over the window (main/web-views.ts): a top-level page, as a browser tab has it,
    * so its cookies are first-party and a page that refuses to be framed loads. Absent in a browser, where a pane frames it.
+   * `pane`: the pane whose page it is (the agent can drive it); `machine`: whose thread it shows (`pane`'s, else this
+   * computer's): another machine's pages have a session of their own (cookies, storage), kept off this computer.
    */
-  webView?(options: { url: string; partition: WebViewPartition; pane?: WebViewPane }): BridgeWebView
+  webView?(options: { url: string; partition: WebViewPartition; pane?: WebViewPane; machine?: MachineId }): BridgeWebView
   /**
    * Open a channel of `kind` on a machine's daemon: a byte stream both ways (a terminal's). Absent from a bridge
    * that can't; in a browser, only to the daemon that served the page.
@@ -88,7 +90,8 @@ export type Driving = { by: 'agent' | 'user' }
 
 /**
  * Whose cookies and storage a web view has: web pages share theirs, kept between launches (`persist:browser`), as a
- * browser keeps a profile's; an artifact's (an HTML file of a thread's) are its own, gone as the app quits.
+ * browser keeps a profile's; an artifact's (an HTML file of a thread's) are its own, gone as the app quits. Each other
+ * machine's threads' pages have their own of each (main/web-views.ts).
  */
 export type WebViewPartition = 'browser' | 'artifact'
 
@@ -131,10 +134,14 @@ export type PageDialogAnswer = { accept: boolean; value?: string }
 
 /**
  * What a web page in a Browser pane may ask the user for: to reach apps on this computer (its loopback addresses) or devices on
- * its network, the camera, the microphone, to show notifications. Anything else is refused. And `agent`: the agent may use
- * the site's pages, in every thread (kept by site, `github.com`, not origin; asked by the agent's browser tools).
+ * its network, the camera, the microphone, to show notifications. Anything else is refused.
  */
-export type SitePermission = 'loopback-network' | 'local-network' | 'camera' | 'microphone' | 'notifications' | 'agent'
+export type SitePermission = 'loopback-network' | 'local-network' | 'camera' | 'microphone' | 'notifications'
+/**
+ * The sites (`github.com`, not an origin) the agent may use in every thread of a machine, by machine id (`local`: this
+ * computer's): the user's "Always allow", answering the agent's browser tools in a window of this app.
+ */
+export type AgentSites = Record<string, string[]>
 /** A site asking for one or more permissions at once (the camera and the microphone, say). */
 export type PermissionAsk = { origin: string; kinds: SitePermission[] }
 export type SiteAnswer = 'granted' | 'denied'

@@ -6,14 +6,15 @@ import { installTypes } from '@superego/client/author-types'
 import { createRouter, envName, type AppConfig } from '@superego/protocol'
 import { SettingsRegistry } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
-import { APP, registerAppSettings } from '../shared/app-settings.ts'
-import type { ThreadRef } from '../shared/bridge.ts'
+import { APP, MENU_BAR, registerAppSettings } from '../shared/app-settings.ts'
+import type { AgentSites, ThreadRef } from '../shared/bridge.ts'
 import { appMethods, callApp, registerAppActions, type AppActionContext } from './app-endpoint.ts'
 import { createWindows, setUpSession } from './app-windows.ts'
 import { readMainBuild } from './build.ts'
 import { registerArtifactScheme } from './artifacts.ts'
 import { commandLine } from './command-line.ts'
 import { createDesktop } from './desktop.ts'
+import { createLifecycle } from './lifecycle.ts'
 import { serveIpc } from './ipc.ts'
 import { createForwards } from './forwards.ts'
 import { serveWebViews, type AskingView } from './web-views.ts'
@@ -78,10 +79,18 @@ export function startApp(appConfig: AppConfig) {
   })
   // What sites in Browser panes may use, as the user said (site-permissions.ts), and Settings' list of them to forget.
   const siteStore = fileStore(join(dataDir, 'browser-sites.json'))
-  const sites = createSitePermissions<AskingView>({ store: siteStore, asking: (view, ask) => view.asking(ask), changed: () => settings.invalidate() })
+  const agentStore = fileStore<AgentSites>(join(dataDir, 'browser-agent-sites.json'))
+  const sites = createSitePermissions<AskingView>({ store: siteStore, agentStore, asking: (view, ask) => view.asking(ask), changed: () => settings.invalidate() })
   settings.register({
     id: 'sites', title: 'Site permissions', order: 75, ui: 'sites', settings: [],
-    data: () => ({ sites: sites.list(), ...(siteStore.problem ? { problem: siteStore.problem } : {}) }),
+    data: () => {
+      const problem = siteStore.problem ?? agentStore.problem
+      // Each machine's grants with its name, where it isn't this computer.
+      const agent = Object.entries(sites.agentSites()).flatMap(([machine, list]) => list.map((site) => ({
+        machine, site, ...(machine !== 'local' ? { label: machines.entries().find((m) => m.id === machine)?.label ?? machine } : {}),
+      })))
+      return { sites: sites.list(), agent, ...(problem ? { problem } : {}) }
+    },
   })
   // Types for profile authors, from this build (out/types) to <dataDir>/types, where profiles link to them: an upgrade
   // brings its own without anyone asking. Not for tests.
@@ -91,14 +100,18 @@ export function startApp(appConfig: AppConfig) {
   // The parts below reach each other both ways (the machines tell the windows and the Dock of changes, the windows ask
   // the machines), so each is made from those before it, and its callbacks may name those after it: none calls one
   // while it's being made (each Options type says so), and nothing starts before every part is made (app.whenReady).
+  /** The user's windows coming and going, the app quitting (lifecycle.ts). */
+  const lifecycle = createLifecycle({ windowsOpen: () => windows.all().length, allClosed: () => desktop.allClosed(), reopen: () => windows.reopen() })
   /** The pane pages the agent may drive (pages.ts): served to this computer's daemon, registered by the web views. */
-  /** Quitting: the windows closing then aren't the user closing the last one. */
-  let quitting = false
   const pages = createPages({
-    sites: { always: (site) => sites.agentAllowed(site), allowAlways: (site) => sites.allowAgent(site) },
+    sites: { always: (machine, site) => sites.agentAllowed(machine, site) },
     // Another machine's localhost, loaded here through a forward and said back in its own terms.
     addresses: { here: (machine, url) => forwards.urlFor(machine, url), back: (machine, url) => forwards.back(machine, url), ports: (machine) => forwards.ports(machine) },
-    changed: () => desktop.refresh(),
+    changed() {
+      desktop.refresh()
+      // Said by a notification where nothing else would (no window open, the menu bar item off).
+      notifier.unseen(pages.unseen(), windows.all().length > 0 || settings.get<boolean>(MENU_BAR) === true)
+    },
   })
   const machines = createMachines({
     app: appConfig, dataDir, headless,
@@ -134,7 +147,11 @@ export function startApp(appConfig: AppConfig) {
   const updates = createAppUpdates({
     app: appConfig, headless, translocated, offerMove: offerMoveApp, service,
     // quitAndInstall closes the windows before `before-quit`: quitting from here, so their closing isn't the user's.
-    quitting: () => { quitting = true; windows.quitting() },
+    quitting() {
+      lifecycle.quitting()
+      pages.quitting()
+      windows.quitting()
+    },
     changed(state) {
       windows.broadcast({ machine: APP, method: 'update.changed', params: state })
       settings.invalidate()
@@ -161,9 +178,7 @@ export function startApp(appConfig: AppConfig) {
     lookedAtChanged: () => notifier.refreshBadge(),
     closed(window) {
       if (window.declaredViews) void layoutFile.setViews(window.id, undefined).catch((error) => console.error('layout.json:', error))
-      // The last of the app's windows: not Electron's \`window-all-closed\`, which a page the agent uses where no window
-      // shows it (in a window of its own, never shown: web-views.ts) would hold off.
-      if (!windows.all().length && !quitting) desktop.allClosed()
+      lifecycle.closed()
     },
   })
   const desktop = createDesktop({ app: appConfig, headless, settings, machines, service, updates, windows, refreshBadge: notifier.refreshBadge, pages })
@@ -196,7 +211,7 @@ export function startApp(appConfig: AppConfig) {
       detail: `${appConfig.name} is running from a temporary folder, like Downloads. From there it can't update, and moving or deleting the download can freeze it.`,
     })) return app.exit(0)
     serveAppSocket(appSocketPath(appConfig, dataDir), router).then((socket) => { appSocket = socket }, (error) => console.error('app socket:', error))
-    serveWebViews({ windowOf: windows.of, linkOf: machines.linkOf, sites, pages })
+    serveWebViews({ windowOf: windows.of, linkOf: machines.linkOf, sites, pages, back: (machine, url) => forwards.back(machine, url) })
     desktop.start()
     setUpSession()
     machines.start()
@@ -204,14 +219,15 @@ export function startApp(appConfig: AppConfig) {
     const window = windows.reopen()
     const open = openArgument(process.argv)
     if (open) window.pending = { open }
-    app.on('activate', () => { if (!windows.all().length) windows.reopen() })
+    app.on('activate', () => lifecycle.activate())
   })
 
-  // Heard instead as the app's own last window closes (`closed` above); listened to so Electron doesn't quit by itself.
+  // Heard instead as the user's last window closes (lifecycle.ts); listened to so Electron doesn't quit by itself.
   app.on('window-all-closed', () => {})
   // Every window open as it quits comes back at the next launch.
   app.on('before-quit', () => {
-    quitting = true
+    lifecycle.quitting()
+    pages.quitting()
     appSocket?.close(); windows.quitting(); layoutFile.stop(); forwards.close(); machines.stop()
   })
 }

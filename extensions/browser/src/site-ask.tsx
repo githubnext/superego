@@ -1,13 +1,14 @@
 // The user's say on whether the agent may use a site's pages (daemon.ts asks), as the thread's asks (`superego.asks`):
 // the window draws it at the transcript's end with the agent's questions, and above the composer a line about it. And
 // the same question in a pane the agent opened at the site, where its page would load (SiteAskGate). Allow lets the
-// agent use it in this thread, Always allow in every thread (Settings → Site permissions lists it; a deliberate pick),
-// Don't allow keeps it from asking again here; what's typed in the composer says no to this ask only, telling the agent
-// why (it asks again if it comes back to the site).
+// agent use it in this thread, Always allow in every thread of the thread's machine (a deliberate pick): the app keeps
+// that itself, told here by the user's click (`app.sites.allowAgent`, Settings → Site permissions lists it), never by a
+// daemon, so it's offered only in the desktop app. Don't allow keeps it from asking again here; what's typed in the
+// composer says no to this ask only, telling the agent why (it asks again if it comes back to the site).
 // Either place answers it, in a window or on a phone. And files the agent would put into a page on another site, asked
 // each time: the files in full, Allow or Don't allow.
 import { useState } from 'react'
-import { useDispatch, useValue, type Ask, type MachineEntry } from '@superego/app/ui'
+import { hasWebViews, useDispatch, useValue, type Ask, type MachineEntry } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
 import { Button } from '@superego/ui'
 import { about, ANSWER, ASK_DETAIL, askLine, askQuestion, ASKS, type SiteAnswer, type SiteAsk } from './shared.ts'
@@ -15,23 +16,29 @@ import { about, ANSWER, ASK_DETAIL, askLine, askQuestion, ASKS, type SiteAnswer,
 /** What the agent asks of `thread` about sites, oldest first (none where the daemon half isn't set up). */
 export const useSiteAsks = (machine: MachineEntry, thread: string): SiteAsk[] => useValue<SiteAsk[]>(machine, ASKS, { scope: thread }) ?? []
 
-/** Answer an ask (with the user's words, when they gave some). */
+/**
+ * Answer an ask (with the user's words, when they gave some). Always allow is told to this app first, which keeps it for
+ * the machine's threads (the user's click: no daemon can), then to the daemon, for the thread.
+ */
 function useAnswerAsk(machine: MachineEntry) {
   const dispatch = useDispatch()
-  return (ask: SiteAsk, answer: SiteAnswer, message?: string) =>
-    dispatch(ANSWER, { id: ask.id, answer, ...(message ? { message } : {}) }, { machine: machine.id, source: about.name })
+  return async (ask: SiteAsk, answer: SiteAnswer, message?: string) => {
+    if (answer === 'always') await dispatch('app.sites.allowAgent', { machine: machine.id, site: ask.site }, { machine: 'app', source: about.name })
+    return dispatch(ANSWER, { id: ask.id, answer, ...(message ? { message } : {}) }, { machine: machine.id, source: about.name })
+  }
 }
 
-/** The answers to a site's ask, and to an upload's (allowed each time: no Always). */
+/** The answers to a site's ask (Always only where the app can keep it: the desktop's), and to an upload's (allowed each time: no Always). */
 const SITE: { label: string; answer: SiteAnswer; deliberate?: boolean }[] = [{ label: 'Allow', answer: 'allow' }, { label: "Don't allow", answer: 'deny' }, { label: 'Always allow', answer: 'always', deliberate: true }]
 const UPLOAD = SITE.slice(0, 2)
+const sitesHere = () => hasWebViews() ? SITE : UPLOAD
 
 /** The thread's site and upload asks, as the window draws them: Allow the safe answer (this once), Always on purpose only. */
 export function useBrowserAsks({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Ask[] {
   const asks = useSiteAsks(machine, thread.id)
   const answer = useAnswerAsk(machine)
   return asks.map((ask): Ask => {
-    const answers = ask.files ? UPLOAD : SITE
+    const answers = ask.files ? UPLOAD : sitesHere()
     return {
       id: ask.id, at: ask.at, kind: 'permission',
       // Its site and files as written, not Markdown.
@@ -69,7 +76,7 @@ export function SiteAskGate({ machine, ask }: { machine: MachineEntry; ask: Site
       <p>{ASK_DETAIL}</p>
       <div className="browser-agent-page__answers">
         <Button variant="ghost" disabled={busy} onClick={() => pick('deny')}>Don't allow</Button>
-        <Button disabled={busy} onClick={() => pick('always')}>Always allow</Button>
+        {hasWebViews() && <Button disabled={busy} onClick={() => pick('always')}>Always allow</Button>}
         <Button variant="primary" disabled={busy} onClick={() => pick('allow')}>Allow</Button>
       </div>
       {error && <p className="browser-agent-page__error superego-selectable" role="alert">{error}</p>}
