@@ -1273,7 +1273,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 }
 /* The mat (pane-mat.tsx): the room beside a thread with no pane open, laid out as a pane would be, drawn as Tremolo's
    cutting mat on the window's ground: 14px cells, 70px divisions, .75px lines at .7, plain 20px rulers in the side's
-   grey, ticked as the grid is. On it, centred, the lead (a raised card), the rest as a row of names, and the ask; each
+   grey (in dark, a step nearer the ground), ticked as the grid is. On it, centred, the lead (a raised card), the rest as a row of names, and the ask; each
    knocked out of the grid by a little of the ground round it, so it reads as laid on the mat. Never louder than the thread. */
 .pane-mat {
   --mat-ruler: 20px; --mat-minor: color-mix(in oklab, var(--superego-border) 45%, transparent); --mat-major: light-dark(var(--superego-border), #3a3a3d);
@@ -1288,7 +1288,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
     repeating-linear-gradient(90deg, var(--mat-minor) 0 .75px, transparent .75px 14px),
     repeating-linear-gradient(180deg, var(--mat-minor) 0 .75px, transparent .75px 14px);
 }
-.pane-mat__ruler, .pane-mat__corner { position: absolute; background: var(--superego-chrome); }
+.pane-mat__ruler, .pane-mat__corner { position: absolute; background: light-dark(var(--superego-chrome), color-mix(in oklab, var(--superego-chrome) 40%, var(--superego-ground))); }
 .pane-mat__ruler > i { position: absolute; inset: 0; opacity: .7; background-repeat: no-repeat; }
 .pane-mat__ruler--top { top: 0; left: var(--mat-ruler); right: 0; height: var(--mat-ruler); border-bottom: .5px solid var(--superego-line); }
 .pane-mat__ruler--top > i {
