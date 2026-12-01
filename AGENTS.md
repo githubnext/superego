@@ -61,5 +61,7 @@ Each is stopped if it runs too long: smoke, showcase and look after 8 minutes (`
 the app first only when its sources changed. A new package or extension also goes in the root `tsconfig.json`'s
 references, or `pnpm typecheck` skips it.
 
+Never make artificial load to reproduce a flake (`yes`, busy loops, many parallel full runs): this is the user's own machine. Find the race by reading the code, and confirm a fix with a single run.
+
 Give any other long-running command a timeout of its own. Never use ImageMagick's `compare -subimage-search` on
 screenshots: it can run for hours.
