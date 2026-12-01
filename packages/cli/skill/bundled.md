@@ -122,8 +122,11 @@ Bundled extensions get more than a profile's:
   says whether one is allowed); files only from the thread's folder, and into a page beyond this computer only once the
   user says yes to them, each time (`upload_not_allowed` with `{ site, files }`, then `pages.allowUpload(thread, site,
   files)`, API ^5.27); and the user's take-over, which aborts `signal`
-  (`reason.kind` `taken_over`) until `pages.handBack(thread)`. `browser` drives it, and asks the user (its
-  thread's asks, `superego.asks`).
+  (`reason.kind` `taken_over`) until `pages.handBack(thread)`. A frame of another site runs apart from the page (a
+  process of its own, its node ids, worlds and coordinates its own): `frames()` lists them (`PageFrame`, `allowed` or
+  not), `send(method, params, { frame })` reads and acts in one, `on`'s listener gets the frame an event came from (API
+  ^5.38); input, navigation and screenshots go to the page, a point there landing in the frame. `browser` drives it,
+  and asks the user (its thread's asks, `superego.asks`).
 - **New thread fields**: `superego.newThreadField({ component, from })`. `component` gets `{ machine, cwd, value,
   onChange }` and draws a field in the dialog (a checkbox, say); its value goes to
   `thread.start` as `options.<name>`, for the daemon half's `starting` hook. `from(thread)` is its value for a thread

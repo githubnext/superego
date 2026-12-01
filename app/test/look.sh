@@ -78,7 +78,7 @@
 #   the bar over the page while it holds it, the page taken over by a click, and a run's steps as a filmstrip; then the
 #   ask before it uses a site beyond this computer, in the thread with a question of the agent's (on a phone too), a
 #   confirm there it answers, and one the user answers by hand, drawn
-#   in the pane over the page; light and dark.
+#   in the pane over the page; last, a page framing another site's (allowed) read and clicked into; light and dark.
 # - `mat`: the mat beside a thread with no pane open: its changes, a dev server's page and a pull request each leading
 #   it in turn, a thread with nothing of its own (and the ask in its composer), a window too narrow for it, the sidebar
 #   hidden, the mat bare past a pane in a wide window, and the mat hidden from its corner; light and dark.

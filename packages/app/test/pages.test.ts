@@ -16,7 +16,9 @@ type Frame = { url: string; origin?: string; frames: Frame[] }
 /** A page as Electron gives it: its URL, its frames, and its DevTools attachment answering with `handlers`. */
 function fakePage(url: string, handlers: Record<string, Handler> = {}) {
   const listeners = new Map<string, Set<(...args: any[]) => void>>()
-  const sent: [string, Params][] = []
+  const sent: [string, Params, string?][] = []
+  /** What each frame run apart answers, by its DevTools session. */
+  const frameHandlers: Record<string, Record<string, Handler>> = {}
   let attached = false
   const contents = {
     url,
@@ -34,18 +36,25 @@ function fakePage(url: string, handlers: Record<string, Handler> = {}) {
       isAttached: () => attached,
       attach() { if (attached) throw new Error('Debugger is already attached to the target'); attached = true; contents.debugger.attaches++ },
       detach() { attached = false },
-      async sendCommand(method: string, params: Params = {}) {
-        sent.push([method, params])
+      async sendCommand(method: string, params: Params = {}, sessionId?: string) {
+        sent.push([method, params, ...(sessionId !== undefined ? [sessionId] : [])] as [string, Params, string?])
+        if (sessionId !== undefined) {
+          const frame = frameHandlers[sessionId]
+          if (!frame) throw new Error(`No session with given id`)
+          const handler = frame[method]
+          return handler ? handler(params) : {}
+        }
         const handler = handlers[method] ?? DEFAULTS[method]
         return handler ? handler(params) : {}
       },
       on(event: string, fn: (...args: any[]) => void) { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event)!.add(fn) },
       off(event: string, fn: (...args: any[]) => void) { listeners.get(event)?.delete(fn) },
     },
-    /** The page says something (a DevTools event). */
-    emit(method: string, params: Params) { for (const fn of listeners.get('message') ?? []) fn({}, method, params) },
+    /** The page (or a frame run apart, by its session) says something (a DevTools event). */
+    emit(method: string, params: Params, sessionId?: string) { for (const fn of listeners.get('message') ?? []) fn({}, method, params, sessionId) },
     sent,
     handlers,
+    frameHandlers,
   }
   return contents
 }
@@ -714,5 +723,198 @@ describe("the page's own world, files, bodies, dialogs", () => {
     await app.attach('s2')
     app.handle.input('key')
     expect(app.page.ran).toHaveLength(2)
+  })
+})
+
+/**
+ * A local page with a frame run apart: `https://widget.example/inner` (frame W, session sW) under its <iframe> (node 9,
+ * its content box at 100,200 in the page), holding a third site's (frame T, session sT, node 13 there, at 20,40 in W).
+ * Attached to as the session starts, as Chromium reports them.
+ */
+function apartPage() {
+  const page = fakePage('http://localhost:5173/')
+  page.mainFrame.frames = [{ url: 'https://widget.example/inner', origin: 'https://widget.example', frames: [{ url: 'https://third.example/x', origin: 'https://third.example', frames: [] }] }]
+  const view = { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 }, cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 400, clientHeight: 300 } }
+  const attached = (sessionId: string, targetId: string, parentFrameId: string, url: string, on?: string) =>
+    page.emit('Target.attachedToTarget', { sessionId, targetInfo: { type: 'iframe', targetId, parentFrameId, url }, waitingForDebugger: false }, on)
+  page.handlers['Target.setAutoAttach'] = () => { attached('sW', 'W', 'main', 'https://widget.example/inner'); return {} }
+  page.handlers['Page.getLayoutMetrics'] = () => view
+  page.handlers['DOM.getBoxModel'] = () => ({ model: { content: [100, 200, 500, 200, 500, 500, 100, 500] } })
+  page.frameHandlers.sW = {
+    'Target.setAutoAttach': () => { attached('sT', 'T', 'W', 'https://third.example/x', 'sW'); return {} },
+    'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'W', parentId: 'main', url: 'https://widget.example/inner', securityOrigin: 'https://widget.example' } } }),
+    'Page.getLayoutMetrics': () => view,
+    'Accessibility.getFullAXTree': () => ({ nodes: [] }),
+    'DOM.getNodeForLocation': () => ({ backendNodeId: 10, frameId: 'W' }),
+    'DOM.describeNode': () => ({ node: { backendNodeId: 10, nodeName: 'BUTTON' } }),
+    'DOM.getBoxModel': () => ({ model: { content: [20, 40, 220, 40, 220, 120, 20, 120] } }),
+    'Page.createIsolatedWorld': () => ({ executionContextId: 7 }),
+  }
+  page.frameHandlers.sT = {
+    'Target.setAutoAttach': () => ({}),
+    'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'T', parentId: 'W', url: 'https://third.example/x', securityOrigin: 'https://third.example' } } }),
+    'Page.getLayoutMetrics': () => ({ ...view, cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 200, clientHeight: 80 } }),
+  }
+  return page
+}
+const sentTo = (page: ReturnType<typeof fakePage>, method: string, session: string) => page.sent.filter(([m, , s]) => m === method && s === session).map(([, p]) => p)
+
+describe('frames run apart (another site\'s, in a process of their own)', () => {
+  it('attaches to them as the session starts, those in them too, and lists them: another site\'s as its origin', async () => {
+    const app = setup(apartPage())
+    await app.attach()
+    expect(sentOf(app.page, 'Target.setAutoAttach')[0]).toMatchObject({ autoAttach: true, flatten: true, waitForDebuggerOnStart: false })
+    expect(sentTo(app.page, 'Target.setAutoAttach', 'sW')).toHaveLength(1)
+    expect(await app.drive({ op: 'frames', session: 's1' })).toEqual([
+      { frame: 'W', parent: 'main', url: 'https://widget.example', allowed: false },
+      { frame: 'T', parent: 'W', url: 'https://third.example', allowed: false },
+    ])
+    await app.allow('widget.example')
+    expect((await app.drive({ op: 'frames', session: 's1' }) as { url: string }[])[0]!.url).toBe('https://widget.example/inner')
+    // Gone (loaded into the page's process, or away): not the page's to send to.
+    app.page.emit('Target.detachedFromTarget', { sessionId: 'sT', targetId: 'T' }, 'sW')
+    expect(await app.drive({ op: 'frames', session: 's1' })).toHaveLength(1)
+    expect(await kindOf(app.drive({ op: 'send', session: 's1', method: 'Accessibility.getFullAXTree', params: {}, frame: 'T' }))).toBe('command_failed')
+  })
+
+  it("refuses one of a site the user hasn't allowed, saying which to ask about; reads it once allowed, in its own session", async () => {
+    const app = setup(apartPage())
+    await app.attach()
+    const read = () => app.drive({ op: 'send', session: 's1', method: 'Accessibility.getFullAXTree', params: {}, frame: 'W' })
+    expect(await siteOfRefusal(read())).toBe('widget.example')
+    expect(sentTo(app.page, 'Accessibility.getFullAXTree', 'sW')).toHaveLength(0)
+    await app.allow('widget.example')
+    expect(await kindOf(read())).toBe('passed')
+    expect(sentTo(app.page, 'Accessibility.getFullAXTree', 'sW')).toHaveLength(1)
+    // Its third site stays refused.
+    expect(await siteOfRefusal(app.drive({ op: 'send', session: 's1', method: 'Accessibility.getFullAXTree', params: {}, frame: 'T' }))).toBe('third.example')
+  })
+
+  it('sends input, navigation and screenshots to the page only', async () => {
+    const app = setup(apartPage(), { always: ['widget.example'] })
+    await app.attach()
+    for (const method of ['Input.insertText', 'Input.dispatchMouseEvent', 'Page.navigate', 'Page.captureScreenshot']) {
+      expect(await kindOf(app.drive({ op: 'send', session: 's1', method, params: {}, frame: 'W' })), method).toBe('not_allowed')
+    }
+  })
+
+  it('follows a point into the frame it lands in, placed at its <iframe>, and refuses one of a site not allowed there', async () => {
+    const app = setup(apartPage())
+    await app.attach()
+    const click = () => app.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 150, y: 260, button: 'left', clickCount: 1 })
+    // The point lands on the <iframe>, whose frame runs apart.
+    app.page.handlers['DOM.getNodeForLocation'] = () => ({ backendNodeId: 9, frameId: 'main' })
+    app.page.handlers['DOM.describeNode'] = (p) => ({ node: p.backendNodeId === 9 ? { backendNodeId: 9, nodeName: 'IFRAME', frameId: 'W' } : { backendNodeId: 3, nodeName: 'DIV' } })
+    expect(await siteOfRefusal(click())).toBe('widget.example')
+    await app.allow('widget.example')
+    expect(await kindOf(click())).toBe('passed')
+    // In the frame's own view: less its <iframe>'s corner.
+    expect(sentTo(app.page, 'DOM.getNodeForLocation', 'sW').at(-1)).toMatchObject({ x: 50, y: 60 })
+    // There, on the <iframe> of the third site's frame (run apart again): refused, naming it.
+    app.page.frameHandlers.sW!['DOM.getNodeForLocation'] = () => ({ backendNodeId: 13, frameId: 'W' })
+    app.page.frameHandlers.sW!['DOM.describeNode'] = () => ({ node: { backendNodeId: 13, nodeName: 'IFRAME', frameId: 'T' } })
+    expect(await siteOfRefusal(click())).toBe('third.example')
+    // Allowed too: followed into it, at its corner in the frame.
+    await app.allow('third.example')
+    app.page.frameHandlers.sT!['DOM.getNodeForLocation'] = () => ({ backendNodeId: 4, frameId: 'T' })
+    app.page.frameHandlers.sT!['DOM.describeNode'] = () => ({ node: { backendNodeId: 4, nodeName: 'BUTTON' } })
+    expect(await kindOf(click())).toBe('passed')
+    expect(sentTo(app.page, 'DOM.getNodeForLocation', 'sT').at(-1)).toMatchObject({ x: 30, y: 20 })
+    // A frame drawn scaled (its view not its <iframe>'s size) isn't aimed into.
+    app.page.frameHandlers.sW!['DOM.getBoxModel'] = () => ({ model: { content: [20, 40, 120, 40, 120, 80, 20, 80] } })
+    expect(await kindOf(click())).toBe('not_allowed')
+    expect(sentOf(app.page, 'Input.dispatchMouseEvent')).toHaveLength(2)
+  })
+
+  it("tells its own press in a frame run apart from the user's: its echo comes in the frame's view", async () => {
+    const app = setup(apartPage(), { always: ['widget.example'] })
+    await app.attach()
+    app.page.handlers['DOM.getNodeForLocation'] = () => ({ backendNodeId: 9, frameId: 'main' })
+    app.page.handlers['DOM.describeNode'] = () => ({ node: { backendNodeId: 9, nodeName: 'IFRAME', frameId: 'W' } })
+    await app.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 150, y: 260, button: 'left', clickCount: 1 })
+    app.handle.input('mouse', { x: 50, y: 60 })
+    expect(app.heard.some((e) => e.method === PAGE_EVENTS.takenOver)).toBe(false)
+    // Elsewhere in the frame: the user's.
+    app.handle.input('mouse', { x: 10, y: 10 })
+    expect(app.heard.some((e) => e.method === PAGE_EVENTS.takenOver)).toBe(true)
+  })
+
+  it('follows the focus into a frame run apart: no typing into a password there', async () => {
+    const app = setup(apartPage(), { always: ['widget.example'] })
+    await app.attach()
+    const type = () => kindOf(app.send('Input.insertText', { text: 'hunter2' }))
+    app.page.handlers['DOM.describeNode'] = () => ({ node: { backendNodeId: 9, nodeName: 'IFRAME', frameId: 'W' } })
+    app.page.frameHandlers.sW!['Runtime.evaluate'] = () => ({ result: { objectId: 'in-w' } })
+    app.page.frameHandlers.sW!['DOM.describeNode'] = () => ({ node: { backendNodeId: 11, nodeName: 'INPUT', attributes: ['type', 'text'] } })
+    expect(await type()).toBe('passed')
+    // Read in a world of the app's own in the frame, its objects let go of there.
+    expect(sentTo(app.page, 'Page.createIsolatedWorld', 'sW').at(-1)).toMatchObject({ frameId: 'W', worldName: 'superego-pages' })
+    expect(sentTo(app.page, 'Runtime.releaseObjectGroup', 'sW')).toHaveLength(1)
+    app.page.frameHandlers.sW!['DOM.describeNode'] = () => ({ node: { backendNodeId: 11, nodeName: 'INPUT', attributes: ['type', 'password'] } })
+    expect(await type()).toBe('not_allowed')
+    // In the third site's, not allowed: refused, naming it.
+    app.page.frameHandlers.sW!['DOM.describeNode'] = () => ({ node: { backendNodeId: 13, nodeName: 'IFRAME', frameId: 'T' } })
+    expect(await siteOfRefusal(app.send('Input.insertText', { text: 'hi' }))).toBe('third.example')
+    expect(sentOf(app.page, 'Input.insertText')).toHaveLength(1)
+  })
+
+  it("keeps each process's worlds and objects its own", async () => {
+    const app = setup(apartPage(), { always: ['widget.example'] })
+    await app.attach()
+    const world = await app.drive({ op: 'send', session: 's1', method: 'Page.createIsolatedWorld', params: { frameId: 'W', worldName: 'agent' }, frame: 'W' }) as { executionContextId: number }
+    expect(await kindOf(app.drive({ op: 'send', session: 's1', method: 'Runtime.evaluate', params: { expression: '1', contextId: world.executionContextId }, frame: 'W' }))).toBe('passed')
+    // The same id in the page is another world, not the session's.
+    expect(await kindOf(app.send('Runtime.evaluate', { expression: '1', contextId: world.executionContextId }))).toBe('not_allowed')
+    // A world of the page's frame made in the frame run apart's process: not there.
+    expect(await kindOf(app.drive({ op: 'send', session: 's1', method: 'Page.createIsolatedWorld', params: { frameId: 'main', worldName: 'agent' }, frame: 'W' }))).toBe('not_allowed')
+    // Nor the app's own world.
+    expect(await kindOf(app.drive({ op: 'send', session: 's1', method: 'Page.createIsolatedWorld', params: { frameId: 'W', worldName: 'superego-pages' }, frame: 'W' }))).toBe('not_allowed')
+  })
+
+  it("hears a frame's events said to be its, and nothing of one of a site not allowed but that it loads", async () => {
+    const app = setup(apartPage())
+    await app.attach()
+    const log = { type: 'log', args: [{ value: 'secret thing' }], executionContextId: 3 }
+    app.page.emit('Runtime.consoleAPICalled', log, 'sW')
+    app.page.emit('Page.frameStoppedLoading', { frameId: 'W' }, 'sW')
+    // A target the page doesn't have as a frame: nothing.
+    app.page.emit('Runtime.consoleAPICalled', log, 'sX')
+    expect(app.heard.map((e) => [e.method, e.frame])).toEqual([['Page.frameStoppedLoading', 'W']])
+    await app.allow('widget.example')
+    app.page.emit('Runtime.consoleAPICalled', log, 'sW')
+    expect(app.heard.at(-1)).toMatchObject({ method: 'Runtime.consoleAPICalled', frame: 'W' })
+    // Its own requests: a body read there.
+    app.page.emit('Network.requestWillBeSent', { requestId: 'r1', request: { url: 'https://widget.example/api' } }, 'sW')
+    expect(await kindOf(app.drive({ op: 'send', session: 's1', method: 'Network.getResponseBody', params: { requestId: 'r1' }, frame: 'W' }))).toBe('passed')
+    expect(await kindOf(app.send('Network.getResponseBody', { requestId: 'r1' }))).toBe('not_allowed')
+    // The DevTools target events are the app's own.
+    expect(app.heard.some((e) => e.method.startsWith('Target.'))).toBe(false)
+  })
+
+  it("screenshots a frame run apart once allowed, but not where one of a site not allowed shows inside it", async () => {
+    const app = setup(apartPage())
+    await app.attach()
+    const shot = (clip?: Record<string, number>) => app.send('Page.captureScreenshot', { format: 'jpeg', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) })
+    app.page.handlers['DOM.getDocument'] = () => ({ root: { backendNodeId: 1, nodeName: '#document', children: [{ backendNodeId: 9, nodeName: 'IFRAME', frameId: 'W' }] } })
+    app.page.handlers['DOM.getContentQuads'] = () => ({ quads: [[100, 200, 500, 200, 500, 500, 100, 500]] })
+    app.page.frameHandlers.sW!['DOM.getDocument'] = () => ({ root: { backendNodeId: 1, nodeName: '#document', children: [{ backendNodeId: 13, nodeName: 'IFRAME', frameId: 'T' }] } })
+    app.page.frameHandlers.sW!['DOM.getContentQuads'] = () => ({ quads: [[20, 40, 220, 40, 220, 120, 20, 120]] })
+    expect(await siteOfRefusal(shot())).toBe('widget.example')
+    await app.allow('widget.example')
+    // The third site's frame shows, at 120,240 in the page.
+    expect(await siteOfRefusal(shot())).toBe('third.example')
+    expect(await kindOf(shot({ x: 0, y: 0, width: 800, height: 230 }))).toBe('passed')
+    expect(await kindOf(shot({ x: 300, y: 300, width: 100, height: 100 }))).toBe('site_not_allowed')
+    await app.allow('third.example')
+    expect(await kindOf(shot())).toBe('passed')
+  })
+
+  it('lets go of them with the session', async () => {
+    const app = setup(apartPage(), { always: ['widget.example'] })
+    await app.attach()
+    await app.drive({ op: 'detach', session: 's1' })
+    await app.attach('s2')
+    expect(await app.drive({ op: 'frames', session: 's2' })).toHaveLength(2)
+    expect(app.page.sent.filter(([m, , session]) => m === 'Target.setAutoAttach' && session === undefined)).toHaveLength(2)
   })
 })

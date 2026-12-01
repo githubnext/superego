@@ -39,12 +39,20 @@
 //   or press Take over, until they hand it back (or send the thread a message, which the daemon passes on as
 //   `handBack`). Taking over ends the session: the agent hears it at once.
 //
+// - Frames run apart: a frame of another site runs in a process of its own (site isolation), a DevTools target of its
+//   own. While a session holds the page, each is attached to (`Target.setAutoAttach`, flat sessions on the one
+//   attachment, those in them too) and offered to it (`frames`, `send`'s `frame`), under the same rules as the page:
+//   its commands only while it's of a site the agent may use (a process keeps to its site, so a frame's target does
+//   too), its worlds, objects and requests its own; input, navigation and screenshots only to the page, a point there
+//   followed into the frames it lands in (each frame's view placed at its `<iframe>`'s content box), the focus followed
+//   into them, a screenshot looked into them for another site's.
+//
 // A page takes one DevTools attachment at a time (a second `attach` throws), so the one attachment is shared: the
 // session's, and a still's (`hold` / `release`, for web-views.ts's screenshot fallback). DevTools itself coexists.
 import type { WebContents } from 'electron'
 import {
   AGENT_MARKS, attributesOf, grantableSite, clipboardKey, KEY_COMMANDS, localPage, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, secretField, siteOf,
-  type Json, type PageBlocked, type UploadRefusal, type PageDialogInfo, type PageDrive, type PageEvent, type PageInfo, type PageSite, type RpcPeer,
+  type Json, type PageBlocked, type UploadRefusal, type PageDialogInfo, type PageDrive, type PageEvent, type PageFrame, type PageInfo, type PageSite, type RpcPeer,
 } from '@superego/protocol'
 import type { Driving, PageDialog, PageDialogAnswer, WebViewEvent, WebViewPane } from '../shared/bridge.ts'
 
@@ -70,6 +78,14 @@ const SECRET_HEADER = /cookie|authori[sz]ation|auth|token|secret|session|api-?ke
 const KEY_DOWNS = new Set(['keyDown', 'rawKeyDown', 'char'])
 /** The fields of an event or result that are addresses: said as their origin when they're beyond the local pages. */
 const URL_FIELDS = new Set(['url', 'documentURL', 'baseURL', 'unreachableUrl', 'userTypedURL'])
+/** The commands that go to the page itself, never a frame run apart: input lands in frames from a point in the page. */
+const PAGE_ONLY = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText', 'Page.navigate', 'Page.reload', 'Page.getNavigationHistory', 'Page.navigateToHistoryEntry', 'Page.captureScreenshot'])
+/** How the page's frames run apart are attached to: flat sessions on its one attachment, frames only, running on. */
+const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }] }
+/** How deep frames run apart are followed into one another (a point, the focus, a screenshot). */
+const NESTED_MAX = 8
+/** How far a frame's view may differ from its `<iframe>`'s content box (its scroll bars) before it's taken as drawn scaled. */
+const SCROLLBARS = 24
 
 /** A frame as Electron has it (the parts read here). */
 type FrameLike = { url: string; origin?: string; frames: FrameLike[]; parent?: FrameLike | null }
@@ -94,8 +110,9 @@ export type HostedPage = {
 /** What web-views.ts tells the broker of a page, and asks of it. */
 export type PageHandle = {
   /**
-   * The user pressed a key (`key`), a mouse button (`mouse`, at a point in the page's view), or used its pane's
-   * toolbar on it (`toolbar`): theirs, unless it's the session's own mouse event coming back.
+   * The user pressed a key (`key`), a mouse button (`mouse`, at a point in the view of the page, or of the frame run
+   * apart it landed in), or used its pane's toolbar on it (`toolbar`): theirs, unless it's the session's own mouse
+   * event coming back.
    */
   input(kind: 'key' | 'mouse' | 'toolbar', at?: { x: number; y: number }): void
   /** Whether the page may go to `url` (its own navigation: a link, a redirect, a script). Not, it's told why. */
@@ -117,28 +134,50 @@ type Session = {
   id: string
   page: Entry
   notify(event: PageEvent): void
-  /** The execution contexts it made (`Page.createIsolatedWorld`), and the remote objects it was handed in them. */
-  worlds: Set<number>
+  /**
+   * The execution contexts it made (`Page.createIsolatedWorld`), and the remote objects it was handed in them, each by
+   * `keyIn` (ids are a process's own: a frame run apart numbers its own).
+   */
+  worlds: Set<string>
   objects: Set<string>
-  /** The page's execution contexts, by id: their origin (to tell what the console says from where), their frame, whether it's the frame's own world. */
-  contexts: Map<number, { origin: string; frameId?: string; page: boolean }>
-  /** The requests the page made, by id: where to (whether their bodies may be read). */
+  /** The page's execution contexts (`keyIn`): their origin (to tell what the console says from where), their frame, whether it's the frame's own world. */
+  contexts: Map<string, { origin: string; frameId?: string; page: boolean }>
+  /** The requests the page made (`keyIn`): where to (whether their bodies may be read). */
   requests: Map<string, string>
 }
+
+/** An id of the page's (`frame` none) or of a frame run apart: as the session's state keeps it. */
+const keyIn = (frame: string | undefined, id: string | number) => `${frame ?? ''}\n${id}`
+
+/**
+ * A frame of the page run apart from it (another site's, in a process of its own), attached to as a DevTools session
+ * of its own (`session`): its frame id (its target's), its parent frame's (the one with its `<iframe>`), its address.
+ */
+type FrameTarget = { session: string; frame: string; parent: string; url: string }
 
 type Entry = HostedPage & {
   session?: Session
   /** The user took it over: theirs until they hand it back. */
   taken?: boolean
-  /** The session's last mouse button press: where, whether it's under way, when it last answered. Its echo isn't the user's. */
-  pressed?: { x: number; y: number; pending: number; at: number }
+  /**
+   * The session's last mouse button press: where (in the page's view; `points`, there and in the view of each frame run
+   * apart it lands in, where its echo says it is), whether it's under way, when it last answered. Its echo isn't the
+   * user's.
+   */
+  pressed?: { x: number; y: number; points: { x: number; y: number }[]; pending: number; at: number }
   /** Holders of its DevTools attachment: the session, a still being taken. */
   holds: number
   offMessage?: () => void
+  /** Its frames run apart, attached to while a session holds it, by frame id; their attaching under way (those in them). */
+  targets: Map<string, FrameTarget>
+  attaching: Set<Promise<unknown>>
 }
 
-/** A frame of the page's (DevTools' `Page.getFrameTree`) as the rules see it: where it is, and whether it's one to act in. */
-type FrameInfo = { id: string; url: string; ok: boolean; local: boolean }
+/**
+ * A frame of the page's (DevTools' `Page.getFrameTree`, the page's and each frame run apart's) as the rules see it: where
+ * it is, whether it's one to act in, and the frame run apart whose process it's in (`target`; none: the page's).
+ */
+type FrameInfo = { id: string; url: string; ok: boolean; local: boolean; target?: string }
 type FrameTree = { frame: { id: string; url: string; securityOrigin?: string }; childFrames?: FrameTree[] }
 /** A DOM node as DevTools describes it (the parts read here). */
 type DomNode = {
@@ -204,7 +243,15 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     entry.pressed = undefined
     entry.offMessage?.()
     entry.offMessage = undefined
+    entry.targets.clear()
+    entry.attaching.clear()
     if (entry.contents.isDestroyed()) return
+    // Its frames run apart let go of with it, unless the attachment stays (a still holds it): then said so.
+    if (entry.holds > 1) {
+      command(entry, 'Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false }).catch((error: unknown) => {
+        if (!contentsGone(entry.contents, error)) console.error('Letting go of the page\'s frames:', error)
+      })
+    }
     release(entry.contents)
     entry.contents.executeJavaScriptInIsolatedWorld(MARKS_WORLD, [{ code: `document.querySelectorAll(${JSON.stringify(AGENT_MARKS)}).forEach((mark) => mark.remove())` }])
       .catch((error: unknown) => {
@@ -264,13 +311,19 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     return refusal(url || (foreign.length === 1 ? foreign[0] : undefined), `${what} a frame`)
   }
 
-  /** A command to the page, as the app sends it: no rules (the app's own), within COMMAND_TIMEOUT. */
-  async function command(entry: Entry, method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
+  /**
+   * A command to the page (or to its frame run apart `frame`), as the app sends it: no rules (the app's own), within
+   * COMMAND_TIMEOUT.
+   */
+  async function command(entry: Entry, method: string, params: Record<string, unknown> | undefined, frame?: string): Promise<unknown> {
     const contents = entry.contents
+    const target = frame === undefined ? undefined : entry.targets.get(frame)
+    // DevTools' own failure, as for a node gone: the extension reads the page again.
+    if (frame !== undefined && !target) throw new RpcError('command_failed', `${method}: no frame of the page's run apart is ${frame} now (it went, or loads in the page's own process): read the page again.`)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([
-        contents.debugger.sendCommand(method, params ?? {}),
+        target ? contents.debugger.sendCommand(method, params ?? {}, target.session) : contents.debugger.sendCommand(method, params ?? {}),
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RpcError('timeout', `The page didn't answer ${method} in ${COMMAND_TIMEOUT / 1000}s.`)), COMMAND_TIMEOUT) }),
       ])
     } catch (error) {
@@ -280,22 +333,93 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     } finally { clearTimeout(timer) }
   }
 
-  /** The page's frames in its own process (all of a local page's: another site's run apart), and whether each may be driven. */
+  /**
+   * Attach to the page's frames run apart, and to those in them, as they come (`track`): settled once every one there
+   * now is attached to.
+   */
+  async function attachFrames(entry: Entry) {
+    await command(entry, 'Target.setAutoAttach', AUTO_ATTACH)
+    // Each frame attached to looks for those in it: until none is left looking.
+    while (entry.attaching.size) await Promise.allSettled([...entry.attaching])
+  }
+
+  /** A DevTools `Target.*` event on the page's attachment: its frames run apart kept as they come, change and go. */
+  function track(entry: Entry, method: string, params: Record<string, any>, parentSession: string | undefined) {
+    if (method === 'Target.attachedToTarget') {
+      const info = params.targetInfo as { type?: string; targetId?: string; parentFrameId?: string; url?: string } | undefined
+      const session = String(params.sessionId ?? '')
+      if (info?.type !== 'iframe' || !info.targetId || !session) {
+        // Not a frame (the filter lets none else through): nothing of the session's.
+        const parent = parentSession ? [...entry.targets.values()].find((t) => t.session === parentSession)?.frame : undefined
+        command(entry, 'Target.detachFromTarget', { sessionId: session }, parent).catch((error: unknown) => console.error('Letting go of a target of the page\'s:', error))
+        return
+      }
+      const target: FrameTarget = { session, frame: info.targetId, parent: info.parentFrameId ?? '', url: info.url ?? '' }
+      entry.targets.set(target.frame, target)
+      const nested: Promise<unknown> = command(entry, 'Target.setAutoAttach', AUTO_ATTACH, target.frame).catch((error: unknown) => {
+        // Gone meanwhile (navigated into the page's process, or away): nothing in it to attach to.
+        if (entry.targets.get(target.frame) !== target || contentsGone(entry.contents, error)) return
+        console.error(`Attaching to the frames in ${hostOf(target.url)}:`, error)
+      }).finally(() => entry.attaching.delete(nested))
+      entry.attaching.add(nested)
+    } else if (method === 'Target.detachedFromTarget') {
+      const gone = [...entry.targets.values()].find((t) => t.session === params.sessionId)
+      if (!gone) return
+      entry.targets.delete(gone.frame)
+      // What the session knew of it went with it.
+      const session = entry.session
+      if (session) for (const kept of [session.worlds, session.objects, session.contexts, session.requests]) forget(kept, gone.frame)
+    } else if (method === 'Target.targetInfoChanged') {
+      const info = params.targetInfo as { targetId?: string; url?: string } | undefined
+      const target = info?.targetId ? entry.targets.get(info.targetId) : undefined
+      if (target && typeof info?.url === 'string') target.url = info.url
+    }
+  }
+
+  /** The frame run apart that DevTools session `session` (an event's) is of: none, the page's own. */
+  const targetOf = (entry: Entry, session: string) => [...entry.targets.values()].find((t) => t.session === session)
+
+  /**
+   * Whether frame run apart `target` may be used: by its address (its process keeps to its site, so a frame of another
+   * site is a target of its own). One blank, of no address of its own, isn't.
+   */
+  const targetOk = (entry: Entry, target: FrameTarget) => frameOk(entry, target.url, false)
+
+  /**
+   * The page's frames (its own process's, and each frame run apart's), and whether each may be driven, by frame id.
+   */
   async function framesOf(entry: Entry): Promise<Map<string, FrameInfo>> {
-    const { frameTree } = await command(entry, 'Page.getFrameTree', {}) as { frameTree: FrameTree }
+    const targets = [...entry.targets.values()]
+    const [main, ...apart] = await Promise.all([
+      command(entry, 'Page.getFrameTree', {}) as Promise<{ frameTree: FrameTree }>,
+      ...targets.map((t) => (command(entry, 'Page.getFrameTree', {}, t.frame) as Promise<{ frameTree: FrameTree }>).catch((error: unknown) => {
+        // Gone meanwhile: its frames aren't the page's now.
+        if (error instanceof RpcError && error.kind === 'command_failed') return undefined
+        throw error
+      })),
+    ])
     const out = new Map<string, FrameInfo>()
     // A frame made blank (`about:blank`, `srcdoc`) is its maker's origin's; one of no origin of its own (`data:`, a
     // sandboxed one) is judged and said by its parent's.
-    const walk = (tree: FrameTree, parent: FrameInfo | undefined) => {
+    const walk = (tree: FrameTree, parent: FrameInfo | undefined, target: string | undefined) => {
       const address = addressOf(tree.frame.url ?? '', tree.frame.securityOrigin)
       const inherits = parent !== undefined && (!address || /^(about|data):/.test(address))
       const ok = parent === undefined ? drivable(entry, address) : frameOk(entry, address, parent.ok)
       const local = inherits ? parent.local : localTo(entry, address)
-      const info = { id: tree.frame.id, url: inherits ? parent.url : address, ok, local }
+      const info: FrameInfo = { id: tree.frame.id, url: inherits ? parent.url : address, ok, local, ...(target ? { target } : {}) }
       out.set(tree.frame.id, info)
-      for (const child of tree.childFrames ?? []) walk(child, info)
+      for (const child of tree.childFrames ?? []) walk(child, info, target)
     }
-    walk(frameTree, undefined)
+    walk(main!.frameTree, undefined, undefined)
+    // Each frame run apart under its parent, once that's known (one can hold another); one whose parent isn't, as a
+    // frame of a parent not to drive.
+    let left = targets.flatMap((t, i) => apart[i] ? [{ target: t, tree: apart[i]!.frameTree }] : [])
+    while (left.length) {
+      const ready = left.filter((l) => out.has(l.target.parent))
+      const batch = ready.length ? ready : left
+      for (const { target, tree } of batch) walk(tree, out.get(target.parent) ?? { id: target.parent, url: '', ok: false, local: false }, target.frame)
+      left = left.filter((l) => !batch.includes(l))
+    }
     return out
   }
 
@@ -315,96 +439,170 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     return out
   }
 
-  /**
-   * A mouse event at (x, y) in the view lands in a frame to drive: the element there, and the frame inside it if it's a
-   * frame's. DevTools looks at a point in the document, so the view's scroll is added.
-   */
-  async function checkPoint(entry: Entry, x: number, y: number) {
-    const { cssVisualViewport: view } = await command(entry, 'Page.getLayoutMetrics', {}) as { cssVisualViewport: { pageX: number; pageY: number } }
-    const at = { x: Math.round(x + view.pageX), y: Math.round(y + view.pageY) }
-    const { backendNodeId, frameId } = await command(entry, 'DOM.getNodeForLocation', { ...at, includeUserAgentShadowDOM: true }).catch((error: unknown) => {
-      // Nothing there (off the page): nowhere to land, nothing to refuse.
-      if (error instanceof RpcError && error.kind === 'command_failed' && /No node found/.test(error.message)) return { backendNodeId: undefined, frameId: undefined }
-      throw error
-    }) as { backendNodeId?: number; frameId?: string }
-    if (backendNodeId === undefined) return
-    const frames = await framesOf(entry)
-    const frame = frameId ? frames.get(frameId) : undefined
-    if (!frame?.ok) throw notLocalFrame(frame?.url, 'That point is in', entry)
-    const { node } = await command(entry, 'DOM.describeNode', { backendNodeId }) as { node: DomNode }
-    // A frame itself, run apart from the page (another site's), or of a site not to drive.
-    if (node.frameId && !frames.get(node.frameId)?.ok) throw notLocalFrame(frames.get(node.frameId)?.url, 'That point is in', entry)
+  /** How far the view of the page (`frame` none) or of a frame run apart is scrolled, and how big it is. */
+  async function viewOf(entry: Entry, frame: string | undefined) {
+    const metrics = await command(entry, 'Page.getLayoutMetrics', {}, frame) as Record<'cssVisualViewport' | 'cssLayoutViewport', { pageX: number; pageY: number; clientWidth: number; clientHeight: number }>
+    // A frame's own is its layout viewport (its visual one is the page's).
+    return frame === undefined ? metrics.cssVisualViewport : metrics.cssLayoutViewport
   }
 
   /**
-   * Where the page's focus is, followed into frames and shadow roots (closed ones too, and a `delegatesFocus` host's):
-   * refused if it's in a frame of another site's, or in a secret field. Read from a world of the app's own.
+   * Where frame run apart `frame` is drawn in the view of `parent` (the page, or the frame run apart it's in), its
+   * `<iframe>` being `owner` there: its content box's corner. None if it's drawn scaled or turned (a CSS transform):
+   * not one a point can be followed into.
+   */
+  async function frameOrigin(entry: Entry, parent: string | undefined, owner: number, frame: string): Promise<{ x: number; y: number } | undefined> {
+    const { model } = await command(entry, 'DOM.getBoxModel', { backendNodeId: owner }, parent) as { model: { content: number[] } }
+    const [x1, y1, x2, y2, x3, y3, x4, y4] = model.content as [number, number, number, number, number, number, number, number]
+    const view = await viewOf(entry, frame)
+    const square = Math.abs(y1 - y2) < 0.5 && Math.abs(x2 - x3) < 0.5 && Math.abs(y3 - y4) < 0.5 && Math.abs(x4 - x1) < 0.5
+    const sized = Math.abs(x2 - x1 - view.clientWidth) <= SCROLLBARS && Math.abs(y4 - y1 - view.clientHeight) <= SCROLLBARS
+    return square && sized ? { x: x1, y: y1 } : undefined
+  }
+
+  /**
+   * A mouse event at (x, y) in the view lands in a frame to drive: the element there, and the frame inside it if it's a
+   * frame's, followed into frames run apart (another site's, in a process of their own) and what's there in them.
+   * DevTools looks at a point in a document, so its view's scroll is added.
+   */
+  async function checkPoint(entry: Entry, x: number, y: number): Promise<{ x: number; y: number }[]> {
+    const frames = await framesOf(entry)
+    let frame: string | undefined
+    let at = { x, y }
+    const points = [at]
+    for (let depth = 0; depth < NESTED_MAX; depth++) {
+      const view = await viewOf(entry, frame)
+      const point = { x: Math.round(at.x + view.pageX), y: Math.round(at.y + view.pageY) }
+      const { backendNodeId, frameId } = await command(entry, 'DOM.getNodeForLocation', { ...point, includeUserAgentShadowDOM: true }, frame).catch((error: unknown) => {
+        // Nothing there (off the page): nowhere to land, nothing to refuse.
+        if (error instanceof RpcError && error.kind === 'command_failed' && /No node found/.test(error.message)) return { backendNodeId: undefined, frameId: undefined }
+        throw error
+      }) as { backendNodeId?: number; frameId?: string }
+      if (backendNodeId === undefined) return points
+      const where = frameId ? frames.get(frameId) : undefined
+      if (!where?.ok) throw notLocalFrame(where?.url, 'That point is in', entry)
+      const { node } = await command(entry, 'DOM.describeNode', { backendNodeId }, frame) as { node: DomNode }
+      if (!node.frameId) return points
+      // A frame itself: of a site not to drive, or run apart from the page (one unknown is another site's).
+      const inner = frames.get(node.frameId)
+      if (!inner?.ok) throw notLocalFrame(inner?.url, 'That point is in', entry)
+      // One run apart: the point followed into it, to what's there.
+      if (inner.target !== node.frameId || inner.target === frame) return points
+      const origin = await frameOrigin(entry, frame, backendNodeId, node.frameId)
+      if (!origin) throw new RpcError('not_allowed', 'That point is in a frame drawn scaled or turned, which the agent can\'t aim into.', { hint: 'Ask the user to use it.' })
+      at = { x: at.x - origin.x, y: at.y - origin.y }
+      points.push(at)
+      frame = node.frameId
+    }
+    throw new RpcError('not_allowed', 'That point is in frames within frames too deep to check.')
+  }
+
+  /**
+   * Where the page's focus is, followed into frames (those run apart too) and shadow roots (closed ones too, and a
+   * `delegatesFocus` host's): refused if it's in a frame of another site's, or in a secret field. Read from a world of
+   * the app's own.
    */
   async function checkFocus(entry: Entry) {
     const frames = await framesOf(entry)
     const main = [...frames.values()][0]
     if (!main) return
     const group = { objectGroup: APP_WORLD }
-    const worldOf = async (frameId: string) => (await command(entry, 'Page.createIsolatedWorld', { frameId, worldName: APP_WORLD }) as { executionContextId: number }).executionContextId
+    const read = new Set<string | undefined>()
+    let frame: string | undefined
+    const worldOf = async (frameId: string) => {
+      read.add(frame)
+      return (await command(entry, 'Page.createIsolatedWorld', { frameId, worldName: APP_WORLD }, frame) as { executionContextId: number }).executionContextId
+    }
+    const focused = async (context: number) => (await command(entry, 'Runtime.evaluate', { expression: 'document.activeElement', contextId: context, ...group }, frame) as { result?: { objectId?: string } }).result
     try {
       let context = await worldOf(main.id)
-      let { result } = await command(entry, 'Runtime.evaluate', { expression: 'document.activeElement', contextId: context, ...group }) as { result?: { objectId?: string } }
+      let result = await focused(context)
       for (let depth = 0; depth < 32 && result?.objectId; depth++) {
-        const { node } = await command(entry, 'DOM.describeNode', { objectId: result.objectId, depth: 1, pierce: true }) as { node: DomNode }
+        const { node } = await command(entry, 'DOM.describeNode', { objectId: result.objectId, depth: 1, pierce: true }, frame) as { node: DomNode }
         if (secretField(attributesOf(node.attributes))) {
           throw new RpcError('not_allowed', 'The focus is in a password, one-time code or card field, which the agent doesn\'t type into.', { hint: 'Ask the user to fill it in: they can take over the page (ask_user). Or click another field first.' })
         }
         if (node.frameId) {
-          const frame = frames.get(node.frameId)
-          if (!frame?.ok) throw notLocalFrame(frame?.url, 'The focus is in', entry)
-          context = await worldOf(frame.id)
-          ;({ result } = await command(entry, 'Runtime.evaluate', { expression: 'document.activeElement', contextId: context, ...group }) as { result?: { objectId?: string } })
+          const inner = frames.get(node.frameId)
+          if (!inner?.ok) throw notLocalFrame(inner?.url, 'The focus is in', entry)
+          // In the process the frame is in: the page's, or its own (run apart).
+          frame = inner.target
+          context = await worldOf(inner.id)
+          result = await focused(context)
           continue
         }
         const shadow = node.shadowRoots?.find((root) => root.shadowRootType !== 'user-agent')
         if (!shadow) return
-        const { object } = await command(entry, 'DOM.resolveNode', { backendNodeId: shadow.backendNodeId, executionContextId: context, ...group }) as { object: { objectId: string } }
-        ;({ result } = await command(entry, 'Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function () { return this.activeElement }', ...group }) as { result?: { objectId?: string } })
+        const { object } = await command(entry, 'DOM.resolveNode', { backendNodeId: shadow.backendNodeId, executionContextId: context, ...group }, frame) as { object: { objectId: string } }
+        ;({ result } = await command(entry, 'Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function () { return this.activeElement }', ...group }, frame) as { result?: { objectId?: string } })
       }
     } finally {
-      await command(entry, 'Runtime.releaseObjectGroup', group).catch((error: unknown) => console.error('Letting go of the focus read:', error))
+      for (const where of read) {
+        await command(entry, 'Runtime.releaseObjectGroup', group, where).catch((error: unknown) => {
+          // A frame run apart gone meanwhile took its objects with it.
+          if (!(error instanceof RpcError && error.kind === 'command_failed' && where !== undefined)) console.error('Letting go of the focus read:', error)
+        })
+      }
     }
   }
 
-  /** A screenshot of `params`'s area shows no frame of another site's: else it's refused. */
+  /**
+   * A screenshot of `params`'s area shows no frame of another site's: else it's refused. Looked for in the page, and in
+   * the frames run apart drawn there (where each is drawn in the page).
+   */
   async function checkShot(entry: Entry, params: Record<string, unknown> | undefined) {
     if (!foreignFrames(entry).length) return
-    // Where each is drawn. (Reading the whole document anew drops the node ids DevTools handed out before; a session
-    // goes by backend ids.)
-    const { root } = await command(entry, 'DOM.getDocument', { depth: -1, pierce: true }) as { root: DomNode }
-    const owners: { id: number; url: string }[] = []
-    const walk = (node: DomNode, ok: boolean) => {
-      if (node.frameId && node.nodeName !== '#document') {
-        const inner = node.contentDocument
-        const childOk = inner ? frameOk(entry, inner.documentURL ?? '', ok) : false
-        if (!childOk) return void owners.push({ id: node.backendNodeId, url: inner?.documentURL ?? '' })
-        if (inner) walk(inner, childOk)
-      }
-      for (const child of [...node.children ?? [], ...node.shadowRoots ?? []]) walk(child, ok)
-    }
-    walk(root, true)
-    if (!owners.length) return
+    const frames = await framesOf(entry)
     const clip = params?.clip as Box | undefined
-    const { cssVisualViewport: view } = await command(entry, 'Page.getLayoutMetrics', {}) as { cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }
+    const view = await viewOf(entry, undefined)
     const area: Box = clip ? { x: clip.x - view.pageX, y: clip.y - view.pageY, width: clip.width, height: clip.height }
       : params?.captureBeyondViewport ? { x: -Infinity, y: -Infinity, width: Infinity, height: Infinity }
       : { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight }
-    for (const owner of owners) {
-      const quads = await command(entry, 'DOM.getContentQuads', { backendNodeId: owner.id }).then((r) => (r as { quads: number[][] }).quads, () => {
+    /** Whether a frame run apart holds a frame not to drive, however deep. */
+    const holdsForeign = (frame: string) => [...frames.values()].some((info) => {
+      if (info.ok) return false
+      for (let at = info.target; at; at = frames.get(entry.targets.get(at)?.parent ?? '')?.target) if (at === frame) return true
+      return false
+    })
+    const boxesOf = async (backendNodeId: number, frame: string | undefined, offset: { x: number; y: number }): Promise<Box[]> => {
+      const quads = await command(entry, 'DOM.getContentQuads', { backendNodeId }, frame).then((r) => (r as { quads: number[][] }).quads, (error: unknown) => {
+        if (error instanceof RpcError && error.kind === 'timeout') throw error
         // Not drawn (hidden, of no size): nothing of it shows.
         return [] as number[][]
       })
-      for (const quad of quads) {
+      return quads.map((quad) => {
         const xs = [quad[0]!, quad[2]!, quad[4]!, quad[6]!], ys = [quad[1]!, quad[3]!, quad[5]!, quad[7]!]
-        const box = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }
-        if (box.width > 0 && box.height > 0 && overlaps(box, area)) throw notLocalFrame(owner.url || undefined, 'The screenshot would show', entry)
+        return { x: Math.min(...xs) + offset.x, y: Math.min(...ys) + offset.y, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }
+      }).filter((box) => box.width > 0 && box.height > 0)
+    }
+    // Where each frame not to drive is drawn, in the page's view. (Reading the whole document anew drops the node ids
+    // DevTools handed out before; a session goes by backend ids.)
+    const look = async (frame: string | undefined, offset: { x: number; y: number }, depth: number): Promise<void> => {
+      const { root } = await command(entry, 'DOM.getDocument', { depth: -1, pierce: true }, frame) as { root: DomNode }
+      const owners: { id: number; url: string }[] = []
+      const apart: { id: number; frame: string }[] = []
+      const walk = (node: DomNode) => {
+        if (node.frameId && node.nodeName !== '#document') {
+          const info = frames.get(node.frameId)
+          if (!info?.ok) return void owners.push({ id: node.backendNodeId, url: info?.url ?? node.contentDocument?.documentURL ?? '' })
+          if (info.target === node.frameId && info.target !== frame) apart.push({ id: node.backendNodeId, frame: node.frameId })
+          else if (node.contentDocument) walk(node.contentDocument)
+        }
+        for (const child of [...node.children ?? [], ...node.shadowRoots ?? []]) walk(child)
+      }
+      walk(root)
+      for (const owner of owners) {
+        if ((await boxesOf(owner.id, frame, offset)).some((box) => overlaps(box, area))) throw notLocalFrame(owner.url || undefined, 'The screenshot would show', entry)
+      }
+      for (const inner of apart) {
+        if (!holdsForeign(inner.frame) || !(await boxesOf(inner.id, frame, offset)).some((box) => overlaps(box, area))) continue
+        const origin = depth < NESTED_MAX ? await frameOrigin(entry, frame, inner.id, inner.frame) : undefined
+        // Drawn scaled or turned (or too deep to follow): what's in it may show anywhere in it.
+        if (!origin) throw notLocalFrame(undefined, 'The screenshot would show', entry)
+        await look(inner.frame, { x: offset.x + origin.x, y: offset.y + origin.y }, depth + 1)
       }
     }
+    await look(undefined, { x: 0, y: 0 }, 0)
   }
 
   /** The page in the user's sight, brought there if it can be (its pane forward and scrolled to, in the thread shown). */
@@ -419,12 +617,15 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     throw new RpcError('not_shown', 'The page isn\'t in the user\'s sight (something of the window\'s is over it, or its pane is behind another or scrolled away), so it isn\'t used.', { hint: 'Ask the user to show the Browser pane.' })
   }
 
-  /** A command from `session`, checked against the rules, then sent. */
-  async function send(session: Session, method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
+  /** A command from `session` (to the page, or to its frame run apart `frame`), checked against the rules, then sent. */
+  async function send(session: Session, method: string, params: Record<string, unknown> | undefined, frame?: string): Promise<unknown> {
     const entry = session.page
     if (entry.taken) throw takenOver()
     if (!PAGE_COMMANDS.has(method)) throw new RpcError('not_allowed', `${method} isn't a command the app passes on.`)
     if (!entry.placed()) throw notShown()
+    const target = frame === undefined ? undefined : entry.targets.get(frame)
+    if (frame !== undefined && !target) throw new RpcError('command_failed', `${method}: no frame of the page's run apart is ${frame} now (it went, or loads in the page's own process): read the page again.`)
+    if (target && PAGE_ONLY.has(method)) throw new RpcError('not_allowed', `${method} goes to the page, not a frame in it: a point in the page lands in the frame there.`)
     const url = here(entry)
     let args = params
     if (method === 'Page.navigate') {
@@ -437,19 +638,21 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       const to = entries.find((e) => e.id === params?.entryId)?.url
       if (!to || !drivable(entry, to)) throw notLocal(to ?? 'another page')
     } else if (method !== 'Page.getNavigationHistory' && !drivable(entry, url)) throw notLocal(url)
+    // A frame run apart: one of a site the agent may use, as the page must be.
+    if (target && !targetOk(entry, target)) throw refusal(target.url || undefined, 'That frame is')
     let pageWorld = false
     if (PAGE_SCRIPT_COMMANDS.has(method)) {
-      const world = await checkWorld(session, method, params)
+      const world = await checkWorld(session, method, params, frame)
       pageWorld = world === 'page'
       // The page's own world: the script and how to wait for it, answered by value.
       if (world === 'page') args = { ...Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => PAGE_WORLD_PARAMS.has(key))), returnByValue: true }
     }
     if (method === 'DOM.setFileInputFiles') {
-      args = await checkFiles(entry, params)
+      args = await checkFiles(entry, params, frame)
       checkUpload(entry, args.files as string[])
     }
     if (method === 'Network.getResponseBody') {
-      const to = session.requests.get(String(params?.requestId ?? ''))
+      const to = session.requests.get(keyIn(frame, String(params?.requestId ?? '')))
       if (!to) throw new RpcError('not_allowed', 'No request of the page\'s by that id (or it was another site\'s).')
       if (!frameOk(entry, to, true)) throw refusal(to, 'That request went to')
       args = { requestId: params?.requestId }
@@ -461,21 +664,21 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       const { grantUniveralAccess: _no, ...rest } = params ?? {}
       args = rest
       if (rest.worldName === APP_WORLD) throw new RpcError('not_allowed', `The world ${APP_WORLD} is the app's.`)
-      const frame = (await framesOf(entry)).get(String(rest.frameId ?? ''))
-      if (!frame?.ok) throw notLocalFrame(frame?.url, 'That world would be in')
+      await checkFrame(entry, rest.frameId, frame, 'That world would be in')
     }
     // Its context is the one checked, not another named some other way.
     if (method === 'Runtime.evaluate' && args) { const { uniqueContextId: _other, ...rest } = args; args = rest }
-    if (method === 'Accessibility.getFullAXTree' && params?.frameId !== undefined && !(await framesOf(entry)).get(String(params.frameId))?.ok) throw notLocalFrame(undefined, 'That tree is')
+    if (method === 'Accessibility.getFullAXTree' && params?.frameId !== undefined) await checkFrame(entry, params.frameId, frame, 'That tree is in')
     if (method === 'Input.dispatchKeyEvent') checkKey(params)
     if (IN_SIGHT.has(method)) await inSight(entry)
     const mouse = method === 'Input.dispatchMouseEvent'
+    let points: { x: number; y: number }[] = []
     if (mouse) {
       const x = Number(params?.x), y = Number(params?.y)
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RpcError('invalid_params', 'A mouse event needs its x and y.')
       // A middle click pastes the selection there.
       if (platform === 'linux' && params?.button === 'middle' && params?.type === 'mousePressed') throw new RpcError('not_allowed', 'A middle click pastes the user\'s selection here, so it isn\'t sent.')
-      await checkPoint(entry, x, y)
+      points = await checkPoint(entry, x, y)
     }
     if (method === 'Input.insertText' || (method === 'Input.dispatchKeyEvent' && KEY_DOWNS.has(String(params?.type)))) await checkFocus(entry)
     if (method === 'Page.captureScreenshot') await checkShot(entry, params)
@@ -483,18 +686,18 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     const press = mouse && params?.type === 'mousePressed'
     if (press) {
       const point = { x: Number(params?.x), y: Number(params?.y) }
-      entry.pressed = entry.pressed && entry.pressed.x === point.x && entry.pressed.y === point.y ? { ...entry.pressed, pending: entry.pressed.pending + 1 } : { ...point, pending: 1, at: 0 }
+      entry.pressed = entry.pressed && entry.pressed.x === point.x && entry.pressed.y === point.y ? { ...entry.pressed, pending: entry.pressed.pending + 1 } : { ...point, points, pending: 1, at: 0 }
     }
     try {
-      const result = await command(entry, method, args) as Record<string, unknown> | undefined
+      const result = await command(entry, method, args, frame) as Record<string, unknown> | undefined
       // What it did, it did on the page as it was: one that went elsewhere meanwhile (a click just sent, a redirect)
       // isn't answered for.
       if ((method.startsWith('Input.') || method === 'Page.captureScreenshot') && !drivable(entry, here(entry))) throw notLocal(here(entry))
       if (method === 'Page.captureScreenshot' && foreignFrames(entry).length > before) throw notLocalFrame(undefined, 'The screenshot may show', entry)
-      if (method === 'Page.createIsolatedWorld' && typeof result?.executionContextId === 'number') session.worlds.add(result.executionContextId)
+      if (method === 'Page.createIsolatedWorld' && typeof result?.executionContextId === 'number') session.worlds.add(keyIn(frame, result.executionContextId))
       const object = (method === 'DOM.resolveNode' ? result?.object : method.startsWith('Runtime.') ? result?.result : undefined) as { objectId?: string } | undefined
       // An object of the page's own world is never the session's to call on.
-      if (object?.objectId && !pageWorld) session.objects.add(object.objectId)
+      if (object?.objectId && !pageWorld) session.objects.add(keyIn(frame, object.objectId))
       if (method === 'Network.getResponseBody') return capBody(result)
       // The page's own answers that say where it's been (its history, its frames): beyond the local pages, an origin.
       return result ? method.startsWith('Page.') ? redact(entry, result) : result : null
@@ -504,6 +707,16 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         entry.pressed.at = Date.now()
       }
     }
+  }
+
+  /**
+   * Frame `frameId` (a command's) is one to drive, in the process the command goes to (the page's, or frame run apart
+   * `frame`'s): else refused, saying its site.
+   */
+  async function checkFrame(entry: Entry, frameId: unknown, frame: string | undefined, what: string) {
+    const info = (await framesOf(entry)).get(String(frameId ?? ''))
+    if (!info?.ok) throw notLocalFrame(info?.url, what, entry)
+    if (info.target !== frame) throw new RpcError('not_allowed', `${what} a frame of another process than the one the command went to: send it to ${info.target ? `frame ${info.target}` : 'the page'}.`)
   }
 
   /** A key event: no editing command beyond KEY_COMMANDS, and none of the clipboard's keys. */
@@ -518,16 +731,19 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * Script runs in the session's own worlds, on objects it was handed there (`'own'`); or, `Runtime.evaluate` alone, in
    * the page's own world of a frame the agent may use (`'page'`), answered by value.
    */
-  async function checkWorld(session: Session, method: string, params: Record<string, unknown> | undefined): Promise<'own' | 'page'> {
+  async function checkWorld(session: Session, method: string, params: Record<string, unknown> | undefined, where: string | undefined): Promise<'own' | 'page'> {
     const context = method === 'Runtime.evaluate' ? params?.contextId : method === 'DOM.resolveNode' ? params?.executionContextId : params?.executionContextId
     const object = method === 'Runtime.callFunctionOn' ? params?.objectId : undefined
     const args = method === 'Runtime.callFunctionOn' ? (params?.arguments as { objectId?: string }[] | undefined) ?? [] : []
-    const ours = (typeof context === 'number' && session.worlds.has(context)) || (typeof object === 'string' && session.objects.has(object) && context === undefined)
-    if (ours && !args.some((a) => a.objectId !== undefined && !session.objects.has(a.objectId))) return 'own'
-    const page = method === 'Runtime.evaluate' && typeof context === 'number' ? session.contexts.get(context) : undefined
+    // Each process's own: a context or object of the page's isn't one of a frame run apart's.
+    const handed = (id: string) => session.objects.has(keyIn(where, id))
+    const ours = (typeof context === 'number' && session.worlds.has(keyIn(where, context))) || (typeof object === 'string' && handed(object) && context === undefined)
+    if (ours && !args.some((a) => a.objectId !== undefined && !handed(a.objectId))) return 'own'
+    const page = method === 'Runtime.evaluate' && typeof context === 'number' ? session.contexts.get(keyIn(where, context)) : undefined
     if (page?.page && page.frameId) {
       const frame = (await framesOf(session.page)).get(page.frameId)
       if (!frame?.ok) throw notLocalFrame(frame?.url, 'That world is in')
+      if (frame.target !== where) throw new RpcError('not_allowed', 'That world is in another process than the one the command went to.')
       if (!frame.local) {
         throw new RpcError('not_allowed', `Script runs in a page's own world only on pages on this computer or its network, not on ${siteOf(frame.url) ?? hostOf(frame.url)}: there it could read or fill in what the user types into a password field.`, {
           hint: 'Read the page and act in it as the user would instead.',
@@ -539,11 +755,11 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
 
   /** Files for a file field (`DOM.setFileInputFiles`): only an `<input type=file>`, named by its backend id; the files as given. */
-  async function checkFiles(entry: Entry, params: Record<string, unknown> | undefined): Promise<Record<string, unknown>> {
+  async function checkFiles(entry: Entry, params: Record<string, unknown> | undefined, frame: string | undefined): Promise<Record<string, unknown>> {
     const files = params?.files
     if (!Array.isArray(files) || !files.length || files.some((f) => typeof f !== 'string')) throw new RpcError('invalid_params', 'Files are a list of paths.')
     if (typeof params?.backendNodeId !== 'number') throw new RpcError('invalid_params', 'A file field is named by its backendNodeId.')
-    const { node } = await command(entry, 'DOM.describeNode', { backendNodeId: params.backendNodeId }) as { node: DomNode }
+    const { node } = await command(entry, 'DOM.describeNode', { backendNodeId: params.backendNodeId }, frame) as { node: DomNode }
     if (node.nodeName !== 'INPUT' || attributesOf(node.attributes).type?.toLowerCase() !== 'file') throw new RpcError('not_allowed', 'Files go only into a file field (<input type=file>).')
     return { files, backendNodeId: params.backendNodeId }
   }
@@ -609,11 +825,12 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * A DevTools event as the session hears it, or not at all: nothing from another site's page or frame beyond where it
    * is (an origin); a request's what and where, never its headers or bodies.
    */
-  function heard(entry: Entry, session: Session, method: string, params: Record<string, unknown>): Record<string, unknown> | undefined {
+  function heard(entry: Entry, session: Session, method: string, params: Record<string, unknown>, target?: FrameTarget): Record<string, unknown> | undefined {
+    const frame = target?.frame
     if (method === 'Runtime.executionContextCreated') {
       const context = params.context as { id?: number; origin?: string; name?: string; auxData?: { frameId?: string; isDefault?: boolean } } | undefined
       if (typeof context?.id === 'number') {
-        session.contexts.set(context.id, { origin: context.origin ?? '', page: context.auxData?.isDefault === true, ...(context.auxData?.frameId ? { frameId: context.auxData.frameId } : {}) })
+        session.contexts.set(keyIn(frame, context.id), { origin: context.origin ?? '', page: context.auxData?.isDefault === true, ...(context.auxData?.frameId ? { frameId: context.auxData.frameId } : {}) })
       }
       // The app's own world isn't the session's to know of.
       if (context?.name === APP_WORLD) return undefined
@@ -621,19 +838,19 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     if (method === 'Network.requestWillBeSent') {
       const to = (params.request as { url?: string } | undefined)?.url
       if (typeof params.requestId === 'string' && to) {
-        session.requests.set(params.requestId, to)
+        session.requests.set(keyIn(frame, params.requestId), to)
         // The newest only: a page polling for hours doesn't grow it without end.
         if (session.requests.size > 2000) session.requests.delete(session.requests.keys().next().value!)
       }
     }
-    if (method === 'Runtime.executionContextDestroyed') session.contexts.delete(params.executionContextId as number)
-    if (method === 'Runtime.executionContextsCleared') session.contexts.clear()
-    // The page itself is elsewhere (it can't go there while the session has it, but went before the rule held): only
-    // that it loads.
-    if (!drivable(entry, here(entry)) && !ELSEWHERE.has(method)) return undefined
+    if (method === 'Runtime.executionContextDestroyed') session.contexts.delete(keyIn(frame, params.executionContextId as number))
+    if (method === 'Runtime.executionContextsCleared') forget(session.contexts, frame)
+    // The page itself is elsewhere (it can't go there while the session has it, but went before the rule held), or
+    // the frame run apart is another site's: only that it loads.
+    if ((!drivable(entry, here(entry)) || (target && !targetOk(entry, target))) && !ELSEWHERE.has(method)) return undefined
     if (method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown') {
       const context = (method === 'Runtime.consoleAPICalled' ? params.executionContextId : (params.exceptionDetails as { executionContextId?: number } | undefined)?.executionContextId) as number | undefined
-      const origin = context === undefined ? undefined : session.contexts.get(context)?.origin
+      const origin = context === undefined ? undefined : session.contexts.get(keyIn(frame, context))?.origin
       if (origin && origin !== 'null' && !frameOk(entry, origin, true)) return undefined
     }
     if (method === 'Log.entryAdded') {
@@ -643,22 +860,30 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     // The page's dialogs are its pane's (PAGE_EVENTS.dialog), never DevTools' to answer.
     if (method.startsWith('Page.javascriptDialog')) return undefined
     if (method.startsWith('Network.')) {
-      const to = typeof params.requestId === 'string' ? session.requests.get(params.requestId) : undefined
+      const to = typeof params.requestId === 'string' ? session.requests.get(keyIn(frame, params.requestId)) : undefined
       const told = network(method, params, Boolean(to && frameOk(entry, to, true)))
       return told && redact(entry, told) as Record<string, unknown>
     }
     return redact(entry, params) as Record<string, unknown>
   }
 
-  /** Forward the page's DevTools events to the session (`heard`). */
+  /**
+   * Forward the page's DevTools events to the session (`heard`), its frames' run apart (each said to be the frame's);
+   * keep those frames as they come and go (`track`).
+   */
   function listen(entry: Entry, session: Session) {
-    const onMessage = (_event: unknown, method: string, params: Record<string, unknown>) => {
+    const onMessage = (_event: unknown, method: string, params: Record<string, unknown>, from?: string) => {
       if (entry.session !== session) return
+      if (method.startsWith('Target.')) return track(entry, method, params ?? {}, from || undefined)
+      const target = from ? targetOf(entry, from) : undefined
+      // Of a target the page doesn't have as a frame now: nothing of the session's.
+      if (from && !target) return
+      const frame = target?.frame
       // The page's documents went: the worlds the session made with them, and their objects.
-      if (method === 'Runtime.executionContextsCleared') { session.worlds.clear(); session.objects.clear() }
-      if (method === 'Runtime.executionContextDestroyed') session.worlds.delete(params.executionContextId as number)
-      const told = heard(entry, session, method, params ?? {})
-      if (told) session.notify({ session: session.id, method, params: told as Json })
+      if (method === 'Runtime.executionContextsCleared') { forget(session.worlds, frame); forget(session.objects, frame) }
+      if (method === 'Runtime.executionContextDestroyed') session.worlds.delete(keyIn(frame, params.executionContextId as number))
+      const told = heard(entry, session, method, params ?? {}, target)
+      if (told) session.notify({ session: session.id, method, params: told as Json, ...(frame ? { frame } : {}) })
     }
     const onDetach = (_event: unknown, reason: string) => end(entry, PAGE_EVENTS.detached, { reason: `The page's DevTools connection closed (${reason}).` })
     entry.contents.debugger.on('message', onMessage)
@@ -667,6 +892,12 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       entry.contents.debugger.off('message', onMessage)
       entry.contents.debugger.off('detach', onDetach)
     }
+  }
+
+  /** Forget what `kept` holds of the page's process (`frame` none) or of a frame run apart's. */
+  function forget(kept: Set<string> | Map<string, unknown>, frame: string | undefined) {
+    const prefix = keyIn(frame, '')
+    for (const key of kept.keys()) if (key.startsWith(prefix)) kept.delete(key)
   }
 
   /** The dialog its pane shows now, as the session hears of it: another site's frame's without its words. */
@@ -692,17 +923,18 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 
     /** A page that can be driven: its pane's page in a window. */
     add(page: HostedPage): PageHandle {
-      const entry: Entry = { ...page, holds: 0 }
+      const entry: Entry = { ...page, holds: 0, targets: new Map(), attaching: new Set() }
       pages.add(entry)
       return {
         input(kind, at) {
           if (!entry.session || entry.taken) return
           // The session's own mouse press comes back through the same door, at the point it sent (in the view's
-          // pixels: the page's, at its zoom): theirs while it's under way, or just was.
+          // pixels: the page's, at its zoom; or the frame run apart's it landed in, in that frame's view): theirs
+          // while it's under way, or just was.
           if (kind === 'mouse' && at && entry.pressed && (entry.pressed.pending > 0 || Date.now() - entry.pressed.at < ECHO_MS)) {
             const zoom = entry.contents.getZoomFactor?.() ?? 1
             const near = (px: number, py: number) => Math.abs(at.x - px) <= 1.5 && Math.abs(at.y - py) <= 1.5
-            if (near(entry.pressed.x, entry.pressed.y) || near(entry.pressed.x * zoom, entry.pressed.y * zoom)) return
+            if ([entry.pressed, ...entry.pressed.points].some((p) => near(p.x, p.y) || near(p.x * zoom, p.y * zoom))) return
           }
           take(entry)
         },
@@ -761,6 +993,13 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             entry.session = session
             sessions.set(session.id, session)
             listen(entry, session)
+            try {
+              await attachFrames(entry)
+            } catch (error) {
+              sessions.delete(session.id)
+              if (entry.session === session) letGo(entry)
+              throw error
+            }
             telling(entry)
             // A dialog already open: the session hears of it at once.
             const open = dialogInfo(entry)
@@ -770,7 +1009,15 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           case 'send': {
             const session = sessions.get(drive.session)
             if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
-            return send(session, drive.method, drive.params as Record<string, unknown> | undefined)
+            return send(session, drive.method, drive.params as Record<string, unknown> | undefined, drive.frame)
+          }
+          case 'frames': {
+            const session = sessions.get(drive.session)
+            if (!session || session.page.session !== session) throw new RpcError('detached', 'That page session is over.', { hint: 'Attach again.' })
+            const entry = session.page
+            if (entry.taken) throw takenOver()
+            if (!drivable(entry, here(entry))) throw notLocal(here(entry))
+            return [...entry.targets.values()].map((t) => ({ frame: t.frame, parent: t.parent, url: said(entry, t.url), allowed: targetOk(entry, t) }) satisfies PageFrame)
           }
           case 'detach': {
             const session = sessions.get(drive.session)
@@ -916,7 +1163,7 @@ function network(method: string, params: Record<string, unknown>, ok: boolean): 
   const response = params.response as { url?: string; status?: number; statusText?: string; mimeType?: string; headers?: unknown } | undefined
   const headers = (given: unknown) => { const safe = ok ? safeHeaders(given) : undefined; return safe && Object.keys(safe).length ? { headers: safe } : {} }
   switch (method) {
-    case 'Network.requestWillBeSent': return { requestId: params.requestId, type: params.type, timestamp: params.timestamp, request: { url: request?.url, method: request?.method, ...headers(request?.headers) } }
+    case 'Network.requestWillBeSent': return { requestId: params.requestId, frameId: params.frameId, type: params.type, timestamp: params.timestamp, request: { url: request?.url, method: request?.method, ...headers(request?.headers) } }
     case 'Network.responseReceived': return { requestId: params.requestId, type: params.type, timestamp: params.timestamp, response: { url: response?.url, status: response?.status, statusText: response?.statusText, mimeType: response?.mimeType, ...headers(response?.headers) } }
     case 'Network.loadingFinished': return { requestId: params.requestId, timestamp: params.timestamp }
     case 'Network.loadingFailed': return { requestId: params.requestId, timestamp: params.timestamp, errorText: params.errorText, canceled: params.canceled }

@@ -6,11 +6,13 @@
 // the agent's typing reaches the page (its search asked the server), its pointer is drawn there and stays while it has
 // the page, a real click takes the page from it, the password field is refused, handed back it drives again, the other
 // site isn't touched until allowed, its confirm is answered by the agent in the pane, and one the user opens they answer
-// there by hand (the page's dialogs are the pane's, not native sheets).
+// there by hand (the page's dialogs are the pane's, not native sheets). Last, the dev server's Overview, framing the
+// docs' review widget: another site's frame, run apart from the page (in a process of its own), read with refs of its
+// own once its site is allowed, clicked into and screenshotted.
 import { net, session, webContents } from 'electron'
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
-import { DOCS, FIRST, PORT, SECOND, THIRD } from './showcase/browser-drive-setup.mjs'
+import { DOCS, FIRST, FOURTH, PORT, SECOND, THIRD } from './showcase/browser-drive-setup.mjs'
 
 const ROWS = [
   ['Nov 28', 'Netto', 'Groceries', '−214.50'], ['Nov 27', 'DSB', 'Transport', '−48.00'], ['Nov 26', 'Irma', 'Groceries', '−89.95'],
@@ -58,6 +60,13 @@ const REPORTS = `<!doctype html><title>Reports · Ledger</title>${STYLE}${nav('R
   <form onsubmit="event.preventDefault()"><label>Email <input type="email" name="email" autocomplete="email"></label>
   <label>Password <input type="password" name="password" autocomplete="current-password"></label><button class="primary">Sign in</button></form></main>`
 
+const OVERVIEW = `<!doctype html><title>Overview · Ledger</title>${STYLE}${nav('Overview')}<main>
+  <h1>Overview</h1><p>November: 8 transactions, 3 exported.</p>
+  <iframe title="Export review" src="https://docs.ledger.example/widget" style="width: 100%; max-width: 420px; height: 220px; border: 1px solid #e6e4dd; border-radius: 12px; background: white"></iframe></main>`
+const WIDGET = `<!doctype html><title>Export review</title>${STYLE}<main style="padding: 14px 18px">
+  <strong>Export review</strong><p class="foot">From the Ledger docs</p>
+  <button class="primary" id="review">Mark reviewed</button><p role="status"></p>
+  <script>document.querySelector('#review').addEventListener('click', () => { document.querySelector('[role=status]').textContent = 'Reviewed' })</script></main>`
 const DOCS_PAGE = `<!doctype html><title>Export · Ledger docs</title>${STYLE}<header><strong>Ledger docs</strong></header><main>
   <h1>Exporting</h1><p>Export CSV writes date, payee, category and amount, one row per transaction shown.</p>
   <button class="primary" id="reset">Reset sample data</button><p role="status"></p>
@@ -73,7 +82,7 @@ const server = createServer((request, response) => {
     return response.end(JSON.stringify({ count: found.length, html: tbody(found) }))
   }
   response.setHeader('content-type', 'text/html; charset=utf-8')
-  response.end(url.pathname === '/reports' ? REPORTS : TRANSACTIONS)
+  response.end(url.pathname === '/reports' ? REPORTS : url.pathname === '/overview' ? OVERVIEW : TRANSACTIONS)
 }).listen(PORT)
 
 await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
@@ -83,7 +92,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   session.fromPartition('persist:browser').protocol.handle('https', (request) => {
     if (!request.url.startsWith('https://docs.ledger.example/')) return net.fetch(request, { bypassCustomProtocolHandlers: true })
     docsAsked.push(request.url)
-    return new Response(DOCS_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+    return new Response(request.url.endsWith('/widget') ? WIDGET : DOCS_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })
   })
   await t.resize(1400, 860)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
@@ -241,6 +250,26 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await until(`!document.querySelector('.browser-dialog')`, 'the confirm answered')
   for (let i = 0; i < 50 && await viewOf()?.executeJavaScript(`document.querySelector('[role=status]')?.textContent`) !== 'Kept your data'; i++) await new Promise((resolve) => setTimeout(resolve, 50))
   if (await viewOf()?.executeJavaScript(`document.querySelector('[role=status]')?.textContent`) !== 'Kept your data') t.fail("the user's Cancel didn't reach the page")
+
+  // The fourth run: Overview frames the docs' widget, another site's frame run apart from the page (the docs allowed
+  // in this thread): read with refs of its own, clicked into, looked at.
+  await send(FOURTH)
+  await until(`document.body.textContent.includes('Marked the export reviewed')`, 'the fourth run done', 60_000)
+  const widget = () => viewOf()?.mainFrame.framesInSubtree.find((f) => f.url.endsWith('/widget'))
+  if (!widget()) t.fail("Overview's docs widget isn't framed")
+  else if (widget().processId === viewOf().mainFrame.processId) t.fail("the docs widget runs in the page's process: not a frame run apart, so this doesn't check those")
+  if (await widget()?.executeJavaScript(`document.querySelector('[role=status]').textContent`) !== 'Reviewed') t.fail("the agent's click didn't reach the widget's button")
+  const fourth = await results()
+  if (!/frame \\"docs\.ledger\.example\\"/.test(fourth)) t.fail("the widget wasn't read into the snapshot")
+  if (!/button \\"Mark reviewed\\" \[ref=f\d+e\d+\]/.test(fourth)) t.fail("the widget's button has no ref of its frame's")
+  if (!fourth.includes('Clicked button \\"Mark reviewed\\"')) t.fail("the widget's button wasn't clicked")
+  if (/screenshot would show/.test(fourth)) t.fail('the screenshot was refused over the allowed frame')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
+    await drawPage()
+    await t.shot(`browser-drive-frame-${theme}`, window)
+  }
   clearInterval(shown)
   server.close()
 })

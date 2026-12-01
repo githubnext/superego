@@ -46,7 +46,7 @@ describe('treeOf', () => {
 
   it('reads under a ref alone', () => {
     const nodes = node('RootWebArea', '', { backend: 1 }, node('list', 'Rows', { backend: 2 }, node('listitem', '', { backend: 3 }, node('link', 'One', { backend: 4 }))), node('button', 'Elsewhere', { backend: 5 }))
-    expect(renderTree(treeOf(nodes, { root: 2 }))).toBe('- list "Rows" [ref=e2]\n  - listitem\n    - link "One" [ref=e4]')
+    expect(renderTree(treeOf(nodes, { root: 'e2' }))).toBe('- list "Rows" [ref=e2]\n  - listitem\n    - link "One" [ref=e4]')
   })
 
   it('cuts a long page at a depth, each part cut saying how to read it', () => {

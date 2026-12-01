@@ -26,6 +26,7 @@ function fakePage(handlers: Record<string, (params: Record<string, any>) => unkn
     },
     on(method, listener) { listeners.set(method, [...listeners.get(method) ?? [], listener]); return () => {} },
     async answer(answer) { sent.push(['answer', answer as Record<string, any>]); answers.push(answer) },
+    async frames() { return [] },
     async detach() { abort.abort() },
     emit(method, params) { for (const l of listeners.get(method) ?? []) l(params) },
   }
@@ -319,13 +320,70 @@ it("reads the page's frames under their <iframe>, marked, and says why one isn't
   const driver = new Driver(page, { mac: true })
   const { text } = await driver.snapshot()
   expect(text.split('\n').slice(2)).toEqual([
-    '- iframe "Preview"',
+    '- iframe "Preview" [ref=e30]',
     '  - frame "localhost:6006"',
     '    - button "Pay" [ref=e41]',
-    '- iframe',
-    `  - frame "js.stripe.com" (a frame on stripe.com, which the user hasn't let the agent use: not read)`,
+    '- iframe [ref=e31]',
+    `  - frame "js.stripe.com" (a frame on stripe.com, which the user hasn't let the agent use: not read; browser_snapshot { scope: "e31" } asks them)`,
   ])
   // Its refs act as the page's.
   await driver.click('e41')
   expect(page.sent.some(([m, p]) => m === 'Input.dispatchMouseEvent' && p.type === 'mouseReleased')).toBe(true)
+})
+
+it("reads a frame run apart (another site's) once allowed, its refs its own, acted in at its place in the page; asks for one not allowed", async () => {
+  const main = [
+    { nodeId: 'r', role: { value: 'RootWebArea' }, backendDOMNodeId: 1, childIds: ['f'] },
+    { nodeId: 'f', parentId: 'r', role: { value: 'Iframe' }, name: { value: 'Checkout' }, backendDOMNodeId: 9 },
+  ] as AXNode[]
+  // Its own nodes, numbered anew: the same ids as the page's mean other nodes.
+  const inner = [
+    { nodeId: 'r2', role: { value: 'RootWebArea' }, backendDOMNodeId: 1, childIds: ['n', 'c'] },
+    { nodeId: 'n', parentId: 'r2', role: { value: 'textbox' }, name: { value: 'Name' }, value: { value: 'Mikkel' }, backendDOMNodeId: 4 },
+    { nodeId: 'c', parentId: 'r2', role: { value: 'textbox' }, name: { value: 'Card number' }, value: { value: '4242 4242' }, backendDOMNodeId: 5 },
+  ] as AXNode[]
+  let allowed = false
+  const page = fakePage({ ...common(() => main, () => 9), 'DOM.getBoxModel': () => ({ model: { content: [100, 200, 500, 200, 500, 500, 100, 500] } }), 'DOM.describeNode': (p) => ({ node: { nodeName: 'IFRAME', frameId: p.backendNodeId === 9 ? 'W' : undefined } }), 'DOM.getFrameOwner': () => ({ backendNodeId: 9 }) })
+  const inFrame: Record<string, (p: Record<string, any>) => unknown> = {
+    'Page.getFrameTree': () => ({ frameTree: { frame: { id: 'W', parentId: 'main', url: 'https://pay.example/checkout' } } }),
+    'Accessibility.getFullAXTree': () => { if (!allowed) throw new RpcError('site_not_allowed', 'That frame is on pay.example', { data: { site: 'pay.example' } }); return { nodes: inner } },
+    'DOM.describeNode': (p) => ({ node: { nodeName: 'INPUT', attributes: p.backendNodeId === 5 ? ['autocomplete', 'cc-number'] : ['type', 'text'] } }),
+    'DOM.getContentQuads': () => ({ quads: [[10, 20, 110, 20, 110, 40, 10, 40]] }),
+    'DOM.getNodeForLocation': () => ({ backendNodeId: 4 }),
+    'Page.getLayoutMetrics': () => ({ cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 400, clientHeight: 300 } }),
+  }
+  const toFrame: [string, Record<string, any>][] = []
+  const original = page.send.bind(page)
+  page.frames = async () => [{ frame: 'W', parent: 'main', url: allowed ? 'https://pay.example/checkout' : 'https://pay.example', allowed }]
+  page.send = async (method, params, options) => {
+    if (!options?.frame) return original(method, params)
+    toFrame.push([method, (params ?? {}) as Record<string, any>])
+    const handler = inFrame[method]
+    return (handler ? handler((params ?? {}) as Record<string, any>) : {}) as never
+  }
+  const driver = new Driver(page, { mac: true })
+  // Not allowed: said so, and reading it asks the user.
+  const before = await driver.snapshot()
+  expect(before.text).toContain(`- iframe "Checkout" [ref=e9]\n  - frame "pay.example" (a frame on pay.example, which the user hasn't let the agent use: not read; browser_snapshot { scope: "e9" } asks them)`)
+  await expect(driver.snapshot({ scope: 'e9' })).rejects.toMatchObject({ kind: 'site_not_allowed', data: { site: 'pay.example' } })
+  allowed = true
+  const { text } = await driver.snapshot({ scope: 'e9' })
+  expect(text.split('\n').slice(2)).toEqual([
+    '- iframe "Checkout" [ref=e9]',
+    '  - frame "pay.example"',
+    '    - textbox "Name" [ref=f1e4] value="Mikkel"',
+    '    - textbox "Card number" [ref=f1e5] value=•••',
+  ])
+  // Its console and requests heard, as the page's.
+  expect(toFrame.filter(([m]) => m.endsWith('.enable')).map(([m]) => m)).toEqual(['Runtime.enable', 'Network.enable', 'Log.enable'])
+  // Typed into at its place in the page: its <iframe>'s corner and the field's box there; focused in the frame.
+  await driver.type('f1e4', 'Ada')
+  expect(toFrame.some(([m, p]) => m === 'DOM.focus' && p.backendNodeId === 4)).toBe(true)
+  expect(page.sent.filter(([m]) => m === 'Input.insertText').map(([, p]) => p.text)).toEqual(['Ada'])
+  await driver.click('f1e4')
+  expect(page.sent.filter(([m, p]) => m === 'Input.dispatchMouseEvent' && p.type === 'mousePressed').map(([, p]) => [p.x, p.y])).toEqual([[160, 230]])
+  // The page's own e4 isn't the frame's.
+  await expect(driver.click('e4')).rejects.toThrow("e4 isn't on the page now")
+  // A card's number in it isn't typed.
+  await expect(driver.type('f1e5', '4242')).rejects.toThrow('takes a password, a one-time code or a card number')
 })

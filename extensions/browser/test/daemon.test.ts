@@ -99,6 +99,7 @@ async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: 
         return { url, title: 'Ledger' }
       }
       case 'upload': uploads.push(`${drive.site}\n${drive.files.join('\n')}`); return null
+      case 'frames': return []
       case 'send': {
         if (options.files && drive.method === 'DOM.describeNode') return { node: { nodeName: 'INPUT', attributes: ['type', 'file'] } }
         if (drive.method === 'DOM.setFileInputFiles') {

@@ -14,6 +14,7 @@
 - The agent can also answer a page's dialogs, choose in lists, hover and scroll.
 - It can read a page's console and requests, and run script in pages on your computer or its network.
 - It can put files from the thread's folder into a page. On a site beyond your computer, it asks you each time, naming the files.
+- The agent can read and use frames of other sites in a page, once you allow their site.
 - The agent never touches a site you haven't allowed (a framed one included) or your clipboard, never types into password, code or card fields, and opens no windows in your browser.
 - A page's alerts, confirms and prompts show in its Browser pane, where you or the agent answer them. Prompts now work, and a page asking you to stay lets you leave anyway.
 - Beside its panes, a thread and each pane open at half the window, between 640 and 760px wide; on a wide screen the room past the last pane stays open as the mat.

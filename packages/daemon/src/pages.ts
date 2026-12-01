@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { PAGE_EVENTS, RpcError, type Json, type PageDrive, type PageEvent, type PageInfo, type PageSite } from '@superego/protocol'
+import { PAGE_EVENTS, RpcError, type Json, type PageDrive, type PageEvent, type PageFrame, type PageInfo, type PageSite } from '@superego/protocol'
 import type { Clients } from './clients.ts'
 
 /** How long the app has to answer a command: past it, the call fails (`timeout`), the page possibly wedged. */
@@ -23,10 +23,18 @@ export type PageSession = {
   host: string
   /** The page as it was found. */
   page: PageInfo
-  /** A DevTools command (one the app passes on: `PAGE_COMMANDS`), answered with its result. */
-  send<T = Json>(method: string, params?: Json): Promise<T>
-  /** Hear a DevTools event of a domain enabled (`Page.enable`…), or the app's own (`PAGE_EVENTS`). */
-  on(method: string, listener: (params: Json | undefined) => void): () => void
+  /**
+   * A DevTools command (one the app passes on: `PAGE_COMMANDS`), answered with its result. (API ^5.38) `frame`: to a
+   * frame of the page run apart from it (another site's, in a process of its own: `frames`), not the page.
+   */
+  send<T = Json>(method: string, params?: Json, options?: { frame?: string }): Promise<T>
+  /**
+   * Hear a DevTools event of a domain enabled (`Page.enable`…), or the app's own (`PAGE_EVENTS`); (API ^5.38) `frame`,
+   * the frame run apart it came from (its domains enabled there), if not the page.
+   */
+  on(method: string, listener: (params: Json | undefined, frame?: string) => void): () => void
+  /** (API ^5.38) The page's frames run apart from it (`PageFrame`), to read and act in with `send`'s `frame`. */
+  frames(): Promise<PageFrame[]>
   /**
    * (API ^5.25) Answer the dialog the page's pane shows (`PAGE_EVENTS.dialog`): `dialog`, its id, if it must be that
    * one. Refused for another site's frame's: that's the user's.
@@ -44,7 +52,7 @@ export type PageSession = {
 type Session = {
   id: string
   client: string
-  listeners: Map<string, Set<(params: Json | undefined) => void>>
+  listeners: Map<string, Set<(params: Json | undefined, frame?: string) => void>>
   abort: AbortController
 }
 
@@ -133,7 +141,7 @@ export class Pages {
     const session = this.#sessions.get(event?.session)
     if (!session || session.client !== client) return
     for (const listener of session.listeners.get(event.method) ?? []) {
-      try { listener(event.params) } catch (error) { console.error(`A listener of ${event.method}:`, error) }
+      try { listener(event.params, event.frame) } catch (error) { console.error(`A listener of ${event.method}:`, error) }
     }
     if (event.method === PAGE_EVENTS.takenOver) this.#end(session, new RpcError('taken_over', 'The user took over the page.', { hint: 'Wait for them (ask_user) before going on.' }))
     else if (event.method === PAGE_EVENTS.detached) {
@@ -179,20 +187,24 @@ export class Pages {
       host: host.info.label,
       page,
       signal: session.abort.signal,
-      async send<T>(method: string, params?: Json): Promise<T> {
+      async send<T>(method: string, params?: Json, options?: { frame?: string }): Promise<T> {
         if (session.abort.signal.aborted) throw ended()
         if (method === 'DOM.setFileInputFiles') params = await files(params)
         // The session ending meanwhile (the user took over) answers at once, whatever the app does with the command.
         let onAbort: (() => void) | undefined
         try {
           return await Promise.race([
-            within(host.call<T>('page.drive', { op: 'send', session: session.id, method, ...(params !== undefined ? { params } : {}) } satisfies PageDrive)),
+            within(host.call<T>('page.drive', { op: 'send', session: session.id, method, ...(params !== undefined ? { params } : {}), ...(options?.frame !== undefined ? { frame: options.frame } : {}) } satisfies PageDrive)),
             new Promise<never>((_, reject) => {
               onAbort = () => reject(ended())
               session.abort.signal.addEventListener('abort', onAbort, { once: true })
             }),
           ])
         } finally { if (onAbort) session.abort.signal.removeEventListener('abort', onAbort) }
+      },
+      async frames() {
+        if (session.abort.signal.aborted) throw ended()
+        return within(host.call<PageFrame[]>('page.drive', { op: 'frames', session: session.id } satisfies PageDrive))
       },
       async answer({ accept, value, dialog }) {
         if (session.abort.signal.aborted) throw ended()

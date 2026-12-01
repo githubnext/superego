@@ -29,16 +29,30 @@ export type PageInfo = { url: string; title: string }
  * daemon's name for one attachment: `attach` starts it (the page found by its thread and pane, on the machine of the
  * daemon asking), `send` passes a DevTools command to it, `detach` ends it. `handBack`: the user's take-over ends (a
  * message they sent to the thread says go on), for the thread's pane or all of its panes.
+ *
+ * A frame of another site runs in a process of its own (site isolation), with its own DevTools target: `frames` lists
+ * those of the page (`PageFrame`), and `send`'s `frame` sends a command to one (its node ids, execution contexts and
+ * coordinates its own: a node's box is in the frame's view, from its `<iframe>`'s content box). Input, navigation and
+ * screenshots go to the page only: a point in the page lands in a frame as the user's click would. The same rules hold
+ * in each frame as in the page.
  */
 export type PageDrive =
   | { op: 'attach'; session: string; thread: string; pane: string }
-  | { op: 'send'; session: string; method: string; params?: Json }
+  | { op: 'send'; session: string; method: string; params?: Json; frame?: string }
+  | { op: 'frames'; session: string }
   | { op: 'detach'; session: string }
   | { op: 'handBack'; thread: string; pane?: string }
   | { op: 'site'; thread: string; url: string }
   | { op: 'allow'; thread: string; site: string; always?: boolean }
   | { op: 'answer'; session: string; dialog?: number; accept: boolean; value?: string }
   | { op: 'upload'; thread: string; site: string; files: string[] }
+
+/**
+ * A frame of the page run apart from it (`page.drive` `frames`): its frame id (what `send`'s `frame` names), its
+ * parent frame's (owning its `<iframe>`, in the page or in another such frame), and its address: only its origin when
+ * it's of a site the agent may not use (`allowed` false: refused there, `site_not_allowed`, so the user can be asked).
+ */
+export type PageFrame = { frame: string; parent: string; url: string; allowed: boolean }
 
 /**
  * Whether the agent may use a page at an address in a thread (`site`): `site` is what the user is asked about (none for
@@ -49,14 +63,15 @@ export type PageSite = { site?: string; allowed: boolean }
 
 /** The methods a client hosting pages answers (called by the daemon). */
 export type PageMethods = {
-  'page.drive': { params: PageDrive; result: PageInfo | PageSite | Json | null }
+  'page.drive': { params: PageDrive; result: PageInfo | PageSite | PageFrame[] | Json | null }
 }
 
 /**
  * What a driven page did, for the session attached to it: a DevTools event of a domain the session enabled (Network
- * events without headers or bodies), or the app's own (`PAGE_EVENTS`).
+ * events without headers or bodies), or the app's own (`PAGE_EVENTS`); `frame`, from a frame run apart (`PageFrame`)
+ * rather than the page.
  */
-export type PageEvent = { session: string; method: string; params?: Json }
+export type PageEvent = { session: string; method: string; params?: Json; frame?: string }
 
 /**
  * The app's own events on a session. `takenOver`: the user took the page (clicked or typed in it, used its toolbar, or

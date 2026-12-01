@@ -48,7 +48,7 @@ function withIds(content: AssistantMessage['content'], messages: readonly Messag
     new RegExp(`\\[${escape(title)}\\]\\(thread:([^)\\\\]+)\\)`).exec(said)?.[1] ?? all)
     // In the turn's JSON, the line's quotes are escaped: read as they are.
     .replace(/\{\{ref:(.+?)\}\}/g, (all, line: string) => {
-      const refs = [...read.matchAll(new RegExp(`^[-+ ]*${escape(JSON.parse(`"${line}"`) as string)}(?: \\[[^\\]]*\\])*? \\[ref=(e\\d+)\\]`, 'gm'))]
+      const refs = [...read.matchAll(new RegExp(`^[-+ ]*${escape(JSON.parse(`"${line}"`) as string)}(?: \\[[^\\]]*\\])*? \\[ref=((?:f\\d+)?e\\d+)\\]`, 'gm'))]
       return refs.at(-1)?.[1] ?? all
     }))
 }
