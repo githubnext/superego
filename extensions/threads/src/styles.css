@@ -53,17 +53,18 @@
 /* Wide, a thread's row is two lines: its status and title, then, smaller, what it waits on or when, and its marks. A
    grid: the status, the title (over the end's column too), a pin or a fold's caret; under the title, the end, then the
    marks. (The phone's drawer lays its rows out in app.css.) */
-.threads:not(.is-narrow) .threads-row { position: relative; height: auto; min-height: 42px; display: grid; grid-template-columns: 18px minmax(0, max-content) minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 2px 6px;
-  padding: 6px 8px 6px calc(6px + var(--depth, 0) * 14px); line-height: 1.3; }
+.threads:not(.is-narrow) .threads-row { position: relative; height: auto; min-height: 42px; display: grid; grid-template-columns: 14px minmax(0, max-content) minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 2px 6px;
+  padding: 6px 8px 6px 5px; margin-left: calc(var(--depth, 0) * 14px); line-height: 1.3; }
 .threads:not(.is-narrow) .threads-row + .threads-row { margin-top: 2px; }
 .threads:not(.is-narrow) .threads-row .superego-list-item__leading { grid-area: 1 / 1; justify-self: center; }
 .threads:not(.is-narrow) .threads-row .superego-list-item__body { display: contents; }
 .threads:not(.is-narrow) .threads-row .threads__title { grid-area: 1 / 2 / 2 / 4; white-space: nowrap; }
 .threads:not(.is-narrow) .threads-row .threads__pin { grid-area: 1 / 4; justify-self: end; }
-/* The chevrons, in the column at the list's start: a heading's beside its name, a row's beside its title (a level in
-   for a row a level in). Out of the grid, so a row's own columns stay as they are. */
+/* A row a level in is set in as a whole, its fill too, so the fill starts where it does. The chevrons, in the column at
+   the list's start: a heading's beside its name, a row's beside its title (a level in for a row a level in). Out of the
+   grid, so a row's own columns stay as they are. */
 .threads:not(.is-narrow) .threads-project__head > .threads-caret { position: absolute; left: -16px; top: 3px; margin: 0; }
-.threads:not(.is-narrow) .threads-row .threads-caret { position: absolute; grid-area: auto; left: calc(-16px + var(--depth, 0) * 14px); top: 7px; margin: 0; }
+.threads:not(.is-narrow) .threads-row .threads-caret { position: absolute; grid-area: auto; left: -16px; top: 7px; margin: 0; }
 .threads:not(.is-narrow) .threads-row .superego-list-item__trailing { grid-area: 2 / 2; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .threads:not(.is-narrow) .threads-row .threads__more { grid-area: 2 / 3 / 3 / 5; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); }
 .threads:not(.is-narrow) .threads-row .threads-pinned__where::before { content: '· '; }
