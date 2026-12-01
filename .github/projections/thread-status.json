@@ -1,0 +1,14 @@
+{
+  "id": "thread-status",
+  "title": "How a thread's status is decided",
+  "description": "deriveStatus's rules in the order they're tried, the OSC 7501 state each yields, how each state shows (its shape and word), and the extensions that can put a thread in blocked or say what a working one waits on",
+  "extractor": {
+    "sources": [
+      ".github/projections/thread-status/extract.mjs",
+      ".github/projections/lib/superego.mjs"
+    ],
+    "command": ["node", ".github/projections/thread-status/extract.mjs"]
+  },
+  "execution": {"determinism": "pure", "scope": ["packages/protocol/src/status.ts", "extensions"]},
+  "renderer": "dag"
+}

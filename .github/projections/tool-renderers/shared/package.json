@@ -1,0 +1,8 @@
+{
+  "name": "@tool-renderers/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Components and model helpers the tool-surface renderers share",
+  "exports": {".": "./src/index.ts"}
+}

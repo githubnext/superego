@@ -1,0 +1,11 @@
+{
+  "format": "projections.renderer",
+  "version": 0,
+  "name": "tool-paths",
+  "title": "Tool paths",
+  "handles": [],
+  "comparisonModes": [
+    "diff",
+    "side-by-side"
+  ]
+}

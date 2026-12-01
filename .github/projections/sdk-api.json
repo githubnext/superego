@@ -1,0 +1,16 @@
+{
+  "id": "sdk-api",
+  "title": "Extension SDK public API",
+  "description": "What an extension's author imports: 'superego', 'superego/ui', 'superego/testing' and 'superego/unstable' (packages/sdk)",
+  "extractor": "typescript-public-api",
+  "inputs": {
+    "tsconfig": "packages/sdk/tsconfig.json",
+    "entrypoints": {
+      "superego": "packages/sdk/src/index.ts",
+      "superego/ui": "packages/sdk/src/ui.ts",
+      "superego/unstable": "packages/sdk/src/unstable.ts",
+      "superego/testing": "packages/sdk/src/testing.ts"
+    }
+  },
+  "renderer": "api"
+}

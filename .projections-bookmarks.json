@@ -1,0 +1,125 @@
+{
+  "format": "projections.bookmarks",
+  "version": 0,
+  "bookmarks": [
+    {
+      "id": "rpc-relay-as",
+      "title": "Relayed calls carry their caller (relay.as)",
+      "projectionId": "rpc-protocol",
+      "before": "90d85f3c~1",
+      "after": "90d85f3c"
+    },
+    {
+      "id": "rpc-browser-driving",
+      "title": "Browser driving, phase 1",
+      "projectionId": "rpc-protocol",
+      "before": "2885a885~1",
+      "after": "2885a885"
+    },
+    {
+      "id": "actions-v0.7.0",
+      "title": "v0.6.0 \u2192 v0.7.0: github, processes and schedules bundled",
+      "projectionId": "action-surface",
+      "before": "v0.6.0",
+      "after": "v0.7.0"
+    },
+    {
+      "id": "actions-schedules-command",
+      "title": "Schedules can run a command",
+      "projectionId": "action-surface",
+      "before": "374963d1~1",
+      "after": "374963d1"
+    },
+    {
+      "id": "extensions-v0.7.0",
+      "title": "v0.6.0 \u2192 v0.7.0: four extensions bundled",
+      "projectionId": "extension-map",
+      "before": "v0.6.0",
+      "after": "v0.7.0"
+    },
+    {
+      "id": "sdk-v0.7.0",
+      "title": "v0.6.0 \u2192 v0.7.0",
+      "projectionId": "sdk-api",
+      "before": "v0.6.0",
+      "after": "v0.7.0"
+    },
+    {
+      "id": "access-browser-driving-2",
+      "title": "Browser driving, phase 2: the browser asks before other sites",
+      "projectionId": "access-map",
+      "before": "ced5c8eb~1",
+      "after": "ced5c8eb"
+    },
+    {
+      "id": "access-schedules-command",
+      "title": "Schedules can run a command",
+      "projectionId": "access-map",
+      "before": "374963d1~1",
+      "after": "374963d1"
+    },
+    {
+      "id": "agent-browser-driving-2",
+      "title": "Browser driving, phase 2: nine more browser tools",
+      "projectionId": "agent-surface",
+      "before": "ced5c8eb~1",
+      "after": "ced5c8eb"
+    },
+    {
+      "id": "agent-terminal-read",
+      "title": "terminal_read: only a terminal the user mentioned",
+      "projectionId": "agent-surface",
+      "before": "e3c9ed64~1",
+      "after": "e3c9ed64"
+    },
+    {
+      "id": "api-asks",
+      "title": "Questions in the thread (extension API 5.30)",
+      "projectionId": "api-compat",
+      "before": "99914358~1",
+      "after": "99914358"
+    },
+    {
+      "id": "ui-asks",
+      "title": "Questions in the thread, not over it",
+      "projectionId": "ui-assembly",
+      "before": "99914358~1",
+      "after": "99914358"
+    },
+    {
+      "id": "ui-transcript-end",
+      "title": "Wave 4 review: the transcript.end slot goes",
+      "projectionId": "ui-assembly",
+      "before": "382e8803~1",
+      "after": "382e8803"
+    },
+    {
+      "id": "status-browser-blocks",
+      "title": "Browser driving, phase 2: the browser can block a thread",
+      "projectionId": "thread-status",
+      "before": "ced5c8eb~1",
+      "after": "ced5c8eb"
+    },
+    {
+      "id": "cost-browser-driving",
+      "title": "Browser driving, phase 2: what each turn costs",
+      "projectionId": "turn-cost",
+      "before": "ced5c8eb~1",
+      "after": "ced5c8eb"
+    },
+    {
+      "id": "blast-browser-driving",
+      "title": "Browser driving, phase 2: nine tools that ask before other sites",
+      "projectionId": "blast-radius",
+      "before": "ced5c8eb~1",
+      "after": "ced5c8eb"
+    },
+    {
+      "id": "paths-browser-driving",
+      "title": "Browser driving, phase 2: the browser tools' paths",
+      "projectionId": "tool-paths",
+      "before": "ced5c8eb~1",
+      "after": "ced5c8eb"
+    }
+  ]
+}

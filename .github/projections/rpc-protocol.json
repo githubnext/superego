@@ -1,0 +1,17 @@
+{
+  "id": "rpc-protocol",
+  "title": "Daemon RPC protocol",
+  "description": "The JSON-RPC methods clients call on a daemon, the notifications it sends, its features and generation, and which of them are released",
+  "extractor": {
+    "sources": [
+      ".github/projections/rpc-protocol/extract.mjs",
+      ".github/projections/lib/superego.mjs"
+    ],
+    "command": ["node", ".github/projections/rpc-protocol/extract.mjs"]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": ["packages/protocol/src/methods.ts", "packages/protocol/src/released.ts"]
+  },
+  "renderer": "api"
+}

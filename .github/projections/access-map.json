@@ -1,0 +1,25 @@
+{
+  "id": "access-map",
+  "title": "Who can reach what",
+  "description": "Each kind of caller (you in a window, a paired browser or your terminal; an agent's shell, an outside agent, an extension) and the actions it may run, by who defines them. Consent arrows are what only you may do.",
+  "extractor": {
+    "sources": [
+      ".github/projections/access-map/extract.mjs",
+      ".github/projections/lib/superego.mjs",
+      ".github/projections/lib/actions.mjs"
+    ],
+    "command": [
+      "node",
+      ".github/projections/access-map/extract.mjs"
+    ]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "packages",
+      "extensions",
+      "app/src"
+    ]
+  },
+  "renderer": "graph-horizontal"
+}

@@ -1,0 +1,33 @@
+{
+  "id": "turn-cost",
+  "title": "Turn cost",
+  "description": "What every request sends an agent before the conversation: each tool schema and prompt section, by extension, with a rough token count, for a Core thread, a Full thread and Ego",
+  "extractor": {
+    "sources": [
+      ".github/projections/turn-cost/extract.mjs",
+      ".github/projections/lib/superego.mjs",
+      ".github/projections/lib/agent.mjs"
+    ],
+    "command": [
+      "node",
+      ".github/projections/turn-cost/extract.mjs"
+    ]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "packages/daemon/src",
+      "packages/protocol",
+      "extensions"
+    ]
+  },
+  "renderer": {
+    "bundle": ".github/projections/tool-renderers/turn-cost/dist",
+    "sources": [
+      ".github/projections/tool-renderers/turn-cost/src",
+      ".github/projections/tool-renderers/turn-cost/package.json",
+      ".github/projections/tool-renderers/turn-cost/vite.config.ts",
+      ".github/projections/tool-renderers/shared/src"
+    ]
+  }
+}

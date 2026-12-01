@@ -1,0 +1,26 @@
+{
+  "id": "agent-surface",
+  "title": "What the agent is told",
+  "description": "Every tool an agent gets (its description and parameters, as the model reads them) and every section of its system prompt, by the extension that brings it",
+  "extractor": {
+    "sources": [
+      ".github/projections/agent-surface/extract.mjs",
+      ".github/projections/lib/superego.mjs",
+      ".github/projections/lib/agent.mjs"
+    ],
+    "command": [
+      "node",
+      ".github/projections/agent-surface/extract.mjs"
+    ]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "packages/daemon/src",
+      "packages/cli/src",
+      "packages/protocol",
+      "extensions"
+    ]
+  },
+  "renderer": "text-diff"
+}

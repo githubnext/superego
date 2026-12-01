@@ -1,0 +1,36 @@
+{
+  "id": "tool-paths",
+  "title": "Tool paths",
+  "description": "Each agent tool's path: what teaches it, what it calls, what it asks and what draws it",
+  "extractor": {
+    "sources": [
+      ".github/projections/tool-paths/extract.mjs",
+      ".github/projections/lib/superego.mjs",
+      ".github/projections/lib/agent.mjs",
+      ".github/projections/lib/tools.mjs",
+      ".github/projections/tool-surface/review.json"
+    ],
+    "command": [
+      "node",
+      ".github/projections/tool-paths/extract.mjs"
+    ]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "packages/daemon/src",
+      "packages/protocol",
+      "extensions",
+      ".github/projections/tool-surface"
+    ]
+  },
+  "renderer": {
+    "bundle": ".github/projections/tool-renderers/tool-paths/dist",
+    "sources": [
+      ".github/projections/tool-renderers/tool-paths/src",
+      ".github/projections/tool-renderers/tool-paths/package.json",
+      ".github/projections/tool-renderers/tool-paths/vite.config.ts",
+      ".github/projections/tool-renderers/shared/src"
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "format": "projections.renderer",
+  "version": 0,
+  "name": "turn-cost",
+  "title": "Turn cost",
+  "handles": [],
+  "comparisonModes": [
+    "diff",
+    "side-by-side"
+  ]
+}

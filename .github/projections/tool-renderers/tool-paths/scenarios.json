@@ -1,0 +1,8076 @@
+{
+ "format": "projections.scenarios",
+ "version": 0,
+ "title": "Tool paths",
+ "renderer": "tool-paths",
+ "scenarios": [
+  {
+   "id": "browser-driving",
+   "title": "Browser driving, phase 2",
+   "description": "ced5c8eb~1 \u2192 ced5c8eb.",
+   "before": {
+    "entities": [
+     {
+      "data": {
+       "audience": "ego",
+       "extension": "ego"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/ego/src/daemon.ts"
+       }
+      ],
+      "id": "instructions:ego",
+      "kind": "instructions",
+      "label": "ego"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/daemon.ts"
+       }
+      ],
+      "id": "section:browser",
+      "kind": "section",
+      "label": "browser"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "images"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/images/src/daemon.ts"
+       }
+      ],
+      "id": "section:images",
+      "kind": "section",
+      "label": "images"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "extension": "mcp-servers"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/mcp-servers/src/ego.ts"
+       }
+      ],
+      "id": "section:mcp-servers-ego",
+      "kind": "section",
+      "label": "mcp-servers-ego"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "core"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "packages/daemon/src/core-extensions.ts"
+       }
+      ],
+      "id": "section:panes",
+      "kind": "section",
+      "label": "panes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/daemon.ts"
+       }
+      ],
+      "id": "section:processes",
+      "kind": "section",
+      "label": "processes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "github"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "section:pull_request",
+      "kind": "section",
+      "label": "pull_request"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/daemon.ts"
+       }
+      ],
+      "id": "section:schedules",
+      "kind": "section",
+      "label": "schedules"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "tasks"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "section:task_reporting",
+      "kind": "section",
+      "label": "task_reporting"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "thread-reports"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/thread-reports/src/daemon.ts"
+       }
+      ],
+      "id": "section:thread_reports",
+      "kind": "section",
+      "label": "thread_reports"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "thread-tools"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/thread-tools/src/tools.ts"
+       }
+      ],
+      "id": "section:threads",
+      "kind": "section",
+      "label": "threads"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/daemon.ts"
+       }
+      ],
+      "id": "section:ui_blocks",
+      "kind": "section",
+      "label": "ui_blocks"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "specOf",
+        "wait",
+        "threadOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "asks",
+       "params": [
+        "title",
+        "blocks",
+        "submit"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "wait",
+        "threadOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "asks",
+       "params": [
+        "question",
+        "options"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "pane",
+        "double",
+        "button",
+        "modifiers"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 151
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "paneOf",
+        "superego.dispatch",
+        "step",
+        "waitShown"
+       ],
+       "dispatches": [
+        "pane.open"
+       ],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "url",
+        "back",
+        "forward",
+        "reload",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 181
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "key",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 172
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "superego.images.fit"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "full",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 204
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "pane",
+        "scope",
+        "full"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 139
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "text",
+        "pane",
+        "submit",
+        "replace"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 163
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "folder",
+        "readdir"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "path"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "checkBlocks",
+        "threadOf",
+        "randomUUID",
+        "keep",
+        "superego.dispatch"
+       ],
+       "dispatches": [
+        "pane.open"
+       ],
+       "extension": "agent-ui",
+       "gate": "none",
+       "params": [
+        "id",
+        "title",
+        "blocks"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "panesOf",
+        "openPane"
+       ],
+       "dispatches": [],
+       "extension": "core",
+       "gate": "none",
+       "params": [
+        "kind",
+        "title",
+        "params"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "parsePr",
+        "checkGh",
+        "known",
+        "attach"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "url"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "detach"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "pr"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 839
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_detach@github",
+      "kind": "tool",
+      "label": "pr_detach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "entries.get",
+        "view",
+        "digest"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "pr"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "setWatch",
+        "watchOf",
+        "entries.get",
+        "watchWord"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "pr",
+        "checks",
+        "reviews",
+        "until",
+        "stop"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.list",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "all"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 545
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.read",
+        "ended",
+        "host.learnt",
+        "matcher",
+        "tail",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id",
+        "lines",
+        "grep",
+        "all"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 554
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.restart",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 601
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.threadOf",
+        "host.start",
+        "waited"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "command",
+        "name",
+        "cwd",
+        "ready",
+        "wait",
+        "notify",
+        "env"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 524
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.stop",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 591
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.wait",
+        "endedHow",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id",
+        "for",
+        "timeout"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 573
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.add",
+        "threadOf",
+        "now",
+        "upcoming",
+        "howWords",
+        "wakeIfWords",
+        "timezone",
+        "repeats"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "consent",
+       "params": [
+        "when",
+        "message",
+        "action",
+        "label",
+        "until",
+        "maxRuns",
+        "ends"
+       ],
+       "reach": "machine",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 303
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "own",
+        "threadOf",
+        "sched.cancel",
+        "plural"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "none",
+       "params": [
+        "id",
+        "reason"
+       ],
+       "reach": "thread",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 346
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.list",
+        "threadOf",
+        "now",
+        "line"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "none",
+       "params": [],
+       "reach": "thread",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 336
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "superego.threads.get",
+        "homedir",
+        "check",
+        "join",
+        "superego.threads.attachments",
+        "mkdir",
+        "basename"
+       ],
+       "dispatches": [],
+       "extension": "images",
+       "gate": "none",
+       "params": [
+        "images",
+        "layout",
+        "title"
+       ],
+       "reach": "world",
+       "row": "images"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/images/src/ui.tsx"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "specOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "none",
+       "params": [
+        "title",
+        "blocks"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "json",
+        "actions"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "machines.list",
+        "json",
+        "briefMachine",
+        "machines.add",
+        "machines.remove",
+        "machines.update"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "op",
+        "machine",
+        "target",
+        "name"
+       ],
+       "reach": "machines",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "refuse",
+        "data",
+        "json",
+        "CATALOG.map",
+        "fromCatalog",
+        "configFrom",
+        "after",
+        "dispatch"
+       ],
+       "dispatches": [],
+       "extension": "mcp-servers",
+       "gate": "consent",
+       "params": [
+        "op",
+        "name",
+        "catalog",
+        "title",
+        "command",
+        "args",
+        "cwd",
+        "env",
+        "secretEnv",
+        "url",
+        "auth",
+        "lifetime",
+        "tools",
+        "on",
+        "unprofiled"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "json",
+        "dispatch",
+        "folder"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "cwd"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "dispatch"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "key",
+        "value"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "snapshot",
+        "json"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "none",
+       "params": [
+        "task_id",
+        "status",
+        "outcome"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "none",
+       "params": [
+        "title"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "agentsPane",
+        "terminals.get",
+        "keyOf",
+        "titleOf",
+        "lastLines"
+       ],
+       "dispatches": [],
+       "extension": "terminal",
+       "gate": "scoped",
+       "params": [
+        "pane",
+        "lines"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 213
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "host.info",
+        "linkTo",
+        "host.archiveWhenDone",
+        "host.archive"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "thread"
+       ],
+       "reach": "threads",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "placeOf",
+        "lineOf",
+        "host.info"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.machines"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [],
+       "reach": "machines",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "placeOf",
+        "host.idle",
+        "stopped",
+        "host.read",
+        "lineOf",
+        "clip"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "thread",
+        "wait",
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "placeOf",
+        "host.hostname",
+        "fromLine"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "thread",
+        "text",
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "refuseStart",
+        "threads.start",
+        "folder",
+        "linkTo"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "prompt",
+        "cwd",
+        "title",
+        "profile",
+        "worktree"
+       ],
+       "reach": "threads",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "placeOf",
+        "host.start",
+        "linkTo"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "prompt",
+        "title",
+        "cwd",
+        "profile",
+        "worktree",
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "checkBlocks",
+        "threadOf",
+        "panes.get",
+        "keep",
+        "superego.threads.get",
+        "superego.dispatch"
+       ],
+       "dispatches": [
+        "pane.update"
+       ],
+       "extension": "agent-ui",
+       "gate": "none",
+       "params": [
+        "id",
+        "title",
+        "blocks"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; teachers by name mentioned in their text; calls in execute on names it doesn't declare itself; gate and reach from .github/projections/tool-surface/review.json; rows from superego.tool in UI halves."
+    },
+    "protocolVersion": 0,
+    "relationships": [
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:pane_open@core",
+      "kind": "teaches",
+      "to": "tool:pane_open@core"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_machines@ego",
+      "kind": "teaches",
+      "to": "tool:superego_machines@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_set_setting@ego",
+      "kind": "teaches",
+      "to": "tool:superego_set_setting@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_settings@ego",
+      "kind": "teaches",
+      "to": "tool:superego_settings@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:thread_start@ego",
+      "kind": "teaches",
+      "to": "tool:thread_start@ego"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:ask_user@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_user@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_click@browser",
+      "kind": "teaches",
+      "to": "tool:browser_click@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_navigate@browser",
+      "kind": "teaches",
+      "to": "tool:browser_navigate@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_press@browser",
+      "kind": "teaches",
+      "to": "tool:browser_press@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_screenshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_screenshot@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_type@browser",
+      "kind": "teaches",
+      "to": "tool:browser_type@browser"
+     },
+     {
+      "data": {},
+      "from": "section:images",
+      "id": "teaches:section:images->tool:show_images@images",
+      "kind": "teaches",
+      "to": "tool:show_images@images"
+     },
+     {
+      "data": {},
+      "from": "section:mcp-servers-ego",
+      "id": "teaches:section:mcp-servers-ego->tool:superego_mcp_servers@mcp-servers",
+      "kind": "teaches",
+      "to": "tool:superego_mcp_servers@mcp-servers"
+     },
+     {
+      "data": {},
+      "from": "section:mcp-servers-ego",
+      "id": "teaches:section:mcp-servers-ego->tool:superego_profiles@ego",
+      "kind": "teaches",
+      "to": "tool:superego_profiles@ego"
+     },
+     {
+      "data": {},
+      "from": "section:panes",
+      "id": "teaches:section:panes->tool:pane_open@core",
+      "kind": "teaches",
+      "to": "tool:pane_open@core"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_logs@processes",
+      "kind": "teaches",
+      "to": "tool:process_logs@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_start@processes",
+      "kind": "teaches",
+      "to": "tool:process_start@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "section:pull_request",
+      "id": "teaches:section:pull_request->tool:pr_view@github",
+      "kind": "teaches",
+      "to": "tool:pr_view@github"
+     },
+     {
+      "data": {},
+      "from": "section:pull_request",
+      "id": "teaches:section:pull_request->tool:pr_watch@github",
+      "kind": "teaches",
+      "to": "tool:pr_watch@github"
+     },
+     {
+      "data": {},
+      "from": "section:schedules",
+      "id": "teaches:section:schedules->tool:schedule_list@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_list@schedules"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_start@tasks",
+      "kind": "teaches",
+      "to": "tool:task_start@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:thread_reports",
+      "id": "teaches:section:thread_reports->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:thread_reports",
+      "id": "teaches:section:thread_reports->tool:thread_send@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_send@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_archive@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_archive@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_start@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_start@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:ask_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:open_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:open_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:show_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:show_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:update_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:update_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:ask_ui@agent-ui",
+      "id": "teaches:tool:ask_ui@agent-ui->tool:ask_user@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_user@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:browser_click@browser",
+      "id": "teaches:tool:browser_click@browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "tool:open_ui@agent-ui",
+      "id": "teaches:tool:open_ui@agent-ui->tool:update_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:update_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:process_restart@processes",
+      "id": "teaches:tool:process_restart@processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "tool:schedule@schedules",
+      "id": "teaches:tool:schedule@schedules->tool:schedule_cancel@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_cancel@schedules"
+     },
+     {
+      "data": {},
+      "from": "tool:show_ui@agent-ui",
+      "id": "teaches:tool:show_ui@agent-ui->tool:ask_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:superego_set_setting@ego",
+      "id": "teaches:tool:superego_set_setting@ego->tool:superego_settings@ego",
+      "kind": "teaches",
+      "to": "tool:superego_settings@ego"
+     },
+     {
+      "data": {},
+      "from": "tool:task_start@tasks",
+      "id": "teaches:tool:task_start@tasks->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_list@thread-tools",
+      "id": "teaches:tool:thread_list@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_read@thread-tools",
+      "id": "teaches:tool:thread_read@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_send@thread-tools",
+      "id": "teaches:tool:thread_send@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_start@thread-tools",
+      "id": "teaches:tool:thread_start@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_start@thread-tools",
+      "id": "teaches:tool:thread_start@thread-tools->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:update_ui@agent-ui",
+      "id": "teaches:tool:update_ui@agent-ui->tool:open_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:open_ui@agent-ui"
+     }
+    ],
+    "schema": "graph/v0"
+   },
+   "after": {
+    "entities": [
+     {
+      "data": {
+       "audience": "ego",
+       "extension": "ego"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/ego/src/daemon.ts"
+       }
+      ],
+      "id": "instructions:ego",
+      "kind": "instructions",
+      "label": "ego"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/daemon.ts"
+       }
+      ],
+      "id": "section:browser",
+      "kind": "section",
+      "label": "browser"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "images"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/images/src/daemon.ts"
+       }
+      ],
+      "id": "section:images",
+      "kind": "section",
+      "label": "images"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "extension": "mcp-servers"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/mcp-servers/src/ego.ts"
+       }
+      ],
+      "id": "section:mcp-servers-ego",
+      "kind": "section",
+      "label": "mcp-servers-ego"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "core"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "packages/daemon/src/core-extensions.ts"
+       }
+      ],
+      "id": "section:panes",
+      "kind": "section",
+      "label": "panes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/daemon.ts"
+       }
+      ],
+      "id": "section:processes",
+      "kind": "section",
+      "label": "processes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "github"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "section:pull_request",
+      "kind": "section",
+      "label": "pull_request"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/daemon.ts"
+       }
+      ],
+      "id": "section:schedules",
+      "kind": "section",
+      "label": "schedules"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "tasks"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "section:task_reporting",
+      "kind": "section",
+      "label": "task_reporting"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "thread-reports"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/thread-reports/src/daemon.ts"
+       }
+      ],
+      "id": "section:thread_reports",
+      "kind": "section",
+      "label": "thread_reports"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "thread-tools"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/thread-tools/src/tools.ts"
+       }
+      ],
+      "id": "section:threads",
+      "kind": "section",
+      "label": "threads"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/daemon.ts"
+       }
+      ],
+      "id": "section:ui_blocks",
+      "kind": "section",
+      "label": "ui_blocks"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "specOf",
+        "wait",
+        "threadOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "asks",
+       "params": [
+        "title",
+        "blocks",
+        "submit"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "wait",
+        "threadOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "asks",
+       "params": [
+        "question",
+        "options"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "pane",
+        "double",
+        "button",
+        "modifiers"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 263
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "read"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "level",
+        "all",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 393
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_console@browser",
+      "kind": "tool",
+      "label": "browser_console"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "accept",
+        "text",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 371
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_dialog@browser",
+      "kind": "tool",
+      "label": "browser_dialog"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "read"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "none",
+       "params": [
+        "js",
+        "pane"
+       ],
+       "reach": "machine",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 411
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_eval@browser",
+      "kind": "tool",
+      "label": "browser_eval"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 342
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_hover@browser",
+      "kind": "tool",
+      "label": "browser_hover"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "paneOf",
+        "superego.dispatch",
+        "step",
+        "waitShown"
+       ],
+       "dispatches": [
+        "pane.open"
+       ],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "url",
+        "back",
+        "forward",
+        "reload",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 293
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "read"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "failed",
+        "match",
+        "all",
+        "request",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 402
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_network@browser",
+      "kind": "tool",
+      "label": "browser_network"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "key",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 284
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "superego.images.fit"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "full",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 317
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "direction",
+        "amount",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 351
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_scroll@browser",
+      "kind": "tool",
+      "label": "browser_scroll"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "values",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 333
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_select@browser",
+      "kind": "tool",
+      "label": "browser_select"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "pane",
+        "scope",
+        "full"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 251
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "text",
+        "pane",
+        "submit",
+        "replace"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 275
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "ref",
+        "paths",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 362
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_upload@browser",
+      "kind": "tool",
+      "label": "browser_upload"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "asks",
+       "params": [
+        "text",
+        "gone",
+        "ref",
+        "url",
+        "load",
+        "time",
+        "timeout",
+        "pane"
+       ],
+       "reach": "world",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 380
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_wait@browser",
+      "kind": "tool",
+      "label": "browser_wait"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "folder",
+        "readdir"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "path"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "checkBlocks",
+        "threadOf",
+        "randomUUID",
+        "keep",
+        "superego.dispatch"
+       ],
+       "dispatches": [
+        "pane.open"
+       ],
+       "extension": "agent-ui",
+       "gate": "none",
+       "params": [
+        "id",
+        "title",
+        "blocks"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "panesOf",
+        "openPane"
+       ],
+       "dispatches": [],
+       "extension": "core",
+       "gate": "none",
+       "params": [
+        "kind",
+        "title",
+        "params"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "parsePr",
+        "checkGh",
+        "known",
+        "attach"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "url"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "detach"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "pr"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 839
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_detach@github",
+      "kind": "tool",
+      "label": "pr_detach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "entries.get",
+        "view",
+        "digest"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "pr"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "setWatch",
+        "watchOf",
+        "entries.get",
+        "watchWord"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "none",
+       "params": [
+        "pr",
+        "checks",
+        "reviews",
+        "until",
+        "stop"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.list",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "all"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 545
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.read",
+        "ended",
+        "host.learnt",
+        "matcher",
+        "tail",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id",
+        "lines",
+        "grep",
+        "all"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 554
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.restart",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 601
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.threadOf",
+        "host.start",
+        "waited"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "command",
+        "name",
+        "cwd",
+        "ready",
+        "wait",
+        "notify",
+        "env"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 524
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.stop",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 591
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.wait",
+        "endedHow",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "none",
+       "params": [
+        "id",
+        "for",
+        "timeout"
+       ],
+       "reach": "machine",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 573
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.add",
+        "threadOf",
+        "now",
+        "upcoming",
+        "howWords",
+        "wakeIfWords",
+        "timezone",
+        "repeats"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "consent",
+       "params": [
+        "when",
+        "message",
+        "action",
+        "label",
+        "until",
+        "maxRuns",
+        "ends"
+       ],
+       "reach": "machine",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 303
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "own",
+        "threadOf",
+        "sched.cancel",
+        "plural"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "none",
+       "params": [
+        "id",
+        "reason"
+       ],
+       "reach": "thread",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 346
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.list",
+        "threadOf",
+        "now",
+        "line"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "none",
+       "params": [],
+       "reach": "thread",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 336
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "superego.threads.get",
+        "homedir",
+        "check",
+        "join",
+        "superego.threads.attachments",
+        "mkdir",
+        "basename"
+       ],
+       "dispatches": [],
+       "extension": "images",
+       "gate": "none",
+       "params": [
+        "images",
+        "layout",
+        "title"
+       ],
+       "reach": "world",
+       "row": "images"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/images/src/ui.tsx"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "specOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "none",
+       "params": [
+        "title",
+        "blocks"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "json",
+        "actions"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "machines.list",
+        "json",
+        "briefMachine",
+        "machines.add",
+        "machines.remove",
+        "machines.update"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "op",
+        "machine",
+        "target",
+        "name"
+       ],
+       "reach": "machines",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "refuse",
+        "data",
+        "json",
+        "CATALOG.map",
+        "fromCatalog",
+        "configFrom",
+        "after",
+        "dispatch"
+       ],
+       "dispatches": [],
+       "extension": "mcp-servers",
+       "gate": "consent",
+       "params": [
+        "op",
+        "name",
+        "catalog",
+        "title",
+        "command",
+        "args",
+        "cwd",
+        "env",
+        "secretEnv",
+        "url",
+        "auth",
+        "lifetime",
+        "tools",
+        "on",
+        "unprofiled"
+       ],
+       "reach": "world",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "json",
+        "dispatch",
+        "folder"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "cwd"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "dispatch"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "key",
+        "value"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "snapshot",
+        "json"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "none",
+       "params": [
+        "task_id",
+        "status",
+        "outcome"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "none",
+       "params": [
+        "title"
+       ],
+       "reach": "thread",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "agentsPane",
+        "terminals.get",
+        "keyOf",
+        "titleOf",
+        "lastLines"
+       ],
+       "dispatches": [],
+       "extension": "terminal",
+       "gate": "scoped",
+       "params": [
+        "pane",
+        "lines"
+       ],
+       "reach": "machine",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 213
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "host.info",
+        "linkTo",
+        "host.archiveWhenDone",
+        "host.archive"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "thread"
+       ],
+       "reach": "threads",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "placeOf",
+        "lineOf",
+        "host.info"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.machines"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [],
+       "reach": "machines",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "placeOf",
+        "host.idle",
+        "stopped",
+        "host.read",
+        "lineOf",
+        "clip"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "thread",
+        "wait",
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "placeOf",
+        "host.hostname",
+        "fromLine"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "thread",
+        "text",
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "refuseStart",
+        "threads.start",
+        "folder",
+        "linkTo"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "none",
+       "params": [
+        "prompt",
+        "cwd",
+        "title",
+        "profile",
+        "worktree"
+       ],
+       "reach": "threads",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "placeOf",
+        "host.start",
+        "linkTo"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "none",
+       "params": [
+        "prompt",
+        "title",
+        "cwd",
+        "profile",
+        "worktree",
+        "machine"
+       ],
+       "reach": "machines",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "checkBlocks",
+        "threadOf",
+        "panes.get",
+        "keep",
+        "superego.threads.get",
+        "superego.dispatch"
+       ],
+       "dispatches": [
+        "pane.update"
+       ],
+       "extension": "agent-ui",
+       "gate": "none",
+       "params": [
+        "id",
+        "title",
+        "blocks"
+       ],
+       "reach": "thread",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; teachers by name mentioned in their text; calls in execute on names it doesn't declare itself; gate and reach from .github/projections/tool-surface/review.json; rows from superego.tool in UI halves."
+    },
+    "protocolVersion": 0,
+    "relationships": [
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:pane_open@core",
+      "kind": "teaches",
+      "to": "tool:pane_open@core"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_machines@ego",
+      "kind": "teaches",
+      "to": "tool:superego_machines@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_set_setting@ego",
+      "kind": "teaches",
+      "to": "tool:superego_set_setting@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_settings@ego",
+      "kind": "teaches",
+      "to": "tool:superego_settings@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:thread_start@ego",
+      "kind": "teaches",
+      "to": "tool:thread_start@ego"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:ask_user@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_user@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_click@browser",
+      "kind": "teaches",
+      "to": "tool:browser_click@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_console@browser",
+      "kind": "teaches",
+      "to": "tool:browser_console@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_dialog@browser",
+      "kind": "teaches",
+      "to": "tool:browser_dialog@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_eval@browser",
+      "kind": "teaches",
+      "to": "tool:browser_eval@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_hover@browser",
+      "kind": "teaches",
+      "to": "tool:browser_hover@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_navigate@browser",
+      "kind": "teaches",
+      "to": "tool:browser_navigate@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_network@browser",
+      "kind": "teaches",
+      "to": "tool:browser_network@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_press@browser",
+      "kind": "teaches",
+      "to": "tool:browser_press@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_screenshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_screenshot@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_scroll@browser",
+      "kind": "teaches",
+      "to": "tool:browser_scroll@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_select@browser",
+      "kind": "teaches",
+      "to": "tool:browser_select@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_type@browser",
+      "kind": "teaches",
+      "to": "tool:browser_type@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_upload@browser",
+      "kind": "teaches",
+      "to": "tool:browser_upload@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_wait@browser",
+      "kind": "teaches",
+      "to": "tool:browser_wait@browser"
+     },
+     {
+      "data": {},
+      "from": "section:images",
+      "id": "teaches:section:images->tool:show_images@images",
+      "kind": "teaches",
+      "to": "tool:show_images@images"
+     },
+     {
+      "data": {},
+      "from": "section:mcp-servers-ego",
+      "id": "teaches:section:mcp-servers-ego->tool:superego_mcp_servers@mcp-servers",
+      "kind": "teaches",
+      "to": "tool:superego_mcp_servers@mcp-servers"
+     },
+     {
+      "data": {},
+      "from": "section:mcp-servers-ego",
+      "id": "teaches:section:mcp-servers-ego->tool:superego_profiles@ego",
+      "kind": "teaches",
+      "to": "tool:superego_profiles@ego"
+     },
+     {
+      "data": {},
+      "from": "section:panes",
+      "id": "teaches:section:panes->tool:pane_open@core",
+      "kind": "teaches",
+      "to": "tool:pane_open@core"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_logs@processes",
+      "kind": "teaches",
+      "to": "tool:process_logs@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_start@processes",
+      "kind": "teaches",
+      "to": "tool:process_start@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "section:pull_request",
+      "id": "teaches:section:pull_request->tool:pr_view@github",
+      "kind": "teaches",
+      "to": "tool:pr_view@github"
+     },
+     {
+      "data": {},
+      "from": "section:pull_request",
+      "id": "teaches:section:pull_request->tool:pr_watch@github",
+      "kind": "teaches",
+      "to": "tool:pr_watch@github"
+     },
+     {
+      "data": {},
+      "from": "section:schedules",
+      "id": "teaches:section:schedules->tool:schedule_list@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_list@schedules"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_start@tasks",
+      "kind": "teaches",
+      "to": "tool:task_start@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:thread_reports",
+      "id": "teaches:section:thread_reports->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:thread_reports",
+      "id": "teaches:section:thread_reports->tool:thread_send@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_send@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_archive@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_archive@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_start@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_start@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:ask_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:open_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:open_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:show_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:show_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:update_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:update_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:ask_ui@agent-ui",
+      "id": "teaches:tool:ask_ui@agent-ui->tool:ask_user@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_user@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:browser_click@browser",
+      "id": "teaches:tool:browser_click@browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "tool:browser_eval@browser",
+      "id": "teaches:tool:browser_eval@browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "tool:open_ui@agent-ui",
+      "id": "teaches:tool:open_ui@agent-ui->tool:update_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:update_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:process_restart@processes",
+      "id": "teaches:tool:process_restart@processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "tool:schedule@schedules",
+      "id": "teaches:tool:schedule@schedules->tool:schedule_cancel@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_cancel@schedules"
+     },
+     {
+      "data": {},
+      "from": "tool:show_ui@agent-ui",
+      "id": "teaches:tool:show_ui@agent-ui->tool:ask_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:superego_set_setting@ego",
+      "id": "teaches:tool:superego_set_setting@ego->tool:superego_settings@ego",
+      "kind": "teaches",
+      "to": "tool:superego_settings@ego"
+     },
+     {
+      "data": {},
+      "from": "tool:task_start@tasks",
+      "id": "teaches:tool:task_start@tasks->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_list@thread-tools",
+      "id": "teaches:tool:thread_list@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_read@thread-tools",
+      "id": "teaches:tool:thread_read@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_send@thread-tools",
+      "id": "teaches:tool:thread_send@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_start@thread-tools",
+      "id": "teaches:tool:thread_start@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_start@thread-tools",
+      "id": "teaches:tool:thread_start@thread-tools->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:update_ui@agent-ui",
+      "id": "teaches:tool:update_ui@agent-ui->tool:open_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:open_ui@agent-ui"
+     }
+    ],
+    "schema": "graph/v0"
+   }
+  },
+  {
+   "id": "processes-edit",
+   "title": "A tool starts asking; a row and a teacher go",
+   "description": "Synthetic, from HEAD's processes, schedules and tasks.",
+   "before": {
+    "entities": [
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/daemon.ts"
+       }
+      ],
+      "id": "section:processes",
+      "kind": "section",
+      "label": "processes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/daemon.ts"
+       }
+      ],
+      "id": "section:schedules",
+      "kind": "section",
+      "label": "schedules"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "tasks"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "section:task_reporting",
+      "kind": "section",
+      "label": "task_reporting"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.list",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "all"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 544
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.read",
+        "ended",
+        "host.learnt",
+        "matcher",
+        "tail",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "lines",
+        "grep",
+        "all"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 553
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.restart",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 600
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.threadOf",
+        "host.start",
+        "waited"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "command",
+        "name",
+        "cwd",
+        "ready",
+        "wait",
+        "notify",
+        "env"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 523
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.stop",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 590
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.wait",
+        "endedHow",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "for",
+        "timeout"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 572
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.add",
+        "threadOf",
+        "now",
+        "upcoming",
+        "howWords",
+        "wakeIfWords",
+        "timezone",
+        "repeats"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [
+        "when",
+        "message",
+        "action",
+        "label",
+        "until",
+        "maxRuns",
+        "ends"
+       ],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 304
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "own",
+        "threadOf",
+        "sched.cancel",
+        "plural"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "reason"
+       ],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 347
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.list",
+        "threadOf",
+        "now",
+        "line"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 337
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "params": [
+        "task_id",
+        "status",
+        "outcome"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "params": [
+        "title"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; teachers by name mentioned in their text; calls in execute on names it doesn't declare itself; gate and reach from .github/projections/tool-surface/review.json; rows from superego.tool in UI halves."
+    },
+    "protocolVersion": 0,
+    "relationships": [
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_logs@processes",
+      "kind": "teaches",
+      "to": "tool:process_logs@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_start@processes",
+      "kind": "teaches",
+      "to": "tool:process_start@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "section:schedules",
+      "id": "teaches:section:schedules->tool:schedule_list@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_list@schedules"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_start@tasks",
+      "kind": "teaches",
+      "to": "tool:task_start@tasks"
+     },
+     {
+      "data": {},
+      "from": "tool:process_restart@processes",
+      "id": "teaches:tool:process_restart@processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "tool:schedule@schedules",
+      "id": "teaches:tool:schedule@schedules->tool:schedule_cancel@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_cancel@schedules"
+     },
+     {
+      "data": {},
+      "from": "tool:task_start@tasks",
+      "id": "teaches:tool:task_start@tasks->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     }
+    ],
+    "schema": "graph/v0"
+   },
+   "after": {
+    "entities": [
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/daemon.ts"
+       }
+      ],
+      "id": "section:processes",
+      "kind": "section",
+      "label": "processes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/daemon.ts"
+       }
+      ],
+      "id": "section:schedules",
+      "kind": "section",
+      "label": "schedules"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "tasks"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "section:task_reporting",
+      "kind": "section",
+      "label": "task_reporting"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.list",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "all"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 544
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.read",
+        "ended",
+        "host.learnt",
+        "matcher",
+        "tail",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "lines",
+        "grep",
+        "all"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 553
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.restart",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 600
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.threadOf",
+        "host.start",
+        "waited",
+        "host.confirm"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "asks",
+       "params": [
+        "command",
+        "name",
+        "cwd",
+        "ready",
+        "wait",
+        "notify",
+        "env"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 523
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.stop",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 590
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.wait",
+        "endedHow",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "for",
+        "timeout"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 572
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.add",
+        "threadOf",
+        "now",
+        "upcoming",
+        "howWords",
+        "wakeIfWords",
+        "timezone",
+        "repeats"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [
+        "when",
+        "message",
+        "action",
+        "label",
+        "until",
+        "maxRuns",
+        "ends"
+       ],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 304
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "own",
+        "threadOf",
+        "sched.cancel",
+        "plural"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "reason"
+       ],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 347
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.list",
+        "threadOf",
+        "now",
+        "line"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 337
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "params": [
+        "task_id",
+        "status",
+        "outcome"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "params": [
+        "title"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; teachers by name mentioned in their text; calls in execute on names it doesn't declare itself; gate and reach from .github/projections/tool-surface/review.json; rows from superego.tool in UI halves."
+    },
+    "protocolVersion": 0,
+    "relationships": [
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_start@processes",
+      "kind": "teaches",
+      "to": "tool:process_start@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "section:schedules",
+      "id": "teaches:section:schedules->tool:schedule_list@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_list@schedules"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_start@tasks",
+      "kind": "teaches",
+      "to": "tool:task_start@tasks"
+     },
+     {
+      "data": {},
+      "from": "tool:process_restart@processes",
+      "id": "teaches:tool:process_restart@processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "tool:schedule@schedules",
+      "id": "teaches:tool:schedule@schedules->tool:schedule_cancel@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_cancel@schedules"
+     },
+     {
+      "data": {},
+      "from": "tool:task_start@tasks",
+      "id": "teaches:tool:task_start@tasks->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     }
+    ],
+    "schema": "graph/v0"
+   }
+  },
+  {
+   "id": "now",
+   "title": "Every tool now",
+   "extraction": {
+    "entities": [
+     {
+      "data": {
+       "audience": "ego",
+       "extension": "ego"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/ego/src/daemon.ts"
+       }
+      ],
+      "id": "instructions:ego",
+      "kind": "instructions",
+      "label": "ego"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/daemon.ts"
+       }
+      ],
+      "id": "section:browser",
+      "kind": "section",
+      "label": "browser"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "images"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/images/src/daemon.ts"
+       }
+      ],
+      "id": "section:images",
+      "kind": "section",
+      "label": "images"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "extension": "mcp-servers"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/mcp-servers/src/ego.ts"
+       }
+      ],
+      "id": "section:mcp-servers-ego",
+      "kind": "section",
+      "label": "mcp-servers-ego"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "core"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "packages/daemon/src/core-extensions.ts"
+       }
+      ],
+      "id": "section:panes",
+      "kind": "section",
+      "label": "panes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/daemon.ts"
+       }
+      ],
+      "id": "section:processes",
+      "kind": "section",
+      "label": "processes"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "github"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "section:pull_request",
+      "kind": "section",
+      "label": "pull_request"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/daemon.ts"
+       }
+      ],
+      "id": "section:schedules",
+      "kind": "section",
+      "label": "schedules"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "tasks"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "section:task_reporting",
+      "kind": "section",
+      "label": "task_reporting"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "thread-reports"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/thread-reports/src/daemon.ts"
+       }
+      ],
+      "id": "section:thread_reports",
+      "kind": "section",
+      "label": "thread_reports"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "thread-tools"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/thread-tools/src/tools.ts"
+       }
+      ],
+      "id": "section:threads",
+      "kind": "section",
+      "label": "threads"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "extension": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/daemon.ts"
+       }
+      ],
+      "id": "section:ui_blocks",
+      "kind": "section",
+      "label": "ui_blocks"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "specOf",
+        "wait",
+        "threadOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "params": [
+        "title",
+        "blocks",
+        "submit"
+       ],
+       "reach": "unreviewed",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "wait",
+        "threadOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "params": [
+        "question",
+        "options"
+       ],
+       "reach": "unreviewed",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "ref",
+        "pane",
+        "double",
+        "button",
+        "modifiers"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 309
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "read"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "level",
+        "all",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 444
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_console@browser",
+      "kind": "tool",
+      "label": "browser_console"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "accept",
+        "text",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 422
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_dialog@browser",
+      "kind": "tool",
+      "label": "browser_dialog"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "read"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "js",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 462
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_eval@browser",
+      "kind": "tool",
+      "label": "browser_eval"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "ref",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 388
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_hover@browser",
+      "kind": "tool",
+      "label": "browser_hover"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "paneOf",
+        "superego.dispatch",
+        "step",
+        "waitShown"
+       ],
+       "dispatches": [
+        "pane.open"
+       ],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "url",
+        "back",
+        "forward",
+        "reload",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 339
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "read"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "failed",
+        "match",
+        "all",
+        "request",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 453
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_network@browser",
+      "kind": "tool",
+      "label": "browser_network"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "key",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 330
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step",
+        "superego.images.fit"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "ref",
+        "full",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 363
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "ref",
+        "direction",
+        "amount",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 397
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_scroll@browser",
+      "kind": "tool",
+      "label": "browser_scroll"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "ref",
+        "values",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 379
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_select@browser",
+      "kind": "tool",
+      "label": "browser_select"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "pane",
+        "scope",
+        "full"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 297
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "ref",
+        "text",
+        "pane",
+        "submit",
+        "replace"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 321
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.get",
+        "superego.threads.of",
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "ref",
+        "paths",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 408
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_upload@browser",
+      "kind": "tool",
+      "label": "browser_upload"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "step"
+       ],
+       "dispatches": [],
+       "extension": "browser",
+       "gate": "unreviewed",
+       "params": [
+        "text",
+        "gone",
+        "ref",
+        "url",
+        "load",
+        "time",
+        "timeout",
+        "pane"
+       ],
+       "reach": "unreviewed",
+       "row": "browser"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 431
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/browser/src/steps.tsx"
+       }
+      ],
+      "id": "tool:browser_wait@browser",
+      "kind": "tool",
+      "label": "browser_wait"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "folder",
+        "readdir"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "unreviewed",
+       "params": [
+        "path"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "checkBlocks",
+        "threadOf",
+        "randomUUID",
+        "keep",
+        "superego.dispatch"
+       ],
+       "dispatches": [
+        "pane.open"
+       ],
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "title",
+        "blocks"
+       ],
+       "reach": "unreviewed",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "panesOf",
+        "openPane"
+       ],
+       "dispatches": [],
+       "extension": "core",
+       "gate": "unreviewed",
+       "params": [
+        "kind",
+        "title",
+        "params"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "parsePr",
+        "checkGh",
+        "known",
+        "attach"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "unreviewed",
+       "params": [
+        "url"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "detach"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "unreviewed",
+       "params": [
+        "pr"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 839
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_detach@github",
+      "kind": "tool",
+      "label": "pr_detach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "entries.get",
+        "view",
+        "digest"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "unreviewed",
+       "params": [
+        "pr"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "threadOfCall",
+        "named",
+        "setWatch",
+        "watchOf",
+        "entries.get",
+        "watchWord"
+       ],
+       "dispatches": [],
+       "extension": "github",
+       "gate": "unreviewed",
+       "params": [
+        "pr",
+        "checks",
+        "reviews",
+        "until",
+        "stop"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.list",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "all"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 544
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.read",
+        "ended",
+        "host.learnt",
+        "matcher",
+        "tail",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "lines",
+        "grep",
+        "all"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 553
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.restart",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 600
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.threadOf",
+        "host.start",
+        "waited"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "command",
+        "name",
+        "cwd",
+        "ready",
+        "wait",
+        "notify",
+        "env"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 523
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.stop",
+        "host.find",
+        "host.threadOf",
+        "describe",
+        "infoOf"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 590
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.find",
+        "host.threadOf",
+        "host.wait",
+        "endedHow",
+        "describe"
+       ],
+       "dispatches": [],
+       "extension": "processes",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "for",
+        "timeout"
+       ],
+       "reach": "unreviewed",
+       "row": "processes"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 572
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/processes/src/ui.tsx"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.add",
+        "threadOf",
+        "now",
+        "upcoming",
+        "howWords",
+        "wakeIfWords",
+        "timezone",
+        "repeats"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [
+        "when",
+        "message",
+        "action",
+        "label",
+        "until",
+        "maxRuns",
+        "ends"
+       ],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 304
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "own",
+        "threadOf",
+        "sched.cancel",
+        "plural"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "reason"
+       ],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 347
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "sched.list",
+        "threadOf",
+        "now",
+        "line"
+       ],
+       "dispatches": [],
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "params": [],
+       "reach": "unreviewed",
+       "row": "schedules"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 337
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/schedules/src/ui.tsx"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "superego.threads.get",
+        "homedir",
+        "check",
+        "join",
+        "superego.threads.attachments",
+        "mkdir",
+        "basename"
+       ],
+       "dispatches": [],
+       "extension": "images",
+       "gate": "unreviewed",
+       "params": [
+        "images",
+        "layout",
+        "title"
+       ],
+       "reach": "unreviewed",
+       "row": "images"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/images/src/ui.tsx"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "specOf"
+       ],
+       "dispatches": [],
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "params": [
+        "title",
+        "blocks"
+       ],
+       "reach": "unreviewed",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "json",
+        "actions"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "unreviewed",
+       "params": [],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "machines.list",
+        "json",
+        "briefMachine",
+        "machines.add",
+        "machines.remove",
+        "machines.update"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "unreviewed",
+       "params": [
+        "op",
+        "machine",
+        "target",
+        "name"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "refuse",
+        "data",
+        "json",
+        "CATALOG.map",
+        "fromCatalog",
+        "configFrom",
+        "after",
+        "dispatch"
+       ],
+       "dispatches": [],
+       "extension": "mcp-servers",
+       "gate": "unreviewed",
+       "params": [
+        "op",
+        "name",
+        "catalog",
+        "title",
+        "command",
+        "args",
+        "cwd",
+        "env",
+        "secretEnv",
+        "url",
+        "auth",
+        "lifetime",
+        "tools",
+        "on",
+        "unprofiled"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "json",
+        "dispatch",
+        "folder"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "unreviewed",
+       "params": [
+        "cwd"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "dispatch"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "unreviewed",
+       "params": [
+        "key",
+        "value"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "snapshot",
+        "json"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "unreviewed",
+       "params": [],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "params": [
+        "task_id",
+        "status",
+        "outcome"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [],
+       "dispatches": [],
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "params": [
+        "title"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "superego.threads.of",
+        "agentsPane",
+        "titleOf",
+        "terminals.get",
+        "keyOf",
+        "lastLines",
+        "framed"
+       ],
+       "dispatches": [],
+       "extension": "terminal",
+       "gate": "unreviewed",
+       "params": [
+        "pane",
+        "lines"
+       ],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 254
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "host.info",
+        "linkTo",
+        "host.archiveWhenDone",
+        "host.archive"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "params": [
+        "thread"
+       ],
+       "reach": "unreviewed",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "placeOf",
+        "lineOf",
+        "host.info"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "params": [
+        "machine"
+       ],
+       "reach": "unreviewed",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "host.machines"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "params": [],
+       "reach": "unreviewed",
+       "row": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "placeOf",
+        "host.idle",
+        "stopped",
+        "host.read",
+        "lineOf",
+        "clip"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "params": [
+        "thread",
+        "wait",
+        "machine"
+       ],
+       "reach": "unreviewed",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "placeOf",
+        "host.hostname",
+        "fromLine"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "params": [
+        "thread",
+        "text",
+        "machine"
+       ],
+       "reach": "unreviewed",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "calls": [
+        "refuseStart",
+        "threads.start",
+        "folder",
+        "linkTo"
+       ],
+       "dispatches": [],
+       "extension": "ego",
+       "gate": "unreviewed",
+       "params": [
+        "prompt",
+        "cwd",
+        "title",
+        "profile",
+        "worktree"
+       ],
+       "reach": "unreviewed",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "here",
+        "placeOf",
+        "host.start",
+        "linkTo"
+       ],
+       "dispatches": [],
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "params": [
+        "prompt",
+        "title",
+        "cwd",
+        "profile",
+        "worktree",
+        "machine"
+       ],
+       "reach": "unreviewed",
+       "row": "threads"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/threads/src/rows.tsx"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "calls": [
+        "checkBlocks",
+        "threadOf",
+        "panes.get",
+        "keep",
+        "superego.threads.get",
+        "superego.dispatch"
+       ],
+       "dispatches": [
+        "pane.update"
+       ],
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "params": [
+        "id",
+        "title",
+        "blocks"
+       ],
+       "reach": "unreviewed",
+       "row": "agent-ui"
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": "extensions/agent-ui/src/ui.tsx"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; teachers by name mentioned in their text; calls in execute on names it doesn't declare itself; gate and reach from .github/projections/tool-surface/review.json; rows from superego.tool in UI halves."
+    },
+    "protocolVersion": 0,
+    "relationships": [
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:pane_open@core",
+      "kind": "teaches",
+      "to": "tool:pane_open@core"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_machines@ego",
+      "kind": "teaches",
+      "to": "tool:superego_machines@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_set_setting@ego",
+      "kind": "teaches",
+      "to": "tool:superego_set_setting@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:superego_settings@ego",
+      "kind": "teaches",
+      "to": "tool:superego_settings@ego"
+     },
+     {
+      "data": {},
+      "from": "instructions:ego",
+      "id": "teaches:instructions:ego->tool:thread_start@ego",
+      "kind": "teaches",
+      "to": "tool:thread_start@ego"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:ask_user@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_user@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_click@browser",
+      "kind": "teaches",
+      "to": "tool:browser_click@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_console@browser",
+      "kind": "teaches",
+      "to": "tool:browser_console@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_dialog@browser",
+      "kind": "teaches",
+      "to": "tool:browser_dialog@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_eval@browser",
+      "kind": "teaches",
+      "to": "tool:browser_eval@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_hover@browser",
+      "kind": "teaches",
+      "to": "tool:browser_hover@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_navigate@browser",
+      "kind": "teaches",
+      "to": "tool:browser_navigate@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_network@browser",
+      "kind": "teaches",
+      "to": "tool:browser_network@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_press@browser",
+      "kind": "teaches",
+      "to": "tool:browser_press@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_screenshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_screenshot@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_scroll@browser",
+      "kind": "teaches",
+      "to": "tool:browser_scroll@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_select@browser",
+      "kind": "teaches",
+      "to": "tool:browser_select@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_type@browser",
+      "kind": "teaches",
+      "to": "tool:browser_type@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_upload@browser",
+      "kind": "teaches",
+      "to": "tool:browser_upload@browser"
+     },
+     {
+      "data": {},
+      "from": "section:browser",
+      "id": "teaches:section:browser->tool:browser_wait@browser",
+      "kind": "teaches",
+      "to": "tool:browser_wait@browser"
+     },
+     {
+      "data": {},
+      "from": "section:images",
+      "id": "teaches:section:images->tool:show_images@images",
+      "kind": "teaches",
+      "to": "tool:show_images@images"
+     },
+     {
+      "data": {},
+      "from": "section:mcp-servers-ego",
+      "id": "teaches:section:mcp-servers-ego->tool:superego_mcp_servers@mcp-servers",
+      "kind": "teaches",
+      "to": "tool:superego_mcp_servers@mcp-servers"
+     },
+     {
+      "data": {},
+      "from": "section:mcp-servers-ego",
+      "id": "teaches:section:mcp-servers-ego->tool:superego_profiles@ego",
+      "kind": "teaches",
+      "to": "tool:superego_profiles@ego"
+     },
+     {
+      "data": {},
+      "from": "section:panes",
+      "id": "teaches:section:panes->tool:pane_open@core",
+      "kind": "teaches",
+      "to": "tool:pane_open@core"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_logs@processes",
+      "kind": "teaches",
+      "to": "tool:process_logs@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_start@processes",
+      "kind": "teaches",
+      "to": "tool:process_start@processes"
+     },
+     {
+      "data": {},
+      "from": "section:processes",
+      "id": "teaches:section:processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "section:pull_request",
+      "id": "teaches:section:pull_request->tool:pr_view@github",
+      "kind": "teaches",
+      "to": "tool:pr_view@github"
+     },
+     {
+      "data": {},
+      "from": "section:pull_request",
+      "id": "teaches:section:pull_request->tool:pr_watch@github",
+      "kind": "teaches",
+      "to": "tool:pr_watch@github"
+     },
+     {
+      "data": {},
+      "from": "section:schedules",
+      "id": "teaches:section:schedules->tool:schedule_list@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_list@schedules"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:task_reporting",
+      "id": "teaches:section:task_reporting->tool:task_start@tasks",
+      "kind": "teaches",
+      "to": "tool:task_start@tasks"
+     },
+     {
+      "data": {},
+      "from": "section:thread_reports",
+      "id": "teaches:section:thread_reports->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:thread_reports",
+      "id": "teaches:section:thread_reports->tool:thread_send@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_send@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_archive@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_archive@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:threads",
+      "id": "teaches:section:threads->tool:thread_start@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_start@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:ask_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:open_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:open_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:show_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:show_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "section:ui_blocks",
+      "id": "teaches:section:ui_blocks->tool:update_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:update_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:ask_ui@agent-ui",
+      "id": "teaches:tool:ask_ui@agent-ui->tool:ask_user@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_user@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:browser_click@browser",
+      "id": "teaches:tool:browser_click@browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "tool:browser_eval@browser",
+      "id": "teaches:tool:browser_eval@browser->tool:browser_snapshot@browser",
+      "kind": "teaches",
+      "to": "tool:browser_snapshot@browser"
+     },
+     {
+      "data": {},
+      "from": "tool:open_ui@agent-ui",
+      "id": "teaches:tool:open_ui@agent-ui->tool:update_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:update_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:process_restart@processes",
+      "id": "teaches:tool:process_restart@processes->tool:process_wait@processes",
+      "kind": "teaches",
+      "to": "tool:process_wait@processes"
+     },
+     {
+      "data": {},
+      "from": "tool:schedule@schedules",
+      "id": "teaches:tool:schedule@schedules->tool:schedule_cancel@schedules",
+      "kind": "teaches",
+      "to": "tool:schedule_cancel@schedules"
+     },
+     {
+      "data": {},
+      "from": "tool:show_ui@agent-ui",
+      "id": "teaches:tool:show_ui@agent-ui->tool:ask_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:ask_ui@agent-ui"
+     },
+     {
+      "data": {},
+      "from": "tool:superego_set_setting@ego",
+      "id": "teaches:tool:superego_set_setting@ego->tool:superego_settings@ego",
+      "kind": "teaches",
+      "to": "tool:superego_settings@ego"
+     },
+     {
+      "data": {},
+      "from": "tool:task_start@tasks",
+      "id": "teaches:tool:task_start@tasks->tool:task_finish@tasks",
+      "kind": "teaches",
+      "to": "tool:task_finish@tasks"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_list@thread-tools",
+      "id": "teaches:tool:thread_list@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_read@thread-tools",
+      "id": "teaches:tool:thread_read@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_send@thread-tools",
+      "id": "teaches:tool:thread_send@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_start@thread-tools",
+      "id": "teaches:tool:thread_start@thread-tools->tool:thread_machines@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_machines@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:thread_start@thread-tools",
+      "id": "teaches:tool:thread_start@thread-tools->tool:thread_read@thread-tools",
+      "kind": "teaches",
+      "to": "tool:thread_read@thread-tools"
+     },
+     {
+      "data": {},
+      "from": "tool:update_ui@agent-ui",
+      "id": "teaches:tool:update_ui@agent-ui->tool:open_ui@agent-ui",
+      "kind": "teaches",
+      "to": "tool:open_ui@agent-ui"
+     }
+    ],
+    "schema": "graph/v0"
+   }
+  }
+ ]
+}

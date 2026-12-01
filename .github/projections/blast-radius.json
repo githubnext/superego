@@ -1,0 +1,36 @@
+{
+  "id": "blast-radius",
+  "title": "Blast radius",
+  "description": "Every agent tool by how far it reaches and what stands between the agent and its effect, from a person's review checked against the code",
+  "extractor": {
+    "sources": [
+      ".github/projections/blast-radius/extract.mjs",
+      ".github/projections/lib/superego.mjs",
+      ".github/projections/lib/agent.mjs",
+      ".github/projections/lib/tools.mjs",
+      ".github/projections/tool-surface/review.json"
+    ],
+    "command": [
+      "node",
+      ".github/projections/blast-radius/extract.mjs"
+    ]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "packages/daemon/src",
+      "packages/protocol",
+      "extensions",
+      ".github/projections/tool-surface"
+    ]
+  },
+  "renderer": {
+    "bundle": ".github/projections/tool-renderers/blast-radius/dist",
+    "sources": [
+      ".github/projections/tool-renderers/blast-radius/src",
+      ".github/projections/tool-renderers/blast-radius/package.json",
+      ".github/projections/tool-renderers/blast-radius/vite.config.ts",
+      ".github/projections/tool-renderers/shared/src"
+    ]
+  }
+}

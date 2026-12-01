@@ -1,0 +1,17 @@
+{
+  "id": "extension-map",
+  "title": "Packages and extensions",
+  "description": "The workspace's packages, the app and its bundled extensions, the workspace packages each depends on, and what each extension declares about itself (version, API range, preset, halves, panes)",
+  "extractor": {
+    "sources": [
+      ".github/projections/extension-map/extract.mjs",
+      ".github/projections/lib/superego.mjs"
+    ],
+    "command": ["node", ".github/projections/extension-map/extract.mjs"]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": ["pnpm-workspace.yaml", "packages", "extensions", "app/package.json", "evals/package.json", "site/package.json"]
+  },
+  "renderer": "dependencies"
+}

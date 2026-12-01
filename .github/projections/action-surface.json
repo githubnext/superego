@@ -1,0 +1,25 @@
+{
+  "id": "action-surface",
+  "title": "Action surface",
+  "description": "Every action a window, the command line or an outside agent can dispatch: who defines it, who may call it (ui, cli, outside), whether it records the user's consent and which params are secret",
+  "extractor": {
+    "sources": [
+      ".github/projections/action-surface/extract.mjs",
+      ".github/projections/lib/superego.mjs",
+      ".github/projections/lib/actions.mjs"
+    ],
+    "command": [
+      "node",
+      ".github/projections/action-surface/extract.mjs"
+    ]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "packages",
+      "extensions",
+      "app/src"
+    ]
+  },
+  "renderer": "api"
+}

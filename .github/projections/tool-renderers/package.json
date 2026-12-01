@@ -1,0 +1,23 @@
+{
+  "name": "superego-tool-renderers",
+  "private": true,
+  "description": "Custom Projections renderers for Superego's agent tool surface: turn cost, blast radius and tool paths, with their shared components",
+  "workspaces": ["shared", "turn-cost", "blast-radius", "tool-paths"],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present"
+  },
+  "dependencies": {
+    "@githubnext/projections": "https://github.com/githubnext/projections/releases/download/v0.2.0/githubnext-projections-0.2.0.tgz",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.0"
+  }
+}

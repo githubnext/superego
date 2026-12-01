@@ -1,0 +1,25 @@
+{
+  "id": "api-compat",
+  "title": "Extension API honesty",
+  "description": "Each extension's declared extension API range against the seams it uses, by the version the API changelog says each came in. A beyond-declared arrow is a seam newer than the extension says it needs.",
+  "extractor": {
+    "sources": [
+      ".github/projections/api-compat/extract.mjs",
+      ".github/projections/lib/superego.mjs"
+    ],
+    "command": [
+      "node",
+      ".github/projections/api-compat/extract.mjs"
+    ]
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "packages/protocol/src/contract.ts",
+      "packages/daemon/src/extension.ts",
+      "packages/app/src/renderer/extension-api.ts",
+      "extensions"
+    ]
+  },
+  "renderer": "dependencies"
+}

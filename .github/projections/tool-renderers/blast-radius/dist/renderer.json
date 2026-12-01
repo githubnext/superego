@@ -1,0 +1,11 @@
+{
+  "format": "projections.renderer",
+  "version": 0,
+  "name": "blast-radius",
+  "title": "Blast radius",
+  "handles": [],
+  "comparisonModes": [
+    "diff",
+    "side-by-side"
+  ]
+}

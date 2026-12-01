@@ -1,0 +1,21 @@
+{
+  "name": "tool-paths-renderer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Renderer for the tool-paths projection",
+  "projections": {
+    "renderer": "dist"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "watch": "vite build --watch",
+    "workbench": "projections-renderer-workbench --fixtures scenarios.json --renderer .",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && playwright test"
+  },
+  "dependencies": {
+    "@tool-renderers/shared": "*"
+  }
+}

@@ -1,0 +1,7645 @@
+{
+ "format": "projections.scenarios",
+ "version": 0,
+ "title": "Blast radius",
+ "renderer": "blast-radius",
+ "scenarios": [
+  {
+   "id": "browser-driving",
+   "title": "Browser driving, phase 2",
+   "description": "ced5c8eb~1 \u2192 ced5c8eb: nine browser tools, each asking before other sites.",
+   "before": {
+    "entities": [
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "ask",
+       "extension": "agent-ui",
+       "gate": "asks",
+       "reach": "thread",
+       "signals": [],
+       "why": "A form in the transcript that waits for your answer."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "ask",
+       "extension": "agent-ui",
+       "gate": "asks",
+       "reach": "thread",
+       "signals": [],
+       "why": "Is the question: it waits for your answer."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Acts in the page as you would; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 151
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": "Goes to an address; a site beyond this computer is used once you allow it."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 181
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Presses keys in the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 172
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Sees the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 204
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Reads the page; on a site beyond this computer you're asked once per thread before its first step there."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 139
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Types into the page (never passwords or codes); other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 163
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists any folder on this machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "agent-ui",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Opens a pane of UI beside the thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "core",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Opens a pane beside the thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "github",
+       "gate": "none",
+       "reach": "world",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": "Reads the pull request from GitHub and attaches it to this thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "github",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Takes a pull request off this thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 839
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_detach@github",
+      "kind": "tool",
+      "label": "pr_detach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "github",
+       "gate": "none",
+       "reach": "world",
+       "signals": [],
+       "why": "Reads a pull request, its checks and reviews from GitHub."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "github",
+       "gate": "none",
+       "reach": "world",
+       "signals": [],
+       "why": "Polls GitHub and wakes this thread when checks finish or reviews come."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists processes; with `all`, every one on this machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 545
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Reads a process's output."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 554
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Stops and starts a process again."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 601
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [
+        "takes `command`"
+       ],
+       "why": "Runs a command on this machine that outlives the turn."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 524
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Stops a process and everything it started."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 591
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Waits on a process's output or exit."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 573
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "schedules",
+       "gate": "consent",
+       "reach": "machine",
+       "signals": [],
+       "why": "Wakes this thread later; a schedule that runs a command runs it on this machine, and an agent's command waits for your Allow (schedules.allow, a consent action)."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 303
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "schedules",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Cancels one of this thread's schedules; you see why."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 346
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "schedules",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Lists this thread's schedules."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 336
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "images",
+       "gate": "none",
+       "reach": "world",
+       "signals": [],
+       "why": "Shows a file on this machine or an image at a web address."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "agent-ui",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Draws UI in the transcript; your presses come back as messages."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists the actions this machine runs."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Adds, renames, enables and removes the machines this computer reaches over ssh."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "mcp-servers",
+       "gate": "consent",
+       "reach": "world",
+       "signals": [
+        "takes `url`",
+        "takes `command`"
+       ],
+       "why": "Adds MCP servers (external services); a command it adds waits for your Allow, and it never takes a key in chat."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists the profiles a folder can start with."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Changes this machine's settings; ones that record consent are refused to it."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Reads this machine's settings."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "tasks",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Reports work in the transcript."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "tasks",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Reports work in the transcript."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "terminal",
+       "gate": "scoped",
+       "reach": "machine",
+       "signals": [],
+       "why": "Reads your shell's terminal, only one you mentioned to it or it opened."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 213
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "threads",
+       "signals": [],
+       "why": "Archives another thread (a finished child), or its own."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Lists threads; with `machine`, another machine's."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [],
+       "why": "Lists the machines this one reaches."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Reads another thread; with `machine`, on another machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Messages another thread, here or on another machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "threads",
+       "signals": [],
+       "why": "Ego hands work to a new top-level thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Starts another agent; with `machine`, on another machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "agent-ui",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Redraws a pane it opened."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; reach, gate and effect from .github/projections/tool-surface/review.json, checked against parameters the code declares.",
+     "levels": {
+      "effect": {
+       "act": "Changes something",
+       "ask": "Asks you",
+       "read": "Reads"
+      },
+      "gate": {
+       "asks": "Asks you first",
+       "consent": "Only with your consent",
+       "none": "Nothing: the agent decides",
+       "scoped": "Only what you point it at"
+      },
+      "reach": {
+       "machine": "This machine: its files, processes, terminals, settings and local pages",
+       "machines": "Other machines this one reaches",
+       "thread": "This thread: its transcript, panes, tasks and schedules",
+       "threads": "Other threads on this machine",
+       "world": "The outside world: other sites, GitHub, external services"
+      }
+     }
+    },
+    "protocolVersion": 0,
+    "relationships": [],
+    "schema": "graph/v0"
+   },
+   "after": {
+    "entities": [
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "ask",
+       "extension": "agent-ui",
+       "gate": "asks",
+       "reach": "thread",
+       "signals": [],
+       "why": "A form in the transcript that waits for your answer."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "ask",
+       "extension": "agent-ui",
+       "gate": "asks",
+       "reach": "thread",
+       "signals": [],
+       "why": "Is the question: it waits for your answer."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Acts in the page as you would; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 263
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Reads the page's console; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 393
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_console@browser",
+      "kind": "tool",
+      "label": "browser_console"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Answers the page's dialog; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 371
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_dialog@browser",
+      "kind": "tool",
+      "label": "browser_dialog"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Runs script only in pages on this computer or its network, never other sites."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 411
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_eval@browser",
+      "kind": "tool",
+      "label": "browser_eval"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Moves the pointer in the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 342
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_hover@browser",
+      "kind": "tool",
+      "label": "browser_hover"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": "Goes to an address; a site beyond this computer is used once you allow it."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 293
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Reads the page's requests (never cookies); other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 402
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_network@browser",
+      "kind": "tool",
+      "label": "browser_network"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Presses keys in the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 284
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Sees the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 317
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Scrolls the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 351
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_scroll@browser",
+      "kind": "tool",
+      "label": "browser_scroll"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Chooses in the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 333
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_select@browser",
+      "kind": "tool",
+      "label": "browser_select"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Reads the page; on a site beyond this computer you're asked once per thread before its first step there."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 251
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Types into the page (never passwords or codes); other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 275
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [],
+       "why": "Files from this thread's folder only; into another site, you're asked each time."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 362
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_upload@browser",
+      "kind": "tool",
+      "label": "browser_upload"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "browser",
+       "gate": "asks",
+       "reach": "world",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": "Waits on the page; other sites are asked about first."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 380
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_wait@browser",
+      "kind": "tool",
+      "label": "browser_wait"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists any folder on this machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "agent-ui",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Opens a pane of UI beside the thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "core",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Opens a pane beside the thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "github",
+       "gate": "none",
+       "reach": "world",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": "Reads the pull request from GitHub and attaches it to this thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "github",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Takes a pull request off this thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 839
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_detach@github",
+      "kind": "tool",
+      "label": "pr_detach"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "github",
+       "gate": "none",
+       "reach": "world",
+       "signals": [],
+       "why": "Reads a pull request, its checks and reviews from GitHub."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "github",
+       "gate": "none",
+       "reach": "world",
+       "signals": [],
+       "why": "Polls GitHub and wakes this thread when checks finish or reviews come."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists processes; with `all`, every one on this machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 545
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Reads a process's output."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 554
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Stops and starts a process again."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 601
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [
+        "takes `command`"
+       ],
+       "why": "Runs a command on this machine that outlives the turn."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 524
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Stops a process and everything it started."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 591
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "processes",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Waits on a process's output or exit."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 573
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "schedules",
+       "gate": "consent",
+       "reach": "machine",
+       "signals": [],
+       "why": "Wakes this thread later; a schedule that runs a command runs it on this machine, and an agent's command waits for your Allow (schedules.allow, a consent action)."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 303
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "schedules",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Cancels one of this thread's schedules; you see why."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 346
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "schedules",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Lists this thread's schedules."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 336
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "images",
+       "gate": "none",
+       "reach": "world",
+       "signals": [],
+       "why": "Shows a file on this machine or an image at a web address."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "agent-ui",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Draws UI in the transcript; your presses come back as messages."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists the actions this machine runs."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Adds, renames, enables and removes the machines this computer reaches over ssh."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "mcp-servers",
+       "gate": "consent",
+       "reach": "world",
+       "signals": [
+        "takes `url`",
+        "takes `command`"
+       ],
+       "why": "Adds MCP servers (external services); a command it adds waits for your Allow, and it never takes a key in chat."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Lists the profiles a folder can start with."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Changes this machine's settings; ones that record consent are refused to it."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "machine",
+       "signals": [],
+       "why": "Reads this machine's settings."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "tasks",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Reports work in the transcript."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "tasks",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Reports work in the transcript."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "terminal",
+       "gate": "scoped",
+       "reach": "machine",
+       "signals": [],
+       "why": "Reads your shell's terminal, only one you mentioned to it or it opened."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 213
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "threads",
+       "signals": [],
+       "why": "Archives another thread (a finished child), or its own."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Lists threads; with `machine`, another machine's."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [],
+       "why": "Lists the machines this one reaches."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "read",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Reads another thread; with `machine`, on another machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Messages another thread, here or on another machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "ego",
+       "gate": "none",
+       "reach": "threads",
+       "signals": [],
+       "why": "Ego hands work to a new top-level thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "thread-tools",
+       "gate": "none",
+       "reach": "machines",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": "Starts another agent; with `machine`, on another machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "act",
+       "extension": "agent-ui",
+       "gate": "none",
+       "reach": "thread",
+       "signals": [],
+       "why": "Redraws a pane it opened."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; reach, gate and effect from .github/projections/tool-surface/review.json, checked against parameters the code declares.",
+     "levels": {
+      "effect": {
+       "act": "Changes something",
+       "ask": "Asks you",
+       "read": "Reads"
+      },
+      "gate": {
+       "asks": "Asks you first",
+       "consent": "Only with your consent",
+       "none": "Nothing: the agent decides",
+       "scoped": "Only what you point it at"
+      },
+      "reach": {
+       "machine": "This machine: its files, processes, terminals, settings and local pages",
+       "machines": "Other machines this one reaches",
+       "thread": "This thread: its transcript, panes, tasks and schedules",
+       "threads": "Other threads on this machine",
+       "world": "The outside world: other sites, GitHub, external services"
+      }
+     }
+    },
+    "protocolVersion": 0,
+    "relationships": [],
+    "schema": "graph/v0"
+   }
+  },
+  {
+   "id": "review-moves",
+   "title": "Two tools move, one is new and unreviewed, one conflicts",
+   "description": "Synthetic, from HEAD.",
+   "before": {
+    "entities": [
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 309
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 444
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_console@browser",
+      "kind": "tool",
+      "label": "browser_console"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 422
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_dialog@browser",
+      "kind": "tool",
+      "label": "browser_dialog"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 462
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_eval@browser",
+      "kind": "tool",
+      "label": "browser_eval"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 388
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_hover@browser",
+      "kind": "tool",
+      "label": "browser_hover"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 339
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 453
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_network@browser",
+      "kind": "tool",
+      "label": "browser_network"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 330
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 363
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 397
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_scroll@browser",
+      "kind": "tool",
+      "label": "browser_scroll"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 379
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_select@browser",
+      "kind": "tool",
+      "label": "browser_select"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 297
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 321
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 408
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_upload@browser",
+      "kind": "tool",
+      "label": "browser_upload"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 431
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_wait@browser",
+      "kind": "tool",
+      "label": "browser_wait"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "core",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 839
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_detach@github",
+      "kind": "tool",
+      "label": "pr_detach"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 544
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 553
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 600
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `command`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 523
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 590
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 572
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 304
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 347
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 337
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "images",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "mcp-servers",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`",
+        "takes `command`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "terminal",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 254
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; reach, gate and effect from .github/projections/tool-surface/review.json, checked against parameters the code declares.",
+     "levels": {}
+    },
+    "protocolVersion": 0,
+    "relationships": [],
+    "schema": "graph/v0"
+   },
+   "after": {
+    "entities": [
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 309
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 444
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_console@browser",
+      "kind": "tool",
+      "label": "browser_console"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 422
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_dialog@browser",
+      "kind": "tool",
+      "label": "browser_dialog"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 462
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_eval@browser",
+      "kind": "tool",
+      "label": "browser_eval"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 388
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_hover@browser",
+      "kind": "tool",
+      "label": "browser_hover"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 339
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 453
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_network@browser",
+      "kind": "tool",
+      "label": "browser_network"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 330
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 363
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 397
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_scroll@browser",
+      "kind": "tool",
+      "label": "browser_scroll"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 379
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_select@browser",
+      "kind": "tool",
+      "label": "browser_select"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 297
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 321
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 408
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_upload@browser",
+      "kind": "tool",
+      "label": "browser_upload"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 431
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_wait@browser",
+      "kind": "tool",
+      "label": "browser_wait"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "core",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 544
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 553
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 600
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "asks",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `command`"
+       ],
+       "why": "Asks you before a command it hasn't run in this thread."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 523
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 590
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 572
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 304
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 347
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 337
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "images",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "mcp-servers",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`",
+        "takes `command`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [
+        "takes `machine`, so it reaches at least Other machines this one reaches, but it's reviewed as This machine: its files, processes, terminals, settings and local pages"
+       ],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "terminal",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 254
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "machines",
+       "signals": [],
+       "why": "Archives a thread here or on another machine."
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     },
+     {
+      "id": "tool:deploy@deploy",
+      "kind": "tool",
+      "label": "deploy",
+      "confidence": "inferred",
+      "data": {
+       "extension": "deploy",
+       "audience": "thread",
+       "reach": "unreviewed",
+       "gate": "unreviewed",
+       "effect": "unreviewed",
+       "why": null,
+       "signals": [
+        "takes `url`"
+       ],
+       "conflicts": []
+      }
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; reach, gate and effect from .github/projections/tool-surface/review.json, checked against parameters the code declares.",
+     "levels": {}
+    },
+    "protocolVersion": 0,
+    "relationships": [],
+    "schema": "graph/v0"
+   }
+  },
+  {
+   "id": "now",
+   "title": "Every tool now",
+   "extraction": {
+    "entities": [
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 153
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_ui@agent-ui",
+      "kind": "tool",
+      "label": "ask_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 125
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ask_user@agent-ui",
+      "kind": "tool",
+      "label": "ask_user"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 309
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_click@browser",
+      "kind": "tool",
+      "label": "browser_click"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 444
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_console@browser",
+      "kind": "tool",
+      "label": "browser_console"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 422
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_dialog@browser",
+      "kind": "tool",
+      "label": "browser_dialog"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 462
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_eval@browser",
+      "kind": "tool",
+      "label": "browser_eval"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 388
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_hover@browser",
+      "kind": "tool",
+      "label": "browser_hover"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 339
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_navigate@browser",
+      "kind": "tool",
+      "label": "browser_navigate"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 453
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_network@browser",
+      "kind": "tool",
+      "label": "browser_network"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 330
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_press@browser",
+      "kind": "tool",
+      "label": "browser_press"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 363
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_screenshot@browser",
+      "kind": "tool",
+      "label": "browser_screenshot"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 397
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_scroll@browser",
+      "kind": "tool",
+      "label": "browser_scroll"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 379
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_select@browser",
+      "kind": "tool",
+      "label": "browser_select"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 297
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_snapshot@browser",
+      "kind": "tool",
+      "label": "browser_snapshot"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 321
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_type@browser",
+      "kind": "tool",
+      "label": "browser_type"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 408
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_upload@browser",
+      "kind": "tool",
+      "label": "browser_upload"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "browser",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 431
+        },
+        "source": "extensions/browser/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:browser_wait@browser",
+      "kind": "tool",
+      "label": "browser_wait"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 182
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:ls@ego",
+      "kind": "tool",
+      "label": "ls"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 167
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:open_ui@agent-ui",
+      "kind": "tool",
+      "label": "open_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "core",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 13,
+         "line": 48
+        },
+        "source": "packages/daemon/src/core-extensions.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pane_open@core",
+      "kind": "tool",
+      "label": "pane_open"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 795
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_attach@github",
+      "kind": "tool",
+      "label": "pr_attach"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 839
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_detach@github",
+      "kind": "tool",
+      "label": "pr_detach"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 782
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_view@github",
+      "kind": "tool",
+      "label": "pr_view"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "github",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 11,
+         "line": 810
+        },
+        "source": "extensions/github/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:pr_watch@github",
+      "kind": "tool",
+      "label": "pr_watch"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 544
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_list@processes",
+      "kind": "tool",
+      "label": "process_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 553
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_logs@processes",
+      "kind": "tool",
+      "label": "process_logs"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 600
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_restart@processes",
+      "kind": "tool",
+      "label": "process_restart"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `command`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 523
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_start@processes",
+      "kind": "tool",
+      "label": "process_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 590
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_stop@processes",
+      "kind": "tool",
+      "label": "process_stop"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "processes",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 572
+        },
+        "source": "extensions/processes/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:process_wait@processes",
+      "kind": "tool",
+      "label": "process_wait"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 304
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule@schedules",
+      "kind": "tool",
+      "label": "schedule"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 347
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_cancel@schedules",
+      "kind": "tool",
+      "label": "schedule_cancel"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "schedules",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 337
+        },
+        "source": "extensions/schedules/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:schedule_list@schedules",
+      "kind": "tool",
+      "label": "schedule_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "images",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 15,
+         "line": 54
+        },
+        "source": "extensions/images/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_images@images",
+      "kind": "tool",
+      "label": "show_images"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 141
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:show_ui@agent-ui",
+      "kind": "tool",
+      "label": "show_ui"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 221
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_actions@ego",
+      "kind": "tool",
+      "label": "superego_actions"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 28,
+         "line": 252
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_machines@ego",
+      "kind": "tool",
+      "label": "superego_machines"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "mcp-servers",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `url`",
+        "takes `command`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 16,
+         "line": 181
+        },
+        "source": "extensions/mcp-servers/src/ego.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_mcp_servers@mcp-servers",
+      "kind": "tool",
+      "label": "superego_mcp_servers"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 227
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_profiles@ego",
+      "kind": "tool",
+      "label": "superego_profiles"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 210
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_set_setting@ego",
+      "kind": "tool",
+      "label": "superego_set_setting"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 192
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:superego_settings@ego",
+      "kind": "tool",
+      "label": "superego_settings"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 42
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_finish@tasks",
+      "kind": "tool",
+      "label": "task_finish"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "tasks",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 32
+        },
+        "source": "extensions/tasks/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:task_start@tasks",
+      "kind": "tool",
+      "label": "task_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "terminal",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 17,
+         "line": 254
+        },
+        "source": "extensions/terminal/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:terminal_read@terminal",
+      "kind": "tool",
+      "label": "terminal_read"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 231
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_archive@thread-tools",
+      "kind": "tool",
+      "label": "thread_archive"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 142
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_list@thread-tools",
+      "kind": "tool",
+      "label": "thread_list"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 221
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_machines@thread-tools",
+      "kind": "tool",
+      "label": "thread_machines"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 10,
+         "line": 102
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_read@thread-tools",
+      "kind": "tool",
+      "label": "thread_read"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 205
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_send@thread-tools",
+      "kind": "tool",
+      "label": "thread_send"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "ego",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "ego",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 5,
+         "line": 235
+        },
+        "source": "extensions/ego/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@ego",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "thread-tools",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [
+        "takes `machine`"
+       ],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 7,
+         "line": 177
+        },
+        "source": "extensions/thread-tools/src/tools.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:thread_start@thread-tools",
+      "kind": "tool",
+      "label": "thread_start"
+     },
+     {
+      "confidence": "inferred",
+      "data": {
+       "audience": "thread",
+       "conflicts": [],
+       "effect": "unreviewed",
+       "extension": "agent-ui",
+       "gate": "unreviewed",
+       "reach": "unreviewed",
+       "signals": [],
+       "why": null
+      },
+      "evidence": [
+       {
+        "kind": "file",
+        "location": {
+         "column": 9,
+         "line": 188
+        },
+        "source": "extensions/agent-ui/src/daemon.ts"
+       },
+       {
+        "kind": "file",
+        "source": ".github/projections/tool-surface/review.json"
+       }
+      ],
+      "id": "tool:update_ui@agent-ui",
+      "kind": "tool",
+      "label": "update_ui"
+     }
+    ],
+    "metadata": {
+     "analysis": "Tools as lib/agent.mjs finds them; reach, gate and effect from .github/projections/tool-surface/review.json, checked against parameters the code declares.",
+     "levels": {}
+    },
+    "protocolVersion": 0,
+    "relationships": [],
+    "schema": "graph/v0"
+   }
+  }
+ ]
+}

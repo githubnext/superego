@@ -1,0 +1,14 @@
+{
+  "id": "ui-assembly",
+  "title": "How the window is put together",
+  "description": "The slots and layout places of the window, which host components draw each slot, and what each extension puts there: slot occupants, views, pane kinds, tool-call rows and code blocks",
+  "extractor": {
+    "sources": [
+      ".github/projections/ui-assembly/extract.mjs",
+      ".github/projections/lib/superego.mjs"
+    ],
+    "command": ["node", ".github/projections/ui-assembly/extract.mjs"]
+  },
+  "execution": {"determinism": "pure", "scope": ["packages/app/src", "extensions"]},
+  "renderer": "graph-horizontal"
+}

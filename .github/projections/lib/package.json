@@ -1,0 +1,9 @@
+{
+  "name": "superego-projections",
+  "private": true,
+  "description": "Dependencies of this repository's Projections extractors",
+  "type": "module",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
