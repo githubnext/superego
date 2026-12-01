@@ -1,7 +1,7 @@
 // Starting a process in the user's shell, as the runner does: what it writes is all the log has, and its exit status
 // is written down.
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -25,6 +25,37 @@ describe.skipIf(process.platform === 'win32')('a process started in a shell', ()
       expect(text.endsWith('out\nerr\nchild\n')).toBe(true)
       expect(text).not.toMatch(/job control|tty|logout/)
       expect(await readFile(exitFile(dir), 'utf8')).toBe('3\n')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each(shells)('in %s, logs what its startup files say on stderr (a broken line in .profile), before the command’s output', async (shell) => {
+    const dir = await mkdtemp(join(tmpdir(), 'processes-spawn-'))
+    try {
+      const log = join(dir, 'log')
+      for (const file of ['.profile', '.bash_profile', '.zprofile', '.zshrc']) await writeFile(join(dir, file), 'echo "startup broke: $0" >&2\n')
+      const group = await startDetached({ dir, log, cwd: dir, env: { HOME: dir, ZDOTDIR: dir }, grace: 1000, shell, command: 'echo out; false; exit' })
+      expect((await group.exited).code).toBe(1)
+      const text = await readFile(log, 'utf8')
+      expect(text).toMatch(/startup broke: .*\n(.*\n)*out\n$/)
+      expect(text).not.toMatch(/job control|tty|logout|^\n/m)
+      expect(existsSync(join(dir, 'startup'))).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('logs what the startup files said when the shell ends before the command (an `exit` in .profile)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'processes-spawn-'))
+    try {
+      const log = join(dir, 'log')
+      await writeFile(join(dir, '.profile'), 'echo "giving up" >&2; exit 7\n')
+      const group = await startDetached({ dir, log, cwd: dir, env: { HOME: dir }, grace: 1000, shell: '/bin/sh', command: 'echo out' })
+      expect((await group.exited).code).toBe(7)
+      const text = await readFile(log, 'utf8')
+      expect(text).toContain('giving up')
+      expect(text).not.toMatch(/job control|tty|out/)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
