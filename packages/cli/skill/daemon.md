@@ -85,13 +85,13 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `threads.list({ archived?, hidden?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. `mine` (API ^5.40, a profile's half only): those of the profiles that list it, through `extends` too, loaded or not (^5.46): not by profile name |
+| `threads.list({ archived?, hidden?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. `mine` (API ^5.40, a profile's half only): those of the profiles that list it, through `extends` too, loaded or not (^5.47): not by profile name |
 | `threads.get(id)` | one thread, archived too; `not_found` if none |
 | `threads.of(conversationId)` | the thread a tool call belongs to: `threads.of(api.conversationId)` |
 | `threads.conversation(id)` | its pi-durable conversation, to submit to or watch |
 | `threads.attachments(id)` | the folder on this machine where a thread keeps its files. Clients read one with `file.read` by absolute path (an image with `image.read`, thumbnail or whole) |
 | `threads.start({ cwd?, title?, prompt?, profile?, noProfile?, parent?, hidden?, options?, without? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (Ego's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name. `without` (API ^5.40): optional extensions it goes without for its life, besides its profile's (`['thread-tools']`) |
-| `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake? })` | send a message (after its run, if working), drawn as an outlined bubble with your extension's title over it, so it doesn't read as typed by the user. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.46): pass bare words. Both are kept, and transforms see them. `context` (API ^5.21): what the agent alone is told with the words; `wake` (API ^5.21): sent unattended, so within the thread's wake budget: [Waking the agent](#waking-the-agent). Answers `{ woke, held? }` |
+| `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake? })` | send a message (after its run, if working), drawn as an outlined bubble with your extension's title over it, so it doesn't read as typed by the user. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.47): pass bare words. Both are kept, and transforms see them. `context` (API ^5.21): what the agent alone is told with the words; `wake` (API ^5.21): sent unattended, so within the thread's wake budget: [Waking the agent](#waking-the-agent). Answers `{ woke, held? }` |
 | `threads.notice(id, { text, kind?, data?, actions?, agent?, wake? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](#notices). Answers `{ woke, held? }` (API ^5.21) |
 | `threads.activity(id)` | (API ^5.40) the tool call it's in now: `{ tool, subject?, since }` (`subject`: a command's first line, a path, a URL…; `since`: ms, when this daemon first saw it running, so from a restart if it ran across one), or undefined. Claude Agent's threads too |
 | `threads.lastAnswer(id)`, `threads.entries(id, limit?)` | its last answer as text; its newest transcript entries since last cleared, newest first (pi-durable's records: not a stable shape) |
@@ -147,7 +147,7 @@ only to its own threads.
 
 ### Declared settings
 
-(API ^5.44) A section that is plain data (no computed type, no `data`) goes on the half itself, as `settings`, in
+(API ^5.45) A section that is plain data (no computed type, no `data`) goes on the half itself, as `settings`, in
 `settings.register`'s shape, `hidden` a boolean. It's registered while the half is set up and, for a profile the user
 can pick (theirs, their sources', Superego's), from the daemon's start, before any thread loads the profile: Settings
 shows it, and `settings.get` reads it, from the first. Its `setup` doesn't run for that.
@@ -175,7 +175,7 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project, kept in step (API ^5.45) |
+| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project, kept in step (API ^5.46) |
 | `projects.of(dir)` | the project a folder belongs to (its repository's main checkout, else the folder, among a project's paths), or undefined |
 | `projects.update(id, { name?, icon?, settings? })` | rename it, give it an icon (an emoji, an icon's name, or an image's full path; null: none of the user's), set settings (a key null: unset). Over its `.superego/project.json`, which stays as it is |
 | `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`); not one found by its project file. One that throws is this extension's problem (`superego extensions`, Settings) |
@@ -191,7 +191,7 @@ A `starting` hook's draft has `project` when the thread starts in one. See [Proj
 | `auth.flow(context, async (flow) => …)` | a sign-in flow from an action, for the client that ran it (`auth.event`, `auth.respond`, `auth.cancel`). Answers `{ flow }` to return. `flow.emit(event)` (`auth_url` with an optional loopback `callback`, `device_code`, `info`, `progress`), `await flow.prompt({ type, message })` (`text`, `secret`, `select`, `manual_code`), `flow.signal`. Ends `done` on resolve, `failed` on throw. The window draws it with `SignInFlow` ([ui](ui.md)) |
 | `extensions()` | the app's extensions here (core, bundled, windows'; not profiles'): `{ name, title?, description?, version?, optional, on, secrets? }` (`on`: its switch here, the machine's preset's unless the user changed it). `secrets`: files in the data folder an extension says hold keys (`about.secrets`), which Ego never reads |
 | `profiles.defaultFor(cwd)` | (API ^5.40) the profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's `profile` setting, else its repository's `default`, else the user's): `{ name, scope, dir }`, or undefined for none. For a profile's half, `mine` too: whether that profile has this half (so an orchestrator doesn't start another of itself), by its profile.ts, nothing loaded |
-| `profiles.find(cwd, name)` | (API ^5.46) the profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as above; undefined when there's none |
+| `profiles.find(cwd, name)` | (API ^5.47) the profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as above; undefined when there's none |
 | `app` | `{ name, id }` |
 | `signal` | aborted at teardown (profile reloaded or gone, daemon stopping); (API ^5.18) its `reason.why` says which: `'stopping'`, `'reload'` or `'failed'` (its setup) |
 

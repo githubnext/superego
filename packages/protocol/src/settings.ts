@@ -41,7 +41,7 @@ export type SettingType =
   /** The window's theme, by id (a family's, with its light and dark, or a single one's): the client lists those it has. */
   | { type: 'theme' }
   /**
-   * (API ^5.44) A profile, by name, or `null` for none (shown as `nullLabel`, "None" unless said): one of the machine's
+   * (API ^5.45) A profile, by name, or `null` for none (shown as `nullLabel`, "None" unless said): one of the machine's
    * profiles (the user's, their sources', the app's). A machine's setting only: clients see it as a `choice` of them,
    * as they are now.
    */

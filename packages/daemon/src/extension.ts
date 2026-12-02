@@ -55,7 +55,7 @@ export type DaemonExtension = ExtensionAbout & {
    */
   setup?(superego: DaemonApi): void | (() => unknown) | Promise<void | (() => unknown)>
   /**
-   * (API ^5.44) Its settings sections, as data, named as `settings.register`'s are (`<name>`, keys `<name>.<key>`), read
+   * (API ^5.45) Its settings sections, as data, named as `settings.register`'s are (`<name>`, keys `<name>.<key>`), read
    * with `superego.settings.get`. Registered while it's set up; a profile's half also from the daemon's start, for
    * the profiles the user can pick (theirs, their sources', the app's), before any thread loads the profile, so
    * Settings shows them. `settings.register` is for sections that need code (a computed type, `data`).
@@ -64,7 +64,7 @@ export type DaemonExtension = ExtensionAbout & {
 }
 
 /**
- * (API ^5.44) A settings section a daemon half declares (`settings`): as `settings.register` takes one, as plain data (no
+ * (API ^5.45) A settings section a daemon half declares (`settings`): as `settings.register` takes one, as plain data (no
  * computed types or defaults, no `data`, `hidden` said once).
  */
 export type SettingsSection = Pick<SectionSpec, 'id' | 'title' | 'description' | 'order'> & {
@@ -565,7 +565,7 @@ export type DaemonApi = {
   projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema }): void
   /**
    * (API ^5.41) This machine's projects: those the user made (New project, `superego project add`), repositories
-   * with a committed `.superego/project.json`, and (API ^5.45) another machine's joined by an exact remote
+   * with a committed `.superego/project.json`, and (API ^5.46) another machine's joined by an exact remote
    * (`Project.joined`). The same project (id) on several machines is kept in step: an `update` here reaches every
    * machine that has it. `get` refuses one that isn't (`not_found`); `of` finds the one a folder belongs to (its
    * repository's main checkout, else the folder, among a project's paths); `update` renames it, gives it an icon, or
@@ -689,7 +689,7 @@ export type DaemonApi = {
     /**
      * The threads in use, newest first; `archived`: those put away instead; `hidden`: those no list shows instead.
      * `mine` (API ^5.40; a profile's half only): just those of the profiles that have it, its own and those that have
-     * it through `extends`, rather than by a profile's name, which a profile extending it changes. Since ^5.46, told by
+     * it through `extends`, rather than by a profile's name, which a profile extending it changes. Since ^5.47, told by
      * their profile.ts, loaded yet or not (archived threads' too); before, only profiles loaded.
      */
     list(options?: { archived?: boolean; hidden?: boolean; mine?: boolean }): Promise<ThreadInfo[]>
@@ -714,7 +714,7 @@ export type DaemonApi = {
     /**
      * Send a thread a message, as a user would; when it's working, `whenBusy` says how (default: after this run).
      * `exposure`: whom for, when an action of this extension's sends it on a client's behalf (its context's `exposure`).
-     * `from`: the thread it's from, when one thread writes another: since ^5.46 the agent reads it signed with that
+     * `from`: the thread it's from, when one thread writes another: since ^5.47 the agent reads it signed with that
      * thread's name (`From [title](thread:<id>):`, before `text`), so pass the bare words; a window shows whose instead.
      * Both are kept with the message (`answering`), and send transforms see them. `context` (API ^5.21): what goes with the words for the agent alone (the user sees the
      * words), after send transforms. `wake` (API ^5.21): it's sent unattended (by a clock, not relaying anyone's words
@@ -788,10 +788,10 @@ export type DaemonApi = {
      * (API ^5.40) The profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's
      * pick, else the user's, else one named `default`), or undefined for none. `mine`, for a profile's half only:
      * whether that profile has this half (it, or one it extends, lists it), so an orchestrator doesn't start another
-     * of itself. Told by the profiles' profile.ts alone, nothing loaded (^5.46).
+     * of itself. Told by the profiles' profile.ts alone, nothing loaded (^5.47).
      */
     defaultFor(cwd: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
-    /** (API ^5.46) The profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as `defaultFor` has it; undefined when there's none. */
+    /** (API ^5.47) The profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as `defaultFor` has it; undefined when there's none. */
     find(cwd: string, name: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
   }
   /**

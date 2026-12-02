@@ -33,9 +33,9 @@
 - Extensions (API 5.41): projects: `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
 - Extensions (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
 - Extensions (API 5.43): `useThreadAsks` gives another thread's questions and permission requests, to show and answer in a pane.
-- Extensions (API 5.44): a `profile` setting picks one of the machine's profiles, or none; a daemon half's settings declared as data (`settings`) show in Settings before a thread loads its profile; `<ThreadRef glyph={false}>` leaves out the status glyph.
-- Extensions (API 5.45): projects across machines: `Project.joined`, and a project's default profile is its `profile` setting (`ProfileDefault.project` says which project).
-- Extensions (API 5.46): `threads.list({ mine })` finds a profile's threads before it loads, archived ones too; `profiles.find(cwd, name)` says whether a profile has your half; `threads.send(…, { from })` signs the message for the agent, so send bare words.
+- Extensions (API 5.45): a `profile` setting picks one of the machine's profiles, or none; a daemon half's settings declared as data (`settings`) show in Settings before a thread loads its profile; `<ThreadRef glyph={false}>` leaves out the status glyph.
+- Extensions (API 5.46): projects across machines: `Project.joined`, and a project's default profile is its `profile` setting (`ProfileDefault.project` says which project).
+- Extensions (API 5.47): `threads.list({ mine })` finds a profile's threads before it loads, archived ones too; `profiles.find(cwd, name)` says whether a profile has your half; `threads.send(…, { from })` signs the message for the agent, so send bare words.
 
 ## 0.8.0
 

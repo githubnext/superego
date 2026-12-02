@@ -2,7 +2,7 @@
 import type { ThreadActivity, WorktreeChanges } from 'superego'
 
 export const about = {
-  name: 'lead', api: '^5.46', title: 'Lead',
+  name: 'lead', api: '^5.47', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work: the plan's waves, what needs the user (decisions from " +
       "board_ask, lanes' questions, stalls, failures), lanes at work with what they're doing and any held note, lanes " +
