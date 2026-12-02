@@ -6,13 +6,13 @@
 // draws, and nothing spinning while something loads. Starting a thread from there (`useStartThread`) goes where the
 // last one did.
 import { createContext, useContext, type ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
+import type { Attachment, ThreadInfo } from '@superego/protocol'
 import { Popover } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useLocalState } from './local-state.ts'
 import { startFrom, startParams } from './NewThread.tsx'
 import { Slot } from './placement.tsx'
-import { useRegistry } from './registry.tsx'
+import { useRegistry, type Registry } from './registry.tsx'
 import { useAllThreads, useSelection, type NewThreadStart } from './state.tsx'
 
 /** The machine the last thread started from here was on: the New thread dialog's, every window's. */
@@ -33,6 +33,14 @@ export function homeStart(machines: readonly MachineEntry[], threads: Record<str
 }
 
 /**
+ * Start a thread on `machine` as `start` says (its folder, profile, model, thinking, title, extensions' fields), with
+ * its first message: Home's way, and a draft's (thread-draft.tsx). Answers the thread; the caller shows it.
+ */
+export async function startThread(dispatch: Registry['router']['dispatch'], machine: string, start: NewThreadStart, first: { prompt: string; attachments?: Attachment[] }, source: string): Promise<ThreadInfo> {
+  return await dispatch('thread.start', startParams(start, first), { machine, source }) as ThreadInfo
+}
+
+/**
  * Starting a thread with a prompt, where Home starts them (`homeStart`): `where` says where in a few words ("superego",
  * "ledger · box"); `start(text)` starts it, shows it and answers it, or throws what went wrong; `ready`, whether
  * there's a machine to start it on.
@@ -49,7 +57,7 @@ export function useStartThread(machines: readonly MachineEntry[]) {
     async start(text: string): Promise<ThreadInfo> {
       if (!target) throw new Error('No machine is connected to start it on')
       const { machine, start: like } = target
-      const created = await registry.router.dispatch('thread.start', startParams(like, { prompt: text }), { machine: machine.id, source: 'home' }) as ThreadInfo
+      const created = await startThread(registry.router.dispatch, machine.id, like, { prompt: text }, 'home')
       setLast({ machine: machine.id })
       select({ machine: machine.id, thread: created.id })
       return created

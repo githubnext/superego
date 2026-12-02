@@ -1,21 +1,24 @@
 // A thread not started yet (`useShell().draftThread`, the `thread.draft` window action): an empty conversation in the
-// main area, on a machine, in a folder, with what it's to start with (a profile, a title). What's typed is kept as a
-// draft (as New thread keeps its prompt) until it's sent; sending starts the thread (`thread.start`, as New thread
-// does) with it as its first message, and the thread is shown in the draft's place.
-import { useRef, useState } from 'react'
-import type { Attachment, ThreadInfo } from '@superego/protocol'
+// main area, on a machine, in a folder, with what it's to start with (a profile, a title). What's typed is kept with
+// the draft (by what the draft is) until it's sent; sending starts the thread as Home does (`startThread`), with it as
+// its first message, and the thread takes the draft's place once the window lists it: no empty frame between.
+import { useEffect, useRef, useState } from 'react'
+import type { Attachment } from '@superego/protocol'
 import { Button } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ComposerBox } from './composer-box.tsx'
 import type { ThreadDraft } from './history.ts'
 import { useLocalState } from './local-state.ts'
-import { startParams } from './NewThread.tsx'
+import { startThread } from './Home.tsx'
 import { useRegistry } from './registry.tsx'
 import { NoModel } from './Setup.tsx'
 import { shortPath } from './short-path.ts'
-import { useDraft } from './state.tsx'
+import { useAllThreads, useDraft } from './state.tsx'
 
 type Failure = { kind?: string; message: string }
+
+/** How long a started thread may take to be listed before it's shown all the same (it's shown as soon as it is). */
+const LISTED_WITHIN = 2000
 
 /** A draft's own key: what's typed in it is kept under it. */
 const draftKey = (draft: ThreadDraft) => `draft.new.${JSON.stringify([draft.machine, draft.cwd ?? '', draft.profile ?? '', draft.title ?? ''])}`
@@ -32,6 +35,16 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Failure>()
   const input = useRef<HTMLTextAreaElement>(null)
+  // The thread started, shown in the draft's place once the window lists it (or after a moment, whatever).
+  const [made, setMade] = useState<string>()
+  const threads = useAllThreads()
+  const listed = Boolean(made && machine && threads[machine.id]?.some((t) => t.id === made))
+  useEffect(() => {
+    if (!made || !machine) return
+    if (listed) return started({ machine: machine.id, thread: made })
+    const timer = setTimeout(() => started({ machine: machine.id, thread: made }), LISTED_WITHIN)
+    return () => clearTimeout(timer)
+  }, [made, listed])
   if (!machine || machine.state !== 'connected') {
     return <div className="app__empty">{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</div>
   }
@@ -44,9 +57,9 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     setError(undefined)
     try {
       if (allow && draft.profile) await dispatch('profile.allow', { ...(draft.cwd ? { cwd: draft.cwd } : {}), name: draft.profile }, { machine: machine.id, source: 'draft' })
-      const created = await dispatch('thread.start', startParams(draft, { prompt, attachments: files }), { machine: machine.id, source: 'draft' }) as ThreadInfo
+      const created = await startThread(dispatch, machine.id, draft, { prompt, attachments: files }, 'draft')
       setText('')
-      started({ machine: machine.id, thread: created.id })
+      setMade(created.id)
     } catch (failure) {
       console.error(`Starting ${draftTitle(draft)} on ${machine.label} failed`, failure)
       setError(failure as Failure)

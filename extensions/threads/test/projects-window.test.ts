@@ -220,3 +220,23 @@ it("offers a folder whose repository is another machine's project to it, or make
     await box.close()
   }
 })
+
+it('starts a draft thread with its first message, and shows the thread in its place without an empty frame', async () => {
+  const site = await folder('site')
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [threads] })
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: site, title: 'Pricing page' })
+  await ui.until(() => Boolean($('.thread-draft')), 'the draft')
+  expect($('.thread-draft__title')?.textContent).toBe('Pricing page')
+  expect(await daemon.call<ThreadInfo[]>('thread.list', {})).toEqual([])
+  // Nothing but the draft or the thread in the main area from here on.
+  let empty = false
+  const watch = new MutationObserver(() => { if ($('.app__main .app__empty')) empty = true })
+  watch.observe(document.body, { childList: true, subtree: true })
+  await ui.type('.thread-draft textarea', 'Draft the pricing copy')
+  await ui.key('enter')
+  await ui.until(() => !$('.thread-draft') && $('.app__titlebar .titlebar__title')?.textContent?.includes('Pricing page') === true, 'the thread in its place')
+  watch.disconnect()
+  expect(empty).toBe(false)
+  const [started] = await daemon.call<ThreadInfo[]>('thread.list', {})
+  expect(started).toMatchObject({ title: 'Pricing page', cwd: site })
+})
