@@ -7,7 +7,7 @@ import { Dialog } from '@superego/ui'
 import type { ReturnedMessage, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
-import type { NewThreadStart, Selection } from './state.tsx'
+import type { NewProjectStart, NewThreadStart, Selection } from './state.tsx'
 import type { SpaceAt } from './history.ts'
 import { threadBeside, type Project, type Sidebar } from './projects.ts'
 import { isPinned, pinAt, PINS, pinsOf, unpin, type Pin } from './pins.ts'
@@ -42,6 +42,10 @@ export type WindowContext = {
   /** Settings: at a tab (its target, see settings/tabs.ts), or as it was left. */
   openSettings(at?: string): void
   newThread(start?: NewThreadStart): void
+  /** The New project dialog, starting as `start` says. */
+  newProject(start?: NewProjectStart): void
+  /** Show a section (a sidebar view's id), as its rail button does; throws when it isn't one of the window's. */
+  showSection(id: string): void
   togglePalette(): void
   showLog(): void
   toggleInspect(): void
@@ -352,6 +356,20 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({
     id: 'thread.new', title: 'New thread…', keys: 'mod+n',
     params: obj({}), run: (_p, c) => c.newThread(),
+  }),
+  // New project: a folder on a machine, its name and icon (NewProject.tsx); asked for one, it starts there.
+  defineWindowAction({
+    id: 'project.new', title: 'New project…',
+    description: '`machine`, `path`: the folder to start on; `name`, `icon` (an emoji or an icon\'s name): what to start with',
+    params: obj({ machine: opt(str()), path: opt(str()), name: opt(str()), icon: opt(str()) }),
+    run: (start, c) => c.newProject(start),
+  }),
+  // A section of the window (a sidebar view's), as its rail button shows it.
+  defineWindowAction({
+    id: 'section.show', title: 'Show a section',
+    description: '`id`: a sidebar view\'s id (`threads.list`)',
+    params: obj({ id: str() }),
+    run: ({ id }, c) => c.showSection(id),
   }),
   defineWindowAction({
     id: 'thread.select', title: 'Show a thread', 

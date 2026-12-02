@@ -58,7 +58,7 @@ Then in `profile.ts`: `ui: ['./ui/order.tsx'], panes: { order: 'an order, with i
 ## What a module can import
 
 - `'react'`, `'react/jsx-runtime'`, `'react-dom'`, `'react-dom/client'`: the window's own (React 19).
-- `'superego/ui'`: the stable surface. `'superego/unstable'`: the window's workings (`useRegistry`, `useShell`, …),
+- `'superego/ui'`: the stable surface. `'superego/unstable'`: the window's workings (`useRegistry`, `Slot`, …),
   which change with it.
 - Its own files by relative path (`'./chart.ts'`), `.js` too: vendor a library as one ESM bundle with React external
   (`esbuild --bundle --format=esm --external:react --external:react-dom …`).
@@ -385,9 +385,10 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `ThreadRef` | a thread named as itself, kept current, with its status glyph: `<ThreadRef machine={id} id={thread} />`; `glyph={false}` (API ^5.45): without it, where the row draws its own |
 | `SignInFlow` | a sign-in flow as Settings → Providers draws one, for an action answering `auth.flow`'s `{ flow }`: `<SignInFlow machine={id} title="Signing in to Linear" start={() => dispatch('x.signIn', { … }, { machine: id })} onClose={…} />`. Starts on mount, opens the browser, asks what the flow asks, has Cancel. On the desktop, a remote flow's loopback `callback` is caught here |
 | `HeaderChip`, `ThreadBadge`, `Chip`, `RailButton` | for slots (`RailButton`: bundled extensions' rail) |
+| `ProjectIcon` | (API ^5.48) a project's icon, any kind: `<ProjectIcon machine={id} project={project} size={14} />` ([Projects](window.md#projects)) |
 | Phosphor icons | `ArchiveIcon`, … |
 
-**Others:** `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
+**Others:** `useShell()` (API ^5.48: `showSection(id)`, `newProject(start)`, `newThread(start)`, `openSettings(at)`; [Sections](window.md#sections)); `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
 something waits on the user); `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go
 with the next message; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;
 `shared`: every window); `useShortcut(actionId, machine?)` (its key's label; `machine` for one of a machine's actions, API ^5.32); `score` (fuzzy matching);

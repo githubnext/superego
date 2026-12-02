@@ -7,7 +7,7 @@
 // exports. What the window does with it all: registry.tsx (who registered what), lookups.ts (what a thread sees of it)
 // and placement.tsx (where views are drawn).
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from 'react'
-import type { AppConfig, DeclaredSection, ExtensionAbout, Json, Pane, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superego/protocol'
+import type { AppConfig, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Selection } from './state.tsx'
 import type { SetupFound } from './Setup.tsx'
@@ -509,6 +509,13 @@ export type WindowEvents = {
    * opened), however many threads it stops. `rejection.threads` are those waiting so far.
    */
   'auth.rejected': { machine: string; rejection: ProviderRejection }
+  /**
+   * (API ^5.48) A project new to the window: made on one of its machines (New project, the command line, an agent) or
+   * found by its repository's project file, after the window first heard that machine's projects. One only kept in
+   * step from another of its machines isn't new. `first`: the first project the window's machines ever had, once
+   * for the app (every window remembers it), not again if the user removes them all and makes another.
+   */
+  'project.created': { machine: string; project: ProjectInfo; first: boolean }
 }
 /** A thing that happens in the window, to hear with `on`: see `WindowEvents`. */
 export type WindowEvent = keyof WindowEvents

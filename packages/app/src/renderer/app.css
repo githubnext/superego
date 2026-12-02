@@ -792,6 +792,21 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--superego-space-2); padding: var(--superego-space-3) var(--superego-space-4); border-top: 1px solid var(--superego-border); background: var(--superego-sidebar-bg); }
 .new-thread__foot kbd { font: var(--superego-text-xs) var(--superego-mono); opacity: .75; }
 /* The folder field's list of recent folders, under it: each by its name, the folder it's in beside. */
+/* New project (NewProject.tsx): the folder, then its icon beside its name, then the icon's field. */
+.new-project__form { display: flex; flex-direction: column; gap: var(--superego-space-3); }
+.new-project__field { display: flex; flex-direction: column; gap: var(--superego-space-1); min-width: 0; flex: 1; }
+.new-project__label { font-size: var(--superego-text-sm); font-weight: 500; }
+.new-project__row { display: flex; gap: 6px; align-items: center; }
+.new-project__row > :is(.folder-field, .superego-field) { flex: 1; min-width: 0; }
+.new-project__field .superego-select { width: 100%; }
+.new-project__identity { display: flex; align-items: flex-end; gap: var(--superego-space-3); }
+/* The icon as it'll be, a tile the height of the name's field: a little nod to the choice as it's made. */
+.new-project__tile { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--superego-radius-lg); background: var(--superego-hover); color: var(--superego-muted); }
+.new-project__tile img { border-radius: 4px; object-fit: contain; }
+.new-project__image { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; padding: 0 2px 0 10px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-ui); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.new-project__note { color: var(--superego-muted); margin: 0; }
+.new-project__problem { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-sm); }
+
 .folder-field { position: relative; }
 .folder-field .superego-field { width: 100%; }
 .folder-field__list { position: absolute; z-index: 1; left: 0; right: 0; top: calc(100% + 4px); max-height: min(300px, 40vh); overflow: auto; padding: 4px; background: var(--superego-raised); border-radius: var(--superego-radius-lg); box-shadow: var(--superego-shadow-float); font-size: var(--superego-text-ui); }
@@ -1817,3 +1832,9 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .inspect-pill__done:hover { background: var(--superego-selected); }
 .inspect-pill__done:focus-visible { box-shadow: var(--superego-focus); }
 .inspect-pill__done kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+
+/* A project's icon (project-icon.tsx): an emoji, a named icon or an image, in the box an icon of its size takes. */
+.project-icon { flex: none; }
+.project-icon--emoji { display: inline-grid; place-items: center; line-height: 1; }
+.project-icon--image { display: block; object-fit: contain; border-radius: 3px; }
+.project-icon__broken { display: contents; }

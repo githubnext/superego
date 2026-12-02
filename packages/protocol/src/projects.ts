@@ -74,6 +74,17 @@ export const PROJECT_FILE = '.superego/project.json'
 
 const IMAGE = /\.(png|svg|jpe?g|gif|webp|ico)$/i
 
+/** The images an icon can be, by extension, with their MIME types. */
+export const ICON_IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon',
+}
+
+/** An image to make a project's icon of, sent whole (`project.create`, `project.update`): its file's `name` (for its kind), its bytes in base64. */
+export type ProjectIconFile = { name: string; data: string }
+
+/** A project's icon image as `project.icon` gives it: its MIME `type`, its bytes in base64. */
+export type ProjectIconImage = { type: string; data: string }
+
 /** What a project's icon is: an image (a path), an icon's name, or an emoji (anything else). */
 export function projectIconKind(icon: string): 'image' | 'name' | 'emoji' {
   if (icon.includes('/') || IMAGE.test(icon)) return 'image'

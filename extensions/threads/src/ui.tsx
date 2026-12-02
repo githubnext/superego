@@ -22,11 +22,11 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  call, defineAction, defineUiExtension, ProjectSettingsDialog, useValue, useApp, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
+  call, defineAction, defineUiExtension, ProjectIcon, ProjectSettingsDialog, useValue, useApp, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
 import { PROJECT_SETTINGS, PROJECTS, rollup, statusLabel, statusShape, unread, type ProfileDefault, type ProfileInfo, type Project as ProjectInfo, type ProjectSettingInfo, type StatusShape, type ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, CaretRightIcon, FolderSimpleIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
+import { ArchiveIcon, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
 import './styles.css'
 import { ago } from './ago.ts'
 import { ThreadCard } from './card.tsx'
@@ -138,7 +138,7 @@ function Threads() {
         <section key={project.key} className={`threads-project ${project.machine.state !== 'connected' ? 'is-stale' : ''} ${section.folded ? 'is-folded' : ''}`}>
           <ProjectMenu project={project}>
             <div className="threads-project__head" onKeyDown={foldKeys(section, setFold)}>
-              <span className="threads-project__icon" aria-hidden><FolderSimpleIcon size={14} /></span>
+              <span className="threads-project__icon" aria-hidden><ProjectIcon machine={project.machine.id} project={project} size={14} /></span>
               <button className="threads-project__name" title={project.root} onClick={() => showProject({ select, lastThread }, project)}>
                 {project.name}
                 {where(project) && <em>{where(project)}</em>}
@@ -548,11 +548,12 @@ const UNPICKED = ''
  * A project's heading's right-click (a long press), for its folder on its machine. A folder in a project: the profile
  * its new threads start with (the project's profile setting, kept in step on every machine that has it; unpicked, the
  * repository's own named default, else yours; or none, or any profile there), its settings extensions declared, and
- * undoing its join of another machine's project by remote. A folder in none: Make it a project (a default profile is a
- * project's). Its profiles asked of its machine as it opens.
+ * undoing its join of another machine's project by remote. A folder in none: Make it a project, in New project (a default
+ * profile is a project's). Its profiles asked of its machine as it opens.
  */
 function ProjectMenu({ project, children }: { project: Project; children: ReactNode }) {
   const dispatch = useDispatch()
+  const { newProject } = useShell()
   const app = useApp().name
   const [said, setSaid] = useState<{ profiles: ProfileInfo[]; now: ProfileDefault } | { error: string }>()
   const [editing, setEditing] = useState(false)
@@ -599,7 +600,7 @@ function ProjectMenu({ project, children }: { project: Project; children: ReactN
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="threads-project-menu">
           {problem && <Menu.Item disabled className="threads-project-menu__error">{problem}</Menu.Item>}
-          {!record ? <Menu.Item onClick={() => run('project.create', { path: project.root }, 'Making a project of')}>Make it a project</Menu.Item> : <>
+          {!record ? <Menu.Item onClick={() => newProject({ machine, path: project.root })}>Make it a project…</Menu.Item> : <>
             <Menu.Group>
               <Menu.GroupLabel>Default profile</Menu.GroupLabel>
               {!said ? <Menu.Item disabled>Loading…</Menu.Item>

@@ -42,12 +42,13 @@ import { InspectLayer, Inspected, toggleInspect, useInspecting, viewInfo } from 
 import { ActionLog, runsBare } from './actions.tsx'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
+import { NewProjectDialog } from './NewProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
 import { bound, RailTabNumber, shortcutOf, useActions, useRailShortcut, useShortcut, type Keymap } from './keys.ts'
 import { moveBefore, RAIL_ORDER, railItems, railTabs, withNewAtEnd } from './rail-tabs.ts'
 import { RailColumn } from './rail-order.tsx'
-import { useAllThreads, useFold, useHistory, useMachines, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
+import { useAllThreads, useFold, useHistory, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
 import { ALONE } from './sections.ts'
 import { SpaceMain, SpaceTitle } from './spaces.tsx'
 
@@ -75,7 +76,8 @@ export function Shell() {
   const inspecting = useInspecting()
   const settings = useSettingsDialog()
   const newThread = useNewThreadDialog()
-  const { openSettings, newThread: openNewThread } = useShell()
+  const newProject = useNewProjectDialog()
+  const { openSettings, newThread: openNewThread, newProject: openNewProject, showSection } = useShell()
   const allThreads = useAllThreads()
   const history = useHistory()
   // A phone (or a narrow window): the sidebar becomes a drawer over the thread, opened from a bar at the top.
@@ -163,7 +165,7 @@ export function Shell() {
   useEffect(refreshFontsSoon, [])
   // Actions read the shell as it is when they run.
   useWindowContext({
-    openSettings, newThread: openNewThread,
+    openSettings, newThread: openNewThread, newProject: openNewProject, showSection,
     togglePalette: () => { setNavigator(false); setPanePicker(false); setPalette((open) => !open) },
     toggleNavigator: () => { setPalette(false); setPanePicker(false); setNavigator((open) => !open) },
     togglePanePicker: () => { setPalette(false); setNavigator(false); setPanePicker((open) => !open) },
@@ -353,6 +355,7 @@ export function Shell() {
       {inspecting && <InspectLayer where={tab === 'settings' ? undefined : space ? docked : selection ? { machine: selection.machine, thread: selection.thread } : undefined} />}
       {log && <ActionLog router={registry.router.router} onClose={() => setLog(false)} />}
       {newThread.start && <NewThreadDialog start={newThread.start} onClose={newThread.close} />}
+      {newProject.start && <NewProjectDialog start={newProject.start} onClose={newProject.close} />}
     </div>
     </OverflowProvider>
   )

@@ -140,6 +140,11 @@ list). A rail button that opens something no sidebar holds (Ego's thread, a spac
 sidebar and only that button lit: `<RailButton on>` while it's shown. A view about the thread shown isn't a section: it
 goes beside the thread or in a pane.
 
+(API ^5.48) Show one from code as its rail button does (as it was left, the sidebar shown if hidden):
+`useShell().showSection('threads.list')` in a component, or the window action `section.show` (`{ id }`) from anywhere
+(`superego.dispatch`). Both throw for an id that isn't one of the window's sections: the user may have laid that view
+elsewhere, so catch it and say so.
+
 ### Pane widths
 
 Beside its panes, the thread and each pane start at half the row's room, no wider than 760px and no narrower than 640
@@ -365,7 +370,7 @@ all, not only its profile's.
 |---|---|
 | `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
-| `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, threads, depth, activeAt, status }` (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
+| `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: the project its folder is a path of) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
 | `useSelection()` | `{ selection, select, machine, thread }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)` |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …) |
 | `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](#another-threads-asks) |
@@ -373,7 +378,7 @@ all, not only its profile's.
 None list archived or hidden threads.
 
 `ThreadInfo`: `id`, `title`, `cwd`, `createdAt`, `activeAt` (last activity; use as `useMethod`'s `refresh`),
-`project` (`{ root, name }`), `parent`, `profile` (`{ name, scope: 'user' | 'project', dir }`; absent: none), `model`,
+`project` (`{ root, name, id?, icon? }`), `parent`, `profile` (`{ name, scope: 'user' | 'project', dir }`; absent: none), `model`,
 `cost` (dollars), `panes` and `pane`, `without` (optional extensions it lacks), `facts` (by extension name), `status`.
 
 `status` is `{ state, kind?, msg? }` (`Status`), most pressing first:
@@ -496,3 +501,31 @@ Notifications): an extension needn't notify.
 `auth.rejected` (`{ machine, rejection }`, a `ProviderRejection`) is a machine's provider rejecting its credentials,
 once however many threads it stops. Those threads are `blocked` with kind `auth` (`waitingForSignIn`), quiet, and
 resume once signed in again; `unread` ignores them, and the app notifies once for all.
+
+`project.created` (API ^5.48, `{ machine, project, first }`, `project` a `ProjectInfo`) is a project new to the window:
+made on one of its machines (New project, `superego project add`, an agent) or found by its repository's
+`.superego/project.json`, after the window first heard that machine's projects. One only kept in step from another of
+its machines isn't new. `first` is true once for the app: the first project its machines ever had, not again after
+they're all removed, nor in another window. To take the user somewhere then:
+
+<!-- check: ui -->
+```ts
+superego.on('project.created', ({ first }) => {
+  if (first) void superego.dispatch('section.show', { id: 'projects.list' }).catch((error) => console.error(error))
+})
+```
+
+## Projects
+
+(API ^5.48) A project is a core noun ([cli.md](cli.md#projects)). Read a machine's with `useValue(machine,
+PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …); a thread's is `thread.project`.
+
+- **Its icon:** `<ProjectIcon machine={machine.id} project={project} size={14} />` draws any of the three kinds: an
+  emoji, one of [Phosphor's](https://phosphoricons.com) icons by its name (`rocket-launch`: the whole set, each loaded as
+  it's first drawn), or an image, which the window gets from the project's machine (the `project.icon` action: up to
+  1 MB, kept once read; a repository's only from its `.superego/`). None, or one that can't be drawn: a folder.
+  `project` is anything with `id` and `icon`: a `ProjectInfo`, `thread.project`, a `useProjects()` entry.
+- **New project:** `useShell().newProject({ machine?, path?, name?, icon? })`, or the window action `project.new`,
+  opens the dialog: a folder on a machine, its name (the folder's unless given) and its icon (an emoji, a name, or an
+  image file, sent whole: `project.create`'s `image`, `{ name, data }` in base64). The Threads sidebar's Make it a
+  project opens it on the heading's folder.

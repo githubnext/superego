@@ -163,6 +163,38 @@ it("keeps an image icon in the project's own folder", async () => {
   await close()
 })
 
+it('takes an icon image sent whole, and gives a window the image it can draw', async () => {
+  const { peer, close } = await open()
+  const data = Buffer.from('<svg/>').toString('base64')
+  await expect(run(peer, 'project.create', { path: repo, icon: '🚀', image: { name: 'logo.svg', data } })).rejects.toMatchObject({ kind: 'invalid' })
+  await expect(run(peer, 'project.create', { path: repo, image: { name: 'logo.txt', data } })).rejects.toThrow(/An icon image is \.png/)
+  const made = await run<Project>(peer, 'project.create', { path: repo, image: { name: 'Logo.SVG', data } })
+  expect(made.icon).toBe(join(home, 'projects', made.id, 'icon.svg'))
+  expect(await run(peer, 'project.icon', { id: made.id })).toEqual({ type: 'image/svg+xml', data })
+  // Another image replaces it; an emoji has none to give.
+  const png = Buffer.from('png').toString('base64')
+  expect((await run<Project>(peer, 'project.update', { id: made.id, image: { name: 'a.png', data: png } })).icon).toBe(join(home, 'projects', made.id, 'icon.png'))
+  expect(existsSync(join(home, 'projects', made.id, 'icon.svg'))).toBe(false)
+  expect(await run(peer, 'project.icon', { id: made.id })).toEqual({ type: 'image/png', data: png })
+  await expect(run(peer, 'project.update', { id: made.id, image: { name: 'big.png', data: Buffer.alloc(1024 * 1024 + 1).toString('base64') } })).rejects.toThrow(/up to 1 MB/)
+  await run(peer, 'project.update', { id: made.id, icon: '🦊' })
+  await expect(run(peer, 'project.icon', { id: made.id })).rejects.toMatchObject({ kind: 'not_found' })
+  await close()
+})
+
+it("gives a project file's icon image only from its .superego folder", async () => {
+  repoFile(repo, { id: 'acme-team', icon: 'icon.png' })
+  writeFileSync(join(repo, '.superego', 'icon.png'), 'png')
+  const { peer, close } = await open()
+  await run(peer, 'project.create', { path: repo })
+  expect(await run(peer, 'project.icon', { id: 'acme-team' })).toEqual({ type: 'image/png', data: Buffer.from('png').toString('base64') })
+  writeFileSync(join(repo, 'secret.png'), 'secret')
+  repoFile(repo, { id: 'acme-team', icon: '../secret.png' })
+  await run(peer, 'project.list')
+  await expect(run(peer, 'project.icon', { id: 'acme-team' })).rejects.toThrow(/outside \.superego/)
+  await close()
+})
+
 it('tells windows the projects as they change', async () => {
   const { peer, close } = await open()
   const watched = await peer.call<{ sub: string; value: unknown }>('value.watch', { key: PROJECTS })

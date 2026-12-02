@@ -8,7 +8,9 @@
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
 - A project is one project on all your machines: a checkout elsewhere joins it by its committed `.superego/project.json`, or by the same git remote (not a fork's), and a rename, icon or setting reaches every machine. Undo a join from its heading's right-click or `superego project unjoin`.
 - Add a folder on another machine to a project: `superego project path add <dir> -m <machine>`.
-- Right-click a folder's heading in the sidebar to make it a project; a project's right-click edits the settings extensions add (Project settings…).
+- **New project** (⌘K): pick a folder, name it and give it an icon: an emoji, any Phosphor icon by name, or an image. Make it a project on a folder's heading opens it too.
+- Projects show their icons in the sidebar.
+- Right-click a project's heading in the sidebar to edit the settings extensions add (Project settings…).
 - Fix two repositories with the same folder name sharing a worktrees folder: a project's worktrees go under its own.
 - A thread started where the projects list or a repository's `.superego/project.json` can't be read starts anyway, and says why in the thread.
 - An extension's error after setup (a failed new-project hook) shows under it in Settings and in `superego extensions`.
@@ -37,6 +39,7 @@
 - Extensions (API 5.45): a `profile` setting picks one of the machine's profiles, or none; a daemon half's settings declared as data (`settings`) show in Settings before a thread loads its profile; `<ThreadRef glyph={false}>` leaves out the status glyph.
 - Extensions (API 5.46): projects across machines: `Project.joined`, and a project's default profile is its `profile` setting (`ProfileDefault.project` says which project).
 - Extensions (API 5.47): `threads.list({ mine })` finds a profile's threads before it loads, archived ones too; `profiles.find(cwd, name)` says whether a profile has your half; `threads.send(…, { from })` signs the message for the agent, so send bare words.
+- Extensions (API 5.48): `ProjectIcon` draws a project's icon; `useShell()` is stable, with `showSection(id)` to show another sidebar and `newProject()`; the `project.created` window event (`first` once), and the `section.show` and `project.new` window actions.
 
 ## 0.8.0
 

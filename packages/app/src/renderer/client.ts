@@ -163,6 +163,9 @@ export class SharedWatch<T> {
     })
   }
 
+  /** Ended now if nothing listens (the window it was for is gone), rather than a moment later. */
+  endUnheard() { if (!this.listeners.size) this.#end() }
+
   #end() {
     clearTimeout(this.#retry)
     this.#stop?.()
@@ -516,6 +519,8 @@ export function resetClient() {
   following?.()
   following = undefined
   methodCache.clear()
+  // Watches nothing listens to any more: the next window hears each value afresh, not this one's last.
+  for (const watch of [...watches.values()]) watch.endUnheard()
 }
 
 /** While any thread is kept: let go those of a machine that disconnects, and those that leave their machine's list. */

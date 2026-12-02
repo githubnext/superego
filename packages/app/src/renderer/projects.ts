@@ -30,6 +30,9 @@ export type Project = {
   machine: MachineEntry
   root: string
   name: string
+  /** The project (`Project`) its folder is a path of, if it's one: its id and icon. */
+  id?: string
+  icon?: string
   /** As the sidebar shows them, top to bottom: in the project's order (see Sort), each with those it started under it. */
   threads: ThreadInfo[]
   /** How far in each thread sits, by id: 0, or a level under the thread that started it. */
@@ -216,7 +219,10 @@ export function groupProjects(machines: MachineEntry[], threads: Record<string, 
     for (const thread of threads[machine.id] ?? []) {
       const root = thread.project.root
       const key = projectKey(machine.id, root)
-      const project = projects.get(key) ?? { key, machine, root, name: thread.project.name, threads: [], depth: {}, activeAt: 0, status: { state: 'idle' } }
+      const project = projects.get(key) ?? {
+        key, machine, root, name: thread.project.name, ...(thread.project.id ? { id: thread.project.id } : {}), ...(thread.project.icon ? { icon: thread.project.icon } : {}),
+        threads: [], depth: {}, activeAt: 0, status: { state: 'idle' },
+      }
       project.threads.push(thread)
       projects.set(key, project)
     }

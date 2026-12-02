@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+// Projects in the window, over a real daemon: the Threads headings draw each project's icon (an emoji, a named icon,
+// an image its machine sends); New project makes one (Make it a project opens it on the folder); a project new to the
+// window is `project.created`, `first` once, and an extension shows its own section then (`section.show`,
+// `useShell().showSection`).
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { h, defineUiExtension, useShell, type WindowEvents } from '@superego/app/ui'
+import type { Project, ThreadInfo } from '@superego/protocol'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import threads from '../src/ui.tsx'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const sidebar = () => $('.app__sidebar')?.getAttribute('data-sidebar')
+const heading = (name: string) => $$('.threads-project__head').find((head) => head.querySelector('.threads-project__name')?.firstChild?.textContent === name)
+
+/** A sidebar of its own, shown when the window's machines get their first project; what it heard. */
+const heard: WindowEvents['project.created'][] = []
+const probe = defineUiExtension({
+  name: 'probe',
+  setup(superego) {
+    superego.view('probe.list', {
+      title: 'Probe', context: 'window', fits: ['sidebar'], default: 'sidebar',
+      component: function Probe() {
+        const { showSection } = useShell()
+        return h('div', { className: 'probe' }, h('p', null, 'the probe'), h('button', { onClick: () => showSection('threads.list') }, 'Back to threads'))
+      },
+    })
+    superego.on('project.created', (event) => {
+      heard.push(event)
+      if (event.first) void superego.dispatch('section.show', { id: 'probe.list' })
+    })
+  },
+})
+
+let dir: string
+let daemon: TestDaemon
+let ui: TestWindow | undefined
+beforeEach(async () => {
+  localStorage.clear()
+  heard.length = 0
+  dir = await mkdtemp(join(tmpdir(), 'superego-projects-window-'))
+  daemon = await testDaemon({ model: 'echo' })
+})
+afterEach(async () => { await ui?.unmount(); ui = undefined; await daemon.close(); await rm(dir, { recursive: true, force: true }) })
+
+const folder = async (name: string) => { const path = join(dir, name); await mkdir(path); return path }
+const create = (params: Record<string, unknown>) => daemon.call<Project>('action.run', { id: 'project.create', params })
+
+it("draws each project's icon on its heading: an emoji, a named icon, an image from its machine, else a folder", async () => {
+  const [fox, rocket, logo, plain] = await Promise.all(['fox', 'rocket', 'logo', 'plain'].map(folder))
+  await create({ path: fox!, icon: '🦊' })
+  await create({ path: rocket!, icon: 'rocket-launch' })
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'
+  await create({ path: logo!, image: { name: 'logo.svg', data: Buffer.from(svg).toString('base64') } })
+  await create({ path: plain! })
+  for (const [path, title] of [[fox, 'F'], [rocket, 'R'], [logo, 'L'], [plain, 'P']] as const) await daemon.call<ThreadInfo>('thread.start', { cwd: path, title })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [threads] })
+  await ui.until(() => $$('.threads-project').length === 4, 'the four projects')
+
+  expect(heading('fox')!.querySelector('.threads-project__icon')!.textContent).toBe('🦊')
+  await ui.until(() => heading('logo')?.querySelector('.threads-project__icon img')?.getAttribute('src') === `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`, "the image, as its machine sent it")
+  // The named one is Phosphor's own (loaded as it's drawn), not the folder the plain one has.
+  await ui.until(() => {
+    const named = heading('rocket')?.querySelector('.threads-project__icon svg')?.innerHTML
+    return Boolean(named) && named !== heading('plain')?.querySelector('.threads-project__icon svg')?.innerHTML
+  }, 'the rocket drawn')
+})
+
+it('makes a project in New project, and from a plain folder with Make it a project, on that folder', async () => {
+  const site = await folder('site')
+  await daemon.call('thread.start', { cwd: site, title: 'Pricing' })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [threads] })
+  await ui.until(() => Boolean(heading('site')), 'the folder listed')
+
+  // Its heading's right-click: New project, on the folder; the folder's name unless named.
+  heading('site')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+  await ui.until(() => $$('[role=menuitem]').some((i) => i.textContent === 'Make it a project…'), 'the menu')
+  await ui.window!.click('Make it a project…')
+  await ui.until(() => Boolean($('.new-project')), 'New project')
+  expect(($('.new-project .folder-field input') as HTMLInputElement).value).toBe(site)
+  expect(($('.new-project__identity input') as HTMLInputElement).placeholder).toBe('site')
+  await ui.type('#new-project-icon', 'not-an-icon-at-all')
+  await ui.until(() => $('.new-project__problem')?.textContent === 'No icon named not-an-icon-at-all', 'an unknown name refused')
+  await ui.type('#new-project-icon', '🌱')
+  await ui.type('.new-project__identity input', 'Marketing site')
+  await ui.window!.click('Create')
+  await ui.until(() => !$('.new-project'), 'closed')
+  const [made] = await daemon.call<Project[]>('action.run', { id: 'project.list', params: {} })
+  expect(made).toMatchObject({ name: 'Marketing site', icon: '🌱', paths: [site] })
+  await ui.until(() => heading('Marketing site')?.querySelector('.threads-project__icon')?.textContent === '🌱', 'its heading, named and with its icon')
+
+  // Opened from anywhere (`project.new`), on a folder given; a folder that's a project already is refused, said in it.
+  await ui.registry.router.dispatch('project.new', { path: site })
+  await ui.until(() => Boolean($('.new-project')), 'New project again')
+  await ui.window!.click('Create')
+  await ui.until(() => /is project Marketing site's already/.test($('.new-project .new-project__problem')?.textContent ?? ''), 'why not')
+})
+
+it('tells extensions of a project new to the window, the first once, and they show their own section', async () => {
+  const [one, two, three] = await Promise.all(['one', 'two', 'three'].map(folder))
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [threads, probe] })
+  await ui.until(() => sidebar() === 'threads.list', 'Threads shown')
+
+  await create({ path: one!, icon: '🦊' })
+  await ui.until(() => heard.length === 1, 'the first project heard')
+  expect(heard[0]).toMatchObject({ machine: 'local', first: true, project: { name: 'one', icon: '🦊' } })
+  await ui.until(() => sidebar() === 'probe.list', "the probe's section shown")
+
+  // Back to Threads (`useShell().showSection`), and another: not the first, so it stays.
+  await ui.window!.click('Back to threads')
+  await ui.until(() => sidebar() === 'threads.list', 'Threads again')
+  // A project found by its repository's file is new too.
+  await mkdir(join(two!, '.superego'))
+  await writeFile(join(two!, '.superego', 'project.json'), JSON.stringify({ id: 'two-team', name: 'Two' }))
+  await daemon.call('thread.start', { cwd: two, title: 'In two' })
+  await ui.until(() => heard.length === 2, 'the found one heard')
+  expect(heard[1]).toMatchObject({ first: false, project: { id: 'two-team', name: 'Two' } })
+  expect(sidebar()).toBe('threads.list')
+
+  // Not again once they're all gone: the app remembers (every window's record).
+  for (const project of await daemon.call<Project[]>('action.run', { id: 'project.list', params: {} })) await daemon.call('action.run', { id: 'project.remove', params: { id: project.id } })
+  expect(localStorage.getItem('superego.projects.had')).toBe('true')
+  await create({ path: three! })
+  await ui.until(() => heard.length === 3, 'the third heard')
+  expect(heard[2]!.first).toBe(false)
+
+  // A section the window hasn't is refused, saying so.
+  await expect(ui.registry.router.dispatch('section.show', { id: 'nope.list' })).rejects.toThrow(/nope.list isn't a section in this window/)
+})

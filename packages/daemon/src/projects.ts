@@ -3,10 +3,10 @@
 // a thread works, or a path is added, and kept from then on. The user's own record (rename, icon, settings) wins over
 // that file, which only seeds it. A thread belongs to the project with its root among its paths (see threads.ts).
 import { randomBytes } from 'node:crypto'
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, isAbsolute, join, resolve } from 'node:path'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
-  normalizeRemote, valueChecker, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type ProjectFile, type ProjectRecord, type ProjectSettingInfo,
+  normalizeRemote, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type ProjectFile, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo,
 } from '@superego/protocol'
 import { git, projectRootOf as projectRoot } from './git.ts'
 import { trusted } from './project-files.ts'
@@ -35,12 +35,18 @@ type RepoFile = { file: ProjectFile } | { problem: string } | null
 /** A project setting an extension declared, with its schema compiled. */
 type Declared = ProjectSettingInfo & { parse(value: unknown): void }
 
-export type ProjectPatch = { name?: string; icon?: string | null; settings?: Record<string, Json | null> }
+export type ProjectPatch = { name?: string; icon?: string | null; image?: ProjectIconFile; settings?: Record<string, Json | null> }
 
 /** Settings the core keeps a name for (the default profile, worktrees): no extension declares them. */
 const CORE_SETTINGS = new Set([PROJECT_PROFILE_SETTING, 'worktrees'])
 /** The biggest icon image a project keeps (and sends to the other machines). */
 const MAX_IMAGE = 1024 * 1024
+/** An image's MIME type by its name's extension; refused when it isn't one an icon can be. */
+function imageType(name: string): string {
+  const type = ICON_IMAGE_TYPES[extname(name).slice(1).toLowerCase()]
+  if (!type) throw new RpcError('invalid', `An icon image is ${Object.keys(ICON_IMAGE_TYPES).map((t) => `.${t}`).join(', ')}, not ${basename(name)}`)
+  return type
+}
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/
 const newId = () => randomBytes(6).toString('hex')
 
@@ -289,7 +295,8 @@ export class Projects {
    * file's, else the folder's), with `icon`. A repository whose project file names a project this machine has
    * already gets the path added to it instead.
    */
-  create({ path, name, icon }: { path: string; name?: string; icon?: string }): Promise<Project> {
+  create({ path, name, icon, image }: { path: string; name?: string; icon?: string; image?: ProjectIconFile }): Promise<Project> {
+    if (icon?.trim() && image) throw new RpcError('invalid', 'An icon, or an image: not both')
     let made: Project | undefined
     return this.#change(async () => {
       let isNew = false
@@ -301,18 +308,22 @@ export class Projects {
       if (read && 'problem' in read) throw new RpcError('invalid', read.problem, { hint: `Fix ${PROJECT_FILE} there (or remove it), then try again.` })
       this.#declined.delete(root)
       const now = Date.now()
-      let record = read ? this.#records.find((r) => r.id === read.file.id) : undefined
+      const had = read ? this.#records.find((r) => r.id === read.file.id) : undefined
+      const remote = had ? undefined : await remoteOf(root)
+      const id = had?.id ?? read?.file.id ?? newId()
+      // What it's called and its icon, checked (and an image kept) before the record changes: a refusal leaves it as it was.
+      const named = name?.trim() ? checkName(name.trim()) : undefined
+      const kept = image ? await this.#keepImage(id, image.name, Buffer.from(image.data, 'base64')) : icon?.trim() ? await this.#icon(id, icon.trim()) : undefined
+      let record = had
       if (record) record.paths.push(root)
       else {
-        const remote = await remoteOf(root)
-        record = { id: read?.file.id ?? newId(), ...(remote ? { remote } : {}), settings: {}, createdAt: now, updatedAt: now, paths: [root] }
+        record = { id, ...(remote ? { remote } : {}), settings: {}, createdAt: now, updatedAt: now, paths: [root] }
         this.#records.push(record)
         isNew = true
       }
-      const named = name?.trim()
-      if (named) record.name = checkName(named)
+      if (named) record.name = named
       else if (!read && !record.name) record.name = basename(root)
-      if (icon?.trim()) record.icon = await this.#icon(record.id, icon.trim())
+      if (kept) record.icon = kept
       record.updatedAt = now
       const project = this.#project(record)
       if (isNew) made = project
@@ -330,9 +341,11 @@ export class Projects {
    * `settings` (a key set to null: back to its project file's, or unset). Over its project file's, which stays as it is.
    */
   update(id: string, patch: ProjectPatch): Promise<Project> {
+    if (patch.icon !== undefined && patch.image) return Promise.reject(new RpcError('invalid', 'An icon, or an image: not both'))
     return this.#change(async () => {
       const record = this.#record(id)
       if (patch.name !== undefined) record.name = checkName(patch.name.trim())
+      if (patch.image) record.icon = await this.#keepImage(id, patch.image.name, Buffer.from(patch.image.data, 'base64'))
       if (patch.icon !== undefined) {
         if (patch.icon === null || !patch.icon.trim()) {
           delete record.icon
@@ -375,16 +388,50 @@ export class Projects {
       return icon
     }
     if (!isAbsolute(icon)) throw new RpcError('invalid', `An icon image by its full path, not ${icon}`)
+    imageType(icon)
     const size = await stat(icon).then((s) => s.isFile() ? s.size : undefined, () => undefined)
     if (size === undefined) throw new RpcError('invalid', `No image ${icon}`)
     if (size > MAX_IMAGE) throw new RpcError('invalid', `An icon image is up to 1 MB; ${icon} is ${Math.ceil(size / 1024)} KB`)
+    return this.#keepImage(id, icon, await readFile(icon))
+  }
+
+  /** An image's bytes kept as a project's icon (`<dataDir>/projects/<id>/icon.<ext>`, `name`'s extension), the one before replaced. */
+  async #keepImage(id: string, name: string, bytes: Buffer): Promise<string> {
+    imageType(name)
+    if (!bytes.length) throw new RpcError('invalid', `${basename(name)} is empty`)
+    if (bytes.length > MAX_IMAGE) throw new RpcError('invalid', `An icon image is up to 1 MB; ${basename(name)} is ${Math.ceil(bytes.length / 1024)} KB`)
     const dir = join(this.#dataDir, 'projects', id)
-    const name = `icon${extname(icon).toLowerCase()}`
+    const kept = `icon${extname(name).toLowerCase().replace('.jpeg', '.jpg')}`
     await mkdir(dir, { recursive: true, mode: 0o700 })
     // The one before, of another kind (icon.svg after icon.png), goes.
-    for (const old of await readdir(dir)) if (old.startsWith('icon.') && old !== name) await rm(join(dir, old), { force: true })
-    await copyFile(icon, join(dir, name))
-    return name
+    for (const old of await readdir(dir)) if (old.startsWith('icon.') && old !== kept) await rm(join(dir, old), { force: true })
+    await writeFile(join(dir, kept), bytes)
+    return kept
+  }
+
+  /**
+   * A project's icon image, for a window to draw (it can't read this machine's files): the user's, kept in the
+   * project's own folder, else its project file's, which must be in the repository's `.superego/`. Up to 1 MB.
+   */
+  async iconImage(id: string): Promise<ProjectIconImage> {
+    this.ok()
+    const record = this.#record(id)
+    let path: string
+    if (record.icon !== undefined) {
+      if (projectIconKind(record.icon) !== 'image') throw new RpcError('not_found', `Project ${id}'s icon isn't an image`)
+      path = join(this.#dataDir, 'projects', record.id, record.icon)
+    } else {
+      const repo = this.#repoOf(record)
+      if (!repo?.file.icon || projectIconKind(repo.file.icon) !== 'image') throw new RpcError('not_found', `Project ${id}'s icon isn't an image`)
+      const own = join(repo.root, '.superego')
+      path = resolve(own, repo.file.icon)
+      if (!path.startsWith(own + sep)) throw new RpcError('invalid', `${join(repo.root, PROJECT_FILE)}: its icon is outside .superego/ (${repo.file.icon})`)
+    }
+    const type = imageType(path)
+    const size = await stat(path).then((s) => s.isFile() ? s.size : undefined, () => undefined)
+    if (size === undefined) throw new RpcError('not_found', `No image ${path}`)
+    if (size > MAX_IMAGE) throw new RpcError('invalid', `An icon image is up to 1 MB; ${path} is ${Math.ceil(size / 1024)} KB`)
+    return { type, data: (await readFile(path)).toString('base64') }
   }
 
   /** Add a path on this machine to a project (a folder: its repository's main checkout, for one in a repository). */

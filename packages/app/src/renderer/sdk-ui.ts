@@ -27,8 +27,9 @@ export type { Theme, SyntaxRole, TerminalRole, Appearance, Color } from '@supere
 
 // Reaching machines and the window: calls, live values, threads, the selection, features and versions.
 export { useValue, useMethod, preloadMethod, call, has, version, useAppSetting, type MethodState } from './client.ts'
-export { useMachines, useThreads, useAllThreads, useSelection, useProjects, type Selection } from './state.tsx'
+export { useMachines, useThreads, useAllThreads, useSelection, useProjects, useShell, type NewProjectStart, type NewThreadStart, type Selection } from './state.tsx'
 export type { Project } from './projects.ts'
+export { ProjectIcon, type ProjectIconOf, type ProjectIconProps } from './project-icon.tsx'
 export { useDispatch } from './Shell.tsx'
 export { useApp } from './registry.tsx'
 export { usePlacement } from './placement.tsx'
@@ -37,7 +38,7 @@ export { useShortcut, useRailShortcut, keyLabel } from './keys.ts'
 export { useComposer, useComposerClaim, type Composer, type ComposerClaim } from './composer-view.tsx'
 export { addToComposer, type ComposerItem } from './composer-items.ts'
 export { EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superego/protocol'
-export type { Json, MessageOrigin, Note, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superego/protocol'
+export type { Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superego/protocol'
 export type { MachineEntry } from '../shared/bridge.ts'
 
 // Components to build from; `h` for a module that isn't JSX.

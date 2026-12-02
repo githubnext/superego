@@ -365,6 +365,22 @@
       },
       "icon": {
         "type": "string"
+      },
+      "image": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "additionalProperties": false
       }
     },
     "required": [
@@ -394,6 +410,34 @@
       "settings": {
         "type": "object",
         "properties": {}
+      },
+      "image": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "project.icon": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
       }
     },
     "required": [

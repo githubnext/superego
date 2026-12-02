@@ -19,3 +19,4 @@ export { PortalAttributesContext, usePortalAttributes, type PortalAttributes } f
 export { underFinger, useUnderFinger, autoFocusOnOpen, popupFocus, hovering } from './touch.ts'
 export * as BaseUI from './base-ui.ts'
 export * from './icons.tsx'
+export { NamedIcon, hasIconNamed, iconNames, kebabName, loadIcon } from './named-icon.tsx'

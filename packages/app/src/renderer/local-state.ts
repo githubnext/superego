@@ -89,6 +89,9 @@ function write<T>(key: string, value: T, initial: T) {
 /** Kept for this window alone (the default), or `shared` by every window of the app. */
 export type LocalStateOptions = { shared?: boolean }
 
+/** What `useLocalState(key, initial)` has now, outside a component: as stored, another window's write included. */
+export const readLocalState = <T,>(key: string, initial: T, { shared = false }: LocalStateOptions = {}) => read(storageKey(key, shared), initial)
+
 /** Set what `useLocalState(key, initial)` starts with next time a component shows it. */
 export const setLocalState = <T,>(key: string, value: T, initial: T, { shared = false }: LocalStateOptions = {}) => write(storageKey(key, shared), value, initial)
 

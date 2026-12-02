@@ -3,7 +3,7 @@
 // sections.ts), and the Settings dialog; those kept in the window across reloads; and where the window has been, to go
 // back and forward.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AUTH_REJECTED, DATA_VIEWS, GLOBAL_PROFILES, PROFILES_ALLOWED, type Json, type ProfileRef, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
+import { AUTH_REJECTED, DATA_VIEWS, GLOBAL_PROFILES, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useThreads as useThreadsWatch, useValue } from './client.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'
@@ -35,6 +35,9 @@ export type Selection = { machine: string; thread: string }
  * Where the New thread dialog starts: a machine and folder, and what else to start with (`options`: its extensions'
  * fields, by extension). Empty, it takes after the thread shown.
  */
+/** What the New project dialog starts with: a folder on a machine (`path`), its name and icon (an emoji or an icon's name). */
+export type NewProjectStart = { machine?: string; path?: string; name?: string; icon?: string }
+/** What the New thread dialog starts with: a machine, a folder there, a profile, model and thinking, extensions' fields. */
 export type NewThreadStart = { machine?: string; cwd?: string; profile?: string; model?: string; thinking?: string; options?: Record<string, Json> }
 
 type ShellState = {
@@ -54,6 +57,8 @@ type ShellState = {
   setSettingsTarget(target: string): void
   newThread: NewThreadStart | undefined
   openNewThread(start?: NewThreadStart | false): void
+  newProject: NewProjectStart | undefined
+  openNewProject(start?: NewProjectStart | false): void
   /** On a phone, the thread's sheet (thread-sheet.tsx): open or not, and for which thread (left out: the selected one). */
   threadSheet: { open: boolean; at?: Selection | undefined }
   openThreadSheet(open: boolean, at?: Selection): void
@@ -192,8 +197,19 @@ export function useThreadSheet() {
 }
 /** The shell's own actions. */
 export function useShell() {
-  const { openSettings, openNewThread, setSettingsTarget, openThreadSheet } = useShellState()
+  const { openSettings, openNewThread, openNewProject, setSettingsTarget, openThreadSheet, sections, showSection, sidebarHidden, showSidebar } = useShellState()
   return {
+    /**
+     * Show the section `id` (a `sidebar` view's id: `threads.list`), as its rail button does: as it was left, the sidebar
+     * shown if it was hidden. Throws when it isn't one of this window's sections (the user may have laid it elsewhere).
+     */
+    showSection: (id: string) => {
+      if (!sections.some((s) => s.id === id)) throw new Error(`${id} isn't a section in this window (${sections.map((s) => s.id).join(', ') || 'it has none'})`)
+      showSection(id)
+      if (sidebarHidden) showSidebar(true)
+    },
+    /** The New project dialog, optionally starting on a machine, a folder there, a name and an icon. */
+    newProject: (start: NewProjectStart = {}) => openNewProject(start),
     /** Settings: at a tab (its target, see settings/tabs.ts), or as it was left. */
     openSettings: (at?: string) => {
       if (at !== undefined) setSettingsTarget(at)
@@ -237,6 +253,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [settingsTarget, setSettingsTarget] = useLocalState('settings.target', GENERAL)
   const [settingsAtTab, setSettingsAtTab] = useState(false)
   const [newThread, setNewThread] = useState<NewThreadStart>()
+  const [newProject, setNewProject] = useState<NewProjectStart>()
   const [threadSheet, setThreadSheet] = useState<ShellState['threadSheet']>({ open: false })
   const [sidebarOpen, setSidebarOpen] = useLocalState('sidebar.open', true)
   const [sidebarShownTight, setSidebarShownTight] = useState(false)
@@ -255,6 +272,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [rejections, setRejections] = useState<Record<string, ProviderRejection[] | undefined>>({})
   const onRejections = useCallback((machine: string, list: ProviderRejection[] | undefined) => {
     setRejections((all) => all[machine] === list ? all : { ...all, [machine]: list })
+  }, [])
+  // Every machine's projects (PROJECTS), for what's new among them (`project.created`).
+  const [projectLists, setProjectLists] = useState<Record<string, ProjectInfo[] | undefined>>({})
+  const onProjects = useCallback((machine: string, list: ProjectInfo[] | undefined) => {
+    setProjectLists((all) => all[machine] === list ? all : { ...all, [machine]: list })
   }, [])
   useImageRechecks(threads)
   // One order for the sidebar and everything that walks it (⌘⇧[ ⌘⇧], the navigator): held, a thread started doesn't
@@ -360,7 +382,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // ones are listed, on every machine.
   // What extensions hear of it (`superego.on`): statuses changing, the thread shown, the window's focus.
   useWindowEvents(registry, {
-    machines, threads, rejections, selection,
+    machines, threads, rejections, selection, projects: projectLists,
     hidden: hiddenAll,
     shown: shown ?? (archived?.id === selection?.thread ? archived : undefined) ?? hidden?.find((t) => t.id === selection?.thread),
   })
@@ -371,7 +393,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const exists = (p: Place) => 'settings' in p || ('space' in p ? Boolean(spaceFor(registry, p.space))
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
-    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, projects, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
+    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, projects, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
     section, sections: sectionList, lastSidebar: sectionState.sidebar && sectionList.some((s) => s.id === sectionState.sidebar) ? sectionState.sidebar : sectionList[0]?.id,
     showSection: (id) => { setSettingsOpen(false); setNewThread(undefined); setSections((state) => toSection(state, id, sectionList)) },
     canBack: Boolean(step(history, -1, place, exists)),
@@ -416,6 +438,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     settingsTarget,
     setSettingsTarget,
     openNewThread: (start = {}) => setNewThread(start === false ? undefined : start),
+    openNewProject: (start = {}) => setNewProject(start === false ? undefined : start),
     threadSheet,
     // Closed, it keeps its thread: the sheet still shows it as it slides away.
     openThreadSheet: (open, at) => setThreadSheet((was) => open ? { open, at } : { ...was, open }),
@@ -424,10 +447,10 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSidebarOpen(next.open)
       setSidebarShownTight(next.shownTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, projects, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, history, threadSheet, sectionState, sectionList, space, docked, spaceAgent, spaceTitles, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, projects, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, history, threadSheet, sectionState, sectionList, space, docked, spaceAgent, spaceTitles, registry.version])
   return (
     <Context.Provider value={value}>
-      {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} />)}
+      {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}
       {registry.sidebarFilters.map((entry) => <FilterHost key={filterKey(entry)} entry={entry} onFilter={onFilter} />)}
       <Notifications />
       {children}
@@ -468,9 +491,10 @@ function FilterHost({ entry, onFilter }: { entry: FilterEntry; onFilter(entry: F
 }
 
 /** One threads subscription per machine, kept while it is connected; the last list stays while it isn't. */
-function MachineThreads({ machine, onThreads, onHidden, onRejections }: {
+function MachineThreads({ machine, onThreads, onHidden, onRejections, onProjects }: {
   machine: MachineEntry; onThreads(machine: string, list: ThreadInfo[] | undefined): void; onHidden(machine: string, list: ThreadInfo[] | undefined): void
   onRejections(machine: string, list: ProviderRejection[] | undefined): void
+  onProjects(machine: string, list: ProjectInfo[] | undefined): void
 }) {
   const connected = machine.state === 'connected'
   // What it offers, to follow as it changes: its features and extensions, each at its version.
@@ -480,6 +504,9 @@ function MachineThreads({ machine, onThreads, onHidden, onRejections }: {
   useEffect(() => { if (hidden) onHidden(machine.id, hidden) }, [hidden])
   const rejected = useValue<ProviderRejection[]>(machine, AUTH_REJECTED)
   useEffect(() => { onRejections(machine.id, rejected ?? undefined) }, [rejected])
+  // Its projects, for what's new among them (`project.created`).
+  const projectList = useValue<ProjectInfo[]>(has(machine, 'projects') ? machine : undefined, PROJECTS)
+  useEffect(() => { onProjects(machine.id, Array.isArray(projectList) ? projectList : undefined) }, [projectList])
   // What the machine offers, for the palette and for routing thread actions.
   const registry = useRegistry()
   const { router, extensions } = registry
@@ -516,6 +543,11 @@ function MachineThreads({ machine, onThreads, onHidden, onRejections }: {
 export function useNewThreadDialog() {
   const { newThread, openNewThread } = useShellState()
   return { start: newThread, close: () => openNewThread(false) }
+}
+
+export function useNewProjectDialog() {
+  const { newProject, openNewProject } = useShellState()
+  return { start: newProject, close: () => openNewProject(false) }
 }
 
 /** For the shell: whether Settings is open (a pane beside the rail; a dialog on a phone), and closing it. */

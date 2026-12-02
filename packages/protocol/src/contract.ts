@@ -185,11 +185,15 @@ import type { ExtensionAbout } from './app.ts'
  * 5.47: `threads.list({ mine })` and `profiles.defaultFor`'s `mine` told by the profiles' profile.ts, loaded or not
  * (archived threads' too); `profiles.find(cwd, name)`; `threads.send(…, { from })` signs the message for the agent
  * (`From [title](thread:<id>):`), so callers pass bare words.
+ * 5.48: the window's projects: `ProjectIcon` (an emoji, any of Phosphor's icons by name, or an image its machine sends:
+ * `project.icon`); `useShell()` in `superego/ui` (`showSection(id)`, `newProject(start)`), the `section.show` and
+ * `project.new` window actions, and the `project.created` window event (`first` once); `project.create` and
+ * `project.update` take an `image` sent whole.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.47.0'
+export const EXTENSION_API = '5.48.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

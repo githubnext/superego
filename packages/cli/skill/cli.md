@@ -158,6 +158,11 @@ its projects in step with every machine it reaches; one that was off catches up 
 Settings: `profile`, the profile its new threads start with (a name, or `false` for none; `superego profile default`),
 and those extensions declare (`superego.projectSetting`), edited in the window from its heading's right-click.
 
+In the window, New project (⌘K, or Make it a project on a folder's heading in Threads) makes one of a folder, with a
+name and an icon. A window draws an image icon by asking its machine (`project.icon`: `{ type, data }`, up to 1 MB; a
+repository's image only from its `.superego/`); `project.create` and `project.update` also take an image sent whole
+(`image: { name, data }`, base64), for a window on another machine.
+
 ## Extensions
 
 ```sh

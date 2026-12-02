@@ -104,9 +104,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * PROJECT_SETTINGS values, and `ThreadInfo.project`'s `id` and `icon`. `project-sync`: `project.records`, `project.join`
  * and `project.unjoin`, so a daemon reaching it keeps their projects in step (project-sync.ts), and a project's default
  * profile is its `profile` setting. `profile-ui-extends`: `profile.ui`'s entries are `ProfileUiEntry`s (a profile's UI
- * with that of the profiles it extends), and `profile.module` takes `from`.
+ * with that of the profiles it extends), and `profile.module` takes `from`. `project-icon`: the `project.icon` action, and
+ * `image` on `project.create` and `project.update`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
