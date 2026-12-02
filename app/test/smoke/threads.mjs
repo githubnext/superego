@@ -1,7 +1,38 @@
 // A fresh home: no setup page with a model that works, a first thread with the user's profile UI, typing, skills, a web link in a pane,
 // and a replayed agent that asks, with follow-ups queued meanwhile.
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { join } from 'node:path'
 import { openRow, pageAt, row } from './common.mjs'
+
+/**
+ * Files from disk dropped on the message box: with ⌥ held, their paths typed (the preload's `pathForFile`, which only a
+ * real file on disk has: put in a file field of the test's own through the debugger); without, attached.
+ */
+async function dropFiles(t) {
+  const dir = join(process.env.SUPEREGO_HOME, 'drop here')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'a.txt'), 'dropped\n')
+  await t.run(`document.body.append(Object.assign(document.createElement('input'), { type: 'file', multiple: true, id: 'smoke-drop', hidden: true }))`)
+  // Its own debugger, let go after: the profile area attaches one of its own.
+  const debug = t.contents().debugger
+  debug.attach()
+  const { root } = await debug.sendCommand('DOM.getDocument', {})
+  const { nodeId } = await debug.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '#smoke-drop' })
+  await debug.sendCommand('DOM.setFileInputFiles', { nodeId, files: [join(dir, 'a.txt'), dir] })
+  debug.detach()
+  const drop = (alt) => t.run(`(() => {
+    const files = new DataTransfer()
+    for (const file of document.querySelector('#smoke-drop').files) files.items.add(file)
+    document.querySelector('.composer textarea').dispatchEvent(new DragEvent('drop', { dataTransfer: files, altKey: ${alt}, bubbles: true, cancelable: true }))
+  })()`)
+  await t.type('.composer textarea', 'see')
+  await drop(true)
+  const typed = `see ${JSON.stringify(join(dir, 'a.txt'))} ${JSON.stringify(dir)} `
+  await t.until(`document.querySelector('.composer textarea').value === ${JSON.stringify(typed)} && !document.querySelector('.composer__files .attachment:not(.composer-item)')`, 'paths typed for files dropped with ⌥')
+  await t.run(`document.querySelector('#smoke-drop').remove()`)
+  await t.type('.composer textarea', '')
+}
 
 export default async function threads(t, s) {
   // A model works (the scripted one): first-run setup (setup.test.ts) doesn't show, and counts as done for good (see
@@ -39,6 +70,7 @@ export default async function threads(t, s) {
   await t.until(`document.querySelector('.composer textarea').value === 'try $smoke-skill ' && !document.querySelector('.completions')`, 'skill taken')
   await t.run(`document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
   await t.until(`[...document.querySelectorAll('.attachment--chip')].some((chip) => chip.textContent.includes('smoke-skill'))`, 'skill sent with the message')
+  await dropFiles(t)
 
   // A web link in the thread: the button beside it opens the page in a pane, not the browser, even a page that refuses
   // to be framed (as most sites do).

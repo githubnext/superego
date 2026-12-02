@@ -49,7 +49,7 @@ machine    this computer, or one reached over ssh
 ## Messages
 
 - Attach, drop or paste files. Images go to the model as images; every file is saved on the thread's machine and named
-  to the agent by its path.
+  to the agent by its path. Hold ⌥ while dropping files or folders to type their paths (on this computer) instead.
 - `@` names a thread or a file. `$name` sends a [skill](#skills-and-agentsmd).
 - Files named in a thread (`[[Note]]`, a relative link, `` `src/app.ts` ``) open beside it. `⌘P` opens any file in the
   thread's folder.

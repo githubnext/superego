@@ -1,5 +1,6 @@
 // The box a message is written in, wherever it goes: a thread's composer (composer-view.tsx) and the New thread
-// dialog's prompt. What's typed (the caller keeps it), files to go with it (picked, dropped on it or pasted into it),
+// dialog's prompt. What's typed (the caller keeps it), files to go with it (picked, dropped on it or pasted into it; dropped
+// with ⌥ held, their paths typed instead: dropped-paths.ts),
 // completions extensions offer for the word at the caret (`$co` → a skill, see composer.ts), and one button at its end.
 // Under it, Attach at the left and what the caller adds at the right. On a phone, as Messages has it: Attach a + at the
 // box's leading edge instead, the box a capsule.
@@ -10,6 +11,7 @@ import type { HeldItem } from './composer-items.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import { completionsIn } from './lookups.ts'
 import { readAttachment } from './attachments.ts'
+import { insertWords, sortDrop } from './dropped-paths.ts'
 import { askFor, complete, completing, menuFor, type Completion, type ComposerWhere, type Offered } from './composer.ts'
 import { useNarrow } from './media.ts'
 
@@ -71,6 +73,18 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
       const read = await Promise.all([...list].map(readAttachment))
       setFiles((was) => [...was, ...read])
     } catch (e) { onError((e as Error).message) }
+  }
+  /** Files dropped on it: attached, or with ⌥ held, their paths typed in place of what's selected (where it has them). */
+  const drop = (list: FileList, typePaths: boolean) => {
+    const { paths, attach: rest } = sortDrop([...list], typePaths, window.superego.pathForFile)
+    if (paths.length) {
+      const box = input.current
+      const at = box ? [box.selectionStart, box.selectionEnd] : [text.length, text.length]
+      const next = insertWords(text, at[0]!, at[1]!, paths)
+      setText(next.text)
+      requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.caret, next.caret); setCaret(next.caret) })
+    }
+    if (rest.length) void attach(rest)
   }
 
   // Completing a word as it's typed, as extensions offer: ↑↓ pick, ⇥ or ⏎ takes one (⏎ runs a command), esc leaves the
@@ -164,9 +178,9 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
 
   return (
     <div className={`composer-box ${className} ${dragging ? 'is-dropping' : ''}`}
-      onDragOver={(e) => { if (open && !disabled && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
+      onDragOver={(e) => { if (open && !disabled && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }}
-      onDrop={(e) => { setDragging(false); if (open && !disabled && e.dataTransfer.files.length) { e.preventDefault(); void attach(e.dataTransfer.files) } }}>
+      onDrop={(e) => { setDragging(false); if (open && !disabled && e.dataTransfer.files.length) { e.preventDefault(); drop(e.dataTransfer.files, e.altKey) } }}>
       {children}
       {narrow
         ? (

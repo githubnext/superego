@@ -62,6 +62,11 @@ export type SuperegoBridge = {
    * that can't; in a browser, only to the daemon that served the page.
    */
   channel?(machine: MachineId, kind: string, params: unknown): Promise<BridgeChannel>
+  /**
+   * Where a dropped or picked file is on this computer (Electron's `webUtils.getPathForFile`): a file's or a folder's
+   * path, or `''` for one that isn't on disk (dragged from a web page). Absent in a browser, where there's no path.
+   */
+  pathForFile?(file: File): string
 }
 
 /**

@@ -14,6 +14,7 @@
 - An extension's error after setup (a failed new-project hook) shows under it in Settings and in `superego extensions`.
 - Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
 - A profile that extends another keeps the other's panes and tool rows: no more symlinking its files.
+- Hold ⌥ while dropping files on the message box to type their paths instead of attaching them.
 - Clicking a suggestion sends it right away; right-click one to edit it before sending.
 - A profile that extends another keeps the other's panes and tool rows.
 - Messages from another thread or an extension fold into one line saying whose they are.

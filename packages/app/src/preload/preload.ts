@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { artifactUrl, CHANNEL, type BridgeChannel, type BridgeWebView, type CallResult, type ChannelEvent, type SuperegoBridge, type SuperegoEvent, type WebViewEvent, type WebViewPane, type WebViewPartition } from '../shared/bridge.ts'
 
 /**
@@ -11,6 +11,7 @@ const bridge = {
   call: (machine: string, method: string, params: unknown) => ipcRenderer.invoke(CHANNEL.call, machine, method, params) as Promise<CallResult>,
   machines: () => ipcRenderer.invoke(CHANNEL.machines),
   artifactUrl,
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
   forward: (machine: string, url: string) => ipcRenderer.invoke(CHANNEL.forward, machine, url) as Promise<CallResult>,
   onEvent(listener) {
     listeners.add(listener)
