@@ -67,7 +67,7 @@ export default async function web(t, s) {
   await b.until(`!document.querySelector('.thread-sheet')`, 'the sheet closed')
   // No sidebar and no picker on a phone: the bar stays, with the thread's sheet and Settings, and Settings has the layout
   // to edit (in a browser, in a dialog) back to the defaults.
-  await b.call('app.settings.set', { key: 'app.layout', value: { place: { 'threads.list': null, 'core.picker': null } } }, 'app')
+  await b.call('app.settings.set', { key: 'app.layout', value: { place: { 'threads.list': null, 'projects-sidebar.list': null, 'core.picker': null } } }, 'app')
   await b.until(`Boolean(document.querySelector('.app__mobilebar .app__settings')) && Boolean(document.querySelector('.app__mobilebar button.app__mobiletitle')) && !document.querySelector('.app__mobilebar [aria-label="Threads"]')`, 'a phone with no sidebar keeps its bar and Settings')
   await b.click('.app__mobilebar .app__settings')
   // As iOS's Settings: a list of its tabs, a row opening its page.
