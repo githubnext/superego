@@ -193,6 +193,9 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     })
     mounted.set(key, entry)
     archiveIfDone(key, entry)
+    // Its root's project file looked at, once a run: a repository that holds one is a project.
+    const root = rootOf(entry)
+    if (!host.projects.seen(root)) void host.projects.discover(root).catch((error: Error) => console.error(`Projects: looking at ${root}: ${error.message}`))
     return entry
   }
 
@@ -206,7 +209,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     ...extensions.modelFromOf(id, m.meta),
     ...(m.meta.panes?.length ? { panes: m.meta.panes, ...(m.meta.pane ? { pane: m.meta.pane } : {}) } : {}),
     ...(m.meta.width !== undefined ? { width: m.meta.width } : {}), ...(m.meta.lastWidth !== undefined ? { lastWidth: m.meta.lastWidth } : {}),
-    project: { root: rootOf(m), name: basename(rootOf(m)) },
+    project: projectOf(rootOf(m)),
     ...extensions.factsOf(id, m.meta, without),
     ...extensions.quietOf(id, m.meta, without),
     ...(m.meta.archived ? { archived: true } : {}),
@@ -294,6 +297,11 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
   }
   /** A thread's project, kept since it started (the folder, for a thread there's no record of). */
   const rootOf = (m: Mounted) => m.meta.root ?? m.meta.cwd
+  /** What a thread says of its project: the project with its root among its paths, else the folder. */
+  const projectOf = (root: string): ThreadInfo['project'] => {
+    const project = host.projects.at(root)
+    return project ? { root, name: project.name, id: project.id, ...(project.icon ? { icon: project.icon } : {}) } : { root, name: basename(root) }
+  }
   /** Only an assistant answer makes a thread "done"; the user's own message does not. */
   const lastAnswer = (m: Mounted) => m.live?.run ? undefined : m.lastEntryId
 
@@ -826,8 +834,11 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     }
     // Its project is the checkout (or folder) it starts in; where in it it works is the folder given, unless a hook moves it.
     const checkout = await checkoutOf(dir)
+    const root = checkout?.root ?? dir
+    await host.projects.discover(root).catch((error: Error) => console.error(`Projects: looking at ${root}: ${error.message}`))
+    const project = host.projects.at(root)
     const draft: ThreadDraft = {
-      cwd: dir, root: checkout?.root ?? dir, ...(checkout ? { checkout } : {}), title: title?.trim() ?? '',
+      cwd: dir, root, ...(checkout ? { checkout } : {}), ...(project ? { project } : {}), title: title?.trim() ?? '',
       ...(prompt ? { prompt } : {}), ...(parent ? { parent } : {}), ...(ref && loaded ? { profile: { ref, spec: loaded.spec } } : {}),
       // Its profile's, then what it was started with.
       options: { ...clone(loaded?.spec.options), ...clone(asked) },

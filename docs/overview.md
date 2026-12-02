@@ -27,6 +27,14 @@ machine    this computer, or one reached over ssh
   finishes, fails or waits on a question.
 - **Thread links.** `[title](thread:<id>)` in a message links to a thread; `⌘`-click opens it beside.
 
+## Projects
+
+- **A project** is a name, an icon and settings over one or more folders: `superego project add` in one makes it,
+  and its threads (worktrees included) carry its name and icon. Elsewhere threads work as ever, by folder.
+- **A repository can say it's one**, for everyone who checks it out: a committed `.superego/project.json` with an
+  `id` (and a name, an icon, settings). What you set yourself wins over it. See
+  [Projects](../packages/cli/skill/cli.md#projects).
+
 ## Messages
 
 - Attach, drop or paste files. Images go to the model as images; every file is saved on the thread's machine and named

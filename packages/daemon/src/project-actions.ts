@@ -1,0 +1,70 @@
+// The core's project actions (`project.*`) and live values (PROJECTS, PROJECT_SETTINGS): this machine's projects
+// (projects.ts), as windows, the command line and outside agents use them.
+import { nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project } from '@superego/protocol'
+import { defineAction } from './extension.ts'
+import type { Host } from './host.ts'
+
+export function registerProjects(host: Host) {
+  const { router, projects, folderOf } = host
+  const setProjects = host.values.core(PROJECTS, projects.list() as unknown as Json)
+  const setSettings = host.values.core(PROJECT_SETTINGS, [])
+  // A change to a project changes the threads in it too (their project's name, its icon).
+  const off = [
+    projects.onChange(() => { setProjects(projects.list() as unknown as Json); host.changed() }),
+    projects.onSettingsChange(() => setSettings(projects.settings() as unknown as Json)),
+  ]
+  const id = { id: str() }
+  router.register(defineAction({
+    id: 'project.list', title: 'List projects', expose: ['ui', 'cli', 'outside'],
+    description: "This machine's projects: each one's id, name, icon, remote, settings and paths here. Their project files (.superego/project.json) are read again first.",
+    async run(): Promise<Project[]> {
+      projects.ok()
+      await projects.refresh()
+      return projects.list()
+    },
+  }))
+  router.register(defineAction({
+    id: 'project.get', title: 'Get a project', expose: ['ui', 'cli', 'outside'],
+    description: 'A project, by `id`; or the one a folder (`path`) belongs to, null if none does.',
+    params: obj({ id: opt(str()), path: opt(str()) }),
+    async run({ id, path }): Promise<Project | null> {
+      if (id && path) throw new RpcError('invalid', 'An id, or a path: not both')
+      projects.ok()
+      if (id) { await projects.refresh(); return projects.get(id) }
+      return (await projects.of(folderOf(path))) ?? null
+    },
+  }))
+  router.register(defineAction({
+    id: 'project.create', title: 'New project', expose: ['ui', 'cli'],
+    description: "Make a project of a folder on this machine (`path`; in a repository, its main checkout): named `name` (else its .superego/project.json's, else the folder's), with `icon` (an emoji, an icon's name, or an image's full path). Threads there belong to it.",
+    params: obj({ path: str(), name: opt(str()), icon: opt(str()) }),
+    run: ({ path, name, icon }) => projects.create({ path: folderOf(path), ...(name ? { name } : {}), ...(icon ? { icon } : {}) }),
+  }))
+  router.register(defineAction({
+    id: 'project.update', title: 'Change a project', expose: ['ui', 'cli'],
+    description: "Rename a project (`name`), give it an `icon` (an emoji, an icon's name, or an image's full path; null or empty: none of yours, its project file's if it has one) or change its `settings` (a key set to null: unset). What you set wins over its .superego/project.json.",
+    params: obj({ ...id, name: opt(str()), icon: opt(nullable(str())), settings: opt(obj({}, { open: true })) }),
+    run: ({ id, name, icon, settings }) => projects.update(id, {
+      ...(name !== undefined ? { name } : {}), ...(icon !== undefined ? { icon } : {}), ...(settings ? { settings: settings as Record<string, Json | null> } : {}),
+    }),
+  }))
+  router.register(defineAction({
+    id: 'project.addPath', title: 'Add a path to a project', expose: ['ui', 'cli'],
+    description: 'Add a folder on this machine (`path`; in a repository, its main checkout) to a project: threads there belong to it.',
+    params: obj({ ...id, path: str() }),
+    run: ({ id, path }) => projects.addPath(id, folderOf(path)),
+  }))
+  router.register(defineAction({
+    id: 'project.removePath', title: 'Remove a path from a project', expose: ['ui', 'cli'],
+    description: "Take a path off a project on this machine; threads there are outside any project from then on. Its last path can't go: remove the project instead.",
+    params: obj({ ...id, path: str() }),
+    run: ({ id, path }) => projects.removePath(id, folderOf(path)),
+  }))
+  router.register(defineAction({
+    id: 'project.remove', title: 'Remove a project', expose: ['ui', 'cli'],
+    description: "Remove a project from this machine. Its threads stay, outside any project; a repository's .superego/project.json doesn't make it one again here until it's added back.",
+    params: obj(id),
+    async run({ id }) { await projects.remove(id); return null },
+  }))
+  return () => { for (const stop of off) stop() }
+}

@@ -30,6 +30,8 @@ import { createWindowImages } from './window-images.ts'
 import { serveClient } from './handlers.ts'
 import { context, type DaemonContext, type Host } from './host.ts'
 import { createProfileHost } from './profile-host.ts'
+import { registerProjects } from './project-actions.ts'
+import { Projects } from './projects.ts'
 import { loginEnvReader, type LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
 import { Allowances, provideSdk } from './profiles.ts'
@@ -167,6 +169,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     profileSources: new ProfileSources(options.dataDir),
     allowances: new Allowances(options.dataDir),
     profileKeys: new Map(),
+    projects: await Projects.open(options.dataDir),
     setupTimeout,
     inTime: setupTimeout < 1000 ? `${setupTimeout}ms` : `${Math.round(setupTimeout / 1000)}s`,
   }
@@ -221,6 +224,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   }), host.router)
   daemonLife.add(() => relay.close())
   const { outsideMayStart } = registerCoreActions(host, { harness, machine, threads, files, relay })
+  daemonLife.add(registerProjects(host))
 
   // The core's own, then the bundled ones: for the daemon's life, each giving every thread its agent parts unless the
   // thread goes without it.

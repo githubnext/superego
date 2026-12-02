@@ -99,7 +99,7 @@ superego.thread<{ path: string; branch: string }>({   // the state its starting 
 
 | Hook | When | May |
 |---|---|---|
-| `starting(draft)` | a thread is being made | return `{ cwd, state }` (work elsewhere: a worktree), or throw to refuse. `draft.options`: its profile's `options`, then `thread.start`'s, by extension. Each sees the draft as the last left it |
+| `starting(draft)` | a thread is being made | return `{ cwd, state }` (work elsewhere: a worktree), or throw to refuse. `draft.options`: its profile's `options`, then `thread.start`'s, by extension. `draft.project` (API ^5.41): its project, if it starts in one. Each sees the draft as the last left it |
 | `abandoned(draft, state)` | a later `starting` refused, or making it failed | undo (told in reverse) |
 | `started` | it exists | |
 | `turnStart`, `turnEnd` | around each run (not each message: steered or queued messages are part of the run) | never holds up a run. A run resumed after a restart gets only `turnEnd`; one that ended while the daemon was down gets neither |

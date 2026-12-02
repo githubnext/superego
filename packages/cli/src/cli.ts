@@ -28,7 +28,7 @@ import {
 import { appEnv, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
-  type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
+  PROJECT_FILE, projectIconKind, type Project, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
 } from '@superego/protocol'
 
 export type CliOptions = {
@@ -825,6 +825,101 @@ async function defaultProfileCommand(name: string | undefined, values: { user?: 
   })
 }
 
+/** What a project is, in a line: its icon and name, its id, its paths here. */
+const sayProject = (p: Project) => `${p.icon && projectIconKind(p.icon) !== 'image' ? `${p.icon} ` : ''}${p.name} (${p.id})`
+
+/**
+ * `project …`: this machine's projects. One is named by id, name or (on this computer) a folder in it; unnamed, the
+ * one you're in.
+ */
+async function projectCommand(sub: string | undefined, rest: string[], values: { machine?: string; name?: string; icon?: string; reset?: boolean }) {
+  const machine = resolveMachine(values.machine)
+  const run = (id: string, params: Record<string, unknown>) => on(machine, (call) => call('action.run', { id, params, exposure: 'cli' }))
+  const here = !machine.config
+  /** A folder as given: from here, on this computer; as it is, on another. */
+  const folder = (dir: string) => here ? resolve(dir) : dir
+  /** The project `ref` names (id, name, or a folder in it), else the one you're in. */
+  async function project(ref: string | undefined): Promise<Project> {
+    if (!ref) {
+      if (!here) throw new RpcError('usage', `Name the project (its id or name) on ${machine.label}: ${app.id} project list -m ${machine.label}`)
+      const found = await run('project.get', { path: process.cwd() }) as Project | null
+      if (!found) throw new RpcError('not_found', `${process.cwd()} isn't in a project`, { hint: `Make one: ${app.id} project add` })
+      return found
+    }
+    const list = await run('project.list', {}) as Project[]
+    const byId = list.find((p) => p.id === ref)
+    if (byId) return byId
+    const named = list.filter((p) => p.name.toLowerCase() === ref.toLowerCase())
+    if (named.length === 1) return named[0]!
+    if (named.length > 1) throw new RpcError('invalid', `${named.length} projects are called ${ref}: name one by its id (${named.map((p) => p.id).join(', ')})`)
+    if (here && existsSync(ref)) {
+      const at = await run('project.get', { path: resolve(ref) }) as Project | null
+      if (at) return at
+    }
+    throw new RpcError('not_found', `No project ${ref}`, { hint: `See ${app.id} project list` })
+  }
+  /** One argument, or two: the project (optional) and what's said of it. */
+  const pair = (what: string): [string | undefined, string] => {
+    if (!rest.length || rest.length > 2) throw new RpcError('usage', `${app.id} project ${sub} [project] <${what}>`)
+    return rest.length === 2 ? [rest[0], rest[1]!] : [undefined, rest[0]!]
+  }
+  const done = (p: Project, said: string) => print(p, () => console.log(said))
+  if (!sub || sub === 'list') {
+    const list = await run('project.list', {}) as Project[]
+    return print(list, () => {
+      if (!list.length) return console.log(`No projects${here ? '' : ` on ${machine.label}`}. Make one: ${app.id} project add [dir]`)
+      table(list.map((p) => [p.icon && projectIconKind(p.icon) !== 'image' ? p.icon : '', p.name, p.id, p.paths.join(', '), p.remote ?? '']))
+    })
+  }
+  if (sub === 'add') {
+    if (rest.length > 1) throw new RpcError('usage', `${app.id} project add [dir] [--name <name>] [--icon <icon>]`)
+    const path = rest[0] ? folder(rest[0]) : here ? process.cwd() : undefined
+    if (!path) throw new RpcError('usage', `Name the folder on ${machine.label}: ${app.id} project add <dir> -m ${machine.label}`)
+    const icon = values.icon && here && existsSync(values.icon) ? resolve(values.icon) : values.icon
+    const made = await run('project.create', { path, ...(values.name ? { name: values.name } : {}), ...(icon ? { icon } : {}) }) as Project
+    return done(made, `Made ${sayProject(made)}: ${made.paths.join(', ')}${made.repo ? ` (from its ${PROJECT_FILE})` : ''}`)
+  }
+  if (sub === 'rename') {
+    const [ref, name] = pair('name')
+    const p = await project(ref)
+    return done(await run('project.update', { id: p.id, name }) as Project, `Renamed ${p.name} to ${name}`)
+  }
+  if (sub === 'icon') {
+    if (values.reset) {
+      if (rest.length > 1) throw new RpcError('usage', `${app.id} project icon [project] --reset`)
+      const p = await project(rest[0])
+      const now = await run('project.update', { id: p.id, icon: null }) as Project
+      return done(now, now.icon ? `${now.name}'s icon is its ${PROJECT_FILE}'s again: ${now.icon}` : `${now.name} has no icon now`)
+    }
+    const [ref, given] = pair('emoji | icon name | image')
+    const p = await project(ref)
+    const icon = here && projectIconKind(given) === 'image' ? resolve(given) : given
+    const now = await run('project.update', { id: p.id, icon }) as Project
+    return done(now, `${now.name}'s icon: ${now.icon}`)
+  }
+  if (sub === 'path') {
+    const [verb, ...args] = rest
+    if (!verb || verb === 'list') {
+      const p = await project(args[0])
+      return print(p.paths, () => { for (const path of p.paths) console.log(`${path}${path === p.repo ? `  (${PROJECT_FILE})` : ''}`) })
+    }
+    if (verb !== 'add' && verb !== 'rm') throw new RpcError('usage', `${app.id} project path [add|rm] [project] <dir>`)
+    if (!args.length || args.length > 2) throw new RpcError('usage', `${app.id} project path ${verb} [project] <dir>`)
+    const [ref, dir] = args.length === 2 ? [args[0], args[1]!] : [undefined, args[0]!]
+    const p = await project(ref)
+    const path = folder(dir)
+    const now = await run(verb === 'add' ? 'project.addPath' : 'project.removePath', { id: p.id, path }) as Project
+    return done(now, `${now.name}'s paths${here ? '' : ` on ${machine.label}`}: ${now.paths.join(', ')}`)
+  }
+  if (sub === 'rm' || sub === 'remove') {
+    if (rest.length > 1) throw new RpcError('usage', `${app.id} project rm [project]`)
+    const p = await project(rest[0])
+    await run('project.remove', { id: p.id })
+    return print({ removed: p.id }, () => console.log(`Removed ${sayProject(p)}${machine.config ? ` from ${machine.label}` : ''}. Its threads stay, outside any project`))
+  }
+  throw new RpcError('usage', `Unknown: ${app.id} project ${sub}`)
+}
+
 /** A source as given here: a folder as a path from here made absolute (the daemon has no "here"); git ones and `~/…` as they are. */
 const sourceHere = (source: string) => /^(git:|https?:\/\/|~(\/|$))/.test(source) || isAbsolute(source) ? source : resolve(source)
 
@@ -1186,7 +1281,7 @@ async function main() {
   const core = {
     machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
     user: { type: 'boolean' }, archived: { type: 'boolean' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
-    all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' },
+    all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' }, icon: { type: 'string' },
     start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
     wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
     'base-url': { type: 'string' }, key: { type: 'string' }, model: { type: 'string', multiple: true },
@@ -1215,6 +1310,7 @@ async function main() {
     case 'unread': return unreadCommand(values.machine, Boolean(values.count))
     case 'new': case 'start': return startThread({ dir: rest[0], machine: values.machine, prompt: values.prompt, profile: values.profile, worktree: values.worktree, open: false })
     case 'profile': return profileCommand(rest[0], rest.slice(1), values)
+    case 'project': return projectCommand(rest[0], rest.slice(1), values)
     case 'extensions': return extensionsCommand(values)
     case 'extension': return extensionCommand(rest[0], rest.slice(1), values)
     case 'read': return readCommand(rest[0], values)

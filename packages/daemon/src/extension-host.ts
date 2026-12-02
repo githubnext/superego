@@ -27,7 +27,7 @@ import { openJsonFile } from './json-file.ts'
  * an extension's method can't be shadowed by the core's, nor its settings mixed in with them. A test keeps it in step.
  */
 export const RESERVED = new Set([
-  'action', 'agent', 'app', 'artifact', 'auth', 'core', 'daemon', 'extension', 'extensions', 'file', 'hello', 'image', 'model', 'pane', 'profile', 'profiles',
+  'action', 'agent', 'app', 'artifact', 'auth', 'core', 'daemon', 'extension', 'extensions', 'file', 'hello', 'image', 'model', 'pane', 'profile', 'profiles', 'project', 'projects',
   'providers', 'secrets', 'settings', 'setup', 'thread', 'threads', 'unwatch', 'value', 'view', 'watch', 'web',
   // Its own settings sections besides.
   'outside', 'onboarding',
@@ -778,6 +778,28 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         host.profileKeys.set(key, entry)
         note('profile keys', key)
         undo(() => { if (host.profileKeys.get(key) === entry) host.profileKeys.delete(key) }, 'a profile key')
+      },
+      projectSetting(setting) {
+        life.live(`the project setting ${setting.key}`)
+        undo(host.projects.declareSetting(extension.name, setting), 'a project setting')
+        note('project settings', setting.key)
+      },
+      projects: {
+        list: () => host.projects.list(),
+        get: (id) => host.projects.get(id),
+        of: (dir) => host.projects.of(dir),
+        update: (id, patch) => host.projects.update(id, patch),
+        onCreated(listener) {
+          life.live('a new project listener')
+          undo(host.projects.onCreated((project) => {
+            try {
+              const done = listener(project) as unknown
+              if (done instanceof Promise) done.catch((error: unknown) => console.error(`Extension ${extension.name}: onCreated failed:`, error))
+            } catch (error) {
+              console.error(`Extension ${extension.name}: onCreated failed:`, error)
+            }
+          }), 'a new project listener')
+        },
       },
       status(contribute) { own(contributors, contribute, 'a status'); note('status', 'a status') },
       beforeSend(transform) { own(transforms, transform, 'a send transform'); note('beforeSend', 'a send transform') },

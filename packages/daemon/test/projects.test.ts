@@ -1,0 +1,215 @@
+// Projects (projects.ts): made explicitly, or a repository with a committed .superego/project.json; the user's own
+// record over that file; a thread's project by its root; the actions, the live value, and the daemon SDK.
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { defineApp, normalizeRemote, obj, projectIconKind, PROJECT_SETTINGS, PROJECTS, PROTOCOL_VERSION, str, type Project, type ProjectSettingInfo, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension } from '../src/index.ts'
+import { until } from './until.ts'
+
+for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
+
+const SUPEREGO = defineApp({ name: 'superego', id: 'superego' })
+let dir: string
+let home: string
+let repo: string
+
+const open = async (extensions: DaemonExtension[] = []) => {
+  process.env.SUPEREGO_MODEL = 'faux'
+  const daemon = await openDaemon({ app: SUPEREGO, dataDir: home, defaultCwd: dir, extensions })
+  const server = await listen(daemon, join(home, 'superego.sock'))
+  const { peer, socket } = await connectSocket(join(home, 'superego.sock'))
+  await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
+  return { peer, close: async () => { socket.destroy(); server.close(); await daemon.close() } }
+}
+const run = <T = unknown>(peer: RpcPeer, id: string, params: Record<string, unknown> = {}) => peer.call<T>('action.run', { id, params })
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' })
+const repoFile = (root: string, file: Record<string, unknown>) => {
+  mkdirSync(join(root, '.superego'), { recursive: true })
+  writeFileSync(join(root, '.superego', 'project.json'), JSON.stringify(file))
+}
+const projectOf = async (peer: RpcPeer, cwd: string) => (await peer.call<ThreadInfo>('thread.start', { cwd })).project
+
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), 'sg-pr-')))
+  home = join(dir, 'home')
+  repo = join(dir, 'acme')
+  mkdirSync(join(repo, 'src'), { recursive: true })
+  execFileSync('git', ['init', '-q', repo])
+})
+afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
+
+it('makes a project of a folder, keeps it, and gives its threads its id, name and icon', async () => {
+  git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git')
+  const plain = join(dir, 'notes')
+  mkdirSync(plain)
+  let { peer, close } = await open()
+
+  // Outside any project: as before, by folder.
+  expect(await projectOf(peer, join(repo, 'src'))).toEqual({ root: repo, name: 'acme' })
+  expect(await run(peer, 'project.list')).toEqual([])
+
+  // Made from a folder in the repository: its main checkout, its remote.
+  const made = await run<Project>(peer, 'project.create', { path: join(repo, 'src'), name: 'Acme', icon: '🚀' })
+  expect(made).toMatchObject({ name: 'Acme', icon: '🚀', remote: 'github.com/acme/acme', paths: [repo], settings: {} })
+  expect(made.repo).toBeUndefined()
+  await expect(run(peer, 'project.create', { path: repo })).rejects.toMatchObject({ kind: 'exists' })
+  expect(await projectOf(peer, join(repo, 'src'))).toEqual({ root: repo, name: 'Acme', id: made.id, icon: '🚀' })
+  expect(await run(peer, 'project.get', { path: join(repo, 'src') })).toMatchObject({ id: made.id })
+  expect(await run(peer, 'project.get', { path: plain })).toBeNull()
+
+  // A worktree's thread is the main checkout's, so the project's.
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'first')
+  git(repo, 'worktree', 'add', '-q', join(dir, 'acme-wt'))
+  expect((await projectOf(peer, join(dir, 'acme-wt'))).id).toBe(made.id)
+
+  // Renamed, an icon by name, a path more, and back.
+  await run(peer, 'project.update', { id: made.id, name: 'Acme Inc', icon: 'rocket-launch', settings: { anything: 1 } })
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: repo })
+  expect(thread.project).toEqual({ root: repo, name: 'Acme Inc', id: made.id, icon: 'rocket-launch' })
+  expect((await run<Project>(peer, 'project.addPath', { id: made.id, path: plain })).paths).toEqual([repo, plain])
+  expect((await projectOf(peer, plain)).id).toBe(made.id)
+  expect((await run<Project>(peer, 'project.removePath', { id: made.id, path: plain })).paths).toEqual([repo])
+  await expect(run(peer, 'project.removePath', { id: made.id, path: repo })).rejects.toMatchObject({ kind: 'invalid' })
+
+  // Kept across a restart, in projects.json.
+  await close()
+  ;({ peer, close } = await open())
+  const kept = JSON.parse(await readFile(join(home, 'projects.json'), 'utf8')) as { projects: { id: string; name: string }[] }
+  expect(kept.projects).toMatchObject([{ id: made.id, name: 'Acme Inc', paths: [repo], settings: { anything: 1 } }])
+  expect((await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === thread.id)?.project).toMatchObject({ id: made.id, name: 'Acme Inc' })
+
+  // Removed: its threads stay, outside any project.
+  await run(peer, 'project.remove', { id: made.id })
+  expect(await run(peer, 'project.list')).toEqual([])
+  expect((await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === thread.id)?.project).toEqual({ root: repo, name: 'acme' })
+  await expect(run(peer, 'project.get', { id: made.id })).rejects.toMatchObject({ kind: 'not_found' })
+  await close()
+})
+
+it("takes a repository with a committed project file for a project, the user's own record over the file", async () => {
+  repoFile(repo, { id: 'acme-team', name: 'Acme', icon: 'icon.svg', settings: { lead: true, profile: 'lead' } })
+  writeFileSync(join(repo, '.superego', 'icon.svg'), '<svg/>')
+  const { peer, close } = await open()
+
+  // Seen where a thread starts: its id is the file's, its name and icon (by its full path) the file's.
+  const project = await projectOf(peer, join(repo, 'src'))
+  expect(project).toEqual({ root: repo, name: 'Acme', id: 'acme-team', icon: join(repo, '.superego', 'icon.svg') })
+  const [listed] = await run<Project[]>(peer, 'project.list')
+  expect(listed).toMatchObject({ id: 'acme-team', name: 'Acme', paths: [repo], repo, settings: { lead: true, profile: 'lead' } })
+
+  // The user's rename, icon and settings win; the file is left as it is.
+  await run(peer, 'project.update', { id: 'acme-team', name: 'Mine', icon: '🦊', settings: { lead: false } })
+  repoFile(repo, { id: 'acme-team', name: 'Acme 2', icon: 'icon.svg', settings: { lead: true, profile: 'other' } })
+  expect(await run(peer, 'project.get', { id: 'acme-team' })).toMatchObject({ name: 'Mine', icon: '🦊', settings: { lead: false, profile: 'other' } })
+  expect(JSON.parse(await readFile(join(repo, '.superego', 'project.json'), 'utf8')).name).toBe('Acme 2')
+  // An icon of the user's unset: the file's again.
+  expect(await run(peer, 'project.update', { id: 'acme-team', icon: null })).toMatchObject({ icon: join(repo, '.superego', 'icon.svg') })
+
+  // Removed: not taken for one again where its file is, until added back.
+  await run(peer, 'project.remove', { id: 'acme-team' })
+  expect((await projectOf(peer, repo)).id).toBeUndefined()
+  expect(await run(peer, 'project.list')).toEqual([])
+  expect(await run(peer, 'project.create', { path: repo })).toMatchObject({ id: 'acme-team', name: 'Acme 2', repo })
+
+  // A second checkout of it joins the project by its id.
+  const other = join(dir, 'acme-2')
+  mkdirSync(other)
+  execFileSync('git', ['init', '-q', other])
+  repoFile(other, { id: 'acme-team' })
+  expect((await projectOf(peer, other)).id).toBe('acme-team')
+  expect((await run<Project>(peer, 'project.get', { id: 'acme-team' })).paths).toEqual([repo, other])
+  await close()
+})
+
+it('refuses a project file that is wrong, saying why', async () => {
+  repoFile(repo, { id: '!', name: 'Bad' })
+  const { peer, close } = await open()
+  expect((await projectOf(peer, repo)).id).toBeUndefined()
+  await expect(run(peer, 'project.get', { path: repo })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('its id must be') })
+  await expect(run(peer, 'project.create', { path: repo })).rejects.toMatchObject({ kind: 'invalid' })
+  await close()
+})
+
+it("keeps an image icon in the project's own folder", async () => {
+  const image = join(dir, 'logo.png')
+  writeFileSync(image, 'png')
+  const { peer, close } = await open()
+  const made = await run<Project>(peer, 'project.create', { path: repo, icon: image })
+  expect(made.icon).toBe(join(home, 'projects', made.id, 'icon.png'))
+  expect(await readFile(made.icon!, 'utf8')).toBe('png')
+  await expect(run(peer, 'project.update', { id: made.id, icon: 'logo.png' })).rejects.toMatchObject({ kind: 'invalid' })
+  await run(peer, 'project.remove', { id: made.id })
+  expect(existsSync(join(home, 'projects', made.id))).toBe(false)
+  await close()
+})
+
+it('tells windows the projects as they change', async () => {
+  const { peer, close } = await open()
+  const watched = await peer.call<{ sub: string; value: unknown }>('value.watch', { key: PROJECTS })
+  let now = watched.value as Project[]
+  peer.on('value.changed', (p: { sub: string; value: unknown }) => { if (p.sub === watched.sub) now = p.value as Project[] })
+  expect(now).toEqual([])
+  const made = await run<Project>(peer, 'project.create', { path: repo })
+  await until(async () => now.length === 1 && now[0]!.name === 'acme')
+  await run(peer, 'project.update', { id: made.id, name: 'Renamed' })
+  await until(async () => now[0]?.name === 'Renamed')
+  await close()
+})
+
+it("gives extensions the projects, new ones as they're made, and settings of their own", async () => {
+  let api: DaemonApi | undefined
+  const created: string[] = []
+  const lead = defineDaemonExtension({
+    name: 'lead', version: '1.0.0', api: '^5.41',
+    setup(superego) {
+      api = superego
+      superego.projectSetting({ key: 'lead', title: 'Lead thread', schema: obj({ profile: str() }) })
+      superego.projects.onCreated((project) => { created.push(project.id) })
+      superego.thread({ starting: (draft) => { if (draft.project) created.push(`started in ${draft.project.name}`) } })
+    },
+  })
+  const { peer, close } = await open([lead])
+  const settings = await peer.call<{ value: ProjectSettingInfo[] }>('value.watch', { key: PROJECT_SETTINGS })
+  expect(settings.value).toMatchObject([{ key: 'lead', title: 'Lead thread', extension: 'lead' }])
+  expect(() => api!.projectSetting({ key: 'profile', title: 'x', schema: str() })).toThrow(/core's own/)
+
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  expect(created).toEqual([made.id])
+  expect(api!.projects.list().map((p) => p.id)).toEqual([made.id])
+  expect((await api!.projects.of(join(repo, 'src')))?.id).toBe(made.id)
+
+  // Its setting checked against its schema; others' taken as they are.
+  await expect(run(peer, 'project.update', { id: made.id, settings: { lead: { profile: 3 } } })).rejects.toMatchObject({ kind: 'invalid_params' })
+  expect((await api!.projects.update(made.id, { settings: { lead: { profile: 'lead' }, other: 'x' } })).settings).toEqual({ lead: { profile: 'lead' }, other: 'x' })
+  expect(api!.projects.get(made.id).settings).toEqual({ lead: { profile: 'lead' }, other: 'x' })
+  await peer.call('thread.start', { cwd: repo })
+  expect(created).toContain('started in Acme')
+  await close()
+})
+
+it('reads icons and remotes as projects keep them', () => {
+  expect(projectIconKind('🚀')).toBe('emoji')
+  expect(projectIconKind('rocket-launch')).toBe('name')
+  expect(projectIconKind('icon.png')).toBe('image')
+  expect(projectIconKind('/Users/me/logo.svg')).toBe('image')
+  for (const url of ['git@github.com:mikker/superego.git', 'https://github.com/mikker/superego.git', 'ssh://git@GitHub.com:22/mikker/superego/', 'https://user:token@github.com/mikker/superego']) {
+    expect(normalizeRemote(url)).toBe('github.com/mikker/superego')
+  }
+  expect(normalizeRemote('/srv/git/acme.git')).toBeUndefined()
+  expect(normalizeRemote('file:///srv/git/acme.git')).toBeUndefined()
+})
+
+it("says what's wrong with projects.json, and saves nothing over it", async () => {
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, 'projects.json'), '{ nope')
+  const { peer, close } = await open()
+  await expect(run(peer, 'project.list')).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining("isn't JSON") })
+  await expect(run(peer, 'project.create', { path: repo })).rejects.toMatchObject({ kind: 'invalid' })
+  expect((await projectOf(peer, repo)).id).toBeUndefined()
+  expect(await readFile(join(home, 'projects.json'), 'utf8')).toBe('{ nope')
+  await close()
+})

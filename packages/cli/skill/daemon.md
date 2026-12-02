@@ -130,6 +130,7 @@ only to its own threads.
 | `agentKind({ name, runner, menu?, profile?, describe? })` | (API ^5.3) a kind of agent: see [below](#a-kind-of-agent) |
 | `complete({ thread?, tier?, system, prompt, maxTokens?, signal?, timeout? })` | (API ^5.33) ask a model once, outside any turn (the thread sees nothing): `{ text, model, truncated }`. `tier: 'quick'` (the default) runs on the user's Quick model, else a light model (Haiku, Flash, mini) of the thread's provider, else the thread's own; `'thread'` on the thread's own (none given: the machine's default). Cut off by `signal`, teardown, or `timeout` (60s quick, 180s thread); rejects with an `RpcError` whose `kind` says why: `cancelled`, `timeout`, `no_model`, `scripted` (a test's replayed model), `rejected`, `model_failed` |
 | `profileKey(key, { check?, merge?, brings?, title? })` | a profile key of its own (`mcpServers` is mcp-servers'), camelCase, not the core's. `check(value)` says why a value won't do (the load fails); `merge(base, own)` for `extends` (default: own replaces); `brings(value)` names what it brings (`profile.list`'s `brings`, by `title`). Read it as `agentParts`' `profile.spec[key]` or `starting`'s `draft.profile.spec[key]`. Bundled only |
+| `projectSetting({ key, title, description?, schema })` | (API ^5.41) a project setting of its own (camelCase; not the core's `profile` or `worktrees`): `project.update` checks a value against `schema` (`obj`, `str`, …); the window lists them (the `project.settings` value). Read it from a project's `settings` |
 
 ### Settings, secrets and files
 
@@ -143,6 +144,17 @@ only to its own threads.
 | `dataDir`, `agentsDir` | the data folder (`~/.superego`); the agents' folder (`~/.agents`, or `SUPEREGO_AGENTS`): `skills/`, `AGENTS.md` |
 | `images.fit(image, limits?)` | (API ^5.12) an image (`{ data, mimeType }`, base64) fitted within `{ maxWidth, maxHeight, maxBytes, jpegQuality }` (unset: 2000×2000, 4.5 MB, 80), as the core fits what it sends a model: as it is when it fits, else scaled down and encoded again (PNG, then JPEG at falling qualities). `{ data, mimeType, resized? }`, or undefined when it can't be. On a worker |
 | `loginEnv()` | (API ^5.11) the user's login shell's environment (`zsh -ilc`: their `~/.zshrc`'s keys, the PATH with mise's, Homebrew's and npm's programs), which a daemon started from the Dock lacks: `{ env }`, or `{ error }` when the shell didn't answer. Read once by the daemon; a failed read is tried again by the next to ask |
+
+### Projects
+
+| | |
+|---|---|
+| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, paths, repo?, createdAt, updatedAt }`; `get` throws `not_found` |
+| `projects.of(dir)` | the project a folder belongs to (its repository's main checkout, else the folder, among a project's paths), or undefined |
+| `projects.update(id, { name?, icon?, settings? })` | rename it, give it an icon (an emoji, an icon's name, or an image's full path; null: none of the user's), set settings (a key null: unset). Over its `.superego/project.json`, which stays as it is |
+| `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`); not one found by its project file |
+
+A `starting` hook's draft has `project` when the thread starts in one. See [Projects](cli.md#projects).
 
 ### Machines, sign-in and the rest
 

@@ -12,6 +12,7 @@ import type { DaemonOptions } from './daemon.ts'
 import type { LoginEnv } from './login-env.ts'
 import type { Allowances, ProfileKeys, ProfileRef } from './profiles.ts'
 import type { ProfileSources } from './profile-sources.ts'
+import type { Projects } from './projects.ts'
 import type { Values } from './values.ts'
 
 /** The context the daemon's own work runs in: none of it is cancelled from outside. */
@@ -149,6 +150,8 @@ export type Host = {
   allowances: Allowances
   /** The keys extensions own in profiles (`superego.profileKey`). */
   profileKeys: ProfileKeys
+  /** This machine's projects (projects.ts). */
+  projects: Projects
   /** How long an extension's setup (or a profile's modules loading) may take, in ms, and that said in words. */
   setupTimeout: number
   inTime: string

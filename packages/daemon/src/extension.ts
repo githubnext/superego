@@ -11,7 +11,7 @@
 // refused, and its live values' `set` and `update` do nothing.
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superego/protocol'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageSite, Pane, SettingsSnapshot, Static, ThreadInfo } from '@superego/protocol'
+import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageSite, Pane, Project, SettingsSnapshot, Static, ThreadInfo } from '@superego/protocol'
 import type { SectionSpec } from '@superego/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
@@ -173,6 +173,8 @@ export type ThreadDraft = {
   root: string
   /** The repository the asked-for folder is in: its checkout's top, and the main checkout. */
   checkout?: { top: string; root: string }
+  /** (API ^5.41) The project `root` is a path of, if it's one's. */
+  project?: Project
   title: string
   prompt?: string
   /** The thread starting it. */
@@ -536,6 +538,27 @@ export type DaemonApi = {
    * only; for profiles loaded while it's set up.
    */
   profileKey(key: string, spec: ProfileKey): void
+  /**
+   * (API ^5.41) A project setting of this extension's own (`lead`, say: a word in camelCase, not the core's `profile`
+   * or `worktrees`): what it's called (`title`, `description`) and the JSON schema its value takes, which
+   * `project.update` checks it against. Read it from a project's `settings` (`projects.get`, a `starting` hook's
+   * `draft.project`). Gone with the extension.
+   */
+  projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema }): void
+  /**
+   * (API ^5.41) This machine's projects: those the user made (New project, `superego project add`) and repositories
+   * with a committed `.superego/project.json`. `get` refuses one that isn't (`not_found`); `of` finds the one a folder
+   * belongs to (its repository's main checkout, else the folder, among a project's paths); `update` renames it, gives
+   * it an icon, or sets its settings (null: unset), as `project.update` does. `onCreated` hears each one made on this
+   * machine (not one found by its project file), for as long as the extension is set up.
+   */
+  projects: {
+    list(): Project[]
+    get(id: string): Project
+    of(dir: string): Promise<Project | undefined>
+    update(id: string, patch: { name?: string; icon?: string | null; settings?: Record<string, Json | null> }): Promise<Project>
+    onCreated(listener: (project: Project) => void | Promise<void>): void
+  }
   /** Say a thread needs the user (it shows as blocked) while `contribute` returns something for it. */
   status(contribute: (threadId: string) => StatusContribution | undefined): void
   /** Something `status` depends on changed: recompute and tell clients. */

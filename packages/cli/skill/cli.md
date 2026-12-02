@@ -70,6 +70,9 @@ superego actions log                            # the latest runs, from anywhere
 | `profile.list` `cwd? user?`, `profile.allow` `cwd? name?` | `user`: yours only |
 | `profile.default` `cwd?`, `profile.setDefault` `project profile? noProfile?` | the profile new threads in a folder start with, and whose choice it is; pick a project's (neither: unpick). Yours is the `profile.default` setting |
 | `profile.sources`, `profile.install` `source`, `profile.remove` `source`, `profile.update` `source?` | profile sources (`install` is the user's consent) |
+| `project.list`, `project.get` `id? path?` | this machine's projects; one by id, or the one a folder belongs to (null: none) |
+| `project.create` `path name? icon?`, `project.update` `id name? icon? settings?` | make a project of a folder; rename it, give it an icon (null: none), set its settings (a key null: unset) |
+| `project.addPath` `id path`, `project.removePath` `id path`, `project.remove` `id` | its paths on this machine; remove it (its threads stay, outside any project) |
 | `ego.ask` `prompt?` | ask Ego, Superego's own agent (one hidden thread per machine) |
 | `ego.clear` | empty Ego's thread |
 
@@ -91,7 +94,7 @@ superego mcp -m <machine>                       # one server per machine
 - Each action exposed to `outside` is a tool named for its id with `_` for `.` (`thread_start`), its schema the
   action's. It runs with `exposure: 'outside'` (`superego actions log` shows it so).
 - Exposed: `thread.send`, `thread.stop`, `thread.rename`, `thread.archive`, `thread.unarchive`, `pane.open`,
-  `profile.list`, `profile.default`, `ego.ask`, and `thread.start` once the machine allows it:
+  `profile.list`, `profile.default`, `project.list`, `project.get`, `ego.ask`, and `thread.start` once the machine allows it:
   `superego settings set outside.startThreads true` (Settings → Outside agents → Can start threads; off by default).
 - Its own tools: `thread_list` (`archived?`) and `thread_read` (`thread wait?`; Ego's thread too).
 - Nothing that changes settings, signs in, allows a profile, writes files or restarts the daemon. An extension's action
@@ -121,6 +124,31 @@ superego profile sources            # each source, its state and profiles
 Allowing is the user's consent. From an agent's shell (marked by `SUPEREGO_THREAD`), `profile allow`,
 `profile allow-ui`, `machines trust`, `web pair` and every `consent` action are refused: tell the user what to allow
 and where.
+
+## Projects
+
+```sh
+superego project                          # this machine's projects: icon, name, id, paths, remote
+superego project add [dir] [--name N] [--icon I]   # make one of a folder (in a repository: its main checkout)
+superego project rename [project] <name>  # a project by id, name or a folder in it; default: the one you're in
+superego project icon [project] <icon>    # an emoji, an icon's name (rocket-launch) or an image file; --reset: none
+superego project path [add|rm] [project] <dir>     # its paths on this machine
+superego project rm [project]             # remove it here; its threads stay, outside any project
+```
+
+A project is a name, an icon and settings over one or more folders (paths). A thread belongs to the project whose path
+is its root: its repository's main checkout (worktrees included), else its folder; `ThreadInfo.project` then has the
+project's `id`, `name` and `icon`. Threads anywhere else work as ever, by folder. Projects are only ever made on
+purpose, except a repository whose root has a committed `.superego/project.json`, which is one wherever it's checked
+out, by its id:
+
+```json
+{ "id": "acme-web", "name": "Acme", "icon": "icon.svg", "settings": { "lead": { "profile": "lead" } } }
+```
+
+Its icon image is a path from `.superego/`. What the user sets (rename, icon, settings) wins over the file, which stays
+as it is. Each machine keeps its own in `~/.superego/projects.json`, an icon image of the user's in
+`~/.superego/projects/<id>/`.
 
 ## Extensions
 

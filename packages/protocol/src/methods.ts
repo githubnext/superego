@@ -83,9 +83,10 @@ export const linkTo = (thread: Pick<ThreadInfo, 'id' | 'title'>) => `[${thread.t
  * `relay.as` method, so a call passed on from another machine is refused the user's consent as its caller is there. `file-create`: the
  * `file.create` action. `default-profile`: the `profile.default` and `profile.setDefault` actions, the
  * `profile.default` setting, the PROJECT_PROFILES value, and `noProfile` on `thread.start` and `thread.setProfile`. `pages`: it reads a client's `hello.features`, and may call a client that offers `pages` back
- * (`page.drive`, pages.ts), hearing its `page.event`s.
+ * (`page.drive`, pages.ts), hearing its `page.event`s. `projects`: the `project.*` actions, the PROJECTS and
+ * PROJECT_SETTINGS values, and `ThreadInfo.project`'s `id` and `icon`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -150,8 +151,11 @@ export type ThreadInfo = {
   width?: number; lastWidth?: number
   /** The profile it runs with: one of the project's, or one of the user's. Absent: plain Superego. */
   profile?: ProfileRef
-  /** The project it belongs to, on its machine: a repository (by its main checkout, worktrees included) or a folder. */
-  project: { root: string; name: string }
+  /**
+   * Where it belongs, on its machine: `root`, its repository's main checkout (worktrees included) or its folder; `id`
+   * and `icon`, the project (`Project`) whose path that is, if one is. `name`: the project's, else the folder's.
+   */
+  project: { root: string; name: string; id?: string; icon?: string }
   /**
    * The thread that started it, if one did (an agent's thread_start, say): it hears from it (its reports), and it shows
    * nested under that one, where that one is listed. A hidden one's child (Ego's) shows top-level.

@@ -8,6 +8,8 @@
 - Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.
 ||||||| parent of 6e9d1809 (Extension API 5.40 for orchestrators: threads.list({ mine }) through extends, threads.activity (the tool call a thread is in), NewThread.without, profiles.defaultFor (with mine), worktrees.status (merged, ahead, changes) and its types from 'superego'; a profile's half registers settings)
 - Extensions can orchestrate threads (API 5.40): a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
+- Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
+- Extensions: projects (API 5.41): `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
 
 ## 0.8.0
 

@@ -66,6 +66,18 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
       { use: 'profile sources', does: 'List the profile sources, their state and their profiles' },
     ],
     [
+      { use: 'project [list]', does: "List this machine's projects: icon, name, id, paths, remote" },
+      {
+        use: 'project add [dir] [--name <name>] [--icon <icon>]', does: "Make a project of a folder (default: here; in a repository, its main checkout).\nA repository whose root has a committed .superego/project.json is one already",
+        options: [['    --name <name>', "Its name (default: its project file's, else the folder's)"], ['    --icon <icon>', "An emoji, an icon's name (rocket-launch) or an image file"]],
+        examples: [`${id} project add ~/dev/acme --name Acme --icon 🚀`],
+      },
+      { use: 'project rename [project] <name>', does: 'Rename a project (default: the one you\'re in); a project is named by id, name or a folder in it' },
+      { use: 'project icon [project] <icon> | --reset', does: "Give it an icon: an emoji, an icon's name, or an image file; --reset, back to its\nproject file's (or none)", examples: [`${id} project icon 🦊`, `${id} project icon ./logo.svg`] },
+      { use: 'project path [add|rm] [project] <dir>', does: "List a project's paths on this machine, add a folder to it, or take one off" },
+      { use: 'project rm [project]', does: 'Remove a project from this machine; its threads stay, outside any project' },
+    ],
+    [
       {
         use: 'extensions [--thread T]', does: "What each extension on this machine is, where it's from, how it stands and\nwhat it registered; with --thread, what that thread goes without, and why",
         options: [['    --thread <thread>', 'What that thread goes without, and why']],

@@ -82,6 +82,16 @@ export function paramsParser(id: string, schema: JsonSchema | undefined): (param
   }
 }
 
+/** Check a JSON value against `schema` as it is (no strings read as other types): an `invalid_params` error naming what's wrong. */
+export function valueChecker(id: string, schema: JsonSchema): (value: unknown) => void {
+  const validator = compile(schema)
+  return (value) => {
+    if (validator.check(value)) return
+    const why = validator.errors(value).map((e) => `${(e as { path?: string }).path || 'value'}: ${(e as { message?: string }).message ?? 'invalid'}`).join('; ')
+    throw new RpcError('invalid_params', `${id}: ${why}`)
+  }
+}
+
 /**
  * Holds actions and runs them: validates (and, from strings, coerces) parameters, runs, times and logs. `C` is what
  * actions get besides their parameters: the window's selection, the calling connection, and so on. Make one with

@@ -189,6 +189,27 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     await expect(superego(['profile', 'default', 'nope'], undefined, project)).rejects.toThrow(/No profile nope/)
   })
 
+  it('makes, names, gives an icon to, moves and removes a project', async () => {
+    mkdirSync(join(home, 'acme', 'src'), { recursive: true })
+    mkdirSync(join(home, 'acme-2'), { recursive: true })
+    const project = realpathSync(join(home, 'acme'))
+    const other = realpathSync(join(home, 'acme-2'))
+    await expect(superego(['project', 'rename', 'X'], undefined, project)).rejects.toThrow(/isn't in a project/)
+    const made = await superegoJson(['project', 'add', '--name', 'Acme', '--icon', '🚀'], undefined, join(project, 'src'))
+    onTestFinished(async () => { await superego(['project', 'rm', made.id]).catch(() => {}) })
+    // A plain folder's project is that folder, not the one you're in.
+    expect(made).toMatchObject({ name: 'Acme', icon: '🚀', paths: [join(project, 'src')] })
+    expect(await superego(['project', 'rename', 'Acme Inc'], undefined, join(project, 'src'))).toBe('Renamed Acme to Acme Inc\n')
+    expect(await superego(['project', 'icon', 'Acme Inc', 'rocket-launch'])).toBe("Acme Inc's icon: rocket-launch\n")
+    expect(await superego(['project', 'path', 'add', made.id, other])).toBe(`Acme Inc's paths: ${join(project, 'src')}, ${other}\n`)
+    expect(await superego(['project', 'path'], undefined, other)).toBe(`${join(project, 'src')}\n${other}\n`)
+    expect(await superego(['project', 'list'])).toMatch(new RegExp(`rocket-launch\\s+Acme Inc\\s+${made.id}`))
+    expect(await superego(['project', 'path', 'rm', other], undefined, other)).toBe(`Acme Inc's paths: ${join(project, 'src')}\n`)
+    expect(await superego(['project', 'icon', '--reset'], undefined, join(project, 'src'))).toBe('Acme Inc has no icon now\n')
+    expect(await superego(['project', 'rm', 'acme inc'])).toBe(`Removed Acme Inc (${made.id}). Its threads stay, outside any project\n`)
+    expect(await superegoJson(['project'])).toEqual([])
+  })
+
   it('installs a folder of profiles as a source: yours, found by name and by folder, until removed', async () => {
     const sources = realpathSync(home)
     const folder = join(sources, 'my-profiles')

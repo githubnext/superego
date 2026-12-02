@@ -1,0 +1,82 @@
+// Projects: a core noun. A project is something the user made one (New project, `superego project add`, the
+// `project.create` action), or a repository whose root has a committed `.superego/project.json`. Each daemon keeps the
+// projects with a path on its machine (`~/.superego/projects.json`); a thread belongs to the project whose path is its
+// root (the main checkout, or the folder). Threads outside any project work as they always have.
+import type { Json } from './settings.ts'
+
+/**
+ * A project as a daemon tells it (`project.list`, the `PROJECTS` value). `id`: random and stable, the same on every
+ * machine (and, for one with a repo file, everyone) that has it. `name`: as the user named it, else the repo file's,
+ * else its folder's. `icon`: an emoji, an icon's name (Phosphor's, kebab-case: `rocket-launch`), or an image, by its
+ * absolute path on this machine (`projectIconKind` tells which). `remote`: its repository's `origin`, normalized
+ * (`github.com/mikker/superego`). `settings`: what new threads in it start with, the core's and extensions' keys
+ * (`ProjectSettingInfo`), the user's over the repo file's. `paths`: where it is on this machine: main checkouts or
+ * plain folders. `repo`: the path whose `.superego/project.json` it comes from, when it does.
+ */
+export type Project = {
+  id: string
+  name: string
+  icon?: string
+  remote?: string
+  settings: Record<string, Json>
+  createdAt: number
+  updatedAt: number
+  paths: string[]
+  repo?: string
+}
+
+/**
+ * A project's committed file, `.superego/project.json` at a repository's root: it makes the repository a project
+ * (its `id` the project's, on every machine), and seeds its name, icon (an image as a path from `.superego/`) and
+ * settings. The user's own record wins over it.
+ */
+export type ProjectFile = { id: string; name?: string; icon?: string; settings?: Record<string, Json> }
+
+/** A project setting an extension declared (`superego.projectSetting`): its key, what it's called, and the JSON schema of its value. */
+export type ProjectSettingInfo = { key: string; title: string; description?: string; schema: Json; extension: string }
+
+/** The core's live value of a machine's projects (`Project[]`), as they change. */
+export const PROJECTS = 'projects'
+
+/** The core's live value of the project settings extensions declared on a machine (`ProjectSettingInfo[]`). */
+export const PROJECT_SETTINGS = 'project.settings'
+
+/** The file a repository's root holds to be a project, from that root. */
+export const PROJECT_FILE = '.superego/project.json'
+
+const IMAGE = /\.(png|svg|jpe?g|gif|webp|ico)$/i
+
+/** What a project's icon is: an image (a path), an icon's name, or an emoji (anything else). */
+export function projectIconKind(icon: string): 'image' | 'name' | 'emoji' {
+  if (icon.includes('/') || IMAGE.test(icon)) return 'image'
+  if (/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(icon)) return 'name'
+  return 'emoji'
+}
+
+/**
+ * A git remote's URL as projects keep it: host and path, no user, port, scheme or `.git`
+ * (`git@github.com:mikker/superego.git` → `github.com/mikker/superego`). None for one on this disk.
+ */
+export function normalizeRemote(url: string): string | undefined {
+  let rest = url.trim()
+  if (!rest || rest.startsWith('/') || rest.startsWith('.') || /^file:/i.test(rest)) return undefined
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(rest)
+  let host: string
+  let path: string
+  if (scheme) {
+    rest = rest.slice(scheme[0].length)
+    const slash = rest.indexOf('/')
+    if (slash < 0) return undefined
+    host = rest.slice(0, slash)
+    path = rest.slice(slash + 1)
+  } else {
+    // scp-like: [user@]host:path
+    const colon = rest.indexOf(':')
+    if (colon < 0) return undefined
+    host = rest.slice(0, colon)
+    path = rest.slice(colon + 1)
+  }
+  host = host.replace(/^.*@/, '').replace(/:\d+$/, '').toLowerCase()
+  path = path.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '')
+  return host && path ? `${host}/${path}` : undefined
+}
