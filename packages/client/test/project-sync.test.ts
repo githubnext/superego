@@ -194,3 +194,51 @@ it('joins two projects of the same remote under the first made, and undoes it, k
   expect((await list(hub.peer)).map((p) => p.id)).toEqual([first.id])
   expect((await one(box.peer, later.id))!.name).toBe('Acme there')
 })
+
+it("keeps each machine's own settings, whichever machine changed what last: one's lead never loses another's", async () => {
+  checkout(join(dir, 'mac', 'acme'), undefined, 'acme-team')
+  checkout(join(dir, 'workbox', 'acme'), undefined, 'acme-team')
+  // Apart, each records its own lead; the box renames it after.
+  const alone = await start('hub')
+  await alone.peer.call('thread.start', { cwd: join(dir, 'mac', 'acme') })
+  await run(alone.peer, 'project.update', { id: 'acme-team', here: { leadThread: 'mac-lead' } })
+  await alone.close()
+  cleanups.pop()
+  await tick()
+  const box = await start('box')
+  await box.peer.call('thread.start', { cwd: join(dir, 'workbox', 'acme') })
+  await run(box.peer, 'project.update', { id: 'acme-team', here: { leadThread: 'box-lead' } })
+  await tick()
+  await run(box.peer, 'project.update', { id: 'acme-team', name: 'Acme' })
+  const mac = (await readFile(join(dir, 'hub', 'machine-id'), 'utf8')).trim()
+  const work = (await readFile(join(box.dataDir, 'machine-id'), 'utf8')).trim()
+  const both = { [mac]: { leadThread: 'mac-lead' }, [work]: { leadThread: 'box-lead' } }
+
+  // Reached: the box's name (the newer), and both leads, on both.
+  const hub = await start('hub', box)
+  await until(async () => (await one(hub.peer, 'acme-team'))?.name === 'Acme')
+  await until(async () => JSON.stringify((await one(hub.peer, 'acme-team'))?.machineSettings) === JSON.stringify(both))
+  await until(async () => Object.keys((await one(box.peer, 'acme-team'))?.machineSettings ?? {}).length === 2)
+  expect((await one(box.peer, 'acme-team'))!.machineSettings).toEqual(both)
+
+  // A machine's own changed later, the record otherwise as it was: there too, and nothing else of it changes.
+  await tick()
+  await run(hub.peer, 'project.update', { id: 'acme-team', here: { leadThread: 'mac-lead-2' } })
+  await until(async () => (await one(box.peer, 'acme-team'))?.machineSettings?.[mac]?.leadThread === 'mac-lead-2')
+  expect(await one(box.peer, 'acme-team')).toMatchObject({ name: 'Acme', machineSettings: { [work]: { leadThread: 'box-lead' } } })
+})
+
+it('keeps a project made apart from another of its remote apart', async () => {
+  const mac = checkout(join(dir, 'mac', 'acme'), 'git@github.com:acme/acme.git')
+  const work = checkout(join(dir, 'workbox', 'acme'), 'git@github.com:acme/acme.git')
+  const box = await start('box')
+  const hub = await start('hub', box)
+  const first = await run<Project>(hub.peer, 'project.create', { path: mac, name: 'Acme' })
+  // A separate project of the same repository, on purpose: not joined to the first.
+  const apart = await run<Project>(box.peer, 'project.create', { path: work, name: 'Acme experiments', apart: [first.id] })
+  await tick()
+  await run(hub.peer, 'project.update', { id: first.id, name: 'Acme here' })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect((await list(box.peer)).map((p) => p.id)).toEqual([apart.id])
+  expect((await list(hub.peer)).map((p) => p.id)).toEqual([first.id])
+})

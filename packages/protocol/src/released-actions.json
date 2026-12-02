@@ -381,6 +381,24 @@
           "data"
         ],
         "additionalProperties": false
+      },
+      "apart": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "project.folder": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
       }
     },
     "required": [
@@ -426,6 +444,10 @@
           "data"
         ],
         "additionalProperties": false
+      },
+      "here": {
+        "type": "object",
+        "properties": {}
       }
     },
     "required": [

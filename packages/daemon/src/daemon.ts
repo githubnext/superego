@@ -151,8 +151,9 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const setupTimeout = options.setupTimeout ?? 15_000
   const listeners = new Set<() => void>()
   let queued = false
+  const self = { id: await machineId(options.dataDir), hostname: hostname() }
   const host: Host = {
-    options, settings, agent, flows,
+    options, machine: self, settings, agent, flows,
     router: createRouter<DaemonContext>(),
     registry: createRegistry(),
     values: new Values(),
@@ -175,7 +176,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     profileSources: new ProfileSources(options.dataDir, options.appProfiles),
     allowances: new Allowances(options.dataDir),
     profileKeys: new Map(),
-    projects: await Projects.open(options.dataDir),
+    projects: await Projects.open(options.dataDir, self.id),
     setupTimeout,
     inTime: setupTimeout < 1000 ? `${setupTimeout}ms` : `${Math.round(setupTimeout / 1000)}s`,
   }
@@ -200,7 +201,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const images = createWindowImages({ dataDir: options.dataDir, processor: agent.images.processor, file: files.resolve, block: threads.imageBlock })
 
   const machine: MachineInfo = {
-    id: await machineId(options.dataDir), hostname: hostname(), platform: platform(), pid: process.pid, dataDir: options.dataDir,
+    ...self, platform: platform(), pid: process.pid, dataDir: options.dataDir,
     build: options.build ?? 'dev',
     ...(options.commit === undefined ? readCommit(import.meta.dirname) : options.commit ?? {}),
   }

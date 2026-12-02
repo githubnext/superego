@@ -681,6 +681,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     undo(() => Promise.all([...driven].map((session) => session.detach())), 'its pages')
     const api: DaemonApi = {
       app: options.app,
+      machine: { ...host.machine },
       dataDir: options.dataDir,
       get dir() {
         if (made) return made

@@ -2,8 +2,10 @@
 // in threads here: a project a row, in a stable order (newest first, or by name: the ··· menu). Its first line is its
 // icon and name (and a laptop with a count where it's on more than one machine); its second, what its lead is doing
 // and the project's word, from its unread and its board: needs you, has news, 3 lanes working, no lead yet, or, quiet,
-// when it was last active. A row opens the project's lead with Lead's board beside it, and starts one where there's
-// none. Lanes aren't listed: they're the board's. The open project's other threads sit under it, a step in, three at
+// when it was last active. A row opens the project's lead on its first machine (this computer, where it's here) with
+// Lead's board beside it; where it has none there, an empty lead conversation (a draft on the Lead profile, named after
+// the project) whose first message starts it. A project made in this window's New project lands in that draft too.
+// Nothing starts a lead for you. Lanes aren't listed: they're the board's. The open project's other threads sit under it, a step in, three at
 // most and "N more", unread ones as the Threads list has them. + is New project; the foot, kept in view, counts the
 // top-level threads outside any project and their unread, and goes to Threads; while this shows, the Threads rail
 // button's dot marks only those (`useCovers`). ⌘⇧] and ⌘⇧[ go down and up it as shown: the leads, and the open
@@ -15,12 +17,12 @@ import {
   defineUiExtension, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
   useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
-import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
+import { PROJECT_SETTINGS, statusShape, unread, type Project, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
   ArrowRightIcon, Button, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, LaptopIcon, List, ListItem, Menu,
   PlusIcon, StatusGlyph, type GlyphShape,
 } from '@superego/ui'
-import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LIST, START_LEAD } from './shared.ts'
+import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LEAD_THREAD, LIST } from './shared.ts'
 import {
   ago, footOf, homely, projectRows, shownOthers, sidebarSteps, usedFolders, wordOf, type At, type BoardSays,
   type ProjectRow, type Sort, type Source, type Tone, type Word,
@@ -47,8 +49,22 @@ export default defineUiExtension({
     superego.on('project.created', ({ first }) => {
       if (first) void superego.dispatch('section.show', { id: LIST }).catch((error) => console.error('projects-sidebar: showing the sidebar failed', error))
     })
+    // A project made (or a folder added to one) in this window's New project: its empty lead conversation there, unless
+    // that machine has a lead of it already.
+    superego.on('project.made', ({ machine, project }) => {
+      const daemon = superego.window.machines.find((m) => m.id === machine)?.machine?.id
+      if (daemon && project.machineSettings?.[daemon]?.[LEAD_THREAD]) return
+      const draft = leadDraft(machine, project)
+      if (draft) void superego.dispatch('thread.draft', draft).catch((error) => console.error(`projects-sidebar: opening ${project.name}'s lead conversation failed`, error))
+    })
   },
 })
+
+/** A project's empty lead conversation on `machine`: at its first folder there, on the Lead profile, named after it. */
+export function leadDraft(machine: string, project: Pick<Project, 'name' | 'paths'>) {
+  const cwd = project.paths[0]
+  return cwd ? { machine, cwd, profile: LEAD_PROFILE, title: project.name } : undefined
+}
 
 /** What every part of the sidebar reads: the machines' projects and threads, as sources for the model. */
 function useSources() {
@@ -159,11 +175,17 @@ const SHAPE: Partial<Record<Tone, GlyphShape>> = { blocked: 'question', working:
 const MARKED = new Set(['working', 'done', 'question', 'permission', 'error'])
 
 /** The two lines, and under the open project its other threads. */
-function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
-  const { selection, select } = useSelection()
+function ProjectLines({ row: given, more, word, failed }: RowProps & { word: Word }) {
+  const { selection, select, draft: drafted } = useSelection()
+  const { draftThread } = useShell()
   const dispatch = useDispatch()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
-  const lead = row.lead
+  const lead = given.lead
+  const home = given.machines[0]
+  const draft = !lead && home ? leadDraft(home.id, { name: given.name, paths: [home.path] }) : undefined
+  // Its lead conversation shown, not started yet: the project is open.
+  const drafting = Boolean(draft && drafted && drafted.machine === draft.machine && drafted.cwd === draft.cwd && drafted.profile === draft.profile)
+  const row = drafting ? { ...given, open: true } : given
   const shape = SHAPE[word.tone]
   const open = async () => {
     if (lead) {
@@ -173,19 +195,16 @@ function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
       }
       return
     }
-    const home = row.machines[0]
-    if (!home) return
-    const thread = await dispatch(START_LEAD, { id: row.id }, { machine: home.id, source: 'projects-sidebar' }) as ThreadInfo
-    select({ machine: home.id, thread: thread.id })
+    if (draft) draftThread(draft)
   }
   const others = shownOthers(row, more, selection)
   const hidden = row.open ? row.others.length - others.length : 0
   return (
     <>
       <RowMenu row={row}>
-      <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''}`} selected={Boolean(lead && lit(lead))}
+      <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''}`} selected={lead ? lit(lead) : drafting}
         leading={<ProjectIcon machine={row.machines[0]?.id ?? 'local'} project={row} size={16} />}
-        onClick={() => void open().catch(failed(lead ? `Opening ${row.name}` : `Starting ${row.name}'s lead`))}>
+        onClick={() => void open().catch(failed(`Opening ${row.name}`))}>
         <span className="psb-row__name">
           <span className="psb-row__title">{row.name}</span>
           {row.machines.length > 1 && (

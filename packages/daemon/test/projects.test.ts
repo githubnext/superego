@@ -239,6 +239,44 @@ it("gives extensions the projects, new ones as they're made, and settings of the
   await close()
 })
 
+it("keeps each machine's own settings apart from the shared ones, and says what a folder would be", async () => {
+  git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git')
+  let api: DaemonApi | undefined
+  const lead = defineDaemonExtension({
+    name: 'lead', version: '1.0.0', api: '^5.54',
+    setup(superego) {
+      api = superego
+      superego.projectSetting({ key: 'leadThread', title: 'Lead thread', schema: str(), machine: true })
+    },
+  })
+  const { peer, close } = await open([lead])
+  const me = api!.machine.id
+  expect(me).toBe((await readFile(join(home, 'machine-id'), 'utf8')).trim())
+  const settings = await peer.call<{ value: ProjectSettingInfo[] }>('value.watch', { key: PROJECT_SETTINGS })
+  expect(settings.value).toMatchObject([{ key: 'leadThread', machine: true }])
+
+  // A folder before it's a project: its root and remote; after, the project it's in.
+  expect(await run(peer, 'project.folder', { path: join(repo, 'src') })).toEqual({ root: repo, remote: 'github.com/acme/acme' })
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme', apart: ['elsewhere'] })
+  expect(await run(peer, 'project.folder', { path: repo })).toEqual({ root: repo, remote: 'github.com/acme/acme', project: made.id })
+  // Made apart from another project of the repository: never joined to it by its remote.
+  expect((await run<{ id: string; apart?: string[] }[]>(peer, 'project.records')).find((r) => r.id === made.id)?.apart).toEqual(['elsewhere'])
+
+  // This machine's own, without touching what's shared (nor when it changed).
+  const shared = made.updatedAt
+  const set = await run<Project>(peer, 'project.update', { id: made.id, here: { leadThread: 't1' } })
+  expect(set).toMatchObject({ settings: {}, machineSettings: { [me]: { leadThread: 't1' } }, updatedAt: shared })
+  expect(api!.projects.get(made.id).machineSettings).toEqual({ [me]: { leadThread: 't1' } })
+  const [record] = await run<{ machineSettings: Record<string, { settings: unknown; updatedAt: number }> }[]>(peer, 'project.records')
+  expect(record!.machineSettings[me]).toMatchObject({ settings: { leadThread: 't1' } })
+  // Each machine's own is set as its own, a shared one as shared.
+  await expect(run(peer, 'project.update', { id: made.id, settings: { leadThread: 't2' } })).rejects.toMatchObject({ kind: 'invalid' })
+  await expect(run(peer, 'project.update', { id: made.id, here: { profile: 'x' } })).rejects.toMatchObject({ kind: 'invalid' })
+  // Unset.
+  expect((await api!.projects.update(made.id, { here: { leadThread: null } })).machineSettings).toEqual({ [me]: {} })
+  await close()
+})
+
 it("reports a failing onCreated as that extension's problem, and makes the project all the same", async () => {
   const sloppy = defineDaemonExtension({
     name: 'sloppy', version: '1.0.0', api: '^5.41',

@@ -13,7 +13,10 @@ import type { Json } from './settings.ts'
  * (`ProjectSettingInfo`), the user's over the repo file's. `paths`: where it is on this machine: main checkouts or
  * plain folders. `repo`: the path whose `.superego/project.json` it comes from, when it does. `joined`: how this
  * machine's record came to be another machine's project: `remote`, its checkout's `origin` matched that one's (undone
- * with `project.unjoin`). Unset: made here, by its project file, or a path added to it on purpose.
+ * with `project.unjoin`). Unset: made here, by its project file, or a path added to it on purpose. `machineSettings`:
+ * each machine's own settings for it, by the machine's id (its daemon's, `MachineInfo.id`): a machine sets only its own
+ * (`project.update`'s `here`), and every machine's travel with the project, so each knows the others' (Lead's thread
+ * on each machine, say).
  */
 export type Project = {
   id: string
@@ -21,6 +24,7 @@ export type Project = {
   icon?: string
   remote?: string
   settings: Record<string, Json>
+  machineSettings?: Record<string, Record<string, Json>>
   createdAt: number
   updatedAt: number
   paths: string[]
@@ -32,7 +36,9 @@ export type Project = {
  * A project as machines share it (`project.records`, `project.join`): what the user said of it, not where it is. `name`,
  * `icon`, `settings`: the user's own, over its project file's (unset: the file's). `image`: the icon's image, base64,
  * when `icon` is one (a file name in the project's own folder). `file`: its id is a repository's project file's.
- * `apart`: the projects it was unjoined from, never joined by remote again. The newer `updatedAt` wins.
+ * `apart`: the projects it was kept apart from (unjoined, or made separate), never joined by remote again. The newer
+ * `updatedAt` wins. `machineSettings`: each machine's own (see `Project.machineSettings`), with when it last changed:
+ * the newer of each machine's is kept, whatever the record's `updatedAt`, so one machine's change never loses another's.
  */
 export type ProjectRecord = {
   id: string
@@ -41,11 +47,15 @@ export type ProjectRecord = {
   image?: string
   remote?: string
   settings: Record<string, Json>
+  machineSettings?: Record<string, MachineSettings>
   apart?: string[]
   file?: true
   createdAt: number
   updatedAt: number
 }
+
+/** A machine's own settings for a project, and when they last changed (`ProjectRecord.machineSettings`). */
+export type MachineSettings = { settings: Record<string, Json>; updatedAt: number }
 
 /**
  * The core project setting of the profile new threads in a project start with when they name none: a profile's name,
@@ -60,8 +70,18 @@ export const PROJECT_PROFILE_SETTING = 'profile'
  */
 export type ProjectFile = { id: string; name?: string; icon?: string; settings?: Record<string, Json> }
 
-/** A project setting an extension declared (`superego.projectSetting`): its key, what it's called, and the JSON schema of its value. */
-export type ProjectSettingInfo = { key: string; title: string; description?: string; schema: Json; extension: string }
+/**
+ * A project setting an extension declared (`superego.projectSetting`): its key, what it's called, and the JSON schema of
+ * its value. `machine`: each machine has its own (`Project.machineSettings`, set with `project.update`'s `here`).
+ */
+export type ProjectSettingInfo = { key: string; title: string; description?: string; schema: Json; extension: string; machine?: true }
+
+/**
+ * What a folder on a machine would be as a project (`project.folder`): its root (its repository's main checkout, else
+ * itself), its repository's `origin` (normalized, as `Project.remote`), and the project it's in already there, if any.
+ * New project offers to add it to another machine's project with that remote rather than make a second.
+ */
+export type ProjectFolder = { root: string; remote?: string; project?: string }
 
 /** The core's live value of a machine's projects (`Project[]`), as they change. */
 export const PROJECTS = 'projects'

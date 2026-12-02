@@ -70,7 +70,7 @@ describe('sections', () => {
 
   it("keeps only what's its own: back from a thread shown there from elsewhere (Ego's), to the one it listed", () => {
     const listed = new Set(['a'])
-    const own = (h: Held) => 'space' in h || listed.has(h.thread.thread)
+    const own = (h: Held) => !('thread' in h) || listed.has(h.thread.thread)
     let state = keep(show(NO_SECTIONS, thread('a'), sections), sections, own)
     state = keep(show(state, thread('ego'), sections), sections, own)
     expect(shownHeld(state, sections)).toEqual(thread('ego'))

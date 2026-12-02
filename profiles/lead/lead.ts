@@ -339,29 +339,47 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
 
       superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))
 
-      // The project remembers its lead (the Projects sidebar opens it): a Lead thread at a project's top level is it as it
-      // starts there, and one used where the project names none (or one archived or gone) becomes it then.
+      // Each machine's lead of a project is remembered by the project, as that machine's own setting (the Projects
+      // sidebar opens it): a Lead thread at a project's top level is it as it starts there, and one used where this
+      // machine names none (or one archived or gone) becomes it then. Another machine's lead is never touched.
       superego.projectSetting({
-        key: LEAD_THREAD, title: 'Lead thread', schema: str(),
-        description: "The thread that leads this project, by its id: a Lead thread started here becomes it.",
+        key: LEAD_THREAD, title: 'Lead thread', schema: str(), machine: true,
+        description: "The thread that leads this project on this machine, by its id: a Lead thread started here becomes it.",
       })
+      const leadHere = (id: string) => superego.projects.get(id).machineSettings?.[superego.machine.id]?.[LEAD_THREAD]
+      /** This machine's thread `id`, unless it's gone or archived. */
+      const live = async (id: string) => {
+        const thread = await superego.threads.get(id).catch((error: unknown) => {
+          if (error instanceof RpcError && error.kind === 'not_found') return undefined
+          throw error
+        })
+        return thread && !thread.archived ? thread : undefined
+      }
       async function claim(t: ThreadInfo, always: boolean) {
         const id = t.project.id
         if (!id || t.parent) return
-        const named = superego.projects.get(id).settings[LEAD_THREAD]
+        const named = leadHere(id)
         if (named === t.id) return
-        if (!always && typeof named === 'string' && named) {
-          const other = await superego.threads.get(named).catch((error: unknown) => {
-            if (error instanceof RpcError && error.kind === 'not_found') return undefined
-            throw error
-          })
-          if (other && !other.archived) return
-        }
-        await superego.projects.update(id, { settings: { [LEAD_THREAD]: t.id } })
+        if (!always && typeof named === 'string' && named && await live(named)) return
+        await superego.projects.update(id, { here: { [LEAD_THREAD]: t.id } })
       }
       function claiming(always: boolean) {
         return (t: ThreadInfo) => void claim(t, always).catch((error: unknown) => console.error(`lead: remembering ${t.id} as its project's lead failed:`, error))
       }
+      // Once: a project's lead from before leads were each machine's (the project's shared `leadThread`) becomes the
+      // lead of the machine it's on, and the shared one goes. Another machine's is left for that machine to take.
+      void (async () => {
+        for (const project of superego.projects.list()) {
+          const before = project.settings[LEAD_THREAD]
+          if (typeof before !== 'string') continue
+          const thread = await live(before)
+          if (!thread || thread.project.id !== project.id) continue
+          await superego.projects.update(project.id, {
+            settings: { [LEAD_THREAD]: null },
+            ...(leadHere(project.id) ? {} : { here: { [LEAD_THREAD]: before } }),
+          })
+        }
+      })().catch((error: unknown) => console.error("lead: moving a project's lead to its machine's own setting failed:", error))
 
       function laneTools() {
         return [

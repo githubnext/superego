@@ -1,10 +1,11 @@
 // Projects across machines. Each daemon keeps its own projects (projects.ts); this one keeps them in step with every
 // machine it reaches (relay.ts) that has `project-sync`: on connecting, and whenever either side's change. A project of
-// the same id on both: the newer `updatedAt` is written to the other (its name, icon with its image, settings). One
+// the same id on both: the newer `updatedAt` is written to the other (its name, icon with its image, settings), and
+// each machine's own settings (`machineSettings`) go wherever they're newer, whichever record is. One
 // here only, with a remote: offered to the other to join by that remote (`project.join`), and theirs here alike. A
 // machine that was off catches up when it's reached again. Paths stay each machine's own.
 import { PROJECTS, type ProjectRecord } from '@superego/protocol'
-import type { Projects } from './projects.ts'
+import { newerMachineSettings, type Projects } from './projects.ts'
 import type { Relay } from './relay.ts'
 
 /** Whether two records disagree on what they were unjoined from (that travels whatever's newer). */
@@ -25,11 +26,11 @@ export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 
     const mine = await projects.records()
     for (const m of mine) {
       const t = theirs.find((r) => r.id === m.id)
-      if (t ? m.updatedAt > t.updatedAt || apartDiffers(m, t) : m.remote) await call(machine, 'project.join', { project: m })
+      if (t ? m.updatedAt > t.updatedAt || apartDiffers(m, t) || newerMachineSettings(m, t) : m.remote) await call(machine, 'project.join', { project: m })
     }
     for (const t of theirs) {
       const m = mine.find((r) => r.id === t.id)
-      if (m ? t.updatedAt > m.updatedAt || apartDiffers(m, t) : t.remote) await projects.join(t)
+      if (m ? t.updatedAt > m.updatedAt || apartDiffers(m, t) || newerMachineSettings(t, m) : t.remote) await projects.join(t)
     }
   }
 

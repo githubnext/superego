@@ -547,6 +547,11 @@ export type WindowEvents = {
    * for the app (every window remembers it), not again if the user removes them all and makes another.
    */
   'project.created': { machine: string; project: ProjectInfo; first: boolean }
+  /**
+   * (API ^5.54) The user made a project in this window's New project dialog, on `machine`; `joined`: they added the
+   * folder to a project of the same repository instead (another machine's, or one there already). In this window only.
+   */
+  'project.made': { machine: string; project: ProjectInfo; joined: boolean }
 }
 /** A thing that happens in the window, to hear with `on`: see `WindowEvents`. */
 export type WindowEvent = keyof WindowEvents

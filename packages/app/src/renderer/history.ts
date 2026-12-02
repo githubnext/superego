@@ -7,7 +7,17 @@ import type { Json } from '@superego/protocol'
 /** A space open in the main area: its kind, on a machine, with its params; a project's, with the project's root. */
 export type SpaceAt = { machine: string; kind: string; params: Record<string, Json>; project?: string }
 
-export type Place = { thread: { machine: string; thread: string } } | { space: SpaceAt } | { settings: true }
+/**
+ * A thread not started yet, open in the main area as an empty conversation: on a machine, in a folder, with what it's
+ * to start with (a profile, a title, …). Its first message starts it (`thread.start`), and it's that thread from then on.
+ */
+export type ThreadDraft = { machine: string; cwd?: string; profile?: string; model?: string; thinking?: string; title?: string; options?: Record<string, Json> }
+
+export type Place = { thread: { machine: string; thread: string } } | { space: SpaceAt } | { draft: ThreadDraft } | { settings: true }
+
+/** Whether two drafts are the same one: on a machine, in a folder, to start the same way. */
+export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined) => !a || !b ? a === b : JSON.stringify(draftKeyOf(a)) === JSON.stringify(draftKeyOf(b))
+const draftKeyOf = (d: ThreadDraft) => [d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {})]
 
 /** Whether two spaces are the same one: of a kind, on a machine (in a project), with the same params. */
 export const sameSpace = (a: SpaceAt | undefined, b: SpaceAt | undefined) =>
@@ -24,7 +34,15 @@ export function samePlace(a: Place | undefined, b: Place | undefined): boolean {
   if (!a || !b) return a === b
   if ('settings' in a || 'settings' in b) return 'settings' in a && 'settings' in b
   if ('space' in a || 'space' in b) return 'space' in a && 'space' in b && sameSpace(a.space, b.space)
+  if ('draft' in a || 'draft' in b) return 'draft' in a && 'draft' in b && sameDraft(a.draft, b.draft)
   return a.thread.machine === b.thread.machine && a.thread.thread === b.thread.thread
+}
+
+/** The place shown now is `place` instead: a draft became the thread it started. */
+export function replace(history: History, place: Place): History {
+  const { places, at } = history
+  if (at < 0) return visit(history, place)
+  return { places: [...places.slice(0, at), place, ...places.slice(at + 1)], at }
 }
 
 /**

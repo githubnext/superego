@@ -3,14 +3,16 @@
 // an image its machine sends); New project makes one (Make it a project opens it on the folder), Edit project changes
 // its name and icon; a project new to the
 // window is `project.created`, `first` once, and an extension shows its own section then (`section.show`,
-// `useShell().showSection`).
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+// `useShell().showSection`); a folder whose repository is a project on another machine is offered to it (Add to …), or
+// made a project apart from it, and the window hears either (`project.made`).
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { h, defineUiExtension, useShell, type WindowEvents } from '@superego/app/ui'
 import type { Project, ThreadInfo } from '@superego/protocol'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import threads from '../src/ui.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -20,6 +22,7 @@ const heading = (name: string) => $$('.threads-project__head').find((head) => he
 
 /** A sidebar of its own, shown when the window's machines get their first project; what it heard. */
 const heard: WindowEvents['project.created'][] = []
+const made: WindowEvents['project.made'][] = []
 const probe = defineUiExtension({
   name: 'probe',
   setup(superego) {
@@ -30,6 +33,7 @@ const probe = defineUiExtension({
         return h('div', { className: 'probe' }, h('p', null, 'the probe'), h('button', { onClick: () => showSection('threads.list') }, 'Back to threads'))
       },
     })
+    superego.on('project.made', (event) => { made.push(event) })
     superego.on('project.created', (event) => {
       heard.push(event)
       if (event.first) void superego.dispatch('section.show', { id: 'probe.list' })
@@ -43,6 +47,7 @@ let ui: TestWindow | undefined
 beforeEach(async () => {
   localStorage.clear()
   heard.length = 0
+  made.length = 0
   dir = await mkdtemp(join(tmpdir(), 'superego-projects-window-'))
   daemon = await testDaemon({ model: 'echo' })
 })
@@ -173,4 +178,45 @@ it('tells extensions of a project new to the window, the first once, and they sh
 
   // A section the window hasn't is refused, saying so.
   await expect(ui.registry.router.dispatch('section.show', { id: 'nope.list' })).rejects.toThrow(/nope.list isn't a section in this window/)
+})
+
+it("offers a folder whose repository is another machine's project to it, or makes it a project apart", async () => {
+  const box = await testDaemon({ model: 'echo' })
+  try {
+    const checkout = async (name: string) => {
+      const path = await folder(name)
+      execFileSync('git', ['init', '-q', path])
+      execFileSync('git', ['-C', path, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git'])
+      return path
+    }
+    const theirs = await checkout('box-acme')
+    const acme = await box.call<Project>('action.run', { id: 'project.create', params: { path: theirs, name: 'Acme' } })
+    const here = await checkout('acme')
+    ui = await mountUi({ window: true, machines: [daemon, daemonMachine(box, 'box', 'workbox')], extensions: [threads, probe] })
+
+    // The same repository on workbox: Add to Acme joins it here, with this folder.
+    await ui.registry.router.dispatch('project.new', { machine: 'local', path: here })
+    await ui.until(() => Boolean($('.new-project__known')), 'the offer')
+    expect($('.new-project__known')?.textContent).toContain('Acme is already a project on workbox')
+    expect($('.new-project__known')?.textContent).toContain('github.com/acme/acme')
+    await ui.window!.click('Add to Acme')
+    await ui.until(() => !$('.new-project'), 'closed')
+    const [joined] = await daemon.call<Project[]>('action.run', { id: 'project.list', params: {} })
+    expect(joined).toMatchObject({ id: acme.id, paths: [await realpath(here)] })
+    expect(made).toMatchObject([{ machine: 'local', joined: true, project: { id: acme.id } }])
+
+    // Another checkout of it: offered again (here and there now); made a separate project, apart from Acme.
+    const other = await checkout('acme-experiments')
+    await ui.registry.router.dispatch('project.new', { machine: 'local', path: other })
+    await ui.until(() => Boolean($('.new-project__known')), 'the offer again')
+    await ui.type('.new-project__identity input', 'Experiments')
+    await ui.window!.click('Make a separate project')
+    await ui.until(() => !$('.new-project'), 'closed again')
+    const records = await daemon.call<{ id: string; name?: string; apart?: string[] }[]>('action.run', { id: 'project.records', params: {} })
+    expect(records.find((r) => r.name === 'Experiments')).toMatchObject({ apart: [acme.id] })
+    expect(made[1]).toMatchObject({ joined: false, project: { name: 'Experiments' } })
+  } finally {
+    await ui?.unmount(); ui = undefined
+    await box.close()
+  }
 })

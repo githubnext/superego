@@ -7,12 +7,12 @@
 // Vault's) is shown alone, with no sidebar, as Ego's thread is. A project's spaces are rows of the Threads sidebar:
 // they're held by the thread section.
 
-import { sameSpace, type SpaceAt } from './history.ts'
+import { sameDraft, sameSpace, type SpaceAt, type ThreadDraft } from './history.ts'
 
 type Selection = { machine: string; thread: string }
 
-/** What a section's main area holds: a thread (with its panes) or a space. */
-export type Held = { thread: Selection } | { space: SpaceAt }
+/** What a section's main area holds: a thread (with its panes), a thread not started yet (a draft), or a space. */
+export type Held = { thread: Selection } | { draft: ThreadDraft } | { space: SpaceAt }
 
 /** A section as the rules need it: its sidebar's id; one that holds spaces says which (`owns`), else it holds threads. */
 export type Section = { id: string; owns?(space: SpaceAt): boolean }
@@ -38,6 +38,7 @@ export const NO_SECTIONS: Sections = { held: {}, kept: {} }
 export const sameHeld = (a: Held | undefined, b: Held | undefined) => {
   if (!a || !b) return a === b
   if ('space' in a || 'space' in b) return 'space' in a && 'space' in b && sameSpace(a.space, b.space)
+  if ('draft' in a || 'draft' in b) return 'draft' in a && 'draft' in b && sameDraft(a.draft, b.draft)
   return a.thread.machine === b.thread.machine && a.thread.thread === b.thread.thread
 }
 
@@ -68,7 +69,7 @@ function threadSection(state: Sections, sections: Section[]): string {
   return sections.find((s) => !s.owns)?.id ?? ALONE
 }
 
-/** The section `held` belongs in: a space's sidebar (one that owns it); a thread's, or a project's space's, a thread section. */
+/** The section `held` belongs in: a space's sidebar (one that owns it); a thread's or a draft's, or a project's space's, a thread section. */
 export function sectionFor(state: Sections, held: Held, sections: Section[]): string {
   if ('space' in held) {
     const owner = sections.find((s) => s.owns?.(held.space))

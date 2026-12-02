@@ -7,7 +7,7 @@ import { Dialog } from '@superego/ui'
 import type { ReturnedMessage, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
-import type { NewProjectStart, NewThreadStart, ProjectAt, Selection } from './state.tsx'
+import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
 import type { SpaceAt } from './history.ts'
 import { stepBeside, threadBeside, type Project, type Sidebar } from './projects.ts'
 import type { SidebarSteps } from './extension-api.ts'
@@ -43,6 +43,8 @@ export type WindowContext = {
   /** Settings: at a tab (its target, see settings/tabs.ts), or as it was left. */
   openSettings(at?: string): void
   newThread(start?: NewThreadStart): void
+  /** An empty conversation in the main area, a thread not started yet (`useShell().draftThread`). */
+  draftThread(draft: ThreadDraft): void
   /** The New project dialog, starting as `start` says. */
   newProject(start?: NewProjectStart): void
   /** The Edit project dialog, for a project on a machine. */
@@ -368,6 +370,13 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({
     id: 'thread.new', title: 'New thread…', keys: 'mod+n',
     params: obj({}), run: (_p, c) => c.newThread(),
+  }),
+  // A thread not started yet, in the main area: its first message starts it (thread-draft.tsx).
+  defineWindowAction({
+    id: 'thread.draft', title: 'Start a thread from an empty conversation',
+    description: '`machine`: where; `cwd`: the folder there; `profile`, `title`: what it starts with. Nothing is made until its first message.',
+    params: obj({ machine: str(), cwd: opt(str()), profile: opt(str()), title: opt(str()) }),
+    run: (draft, c) => c.draftThread(draft),
   }),
   // New project: a folder on a machine, its name and icon (NewProject.tsx); asked for one, it starts there.
   defineWindowAction({

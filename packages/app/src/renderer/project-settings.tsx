@@ -72,7 +72,7 @@ function ProjectSettingRow({ setting, value, apply }: { setting: ProjectSettingI
   )
 }
 
-/** The settings extensions declared for projects on `machine`, as a form for `project` there. */
+/** The settings extensions declared for projects on `machine`, as a form for `project` there (those each machine has its own of: that machine's). */
 export function ProjectSettingsForm({ machine, project }: { machine: MachineEntry; project: Project }) {
   const declared = useValue<ProjectSettingInfo[]>(machine, PROJECT_SETTINGS)
   const dispatch = useDispatch()
@@ -80,10 +80,14 @@ export function ProjectSettingsForm({ machine, project }: { machine: MachineEntr
   if (!settings.length) return <p className="settings__note">No extension on {machine.label} has settings for projects.</p>
   return (
     <div className="project-settings">
-      {settings.map((setting) => (
-        <ProjectSettingRow key={setting.key} setting={setting} value={project.settings[setting.key]}
-          apply={(value) => dispatch('project.update', { id: project.id, settings: { [setting.key]: value } }, { machine: machine.id, source: 'project settings' })} />
-      ))}
+      {settings.map((setting) => {
+        // One each machine has its own of: this machine's.
+        const own = setting.machine ? project.machineSettings?.[machine.machine?.id ?? '']?.[setting.key] : project.settings[setting.key]
+        return (
+          <ProjectSettingRow key={setting.key} setting={setting} value={own}
+            apply={(value) => dispatch('project.update', { id: project.id, [setting.machine ? 'here' : 'settings']: { [setting.key]: value } }, { machine: machine.id, source: 'project settings' })} />
+        )
+      })}
     </div>
   )
 }

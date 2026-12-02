@@ -42,6 +42,7 @@ import { InspectLayer, Inspected, toggleInspect, useInspecting, viewInfo } from 
 import { ActionLog, runsBare } from './actions.tsx'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
+import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
 import { NewProjectDialog } from './NewProject.tsx'
 import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
@@ -49,7 +50,7 @@ import { useWindowContext } from './window-context.ts'
 import { bound, RailTabNumber, shortcutOf, useActions, useRailShortcut, useShortcut, type Keymap } from './keys.ts'
 import { moveBefore, RAIL_ORDER, railItems, railTabs, withNewAtEnd } from './rail-tabs.ts'
 import { RailColumn } from './rail-order.tsx'
-import { useAllThreads, useFold, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
+import { useAllThreads, useDraft, useFold, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
 import { ALONE } from './sections.ts'
 import { SpaceMain, SpaceTitle } from './spaces.tsx'
 
@@ -80,7 +81,8 @@ export function Shell() {
   const newThread = useNewThreadDialog()
   const newProject = useNewProjectDialog()
   const editProject = useEditProjectDialog()
-  const { openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, showSection } = useShell()
+  const { openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread, showSection } = useShell()
+  const { draft } = useDraft()
   const allThreads = useAllThreads()
   const history = useHistory()
   // A phone (or a narrow window): the sidebar becomes a drawer over the thread, opened from a bar at the top.
@@ -176,7 +178,7 @@ export function Shell() {
   useEffect(refreshFontsSoon, [])
   // Actions read the shell as it is when they run.
   useWindowContext({
-    openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, showSection,
+    openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread, showSection,
     togglePalette: () => { setNavigator(false); setPanePicker(false); setPalette((open) => !open) },
     toggleNavigator: ({ archived } = {}) => { setPalette(false); setPanePicker(false); setNavigator((open) => archived ? { archived } : !open && { archived: false }) },
     togglePanePicker: () => { setPalette(false); setNavigator(false); setPanePicker((open) => !open) },
@@ -265,6 +267,7 @@ export function Shell() {
           {tab === 'settings'
             ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">Settings</span></span>
             : space ? <SpaceTitle at={space} narrow={false} />
+            : draft ? <span className="titlebar__crumb"><span className="titlebar__seg titlebar__title">{draftTitle(draft)}</span></span>
             : selection && thread && machine && <ThreadTitle machine={machine} thread={thread} />}
           <span className="app__titlebar-end">
             <span className="app__strip" ref={setStrip} />
@@ -341,6 +344,7 @@ export function Shell() {
           )}
           {space
             ? <SpaceMain at={space} narrow={narrow} />
+            : draft ? <ThreadDraftView key={JSON.stringify(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
             : selection && thread && machine
             ? (
               <StripSlot.Provider value={narrow ? null : strip}><SwipeEdgeRef.Provider value={narrow ? setSwipeEdgeHost : null}>

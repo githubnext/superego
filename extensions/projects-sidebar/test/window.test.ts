@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 // The Projects sidebar in the window, beside Threads: a row a project, newest first or by name, saying what its lead
-// does; a row opening its lead with the board beside it, or starting one; the open project's other threads under it,
+// does; a row opening its lead (this machine's) with the board beside it, or its empty lead
+// conversation where there's none, whose first message starts it; the open project's other threads under it,
 // three and "N more", unread ones marked; the foot, the threads outside projects and their unread, to Threads; the
 // Threads rail dot, beside it, only for those; a row's right-click, to edit the project or its settings; and, before
-// any project, the folders you've used to make one of.
+// any project, the folders you've used to make one of; and New project landing in the lead conversation.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
 import threads from '@superego/threads/ui'
 import sidebar from '../src/ui.tsx'
-import { BOARD, LIST, START_LEAD } from '../src/shared.ts'
+import { BOARD, LIST } from '../src/shared.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -27,8 +28,9 @@ afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear(
 
 const now = Date.now()
 const lead: ProfileRef = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
-const project = (id: string, name: string, createdAt: number, settings: Project['settings'] = {}): Project =>
-  ({ id, name, settings, createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
+/** A project, with this machine's lead (`lead`: its thread's id; the fake machine's daemon is `local-daemon`). */
+const project = (id: string, name: string, createdAt: number, lead?: string): Project =>
+  ({ id, name, settings: {}, ...(lead ? { machineSettings: { 'local-daemon': { leadThread: lead } } } : {}), createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
 const inside = (id: string, where: string, rest: Partial<ThreadInfo> & { profile?: ProfileRef | null } = {}) => testThread({
   id, title: id, cwd: `/dev/${where}`, project: { root: `/dev/${where}`, name: where, id: where }, createdAt: now - 60_000, activeAt: now - 60_000, profile: null, ...rest,
 })
@@ -50,10 +52,10 @@ const machine = (projects: Project[], threadList = listed()) => fakeMachine({
     'profile.ui': () => ({ hash: 'none', entries: [] }),
     'project.create': () => null,
     'project.update': ({ id }: { id: string }) => projects.find((p) => p.id === id),
-    [START_LEAD]: ({ id }: { id: string }) => inside(`${id}-lead`, id, { title: 'New thread' }),
+    'thread.start': (params: { cwd: string; title: string }) => inside('field-lead', 'field', { title: params.title, profile: lead }),
   },
 })
-const PROJECTS = [project('tuna', 'Tuna', 1, { leadThread: 'tuna-lead' }), project('site', 'Site', 3, { leadThread: 'site-lead' }), project('field', 'Field notes', 2)]
+const PROJECTS = [project('tuna', 'Tuna', 1, 'tuna-lead'), project('site', 'Site', 3, 'site-lead'), project('field', 'Field notes', 2)]
 const mount = async (m = machine(PROJECTS)) => {
   ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [m], select: { thread: 'loose' } })
   await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
@@ -85,7 +87,7 @@ it('lists projects in a stable order, each saying what its lead does', async () 
   await ui!.until(() => names().join() === 'Field notes,Site,Tuna', 'by name')
 })
 
-it("opens a project's lead with the board beside, its other threads under it; starts a lead where there's none", async () => {
+it("opens a project's lead with the board beside, its other threads under it; an empty lead conversation where there's none", async () => {
   const m = await mount()
   await ui!.until(() => Boolean(row('site')), "Site's row")
   row('site')!.click()
@@ -100,9 +102,39 @@ it("opens a project's lead with the board beside, its other threads under it; st
   $$('.psb-other')[1]!.click()
   await ui!.until(() => title().includes('Earlier 2'), 'another thread of it shown')
 
+  // No lead here: its lead conversation, empty, and nothing started until its first message.
   row('field')!.click()
-  await ui!.until(() => m.calls.some((c) => c.params?.id === START_LEAD), 'a lead started')
-  expect(m.calls.find((c) => c.params?.id === START_LEAD)?.params.params).toEqual({ id: 'field' })
+  await ui!.until(() => Boolean($('.thread-draft')), 'the lead conversation')
+  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
+  expect(title()).toBe('Field notes')
+  expect(row('field')?.classList.contains('is-selected')).toBe(true)
+  expect(m.calls.some((c) => c.method === 'thread.start' || c.params?.id === 'thread.start')).toBe(false)
+  await ui!.type('.thread-draft textarea', 'Index the notes')
+  await ui!.key('enter')
+  await ui!.until(() => m.calls.some((c) => c.params?.id === 'thread.start'), 'its thread started')
+  expect(m.calls.find((c) => c.params?.id === 'thread.start')?.params.params).toEqual({ cwd: '/dev/field', profile: 'lead', title: 'Field notes', prompt: 'Index the notes' })
+  // The thread shown in its place.
+  await ui!.until(() => !$('.thread-draft'), 'the draft gone')
+})
+
+it("ignores another machine's lead and a lead from before leads were each machine's", async () => {
+  const projects = [{ ...project('site', 'Site', 3), settings: { leadThread: 'site-lead' }, machineSettings: { 'box-daemon': { leadThread: 'site-lead' } } }]
+  await mount(machine(projects))
+  await ui!.until(() => Boolean(row('site')), "Site's row")
+  expect(line('site')).toBe('no lead yet')
+})
+
+it('lands a project made in New project in its empty lead conversation', async () => {
+  const m = machine([])
+  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [m], select: { thread: 'loose' } })
+  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
+  ui.registry.emit('project.made', { machine: 'local', project: project('field', 'Field notes', 2), joined: false })
+  await ui.until(() => Boolean($('.thread-draft')), 'the lead conversation')
+  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
+  // A machine with a lead of it already: none.
+  ui.registry.emit('project.made', { machine: 'local', project: project('tuna', 'Tuna', 1, 'tuna-lead'), joined: true })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
 })
 
 it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden; Threads by its own order', async () => {

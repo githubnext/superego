@@ -789,6 +789,14 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-thread__problem { color: var(--superego-status-error); margin: calc(-1 * var(--superego-space-2)) 0 0; font-size: var(--superego-text-sm); }
 .new-thread__error { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-ui); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
 .new-thread__error p { margin: 0; }
+/* A thread not started yet (thread-draft.tsx): what it is and where over its composer, in the middle of the main area. */
+.thread-draft { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--superego-space-4); padding: var(--superego-space-5); }
+.thread-draft__head { text-align: center; }
+.thread-draft__title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+.thread-draft__where { margin: 4px 0 0; color: var(--superego-muted); }
+.thread-draft__composer { width: min(620px, 100%); }
+.thread-draft__error { width: min(620px, 100%); color: var(--superego-status-error); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
+.thread-draft__error p { margin: 0; }
 .new-thread__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--superego-space-2); padding: var(--superego-space-3) var(--superego-space-4); border-top: 1px solid var(--superego-border); background: var(--superego-sidebar-bg); }
 .new-thread__foot kbd { font: var(--superego-text-xs) var(--superego-mono); opacity: .75; }
 /* The folder field's list of recent folders, under it: each by its name, the folder it's in beside. */
@@ -806,6 +814,9 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-project__image { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; padding: 0 2px 0 10px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-ui); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .new-project__note { color: var(--superego-muted); margin: 0; }
 .new-project__problem { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-sm); }
+.new-project__known { padding: var(--superego-space-2) var(--superego-space-3); border-radius: var(--superego-radius-lg); background: color-mix(in srgb, var(--superego-accent) 8%, transparent); font-size: var(--superego-text-ui); }
+.new-project__known b { font-weight: 600; }
+.new-project__known-detail { color: var(--superego-muted); font-size: var(--superego-text-sm); margin-top: 2px; }
 
 .folder-field { position: relative; }
 .folder-field .superego-field { width: 100%; }

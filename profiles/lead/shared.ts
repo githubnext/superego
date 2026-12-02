@@ -2,7 +2,7 @@
 import type { ThreadActivity, WorktreeChanges } from 'superego'
 
 export const about = {
-  name: 'lead', api: '^5.47', title: 'Lead',
+  name: 'lead', api: '^5.54', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work: the plan's waves, what needs the user (decisions from " +
       "board_ask, lanes' questions, stalls, failures), lanes at work with what they're doing and any held note, lanes " +
@@ -17,7 +17,10 @@ export const PANE = 'lead-board'
 /** The method: each lane's last answer in a line, and whether its work is merged (`Lane[]`). */
 export const LANES = 'lead.lanes'
 
-/** The project setting naming the thread that leads a project (its id): a Lead thread sets it (lead.ts). */
+/**
+ * The project setting naming the thread that leads a project on a machine (its id), each machine's own
+ * (`Project.machineSettings[<machine id>]`): a Lead thread sets its machine's (lead.ts).
+ */
 export const LEAD_THREAD = 'leadThread'
 
 /** Settings, a section "Lead" (`superego.settings`): lanes at once, minutes until a lane counts as stalled, the profile lanes run as. */

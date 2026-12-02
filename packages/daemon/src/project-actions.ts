@@ -1,6 +1,6 @@
 // The core's project actions (`project.*`) and live values (PROJECTS, PROJECT_SETTINGS): this machine's projects
 // (projects.ts), as windows, the command line and outside agents use them.
-import { nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectIconImage, type ProjectRecord } from '@superego/protocol'
+import { arr, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectRecord } from '@superego/protocol'
 import { defineAction } from './extension.ts'
 import type { Host } from './host.ts'
 
@@ -37,16 +37,23 @@ export function registerProjects(host: Host) {
   const image = opt(obj({ name: str(), data: str() }))
   router.register(defineAction({
     id: 'project.create', title: 'New project', expose: ['ui', 'cli'],
-    description: "Make a project of a folder on this machine (`path`; in a repository, its main checkout): named `name` (else its .superego/project.json's, else the folder's), with `icon` (an emoji, an icon's name, or an image's full path) or `image` (an image sent whole: its file's `name`, its bytes in base64 `data`; up to 1 MB). Threads there belong to it.",
-    params: obj({ path: str(), name: opt(str()), icon: opt(str()), image }),
-    run: ({ path, name, icon, image }) => projects.create({ path: folderOf(path), ...(name ? { name } : {}), ...(icon ? { icon } : {}), ...(image ? { image } : {}) }),
+    description: "Make a project of a folder on this machine (`path`; in a repository, its main checkout): named `name` (else its .superego/project.json's, else the folder's), with `icon` (an emoji, an icon's name, or an image's full path) or `image` (an image sent whole: its file's `name`, its bytes in base64 `data`; up to 1 MB). Threads there belong to it. `apart`: projects (another machine's, with the same remote) it's to stay separate from, never joined to them by its remote.",
+    params: obj({ path: str(), name: opt(str()), icon: opt(str()), image, apart: opt(arr(str())) }),
+    run: ({ path, name, icon, image, apart }) => projects.create({ path: folderOf(path), ...(name ? { name } : {}), ...(icon ? { icon } : {}), ...(image ? { image } : {}), ...(apart?.length ? { apart } : {}) }),
+  }))
+  router.register(defineAction({
+    id: 'project.folder', title: 'What a folder would be as a project', expose: ['ui', 'cli'],
+    description: "A folder on this machine (`path`) as a project would take it: its root (its repository's main checkout, else the folder), its repository's remote (normalized), and the project it's in already here, if any.",
+    params: obj({ path: str() }),
+    run: ({ path }): Promise<ProjectFolder> => projects.folder(folderOf(path)),
   }))
   router.register(defineAction({
     id: 'project.update', title: 'Change a project', expose: ['ui', 'cli'],
-    description: "Rename a project (`name`), give it an `icon` (an emoji, an icon's name, or an image's full path; null or empty: none of yours, its project file's if it has one) or an `image` (sent whole, as project.create takes it), or change its `settings` (a key set to null: unset). What you set wins over its .superego/project.json.",
-    params: obj({ ...id, name: opt(str()), icon: opt(nullable(str())), image, settings: opt(obj({}, { open: true })) }),
-    run: ({ id, name, icon, image, settings }) => projects.update(id, {
+    description: "Rename a project (`name`), give it an `icon` (an emoji, an icon's name, or an image's full path; null or empty: none of yours, its project file's if it has one) or an `image` (sent whole, as project.create takes it), or change its `settings` (a key set to null: unset), the same on every machine, or this machine's own (`here`, for a setting each machine has its own of). What you set wins over its .superego/project.json.",
+    params: obj({ ...id, name: opt(str()), icon: opt(nullable(str())), image, settings: opt(obj({}, { open: true })), here: opt(obj({}, { open: true })) }),
+    run: ({ id, name, icon, image, settings, here }) => projects.update(id, {
       ...(name !== undefined ? { name } : {}), ...(icon !== undefined ? { icon } : {}), ...(image ? { image } : {}), ...(settings ? { settings: settings as Record<string, Json | null> } : {}),
+      ...(here ? { here: here as Record<string, Json | null> } : {}),
     }),
   }))
   router.register(defineAction({

@@ -10,7 +10,7 @@ import type { ThreadInfo } from '@superego/protocol'
 import { Popover } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useLocalState } from './local-state.ts'
-import { startFrom } from './NewThread.tsx'
+import { startFrom, startParams } from './NewThread.tsx'
 import { Slot } from './placement.tsx'
 import { useRegistry } from './registry.tsx'
 import { useAllThreads, useSelection, type NewThreadStart } from './state.tsx'
@@ -49,11 +49,7 @@ export function useStartThread(machines: readonly MachineEntry[]) {
     async start(text: string): Promise<ThreadInfo> {
       if (!target) throw new Error('No machine is connected to start it on')
       const { machine, start: like } = target
-      const created = await registry.router.dispatch('thread.start', {
-        ...(like.profile ? { profile: like.profile } : {}), ...(like.cwd ? { cwd: like.cwd } : {}),
-        ...(like.model ? { model: like.model } : {}), ...(like.thinking ? { thinking: like.thinking } : {}),
-        ...(like.options ? { options: like.options } : {}), prompt: text,
-      }, { machine: machine.id, source: 'home' }) as ThreadInfo
+      const created = await registry.router.dispatch('thread.start', startParams(like, { prompt: text }), { machine: machine.id, source: 'home' }) as ThreadInfo
       setLast({ machine: machine.id })
       select({ machine: machine.id, thread: created.id })
       return created

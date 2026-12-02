@@ -1,13 +1,16 @@
-// The sidebar's rows from what machines say: one row a project across machines, its lead (named, else the newest
-// top-level Lead), lanes and other threads, a stable order; the foot's count and unread, and the empty state's
+// The sidebar's rows from what machines say: one row a project across machines, its lead (the one its first machine
+// names as its own), lanes and other threads, a stable order; the foot's count and unread, and the empty state's
 // folders; a row's word, from the project's unread and its board.
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
 import { footOf, projectRows, shownOthers, sidebarSteps, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
 
-const project = (id: string, name: string, createdAt: number, settings: Project['settings'] = {}, path = `/dev/${id}`): Project =>
-  ({ id, name, settings, createdAt, updatedAt: createdAt, paths: [path] })
+/** A project; `leads`: each machine's lead, by its daemon's id. */
+const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
+  id, name, settings, createdAt, updatedAt: createdAt, paths: [path],
+  ...(Object.keys(leads).length ? { machineSettings: Object.fromEntries(Object.entries(leads).map(([machine, thread]) => [machine, { leadThread: thread }])) } : {}),
+})
 const lead = { name: 'lead', scope: 'app' as const, dir: '/app/lead' }
 const t = (id: string, rest: Partial<ThreadInfo> & { in?: string } = {}): ThreadInfo => {
   const { in: where, ...info } = rest
@@ -18,33 +21,33 @@ const t = (id: string, rest: Partial<ThreadInfo> & { in?: string } = {}): Thread
   })
 }
 const status = (state: Status['state']): Status => ({ state })
-const local = { id: 'local', label: 'Mac' }
-const box = { id: 'box', label: 'workbox' }
+const local = { id: 'local', label: 'Mac', machine: { id: 'mac-daemon' } }
+const box = { id: 'box', label: 'workbox', machine: { id: 'box-daemon' } }
 
-it('makes a row a project, across machines, with its lead, lanes and other threads', () => {
+it('makes a row a project, across machines, with this machine\'s lead, its lanes and other threads', () => {
   const sources: Source[] = [
-    { machine: local, projects: [project('site', 'Site', 2, { leadThread: 'named' }), project('app', 'App', 1)], threads: [
+    { machine: local, projects: [project('site', 'Site', 2, { 'mac-daemon': 'named' }), project('app', 'App', 1, { 'box-daemon': 'box-lead' })], threads: [
       t('named', { in: 'site', title: 'The lead' }),
       t('newer-lead', { in: 'site', profile: lead, createdAt: 5 }),
       t('lane', { in: 'site', parent: 'named', status: status('working') }),
       t('sub', { in: 'site', parent: 'lane' }),
       t('other', { in: 'site', activeAt: 9 }),
       t('loose'), t('loose2'), t('loose-child', { parent: 'loose' }),
-      t('old-lead', { in: 'app', profile: lead, createdAt: 1 }),
-      t('new-lead', { in: 'app', profile: lead, createdAt: 3 }),
-      t('lane-lead', { in: 'app', profile: lead, createdAt: 4, parent: 'old-lead' }),
+      t('app-lead', { in: 'app', profile: lead, createdAt: 3 }),
     ] },
-    { machine: box, projects: [project('app', 'App', 1, {}, '/home/me/app')], threads: [] },
+    { machine: box, projects: [project('app', 'App', 1, { 'box-daemon': 'box-lead' }, '/home/me/app')], threads: [t('box-lead', { in: 'app', profile: lead, activeAt: 2 })] },
   ]
   const { rows, outside } = projectRows(sources, { machine: 'local', thread: 'other' }, 'created')
   expect(rows.map((r) => r.name)).toEqual(['Site', 'App'])
   const [site, app] = rows
   expect(site!.lead?.thread.id).toBe('named')
   expect(site!.lanes.map((l) => l.id)).toEqual(['lane'])
+  // Another Lead thread here that the machine doesn't name isn't its lead.
   expect(site!.others.map((o) => o.thread.id)).toEqual(['other', 'newer-lead'])
   expect(site!.open).toBe(true)
-  // No lead named: the newest top-level Lead.
-  expect(app!.lead?.thread.id).toBe('new-lead')
+  // App's lead is workbox's, not this computer's: none here (its lead conversation), workbox's among the others.
+  expect(app!.lead).toBeUndefined()
+  expect(app!.others.map((o) => [o.machine, o.thread.id])).toEqual([['box', 'box-lead'], ['local', 'app-lead']])
   expect(app!.machines.map((m) => m.label)).toEqual(['Mac', 'workbox'])
   expect(app!.open).toBe(false)
   expect(site!.threads.map((at) => at.thread.id).sort()).toEqual(['lane', 'named', 'newer-lead', 'other', 'sub'])
@@ -53,15 +56,24 @@ it('makes a row a project, across machines, with its lead, lanes and other threa
   expect(projectRows(sources, undefined, 'name').rows.map((r) => r.name)).toEqual(['App', 'Site'])
 })
 
-it('falls back from a named lead that is gone', () => {
-  const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 1, { leadThread: 'gone' })], threads: [t('l', { in: 'site', profile: lead })] }]
-  expect(projectRows(sources, undefined, 'created').rows[0]!.lead?.thread.id).toBe('l')
-  const none: Source[] = [{ machine: local, projects: [project('site', 'Site', 1)], threads: [t('plain', { in: 'site' })] }]
-  expect(projectRows(none, undefined, 'created').rows[0]!.lead).toBeUndefined()
+it("finds a project's lead on its first machine only, as that machine names it", () => {
+  const sources = (leads: Record<string, string>, settings: Project['settings'] = {}): Source[] => [
+    { machine: local, projects: [project('site', 'Site', 1, leads, '/dev/site', settings)], threads: [t('mac-lead', { in: 'site', profile: lead })] },
+    { machine: box, projects: [project('site', 'Site', 1, leads, '/home/site', settings)], threads: [t('box-lead', { in: 'site', profile: lead })] },
+  ]
+  const leadOn = (s: Source[]) => projectRows(s, undefined, 'created').rows[0]!.lead
+  expect(leadOn(sources({ 'mac-daemon': 'mac-lead', 'box-daemon': 'box-lead' }))).toMatchObject({ machine: 'local', thread: { id: 'mac-lead' } })
+  // Only workbox has one: none here.
+  expect(leadOn(sources({ 'box-daemon': 'box-lead' }))).toBeUndefined()
+  // One named that's gone, or from before leads were each machine's: none.
+  expect(leadOn(sources({ 'mac-daemon': 'gone' }))).toBeUndefined()
+  expect(leadOn(sources({}, { leadThread: 'mac-lead' }))).toBeUndefined()
+  // A project only on workbox: workbox's.
+  expect(leadOn(sources({ 'box-daemon': 'box-lead' }).slice(1))).toMatchObject({ machine: 'box', thread: { id: 'box-lead' } })
 })
 
 it('steps through the leads and the open project\'s threads as shown; a lane stands under its lead', () => {
-  const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 2, { leadThread: 'site-lead' }), project('app', 'App', 1), project('tuna', 'Tuna', 0, { leadThread: 'tuna-lead' })], threads: [
+  const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 2, { 'mac-daemon': 'site-lead' }), project('app', 'App', 1), project('tuna', 'Tuna', 0, { 'mac-daemon': 'tuna-lead' })], threads: [
     t('site-lead', { in: 'site' }), t('lane', { in: 'site', parent: 'site-lead' }),
     ...[1, 2, 3, 4, 5].map((n) => t(`other${n}`, { in: 'site', activeAt: 10 - n })),
     t('app-plain', { in: 'app' }),
@@ -70,7 +82,7 @@ it('steps through the leads and the open project\'s threads as shown; a lane sta
   const ids = (steps: { threads: { thread: string }[]; at?: number }) => [steps.threads.map((s) => s.thread), steps.at]
   const on = (thread: string) => ({ machine: 'local', thread })
   const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
-  // Nothing open: the leads (App has none: its row starts one, not a step); its plain thread isn't shown.
+  // Nothing open: the leads (App has none: its row opens its lead conversation, not a step); its plain thread isn't shown.
   expect(ids(sidebarSteps(rows(), undefined, undefined))).toEqual([['site-lead', 'tuna-lead'], undefined])
   // Site open: its first three others under its lead, or all of them shown.
   expect(ids(sidebarSteps(rows(on('site-lead')), undefined, on('site-lead')))).toEqual([['site-lead', 'other1', 'other2', 'other3', 'tuna-lead'], undefined])

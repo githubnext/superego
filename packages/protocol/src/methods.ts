@@ -112,9 +112,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * profile is its `profile` setting. `profile-ui-extends`: `profile.ui`'s entries are `ProfileUiEntry`s (a profile's UI
  * with that of the profiles it extends), and `profile.module` takes `from`. `project-icon`: the `project.icon` action, and
  * `image` on `project.create` and `project.update`. `thread-archived`: the `thread.archived` method, and
- * `ThreadInfo.archivedAt`.
+ * `ThreadInfo.archivedAt`. `project-machine`: each machine's own project settings (`Project.machineSettings`,
+ * `project.update`'s `here`), `project.folder`, and `apart` on `project.create`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string

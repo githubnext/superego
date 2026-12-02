@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
-  normalizeRemote, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type ProjectFile, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo,
+  normalizeRemote, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo,
 } from '@superego/protocol'
 import { git, projectRootOf as projectRoot } from './git.ts'
 import { trusted } from './project-files.ts'
@@ -16,10 +16,12 @@ import { writeAtomic } from './write-atomic.ts'
  * A project as this machine keeps it: what the user said of it (unset: the repo file's, else the folder's), its
  * settings (over the repo file's), and its paths here. An `icon` that's an image is a file in `<dataDir>/projects/<id>/`.
  * `joined`: it became another machine's project by its remote (`was`: the id it had here before, if it was a project
- * already), which `unjoin` undoes. `apart`: the projects it was unjoined from, never joined by remote again.
+ * already), which `unjoin` undoes. `apart`: the projects it was kept apart from (unjoined, or made separate), never
+ * joined by remote again. `machineSettings`: each machine's own settings, by machine id, this one's among them.
  */
 type Stored = {
   id: string; name?: string; icon?: string; remote?: string; settings: Record<string, Json>
+  machineSettings?: Record<string, MachineSettings>
   createdAt: number; updatedAt: number; paths: string[]
   joined?: { by: 'remote'; was?: string }; apart?: string[]
 }
@@ -35,7 +37,8 @@ type RepoFile = { file: ProjectFile } | { problem: string } | null
 /** A project setting an extension declared, with its schema compiled. */
 type Declared = ProjectSettingInfo & { parse(value: unknown): void }
 
-export type ProjectPatch = { name?: string; icon?: string | null; image?: ProjectIconFile; settings?: Record<string, Json | null> }
+/** A change to a project: its name, icon, settings (shared by every machine), and `here`, this machine's own settings. */
+export type ProjectPatch = { name?: string; icon?: string | null; image?: ProjectIconFile; settings?: Record<string, Json | null>; here?: Record<string, Json | null> }
 
 /** Settings the core keeps a name for (the default profile, worktrees): no extension declares them. */
 const CORE_SETTINGS = new Set([PROJECT_PROFILE_SETTING, 'worktrees'])
@@ -49,6 +52,24 @@ function imageType(name: string): string {
 }
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/
 const newId = () => randomBytes(6).toString('hex')
+
+/**
+ * Each machine's own settings, `from`'s taken where they're newer than `into`'s: a new object when any were, else
+ * `into` itself.
+ */
+function mergeMachineSettings(into: Record<string, MachineSettings> | undefined, from: Record<string, MachineSettings> | undefined): Record<string, MachineSettings> | undefined {
+  let merged = into
+  for (const [machine, theirs] of Object.entries(from ?? {})) {
+    if (theirs.updatedAt <= (into?.[machine]?.updatedAt ?? -1)) continue
+    merged = { ...merged, [machine]: { settings: { ...theirs.settings }, updatedAt: theirs.updatedAt } }
+  }
+  return merged
+}
+
+/** Whether `a` has any machine's own settings newer than `b` has them (another machine's to take in). */
+export function newerMachineSettings(a: ProjectRecord, b: ProjectRecord): boolean {
+  return Object.entries(a.machineSettings ?? {}).some(([machine, own]) => own.updatedAt > (b.machineSettings?.[machine]?.updatedAt ?? -1))
+}
 
 /** A repository's `origin`, as projects keep it. */
 const remoteOf = (root: string) => git(root, ['remote', 'get-url', 'origin']).then(normalizeRemote, () => undefined)
@@ -93,6 +114,8 @@ function storeProblem(data: unknown): string | undefined {
 export class Projects {
   readonly path: string
   readonly #dataDir: string
+  /** This machine's id (its daemon's, `MachineInfo.id`): whose own settings `here` sets. */
+  readonly machine: string
   #records: Stored[] = []
   #declined = new Set<string>()
   /** What each root's project file said, as last read, by root: every path of a project's, and every root a thread worked in. */
@@ -108,14 +131,15 @@ export class Projects {
   /** Each root's remote, as last read (none: undefined). */
   #remotes = new Map<string, string | undefined>()
 
-  private constructor(dataDir: string) {
+  private constructor(dataDir: string, machine: string) {
     this.#dataDir = dataDir
+    this.machine = machine
     this.path = join(dataDir, 'projects.json')
   }
 
-  /** This machine's projects, read from `<dataDir>/projects.json`, and the project files at their paths. */
-  static async open(dataDir: string): Promise<Projects> {
-    const projects = new Projects(dataDir)
+  /** This machine's (`machine`, its id) projects, read from `<dataDir>/projects.json`, and the project files at their paths. */
+  static async open(dataDir: string, machine: string): Promise<Projects> {
+    const projects = new Projects(dataDir, machine)
     await projects.#load()
     await Promise.all([...new Set(projects.#records.flatMap((r) => r.paths))].map(async (root) => projects.#repoFiles.set(root, await readRepoFile(root))))
     return projects
@@ -191,6 +215,7 @@ export class Projects {
       id: record.id, name: record.name ?? repo?.file.name ?? basename(record.paths[0] ?? record.id),
       ...(icon ? { icon } : {}), ...(record.remote ? { remote: record.remote } : {}),
       settings: { ...repo?.file.settings, ...record.settings },
+      ...(record.machineSettings ? { machineSettings: Object.fromEntries(Object.entries(record.machineSettings).map(([machine, own]) => [machine, { ...own.settings }])) } : {}),
       createdAt: record.createdAt, updatedAt: record.updatedAt, paths: [...record.paths],
       ...(repo ? { repo: repo.root } : {}), ...(record.joined ? { joined: record.joined.by } : {}),
     }
@@ -293,9 +318,10 @@ export class Projects {
   /**
    * Make a project of a folder (its repository's main checkout, for one in a repository): named `name` (else its project
    * file's, else the folder's), with `icon`. A repository whose project file names a project this machine has
-   * already gets the path added to it instead.
+   * already gets the path added to it instead. `apart`: projects (another machine's, of the same remote) it's made
+   * separate from, never joined to by its remote.
    */
-  create({ path, name, icon, image }: { path: string; name?: string; icon?: string; image?: ProjectIconFile }): Promise<Project> {
+  create({ path, name, icon, image, apart }: { path: string; name?: string; icon?: string; image?: ProjectIconFile; apart?: string[] }): Promise<Project> {
     if (icon?.trim() && image) throw new RpcError('invalid', 'An icon, or an image: not both')
     let made: Project | undefined
     return this.#change(async () => {
@@ -321,6 +347,8 @@ export class Projects {
         this.#records.push(record)
         isNew = true
       }
+      const others = (apart ?? []).filter((other) => other !== record.id)
+      if (others.length) record.apart = [...new Set([...record.apart ?? [], ...others])].sort()
       if (named) record.name = named
       else if (!read && !record.name) record.name = basename(root)
       if (kept) record.icon = kept
@@ -339,11 +367,23 @@ export class Projects {
   /**
    * Change a project as the user says: its `name`, `icon` (null or empty: back to its project file's, or none) and
    * `settings` (a key set to null: back to its project file's, or unset). Over its project file's, which stays as it is.
+   * `here`: this machine's own settings (a key set to null: unset), which change nothing of the rest: another machine's
+   * change to its name or settings meanwhile isn't overruled by this one's.
    */
   update(id: string, patch: ProjectPatch): Promise<Project> {
     if (patch.icon !== undefined && patch.image) return Promise.reject(new RpcError('invalid', 'An icon, or an image: not both'))
     return this.#change(async () => {
       const record = this.#record(id)
+      if (patch.here) {
+        const own = { ...record.machineSettings?.[this.machine]?.settings }
+        for (const [key, value] of Object.entries(patch.here)) {
+          if (value === null) delete own[key]
+          else own[key] = this.#setting(key, value, 'here')
+        }
+        record.machineSettings = { ...record.machineSettings, [this.machine]: { settings: own, updatedAt: Date.now() } }
+      }
+      const shared = patch.name !== undefined || patch.image !== undefined || patch.icon !== undefined || patch.settings !== undefined
+      if (!shared) return { value: this.#project(record), changed: Boolean(patch.here) }
       if (patch.name !== undefined) record.name = checkName(patch.name.trim())
       if (patch.image) record.icon = await this.#keepImage(id, patch.image.name, Buffer.from(patch.image.data, 'base64'))
       if (patch.icon !== undefined) {
@@ -356,7 +396,7 @@ export class Projects {
         const settings = { ...record.settings }
         for (const [key, value] of Object.entries(patch.settings)) {
           if (value === null) delete settings[key]
-          else settings[key] = this.#setting(key, value)
+          else settings[key] = this.#setting(key, value, 'shared')
         }
         record.settings = settings
       }
@@ -365,13 +405,18 @@ export class Projects {
     })
   }
 
-  /** A setting's value, checked against its schema when an extension declared it; any JSON for one nobody did (yet). */
-  #setting(key: string, value: Json): Json {
+  /**
+   * A setting's value, checked against its schema when an extension declared it; any JSON for one nobody did (yet).
+   * One declared each machine's own is set `here` only; one shared (the core's, or declared so) is set shared only.
+   */
+  #setting(key: string, value: Json, where: 'shared' | 'here'): Json {
     if (!/^[a-z][A-Za-z0-9]*$/.test(key)) throw new RpcError('invalid', `A project setting's key is a word in camelCase, not ${key}`)
     if (key === PROJECT_PROFILE_SETTING && value !== false && (typeof value !== 'string' || !value.trim())) {
       throw new RpcError('invalid', "A project's profile setting is a profile's name, or false for none")
     }
     const declared = this.#settings.get(key)
+    if (where === 'here' && (CORE_SETTINGS.has(key) || (declared && !declared.machine))) throw new RpcError('invalid', `Project setting ${key} is the same on every machine: set it in settings, not here`)
+    if (where === 'shared' && declared?.machine) throw new RpcError('invalid', `Project setting ${key} is each machine's own: set it here, not in settings`)
     declared?.parse(value)
     return value
   }
@@ -432,6 +477,15 @@ export class Projects {
     if (size === undefined) throw new RpcError('not_found', `No image ${path}`)
     if (size > MAX_IMAGE) throw new RpcError('invalid', `An icon image is up to 1 MB; ${path} is ${Math.ceil(size / 1024)} KB`)
     return { type, data: (await readFile(path)).toString('base64') }
+  }
+
+  /** What a folder here would be as a project (`project.folder`): its root, its remote, and the project it's in already. */
+  async folder(path: string): Promise<ProjectFolder> {
+    this.ok()
+    const root = await this.#rootOf(path)
+    const remote = await remoteOf(root)
+    const owner = this.#records.find((r) => r.paths.includes(root))
+    return { root, ...(remote ? { remote } : {}), ...(owner ? { project: owner.id } : {}) }
   }
 
   /** Add a path on this machine to a project (a folder: its repository's main checkout, for one in a repository). */
@@ -504,6 +558,7 @@ export class Projects {
     return {
       id: record.id, ...(record.name !== undefined ? { name: record.name } : {}), ...(record.icon ? { icon: record.icon } : {}), ...(image ? { image } : {}),
       ...(record.remote ? { remote: record.remote } : {}), settings: { ...record.settings }, ...(record.apart?.length ? { apart: [...record.apart] } : {}),
+      ...(record.machineSettings ? { machineSettings: structuredClone(record.machineSettings) } : {}),
       ...(this.#repoOf(record) ? { file: true as const } : {}), createdAt: record.createdAt, updatedAt: record.updatedAt,
     }
   }
@@ -516,13 +571,15 @@ export class Projects {
 
   /**
    * Take what another machine says of a project this one has (same id), if it's newer: its name, icon (the image
-   * written into the project's own folder) and settings. The projects it was unjoined from are kept either way.
-   * Whether anything changed.
+   * written into the project's own folder) and settings. The projects it was unjoined from are kept either way, and
+   * each machine's own settings where they're newer (only that machine changes its own). Whether anything changed.
    */
   async #adopt(record: Stored, from: ProjectRecord): Promise<boolean> {
     const apart = [...new Set([...record.apart ?? [], ...from.apart ?? []])].sort()
     let changed = apart.length !== (record.apart?.length ?? 0)
     if (apart.length) record.apart = apart
+    const merged = mergeMachineSettings(record.machineSettings, from.machineSettings)
+    if (merged !== record.machineSettings) { record.machineSettings = merged; changed = true }
     if (!record.remote && from.remote) { record.remote = from.remote; changed = true }
     if (from.updatedAt <= record.updatedAt) return changed
     if (from.name !== undefined) record.name = from.name; else delete record.name
@@ -632,6 +689,10 @@ export class Projects {
       }
       await this.#rekey(record, record.joined.was)
       delete record.joined
+      // The other machines' own settings were for the project it leaves.
+      const own = record.machineSettings?.[this.machine]
+      if (own) record.machineSettings = { [this.machine]: own }
+      else delete record.machineSettings
       record.apart = [...new Set([...record.apart ?? [], id])].sort()
       record.updatedAt = Date.now()
       return { value: this.#project(record), changed: true }
@@ -651,13 +712,13 @@ export class Projects {
   onSettingsChange(listener: () => void) { this.#settingsChanged.add(listener); return () => { this.#settingsChanged.delete(listener) } }
 
   /** Declare a project setting, `extension`'s: refused when the key is the core's or another's. Undone by what it returns. */
-  declareSetting(extension: string, { key, title, description, schema }: { key: string; title: string; description?: string; schema: JsonSchema }): () => void {
+  declareSetting(extension: string, { key, title, description, schema, machine }: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): () => void {
     if (!/^[a-z][A-Za-z0-9]*$/.test(key)) throw new Error(`Project setting ${key} must be a word in camelCase`)
     if (CORE_SETTINGS.has(key)) throw new Error(`Project setting ${key} is the core's own`)
     const taken = this.#settings.get(key)
     if (taken) throw new Error(`Project setting ${key} is ${taken.extension}'s already`)
     const parse = valueChecker(`Project setting ${key}`, schema)
-    const entry: Declared = { key, title, ...(description ? { description } : {}), schema: schema as Json, extension, parse }
+    const entry: Declared = { key, title, ...(description ? { description } : {}), schema: schema as Json, extension, ...(machine ? { machine: true as const } : {}), parse }
     this.#settings.set(key, entry)
     for (const listener of this.#settingsChanged) listener()
     return () => {
@@ -680,6 +741,12 @@ function recordProblem(r: ProjectRecord): string | undefined {
   }
   if (r.image !== undefined && (typeof r.image !== 'string' || r.image.length > MAX_IMAGE * 4 / 3 + 4)) return 'its image must be base64, up to 1 MB'
   if (r.apart !== undefined && (!Array.isArray(r.apart) || r.apart.some((a) => typeof a !== 'string'))) return 'its apart must be a list of ids'
+  if (r.machineSettings !== undefined) {
+    if (!isObject(r.machineSettings)) return 'its machineSettings must be an object'
+    for (const own of Object.values(r.machineSettings)) {
+      if (!isObject(own) || !isObject(own.settings) || typeof own.updatedAt !== 'number') return "each of its machineSettings needs settings and updatedAt"
+    }
+  }
   return undefined
 }
 

@@ -1,23 +1,18 @@
-// What the Projects sidebar is, for both halves, and the names they share.
+// What the Projects sidebar is, and the names it shares with Lead.
 import type { ExtensionAbout } from '@superego/protocol'
 
 export const about = {
-  name: 'projects-sidebar', version: '1.0.0', api: '^5.53', title: 'Projects sidebar', group: 'around',
+  name: 'projects-sidebar', version: '1.0.0', api: '^5.54', title: 'Projects sidebar', group: 'around',
   description: 'A sidebar of projects instead of threads: pick a project and talk to its lead.',
 } satisfies ExtensionAbout
 
 /** The sidebar, a section of the window's (beside Threads). */
 export const LIST = 'projects-sidebar.list'
 
-/** The action that starts a project's lead (`{ id }`): a thread on the Lead profile named after it, remembered as its lead. Answers its `ThreadInfo`. */
-export const START_LEAD = 'projects-sidebar.startLead'
-
-/** Setting: whether a project made on this machine starts its lead at once. */
-export const START_ON_CREATE = 'projects-sidebar.startOnCreate'
-
 /**
- * The project setting naming the thread that leads it (Lead declares it, and sets it as a Lead thread starts in a
- * project, or is first used in one; starting a lead from here sets it too). Read from a project's `settings`.
+ * The project setting naming the thread that leads it on a machine, each machine's own (Lead declares it, and sets
+ * its machine's as a Lead thread starts in a project, or is first used in one there). Read from a project's
+ * `machineSettings[<machine id>]`.
  */
 export const LEAD_THREAD = 'leadThread'
 
@@ -25,5 +20,5 @@ export const LEAD_THREAD = 'leadThread'
 export const BOARD = 'lead.board'
 /** Lead's board pane, opened beside the lead. */
 export const BOARD_PANE = 'lead-board'
-/** The profile whose threads are leads, when a project names none, and that the leads started here run on. */
+/** The profile a lead runs on: a project's empty lead conversation starts its thread with it. */
 export const LEAD_PROFILE = 'lead'

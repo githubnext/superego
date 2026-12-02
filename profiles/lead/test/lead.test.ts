@@ -487,23 +487,65 @@ it("reaches only its own leads' boards, and answers decisions for the user only 
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Yes', 'answered')
 }, 20_000)
 
-it("is remembered as its project's lead as it starts there, and as it's used where the project names none", async () => {
+/** This daemon's machine id, as projects name machines. */
+const machineOf = () => readFileSync(join(daemon!.dataDir, 'machine-id'), 'utf8').trim()
+const projectOf = (id: string) => daemon!.call<Project>('project.get', { id })
+
+it("is remembered as its machine's lead of the project as it starts there, and as it's used where this machine names none", async () => {
   await up({ tickMs: 60_000 }, [say('Here.'), say('Also here.')])
   const dir = mkdtempSync(join(tmpdir(), 'lead-project-'))
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
   const project = await daemon!.dispatch<Project>('project.create', { path: dir, name: 'Site' })
-  const named = async () => (await daemon!.call<Project>('project.get', { id: project.id })).settings[LEAD_THREAD]
+  const me = machineOf()
+  const named = async () => (await projectOf(project.id)).machineSettings?.[me]?.[LEAD_THREAD]
   const first = await daemon!.thread(undefined, { cwd: dir, title: 'First' })
   await daemon!.until(async () => (await named()) === first.id, 'the first lead remembered')
+  // This machine's own: nothing shared.
+  expect((await projectOf(project.id)).settings[LEAD_THREAD]).toBeUndefined()
   const second = await daemon!.thread(undefined, { cwd: dir, title: 'Second' })
   await daemon!.until(async () => (await named()) === second.id, 'a newer lead remembered as it starts')
   // A lane of it isn't the lead; nor is a thread outside any project.
   await daemon!.call('thread.start', { parent: second.id, title: 'Lane', noProfile: true })
   expect(await named()).toBe(second.id)
+  // Each machine's own: not set as a shared setting.
+  await expect(daemon!.dispatch('project.update', { id: project.id, settings: { [LEAD_THREAD]: first.id } })).rejects.toMatchObject({ kind: 'invalid' })
   // Forgotten, the first one used is it again; while one is named and there, using another doesn't take it.
-  await daemon!.dispatch('project.update', { id: project.id, settings: { [LEAD_THREAD]: null } })
+  await daemon!.dispatch('project.update', { id: project.id, here: { [LEAD_THREAD]: null } })
   await daemon!.send(first, 'Still there?')
   await daemon!.until(async () => (await named()) === first.id, 'the one used remembered')
   await daemon!.send(second, 'And you?')
   expect(await named()).toBe(first.id)
 }, 20_000)
+
+it("never takes another machine's lead, and moves a lead from before leads were each machine's to its machine", async () => {
+  await up({ tickMs: 60_000 }, [say('Here.'), say('Also here.')])
+  const dir = mkdtempSync(join(tmpdir(), 'lead-project-'))
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  const site = await daemon!.dispatch<Project>('project.create', { path: dir, name: 'Site' })
+  const other = mkdtempSync(join(tmpdir(), 'lead-project-'))
+  cleanups.push(() => rmSync(other, { recursive: true, force: true }))
+  const elsewhere = await daemon!.dispatch<Project>('project.create', { path: other, name: 'Elsewhere' })
+  const lead = await daemon!.thread(undefined, { cwd: dir, title: 'Lead' })
+  const me = machineOf()
+  await daemon!.until(async () => (await projectOf(site.id)).machineSettings?.[me]?.[LEAD_THREAD] === lead.id, 'remembered')
+  // As it was before: one lead for the project, shared, and none of this machine's; workbox has its own of Site.
+  // Elsewhere's shared lead is a thread on another machine.
+  await daemon!.restart({
+    whileStopped: () => {
+      const file = join(daemon!.dataDir, 'projects.json')
+      const stored = JSON.parse(readFileSync(file, 'utf8')) as { projects: { id: string; settings: Record<string, unknown>; machineSettings?: unknown }[] }
+      for (const p of stored.projects) {
+        if (p.id === site.id) { p.settings = { [LEAD_THREAD]: lead.id }; p.machineSettings = { box: { settings: { [LEAD_THREAD]: 'box-lead' }, updatedAt: 1 } } }
+        if (p.id === elsewhere.id) p.settings = { [LEAD_THREAD]: 'on-another-machine' }
+      }
+      writeFileSync(file, JSON.stringify(stored))
+    },
+  })
+  await daemon!.until(async () => (await projectOf(site.id)).machineSettings?.[me]?.[LEAD_THREAD] === lead.id, "moved to this machine's own")
+  expect(await projectOf(site.id)).toMatchObject({ settings: {}, machineSettings: { box: { [LEAD_THREAD]: 'box-lead' } } })
+  expect((await projectOf(elsewhere.id)).settings[LEAD_THREAD]).toBe('on-another-machine')
+  // A new lead here takes this machine's, and leaves workbox's.
+  const next = await daemon!.thread(undefined, { cwd: dir, title: 'Next' })
+  await daemon!.until(async () => (await projectOf(site.id)).machineSettings?.[me]?.[LEAD_THREAD] === next.id, 'the new one remembered')
+  expect((await projectOf(site.id)).machineSettings?.box).toEqual({ [LEAD_THREAD]: 'box-lead' })
+}, 30_000)

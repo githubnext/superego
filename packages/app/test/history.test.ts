@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { emptyHistory, step, visit, type History, type Place } from '../src/renderer/history.ts'
+import { emptyHistory, replace, step, visit, type History, type Place } from '../src/renderer/history.ts'
 
 const t = (thread: string, machine = 'local'): Place => ({ thread: { machine, thread } })
 const settings: Place = { settings: true }
@@ -70,4 +70,15 @@ it('tells spaces apart by kind, machine and params', () => {
   const h = through(t('a'), note('x'), note('x'), note('y'), note('y', 'box'))
   expect(h.places).toEqual([t('a'), note('x'), note('y'), note('y', 'box')])
   expect(back(h)?.place).toEqual(note('y'))
+})
+
+it('takes a draft as a place, and the thread it started in its place', () => {
+  const draft: Place = { draft: { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Site' } }
+  let h = through(t('a'), draft)
+  // The same draft again is where it is; another (another title) is another place.
+  expect(visit(h, { draft: { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Site' } })).toBe(h)
+  expect(visit(h, { draft: { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Other' } }).places).toHaveLength(3)
+  h = replace(h, t('started'))
+  expect(h).toEqual({ places: [t('a'), t('started')], at: 1 })
+  expect(back(h)!.place).toEqual(t('a'))
 })

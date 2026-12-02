@@ -124,6 +124,8 @@ export const shortPath = (path: string) => path === homedir() || path.startsWith
 
 export type Host = {
   options: DaemonOptions
+  /** This machine, as other machines and clients know it: its daemon's id (kept in the data dir) and its hostname. */
+  machine: { id: string; hostname: string }
   settings: SettingsRegistry
   /** Every intent this daemon answers, its own and its extensions'. Reads and watches are plain methods. */
   router: Router<DaemonContext>

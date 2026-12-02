@@ -48,6 +48,19 @@ export function startFrom(registry: Registry, machine: string, thread: ThreadInf
   }
 }
 
+/**
+ * `thread.start`'s params for a thread started as `start` says (its folder, profile, model, thinking, title and
+ * extensions' fields), with its first message and files: what New thread, Home and a draft (thread-draft.tsx) send.
+ */
+export function startParams(start: NewThreadStart, first: { prompt?: string; attachments?: Attachment[] } = {}): Record<string, Json> {
+  return {
+    ...(start.profile ? { profile: start.profile } : {}), ...(start.cwd ? { cwd: start.cwd } : {}),
+    ...(start.model ? { model: start.model } : {}), ...(start.thinking ? { thinking: start.thinking } : {}),
+    ...(start.title ? { title: start.title } : {}), ...(start.options && Object.keys(start.options).length ? { options: start.options } : {}),
+    ...(first.prompt ? { prompt: first.prompt } : {}), ...(first.attachments?.length ? { attachments: first.attachments as unknown as Json } : {}),
+  }
+}
+
 /** A field with its label and its key (⌃1…), which goes to it. */
 function Field({ name, label, children, className = '' }: { name: FieldName; label: string; children: ReactNode; className?: string }) {
   return (
@@ -243,10 +256,10 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
       if (allow && picked) await dispatch('profile.allow', { ...(cwd.trim() ? { cwd: cwd.trim() } : {}), name: picked.name }, { machine: machine.id, source: 'new thread' })
       const created = await dispatch('thread.start', {
         ...profileParams(profile),
-        ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
-        ...(model ? { model } : {}), ...(thinking && levels.length ? { thinking } : {}),
-        ...(text ? { prompt: text } : {}), ...(files.length ? { attachments: files } : {}),
-        ...(Object.keys(fieldOptions).length ? { options: fieldOptions } : {}),
+        ...startParams({
+          ...(cwd.trim() ? { cwd: cwd.trim() } : {}), ...(model ? { model } : {}), ...(thinking && levels.length ? { thinking } : {}),
+          ...(start.title && machine.id === start.machine ? { title: start.title } : {}), options: fieldOptions,
+        }, { prompt: text, attachments: files }),
       }, { machine: machine.id, source: 'new thread' }) as ThreadInfo
       setLast({ machine: machine.id })
       setDraft('')

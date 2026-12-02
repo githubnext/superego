@@ -411,6 +411,11 @@ export type AgentPartsAnswer = Extension[] | undefined | void
 export type DaemonApi = {
   /** The app this daemon belongs to: its name and id. */
   app: AppConfig
+  /**
+   * (API ^5.54) This machine: its daemon's id, stable (kept in the data folder), as every client and machine knows it
+   * (`MachineInfo.id`, a project's `machineSettings` keys), and its hostname.
+   */
+  machine: { id: string; hostname: string }
   /** This machine's data folder (`~/.superego`): where the app keeps its own files. */
   dataDir: string
   /**
@@ -560,16 +565,19 @@ export type DaemonApi = {
    * (API ^5.41) A project setting of this extension's own (`lead`, say: a word in camelCase, not the core's `profile`
    * or `worktrees`): what it's called (`title`, `description`) and the JSON schema its value takes, which
    * `project.update` checks it against. Read it from a project's `settings` (`projects.get`, a `starting` hook's
-   * `draft.project`). Gone with the extension.
+   * `draft.project`). Gone with the extension. (API ^5.54) `machine`: each machine has its own, kept in step with the
+   * others as a project's settings are, so a machine knows every machine's: read from a project's
+   * `machineSettings[<machine id>]`, set this machine's with `projects.update(id, { here })`.
    */
-  projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema }): void
+  projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): void
   /**
    * (API ^5.41) This machine's projects: those the user made (New project, `superego project add`), repositories
    * with a committed `.superego/project.json`, and (API ^5.46) another machine's joined by an exact remote
    * (`Project.joined`). The same project (id) on several machines is kept in step: an `update` here reaches every
    * machine that has it. `get` refuses one that isn't (`not_found`); `of` finds the one a folder belongs to (its
    * repository's main checkout, else the folder, among a project's paths); `update` renames it, gives it an icon, or
-   * sets its settings (null: unset), as `project.update` does; the core's `profile` setting (`PROJECT_PROFILE_SETTING`)
+   * sets its settings (null: unset), as `project.update` does, and (API ^5.54) this machine's own (`here`, those
+   * declared with `machine`), which no other machine's change overrules; the core's `profile` setting (`PROJECT_PROFILE_SETTING`)
    * is the profile its new threads start with, a name or false for none. `onCreated` hears each one made on this
    * machine (not one found by its project file or joined), for as long as the extension is set up.
    */
@@ -577,7 +585,7 @@ export type DaemonApi = {
     list(): Project[]
     get(id: string): Project
     of(dir: string): Promise<Project | undefined>
-    update(id: string, patch: { name?: string; icon?: string | null; settings?: Record<string, Json | null> }): Promise<Project>
+    update(id: string, patch: { name?: string; icon?: string | null; settings?: Record<string, Json | null>; here?: Record<string, Json | null> }): Promise<Project>
     onCreated(listener: (project: Project) => void | Promise<void>): void
   }
   /** Say a thread needs the user (it shows as blocked) while `contribute` returns something for it. */

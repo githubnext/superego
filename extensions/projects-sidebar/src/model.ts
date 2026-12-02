@@ -1,13 +1,16 @@
 // The Projects sidebar's rows, worked out from what the machines say: each project (by id, across the machines that
-// have it), its lead, the lead's lanes and the project's other threads; the top-level threads outside any project, for
-// the foot; and the folders those ran in, for the empty state. Then what a row says: the project's unread (the one rule,
-// protocol's `unreadThreads`) and its board, else what its leads and lanes are doing. Pure: the components read the
-// machines and hand it here (tests in test/model.test.ts).
+// have it), its lead on its first machine (this computer, where it's here), the lead's lanes and the project's other
+// threads; the top-level threads outside any project, for the foot; and the folders those ran in, for the empty state.
+// Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and its board, else what its
+// leads and lanes are doing. Pure: the components read the machines and hand it here (tests in test/model.test.ts).
 import { rollup, statusShape, unreadThreads, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
-import { LEAD_PROFILE, LEAD_THREAD } from './shared.ts'
+import { LEAD_THREAD } from './shared.ts'
 
-/** A machine's say: its id and label, its projects (the `projects` value) and its threads in use. */
-export type Source = { machine: { id: string; label: string }; projects: readonly Project[] | undefined; threads: readonly ThreadInfo[] | undefined }
+/**
+ * A machine's say: its id and label (and its daemon's id, `machine.id`, as projects name machines), its projects (the
+ * `projects` value) and its threads in use.
+ */
+export type Source = { machine: { id: string; label: string; machine?: { id: string } | undefined }; projects: readonly Project[] | undefined; threads: readonly ThreadInfo[] | undefined }
 
 /** A thread where it is. */
 export type At = { machine: string; thread: ThreadInfo }
@@ -18,7 +21,7 @@ export type ProjectRow = {
   icon?: string
   /** The machines it's on, this computer first. */
   machines: { id: string; label: string; path: string }[]
-  /** Its lead, if it has one. */
+  /** Its lead on its first machine, if it has one there: the thread that machine names (each machine has its own). */
   lead?: At
   /** The lead's lanes: the threads it started. */
   lanes: ThreadInfo[]
@@ -35,12 +38,14 @@ export type ProjectRow = {
 
 export type Sort = 'created' | 'name'
 
-/** The threads of a project's on each machine, and the thread its lead is: the one it names, else its newest top-level Lead. */
-export function leadOf(named: string | undefined, threads: readonly At[]): At | undefined {
-  const byName = named ? threads.find(({ thread }) => thread.id === named) : undefined
-  if (byName) return byName
-  return threads.filter(({ thread }) => !thread.parent && thread.profile?.name === LEAD_PROFILE)
-    .sort((a, b) => b.thread.createdAt - a.thread.createdAt)[0]
+/**
+ * A project's lead on a machine (`at`, the window's id for it): the thread that machine names as its own lead
+ * (`machineSettings[<its daemon's id>]`), among the project's threads on it. None: no lead there yet.
+ */
+export function leadOf(project: Project, at: Source['machine'], threads: readonly At[]): At | undefined {
+  const named = at.machine ? project.machineSettings?.[at.machine.id]?.[LEAD_THREAD] : undefined
+  if (typeof named !== 'string' || !named) return undefined
+  return threads.find(({ machine, thread }) => machine === at.id && thread.id === named)
 }
 
 /** `root` and every thread under it (started by it, or by one of those), on its machine. */
@@ -60,27 +65,29 @@ function family(threads: readonly At[], root: At): Set<string> {
  * thread started by another is counted with it), most recently active first.
  */
 export function projectRows(sources: readonly Source[], selection: { machine: string; thread: string } | undefined, sort: Sort): { rows: ProjectRow[]; outside: At[] } {
-  const records = new Map<string, { project: Project; machines: ProjectRow['machines'] }>()
+  const records = new Map<string, { project: Project; machines: ProjectRow['machines']; on: Map<string, { project: Project; machine: Source['machine'] }> }>()
   for (const { machine, projects } of sources) {
     for (const project of projects ?? []) {
       const known = records.get(project.id)
       const here = { id: machine.id, label: machine.label, path: project.paths[0] ?? '' }
-      if (known) known.machines.push(here)
-      else records.set(project.id, { project, machines: [here] })
+      if (known) { known.machines.push(here); known.on.set(machine.id, { project, machine }) }
+      else records.set(project.id, { project, machines: [here], on: new Map([[machine.id, { project, machine }]]) })
     }
   }
   const threads: At[] = sources.flatMap(({ machine, threads }) => (threads ?? []).map((thread) => ({ machine: machine.id, thread })))
-  const rows = [...records.values()].map(({ project, machines }): ProjectRow => {
+  const rows = [...records.values()].map(({ project, machines, on }): ProjectRow => {
     const mine = threads.filter(({ thread }) => thread.project.id === project.id)
-    const named = sources.map((s) => s.projects?.find((p) => p.id === project.id)?.settings[LEAD_THREAD]).find((v): v is string => typeof v === 'string' && v !== '')
-    const lead = leadOf(named, mine)
+    machines.sort((a, b) => Number(b.id === 'local') - Number(a.id === 'local'))
+    // Its first machine's lead, as that machine's own record of the project names it.
+    const home = machines[0] && on.get(machines[0].id)
+    const lead = home ? leadOf(home.project, home.machine, mine) : undefined
     const under = lead ? family(mine, lead) : new Set<string>()
     const lanes = lead ? mine.filter(({ machine, thread }) => machine === lead.machine && thread.parent === lead.thread.id).map(({ thread }) => thread) : []
     const others = mine.filter(({ machine, thread }) => !(lead && machine === lead.machine && under.has(thread.id)))
       .sort((a, b) => b.thread.activeAt - a.thread.activeAt)
     return {
       id: project.id, name: project.name, ...(project.icon ? { icon: project.icon } : {}),
-      machines: machines.sort((a, b) => Number(b.id === 'local') - Number(a.id === 'local')),
+      machines,
       ...(lead ? { lead } : {}), lanes, others, threads: mine,
       open: Boolean(selection && mine.some(({ machine, thread }) => machine === selection.machine && thread.id === selection.thread)),
       createdAt: project.createdAt,
@@ -111,7 +118,7 @@ export function shownOthers(row: ProjectRow, more: boolean, selection: { machine
 
 /**
  * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's lead (a row
- * without one starts one, which a step doesn't), and the other threads shown under the open one (`more`: the project
+ * without one opens its empty lead conversation, which a step doesn't), and the other threads shown under the open one (`more`: the project
  * showing all of them). A lane, drawn as part of its lead's row, stands under the lead (`at`).
  */
 export function sidebarSteps(rows: readonly ProjectRow[], more: string | undefined, selection: { machine: string; thread: string } | undefined): { threads: { machine: string; thread: string }[]; at?: number } {

@@ -388,7 +388,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `ProjectIcon` | (API ^5.48) a project's icon, any kind: `<ProjectIcon machine={id} project={project} size={14} />` ([Projects](window.md#projects)) |
 | Phosphor icons | `ArchiveIcon`, … |
 
-**Others:** `useShell()` (API ^5.48: `showSection(id)`, `newProject(start)`, `newThread(start)`, `openSettings(at)`; [Sections](window.md#sections)); `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
+**Others:** `useShell()` (API ^5.48: `showSection(id)`, `newProject(start)`, `newThread(start)`, `openSettings(at)`; API ^5.54: `draftThread(draft)`, [Drafts](window.md#drafts); [Sections](window.md#sections)); `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
 something waits on the user); `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go
 with the next message; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;
 `shared`: every window); `useShortcut(actionId, machine?)` (its key's label; `machine` for one of a machine's actions, API ^5.32); `score` (fuzzy matching);

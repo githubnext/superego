@@ -2,15 +2,39 @@
 // any typed or browsed to), its name (the folder's unless given) and an icon: an emoji, one of Phosphor's icons by
 // name, or an image, sent whole to the machine. It makes the project with `project.create`; Make it a project (the
 // Threads sidebar's heading) opens it on that folder. Opened with `useShell().newProject(start)` or `project.new`.
-import { useMemo, useState, type FormEvent } from 'react'
-import { PROJECTS, type Project, type ThreadInfo } from '@superego/protocol'
+// A folder whose repository is a project already, on any machine the window has (the same remote), is offered to that
+// project instead (Add to …: the folder joins it on this machine), or made a project apart from it. Either way the
+// window hears it (`project.made`).
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superego/protocol'
 import { Button, Dialog, Select } from '@superego/ui'
 import { APP } from '../shared/app-settings.ts'
 import { has, useValue } from './client.ts'
 import { FolderField, recentFolders } from './folder-field.tsx'
 import { iconProblem, ProjectFields, type PickedImage } from './project-fields.tsx'
 import { useRegistry } from './registry.tsx'
-import { useAllThreads, useMachines, useSelection, type NewProjectStart } from './state.tsx'
+import { useAllProjects, useAllThreads, useMachines, useSelection, type NewProjectStart } from './state.tsx'
+
+/** A project another machine (or this one) has with the folder's remote: one to add the folder to, and where it is. */
+export type SameRepo = { project: Project; machines: { id: string; label: string }[] }
+
+/**
+ * The projects with `remote` among every machine's (by machine id, labelled by `labels`), once each, oldest first: those
+ * a folder with that remote could join rather than be made a project of its own.
+ */
+export function sameRepo(remote: string | undefined, lists: Record<string, readonly Project[] | undefined>, labels: (machine: string) => string): SameRepo[] {
+  if (!remote) return []
+  const found = new Map<string, SameRepo>()
+  for (const [machine, list] of Object.entries(lists)) {
+    for (const project of list ?? []) {
+      if (project.remote !== remote) continue
+      const known = found.get(project.id)
+      if (known) known.machines.push({ id: machine, label: labels(machine) })
+      else found.set(project.id, { project, machines: [{ id: machine, label: labels(machine) }] })
+    }
+  }
+  return [...found.values()].sort((a, b) => a.project.createdAt - b.project.createdAt || a.project.id.localeCompare(b.project.id))
+}
 
 /** A folder's own name: what a project there is called unless it's named. */
 const folderName = (path: string) => path.trim().replace(/\/+$/, '').split('/').at(-1) ?? ''
@@ -18,8 +42,10 @@ const folderName = (path: string) => path.trim().replace(/\/+$/, '').split('/').
 export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; onClose(): void }) {
   const machines = useMachines().filter((m) => m.state === 'connected' && has(m, 'projects'))
   const threads = useAllThreads()
+  const allProjects = useAllProjects()
   const { selection } = useSelection()
-  const dispatch = useRegistry().router.dispatch
+  const registry = useRegistry()
+  const dispatch = registry.router.dispatch
   const [machineId, setMachineId] = useState(() => [start.machine, selection?.machine, 'local'].find((id) => id && machines.some((m) => m.id === id)) ?? machines[0]?.id)
   const machine = machines.find((m) => m.id === machineId)
   const projects = useValue<Project[]>(machine, PROJECTS)
@@ -33,6 +59,27 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const typed = iconProblem(icon)
+  // What the folder is, as the machine says (its remote), a moment after it's typed: a project of that remote on any
+  // machine is offered to add it to.
+  const [folder, setFolder] = useState<ProjectFolder & { path: string }>()
+  useEffect(() => {
+    const asked = path.trim()
+    if (!machine || !asked || !has(machine, 'project-machine')) return setFolder(undefined)
+    let live = true
+    const timer = setTimeout(() => {
+      dispatch('project.folder', { path: asked }, { machine: machine.id, source: 'new project' }).then(
+        (said) => { if (live) setFolder({ ...said as ProjectFolder, path: asked }) },
+        // Not a folder (yet: it's being typed), say: nothing to offer, and Create says what's wrong.
+        (error: Error) => { if (live) { console.debug(`Reading ${asked} on ${machine.id} for its remote: ${error.message}`); setFolder(undefined) } })
+    }, 250)
+    return () => { live = false; clearTimeout(timer) }
+  }, [machine?.id, path])
+  const label = (id: string) => machines.find((m) => m.id === id)?.label ?? id
+  const known = folder?.path === path.trim() && !folder.project ? sameRepo(folder.remote, allProjects, label)[0] : undefined
+  const madeIt = (made: Project, joined: boolean) => {
+    if (machine) registry.emit('project.made', { machine: machine.id, project: made, joined })
+    onClose()
+  }
 
   const browse = async () => {
     try {
@@ -49,13 +96,38 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
     setBusy(true)
     setError(undefined)
     try {
-      await dispatch('project.create', {
+      const made = await dispatch('project.create', {
         path: path.trim(), ...(name.trim() ? { name: name.trim() } : {}),
         ...(image ? { image: { name: image.name, data: image.data } } : icon.trim() ? { icon: icon.trim() } : {}),
-      }, { machine: machine.id, source: 'new project' })
-      onClose()
+        // Made apart from the project of the same repository it was offered to: never joined to it by its remote.
+        ...(known ? { apart: [known.project.id] } : {}),
+      }, { machine: machine.id, source: 'new project' }) as Project
+      madeIt(made, false)
     } catch (e) {
       console.error('Making a project failed', e)
+      setError((e as Error).message)
+      setBusy(false)
+    }
+  }
+  /** Add the folder to the project of the same repository: on this machine, a path of it; else it joins that machine's. */
+  const join = async () => {
+    if (!machine || !known || busy) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      let made: Project
+      if (known.machines.some((m) => m.id === machine.id)) {
+        made = await dispatch('project.addPath', { id: known.project.id, path: path.trim() }, { machine: machine.id, source: 'new project' }) as Project
+      } else {
+        const from = known.machines[0]!.id
+        const records = await dispatch('project.records', {}, { machine: from, source: 'new project' }) as ProjectRecord[]
+        const record = records.find((r) => r.id === known.project.id)
+        if (!record) throw new Error(`${label(from)} no longer has ${known.project.name}`)
+        made = await dispatch('project.join', { project: record, path: path.trim() }, { machine: machine.id, source: 'new project' }) as Project
+      }
+      madeIt(made, true)
+    } catch (e) {
+      console.error(`Adding ${path.trim()} to ${known.project.name} failed`, e)
       setError((e as Error).message)
       setBusy(false)
     }
@@ -64,12 +136,16 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
 
   return (
     <Dialog onClose={onClose} title="New project" size="small" className="new-project" unsaved={unsaved}
-      footer={<>
+      footer={known ? <>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button disabled={busy || Boolean(typed)} onClick={() => void create()}>Make a separate project</Button>
+        <Button variant="primary" disabled={busy} onClick={() => void join()}>Add to {known.project.name}</Button>
+      </> : <>
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" disabled={!machine || busy || !path.trim() || Boolean(typed)} onClick={() => void create()}>Create</Button>
       </>}>
       {!machine ? <p className="new-project__note">No machine with projects is connected.</p> : (
-        <form className="new-project__form" onSubmit={(e) => void create(e)} noValidate>
+        <form className="new-project__form" onSubmit={(e) => { if (known) { e.preventDefault(); void join() } else void create(e) }} noValidate>
           {machines.length > 1 && (
             <label className="new-project__field">
               <span className="new-project__label">Machine</span>
@@ -84,6 +160,12 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
               {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
             </div>
           </label>
+          {known && (
+            <div className="new-project__known" role="status">
+              <b>{known.project.name}</b> is already a project on {known.machines.map((m) => m.label).join(', ')}
+              <div className="new-project__known-detail superego-selectable">Same repository ({known.project.remote}).</div>
+            </div>
+          )}
           <ProjectFields machine={machine} name={name} onName={setName} namePlaceholder={folderName(path) || 'The folder’s name'} autoFocusName={Boolean(start.path)}
             icon={icon} onIcon={setIcon} image={image} onImage={setImage} onError={setError} iconId="new-project-icon" />
           {error && <p className="new-project__problem superego-selectable" role="alert">{error}</p>}

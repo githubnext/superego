@@ -550,8 +550,22 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
 - **New project:** `useShell().newProject({ machine?, path?, name?, icon? })`, or the window action `project.new`,
   opens the dialog: a folder on a machine, its name (the folder's unless given) and its icon (an emoji, a name, or an
   image file, sent whole: `project.create`'s `image`, `{ name, data }` in base64). The Threads sidebar's Make it a
-  project opens it on the heading's folder.
+  project opens it on the heading's folder. A folder whose repository (its remote) is a project already on any
+  connected machine is offered to it: Add to … (the folder joins that project here), or Make a separate project (kept
+  apart from it). Either way the window hears `project.made` (API ^5.54, `{ machine, project, joined }`), in that
+  window only.
 - **Edit project:** (API ^5.53) `useShell().editProject({ machine, id })`, or the window action `project.edit`, opens
   a dialog for a project's name and icon (the same fields, an image it has kept unless removed), saved with
   `project.update` on that machine; machines keep the project in step from there. The Threads sidebar's heading and
   the Projects sidebar's row open it from their right-click.
+- **Each machine's own:** a setting declared with `machine` ([daemon.md](daemon.md)) is in
+  `project.machineSettings[<machine id>]`, by the daemon's id (`MachineEntry.machine.id`), every machine's in each
+  machine's record.
+
+## Drafts
+
+(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, title?, model?, thinking? })`,
+or the window action `thread.draft`, shows an empty conversation in the main area, on that machine, in that folder.
+Nothing is made until its first message, which starts the thread (as New thread does, with `title` its title) and
+shows it in the draft's place. `useSelection().draft` is the draft shown, if one is. The Projects sidebar opens a
+project's lead this way where a machine has none.
