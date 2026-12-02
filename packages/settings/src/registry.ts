@@ -5,7 +5,7 @@
 // A `secret` setting's value isn't kept with the others: it's in a `SecretStore` (the machine's keychain, or an encrypted
 // file), and what the registry tells anyone (`get`, a snapshot) is only whether it's set. Its value is read with
 // `secret(key)`, by the extension that owns it, and changed only with `setSecret`.
-import { RpcError, type AppSettingsTab, type DeclaredSection, type Json, type SectionInfo, type SettingInfo, type SettingsSnapshot, type SettingType } from '@superego/protocol'
+import { RpcError, type AppSettingsTab, type DeclaredSection, type Json, type SectionInfo, type SettingInfo, type SettingsSnapshot, type SettingOption, type SettingType } from '@superego/protocol'
 
 /** A setting type that isn't `secret`: those whose values the registry keeps itself. */
 export type PlainSettingType = Exclude<SettingType, { type: 'secret' }>
@@ -98,17 +98,22 @@ export function declaredSpec(section: DeclaredSection): SectionSpec {
     ...section,
     settings: section.settings.map(({ key, title, description, default: initial, hidden, ...type }) => {
       if (type.type === 'secret') throw new RpcError('invalid_setting', `${title}: a secret is a machine's setting, not a window's`)
+      if (type.type === 'profile') throw new RpcError('invalid_setting', `${title}: a profile is a machine's setting, not a window's`)
       return { key, title, default: initial, type: type as PlainSettingType, ...(description ? { description } : {}), ...(hidden ? { hidden: () => true } : {}) }
     }),
   }
 }
 
-const resolveType = (spec: SettingSpec): SettingType => typeof spec.type === 'function' ? spec.type() : spec.type
+/** A setting type as clients see it: a `profile` resolved to the choice of profiles. */
+type ResolvedType = Exclude<SettingType, { type: 'profile' }>
+
+/** The profiles a `profile` setting offers, as the registry's owner knows them (a machine's daemon). */
+export type ProfileOptions = () => SettingOption[]
+
 const resolveDefault = (spec: SettingSpec | undefined): Json | undefined => typeof spec?.default === 'function' ? spec.default() : spec?.default
 const isSecret = (spec: SettingSpec | undefined): spec is SettingSpec & { type: SecretSettingType } => typeof spec?.type === 'object' && spec.type.type === 'secret'
 
-function check(spec: SettingSpec, value: Json): void {
-  const type = resolveType(spec)
+function check(spec: SettingSpec, type: ResolvedType, value: Json): void {
   const bad = (why: string) => new RpcError('invalid_setting', `${spec.title}: ${why}`)
   switch (type.type) {
     case 'boolean': if (typeof value !== 'boolean') throw bad('expected true or false'); return
@@ -166,12 +171,26 @@ export class SettingsRegistry {
   #queued = false
   #closed = false
   #saving = new Set<Promise<void>>()
+  #profiles: ProfileOptions = () => []
 
   /** `secrets`: where `secret` settings' values are kept; without it, none can be registered. */
   constructor(store: SettingsStore = new MemorySettingsStore(), secrets?: SecretStore) {
     this.#store = store
     this.#secrets = secrets
     this.#values = store.load()
+  }
+
+  /** Where `profile` settings' options come from: the machine's profiles. Unset, they offer only none. */
+  profiles(options: ProfileOptions) {
+    this.#profiles = options
+    this.invalidate()
+  }
+
+  /** A setting's type as it is now: computed, and a `profile` as the choice of the profiles there are. */
+  #type(spec: SettingSpec): ResolvedType {
+    const type = typeof spec.type === 'function' ? spec.type() : spec.type
+    if (type.type !== 'profile') return type
+    return { type: 'choice', nullable: true, nullLabel: type.nullLabel ?? 'None', options: this.#profiles() }
   }
 
   /** Add a section; its keys must be new. Returns a function that removes it again. */
@@ -253,7 +272,7 @@ export class SettingsRegistry {
       if (!isSecret(spec)) throw new RpcError('invalid_setting', `${spec.title} isn't a secret: change it with settings.set`)
       const disabled = spec.disabled?.()
       if (disabled) throw new RpcError('setting_disabled', `${spec.title}: ${disabled}`)
-      check(spec, value)
+      check(spec, this.#type(spec), value)
       // As pasted, with the line break or spaces around it that no key or token has.
       value = value.trim()
       // Its extension's word on it, which could quote it: never the secret itself, as errors are logged.
@@ -330,7 +349,7 @@ export class SettingsRegistry {
       const disabled = spec.disabled?.()
       if (disabled) throw new RpcError('setting_disabled', `${spec.title}: ${disabled}`)
       if (value === undefined) { delete next[key]; continue }
-      check(spec, value)
+      check(spec, this.#type(spec), value)
       const invalid = spec.validate?.(value)
       if (invalid) throw new RpcError('invalid_setting', `${spec.title}: ${invalid}`)
       next[key] = value
@@ -359,7 +378,7 @@ export class SettingsRegistry {
         const note = secret ? this.#secrets!.about?.(spec.key) : undefined
         const problem = this.#problems.get(spec.key) ?? (secret ? this.#secrets!.problem?.() : undefined)
         return {
-          ...resolveType(spec), key: spec.key, title: spec.title, default: secret ? false : resolveDefault(spec)!,
+          ...this.#type(spec), key: spec.key, title: spec.title, default: secret ? false : resolveDefault(spec)!,
           ...(spec.description ? { description: spec.description } : {}),
           ...(disabled ? { disabled } : {}),
           ...(spec.hidden?.() ? { hidden: true } : {}),

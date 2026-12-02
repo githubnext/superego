@@ -211,6 +211,40 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     })()
   }
 
+  /**
+   * The settings the daemon halves of the profiles the user can pick declare (`settings`), registered with nothing of
+   * them set up: Settings shows a profile's section before any thread has loaded it. Those of a profile gone since the
+   * last look go. By its daemon half's file, how to let go of what it declared.
+   */
+  let declaredBy = new Map<string, () => void>()
+  /** One look at a time, the last after the rest. */
+  let declaring: Promise<void> = Promise.resolve()
+  function declareSettings() {
+    return declaring = declaring.then(async () => {
+      const roots = profileSources.roots()
+      const next = new Map<string, () => void>()
+      for (const ref of userProfiles(roots)) {
+        let loaded: LoadedProfile
+        // One that doesn't load says why in Settings → Profiles, and as a thread starts with it.
+        try { loaded = await loadProfile(ref, roots, allowances, profileKeys) } catch (error) {
+          console.error(`Profile ${ref.name}: ${(error as Error).message}`)
+          continue
+        }
+        for (const { extension, file } of loaded.daemon) {
+          if (next.has(file)) continue
+          try {
+            next.set(file, extensions.declareSettings(extension, file))
+          } catch (error) {
+            // A clash of names: the profile's own load refuses its half, and says so where its threads show.
+            console.error(`Profile ${ref.name}: ${(error as Error).message}`)
+          }
+        }
+      }
+      for (const release of declaredBy.values()) release()
+      declaredBy = next
+    }).catch((error: unknown) => console.error("Declaring the profiles' settings failed:", error))
+  }
+
   // The default profile: the user's (a setting, in Settings → Profiles), and each project's on this machine
   // (PROJECT_PROFILES, for the window), over the profiles named `default` (see defaultProfile).
   const projectDefaults = new ProjectDefaults(host.options.dataDir)
@@ -304,7 +338,11 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     },
   }))
   /** Sources changed: what profiles there are may have, and the window's list of them. */
-  const sourcesChanged = () => { settings.invalidate(); changed() }
+  const sourcesChanged = () => {
+    settings.invalidate()
+    changed()
+    void declareSettings()
+  }
   router.register(defineAction({
     id: 'profile.sources', title: 'List profile sources', expose: ['ui', 'cli'],
     description: 'Where your own profiles come from beyond ~/.superego/profiles: each source (a git repo or a folder), its state, and its profiles.',
@@ -345,6 +383,10 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       return results
     },
   }))
+  // What a `profile` setting offers: the profiles of yours, your sources' and the app's, each by its name.
+  settings.profiles(() => userProfiles(profileSources.roots()).map((p) => ({
+    value: p.name, label: p.name, ...(p.scope === 'app' ? { description: `${host.options.app.name}'s` } : p.source ? { description: p.source } : {}),
+  })))
   // The profiles threads here can start with: the user's, and those of the projects that have threads.
   settings.register({
     id: 'profiles', title: 'Profiles', order: 75, ui: 'profiles',
@@ -375,7 +417,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   })
 
   return {
-    profileOf, partsOf, loadGlobals, defaultFor, defaultRefFor,
+    profileOf, partsOf, loadGlobals, declareSettings, defaultFor, defaultRefFor,
     /** A thread's profile, if it's loaded yet. */
     loaded: (meta: ThreadMeta) => meta.profile && profiles.get(meta.profile.dir),
     all: () => [...profiles.values()],

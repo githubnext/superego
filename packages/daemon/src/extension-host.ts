@@ -10,6 +10,7 @@ import {
   lit, obj, parseVersion, RpcError, union, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
   type AgentKindMenu, type RpcPeer, type ThreadInfo,
 } from '@superego/protocol'
+import type { SectionSpec, SettingSpec } from '@superego/settings'
 import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
 import type { AgentChoice, AgentKind, AgentKindDescription, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
 import { defineAction } from './extension.ts'
@@ -542,6 +543,59 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   /**
+   * The settings sections daemon halves declare (`settings`), by the half's name: registered while anything holds them
+   * (the half set up, or the profile host for a profile the user can pick, not set up yet), as the last to declare them
+   * says. One file's: another file's half of the same name declaring them is refused.
+   */
+  const declared = new Map<string, { file: string; said: string; holders: number; undo: () => void }>()
+  /** Hold `extension`'s declared sections (from `file`) registered, until the returned release. */
+  function declareSettings(extension: DaemonExtension, file: string): () => void {
+    const { name } = extension
+    if (!extension.settings?.length) return () => {}
+    let entry = declared.get(name)
+    if (entry && entry.file !== file) throw new Error(`Extension ${name}: its settings are declared by ${entry.file} already`)
+    const said = JSON.stringify(extension.settings)
+    if (entry?.said !== said) {
+      const owns = (key: string) => key === name || key.startsWith(`${name}.`)
+      for (const section of extension.settings) {
+        for (const key of [section.id, ...section.settings.map((s) => s.key)]) {
+          if (!owns(key)) throw new Error(`Extension ${name} must name its settings "${name}.<key>", not "${key}"`)
+        }
+      }
+      const specs = extension.settings.map(({ settings: list, ...section }): SectionSpec => ({
+        ...section,
+        settings: list.map(({ hidden, type, default: initial, ...setting }) => ({
+          ...setting, ...(hidden ? { hidden: () => true } : {}),
+          ...(type.type === 'secret' ? { type } : { type, default: initial ?? null }),
+        }) as SettingSpec),
+      }))
+      // Another version of them goes first; if this one is refused, none is left.
+      entry?.undo()
+      const undos: (() => void)[] = []
+      const undo = () => { for (const step of undos.splice(0)) step() }
+      try {
+        for (const spec of specs) undos.push(settings.register(spec))
+      } catch (error) {
+        undo()
+        declared.delete(name)
+        throw error
+      }
+      if (entry) Object.assign(entry, { said, undo })
+      else declared.set(name, entry = { file, said, holders: 0, undo })
+    }
+    const held = entry
+    held.holders++
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      if (--held.holders || declared.get(name) !== held) return
+      declared.delete(name)
+      held.undo()
+    }
+  }
+
+  /**
    * Set up a daemon half: a bundled one (for the daemon's life), or a profile's (`agent` then adds to the
    * selection of the profiles that have it, `profiles`: their folders). Everything it registers is its own, and the
    * returned teardown undoes all of it: its agent parts, actions, values, status, settings, hooks and its name.
@@ -571,6 +625,13 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const life = new Lifetime(`Extension ${extension.name}`)
     const undo = (step: () => unknown, what: string) => life.add(step, what)
     undo(() => { records.delete(extension.name); announce() }, 'its name')
+    try {
+      undo(declareSettings(extension, from.file ?? extension.name), 'its declared settings')
+    } catch (error) {
+      await life.dispose()
+      throw refuse((error as Error).message)
+    }
+    for (const section of extension.settings ?? []) note('settings', section.id)
     const ownKey = (key: string) => {
       if (key !== extension.name && !key.startsWith(`${extension.name}.`)) throw new Error(`Extension ${extension.name} must name its settings "${extension.name}.<key>", not "${key}"`)
     }
@@ -1132,7 +1193,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   return {
-    setUp, setUpBuiltin, registerSwitches, declare, inspect, known, offer, offered: (name: string) => offered().some((e) => e.name === name),
+    setUp, setUpBuiltin, registerSwitches, declare, declareSettings, inspect, known, offer, offered: (name: string) => offered().some((e) => e.name === name),
     runnerOf,
     publishViews, agentOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, panesOf, factsOf, quietOf, blockedOf, appliesTo,
     /** The daemon closing: switches turned meanwhile change nothing. */

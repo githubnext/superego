@@ -70,18 +70,19 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
 export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
   return defineDaemonExtension({
     ...about,
+    // Declared, so Settings → Lead is there before any Lead thread has run.
+    settings: [{
+      id: 'lead', title: 'Lead',
+      settings: [
+        { key: SETTINGS.cap, title: 'Lanes at once', description: 'More wait their turn.', default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
+        { key: SETTINGS.stalled, title: 'Stalled after', description: 'Minutes without progress before the lead is told.', default: 15, type: { type: 'number', min: 1, max: 240, step: 1 } },
+        {
+          key: SETTINGS.profile, title: 'Lanes run as', description: "If the folder's default is a Lead, lanes run with no profile instead.",
+          default: null, type: { type: 'profile', nullLabel: "The folder's default" },
+        },
+      ],
+    }],
     setup(superego) {
-      superego.settings.register({
-        id: 'lead', title: 'Lead',
-        settings: [
-          { key: SETTINGS.cap, title: 'Lanes at once', description: 'More wait their turn.', default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
-          { key: SETTINGS.stalled, title: 'Stalled after', description: 'Minutes without progress before the lead is told.', default: 15, type: { type: 'number', min: 1, max: 240, step: 1 } },
-          {
-            key: SETTINGS.profile, title: 'Lanes run as', description: "A profile's name. Empty: the folder's default, unless that's a Lead.",
-            default: '', type: { type: 'string', placeholder: "The folder's default" },
-          },
-        ],
-      })
       const capOf = () => cap ?? superego.settings.get<number>(SETTINGS.cap)
       const stallOf = () => stallMs ?? superego.settings.get<number>(SETTINGS.stalled) * MINUTE
 
@@ -180,7 +181,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
        */
       async function startLane(leadThread: ThreadInfo, { worktree, profile, ...args }: Start) {
         const cwd = args.cwd ?? leadThread.cwd
-        const named = profile?.trim() || superego.settings.get<string>(SETTINGS.profile).trim()
+        const named = profile?.trim() || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
         const as = named ? { profile: named } : (await superego.profiles.defaultFor(cwd))?.mine ? { noProfile: true } : {}
         return await superego.threads.start({
           ...args, cwd, parent: leadThread.id, without: ['thread-tools'], ...as,

@@ -121,7 +121,7 @@ their reports until you dismiss them. Lanes go without the thread tools, so they
 their work the way the project's AGENTS.md says.
 
 Its settings are in Settings → Lead: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
-before the lead is told), **Lanes run as** (a profile; empty, the folder's default, unless that's a Lead). Extended,
+before the lead is told), **Lanes run as** (one of your profiles; unpicked, the folder's default, unless that's a Lead). Extended,
 it keeps the board and its tools; your profile adds to them (a prompt line on how you land work, your MCP servers, your
 extensions). Its source is the repository's `profiles/lead/`, laid out as any profile is, and a good one to read.
 

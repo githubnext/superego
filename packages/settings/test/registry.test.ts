@@ -49,6 +49,23 @@ describe('SettingsRegistry', () => {
   })
 })
 
+describe('profile', () => {
+  it('offers the profiles its owner lists, and none, as a choice', async () => {
+    const settings = new SettingsRegistry()
+    settings.register({ id: 's', title: 'S', settings: [{ key: 'as', title: 'As', default: null, type: { type: 'profile', nullLabel: 'The default' } }] })
+    expect((await settings.snapshot()).sections[0]!.settings[0]).toMatchObject({ type: 'choice', nullable: true, nullLabel: 'The default', options: [] })
+    await expect(settings.set('as', 'lead')).rejects.toMatchObject({ kind: 'invalid_setting' })
+    settings.profiles(() => [{ value: 'lead', label: 'lead' }])
+    await settings.set('as', 'lead')
+    await settings.set('as', null)
+    expect((await settings.snapshot()).sections[0]!.settings[0]).toMatchObject({ options: [{ value: 'lead' }] })
+  })
+
+  it("is a machine's setting, not a window's", () => {
+    expect(() => declaredSpec({ id: 's', title: 'S', settings: [{ key: 'as', title: 'As', default: null, type: 'profile' }] })).toThrow(/machine's setting/)
+  })
+})
+
 describe('upsert', () => {
   it('replaces a section declared again, keeping stored values', async () => {
     const settings = new SettingsRegistry(new MemorySettingsStore({ 'threads.sort': 'status' }))

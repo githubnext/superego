@@ -469,7 +469,7 @@ function BoardPane({ machine, thread }: PaneProps) {
       const options = ask.options ?? []
       return row(item, 'lead-board__ask', <>
         <div className="lead-board__line"><Glyph shape="question" /><span className="lead-board__q">{lineOf(ask)}</span>{heldBadge(child.id, note)}</div>
-        <div className="lead-board__about"><ThreadRef machine={machine.id} id={child.id} /> asks · {ago(now - ask.at)}</div>
+        <div className="lead-board__about"><ThreadRef machine={machine.id} id={child.id} glyph={false} /> asks · {ago(now - ask.at)}</div>
         {options.length > 0 && <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)} />}
         {sending(item)}{reply(item)}
         {inspectBlock(item.key, note, mine?.changes[child.id])}
@@ -483,7 +483,7 @@ function BoardPane({ machine, thread }: PaneProps) {
       return row(item, 'lead-board__ask', <>
         <div className="lead-board__line">
           <Glyph shape="stalled" />
-          <span className="lead-board__q"><ThreadRef machine={machine.id} id={child.id} /> stalled {ago(now - stall.since)}</span>
+          <span className="lead-board__q"><ThreadRef machine={machine.id} id={child.id} glyph={false} /> stalled {ago(now - stall.since)}</span>
           {heldBadge(child.id, note)}
           <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>
         </div>

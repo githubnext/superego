@@ -11,7 +11,7 @@
 // refused, and its live values' `set` and `update` do nothing.
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superego/protocol'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageSite, Pane, Project, SettingsSnapshot, Static, ThreadInfo } from '@superego/protocol'
+import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageSite, Pane, Project, SettingsSnapshot, SettingType, Static, ThreadInfo } from '@superego/protocol'
 import type { SectionSpec } from '@superego/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
@@ -51,6 +51,21 @@ export type DaemonExtension = ExtensionAbout & {
    * write, a process stopping), so nothing touches the data folder once the daemon is closed.
    */
   setup?(superego: DaemonApi): void | (() => unknown) | Promise<void | (() => unknown)>
+  /**
+   * (API ^5.44) Its settings sections, as data, named as `settings.register`'s are (`<name>`, keys `<name>.<key>`), read
+   * with `superego.settings.get`. Registered while it's set up; a profile's half also from the daemon's start, for
+   * the profiles the user can pick (theirs, their sources', the app's), before any thread loads the profile, so
+   * Settings shows them. `settings.register` is for sections that need code (a computed type, `data`).
+   */
+  settings?: SettingsSection[]
+}
+
+/**
+ * (API ^5.44) A settings section a daemon half declares (`settings`): as `settings.register` takes one, as plain data (no
+ * computed types or defaults, no `data`, `hidden` said once).
+ */
+export type SettingsSection = Pick<SectionSpec, 'id' | 'title' | 'description' | 'order'> & {
+  settings: { key: string; title: string; description?: string; type: SettingType; default?: Json; hidden?: boolean; consent?: true }[]
 }
 
 /** Identity for type inference: `export default defineDaemonExtension({ name, setup(superego) { … } })`. */

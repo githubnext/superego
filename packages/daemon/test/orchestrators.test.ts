@@ -32,7 +32,7 @@ async function open(extensions: DaemonExtension[] = [], model = 'faux') {
   const server = await listen(daemon, join(home, 'superego.sock'))
   const { peer, socket } = await connectSocket(join(home, 'superego.sock'))
   await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
-  return { peer, close: async () => { socket.destroy(); server.close(); await daemon.close() } }
+  return { peer, daemon, close: async () => { socket.destroy(); server.close(); await daemon.close() } }
 }
 const find = async (peer: RpcPeer, id: string) => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === id)
 const done = (peer: RpcPeer, id: string) => until(async () => (await find(peer, id))?.status.state === 'done')
@@ -151,5 +151,41 @@ it("lists a profile half's own threads, through extends too; says the folder's d
   const { value } = await peer.call<{ value: SettingsSnapshot }>('settings.watch', {})
   expect(value.sections.find((s) => s.id === 'lead')).toMatchObject({ title: 'Lead' })
   expect(value.values['lead.cap']).toBe(4)
+  await close()
+})
+
+it("shows the settings a profile's half declares before any thread loads it, with a picker of the machine's profiles", async () => {
+  const declares = `import { defineDaemonExtension } from 'superego'
+export default defineDaemonExtension({
+  name: 'lead',
+  settings: [{ id: 'lead', title: 'Lead', settings: [
+    { key: 'lead.cap', title: 'Lanes at once', default: 4, type: { type: 'number' } },
+    { key: 'lead.as', title: 'Lanes run as', default: null, type: { type: 'profile', nullLabel: "The folder's default" } },
+  ] }],
+  setup(superego) { superego.method('lead.as', async () => superego.settings.get('lead.as')) },
+})
+`
+  write(join(home, 'profiles', 'lead'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./lead.ts'] })\n`, 'lead.ts': declares })
+  write(join(home, 'profiles', 'worker'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({})\n` })
+  // A bundled extension's, while it's set up.
+  const bundled = defineDaemonExtension({ name: 'bundled', settings: [{ id: 'bundled', title: 'Bundled', settings: [{ key: 'bundled.on', title: 'On', default: true, type: { type: 'boolean' } }] }] })
+  const { peer, daemon, close } = await open([bundled])
+  await daemon.profilesLoaded
+  const snapshot = async () => (await peer.call<{ value: SettingsSnapshot }>('settings.watch', {})).value
+  let value = await snapshot()
+  expect(value.sections.find((s) => s.id === 'bundled')).toMatchObject({ title: 'Bundled' })
+  const section = value.sections.find((s) => s.id === 'lead')
+  expect(section?.settings.find((s) => s.key === 'lead.as')).toMatchObject({
+    type: 'choice', nullable: true, nullLabel: "The folder's default", options: [expect.objectContaining({ value: 'lead' }), expect.objectContaining({ value: 'worker' })],
+  })
+  expect(value.values['lead.cap']).toBe(4)
+  await expect(peer.call('settings.set', { key: 'lead.as', value: 'nobody' })).rejects.toMatchObject({ kind: 'invalid_setting' })
+  await peer.call('settings.set', { key: 'lead.as', value: 'worker' })
+
+  // A thread loads the profile: its half reads the setting, and the section stays, once.
+  await peer.call<ThreadInfo>('thread.start', { cwd: dir, profile: 'lead' })
+  expect(await peer.call('lead.as', {})).toBe('worker')
+  value = await snapshot()
+  expect(value.sections.filter((s) => s.id === 'lead')).toHaveLength(1)
   await close()
 })

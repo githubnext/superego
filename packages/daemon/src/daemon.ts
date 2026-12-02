@@ -287,6 +287,8 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     for (const ref of refs.values()) await profiles.profileOf(ref).catch((error: Error) => console.error(`Profile ${ref.name}: ${error.message}`))
     // And the user's global ones, whatever threads there are.
     await profiles.loadGlobals()
+    // And the settings sections of every profile the user can pick, nothing of it set up.
+    await profiles.declareSettings()
   })()
 
   const daemon: Daemon = {

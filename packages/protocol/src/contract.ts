@@ -174,6 +174,9 @@ import type { ExtensionAbout } from './app.ts'
  * its words whole, and leaves out the `From [title](thread:<id>):` line signing one sent with `from`. A pane's column
  * holding the focus passes it on to what the pane marks `data-focus` once that's drawn.
  * 5.44: the UI half's `useComposer().send(text)` sends `text` now, as the composer sends what's typed.
+ * 5.44: a `profile` setting type (a profile by name, or none: a machine's setting, offered as a choice of the machine's
+ * profiles); a daemon half's declared `settings` (sections as data), registered while it's set up and, for the
+ * profiles the user can pick, before any thread loads them; `ThreadRef`'s `glyph={false}`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

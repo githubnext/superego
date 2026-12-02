@@ -1330,6 +1330,15 @@ importers:
 
   profiles:
     devDependencies:
+      '@superego/agent-ui':
+        specifier: workspace:*
+        version: link:../extensions/agent-ui
+      '@superego/thread-tools':
+        specifier: workspace:*
+        version: link:../extensions/thread-tools
+      '@superego/worktrees':
+        specifier: workspace:*
+        version: link:../extensions/worktrees
       '@types/node':
         specifier: ^24
         version: 24.19.2

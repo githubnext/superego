@@ -12,10 +12,10 @@ import { afterEach, expect, it } from 'vitest'
 import type { ThreadInfo, Worktree } from 'superego'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from 'superego/testing'
 // The bundled extensions Lead works with, as the app sets them up.
-import worktrees from '../../../extensions/worktrees/src/daemon.ts'
-import agentUi from '../../../extensions/agent-ui/src/daemon.ts'
-import agentUiWindow from '../../../extensions/agent-ui/src/ui.tsx'
-import threadTools from '../../../extensions/thread-tools/src/daemon.ts'
+import worktrees from '@superego/worktrees/daemon'
+import agentUi from '@superego/agent-ui/daemon'
+import agentUiWindow from '@superego/agent-ui/ui'
+import threadTools from '@superego/thread-tools/daemon'
 import board from '../board.tsx'
 import type { LeadOptions } from '../lead.ts'
 import { BOARD, LANES, PANE, type Board, type Lane } from '../shared.ts'
@@ -339,6 +339,10 @@ it("answers a lane's own question on the board, and tells the lead", async () =>
   const save = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Save v3', prompt: 'Do the save format' })
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   await window!.until(() => pane.text().includes('Keep v2 saves loadable?'), "the lane's question on the board", 10_000)
+  // The row's own glyph, and the lane named without one of its own.
+  const asking = () => [...pane.container.querySelectorAll('.lead-board__ask')].find((row) => row.textContent?.includes('Keep v2 saves loadable?'))
+  await window!.until(() => asking()?.textContent?.includes('Save v3') ?? false, 'the lane named')
+  expect(asking()!.querySelectorAll('.superego-status')).toHaveLength(1)
   pane.find('.lead-board')!.focus()
   await window!.key('2')
   await daemon!.until(async () => (await said(lead.id, '→ Wipe')) > 0, 'the lead told')

@@ -136,7 +136,7 @@ only to its own threads.
 
 | | |
 |---|---|
-| `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot; or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current. A profile's half's is there while its profile is loaded |
+| `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot; or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current. A profile's half's is there while its profile is loaded: [declare](#declared-settings) a plain one instead |
 | `settings.get(key)`, `settings.snapshot()`, `settings.onChange(fn)` | read any setting; all, with sections (a `value` section's as `data`); hear changes |
 | `secrets.get(key)`, `secrets.onChange(key, fn)` | (API ^5.8) one of its own `secret` settings, or undefined while unset; hear it set, replaced or cleared. See [Secrets](#secrets) |
 | `dir` | (API ^5.8) its folder, `<dataDir>/extensions/<name>`, made 0700 when first read: JSON files, a `node:sqlite` database, a cache. Kept through teardown, being switched off and its profile going (`superego extensions` lists orphaned ones). Ego never reads its files, so the extension's own credentials (a refresh token) may go there |
@@ -144,6 +144,32 @@ only to its own threads.
 | `dataDir`, `agentsDir` | the data folder (`~/.superego`); the agents' folder (`~/.agents`, or `SUPEREGO_AGENTS`): `skills/`, `AGENTS.md` |
 | `images.fit(image, limits?)` | (API ^5.12) an image (`{ data, mimeType }`, base64) fitted within `{ maxWidth, maxHeight, maxBytes, jpegQuality }` (unset: 2000×2000, 4.5 MB, 80), as the core fits what it sends a model: as it is when it fits, else scaled down and encoded again (PNG, then JPEG at falling qualities). `{ data, mimeType, resized? }`, or undefined when it can't be. On a worker |
 | `loginEnv()` | (API ^5.11) the user's login shell's environment (`zsh -ilc`: their `~/.zshrc`'s keys, the PATH with mise's, Homebrew's and npm's programs), which a daemon started from the Dock lacks: `{ env }`, or `{ error }` when the shell didn't answer. Read once by the daemon; a failed read is tried again by the next to ask |
+
+### Declared settings
+
+(API ^5.44) A section that is plain data (no computed type, no `data`) goes on the half itself, as `settings`, in
+`settings.register`'s shape, `hidden` a boolean. It's registered while the half is set up and, for a profile the user
+can pick (theirs, their sources', Superego's), from the daemon's start, before any thread loads the profile: Settings
+shows it, and `settings.get` reads it, from the first. Its `setup` doesn't run for that.
+
+A `profile` setting is one of the machine's profiles by name, or `null` for none (shown as `nullLabel`, else "None"). A
+machine's setting only: clients see it as a `choice` of the profiles there are now.
+
+<!-- check: module -->
+```ts
+import { defineDaemonExtension } from 'superego'
+
+export default defineDaemonExtension({
+  name: 'crew',
+  settings: [{ id: 'crew', title: 'Crew', settings: [
+    { key: 'crew.size', title: 'Crew size', default: 3, type: { type: 'number', min: 1, max: 9 } },
+    { key: 'crew.as', title: 'Members run as', default: null, type: { type: 'profile', nullLabel: "The folder's default" } },
+  ] }],
+  setup(superego) {
+    superego.method('crew.as', async () => superego.settings.get<string | null>('crew.as'))
+  },
+})
+```
 
 ### Projects
 

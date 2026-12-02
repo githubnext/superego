@@ -10,6 +10,9 @@
     "./package.json": "./package.json"
   },
   "devDependencies": {
+    "@superego/agent-ui": "workspace:*",
+    "@superego/thread-tools": "workspace:*",
+    "@superego/worktrees": "workspace:*",
     "@types/node": "^24",
     "@types/react": "^19",
     "react": "^19",

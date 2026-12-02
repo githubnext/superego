@@ -30,9 +30,11 @@ function useArchived(machine: string, id: string, inUse: ThreadInfo[] | undefine
 
 /**
  * A link to a thread on `machine`, by id: its title (or `children`) and status, opening it when followed (`open`:
- * instead, `beside` with ⌘).
+ * instead, `beside` with ⌘). `glyph={false}`: without its status glyph, where what it's in draws one of its own.
  */
-export function ThreadRef({ machine, id, children, className = '', open: follow }: { machine: string; id: string; children?: ReactNode; className?: string; open?: (beside: boolean) => void }) {
+export function ThreadRef({ machine, id, children, className = '', open: follow, glyph = true }: {
+  machine: string; id: string; children?: ReactNode; className?: string; open?: (beside: boolean) => void; glyph?: boolean
+}) {
   const dispatch = useRegistry().router.dispatch
   const { selection } = useSelection()
   const machines = useMachines()
@@ -55,7 +57,7 @@ export function ThreadRef({ machine, id, children, className = '', open: follow 
   }
   return (
     <a href={`thread:${id}`} className={`thread-ref ${className}`} title={thread ? `${thread.title} (⌘-click: open in pane)` : `Thread ${id}`} onClick={open}>
-      {thread && <StatusGlyph status={thread.status} quiet={thread.quiet} />}
+      {thread && glyph && <StatusGlyph status={thread.status} quiet={thread.quiet} />}
       <span className="thread-ref__title">{thread?.title ?? children ?? `Thread ${id}`}</span>
     </a>
   )

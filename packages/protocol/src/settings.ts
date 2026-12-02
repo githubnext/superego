@@ -40,9 +40,15 @@ export type SettingType =
   | { type: 'models' }
   /** The window's theme, by id (a family's, with its light and dark, or a single one's): the client lists those it has. */
   | { type: 'theme' }
+  /**
+   * (API ^5.44) A profile, by name, or `null` for none (shown as `nullLabel`, "None" unless said): one of the machine's
+   * profiles (the user's, their sources', the app's). A machine's setting only: clients see it as a `choice` of them,
+   * as they are now.
+   */
+  | { type: 'profile'; nullLabel?: string }
 
-/** A setting as clients see it: its type, with options resolved for the current state. */
-export type SettingInfo = SettingType & {
+/** A setting as clients see it: its type, with options resolved for the current state (a `profile`'s as a `choice`). */
+export type SettingInfo = Exclude<SettingType, { type: 'profile' }> & {
   key: string
   title: string
   description?: string
