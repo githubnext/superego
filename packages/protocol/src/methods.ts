@@ -692,6 +692,8 @@ export type ExtensionReport = {
   watches: { value: string; whole: number; scopes: number }[]
   /** Its folder in the data folder (`superego.dir`), once it has used one. */
   dir?: string
+  /** What went wrong in its code since it was set up (a listener it gave the core threw), the last few. */
+  problems?: string[]
 }
 
 /** What `extension.inspect` says. */

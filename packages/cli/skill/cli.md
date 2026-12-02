@@ -68,7 +68,7 @@ superego actions log                            # the latest runs, from anywhere
 | `pane.move` `thread pane to` | move a pane (`to`: 0 is first) |
 | `pane.resize` `thread pane? width? last?` | the thread's column (no `pane`) or a pane's width, a share of the window (no `width`: the default; `last`: the thread's alone) |
 | `profile.list` `cwd? user?`, `profile.allow` `cwd? name?` | `user`: yours only |
-| `profile.default` `cwd?`, `profile.setDefault` `project profile? noProfile?` | the profile new threads in a folder start with, and whose choice it is; pick a project's, its `profile` setting (neither: unpick; a folder in no project has none). Yours is the `profile.default` setting |
+| `profile.default` `cwd?`, `profile.setDefault` `id profile? noProfile?` | the profile new threads in a folder start with, and whose choice it is; pick a project's (by its id), its `profile` setting (neither: unpick). Yours is the `profile.default` setting |
 | `profile.sources`, `profile.install` `source`, `profile.remove` `source`, `profile.update` `source?` | profile sources (`install` is the user's consent) |
 | `project.list`, `project.get` `id? path?` | this machine's projects; one by id, or the one a folder belongs to (null: none) |
 | `project.create` `path name? icon?`, `project.update` `id name? icon? settings?` | make a project of a folder; rename it, give it an icon (null: none), set its settings (a key null: unset) |
@@ -146,7 +146,7 @@ purpose, except a repository whose root has a committed `.superego/project.json`
 out, by its id:
 
 ```json
-{ "id": "acme-web", "name": "Acme", "icon": "icon.svg", "settings": { "lead": { "profile": "lead" } } }
+{ "id": "acme-web", "name": "Acme", "icon": "icon.svg", "settings": { "profile": "lead" } }
 ```
 
 Its icon image is a path from `.superego/`. What the user sets (rename, icon, settings) wins over the file, which stays

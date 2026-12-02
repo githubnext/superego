@@ -56,6 +56,7 @@ export function ExtensionSwitches({ rows, onTurn, ids = false, mark = false, hea
                     {ids && <code>{row.name}</code>}
                   </div>
                   {row.description && <div className="extensions__detail" title={row.description}>{row.description}</div>}
+                  {row.problems?.map((problem) => <div key={problem} className="setting__error superego-selectable">{problem}</div>)}
                 </div>
                 <Switch label={row.title} checked={row.on} onChange={(on) => onTurn(row, on)} />
               </li>

@@ -108,6 +108,19 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     || viewPanes.some((p) => p.value.kind === kind && p.profiles === profiles)
   /** Those that failed to set up, by their file (a profile's) or name, until one sets up in their place. */
   const failures = new Map<string, ExtensionReport>()
+  /**
+   * What went wrong in a set-up extension's own code since (a listener it gave the core that threw), by its name: the
+   * last few, for the user (`superego extensions`, and in Settings its profile's row or its switch's).
+   */
+  const problems = new Map<string, string[]>()
+  const reportProblem = (name: string, problem: string) => {
+    console.error(`Extension ${name}: ${problem}`)
+    problems.set(name, [...(problems.get(name) ?? []).filter((p) => p !== problem), problem].slice(-5))
+    settings.invalidate()
+  }
+  /** What went wrong in the extensions of the profile in `dir`, each said with the extension's name. */
+  const problemsOfProfile = (dir: string) => [...records.values()]
+    .filter((r) => r.profiles?.has(dir)).flatMap((r) => (problems.get(r.about.name) ?? []).map((p) => `${r.about.name}: ${p}`))
   /** The extensions that can be gone without here, by name: the core's, the bundled ones and the windows', once set up. */
   const known = (name: string) => {
     const record = records.get(name)
@@ -854,12 +867,14 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         update: (id, patch) => host.projects.update(id, patch),
         onCreated(listener) {
           life.live('a new project listener')
-          undo(host.projects.onCreated((project) => {
+          // One that throws is the extension's problem, said where its others are: the project is made all the same.
+          undo(host.projects.onCreated((made) => {
+            const failed = (error: unknown) => reportProblem(extension.name, `projects.onCreated failed for project ${made.name}: ${error instanceof Error ? error.message : String(error)}`)
             try {
-              const done = listener(project) as unknown
-              if (done instanceof Promise) done.catch((error: unknown) => console.error(`Extension ${extension.name}: onCreated failed:`, error))
+              const done = listener(made) as unknown
+              if (done instanceof Promise) done.catch(failed)
             } catch (error) {
-              console.error(`Extension ${extension.name}: onCreated failed:`, error)
+              failed(error)
             }
           }), 'a new project listener')
         },
@@ -1084,7 +1099,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   let unregisterSwitches = () => {}
   const registerSwitches = () => {
     unregisterSwitches()
-    unregisterSwitches = registerExtensionSettings(settings, switchable())
+    unregisterSwitches = registerExtensionSettings(settings, switchable(), (name) => problems.get(name) ?? [])
   }
   // Turning one off changes what threads go without, and what this machine offers: clients are told both.
   let switches = ''
@@ -1153,6 +1168,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         ...manifestOf(about), ...(about.title ? { title: about.title } : {}), ...(about.required ? { required: true } : {}),
         source, ...(file ? { file } : {}), ...(dirs ? { profiles: [...dirs].map((dir) => dirName.get(dir) ?? dir) } : {}),
         state: off.has(name) ? 'off' : 'set up', registered: Object.fromEntries(registered), watches: values.watchedUnder(name),
+        ...(problems.get(name)?.length ? { problems: [...problems.get(name)!] } : {}),
         ...(existsSync(extensionDir(name)) ? { dir: extensionDir(name) } : {}),
       })
     }
@@ -1198,7 +1214,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   return {
-    setUp, setUpBuiltin, registerSwitches, declare, declareSettings, inspect, known, offer, offered: (name: string) => offered().some((e) => e.name === name),
+    setUp, setUpBuiltin, registerSwitches, declare, declareSettings, inspect, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
     runnerOf,
     publishViews, agentOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, panesOf, factsOf, quietOf, blockedOf, appliesTo,
     /** The daemon closing: switches turned meanwhile change nothing. */

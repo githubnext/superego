@@ -71,12 +71,12 @@ it('starts a thread on the explicit choice, then the project\'s default, then yo
   expect(await said(src)).toMatchObject({ profile: 'default', from: 'project' })
   expect((await peer.call<ThreadInfo>('thread.start', { cwd: src })).profile).toMatchObject({ name: 'default', scope: 'project' })
 
-  // A folder in no project has no pick of its own: make it a project first.
-  await expect(run(peer, 'profile.setDefault', { project: src, profile: 'scout' })).rejects.toMatchObject({ kind: 'not_found' })
+  // A pick is a project's, by its id: a folder in none has to be made one first.
+  await expect(run(peer, 'profile.setDefault', { id: 'nope', profile: 'scout' })).rejects.toMatchObject({ kind: 'not_found' })
   const made = await run(peer, 'project.create', { path: project }) as Project
 
   // One picked for the project wins over that, from anywhere in it; kept as the project's profile setting.
-  await run(peer, 'profile.setDefault', { project: src, profile: 'scout' })
+  await run(peer, 'profile.setDefault', { id: made.id, profile: 'scout' })
   expect(await said(project)).toMatchObject({ root: project, project: made.id, profile: 'scout', from: 'project', picked: 'scout', fallback: { profile: 'default', from: 'project' } })
   expect(await startsWith(peer, src)).toBe('scout')
   expect(await run(peer, 'project.get', { id: made.id })).toMatchObject({ settings: { profile: 'scout' } })
@@ -85,7 +85,7 @@ it('starts a thread on the explicit choice, then the project\'s default, then yo
   await run(peer, 'project.update', { id: made.id, settings: { profile: 'lead' } })
   expect(await startsWith(peer, src)).toBe('lead')
   await expect(run(peer, 'project.update', { id: made.id, settings: { profile: 3 } })).rejects.toMatchObject({ kind: 'invalid' })
-  await run(peer, 'profile.setDefault', { project: src, profile: 'scout' })
+  await run(peer, 'profile.setDefault', { id: made.id, profile: 'scout' })
   // Another folder is another project: yours there.
   expect(await startsWith(peer, dir)).toBe('lead')
 
@@ -95,13 +95,13 @@ it('starts a thread on the explicit choice, then the project\'s default, then yo
   await expect(peer.call('thread.start', { cwd: src, profile: 'lead', noProfile: true })).rejects.toMatchObject({ kind: 'invalid' })
 
   // None picked for the project: none, whatever yours is.
-  await run(peer, 'profile.setDefault', { project, noProfile: true })
+  await run(peer, 'profile.setDefault', { id: made.id, noProfile: true })
   expect(await said(src)).toMatchObject({ from: 'project', picked: null })
   expect(await run(peer, 'project.get', { id: made.id })).toMatchObject({ settings: { profile: false } })
   expect(await startsWith(peer, src)).toBe('none')
 
   // Unpicked: as it was without.
-  await run(peer, 'profile.setDefault', { project })
+  await run(peer, 'profile.setDefault', { id: made.id })
   expect(await said(src)).toMatchObject({ profile: 'default', from: 'project' })
   expect((await said(src)).picked).toBeUndefined()
   await close()
@@ -112,14 +112,14 @@ it('refuses a default that names a profile not there, saying whose it is', async
   const { peer, close } = await open()
   // Only yours can be your default.
   await expect(peer.call('settings.set', { key: DEFAULT_PROFILE_SETTING, value: 'nope' })).rejects.toMatchObject({ kind: 'invalid_setting' })
-  await expect(run(peer, 'profile.setDefault', { project, profile: 'nope' })).rejects.toMatchObject({ kind: 'not_found' })
+  const { id } = await run(peer, 'project.create', { path: project }) as Project
+  await expect(run(peer, 'profile.setDefault', { id, profile: 'nope' })).rejects.toMatchObject({ kind: 'not_found' })
 
   await peer.call('settings.set', { key: DEFAULT_PROFILE_SETTING, value: 'lead' })
-  await run(peer, 'project.create', { path: project })
-  await run(peer, 'profile.setDefault', { project, profile: 'lead' })
+  await run(peer, 'profile.setDefault', { id, profile: 'lead' })
   await rm(join(home, 'profiles', 'lead'), { recursive: true })
   await expect(peer.call('thread.start', { cwd: project })).rejects.toMatchObject({ kind: 'not_found', message: "This project's default profile, lead, isn't here" })
-  await run(peer, 'profile.setDefault', { project })
+  await run(peer, 'profile.setDefault', { id })
   await expect(peer.call('thread.start', { cwd: project })).rejects.toMatchObject({ kind: 'not_found', message: "Your default profile, lead, isn't here" })
   // Named, or none, it starts all the same.
   expect(await startsWith(peer, project, { noProfile: true })).toBe('none')
@@ -129,16 +129,16 @@ it('refuses a default that names a profile not there, saying whose it is', async
 it("tells windows each project's pick as it changes, in its projects", async () => {
   mine('lead')
   const { peer, close } = await open()
-  await run(peer, 'project.create', { path: project })
+  const { id } = await run(peer, 'project.create', { path: project }) as Project
   const watched = await peer.call<{ sub: string; value: Project[] }>('value.watch', { key: PROJECTS })
   let now = watched.value
   peer.on('value.changed', (p: { sub: string; value: Project[] }) => { if (p.sub === watched.sub) now = p.value })
   const pick = () => now[0]?.settings.profile
-  await run(peer, 'profile.setDefault', { project, profile: 'lead' })
+  await run(peer, 'profile.setDefault', { id, profile: 'lead' })
   await until(async () => pick() === 'lead')
-  await run(peer, 'profile.setDefault', { project, noProfile: true })
+  await run(peer, 'profile.setDefault', { id, noProfile: true })
   await until(async () => pick() === false)
-  await run(peer, 'profile.setDefault', { project })
+  await run(peer, 'profile.setDefault', { id })
   await until(async () => pick() === undefined)
   await close()
 })

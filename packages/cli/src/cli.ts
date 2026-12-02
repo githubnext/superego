@@ -816,7 +816,9 @@ async function defaultProfileCommand(name: string | undefined, values: { user?: 
     if (name || values.reset) await on(machine, (call) => call('settings.set', { key: DEFAULT_PROFILE_SETTING, value: name ?? null }))
   } else if (name || values.none || values.reset) {
     if (!cwd) throw new RpcError('usage', `A project's default is set in it, on its machine; yours there: ${app.id} profile default <name> --user -m <machine>`)
-    await run('profile.setDefault', { project: cwd, ...(name ? { profile: name } : {}), ...(values.none ? { noProfile: true } : {}) })
+    const project = await run('project.get', { path: cwd }) as Project | null
+    if (!project) throw new RpcError('not_found', `${cwd} isn't in a project, so it has no default profile of its own`, { hint: `Make it one first: ${app.id} project add` })
+    await run('profile.setDefault', { id: project.id, ...(name ? { profile: name } : {}), ...(values.none ? { noProfile: true } : {}) })
   }
   const now = await run('profile.default', cwd ? { cwd } : {}) as ProfileDefault
   return print(now, () => {

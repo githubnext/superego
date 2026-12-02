@@ -6,7 +6,7 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, normalizeRemote, obj, projectIconKind, PROJECT_SETTINGS, PROJECTS, PROTOCOL_VERSION, str, type Project, type ProjectSettingInfo, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { defineApp, NOTE_ENTRY, normalizeRemote, obj, projectIconKind, PROJECT_SETTINGS, PROJECTS, PROTOCOL_VERSION, str, type ExtensionsReport, type Project, type ProjectSettingInfo, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension } from '../src/index.ts'
 import { until } from './until.ts'
 
@@ -31,6 +31,14 @@ const repoFile = (root: string, file: Record<string, unknown>) => {
   mkdirSync(join(root, '.superego'), { recursive: true })
   writeFileSync(join(root, '.superego', 'project.json'), JSON.stringify(file))
 }
+/** A profile of the user's own, named `name`. */
+const mine = (name: string) => {
+  mkdirSync(join(home, 'profiles', name), { recursive: true })
+  writeFileSync(join(home, 'profiles', name, 'profile.ts'), "import { defineProfile } from 'superego'\nexport default defineProfile({})\n")
+}
+/** The notes in a thread (what the core and extensions told the user there), by their text. */
+const notes = async (peer: RpcPeer, thread: string) =>
+  (await peer.call<{ value: { entries: { kind: string; data?: { text?: string } }[] } }>('thread.watch', { thread })).value.entries.filter((e) => e.kind === NOTE_ENTRY).map((e) => e.data?.text)
 const projectOf = async (peer: RpcPeer, cwd: string) => (await peer.call<ThreadInfo>('thread.start', { cwd })).project
 
 beforeEach(async () => {
@@ -94,10 +102,7 @@ it("takes a repository with a committed project file for a project, the user's o
   repoFile(repo, { id: 'acme-team', name: 'Acme', icon: 'icon.svg', settings: { lead: true, profile: 'lead' } })
   writeFileSync(join(repo, '.superego', 'icon.svg'), '<svg/>')
   // The profiles its settings name, the project's default (yours: no project profile to allow).
-  for (const name of ['lead', 'other']) {
-    mkdirSync(join(home, 'profiles', name), { recursive: true })
-    writeFileSync(join(home, 'profiles', name, 'profile.ts'), "import { defineProfile } from 'superego'\nexport default defineProfile({})\n")
-  }
+  mine('lead'); mine('other')
   const { peer, close } = await open()
 
   // Seen where a thread starts: its id is the file's, its name and icon (by its full path) the file's.
@@ -132,8 +137,14 @@ it("takes a repository with a committed project file for a project, the user's o
 
 it('refuses a project file that is wrong, saying why', async () => {
   repoFile(repo, { id: '!', name: 'Bad' })
+  mine('lead')
   const { peer, close } = await open()
-  expect((await projectOf(peer, repo)).id).toBeUndefined()
+  await peer.call('settings.set', { key: 'profile.default', value: 'lead' })
+  // A thread there starts all the same, on your default, outside any project, and says why in it.
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: repo })
+  expect(thread.project.id).toBeUndefined()
+  expect(thread.profile?.name).toBe('lead')
+  expect(await notes(peer, thread.id)).toEqual([expect.stringContaining('its id must be')])
   await expect(run(peer, 'project.get', { path: repo })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('its id must be') })
   await expect(run(peer, 'project.create', { path: repo })).rejects.toMatchObject({ kind: 'invalid' })
   await close()
@@ -196,6 +207,25 @@ it("gives extensions the projects, new ones as they're made, and settings of the
   await close()
 })
 
+it("reports a failing onCreated as that extension's problem, and makes the project all the same", async () => {
+  const sloppy = defineDaemonExtension({
+    name: 'sloppy', version: '1.0.0', api: '^5.41',
+    setup(superego) {
+      superego.projects.onCreated(() => { throw new Error('no lead today') })
+      superego.projects.onCreated(async () => { throw new Error('nor later') })
+    },
+  })
+  const { peer, close } = await open([sloppy])
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  expect(made.name).toBe('Acme')
+  const report = async () => (await peer.call<ExtensionsReport>('extension.inspect', {})).extensions.find((e) => e.name === 'sloppy')
+  await until(async () => (await report())?.problems?.length === 2)
+  expect((await report())!.problems).toEqual([
+    'projects.onCreated failed for project Acme: no lead today', 'projects.onCreated failed for project Acme: nor later',
+  ])
+  await close()
+})
+
 it('reads icons and remotes as projects keep them', () => {
   expect(projectIconKind('🚀')).toBe('emoji')
   expect(projectIconKind('rocket-launch')).toBe('name')
@@ -211,7 +241,13 @@ it('reads icons and remotes as projects keep them', () => {
 it("says what's wrong with projects.json, and saves nothing over it", async () => {
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, 'projects.json'), '{ nope')
+  mine('lead')
   const { peer, close } = await open()
+  await peer.call('settings.set', { key: 'profile.default', value: 'lead' })
+  // Threads start all the same, as if no project picked anything, and say so in them.
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: repo })
+  expect(thread.profile?.name).toBe('lead')
+  expect(await notes(peer, thread.id)).toEqual([expect.stringContaining("Projects can't be read here")])
   await expect(run(peer, 'project.list')).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining("isn't JSON") })
   await expect(run(peer, 'project.create', { path: repo })).rejects.toMatchObject({ kind: 'invalid' })
   expect((await projectOf(peer, repo)).id).toBeUndefined()

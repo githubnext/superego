@@ -10,6 +10,8 @@
 - Add a folder on another machine to a project: `superego project path add <dir> -m <machine>`.
 - Right-click a folder's heading in the sidebar to make it a project; a project's right-click edits the settings extensions add (Project settings…).
 - Fix two repositories with the same folder name sharing a worktrees folder: a project's worktrees go under its own.
+- A thread started where the projects list or a repository's `.superego/project.json` can't be read starts anyway, and says why in the thread.
+- An extension's error after setup (a failed new-project hook) shows under it in Settings and in `superego extensions`.
 - Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
 - A profile that extends another keeps the other's panes and tool rows: no more symlinking its files.
 - Clicking a suggestion sends it right away; right-click one to edit it before sending.

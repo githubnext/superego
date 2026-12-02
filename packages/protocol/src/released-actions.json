@@ -264,7 +264,7 @@
   "profile.setDefault": {
     "type": "object",
     "properties": {
-      "project": {
+      "id": {
         "type": "string"
       },
       "profile": {
@@ -275,7 +275,7 @@
       }
     },
     "required": [
-      "project"
+      "id"
     ],
     "additionalProperties": false
   },

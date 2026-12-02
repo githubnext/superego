@@ -262,6 +262,18 @@ export class Projects {
     await Promise.all([...new Set([...this.#records.flatMap((r) => r.paths), ...this.#repoFiles.keys()])].map((root) => this.discover(root)))
   }
 
+  /**
+   * What keeps a thread working in `root` from its project, said for the user (a note in the thread as it starts):
+   * `projects.json` can't be read (no project at all here, nor its default profile), or the root's own project file is
+   * wrong (it's in no project). Nothing while all's well.
+   */
+  problemAt(root: string): string | undefined {
+    if (this.#trouble) return `Projects can't be read here: ${this.#trouble}. This thread started outside any project, without its project's default profile. Fix the file (or move it away), then restart the daemon.`
+    const read = this.#repoFiles.get(root)
+    if (read && 'problem' in read && !this.#records.some((r) => r.paths.includes(root))) return `${read.problem}. This thread started outside any project, without its project's default profile.`
+    return undefined
+  }
+
   /** Whether a root has been looked at for a project file yet. */
   seen(root: string) { return this.#repoFiles.has(root) }
 

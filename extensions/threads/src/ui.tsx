@@ -579,7 +579,10 @@ function ProjectMenu({ project, children }: { project: Project; children: ReactN
   }
   const pick = (value: string) => {
     const params = value === NO_PROFILE ? { noProfile: true } : value === UNPICKED ? {} : { profile: value }
-    dispatch('profile.setDefault', { project: project.root, ...params }, { machine, source: 'threads' }).then(
+    if (!record) return
+    // Then what it is for this heading's folder, which may not be the project's first path.
+    dispatch('profile.setDefault', { id: record.id, ...params }, { machine, source: 'threads' })
+      .then(() => dispatch('profile.default', { cwd: project.root }, { machine, source: 'threads' })).then(
       (now) => setSaid((was) => was && 'profiles' in was ? { ...was, now: now as ProfileDefault } : was),
       (error: Error) => {
         console.error(`Picking ${project.name}'s default profile`, error)

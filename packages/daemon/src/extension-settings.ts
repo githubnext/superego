@@ -12,14 +12,16 @@ import { hashProfile, loadProfile, type Allowances, type ProfileKeys, type Profi
  * experimental one, in no preset, says its own (on unless `'off'`). Both drawn by the section's own component
  * (`extensions`), from the rows it's given. A switch applies from a thread's next message.
  */
-export function registerExtensionSettings(settings: SettingsRegistry, extensions: ExtensionAbout[]) {
+export function registerExtensionSettings(settings: SettingsRegistry, extensions: ExtensionAbout[], problemsOf: (name: string) => string[] = () => []) {
   const optional = extensions.filter((e) => !e.required)
   const preset = () => settings.get<ExtensionPreset>(EXTENSIONS_PRESET)
   return settings.register({
     id: 'extensions', title: 'Extensions', order: 70, ui: 'extensions',
     description: 'What threads here are given. A profile can do without more.',
+    // Each with what went wrong in it since it was set up (`problems`), drawn under its switch.
     data: () => optional.map(({ name, title, description, group, core, experimental }): Json => ({
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(group ? { group } : {}), ...(core ? { core } : {}), ...(experimental ? { experimental } : {}),
+      ...(problemsOf(name).length ? { problems: problemsOf(name) } : {}),
     })),
     settings: [
       {

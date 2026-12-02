@@ -278,16 +278,15 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }))
   router.register(defineAction({
     id: 'profile.setDefault', title: "Set a project's default profile", expose: ['ui', 'cli'],
-    description: "Pick the profile new threads in a project start with (`project`: a folder in it; its profile setting, kept in step on every machine that has it): `profile` by name, as profile.list gives them there; `noProfile`, none; neither, what it'd be without (the repository's own profile named default, else the user's). A folder in no project has none: make it one first (project.create). The user's own default is the profile.default setting.",
-    params: obj({ project: str(), profile: opt(str()), noProfile: opt(bool()) }),
-    async run({ project, profile, noProfile }) {
-      const dir = folderOf(project)
+    description: "Pick the profile new threads in a project (`id`) start with: its profile setting, kept in step on every machine that has it. `profile` by name, as profile.list gives them in its first path; `noProfile`, none; neither, what it'd be without (the repository's own profile named default, else the user's). Answers what a thread in its first path starts with now. The user's own default is the profile.default setting.",
+    params: obj({ id: str(), profile: opt(str()), noProfile: opt(bool()) }),
+    async run({ id, profile, noProfile }) {
       const name = profile?.trim() || undefined
       if (name && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
+      host.projects.ok()
+      const dir = host.projects.get(id).paths[0]!
       if (name) findProfile(dir, profileSources.roots(), name)
-      const found = await host.projects.of(dir)
-      if (!found) throw new RpcError('not_found', `${dir} isn't in a project, so it has no default profile of its own`, { hint: `Make it a project first: superego project add ${dir}` })
-      await host.projects.update(found.id, { settings: { [PROJECT_PROFILE_SETTING]: name ?? (noProfile ? false : null) } })
+      await host.projects.update(id, { settings: { [PROJECT_PROFILE_SETTING]: name ?? (noProfile ? false : null) } })
       return defaultFor(dir)
     },
   }))
@@ -305,7 +304,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         // One whose imports can't be told can't be allowed as it is: loading it says why.
         const allowed = await Promise.resolve().then(async () => allowances.allowed(ref, await hashProfile(ref.dir))).catch(() => false)
         const brought = loaded ? broughtBy(loaded, profileKeys) : {}
-        const problems = [...shadows.get(ref.dir) ?? [], ...brought.problems ?? []]
+        const problems = [...shadows.get(ref.dir) ?? [], ...brought.problems ?? [], ...extensions.problemsOfProfile(ref.dir)]
         return { ...ref, ...(description ? { description } : {}), allowed, ...(loaded?.spec.global ? { global: true } : {}), ...brought, ...(problems.length ? { problems } : {}) }
       }))
     },
@@ -410,7 +409,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         for (const ref of listProfiles(folder, roots)) found.set(ref.dir, ref)
       }
       const shadows = shadowing(roots)
-      return Promise.all([...found.values()].map((ref) => describeProfile(ref, roots, allowances, profileKeys, shadows.get(ref.dir))))
+      return Promise.all([...found.values()].map((ref) => describeProfile(ref, roots, allowances, profileKeys, [...shadows.get(ref.dir) ?? [], ...extensions.problemsOfProfile(ref.dir)])))
     },
   })
 

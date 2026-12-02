@@ -895,6 +895,9 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       }
       throw error
     }
+    // Kept from its project by a broken projects.json or project file: said in the thread, which started without it.
+    const trouble = hidden ? undefined : host.projects.problemAt(root)
+    if (trouble) await note(id, trouble).catch((error: Error) => console.error(`Thread ${id}: telling it of its project's trouble failed: ${error.message}`))
     // From its parent, when one starts it, or the thread whose agent's shell asked.
     const sender = parent ?? from
     if (prompt?.trim() || attachments?.length) await submit(id, prompt ?? '', randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) })
