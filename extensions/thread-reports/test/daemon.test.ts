@@ -26,33 +26,37 @@ function host() {
   const threads = [thread('1', 'Lead'), thread('2', 'Dates', { parent: '1' }), thread('3', 'Icons', { parent: '1' }), thread('4', 'Deep', { parent: '2' })]
   const answers: Record<string, string> = { 2: 'Dates are UTC now.\nAll tests pass.', 3: 'Icons swapped.', 4: 'Found it.' }
   const sent: [string, string][] = []
+  // Whom each message sent was from (`MessageOrigin.from`), in order.
+  const from: (string | undefined)[] = []
   const reads = readLog()
   const busy = new Set<string>()
   const h: ReportsHost = {
     busy: (t) => busy.has(t.id) || t.status.state === 'working' || stuck(t),
     info: async (id) => threads.find((t) => t.id === id),
     answer: async (id) => answers[id],
-    send: async (id, text) => { sent.push([id, text]) },
+    send: async (id, text, by) => { sent.push([id, text]); from.push(by) },
     read: (t) => reads.read(t),
   }
-  return { threads, sent, reads, busy, h, find: (id: string) => threads.find((t) => t.id === id)! }
+  return { threads, sent, from, reads, busy, h, find: (id: string) => threads.find((t) => t.id === id)! }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
 it("tells a parent its child finished, with the answer's first lines, after a quiet moment", async () => {
-  const { h, sent, find } = host()
+  const { h, sent, from, find } = host()
   const reports = reporter(h, { quietMs: 5_000, maxMs: 30_000 })
   await reports.report(find('2'))
   await vi.advanceTimersByTimeAsync(4_000)
   expect(sent).toEqual([])
   await vi.advanceTimersByTimeAsync(1_000)
   expect(sent).toEqual([['1', 'From [Dates](thread:2): finished.\n\nDates are UTC now.\nAll tests pass.']])
+  // From the child, as its thread_send would be.
+  expect(from).toEqual(['2'])
 })
 
 it('batches reports that come close together into one message, a later one of a thread replacing its earlier', async () => {
-  const { h, sent, find } = host()
+  const { h, sent, from, find } = host()
   const reports = reporter(h, { quietMs: 5_000, maxMs: 12_000 })
   await reports.report({ ...find('2'), status: { state: 'blocked', kind: 'question', msg: 'UTC or local?' } })
   await vi.advanceTimersByTimeAsync(4_000)
@@ -62,6 +66,8 @@ it('batches reports that come close together into one message, a later one of a 
   expect(sent).toEqual([])
   await vi.advanceTimersByTimeAsync(5_000)
   expect(sent).toEqual([['1', 'From [Icons](thread:3): finished.\n\nIcons swapped.\n\n---\n\nFrom [Dates](thread:2): finished.\n\nDates are UTC now.\nAll tests pass.']])
+  // Several children's: from none of them.
+  expect(from).toEqual([undefined])
   // Never held past maxMs from the first, however many keep coming.
   sent.length = 0
   for (let i = 0; i < 5; i++) { await reports.report(find('3')); await vi.advanceTimersByTimeAsync(3_000) }

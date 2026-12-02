@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // A pane opened from the window takes the focus once it's drawn: when the thread's list says it's there, which can come
-// long after the answer to opening it. A key or a click meanwhile, or another column asked for, lets it go.
+// long after the answer to opening it. A key or a click meanwhile, or another column asked for, lets it go. A column
+// holding the focus itself passes it on to what its pane marks `data-focus` once that's drawn.
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { focusColumn } from '../src/renderer/focus.ts'
+import { focusColumn, passFocusOn } from '../src/renderer/focus.ts'
 
 const frames = (n: number) => new Promise<void>((resolve) => {
   const step = (left: number) => left ? requestAnimationFrame(() => step(left - 1)) : resolve()
@@ -48,4 +49,30 @@ it('lets it go when a key is pressed meanwhile, or another column is asked for',
   draw('first')
   await settled()
   expect(document.activeElement).toBe(document.querySelector('[data-column="thread"]'))
+})
+
+it("passes a pane's focus on to what it marks data-focus, drawn after the column took it; not once the focus has left", async () => {
+  const column = draw('board')
+  const stop = passFocusOn(column)
+  column.focus()
+  // Loading: nothing marked yet, the column keeps it.
+  column.append(Object.assign(document.createElement('p'), { textContent: 'Loading…' }))
+  await settled()
+  expect(document.activeElement).toBe(column)
+  const board = Object.assign(document.createElement('div'), { tabIndex: 0 })
+  board.dataset.focus = ''
+  column.append(board)
+  await settled()
+  expect(document.activeElement).toBe(board)
+
+  // Gone elsewhere meanwhile: what's drawn later doesn't take it back.
+  column.focus()
+  const thread = document.querySelector<HTMLElement>('[data-column="thread"]')!
+  board.remove()
+  await settled()
+  thread.focus()
+  column.append(board)
+  await settled()
+  expect(document.activeElement).toBe(thread)
+  stop()
 })

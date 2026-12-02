@@ -9,10 +9,13 @@
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
 - Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.
 ||||||| parent of 6e9d1809 (Extension API 5.40 for orchestrators: threads.list({ mine }) through extends, threads.activity (the tool call a thread is in), NewThread.without, profiles.defaultFor (with mine), worktrees.status (merged, ahead, changes) and its types from 'superego'; a profile's half registers settings)
+||||||| parent of 70c89b3 (Messages from another thread or an extension fold to a line saying whose (opened to read whole; a thread's brief and Ego's relayed asks whole); useThreadAsks gives another thread's asks; a pane's late data-focus takes the focus its column holds (extension API 5.43))
+- Messages from another thread or an extension fold into one line saying whose they are. Click to read the whole message.
 - Extensions can orchestrate threads (API 5.40): a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
 - Extensions: projects (API 5.41): `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
 - **API note** (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
+- Extensions: `useThreadAsks` (API 5.43) gives another thread's questions and permission requests, to show and answer in a pane.
 
 ## 0.8.0
 

@@ -2,11 +2,12 @@
 // What a thread waits on the user for, as extensions ask it (`superego.asks`): every extension's at the end of the
 // thread, oldest first ("2 of 3"), the composer answering the oldest through one line above it; options by a click,
 // ⌃1–⌃9 or ↑/↓ ⏎ (↑ to the safe one, past a deliberate one); words typed as the reply; a failed answer said on its card
-// and the line. And the keys alone (`keyMove`).
+// and the line. Another thread's, for a pane to show and answer (`useThreadAsks`). And the keys alone (`keyMove`).
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { defineUiExtension, type Ask } from '../src/renderer/extension-api.ts'
 import { keyMove } from '../src/renderer/asks.tsx'
+import { useThreadAsks } from '../src/renderer/thread-asks.tsx'
 import { useValue } from '../src/renderer/client.ts'
 import type { Json } from '@superego/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
@@ -179,4 +180,42 @@ it('lands ↑ on the safe one, and passes a deliberate one by but for its ⌃ ke
   // Unset, ↑ lands on the nearest it reaches; a deliberate one between is passed by.
   expect(keyMove(key('ArrowUp'), '', undefined, approval)).toEqual({ active: 1 })
   expect(keyMove(key('ArrowDown'), '', 0, [{}, { deliberate: true }, {}])).toEqual({ active: 2 })
+})
+
+it("gives another thread's asks to whatever shows them (useThreadAsks), answered with their own pick and reply, gone once answered", async () => {
+  const said: string[] = []
+  const lane = testThread({ id: '2', title: 'Lane' })
+  // A lane's question, as its extension asks it there.
+  const quiz = defineUiExtension({
+    name: 'quiz',
+    setup(superego) {
+      superego.asks(({ machine, thread }) => (useValue<{ id: string; at: number }[]>(machine, 'quiz.asks', { scope: thread.id }) ?? []).map((a): Ask => ({
+        id: a.id, at: a.at, question: `${a.id}?`, options: [{ label: 'Yes' }, { label: 'No' }],
+        pick: async (index) => { said.push(`${a.id}: pick ${index}`) },
+        reply: { placeholder: 'Or say…', send: async (text) => { said.push(`${a.id}: ${text}`) } },
+      })))
+      // A lead's board: the lane's asks, each a button per option.
+      superego.pane('lanes', {
+        title: 'Lanes',
+        component: ({ machine }) => {
+          const asks = useThreadAsks(machine, lane.id)
+          return createElement('ul', { className: 'lanes' }, asks.map((ask) => createElement('li', { key: ask.id, 'data-ask': ask.id },
+            String(ask.question), ...(ask.options ?? []).map((o, i) => createElement('button', { key: i, onClick: () => void ask.pick?.(i) }, o.label)))))
+        },
+      })
+    },
+  })
+  const machine = fakeMachine({ threads: [thread, lane], values: { 'quiz.asks': { 2: [{ id: 'land', at: 2 }, { id: 'merge', at: 1 }] } } })
+  ui = await mountUi({ extensions: [quiz], machines: [machine] })
+  const pane = await ui.render({ pane: { kind: 'lanes' }, thread: thread.id })
+  await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 2, "the lane's asks")
+  // Oldest first.
+  expect([...pane.container.querySelectorAll<HTMLElement>('.lanes li')].map((li) => li.dataset.ask)).toEqual(['merge', 'land'])
+  await pane.click('.lanes li[data-ask="land"] button:last-child')
+  await ui.until(() => said.length === 1, 'answered')
+  expect(said).toEqual(['land: pick 1'])
+  machine.setValue('quiz.asks', [{ id: 'merge', at: 1 }], lane.id)
+  await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 1, 'gone once answered')
+  machine.setValue('quiz.asks', [], lane.id)
+  await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 0, 'none waiting')
 })

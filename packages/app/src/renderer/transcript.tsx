@@ -2,8 +2,8 @@
 // into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it.
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, waitingForSignIn, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
-import { ArrowCounterClockwiseIcon, Button, CheckIcon, CornersInIcon, FileIcon, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
+import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
+import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, CornersInIcon, FileIcon, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
@@ -16,6 +16,8 @@ import { DiffStat } from './diff.tsx'
 import { splitMessage } from './attachments.ts'
 import { readSent, sentWords, type SentBlock } from './composer.ts'
 import { Contained } from './contained.tsx'
+import { plainLine } from './asks.tsx'
+import { ThreadRef } from './thread-ref.tsx'
 import { ImageFrame, type ImageItem } from './images.tsx'
 import { Lightbox } from './lightbox.tsx'
 
@@ -104,6 +106,8 @@ export function Transcript({ machine, thread, view, live }: { machine: MachineEn
     return next
   }, [view.entries, partial, working])
   const result = (id: string) => results.get(id)
+  // The message the thread was started with (its brief, from the thread that started it), once scrolled back to.
+  const opening = useMemo(() => view.before === undefined ? view.entries.find((entry) => entry.kind === MESSAGE_ENTRY)?.id : undefined, [view.entries, view.before])
 
   return (
     <Here.Provider value={here}>
@@ -112,7 +116,7 @@ export function Transcript({ machine, thread, view, live }: { machine: MachineEn
       {items.map((item, index) => {
         const last = index === items.length - 1
         switch (item.type) {
-          case 'entry': return <Entry key={item.key} entry={item.entry} />
+          case 'entry': return <Entry key={item.key} entry={item.entry} opening={item.entry.id === opening} />
           case 'text': return (
             <div key={item.key} className={`msg msg__text ${item.narration ? 'msg__text--narration' : ''} ${item.streaming ? 'is-streaming' : ''}`}><Markdown text={item.text} streaming={item.streaming} /></div>
           )
@@ -199,13 +203,19 @@ function WaitingForSignIn() {
 
 /**
  * A message you sent: your words, whole, and what went with them below: what extensions put in it (a skill it named,
- * drawn by the extension that sent it along), then its files.
+ * drawn by the extension that sent it along), then its files. One from another thread or an extension (`origin`) folds
+ * to a line saying whose it is, opened to read it whole; but the one the thread was started with (`opening`), one an
+ * extension sends its own thread (asking Ego), or one whose words a reader draws itself (taking every text block),
+ * shows whole, saying whose it is over it.
  */
-function Sent({ entry, blocks, className, by, children }: { entry: number; blocks: SentBlock[]; className: string; by?: string | undefined; children?: ReactNode }) {
+function Sent({ entry, blocks, className, origin = {}, opening = false, children }: { entry: number; blocks: SentBlock[]; className: string; origin?: MessageOrigin; opening?: boolean; children?: ReactNode }) {
   const here = useContext(Here)
   const registry = useRegistry()
-  const { found, rest, at } = readSent(sentWithIn(registry, { machine: here.machine.id, thread: here.thread }), blocks)
-  const { text, files } = splitMessage(rest, at)
+  const { found, rest, at } = readSent(sentWithIn(registry, { machine: here.machine.id, thread: here.thread }), blocks, origin)
+  const { text: written, files } = splitMessage(rest, at)
+  const { by, from } = origin
+  // Who it's from is said over it or on its line: its signature for the agent ("From [Lead](thread:7):") goes.
+  const text = from ? unsigned(written, from) : written
   const drawn = found.filter(({ reader }) => reader.component)
   if (!text && !drawn.length && !files.length && !children) return null
   const said = (
@@ -220,17 +230,44 @@ function Sent({ entry, blocks, className, by, children }: { entry: number; block
       {children}
     </>
   )
-  // Sent by an extension on the thread's behalf (a schedule, a child's report): yours, but not typed by you. An
-  // outlined bubble, the extension's name over it.
-  if (by) {
+  if (!by && !from) return <div className={className}>{said}</div>
+  const who = from
+    ? <>From <ThreadRef machine={here.machine.id} id={from} /></>
+    : extensionTitle(registry, by!, here.machine.id)
+  // In an extension's own thread (Ego's), what it sends there is someone's question to it, relayed: shown whole too.
+  const relayed = !from && by !== undefined && here.thread.owner === by
+  if (opening || relayed || (!text.trim() && drawn.length > 0)) {
+    // Yours, but not typed by you: an outlined bubble, whose it is over it.
     return (
       <div className={`${className} msg--by`}>
-        <div className="msg__by">{extensionTitle(registry, by, here.machine.id)}</div>
+        <div className="msg__by">{who}</div>
         <div className="msg__bubble">{said}</div>
       </div>
     )
   }
-  return <div className={className}>{said}</div>
+  return <FoldedMessage who={who} line={foldedLine(text) || files.map((file) => file.name).join(', ')}>{said}</FoldedMessage>
+}
+
+/**
+ * A message from another thread or an extension, folded to a line: whose it is, then its first line ("From Lane ·
+ * finished."). Opened, the whole of it, drawn only then.
+ */
+function FoldedMessage({ who, line, children }: { who: ReactNode; line: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="steps msg-from">
+      <details className="step step--from" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="row"><Chevron /><ChatTextIcon className="row__icon" size={14} aria-hidden /><span className="row__label msg-from__who">{who}</span>{line && <span className="row__summary msg-from__line" title={line}>{line}</span>}</summary>
+        {open && <div className="step__context msg-from__said">{children}</div>}
+      </details>
+    </div>
+  )
+}
+
+/** A message's first line, as plain words for a folded one's line: links as their text, without Markdown's marks. */
+export function foldedLine(text: string): string {
+  const first = text.split('\n').map((line) => line.trim()).find((line) => line && !/^(-{3,}|\*{3,}|_{3,})$/.test(line)) ?? ''
+  return plainLine(first.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^(>\s*)+|^[-*+]\s+|^\d+[.)]\s+/, ''))
 }
 
 /** The files that went with a message (its `entry`). */
@@ -389,7 +426,7 @@ function useRows() {
   return { rowOf, stats }
 }
 
-const Entry = memo(function Entry({ entry }: { entry: EntryRecord }) {
+const Entry = memo(function Entry({ entry, opening = false }: { entry: EntryRecord; opening?: boolean }) {
   const here = useContext(Here)
   const registry = useRegistry()
   const where = { machine: here.machine.id, thread: here.thread }
@@ -402,9 +439,9 @@ const Entry = memo(function Entry({ entry }: { entry: EntryRecord }) {
   if (note?.by && typeof note.text === 'string') return <Notice id={Number(entry.id)} note={{ ...note, by: note.by, text: note.text }} />
   const message = entry.model?.[0] as Message | undefined
   if (message?.role === 'user') {
-    // Sent by an extension (`threads.send`): it says so, so it doesn't read as the user's own words.
-    const by = entry.kind === MESSAGE_ENTRY ? (entry.data as MessageOrigin | undefined)?.by : undefined
-    return <Sent className="msg msg--user" entry={Number(entry.id)} blocks={blocks(message)} by={by} />
+    // Sent by an extension (`threads.send`) or from another thread: it says so, so it doesn't read as the user's own words.
+    const origin = entry.kind === MESSAGE_ENTRY ? (entry.data ?? {}) as MessageOrigin : {}
+    return <Sent className="msg msg--user" entry={Number(entry.id)} blocks={blocks(message)} origin={origin} opening={opening} />
   }
   // Superego's own lines (a self-archive that couldn't be done); else the kind, for an entry nothing draws.
   return <div className="msg msg--note">{typeof note?.text === 'string' ? note.text : entry.kind}</div>

@@ -68,6 +68,39 @@ export function focusRegion(region: HTMLElement | null | undefined, { visible = 
   return true
 }
 
+/**
+ * A pane's column holding the focus itself (gone to before what's used there was drawn: a file still loading, a pane
+ * marking `data-focus` once it has something to show): the focus goes on there as soon as it's drawn, as if gone to
+ * then. Until the focus leaves the column. Returns the way to stop.
+ */
+export function passFocusOn(column: HTMLElement): () => void {
+  let observer: MutationObserver | undefined
+  const stop = () => { observer?.disconnect(); observer = undefined }
+  const watch = () => {
+    stop()
+    if (document.activeElement !== column) return
+    const visible = column.matches(':focus-visible')
+    observer = new MutationObserver(() => {
+      if (document.activeElement !== column) return stop()
+      const found = target(column)
+      if (!found || found === column) return
+      stop()
+      focusRegion(column, { visible })
+    })
+    observer.observe(column, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-focus', 'tabindex'] })
+  }
+  const onFocus = (event: FocusEvent) => { if (event.target === column) watch() }
+  const onBlur = (event: FocusEvent) => { if (event.target === column) stop() }
+  column.addEventListener('focus', onFocus)
+  column.addEventListener('blur', onBlur)
+  watch()
+  return () => {
+    stop()
+    column.removeEventListener('focus', onFocus)
+    column.removeEventListener('blur', onBlur)
+  }
+}
+
 /** ⌘⌥← / ⌘⌥→: the region beside the one holding focus (none: the thread's). */
 export function focusBeside(by: -1 | 1) {
   const all = regions()

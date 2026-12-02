@@ -27,15 +27,18 @@
 // A workflow that must know a child finished asks it (thread_read), not its report.
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import { defineDaemonExtension } from '@superego/daemon'
-import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
+import { linkTo, signedBy, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
 import { about as reportsAbout } from './shared.ts'
 
 /** What reporting needs of the daemon. */
 export type ReportsHost = {
   info(id: string): Promise<ThreadInfo | undefined>
   answer(id: string): Promise<string | undefined>
-  /** Send it a message (after its run, should one have started since `busy` said it hadn't). */
-  send(id: string, text: string): Promise<void>
+  /**
+   * Send it a message (after its run, should one have started since `busy` said it hadn't): `from`, the child it's
+   * about, when it's about one.
+   */
+  send(id: string, text: string, from?: string): Promise<void>
   /** Whether it's in a run, or can't take messages (`stuck`): its reports wait for `idle`. */
   busy(thread: ThreadInfo): boolean
   /** Whether its parent read it as it stands (or later): `threads.parentRead`. */
@@ -71,7 +74,7 @@ type How = { replied?: boolean; stopped?: { withdrawn: number } }
 
 /** A thread's run ended, or it waits on a question, as its parent hears it. */
 async function describe(thread: ThreadInfo, host: ReportsHost, { replied, stopped }: How): Promise<string> {
-  const from = `From ${linkTo(thread)}:`
+  const from = signedBy(thread)
   const { state, msg } = thread.status
   if (state === 'blocked') return `${from} is waiting on a question${msg ? `:\n\n${excerpt(msg)}` : '.'}`
   if (state === 'error') return `${from} errored${msg ? ` (${msg.split('\n')[0]!.slice(0, 200)})` : ''}.`
@@ -110,12 +113,13 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
       return
     }
     batches.delete(parent)
-    const texts = (await Promise.all([...batch.reports.values()].map(async (r) => {
+    const going = (await Promise.all([...batch.reports.values()].map(async (r) => {
       const now = await host.info(r.thread.id)
       // Archived since, or read since (by waiting on it, say): the parent has no use for it.
-      return now && !now.archived && !host.read(r.thread) ? r.text : undefined
-    }))).filter((text) => text !== undefined)
-    if (texts.length) await host.send(parent, texts.join('\n\n---\n\n'))
+      return now && !now.archived && !host.read(r.thread) ? r : undefined
+    }))).filter((r) => r !== undefined)
+    // One child's: from it, as its own thread_send would be (a window says so); several's, from none of them.
+    if (going.length) await host.send(parent, going.map((r) => r.text).join('\n\n---\n\n'), going.length === 1 ? going[0]!.thread.id : undefined)
   }
   const flushing = (parent: string) => { flush(parent).catch((error) => console.error(`thread-reports: to ${parent}:`, error)) }
   /** What waits for `from` waits for `to` instead, with what waits for it already. */
@@ -174,7 +178,7 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
     const reports = reporter({
       info, answer: (id) => s.threads.lastAnswer(id), read: (thread) => s.threads.parentRead(thread),
       busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || stuck(thread),
-      send: async (id, text) => { await s.threads.send(id, text, { whenBusy: 'followUp' }) },
+      send: async (id, text, from) => { await s.threads.send(id, text, { whenBusy: 'followUp', ...(from ? { from } : {}) }) },
     }, batching)
     // The children whose run answers their parent's thread_send, so their report says "replied".
     const asked = new Set<string>()

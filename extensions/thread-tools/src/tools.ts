@@ -7,7 +7,7 @@
 // Plain tools on a host, so Ego's own (`thread_read`, `thread_list`, its `thread_start`) are built from the same parts.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, obj, opt, str } from '@earendil-works/pi-schema'
-import { linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superego/protocol'
+import { linkTo, machineNamed, signedBy, offers, type Json, type MachineEntry, type ThreadInfo } from '@superego/protocol'
 
 /** A thread to start, as `thread.start` takes it. */
 type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; options?: Record<string, Json> }
@@ -37,8 +37,6 @@ export type ThreadsHost = {
   remote?(machine: string, method: string, params: unknown): Promise<unknown>
 }
 
-/** A message from another thread, as thread_send sends it: from whom, for the agent reading it. */
-const fromLine = (thread: Pick<ThreadInfo, 'id' | 'title'>) => `From ${linkTo(thread)}:`
 
 /** Rejects once `signal` aborts: what a wait races, so Stop ends it at once. */
 const stopped = (signal: AbortSignal) => new Promise<never>((_, reject) => {
@@ -212,7 +210,7 @@ export function threadTools(host: ThreadsHost) {
           const to = await place.info(id)
           if (!to) throw new Error(`No thread ${id}${place.away ? ` on ${place.away}` : ''}`)
           // Elsewhere a link would name the wrong thread: this one is named in words, with its machine.
-          const signed = place.away ? `From "${from.title}" (thread ${from.id} on ${host.hostname?.() ?? 'another machine'}):` : fromLine(from)
+          const signed = place.away ? `From "${from.title}" (thread ${from.id} on ${host.hostname?.() ?? 'another machine'}):` : signedBy(from)
           await place.send(id, `${signed}\n\n${message}`, from.id)
           return text(`Sent to ${place.name(to)}.`)
         },

@@ -38,7 +38,7 @@ import { PaneMoveTo } from './view-menu.tsx'
 import { FileEditor } from './file-editor.tsx'
 import { HeaderSlot, PANE_PRIORITY, PaneItem } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
-import { BRING_FORWARD, focusRegion } from './focus.ts'
+import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
@@ -955,6 +955,8 @@ function PaneColumn({ pane, title, focused, width, order, last, behind, maximize
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const column = useRef<HTMLDivElement>(null)
   useScrolledUnder(column)
+  // Holding the focus itself, it passes it on to what its pane marks `data-focus` (or an editor's text) once drawn.
+  useEffect(() => column.current ? passFocusOn(column.current) : undefined, [])
   // Short of room, its header gives way (pane-header.tsx): what its kind put there, then its @ and maximize, to its ···.
   const [overflow] = useState(() => new Overflow({ name: `${pane.kind}'s header` }))
   useLayoutEffect(() => overflow.dirty(), [overflow, title])

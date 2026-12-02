@@ -168,11 +168,16 @@ import type { ExtensionAbout } from './app.ts'
  * `ThreadInfo.project`'s `id` and `icon`.
  * 5.42: the app's own profiles: a profile's `scope` (a thread's `profile`, `ProfileInfo`) may be `app`, one that ships
  * with the app, read-only; `extends: 'app:<name>'`. A profile extending another has the other's UI halves too.
+ * 5.43: the UI half's `useThreadAsks(machine, thread)`, another thread's asks (every extension's, oldest first), each
+ * answered by its own `pick`/`reply`; `composer.sentWith`'s `read(blocks, origin)` is told how the message came
+ * (`MessageOrigin`), and a message from another thread or an extension shows folded to a line, unless a reader takes
+ * its words whole, and leaves out the `From [title](thread:<id>):` line signing one sent with `from`. A pane's column
+ * holding the focus passes it on to what the pane marks `data-focus` once that's drawn.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.42.0'
+export const EXTENSION_API = '5.43.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

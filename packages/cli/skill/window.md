@@ -340,6 +340,93 @@ function useDeploys({ machine, thread }: { machine: MachineEntry; thread: Thread
 export default defineUiExtension({ name: 'deploys', api: '^5.30', setup: (superego) => superego.asks(useDeploys) })
 ```
 
+### Another thread's asks
+
+(API ^5.43) `useThreadAsks(machine, threadId)` gives what another thread waits on the user for: every extension's asks
+there, oldest first, as its transcript shows them; empty while it waits on nothing. A board of lanes shows each and
+answers it with the ask's own `pick(index)` or `reply.send(text)`, saying why when one rejects. Answered, it's gone.
+
+```tsx
+import { useThreadAsks, type MachineEntry } from 'superego/ui'
+
+function LaneQuestion({ machine, lane }: { machine: MachineEntry; lane: string }) {
+  const [ask] = useThreadAsks(machine, lane)
+  if (!ask) return null
+  return <div>{ask.line ?? ask.question}{ask.options?.map((o, i) => <button key={i} onClick={() => void ask.pick?.(i).catch(console.error)}>{o.label}</button>)}</div>
+}
+```
+
+## Reading threads
+
+The window follows every connected machine's threads live, one subscription per machine. A profile's UI sees them
+all, not only its profile's.
+
+| Hook | Gives |
+|---|---|
+| `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
+| `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
+| `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, threads, depth, activeAt, status }` (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
+| `useSelection()` | `{ selection, select, machine, thread }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)` |
+| `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …) |
+| `useThreadAsks(machine, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](#another-threads-asks) |
+
+None list archived or hidden threads.
+
+`ThreadInfo`: `id`, `title`, `cwd`, `createdAt`, `activeAt` (last activity; use as `useMethod`'s `refresh`),
+`project` (`{ root, name }`), `parent`, `profile` (`{ name, scope: 'user' | 'project', dir }`; absent: none), `model`,
+`cost` (dollars), `panes` and `pane`, `without` (optional extensions it lacks), `facts` (by extension name), `status`.
+
+`status` is `{ state, kind?, msg? }` (`Status`), most pressing first:
+
+| `state` | Means | `msg` |
+|---|---|---|
+| `blocked` | needs the user: `kind` is `question` (`ask_user`), `permission`, or `auth` (provider refused the credentials; resumes once signed in) | what it waits on |
+| `error` | its last run failed, unseen | why |
+| `done` | finished with an answer, unseen | the run's recap, if any |
+| `working` | a run is going | |
+| `idle` | nothing to see (never run, or seen) | |
+
+`done` and `error` mean *unseen*: opening the thread turns them `idle`.
+
+- `<StatusGlyph status={t.status} quiet={t.quiet} />` draws a status's mark as every list does (`quiet`: a thread that
+  reports to another, grey, its finished runs not new). `StatusWord` draws its word in its colour.
+- `statusWord(status)`, `statusLabel(status)`: the words the app, CLI and notifications use ("Question", "Permission",
+  "Sign in", "Failed", "Done", "Working"; the label adds the recap or reason).
+- `<Glyph shape="landed" />` draws marks by name, including `queued`, `stalled`, `landed`, `offline`, `connecting`.
+- Outside React: `superego.on('thread.status', …)`.
+
+A board of one machine's threads, a column per state:
+
+```tsx
+// ui/board.tsx; in profile.ts: ui: ['./ui/board.tsx'], panes: { board: "every thread on this machine, by status; no params" }
+import { defineUiExtension, PaneMessage, StatusGlyph, useSelection, useThreads, type PaneProps, type Status } from 'superego/ui'
+
+const LANES: { state: Status['state']; title: string }[] = [
+  { state: 'blocked', title: 'Needs you' }, { state: 'error', title: 'Failed' }, { state: 'working', title: 'Working' },
+  { state: 'done', title: 'Done' }, { state: 'idle', title: 'Idle' },
+]
+
+function Board({ machine }: PaneProps) {
+  const threads = useThreads(machine.id)
+  const { select } = useSelection()
+  if (!threads) return <PaneMessage>Loading…</PaneMessage>
+  return <div className="board">{LANES.map(({ state, title }) => (
+    <section key={state}>
+      <h3>{title}</h3>
+      {threads.filter((t) => t.status.state === state).map((t) => (
+        <button key={t.id} type="button" onClick={() => select({ machine: machine.id, thread: t.id })}>
+          <StatusGlyph status={t.status} /> {t.title} <small>{t.project.name}</small>
+        </button>
+      ))}
+    </section>
+  ))}</div>
+}
+
+export default defineUiExtension({ name: 'board', setup: (superego) => superego.pane('board', { title: 'Board', component: Board, menu: true }) })
+```
+
+Every machine's instead: `Object.entries(useAllThreads())`, with `useMachines()` for labels.
+
 ## Links
 
 A link in a message, ⌃O's list, or a Markdown file (rendered or live preview) is followed by the first handler that

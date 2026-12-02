@@ -86,13 +86,22 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `composer.complete({ title, word, items })` | complete a word as it's typed. `word(text, caret)` finds it (`{ start, query, … }`) or nothing; the first to find one completes it, with any other that finds one starting at the same place (one menu: `/` opening the message lists the core's `/clear` and `/compact` beside skills). `items(word, { machine, cwd, thread }, { signal, update })` returns (or resolves to) `{ label, detail?, icon?, insert, submit? }[]`, best first (no `thread` in New thread). `signal` aborts once the word changes; `update(items)` (API ^5.16) offers again with what came late. `insert` replaces the word (end with a space to keep typing); `submit: true`, a command: ⏎ takes it and sends the message. ↑↓ pick, ⇥ or ⏎ take, esc leaves |
 | `composer.mention({ kind, title, icon?, list \| search, href? })` | (API ^5.16) things of yours `@` offers, written `@<kind>:<id>`: [Mentions](#mentions) |
 | `composer.command({ name, aliases?, detail, takes?, run })` | (API ^5.19) a command, `/<name>` opening a message: [Commands](#commands) |
-| `composer.sentWith({ read, component?, words? })` | draw what `beforeSend` added to sent messages. `read(blocks)` returns `{ items, blocks }`, the indexes of the blocks found, which leave the text. `component` gets `{ machine, thread, items }`, drawn under the message (a `<Chip icon title>` each). `words(text, items, { machine, thread })` rewrites the message's Markdown (`mentions` turns `@thread:42` into a link). Drawn even for threads now without the extension |
+| `composer.sentWith({ read, component?, words? })` | draw what `beforeSend` added to sent messages. `read(blocks, origin)` returns `{ items, blocks }`, the indexes of the blocks found, which leave the text; `origin` (API ^5.43) says how the message came ([Messages from elsewhere](#messages-from-elsewhere)). `component` gets `{ machine, thread, items }`, drawn under the message (a `<Chip icon title>` each). `words(text, items, { machine, thread })` rewrites the message's Markdown (`mentions` turns `@thread:42` into a link). Drawn even for threads now without the extension |
 | `entry(kind, component)` | transcript entries of a kind it writes, and the daemon half's notices of that `kind` (API ^5.17: `entry.data` is the notice's `data`; [Notices](daemon.md#notices)) |
 | `codeBlock(languages, component)` | (API ^5.14) draw fenced code blocks of a language yourself: [Code blocks](#code-blocks) |
 | `settings(ui, component)` | drawn below the daemon half's settings section that names `ui` |
 | `appSetting(key)` | an app setting now, outside React (`useAppSetting` in components) |
 | `dispatch(id, params, { machine })` | run an action outside React |
 | `signal` | aborted at teardown (files changed, revoked). `setup` may also return a cleanup. Registering after throws |
+
+### Messages from elsewhere
+
+A message sent by an extension (`threads.send`) or from another thread (`thread_send`, a child's report) shows folded
+to a line saying whose it is, "From *Lane* · finished.", opened to read it whole. The thread is `MessageOrigin.from`,
+the extension `by`. Sent with `from`, the `From [its title](thread:<id>):` it starts with for the agent (as
+`thread_send` signs it) isn't shown. The message a thread was started with shows whole. To draw such messages your own
+way, `composer.sentWith`'s `read(blocks, origin)` (`origin`: `{}` for the user's own) takes every text block: the
+message then shows as your `component` draws it, not folded.
 
 Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. Window places (sidebars,
 the rail) are for bundled extensions and global profiles; work dividers, app settings and New thread fields for bundled
@@ -295,6 +304,7 @@ their place (API ^5.17: a line of its own; a window from before draws the icon a
 | `useTabNote(note, key)` | a note on its tab (Changes: `<DiffSizeStat size />`) |
 | `useTabGlyph(glyph, key)` | a glyph in place of its kind's (`<Glyph shape="working" quiet />`); null for its kind's |
 | `usePaneMention({ kind, id, title? })` | (API ^5.23) what it shows, as a mention: [A pane's mention](#a-panes-mention) |
+| `data-focus` | on what takes the keys (with `tabIndex`): going to the pane focuses it, and so does drawing it after (once loaded) while the pane holds the focus. Without one, the pane itself |
 
 #### A pane's mention
 
@@ -365,7 +375,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 |---|---|
 | `Button`, `IconButton`, `TextField`, `TextArea`, `Select`, `Switch`, `List`, `ListItem`, `Panel`, `Dialog`, `Menu`, `Popover`, `Tooltip` | the window's controls. `Button`'s `variant`: `default`, `primary`, `danger` (API ^5.15: the one to press, and it destroys something), `ghost`. (API ^5.32) `IconButton`'s `label` is its tooltip, `keys` (`useShortcut`'s) as keycaps; `tooltip` for other words (`false`: none). `Tooltip`'s `kind`: `label` (names a control, after a wait; the default) or `detail` (more on what's read, at once), and `keys`. Never a tooltip repeating a visible label without a shortcut. `Popover`'s `tooltipKind` |
 | `ConfirmDialog`, `PromptDialog` | (API ^5.15) asking before doing something, and for a line of text (a name): [Dialogs](#dialogs) |
-| `StatusGlyph`, `StatusWord`, `Glyph` | a status's mark and word ([Reading threads](#reading-threads)) |
+| `StatusGlyph`, `StatusWord`, `Glyph` | a status's mark and word ([Reading threads](window.md#reading-threads)) |
 | `Markdown` | an agent's text as the transcript sets it, links followed by the same handlers: `<Markdown text={answer} />`; `compact` (UI size, tighter) and `lines={4}` (cut with an ellipsis) for a preview |
 | `Question` | (API ^5.30) an ask answered, as its card drew it: `<Question context question detail options picked>` ([Asking the user](window.md#asking-the-user)) |
 | `FileEditor` | the file editor, Markdown in live preview: `<FileEditor machine={machine} thread={thread} path={path} actions={…} />` |
@@ -413,76 +423,6 @@ const Rename = ({ name, onClose }: { name: string; onClose(): void }) => (
 what lays out its own (a list edge to edge). `footer` holds its buttons at the trailing edge, Cancel before what it's for:
 `<Dialog title="Layout" onClose={close} footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></>}>`.
 `actions` puts buttons in its header, beside ✕, for one that does something while it stays open (Refresh).
-
-## Reading threads
-
-The window follows every connected machine's threads live, one subscription per machine. A profile's UI sees them
-all, not only its profile's.
-
-| Hook | Gives |
-|---|---|
-| `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
-| `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
-| `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, threads, depth, activeAt, status }` (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
-| `useSelection()` | `{ selection, select, machine, thread }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)` |
-| `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …) |
-
-None list archived or hidden threads.
-
-`ThreadInfo`: `id`, `title`, `cwd`, `createdAt`, `activeAt` (last activity; use as `useMethod`'s `refresh`),
-`project` (`{ root, name }`), `parent`, `profile` (`{ name, scope: 'user' | 'project', dir }`; absent: none), `model`,
-`cost` (dollars), `panes` and `pane`, `without` (optional extensions it lacks), `facts` (by extension name), `status`.
-
-`status` is `{ state, kind?, msg? }` (`Status`), most pressing first:
-
-| `state` | Means | `msg` |
-|---|---|---|
-| `blocked` | needs the user: `kind` is `question` (`ask_user`), `permission`, or `auth` (provider refused the credentials; resumes once signed in) | what it waits on |
-| `error` | its last run failed, unseen | why |
-| `done` | finished with an answer, unseen | the run's recap, if any |
-| `working` | a run is going | |
-| `idle` | nothing to see (never run, or seen) | |
-
-`done` and `error` mean *unseen*: opening the thread turns them `idle`.
-
-- `<StatusGlyph status={t.status} quiet={t.quiet} />` draws a status's mark as every list does (`quiet`: a thread that
-  reports to another, grey, its finished runs not new). `StatusWord` draws its word in its colour.
-- `statusWord(status)`, `statusLabel(status)`: the words the app, CLI and notifications use ("Question", "Permission",
-  "Sign in", "Failed", "Done", "Working"; the label adds the recap or reason).
-- `<Glyph shape="landed" />` draws marks by name, including `queued`, `stalled`, `landed`, `offline`, `connecting`.
-- Outside React: `superego.on('thread.status', …)`.
-
-A board of one machine's threads, a column per state:
-
-```tsx
-// ui/board.tsx; in profile.ts: ui: ['./ui/board.tsx'], panes: { board: "every thread on this machine, by status; no params" }
-import { defineUiExtension, PaneMessage, StatusGlyph, useSelection, useThreads, type PaneProps, type Status } from 'superego/ui'
-
-const LANES: { state: Status['state']; title: string }[] = [
-  { state: 'blocked', title: 'Needs you' }, { state: 'error', title: 'Failed' }, { state: 'working', title: 'Working' },
-  { state: 'done', title: 'Done' }, { state: 'idle', title: 'Idle' },
-]
-
-function Board({ machine }: PaneProps) {
-  const threads = useThreads(machine.id)
-  const { select } = useSelection()
-  if (!threads) return <PaneMessage>Loading…</PaneMessage>
-  return <div className="board">{LANES.map(({ state, title }) => (
-    <section key={state}>
-      <h3>{title}</h3>
-      {threads.filter((t) => t.status.state === state).map((t) => (
-        <button key={t.id} type="button" onClick={() => select({ machine: machine.id, thread: t.id })}>
-          <StatusGlyph status={t.status} /> {t.title} <small>{t.project.name}</small>
-        </button>
-      ))}
-    </section>
-  ))}</div>
-}
-
-export default defineUiExtension({ name: 'board', setup: (superego) => superego.pane('board', { title: 'Board', component: Board, menu: true }) })
-```
-
-Every machine's instead: `Object.entries(useAllThreads())`, with `useMachines()` for labels.
 
 ## Styling
 

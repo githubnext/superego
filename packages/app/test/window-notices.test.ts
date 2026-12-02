@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // What extensions say in a thread and on its title bar, in the window drawn whole over a real daemon: a notice
 // (`threads.notice`) as a card naming the extension, drawn by its entry component or as text, its buttons sending the
-// agent a message or dispatching an action (one that fails says so on the card); a message an extension sent, named
-// over it; and a header chip with a menu, a menu on the desktop and rows of the phone's sheet.
+// agent a message or dispatching an action (one that fails says so on the card); a message an extension or another
+// thread sent, folded to a line saying whose; and a header chip with a menu, a menu on the desktop and rows of the phone's sheet.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { obj, num, RpcError } from '@superego/protocol'
@@ -94,19 +94,79 @@ it('draws a notice as a card naming its extension, drawn by it or as text, and i
   expect($$('.notice')[1]!.querySelector('strong')!.textContent).toBe('done')
 })
 
-it("draws a message an extension sent as an outlined bubble, its name over it, so it doesn't read as the user's", async () => {
+it("folds a message an extension or another thread sent to a line saying whose, opened to the whole; a thread's first message whole", async () => {
   const thread = await daemon.thread('hello', { title: 'PR' })
   ui = await mountUi({ window: true, extensions: [checksUi], machines: [daemon], select: { thread: thread.id } })
   await ui.until(() => answers().some((a) => a?.includes('echo: hello')), 'the first answer')
-  await api.threads.send(thread.id, 'Checks finished: 2 failing.')
+  await api.threads.send(thread.id, 'Checks finished: **2 failing**.\n\nSee [the run](https://ci.test/1).')
   await ui.until(() => answers().some((a) => a?.includes('echo: Checks finished')), 'the agent woken')
-  const [mine, its] = $$('.msg--user')
+  // Yours stays a bubble; the extension's is a line: its name, then its first line as plain words.
+  const [mine] = $$('.msg--user')
   expect(mine!.querySelector('.msg__by')).toBeNull()
-  expect(its!.querySelector('.msg__by')!.textContent).toBe('Checks')
-  // Outlined, not filled: yours, but not typed by you.
-  expect(mine!.classList.contains('msg--by')).toBe(false)
-  expect(its!.classList.contains('msg--by')).toBe(true)
-  expect(its!.querySelector('.msg__bubble')!.textContent).toBe('Checks finished: 2 failing.')
+  expect($$('.msg--user').some((m) => m.textContent?.includes('Checks finished'))).toBe(false)
+  const folded = $('.msg-from')!
+  expect(folded.querySelector('.msg-from__who')!.textContent).toBe('Checks')
+  expect(folded.querySelector('.msg-from__line')!.textContent).toBe('Checks finished: 2 failing.')
+  expect(folded.querySelector('.msg-from__said')).toBeNull()
+  // Opened: the whole of it, as Markdown.
+  folded.querySelector('summary')!.click()
+  await ui.until(() => Boolean(folded.querySelector('.msg-from__said')), 'opened')
+  expect(folded.querySelector('.msg-from__said strong')!.textContent).toBe('2 failing')
+  expect(folded.querySelector('.msg-from__said a')!.textContent).toBe('the run')
+
+  // From another thread, as thread_send signs it: "From" and the thread, its first line without the signature.
+  const lead = await daemon.thread('lead', { title: 'Lead' })
+  await api.threads.send(thread.id, `From [Lead](thread:${lead.id}):\n\nRebase onto main, then land it.`, { from: lead.id })
+  await ui.until(() => $$('.msg-from').length === 2, 'the second line')
+  const from = $$('.msg-from')[1]!
+  expect(from.querySelector('.msg-from__who')!.textContent).toBe('From Lead')
+  expect(from.querySelector('.msg-from__who .thread-ref')!.getAttribute('href')).toBe(`thread:${lead.id}`)
+  expect(from.querySelector('.msg-from__line')!.textContent).toBe('Rebase onto main, then land it.')
+  from.querySelector('summary')!.click()
+  await ui.until(() => Boolean(from.querySelector('.msg-from__said')), 'opened')
+  expect(from.querySelector('.msg-from__said')!.textContent).toBe('Rebase onto main, then land it.')
+
+  // A thread started by another: the message it was started with shows whole, whose over it.
+  const child = await api.threads.start({ cwd: thread.cwd, parent: lead.id, prompt: 'Fix the flaky test.' })
+  await ui.select({ thread: child.id })
+  await ui.until(() => Boolean($('.msg--by .msg__bubble')), 'the brief')
+  expect($('.msg--by > .msg__by')!.textContent).toBe('From Lead')
+  expect($('.msg--by .msg__bubble')!.textContent).toBe('Fix the flaky test.')
+  expect($('.msg-from')).toBeNull()
+
+  // An extension's own thread (an agent of its own, as Ego's): what it sends there, someone's question relayed, whole.
+  const own = await api.threads.start({ cwd: thread.cwd, hidden: true, title: 'Checks agent' })
+  await api.threads.send(own.id, 'Why did the checks fail?')
+  await ui.select({ thread: own.id })
+  await ui.until(() => $('.msg--by .msg__bubble')?.textContent === 'Why did the checks fail?', 'the question, whole')
+  expect($('.msg-from')).toBeNull()
+})
+
+it("gives a sent message's readers how it came; one that takes its words whole draws it unfolded", async () => {
+  const seen: unknown[] = []
+  const reader = defineUiExtension({
+    name: 'tally',
+    setup(superego) {
+      superego.composer.sentWith({
+        read(blocks, origin) {
+          seen.push(origin)
+          if (!origin.by || !blocks[0]?.text?.startsWith('Tally:')) return undefined
+          return { items: [blocks[0].text.slice(6).trim()], blocks: [0] }
+        },
+        component: ({ items }) => createElement('span', { className: 'tally' }, `${items.join()} counted`),
+      })
+    },
+  })
+  const thread = await daemon.thread('hello', { title: 'PR' })
+  ui = await mountUi({ window: true, extensions: [checksUi, reader], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => answers().some((a) => a?.includes('echo: hello')), 'the first answer')
+  await api.threads.send(thread.id, 'Tally: 3')
+  await ui.until(() => Boolean($('.tally')), 'drawn by the reader')
+  expect($('.tally')!.textContent).toBe('3 counted')
+  expect($('.tally')!.closest('.msg--by')!.querySelector('.msg__by')!.textContent).toBe('Checks')
+  expect($('.tally')!.closest('.msg-from')).toBeNull()
+  expect(seen).toContainEqual({})
+  expect(seen).toContainEqual({ by: 'checks' })
 })
 
 it('opens a header chip with a menu as a menu', async () => {

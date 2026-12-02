@@ -10,7 +10,7 @@ import {
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superego/app/shared'
 import {
   bound, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi, spaceFor,
-  scopedViews, seenIn, setLocalState, NO_SECTIONS, startingWith, Shell as Window, ShellStateProvider, Slot, SpaceMain, toolRow, urlKind, ViewScopeProvider, useAllThreads, useMachines, useSelection, useSpace, useWindowContext, windowRegistry,
+  scopedViews, seenIn, setLocalState, NO_SECTIONS, startingWith, Shell as Window, ShellStateProvider, Slot, SpaceMain, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useSpace, useWindowContext, windowRegistry,
   type BehaviourSlot, type SpaceAt, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superego/app/internals'
 import type { LinkHandler, LinkWhere, ToolRow, ToolRowCall } from '@superego/app/ui'
@@ -539,7 +539,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     return { container, root }
   }
   // The shell's state, drawn once: machines and their threads followed, selection and context kept. The whole window, if asked.
-  const base = await draw(options.window ? <Window /> : null)
+  // Other threads' asks (useThreadAsks) are drawn once, in it: the whole window draws them itself.
+  const base = await draw(options.window ? <Window /> : <WatchedAsks />)
   const machineOf = (id?: string) => id ?? machines[0]!.id
 
   /** What's drawn in `container`, to look in and click. */

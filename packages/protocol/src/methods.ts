@@ -72,6 +72,23 @@ export type Caller = { from?: ThreadId; extension?: string }
 export const linkTo = (thread: Pick<ThreadInfo, 'id' | 'title'>) => `[${thread.title.replace(/[[\]]/g, '')}](thread:${thread.id})`
 
 /**
+ * What a message from another thread starts with, for the agent reading it: "From [its title](thread:<id>):". Sent with
+ * `from` (`MessageOrigin`), a window says who it's from itself, and leaves this out (`unsigned`).
+ */
+export const signedBy = (thread: Pick<ThreadInfo, 'id' | 'title'>) => `From ${linkTo(thread)}:`
+
+/** `text` without the `signedBy` line of thread `from` it starts with, if it does. */
+export function unsigned(text: string, from: ThreadId): string {
+  const start = text.trimStart()
+  const mark = `](thread:${from}):`
+  if (!start.startsWith('From [')) return text
+  const end = start.indexOf(mark)
+  // The title has no brackets (`linkTo`), so the sign ends at the first `]`.
+  if (end < 0 || start.indexOf(']') !== end) return text
+  return start.slice(end + mark.length).trimStart()
+}
+
+/**
  * What a daemon of this build offers beyond what its generation began with, announced in `hello`. Clients check a
  * feature before using it, so an older daemon of the generation keeps working with a newer app (and the other way
  * round) for whatever both know. `thread-read`: the `thread.read` method. `forward`: `forward` channels, a TCP

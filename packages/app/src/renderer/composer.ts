@@ -5,7 +5,7 @@
 // the Mentions extension completes them). And what goes with a sent message: an extension finds the blocks it put in one
 // (a skill's instructions, say) and draws them under it, kept out of the message's own text.
 import type { ComponentType, ReactNode } from 'react'
-import type { ThreadInfo } from '@superego/protocol'
+import type { MessageOrigin, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /** The word a provider completes: where it starts (its trigger included) and what to look up. Providers may add their own. */
@@ -200,8 +200,13 @@ export type SentBlock = { type: string; text?: string; data?: string; mimeType?:
 
 /** What a composer claim put in a message, read back from it once sent and drawn under it. */
 export type SentWith<T = any> = {
-  /** What it put in a sent message: the items to draw, and the blocks (by index) they were, which the message's text leaves out. */
-  read(blocks: readonly SentBlock[]): { items: T[]; blocks: number[] } | undefined
+  /**
+   * What it put in a sent message: the items to draw, and the blocks (by index) they were, which the message's text
+   * leaves out. `origin` (API ^5.43), how the message came: `{}` for the user's own, `by` an extension, `from` another
+   * thread. A message from another thread or an extension shows folded to a line; one whose words a reader takes whole
+   * (every text block) shows as the reader draws it instead.
+   */
+  read(blocks: readonly SentBlock[], origin: MessageOrigin): { items: T[]; blocks: number[] } | undefined
   /** Draws them under the message (in its thread): a chip each, say. */
   component?: ComponentType<{ machine: MachineEntry; thread: ThreadInfo; items: T[] }>
   /** The message's own words as Markdown to draw, given what was found (in `where`'s thread): a name it mentions as a link, say. */
@@ -220,12 +225,12 @@ export function sentWords(found: readonly { reader: SentWith; items: unknown[] }
 }
 
 /** A sent message as `readers` find it: what each found in it, and the blocks none of them claimed (`at`: their indexes in it). */
-export function readSent<R extends SentWith>(readers: readonly R[], blocks: readonly SentBlock[]): { found: { reader: R; items: unknown[] }[]; rest: SentBlock[]; at: number[] } {
+export function readSent<R extends SentWith>(readers: readonly R[], blocks: readonly SentBlock[], origin: MessageOrigin = {}): { found: { reader: R; items: unknown[] }[]; rest: SentBlock[]; at: number[] } {
   const claimed = new Set<number>()
   const found: { reader: R; items: unknown[] }[] = []
   for (const reader of readers) {
     let read: ReturnType<SentWith['read']>
-    try { read = reader.read(blocks) } catch (error) { console.error('Reading a sent message failed', error); continue }
+    try { read = reader.read(blocks, origin) } catch (error) { console.error('Reading a sent message failed', error); continue }
     if (!read) continue
     for (const index of read.blocks) claimed.add(index)
     if (read.items.length) found.push({ reader, items: read.items })

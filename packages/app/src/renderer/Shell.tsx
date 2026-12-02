@@ -32,6 +32,7 @@ import { ThreadTitle, ThreadTools } from './thread-header.tsx'
 import { DRAWER_PRIORITY, Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, ShownText, titlebarSlack } from './overflow.tsx'
 import { ThreadSheet } from './thread-sheet.tsx'
 import { StripSlot, SwipeEdgeRef } from './panes.tsx'
+import { WatchedAsks } from './thread-asks.tsx'
 import { useSidebarEdge } from './sidebar-edge.tsx'
 import { SettingsView } from './SettingsView.tsx'
 import { Palette } from './Palette.tsx'
@@ -345,6 +346,8 @@ export function Shell() {
       {navigator && <Navigator onClose={() => setNavigator(false)} />}
       {panePicker && where && <PanePicker machine={where.machine} thread={where.thread} onClose={() => setPanePicker(false)} />}
       <Slot name="overlay" props={{}} />
+      {/* Other threads' asks, for whatever shows them (useThreadAsks). */}
+      <WatchedAsks />
       <LayoutViews />
       <LayoutEditor />
       {inspecting && <InspectLayer where={tab === 'settings' ? undefined : space ? docked : selection ? { machine: selection.machine, thread: selection.thread } : undefined} />}
