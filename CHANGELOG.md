@@ -10,6 +10,9 @@
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first.
+- A project on several machines lists each machine's lead when you open it, with what each is doing, and a "Lead" line to start one on a machine that has none. Closed, its row shows the lead you last opened (and opens it) and names the other machines with leads; its word is the most pressing across them.
+- A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline".
+- A project with no lead yet says "new".
 - New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project, or to make a separate one.
 - Mentioning a thread with @ shows its profile beside its title, so a project's lead and another thread of the same name are told apart.
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
@@ -19,7 +22,7 @@
 - Projects show their icons in the sidebar.
 - A project's row in the Projects sidebar says "needs you" or "has news" from what's unread in it: its lead, a lane's question, any other thread of it, and the lead's open decisions. It no longer sticks on "needs you" after a lane failed that its lead has dealt with, and it clears wherever you've seen it.
 - The open project's unread threads show bold with their status, as in the Threads sidebar.
-- The Projects sidebar's foot counts the threads outside projects and how many of them are unread ("8 outside projects · 2 unread"), and the Threads button's dot beside it marks only those.
+- The Projects sidebar's foot counts the threads outside projects and how many of them are unread ("8 outside projects · 2 unread", "1 thread outside projects"), and the Threads button's dot beside it marks only those.
 - ⌘⇧] and ⌘⇧[ go down and up the sidebar you're in: in Projects, its leads and the open project's threads, as it lists them. The thread you're on always shows under its project there.
 - Right-click a project's heading in the sidebar to edit the settings extensions add (Project settings…).
 - Rename a project or change its icon with Edit project…: right-click it in the Projects sidebar or its heading in Threads.
@@ -30,6 +33,7 @@
 - A sidebar extension says which threads it marks unread itself (`useCovers`), and other sidebars' rail buttons leave those out of their marks (`covered`).
 - A sidebar extension says what ⌘⇧] and ⌘⇧[ step through in it (`useSteps`), and `useAllProjects()` reads every machine's projects.
 - Extensions can open Edit project (`useShell().editProject()`, the `project.edit` action).
+- `useAllProjects({ offline: true })` keeps a machine's projects, as last heard, while it's offline.
 - Extensions can keep a project setting per machine (`projectSetting({ machine: true })`), open an empty conversation whose first message starts a thread (`useShell().draftThread`), and hear a project made in New project (`project.made`).
 - `superego extension test` runs a profile folder you're in that no source lists (a worktree of your profiles), and a profile's dialogs and menus open in its tests.
 - A thread started where the projects list or a repository's `.superego/project.json` can't be read starts anyway, and says why in the thread.

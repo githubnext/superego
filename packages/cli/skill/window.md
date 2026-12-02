@@ -390,7 +390,7 @@ all, not only its profile's.
 |---|---|
 | `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
-| `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: every connected machine's projects ([Projects](#projects)); `undefined` until heard |
+| `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too |
 | `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: the project its folder is a path of) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
 | `useSelection()` | `{ selection, select, machine, thread }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)` |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …) |
@@ -556,8 +556,7 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
   window only.
 - **Edit project:** (API ^5.53) `useShell().editProject({ machine, id })`, or the window action `project.edit`, opens
   a dialog for a project's name and icon (the same fields, an image it has kept unless removed), saved with
-  `project.update` on that machine; machines keep the project in step from there. The Threads sidebar's heading and
-  the Projects sidebar's row open it from their right-click.
+  `project.update` on that machine; machines keep the project in step from there.
 - **Each machine's own:** a setting declared with `machine` ([daemon.md](daemon.md)) is in
   `project.machineSettings[<machine id>]`, by the daemon's id (`MachineEntry.machine.id`), every machine's in each
   machine's record.

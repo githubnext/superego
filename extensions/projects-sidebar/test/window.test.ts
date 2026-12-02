@@ -4,7 +4,9 @@
 // conversation where there's none, whose first message starts it; the open project's other threads under it,
 // three and "N more", unread ones marked; the foot, the threads outside projects and their unread, to Threads; the
 // Threads rail dot, beside it, only for those; a row's right-click, to edit the project or its settings; and, before
-// any project, the folders you've used to make one of; and New project landing in the lead conversation.
+// any project, the folders you've used to make one of; and New project landing in the lead conversation. On several
+// machines: a lead each, the one last opened shown, a line each when open (a machine without one offering its lead
+// conversation), and a machine offline kept, muted.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
@@ -70,11 +72,11 @@ it('lists projects in a stable order, each saying what its lead does', async () 
   expect(names()).toEqual(['Site', 'Field notes', 'Tuna'])
   expect(row('site')?.querySelector('.psb-row__work')?.textContent).toBe('Ship the site')
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
-  expect(line('field')).toBe('no lead yet')
+  expect(line('field')).toBe('new')
   expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('has news')
   // Lanes are the board's, not the sidebar's.
   expect($('.psb')?.textContent).not.toContain('lane-a')
-  expect($('.psb-foot')?.textContent).toBe('1 outside projects')
+  expect($('.psb-foot')?.textContent).toBe('1 thread outside projects')
 
   // A decision open on the board: it needs you.
   m.setValue(BOARD, { decisions: [{ id: 'd', question: 'Where?', options: [], about: [], at: now }] }, 'site-lead')
@@ -121,7 +123,7 @@ it("ignores another machine's lead and a lead from before leads were each machin
   const projects = [{ ...project('site', 'Site', 3), settings: { leadThread: 'site-lead' }, machineSettings: { 'box-daemon': { leadThread: 'site-lead' } } }]
   await mount(machine(projects))
   await ui!.until(() => Boolean(row('site')), "Site's row")
-  expect(line('site')).toBe('no lead yet')
+  expect(line('site')).toBe('new')
 })
 
 it('lands a project made in New project in its empty lead conversation', async () => {
@@ -192,7 +194,7 @@ it("leaves the projects' unread out of the Threads dot while it shows", async ()
   // Tuna's lead has news; outside, nothing unread but the thread shown.
   await mount()
   await ui!.until(() => row('tuna')?.querySelector('.psb-word')?.textContent === 'has news', "Tuna's news")
-  expect($('.psb-foot')?.textContent).toBe('1 outside projects')
+  expect($('.psb-foot')?.textContent).toBe('1 thread outside projects')
   expect(badge()).toBeUndefined()
   // The sidebar hidden: the dot marks everything unread again.
   rail('Projects').click()
@@ -266,4 +268,97 @@ it('comes up the first time a project is made, and only then', async () => {
   m.setValue('projects', [project('site', 'Site', 1), project('app', 'App', 2)] as never)
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(shownSidebar()).toBe('threads.list')
+})
+
+/** Two machines: Site led on both (workbox's asking), Tuna on both and led only here, Notes only on workbox. */
+const twoMachines = () => {
+  const leads = { 'local-daemon': { leadThread: 'site-lead' }, 'workbox-daemon': { leadThread: 'box-lead' } }
+  const site = { ...project('site', 'Site', 3), machineSettings: leads }
+  const tuna = project('tuna', 'Tuna', 1, 'tuna-lead')
+  const here = machine([site, tuna, project('field', 'Field notes', 2)], [
+    ...listed(), inside('site-lead-2', 'site', { title: 'Older lead', profile: lead }),
+  ])
+  const box = fakeMachine({
+    id: 'workbox', label: 'workbox', extensions: ['projects-sidebar'], features: [...FEATURES],
+    threads: [
+      inside('box-lead', 'site', { title: 'Load tests', profile: lead, status: { state: 'blocked', kind: 'question' } }),
+      inside('box-side', 'site', { title: 'Profile the daemon' }),
+      inside('notes-lead', 'notes', { title: 'Index the notes', profile: lead }),
+    ],
+    values: { projects: [{ ...site, paths: ['/home/site'] }, { ...tuna, paths: ['/home/tuna'] }, { ...project('notes', 'Notes', 0), paths: ['/home/notes'], machineSettings: { 'workbox-daemon': { leadThread: 'notes-lead' } } }] as never, [BOARD]: {} },
+    methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  return { here, box }
+}
+const mountTwo = async () => {
+  const { here, box } = twoMachines()
+  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [here, box], select: { thread: 'loose' } })
+  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
+  rail('Projects').click()
+  await ui.until(() => shownSidebar() === LIST, 'the Projects sidebar')
+  await ui.until(() => names().length === 4, 'the projects')
+  return { here, box }
+}
+const leadLines = () => $$('.psb-lead').map((el) => `${el.getAttribute('data-machine')}: ${el.textContent}`)
+
+it("shows the lead last opened on several machines, the others' named, and the word most pressing across them", async () => {
+  await mountTwo()
+  // This computer's lead, workbox's named beside the name; workbox's asks, so the project needs you.
+  expect(row('site')?.querySelector('.psb-row__work')?.textContent).toBe('Ship the site')
+  expect(row('site')?.querySelector('.psb-row__where')?.textContent).toBe('+workbox')
+  expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('needs you')
+  // Tuna is on both, led only here: nothing to add.
+  expect(row('tuna')?.querySelector('.psb-row__where')).toBeNull()
+
+  // Opened: a line per machine's lead, this computer's first, each with its own word; then its others, workbox's named.
+  row('site')!.click()
+  await ui!.until(() => title().includes('Ship the site'), "this computer's lead")
+  await ui!.until(() => leadLines().length === 2, 'a line per lead')
+  expect(leadLines()).toEqual(['local: Ship the site2 lanes', 'workbox: workboxLoad testsneeds you'])
+  expect(line('site')).toBe('2 leadsneeds you')
+  expect(others()).toContain('workboxProfile the daemon')
+
+  // workbox's lead opened (here, or anywhere): the row shows it and opens it from then on.
+  $('.psb-lead[data-machine="workbox"]')!.click()
+  await ui!.until(() => title().includes('Load tests'), "workbox's lead")
+  await ui!.select({ thread: 'loose' })
+  await ui!.until(() => row('site')?.querySelector('.psb-row__work')?.textContent === 'workboxLoad tests', "workbox's lead shown")
+  expect(row('site')?.querySelector('.psb-row__where')?.textContent).toBe('+local')
+  row('site')!.click()
+  await ui!.until(() => title().includes('Load tests'), "workbox's lead, opened by the row")
+  // Kept for every window of the app, across reloads.
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.recent'))!) ?? '{}')).toMatchObject({ site: { machine: 'workbox', thread: 'box-lead' } })
+})
+
+it("offers a machine's lead conversation where it has none, and never steps into it", async () => {
+  const { box } = await mountTwo()
+  row('tuna')!.click()
+  await ui!.until(() => title().includes('Combo mode'), "Tuna's lead")
+  await ui!.until(() => leadLines().length === 2, "a line per machine")
+  expect(leadLines()).toEqual([expect.stringMatching(/^local: Combo mode/), 'workbox: workboxLead'])
+  // ⌘⇧] from Tuna's lead: past workbox's lead conversation, to the next project's lead (Notes', on workbox).
+  await ui!.press('mod+shift+]')
+  await ui!.until(() => title().includes('Index the notes'), 'the next lead, not the conversation')
+  expect($('.thread-draft')).toBeNull()
+  row('tuna')!.click()
+  await ui!.until(() => leadLines().length === 2, "Tuna's lines")
+  $('.psb-lead[data-machine="workbox"]')!.click()
+  await ui!.until(() => Boolean($('.thread-draft')), "workbox's lead conversation")
+  expect($('.psb-lead[data-machine="workbox"]')?.classList.contains('is-selected')).toBe(true)
+  expect(box.calls.some((c) => c.params?.id === 'thread.start')).toBe(false)
+})
+
+it('keeps a machine offline listed, muted, and a project only there greyed', async () => {
+  await mountTwo()
+  row('site')!.click()
+  await ui!.until(() => leadLines().length === 2, 'a line per lead')
+  expect(row('notes')?.classList.contains('is-stale')).toBe(false)
+  await ui!.setMachine('workbox', { state: 'disconnected' })
+  await ui!.until(() => $('.psb-lead[data-machine="workbox"]')?.classList.contains('is-stale') === true, "workbox's lead muted")
+  expect(leadLines()[1]).toBe('workbox: workboxLoad testsoffline')
+  // What it last said (its lead asking) isn't what the project's doing now: this computer's lead's lanes are.
+  expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
+  expect(row('notes')?.classList.contains('is-stale')).toBe(true)
+  expect(line('notes')).toBe('Index the notesworkbox · offline')
+  expect(names()).toEqual(['Site', 'Field notes', 'Tuna', 'Notes'])
 })

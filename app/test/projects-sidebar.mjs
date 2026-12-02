@@ -3,16 +3,52 @@
 // emoji, brnbw.com's icon by name, Tuna's an image; Field notes with no lead), their leads: Ledger's a Lead at work as the lead
 // scene has it (lanes working, done and asking, a decision on its board, its own question), Superego's with three lanes
 // working, Garden planner's asking, brnbw.com's having answered, Tuna's quiet. Ledger has two earlier threads, and
-// three threads run outside any project, one answered and unread (the foot says so). The first project made brings the sidebar up from Threads. Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the sidebar
-// before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone), and
-// `threads-after-foot` (the foot pressed: Threads, a thread outside any project opened there).
+// three threads run outside any project, one answered and unread (the foot says so). The first project made brings the sidebar up from Threads.
+// A second machine, workbox, made up on its way to the window (as states.mjs makes up its own): Superego there too, with
+// a lead of its own at work and a side thread; Tuna there without a lead; Notebook only there. Shots, light and dark,
+// into $SUPEREGO_SHOWCASE_OUT: `empty` (the sidebar before any project), `open` (the window, Ledger's lead and board),
+// `sidebar` (the sidebar alone: Superego closed, its other lead named), `several` (Superego open: a line per machine's
+// lead), `nolead` (Tuna open: workbox's line offering its lead), `offline` (workbox gone: its lead muted, Notebook
+// greyed), and `threads-after-foot` (the foot pressed: Threads, a thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { app, ipcMain } from 'electron'
 import { openApp } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, REQUEST } from './showcase/lead.mjs'
 import { BRNBW, FRIDAY, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
 
 const TUNA = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2b5fd9"/><path d="M12 33c6-9 17-13 28-10l10-7-2 10c3 2 4 4 4 7-6 8-20 12-32 6l-8 5 1-8z" fill="#fff"/><circle cx="43" cy="29" r="2.4" fill="#2b5fd9"/></svg>`
+
+// workbox: a machine of make-believe. Offline until this computer's projects are made (its projects name theirs), then
+// connected long enough to be heard, then gone.
+const now = Date.now()
+const workbox = {
+  id: 'workbox', label: 'workbox', state: 'disconnected', features: ['projects'], extensions: [], colour: 4,
+  machine: { id: 'workbox-id', hostname: 'mikker-workbox' },
+}
+const WORKBOX = { projects: [], threads: [] }
+const withWorkbox = (list) => [...list.filter((machine) => machine.id !== 'workbox'), workbox]
+const handle = ipcMain.handle.bind(ipcMain)
+ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machines'
+  ? async (...args) => withWorkbox(await run(...args))
+  : channel === 'superego:call'
+    ? async (event, machine, method, params) => {
+      if (machine !== 'workbox') return run(event, machine, method, params)
+      const value = method === 'threads.watch' ? (params?.hidden ? [] : WORKBOX.threads)
+        : method === 'value.watch' && params?.key === 'projects' && params.scope === undefined ? WORKBOX.projects : null
+      return { ok: true, result: method.endsWith('.watch') ? { sub: `workbox-${method}-${params?.key ?? ''}-${params?.scope ?? ''}`, value } : null }
+    }
+    : run)
+app.on('web-contents-created', (_event, contents) => {
+  const send = contents.send.bind(contents)
+  contents.send = (channel, message, ...rest) => {
+    if (channel === 'superego:event' && message?.method === '$machines') message = { ...message, params: withWorkbox(message.params) }
+    return send(channel, message, ...rest)
+  }
+})
+const wbThread = (id, title, root, ago, { project, ...rest } = {}) => ({
+  id, title, cwd: root, createdAt: now - 86_400_000, activeAt: now - ago, project: { root, name: root.split('/').at(-1), ...project }, status: { state: 'idle' }, ...rest,
+})
 
 await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const { run, until } = t
@@ -27,9 +63,6 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const byTitle = (title) => `window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.title === ${JSON.stringify(title)}))`
   const state = (title) => `${byTitle(title)}.then((t) => t?.status.state)`
   const word = (id) => `document.querySelector('.psb [data-project="${id}"] .psb-word')?.textContent`
-
-  // The leads here are the scene's own: no thread started as a project is made.
-  await t.call('settings.set', { key: 'projects-sidebar.startOnCreate', value: false })
 
   // Threads outside any project (a scratch folder's, Downloads'), one answered and not yet read; and Ledger's history
   // before it's a project.
@@ -65,7 +98,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     ['fieldnotes', folder('fieldnotes'), 'Field notes', '📓'], ['brnbw', folder('brnbw'), 'brnbw.com', 'globe'],
     ['garden', folder('garden'), 'Garden planner', '🌱'], ['superego', folder('superego'), 'Superego', '🪐'], ['ledger', ledger, 'Ledger', '🧾'],
   ]) projects[key] = await make(path, name, icon)
-  const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, settings: { leadThread: thread.id } } })
+  const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, here: { leadThread: thread.id } } })
 
   // Superego: a Lead (it remembers itself) with three lanes at work.
   const superego = await start({ cwd: folder('superego'), title: 'Projects in the core', profile: 'lead' })
@@ -90,7 +123,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await until(`${word(projects.superego.id)} === '3 lanes working'`, "Superego's lanes at work", 60_000)
   await until(`${word(projects.garden.id)} === 'needs you'`, 'Garden planner asking', 60_000)
   await until(`${word(projects.brnbw.id)} === 'has news'`, "brnbw.com's news", 60_000)
-  await until(`document.querySelector('.psb [data-project="${projects.fieldnotes.id}"]')?.textContent.includes('no lead yet')`, 'Field notes without a lead')
+  await until(`document.querySelector('.psb [data-project="${projects.fieldnotes.id}"] .psb-word')?.textContent === 'new'`, 'Field notes, new')
 
   // Ledger opened: its lead, the board beside, its earlier threads under it.
   await run(`document.querySelector('.psb [data-project="${projects.ledger.id}"]').click()`)
@@ -102,10 +135,63 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.settled()
   await t.both('open', end)
+
+  // workbox comes: Superego led there too, Tuna there without a lead, Notebook only there.
+  const at = (project, root, rest = {}) => ({ ...project, paths: [root], settings: {}, ...rest })
+  const sup = { root: '/home/me/superego', project: { id: projects.superego.id } }
+  WORKBOX.projects = [
+    at(projects.superego, sup.root, { machineSettings: { 'workbox-id': { leadThread: 'wb-lead' } } }),
+    at(projects.tuna, '/home/me/tuna'),
+    { id: 'notebook', name: 'Notebook', icon: '📔', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/home/me/notebook'], machineSettings: { 'workbox-id': { leadThread: 'nb-lead' } } },
+  ]
+  WORKBOX.threads = [
+    wbThread('wb-lead', 'Load tests', sup.root, 2 * 60_000, { project: sup.project }),
+    wbThread('wb-lane1', 'Soak the sync daemon', sup.root, 60_000, { parent: 'wb-lead', quiet: true, status: { state: 'working' }, project: sup.project }),
+    wbThread('wb-lane2', 'Bench the watcher', sup.root, 60_000, { parent: 'wb-lead', quiet: true, status: { state: 'working' }, project: sup.project }),
+    wbThread('wb-side', 'Profile the daemon', sup.root, 3 * 3_600_000, { project: sup.project }),
+    wbThread('nb-lead', 'Index the notes', '/home/me/notebook', 5 * 3_600_000, { project: { id: 'notebook' } }),
+  ]
+  workbox.state = 'connected'
+  const machines = async () => t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
+  await machines()
+  await until(`document.querySelector('.psb [data-project="notebook"]') && document.querySelector('.psb [data-project="${projects.superego.id}"] .psb-row__where')?.textContent.includes('workbox')`, "workbox's projects")
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`sidebar-${theme}`, sidebar)
   }
+  // Superego open: a line per machine's lead, then its other threads, workbox's named.
+  await run(`document.querySelector('.psb [data-project="${projects.superego.id}"]').click()`)
+  await until(`document.querySelectorAll('.psb-lead').length === 2`, "Superego's leads")
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`several-${theme}`, sidebar)
+  }
+  // Tuna open: workbox's line offers its lead.
+  await run(`document.querySelector('.psb [data-project="${projects.tuna.id}"]').click()`)
+  await until(`document.querySelector('.psb-lead.is-none')?.textContent.includes('Lead')`, "workbox's Lead line")
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`nolead-${theme}`, sidebar)
+  }
+  // workbox gone: Superego's lead there muted, Notebook greyed.
+  await run(`document.querySelector('.psb [data-project="${projects.superego.id}"]').click()`)
+  await until(`document.querySelectorAll('.psb-lead').length === 2`, "Superego's leads again")
+  workbox.state = 'disconnected'
+  await machines()
+  await until(`document.querySelector('.psb [data-project="notebook"]')?.classList.contains('is-stale') && document.querySelector('.psb-lead[data-machine="workbox"]')?.textContent.includes('offline')`, 'workbox offline')
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`offline-${theme}`, sidebar)
+  }
+  await t.theme('light')
 
   // The foot pressed: Threads, as it stays; one of the threads outside any project opened there.
   await until(`document.querySelector('.psb-foot__count')?.textContent === '3 outside projects' && document.querySelector('.psb-foot__unread--done')?.textContent === '1 unread'`, 'the foot, its unread', 60_000)

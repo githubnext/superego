@@ -143,12 +143,14 @@ export const useThreads = (machine: string) => useShellState().threads[machine]
 export const useAllThreads = () => useShellState().threads
 /**
  * (API ^5.50) Every connected machine's projects (the `projects` value), by machine id: undefined until heard; none on
- * a machine from before projects.
+ * a machine from before projects. (API ^5.56) `offline`: a machine not connected too (but one switched off), with the
+ * last list this window heard from it (undefined if it never did), as `useAllThreads` keeps its threads: for a list
+ * that keeps showing it, greyed (its machine's `state` says which).
  */
-export function useAllProjects(): Record<string, readonly ProjectInfo[] | undefined> {
+export function useAllProjects({ offline = false }: { offline?: boolean } = {}): Record<string, readonly ProjectInfo[] | undefined> {
   const { machines, projectLists } = useShellState()
-  return useMemo(() => Object.fromEntries(machines.filter((m) => m.state === 'connected')
-    .map((m) => [m.id, has(m, 'projects') ? projectLists[m.id] : []])), [machines, projectLists])
+  return useMemo(() => Object.fromEntries(machines.filter((m) => offline ? m.state !== 'disabled' : m.state === 'connected')
+    .map((m) => [m.id, has(m, 'projects') ? projectLists[m.id] : m.state === 'connected' ? [] : undefined])), [machines, projectLists, offline])
 }
 /** A machine's threads that no list shows (extensions' own, like Ego's). */
 export const useHidden = (machine: string) => useShellState().hiddenAll[machine]

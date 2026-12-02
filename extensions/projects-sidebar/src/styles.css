@@ -17,6 +17,12 @@
 .psb-row__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .psb-row.is-open .psb-row__title { font-weight: 600; }
 .psb-row__where { flex: none; display: inline-flex; align-items: center; gap: 2px; align-self: center; font-style: normal; font-size: var(--superego-text-xs); color: var(--superego-faint); }
+/* A machine named on a line, a chip in its colour (the muted text's, without one). */
+.psb-chip { flex: none; display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; font-weight: 500; line-height: 16px; vertical-align: 1px; background: color-mix(in srgb, currentColor 13%, transparent); }
+.psb-row__where .psb-chip { margin: 0 0 0 2px; }
+.psb-row__work .psb-chip { margin-right: 5px; }
+/* A project only on machines the window doesn't reach, as last heard: greyed, as Threads has a machine offline. */
+.psb .psb-row.is-stale { opacity: .55; }
 .psb-row__line { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; }
 .psb-row__work { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .psb-row__work + :is(.psb-word, .psb-row__ago)::before { content: '·'; margin-right: 4px; color: var(--superego-faint); font-weight: 400; }
@@ -40,6 +46,13 @@
 .psb-other .superego-list-item__trailing { font-size: var(--superego-text-xs); color: var(--superego-faint); }
 .psb .psb-more { color: var(--superego-faint); font-size: var(--superego-text-xs); }
 .psb-other + .psb-row { margin-top: 4px; }
+/* An open project's line per machine: its lead, in the text's colour, its word at the end; a machine without one, a
+   muted "Lead" that starts it; a machine offline, muted, saying so. */
+.psb .psb-lead { color: var(--superego-text); }
+.psb .psb-lead.is-none { color: var(--superego-faint); }
+.psb-lead .superego-list-item__trailing :is(.psb-word, .psb-row__ago) { font-size: var(--superego-text-xs); }
+.psb .psb-lead.is-stale, .psb .psb-other.is-stale { opacity: .55; }
+.psb-lead.is-stale .superego-list-item__trailing { color: var(--superego-faint); }
 
 /* Before any project: a line on what one is, New project, and the folders threads ran in. */
 .psb-empty { padding: 6px 5px 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
