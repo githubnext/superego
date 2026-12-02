@@ -9,7 +9,7 @@ export const about = {
 /** The sidebar, a section of the window's (beside Threads). */
 export const LIST = 'projects-sidebar.list'
 
-/** The action that starts a project's lead (`{ id }`): a thread with its default profile, remembered as its lead. Answers its `ThreadInfo`. */
+/** The action that starts a project's lead (`{ id }`): a thread on the Lead profile named after it, remembered as its lead. Answers its `ThreadInfo`. */
 export const START_LEAD = 'projects-sidebar.startLead'
 
 /** Setting: whether a project made on this machine starts its lead at once. */
@@ -25,5 +25,5 @@ export const LEAD_THREAD = 'leadThread'
 export const BOARD = 'lead.board'
 /** Lead's board pane, opened beside the lead. */
 export const BOARD_PANE = 'lead-board'
-/** The profile whose threads are leads, when a project names none. */
+/** The profile whose threads are leads, when a project names none, and that the leads started here run on. */
 export const LEAD_PROFILE = 'lead'
