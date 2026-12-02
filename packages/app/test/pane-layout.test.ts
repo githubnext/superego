@@ -1,7 +1,7 @@
 // The pane row's arithmetic: where columns start, as dragged, kept in view, scrolled and stacked, and which pane a
 // stack shows.
 import { describe, expect, it } from 'vitest'
-import { arranged, besideThread, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, nearestScroll, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
+import { arranged, besideThread, MAP_GAP, MAP_LEAST, MAP_WIDTH, mapBars, rowMap, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, nearestScroll, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
 
 /**
  * The pane row in a window `width` wide: the window less the side (the rail, 48, and with the sidebar shown its 232)
@@ -342,5 +342,101 @@ describe('a column brought into view the least way', () => {
   it('wider than the view, brings its near edge to the view', () => {
     expect(nearestScroll(400, 1000, 1800, 600, 1200)).toBe(800)
     expect(nearestScroll(400, 0, 800, 600, 1200)).toBe(0)
+  })
+})
+
+describe('the row in small', () => {
+  it('draws a bar for each column, as wide as its share of the map, none narrower than its least', () => {
+    expect(mapBars([500, 500])).toEqual([{ left: 0, width: 26 }, { left: 28, width: 26 }])
+    expect(mapBars([600, 300, 300])).toEqual([{ left: 0, width: 26 }, { left: 28, width: 13 }, { left: 43, width: 13 }])
+    // Twice as wide, the same bars: they're shares of the map.
+    expect(mapBars([1200, 600, 600])).toEqual(mapBars([600, 300, 300]))
+    // A column next to nothing still shows.
+    expect(mapBars([2000, 10])).toEqual([{ left: 0, width: MAP_WIDTH }, { left: MAP_WIDTH + MAP_GAP, width: MAP_LEAST }])
+    // Not measured yet: each at its least.
+    expect(mapBars([0, 0]).map((bar) => bar.width)).toEqual([MAP_LEAST, MAP_LEAST])
+    expect(mapBars([])).toEqual([])
+  })
+
+  // Three columns 400 wide (the room after each GAP): the row is 1224 long; the bars 17 wide, 19 apart.
+  const widths = [400, 400, 400]
+  const map = rowMap(widths, 800, false)
+  it('maps the row onto the bars, a column onto its bar and the room after it onto the gap', () => {
+    expect(map.bars).toEqual([{ left: 0, width: 17 }, { left: 19, width: 17 }, { left: 38, width: 17 }])
+    expect(map.toMap(0)).toBe(0)
+    expect(map.toMap(200)).toBeCloseTo(8.5)
+    expect(map.toMap(400)).toBe(17)
+    expect(map.toMap(404)).toBe(18)
+    expect(map.toMap(408)).toBe(19)
+    expect(map.toMap(1216)).toBe(55)
+    for (const x of [0, 8.5, 17, 18, 30, 55]) expect(map.toRow(map.toMap(map.toRow(x)))).toBeCloseTo(map.toRow(x))
+    // Past either end, on as the end's part goes.
+    expect(map.toMap(1316)).toBeCloseTo(55 + 100 * 17 / 400)
+    expect(map.toRow(-17)).toBe(-400)
+  })
+
+  it('puts the lens over what is in view of the whole row, scrolled to its start, middle and end', () => {
+    expect(map.lens(0)).toEqual({ left: 0, width: map.toMap(800) })
+    const middle = map.lens(200)
+    expect(middle.left).toBeCloseTo(8.5)
+    expect(middle.left + middle.width).toBeCloseTo(map.toMap(1000))
+    // At the end, the room past the last column is in view: the lens stops at the last bar's end.
+    const end = map.lens(1244 - 800)
+    expect(end.left).toBeCloseTo(map.toMap(444))
+    expect(end.left + end.width).toBe(55)
+  })
+
+  it('keeps the thread out of the lens while it is kept in view, the lens over the panes in view beside it', () => {
+    const kept = rowMap(widths, 800, true)
+    // The panes in view start past the thread and its handle: the second bar, at the start.
+    expect(kept.lens(0)).toEqual({ left: 19, width: kept.toMap(800) - 19 })
+    const middle = kept.lens(204)
+    expect(middle.left).toBeCloseTo(kept.toMap(612))
+    expect(middle.left + middle.width).toBeCloseTo(kept.toMap(1004))
+    const end = kept.lens(444)
+    expect(end.left).toBeCloseTo(kept.toMap(852))
+    expect(end.left + end.width).toBe(55)
+    // A thread alone isn't kept apart: there's nothing beside it.
+    expect(rowMap([400], 800, true).lens(0)).toEqual({ left: 0, width: MAP_WIDTH })
+  })
+
+  it('puts the lens over every bar while it all fits', () => {
+    const fits = rowMap([400, 400], 1600, false)
+    expect(fits.lens(0)).toEqual({ left: 0, width: 54 })
+    expect(rowMap([400, 400], 1600, true).lens(0)).toEqual({ left: 28, width: 26 })
+  })
+
+  it('scrubs with the lens held where it was pressed, so it follows the pointer without a jump', () => {
+    const at = 100
+    const lens = map.lens(at)
+    const x = lens.left + 5
+    const held = map.grab(x, at)
+    expect(held).toBeCloseTo(map.toRow(x) - at)
+    // Not moved yet, it stays put; moved a bar along, the row a column along.
+    expect(map.scrollFor(x, held, 444)).toBe(at)
+    expect(map.scrollFor(x + 19, held, 1000)).toBe(at + 408)
+    // Never past either end.
+    expect(map.scrollFor(x - 30, held, 444)).toBe(0)
+    expect(map.scrollFor(x + 40, held, 444)).toBe(444)
+    // Off the lens, nothing held.
+    expect(map.grab(lens.left + lens.width + 1, at)).toBeUndefined()
+  })
+
+  it('scrubs with the middle of what is in view under the pointer, pressed off the lens', () => {
+    expect(map.grab(50, 0)).toBeUndefined()
+    // The middle of the second column: 400 of the row in view either side of it.
+    expect(map.scrollFor(19 + 8.5, undefined, 444)).toBe(608 - 400)
+    expect(map.scrollFor(0, undefined, 444)).toBe(0)
+    expect(map.scrollFor(55, undefined, 444)).toBe(444)
+    // Kept in view, what's in view is beside the thread: its middle 296 past where the panes in view start.
+    const kept = rowMap(widths, 800, true)
+    expect(kept.scrollFor(19 + 8.5, undefined, 444)).toBe(608 - 408 - 196)
+    // A row that doesn't scroll stays put.
+    expect(map.scrollFor(40, undefined, 0)).toBe(0)
+    expect(map.scrollFor(40, undefined, -20)).toBe(0)
+  })
+
+  it('takes a press on a bar, or the gap beside it, for its column', () => {
+    expect([0, 16, 17.9, 18.1, 30, 36.9, 38, 55, 70, -5].map(map.barAt)).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 0])
   })
 })

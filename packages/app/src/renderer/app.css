@@ -1659,9 +1659,28 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .strip__note { display: inline-flex; align-items: center; font: var(--superego-text-xs) var(--superego-mono); white-space: nowrap; }
 .strip__tab.is-away .strip__note { opacity: .6; }
 .strip__label--file { font: var(--superego-text-xs) var(--superego-mono); }
-.strip__map { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; }
-.strip__map i { display: block; height: 8px; border-radius: 2px; background: light-dark(rgb(0 0 0 / .1), rgb(255 255 255 / .12)); }
-.strip__map i.is-in { background: light-dark(rgb(0 0 0 / .32), rgb(255 255 255 / .36)); }
+/* The row in small (RowMap in panes.tsx): a bar for each column, the thread's darker while it's kept in view, the
+   focused one's a step darker; over them a lens on what's in view, quiet at rest and plain while pointed at or
+   scrubbed. Its own, not the window's to drag by. */
+.strip__map { flex: none; display: flex; align-items: center; padding: 6px; border-radius: 6px; touch-action: none; user-select: none; -webkit-app-region: no-drag; }
+.strip__map:hover, .strip__map.is-scrubbing { background: var(--superego-hover); }
+.strip__map.is-scrollable { cursor: grab; }
+.strip__map-bars { position: relative; display: flex; align-items: center; gap: 2px; }
+.strip__map-bars > i { display: block; height: 10px; border-radius: 2px; background: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .14)); transition: background-color .12s; }
+.strip__map-bars > i.is-focused { background: light-dark(rgb(0 0 0 / .34), rgb(255 255 255 / .38)); }
+.strip__map-bars > i.is-pinned { background: light-dark(rgb(0 0 0 / .44), rgb(255 255 255 / .5)); }
+.strip__map-lens {
+  position: absolute; top: -2px; bottom: -2px; box-sizing: border-box; border-radius: 3.5px; pointer-events: none;
+  border: 1.5px solid light-dark(rgb(0 0 0 / .22), rgb(255 255 255 / .26)); background: light-dark(rgb(255 255 255 / .4), rgb(255 255 255 / .07));
+  transition: border-color .12s, background-color .12s, box-shadow .12s;
+}
+.strip__map:is(:hover, .is-scrubbing) .strip__map-lens {
+  border-color: light-dark(rgb(0 0 0 / .35), rgb(255 255 255 / .42)); background: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .11));
+  box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .45));
+}
+/* While it's scrubbed: the cursor stays, wherever the pointer goes, and nothing under it is selected. */
+.is-scrubbing-map, .is-scrubbing-map * { cursor: grabbing !important; user-select: none !important; }
+@media (prefers-reduced-motion: reduce) { .strip__map-bars > i, .strip__map-lens { transition: none; } }
 /* Wide, the strip sits in the title bar: the tabs on a quiet track, the focused one raised. */
 /* Short of room, the tabs not focused shrink to their icons, then go to the bar's ··· (overflow.tsx). */
 .app__strip { display: flex; flex: none; }

@@ -268,3 +268,92 @@ export function nearestScroll(scroll: number, start: number, end: number, from: 
   if ((start < from && !fits) || (end > to && fits)) return scroll + end - to
   return scroll
 }
+
+/** The strip's map (the row in small): its bars together this wide, each column's as wide as it is of the row. */
+export const MAP_WIDTH = 52
+/** No bar narrower than this, however narrow its column. */
+export const MAP_LEAST = 4
+/** The room between the bars. */
+export const MAP_GAP = 2
+/** How far the pointer goes on the map before it scrubs rather than clicks. */
+export const MAP_SCRUB = 3
+
+/** A bar of the map, or its lens: where it starts along the map, and how wide it is. */
+export type MapSpan = { left: number; width: number }
+
+/** The map of a row of columns `widths` wide: a bar for each, as wide as its share of MAP_WIDTH (no narrower than MAP_LEAST). */
+export function mapBars(widths: number[]): MapSpan[] {
+  const total = widths.reduce((sum, width) => sum + width, 0) || 1
+  let left = 0
+  return widths.map((width) => {
+    const bar = { left, width: Math.max(MAP_LEAST, Math.round((width / total) * MAP_WIDTH)) }
+    left += bar.width + MAP_GAP
+    return bar
+  })
+}
+
+/**
+ * Along `knots` (pairs of points, ascending in both), where `x` (along the first) is along the second: straight between
+ * the two either side; past either end, on as the end's own part goes.
+ */
+function along(knots: [number, number][], x: number): number {
+  if (!knots.length) return 0
+  if (knots.length === 1) return knots[0]![1] + x - knots[0]![0]
+  let i = knots.findIndex(([at], k) => k > 0 && x < at)
+  if (i < 0) i = knots.length - 1
+  // A part with no length (a column 0 wide) has no slope: the nearest one that has.
+  let [a, b] = [knots[i - 1]!, knots[i]!]
+  for (let k = i; b[0] === a[0] && k > 1; k--) [a, b] = [knots[k - 2]!, knots[k - 1]!]
+  for (let k = i; b[0] === a[0] && k < knots.length - 1; k++) [a, b] = [knots[k]!, knots[k + 1]!]
+  if (b[0] === a[0]) return a[1]
+  return a[1] + ((x - a[0]) * (b[1] - a[1])) / (b[0] - a[0])
+}
+
+/**
+ * The map of a row of columns (`widths`, `rowWidth` of it in view) and how it's worked: each column's bar, and a lens
+ * over what's in view of it, the row scrolled `scrollLeft`. With the thread kept in view (`kept`), it stands still and
+ * the panes scroll beside it: the lens is over what's in view of the panes, beside it. Along the map, a column and the
+ * room after it are its bar and the gap after that: a bar at its least is still where its column is.
+ */
+export function rowMap(widths: number[], rowWidth: number, kept: boolean) {
+  const bars = mapBars(widths)
+  const pinned = kept && widths.length > 1
+  // Kept in view, the panes in view start past the thread and its handle.
+  const offset = pinned ? widths[0]! + GAP : 0
+  const view = Math.max(0, rowWidth - offset)
+  const knots: [number, number][] = []
+  let at = 0
+  widths.forEach((width, i) => {
+    const bar = bars[i]!
+    knots.push([at, bar.left], [at + width, bar.left + bar.width])
+    at += width + GAP
+  })
+  const toMap = (x: number) => along(knots, x)
+  const toRow = (x: number) => along(knots.map(([row, map]) => [map, row]), x)
+  const first = pinned ? bars[1]!.left : 0
+  const end = bars.length ? bars.at(-1)!.left + bars.at(-1)!.width : 0
+  const clamp = (x: number) => Math.min(end, Math.max(first, x))
+
+  /** The lens, the row scrolled `scrollLeft`: over what's in view of the columns that scroll, on the map's bars. */
+  const lens = (scrollLeft: number): MapSpan => {
+    const left = clamp(toMap(scrollLeft + offset))
+    return { left, width: Math.max(0, clamp(toMap(scrollLeft + rowWidth)) - left) }
+  }
+  /** Pressed at `x` on the map, the row scrolled `scrollLeft`: on the lens, how far into what's in view (along the row) it's held; off it, undefined. */
+  const grab = (x: number, scrollLeft: number) => {
+    const { left, width } = lens(scrollLeft)
+    return x >= left && x <= left + width ? toRow(x) - scrollLeft - offset : undefined
+  }
+  /**
+   * Where the row scrolls with the pointer at `x` on the map: the lens held where it was pressed (`held`, see grab), so
+   * it follows without a jump; pressed off it, the lens's middle under the pointer. Never past either end (`maxScroll`).
+   */
+  const scrollFor = (x: number, held: number | undefined, maxScroll: number) =>
+    Math.round(Math.min(Math.max(0, maxScroll), Math.max(0, toRow(x) - offset - (held ?? view / 2))))
+  /** The column whose bar is at `x` (the nearest, between them or past the ends). */
+  const barAt = (x: number) => {
+    const i = bars.findIndex((bar) => x < bar.left + bar.width + MAP_GAP / 2)
+    return i < 0 ? bars.length - 1 : i
+  }
+  return { bars, lens, grab, scrollFor, barAt, toMap, toRow }
+}

@@ -40,7 +40,7 @@ import { HeaderSlot, PANE_PRIORITY, PaneItem } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
-import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, MAP_SCRUB, rowMap, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, PRIORITY, useOverflowItem } from './overflow.tsx'
@@ -373,6 +373,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   return (
     <div className={`sheet ${panes.length ? 'has-panes' : ''}`}>
       {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={thumb} onShow={show} onClose={close}
+        scroll={{ row, scrolled, rowWidth, maxScroll: rowLength(widths) + tail - rowWidth }}
         {...(has(machine, 'pane-move') ? { onMove: (id: string, to: number) => { flushSync(() => move(id, to)); show(panes.find((p) => p.id === id)) } } : {})} />}
       {/* Stacked, a grid: the thread, its handle, the panes on top of each other, the room at the end. */}
       {/* Kept in view, the thread and its handle stand still at the start (sticky) and the panes pass under them: one
@@ -675,15 +676,16 @@ type StripTab = {
  * the title bar, where the window has a place for it. A pane's tab drags along it to move the pane (`onMove`, its place
  * among the panes; none where the machine can't).
  */
-function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, onShow, onClose, onMove }: {
+function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll, onShow, onClose, onMove }: {
   tabs: StripTab[]; current: string | undefined; stacked: boolean; kept: boolean; narrow: boolean; onShow(pane: Pane | undefined): void; onClose(pane: Pane): void
   /** Narrow, the segmented control's thumb, which the row places as it scrolls. */
   thumb: RefObject<HTMLSpanElement | null>
+  /** The row, for the map: how far it's scrolled, how much of it is in view, and how far it scrolls. */
+  scroll: RowScroll
   onMove?: (pane: string, to: number) => void
 }) {
   const dispatch = useRegistry().router.dispatch
   const slot = useContext(StripSlot)
-  const total = tabs.reduce((sum, tab) => sum + tab.width, 0) || 1
   const layout = (next: PaneLayout) => void dispatch('pane.layout', { layout: next }, { source: 'strip' }).catch((error) => console.error(error))
   const keep = () => void dispatch('pane.keepThread', { keep: !kept }, { source: 'strip' }).catch((error) => console.error(error))
   // In the title bar, short of room, its parts give way (overflow.tsx): the map, then the switch, then the other tabs.
@@ -702,12 +704,8 @@ function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, onShow, onClos
       ))}
       {!narrow && (
         <>
-          {/* The row in small: each column a bar as wide as it is, the ones in view darker. */}
-          {!stacked && (
-            <span className="strip__map" aria-hidden ref={mapRef}>
-              {tabs.map((tab, i) => <i key={i} className={tab.shown >= 0.5 ? 'is-in' : ''} style={{ width: Math.max(4, Math.round((tab.width / total) * 52)) }} />)}
-            </span>
-          )}
+          {/* The row in small, to scrub along and jump from (see RowMap). */}
+          {!stacked && <RowMap tabs={tabs} current={current} kept={kept} scroll={scroll} onShow={onShow} mapRef={mapRef} />}
           {/* Scrolled, the pin keeping the thread in view. */}
           {!stacked && (
             <OverflowBox id="strip:keep" priority={PRIORITY.keepThread} className="strip__keep-item"
@@ -727,6 +725,75 @@ function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, onShow, onClos
     </div>
   )
   return slot ? createPortal(strip, slot) : strip
+}
+
+/** The row the map shows (see PaneStrip): it, how far it's scrolled, how much of it is in view, and how far it scrolls. */
+type RowScroll = { row: RefObject<HTMLDivElement | null>; scrolled: number; rowWidth: number; maxScroll: number }
+
+/**
+ * The row in small (pane-layout.ts's rowMap): a bar for each column as wide as it is (the thread's darker, kept in
+ * view; the focused one's a step darker), under a lens over what's in view of the columns that scroll. Dragged, the row
+ * scrubs along under it, at once: the lens held where it was pressed, or pressed off it, its middle under the pointer.
+ * Clicked, a bar's column is brought into view and focused, as its tab would.
+ */
+function RowMap({ tabs, current, kept, scroll, onShow, mapRef }: {
+  tabs: StripTab[]; current: string | undefined; kept: boolean; scroll: RowScroll; onShow(pane: Pane | undefined): void
+  mapRef: (element: HTMLElement | null) => void
+}) {
+  const { row, scrolled, rowWidth, maxScroll } = scroll
+  const map = rowMap(tabs.map((tab) => tab.width), rowWidth, kept)
+  const lens = map.lens(scrolled)
+  const scrolls = maxScroll > 0
+  const bars = useRef<HTMLSpanElement>(null)
+  const [scrubbing, setScrubbing] = useState(false)
+  const press = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return
+    const el = row.current
+    const track = bars.current
+    if (!el || !track) return
+    event.preventDefault()
+    const target = event.currentTarget
+    const pointer = event.pointerId
+    target.setPointerCapture?.(pointer)
+    const origin = track.getBoundingClientRect().left
+    const startX = event.clientX
+    const held = map.grab(startX - origin, el.scrollLeft)
+    let moving = false
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return
+      if (!moving && Math.abs(e.clientX - startX) < MAP_SCRUB) return
+      if (!moving) {
+        moving = true
+        setScrubbing(true)
+        document.documentElement.classList.add('is-scrubbing-map')
+      }
+      if (scrolls) el.scrollLeft = map.scrollFor(e.clientX - origin, held, maxScroll)
+    }
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', end)
+      target.removeEventListener('pointercancel', end)
+      if (target.hasPointerCapture?.(pointer)) target.releasePointerCapture(pointer)
+      document.documentElement.classList.remove('is-scrubbing-map')
+      setScrubbing(false)
+      if (!moving && e.type === 'pointerup') onShow(tabs[map.barAt(e.clientX - origin)]?.pane)
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', end)
+    target.addEventListener('pointercancel', end)
+  }
+  return (
+    <span className={`strip__map ${scrolls ? 'is-scrollable' : ''} ${scrubbing ? 'is-scrubbing' : ''}`} role="group" aria-label="Pane minimap" ref={mapRef} onPointerDown={press}>
+      <span className="strip__map-bars" ref={bars}>
+        {tabs.map((tab, i) => (
+          <i key={tab.id ?? 'thread'} title={tab.label} data-pane={tab.id}
+            className={`${kept && i === 0 ? 'is-pinned' : ''} ${tab.id === current ? 'is-focused' : ''}`} style={{ width: map.bars[i]!.width }} />
+        ))}
+        {rowWidth > 0 && <span className="strip__map-lens" style={{ left: lens.left, width: lens.width }} aria-hidden />}
+      </span>
+    </span>
+  )
 }
 
 /** A column's tab: in the title bar, short of room, one not focused shrinks to its glyph, then goes to the ···. */

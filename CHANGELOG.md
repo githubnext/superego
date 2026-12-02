@@ -22,6 +22,7 @@
 - A profile that extends another keeps the other's panes and tool rows.
 - Messages from another thread or an extension fold into one line saying whose they are.
 - Archive a thread from the message box with `/archive`.
+- The pane map in the title bar shows what's in view: drag it to scroll the panes, or click a bar to jump to that pane.
 - Suggestions are sharper: none while the agent is still on it or waiting on something it handles, short answers to what it asked, `$ship` or `$commit` when work isn't landed, and Archive or a scheduled check when those fit. Archive is never offered while a thread has uncommitted or unpushed work.
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
