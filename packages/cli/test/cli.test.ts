@@ -151,7 +151,8 @@ describe('superego', () => {
     const made = await superegoJson(['profile', 'new', 'support'], undefined, project)
     expect(made.dir).toBe(join(project, '.superego', 'profiles', 'support'))
     expect(lstatSync(join(made.dir, 'node_modules')).isSymbolicLink()).toBe(true)
-    expect(await superegoJson(['profile'], undefined, project)).toMatchObject([{ name: 'support', scope: 'project', allowed: true }])
+    // Superego's own (the repository's profiles/) listed after: not this test's.
+    expect((await superegoJson<{ scope: string }[]>(['profile'], undefined, project)).filter((p) => p.scope !== 'app')).toMatchObject([{ name: 'support', scope: 'project', allowed: true }])
     // A prompt and a tool, imported from 'superego' as a profile does: Node's loader in the daemon answers it.
     writeFileSync(join(made.dir, 'profile.ts'), `import { defineProfile } from 'superego'\nexport default defineProfile({ prompt: 'Answer customers.', extensions: ['./orders.ts'] })\n`)
     writeFileSync(join(made.dir, 'orders.ts'), `import { defineExtension, defineTool, obj, str } from 'superego'
@@ -167,7 +168,7 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     rmSync(join(made.dir, 'tsconfig.json'))
     expect(await superegoJson(['profile', 'types'], undefined, project)).toMatchObject([{ name: 'support', written: [join(made.dir, 'node_modules'), join(made.dir, 'tsconfig.json')] }])
     expect(existsSync(join(made.dir, 'tsconfig.json'))).toBe(true)
-    expect(await superegoJson(['profile'], undefined, project)).toMatchObject([{ name: 'support', allowed: true }])
+    expect((await superegoJson<{ scope: string }[]>(['profile'], undefined, project)).filter((p) => p.scope !== 'app')).toMatchObject([{ name: 'support', allowed: true }])
   })
 
   it("says and picks the profile new threads start with: this project's, or yours", async () => {
@@ -247,7 +248,7 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     const agent = (args: string[]) => superego(args, undefined, project, { SUPEREGO_THREAD: 'agent-thread' })
     // Made, but not allowed: that waits for the user.
     expect(await agent(['profile', 'new', 'helper'])).toMatch(/runs only once the user allows it/)
-    expect(await superegoJson(['profile'], undefined, project)).toMatchObject([{ name: 'helper', allowed: false }])
+    expect((await superegoJson<{ scope: string }[]>(['profile'], undefined, project)).filter((p) => p.scope !== 'app')).toMatchObject([{ name: 'helper', allowed: false }])
     await expect(agent(['profile', 'allow', 'helper'])).rejects.toThrow(/Allow a project profile to run: that's the user's consent to give, not an agent's/)
     await expect(agent(['do', 'profile.allow', '--cwd', project, '--name', 'helper'])).rejects.toThrow(/the user's consent/)
     await expect(agent(['profile', 'allow-ui', 'helper'])).rejects.toThrow(/the user's consent/)
@@ -264,7 +265,7 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     expect((await superegoJson(['actions', 'log'])).findLast((e: any) => e.id === 'profile.allow')).toMatchObject({ ok: false, client: { from: 'agent-thread' } })
     // The user, in their own terminal.
     await superego(['profile', 'allow', 'helper'], undefined, project)
-    expect(await superegoJson(['profile'], undefined, project)).toMatchObject([{ name: 'helper', allowed: true }])
+    expect((await superegoJson<{ scope: string }[]>(['profile'], undefined, project)).filter((p) => p.scope !== 'app')).toMatchObject([{ name: 'helper', allowed: true }])
   }, starting(1))
 
   it('manages machines and works on them with -m', async () => {
