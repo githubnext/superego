@@ -125,11 +125,11 @@ export function homeBody(o: { base: string; download: string; repo: string }) {
 <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${rings}</svg>
 ${numbers}
 </figure>
-<p class="asked-intro">I wanted something like a <em>chief of staff</em>, so I asked it “Make a new extension that…”</p>
+<p class="asked-intro">I wanted a <em>lead</em> for my projects, so I asked it “Make a new extension that…”</p>
 <ol class="asked">
 ${callouts.map((c) => `<li>${c.asked}</li>`).join('\n')}
 </ol>
-<p class="take">Take it with <code>superego profile install git:github.com/mikker/superego-profiles</code>, or ask for your own.</p>
+<p class="take">It ships with Superego as Lead: pick it in New thread, or ask for your own.</p>
 
 <section>
 <h2>Built in</h2>
