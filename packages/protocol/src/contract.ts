@@ -198,11 +198,13 @@ import type { ExtensionAbout } from './app.ts'
  * threads it lists as it shows them; `useAllProjects()` in `superego/ui`, every connected machine's projects.
  * 5.51: `ThreadInfo.archivedAt` (when an archived thread was put away); the `app.navigator` window action's `archived`
  * (opens it with the archived threads listed too, as ⌥A does).
+ * 5.52: a sidebar view's `useCovers`, the threads whose unread it shows itself, and `SidebarRailProps.covered`: other
+ * sidebars' rail buttons leave those out of their marks while it shows (Threads' dot beside Projects).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.51.0'
+export const EXTENSION_API = '5.52.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

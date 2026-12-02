@@ -1,10 +1,10 @@
 // The sidebar's rows from what machines say: one row a project across machines, its lead (named, else the newest
-// top-level Lead), lanes and other threads, a stable order; the foot's count and the empty state's folders; a lead's
-// word, and what stays said until the project is opened.
+// top-level Lead), lanes and other threads, a stable order; the foot's count and unread, and the empty state's
+// folders; a row's word, from the project's unread and its board.
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { keep, projectRows, shown, shownOthers, sidebarSteps, toneOf, usedFolders, type Source } from '../src/model.ts'
+import { footOf, projectRows, shownOthers, sidebarSteps, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
 
 const project = (id: string, name: string, createdAt: number, settings: Project['settings'] = {}, path = `/dev/${id}`): Project =>
   ({ id, name, settings, createdAt, updatedAt: createdAt, paths: [path] })
@@ -29,7 +29,7 @@ it('makes a row a project, across machines, with its lead, lanes and other threa
       t('lane', { in: 'site', parent: 'named', status: status('working') }),
       t('sub', { in: 'site', parent: 'lane' }),
       t('other', { in: 'site', activeAt: 9 }),
-      t('loose'), t('loose2'),
+      t('loose'), t('loose2'), t('loose-child', { parent: 'loose' }),
       t('old-lead', { in: 'app', profile: lead, createdAt: 1 }),
       t('new-lead', { in: 'app', profile: lead, createdAt: 3 }),
       t('lane-lead', { in: 'app', profile: lead, createdAt: 4, parent: 'old-lead' }),
@@ -47,7 +47,9 @@ it('makes a row a project, across machines, with its lead, lanes and other threa
   expect(app!.lead?.thread.id).toBe('new-lead')
   expect(app!.machines.map((m) => m.label)).toEqual(['Mac', 'workbox'])
   expect(app!.open).toBe(false)
-  expect(outside).toBe(2)
+  expect(site!.threads.map((at) => at.thread.id).sort()).toEqual(['lane', 'named', 'newer-lead', 'other', 'sub'])
+  // Outside: top-level threads only, a child counted with its parent.
+  expect(outside.map((at) => at.thread.id).sort()).toEqual(['loose', 'loose2'])
   expect(projectRows(sources, undefined, 'name').rows.map((r) => r.name)).toEqual(['App', 'Site'])
 })
 
@@ -93,30 +95,57 @@ it('offers the folders threads outside any project ran in, newest first, once ea
   expect(usedFolders(sources)).toEqual([{ machine: 'local', path: '/y' }, { machine: 'local', path: '/x' }])
 })
 
-it("says what a lead is doing: it needs you, its lanes work, it has news, it's quiet", () => {
-  const l = (state: Status['state']) => t('l', { status: status(state) })
-  expect(toneOf(undefined, [], 0, null)).toEqual({ tone: 'none', text: 'no lead yet' })
-  expect(toneOf(l('blocked'), [], 0, null).text).toBe('needs you')
-  expect(toneOf(l('idle'), [], 1, null).text).toBe('needs you')
-  expect(toneOf(l('idle'), [t('x', { status: status('error') })], 0, null).text).toBe('needs you')
-  expect(toneOf(l('idle'), [], 0, { decisions: [{ answer: 'yes' }, {}] }).text).toBe('needs you')
-  expect(toneOf(l('idle'), [], 0, { stalled: { x: {} } }).text).toBe('needs you')
-  expect(toneOf(l('idle'), [t('a', { status: status('working') }), t('b', { status: status('working') }), t('c', { status: status('working') })], 0, null).text).toBe('3 lanes working')
-  expect(toneOf(l('idle'), [t('a', { status: status('working') })], 0, null).text).toBe('1 lane working')
-  expect(toneOf(l('working'), [], 0, null).text).toBe('working')
-  expect(toneOf(l('done'), [], 0, null).text).toBe('has news')
-  expect(toneOf(l('idle'), [], 0, { decisions: [{ answer: 'yes' }] }).tone).toBe('idle')
+const at = (thread: ThreadInfo, machine = 'local'): At => ({ machine, thread })
+
+it("says what a project's row says: its unread and its board, else what its leads and lanes do", () => {
+  const leadThread = (state: Status['state']) => at(t('l', { status: status(state) }))
+  const word = (lead: At | undefined, rest: ThreadInfo[] = [], boards: Parameters<typeof wordOf>[1] = [], shown?: { machine: string; thread: string }) =>
+    wordOf({ leads: lead ? [lead] : [], threads: [...(lead ? [lead] : []), ...rest.map((r) => at(r))] }, boards, shown).text
+  // A lane is quiet: its lead hears how it ends.
+  const lane = (state: Status['state'], id = 'lane') => t(id, { parent: 'l', quiet: true, status: status(state) })
+  expect(wordOf({ leads: [], threads: [] }, [])).toEqual({ tone: 'none', text: 'no lead yet' })
+  // Needs you: the lead asks or failed, a lane asks, the board has an open decision or a stall.
+  expect(word(leadThread('blocked'))).toBe('needs you')
+  expect(word(leadThread('error'))).toBe('needs you')
+  expect(word(leadThread('idle'), [lane('blocked')])).toBe('needs you')
+  expect(word(leadThread('idle'), [], [{ decisions: [{ answer: 'yes' }, {}] }])).toBe('needs you')
+  expect(word(leadThread('idle'), [], [{ stalled: { x: {} } }])).toBe('needs you')
+  expect(word(leadThread('idle'), [], [{ decisions: [{ answer: 'yes' }] }])).toBe('')
+  // Has news: the lead finished, or a side thread did, unseen; before lanes at work.
+  expect(word(leadThread('done'))).toBe('has news')
+  expect(word(leadThread('idle'), [t('side', { status: status('done') })])).toBe('has news')
+  expect(word(leadThread('idle'), [t('side', { status: status('error') })])).toBe('needs you')
+  expect(word(leadThread('done'), [lane('working')])).toBe('has news')
+  // Seen (the one shown), it's not news.
+  expect(word(leadThread('done'), [], [], { machine: 'local', thread: 'l' })).toBe('')
+  // A side thread unread in a project without a lead says so over "no lead yet".
+  expect(wordOf({ leads: [], threads: [at(t('side', { status: status('done') }))] }, []).text).toBe('has news')
+  // At work: lanes, then the lead.
+  expect(word(leadThread('idle'), [lane('working', 'a'), lane('working', 'b'), lane('working', 'c')])).toBe('3 lanes working')
+  expect(word(leadThread('idle'), [lane('working')])).toBe('1 lane working')
+  expect(word(leadThread('working'))).toBe('working')
+  expect(word(leadThread('idle'))).toBe('')
+  // Across leads: the most pressing.
+  expect(wordOf({ leads: [at(t('l')), at(t('l2', { status: status('blocked') }), 'box')], threads: [at(t('l')), at(t('l2', { status: status('blocked') }), 'box')] }, []).text).toBe('needs you')
 })
 
-it('keeps saying needs you or has news until the project is opened', () => {
-  let kept = keep({}, 'p', false, 'done')
-  expect(kept).toEqual({ p: 'done' })
-  kept = keep(kept, 'p', false, 'blocked')
-  kept = keep(kept, 'p', false, 'idle')
-  expect(kept).toEqual({ p: 'blocked' })
-  expect(keep(kept, 'p', false, 'done')).toBe(kept)
-  expect(shown({ tone: 'idle', text: '' }, kept.p)).toEqual({ tone: 'blocked', text: 'needs you' })
-  expect(shown({ tone: 'working', text: '2 lanes working' }, 'done').text).toBe('2 lanes working')
-  expect(shown({ tone: 'idle', text: '' }, 'done').text).toBe('has news')
-  expect(keep(kept, 'p', true, 'blocked')).toEqual({})
+it("doesn't say needs you for a quiet lane's failure, which is its lead's to report", () => {
+  const lead = at(t('l', { status: status('idle') }))
+  const failed = at(t('lane', { parent: 'l', quiet: true, status: status('error') }))
+  expect(wordOf({ leads: [lead], threads: [lead, failed] }, [null])).toEqual({ tone: 'idle', text: '' })
+  // The lead heard and reported: its answer is the news.
+  const told = at(t('l', { status: status('done') }))
+  expect(wordOf({ leads: [told], threads: [told, failed] }, [null])).toEqual({ tone: 'done', text: 'has news' })
+})
+
+it('counts the threads outside projects and their unread, marked as the most pressing one', () => {
+  const outside = [at(t('a', { status: status('done') })), at(t('b', { status: status('idle') })), at(t('c', { status: status('error') }))]
+  expect(footOf([])).toEqual({ count: 0, unread: 0 })
+  expect(footOf([outside[1]!])).toEqual({ count: 1, unread: 0 })
+  expect(footOf(outside)).toEqual({ count: 3, unread: 2, shape: 'error' })
+  expect(footOf([...outside, at(t('d', { status: { state: 'blocked', kind: 'question' } }))])).toEqual({ count: 4, unread: 3, shape: 'question' })
+  // The one shown is being seen.
+  expect(footOf(outside, { machine: 'local', thread: 'c' })).toEqual({ count: 3, unread: 1, shape: 'done' })
+  // Waiting for sign-in isn't unread.
+  expect(footOf([at(t('s', { status: { state: 'blocked', kind: 'auth' } }))])).toEqual({ count: 1, unread: 0 })
 })

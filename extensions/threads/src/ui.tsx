@@ -673,7 +673,8 @@ function Options() {
 /**
  * In the window's rail: Threads, lit while they're the open sidebar. A click hides the sidebar, the threads then status
  * dots here (the pinned first, as the list has them), and shows the list again; with another sidebar open (or none: Settings, Ego's thread), it shows the list.
- * Something unread you can't see from here shows as a dot on the button, in the most pressing one's colour.
+ * Something unread you can't see from here shows as a dot on the button, in the most pressing one's colour; with another
+ * sidebar shown, of what it doesn't mark itself (`covered`).
  */
 /**
  * The sidebar as it stands, for the button that hides or shows it: a frame with the sidebar's column in it, which slides
@@ -698,14 +699,15 @@ function SidebarGlyph({ open }: { open: boolean }) {
   )
 }
 
-function ThreadsRail({ open, sidebarHidden, show }: SidebarRailProps) {
+function ThreadsRail({ open, sidebarHidden, show, covered }: SidebarRailProps) {
   const { projects, sidebar } = useProjects()
   const { selection, select } = useSelection()
   const lit = useLit()
   const hidden = open && sidebarHidden
   const toggleKeys = useShortcut(SIDEBAR)
   const tabKeys = useRailShortcut()
-  const waiting = unreadList(projects, selection).map(({ thread }) => thread.status)
+  // Not what the sidebar shown marks itself (Projects, its projects' threads).
+  const waiting = unreadList(projects, selection).filter(({ project, thread }) => !covered(project.machine.id, thread.id)).map(({ thread }) => thread.status)
   const badge = !hidden && waiting.length ? rollup(waiting).state : undefined
   const click = () => show(!open || hidden)
   // As the sidebar lists them, each once: the pinned first, then each project's others.

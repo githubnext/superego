@@ -3,14 +3,14 @@
 // emoji, brnbw.com's icon by name, Tuna's an image; Field notes with no lead), their leads: Ledger's a Lead at work as the lead
 // scene has it (lanes working, done and asking, a decision on its board, its own question), Superego's with three lanes
 // working, Garden planner's asking, brnbw.com's having answered, Tuna's quiet. Ledger has two earlier threads, and
-// three threads run outside any project. The first project made brings the sidebar up from Threads. Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the sidebar
+// three threads run outside any project, one answered and unread (the foot says so). The first project made brings the sidebar up from Threads. Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the sidebar
 // before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone), and
 // `threads-after-foot` (the foot pressed: Threads, a thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, REQUEST } from './showcase/lead.mjs'
-import { BRNBW, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
+import { BRNBW, FRIDAY, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
 
 const TUNA = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2b5fd9"/><path d="M12 33c6-9 17-13 28-10l10-7-2 10c3 2 4 4 4 7-6 8-20 12-32 6l-8 5 1-8z" fill="#fff"/><circle cx="43" cy="29" r="2.4" fill="#2b5fd9"/></svg>`
 
@@ -31,11 +31,13 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   // The leads here are the scene's own: no thread started as a project is made.
   await t.call('settings.set', { key: 'projects-sidebar.startOnCreate', value: false })
 
-  // Threads outside any project (a scratch folder's, Downloads'), and Ledger's history before it's a project.
-  for (const [dir, title] of [['scratch', 'What is listening on 5173?'], ['scratch', 'Draft the Friday update'], ['Downloads', 'Convert the HEIC photos to JPEG']]) {
+  // Threads outside any project (a scratch folder's, Downloads'), one answered and not yet read; and Ledger's history
+  // before it's a project.
+  for (const [dir, title] of [['scratch', 'What is listening on 5173?'], ['Downloads', 'Convert the HEIC photos to JPEG']]) {
     const { id } = await start({ cwd: folder(`../${dir}`), title })
     await t.call('thread.seen', { thread: id })
   }
+  await start({ cwd: folder('../scratch'), title: 'Draft the Friday update', prompt: FRIDAY, noProfile: true })
   for (const title of EARLIER) {
     const { id } = await start({ cwd: ledger, title })
     await t.call('thread.seen', { thread: id })
@@ -106,7 +108,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   }
 
   // The foot pressed: Threads, as it stays; one of the threads outside any project opened there.
-  await until(`document.querySelector('.psb-foot')?.textContent === '3 non-project threads open'`, 'the foot')
+  await until(`document.querySelector('.psb-foot__count')?.textContent === '3 outside projects' && document.querySelector('.psb-foot__unread--done')?.textContent === '1 unread'`, 'the foot, its unread', 60_000)
   await run(`document.querySelector('.psb-foot__button').click()`)
   await until(`${sidebar}?.dataset.sidebar === 'threads.list'`, 'the Threads sidebar')
   const row = `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.textContent.includes('Draft the Friday update'))`

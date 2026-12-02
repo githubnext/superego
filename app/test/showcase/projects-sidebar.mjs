@@ -19,6 +19,8 @@ export const LANES = [
 ]
 export const GARDEN = 'Plan the photo journal for the garden planner.'
 export const BRNBW = 'Write the Tuna case study for the spring refresh.'
+/** A thread outside any project, answered and not yet read: the foot's unread. */
+export const FRIDAY = 'Draft the Friday update from this week’s merges.'
 
 export const turns = [
   ...leadTurns,
@@ -31,6 +33,7 @@ export const turns = [
     }),
   ]),
   turn(BRNBW, [text('The Tuna case study is ready to look at on localhost:4321. Nothing waits on you.')]),
+  turn(FRIDAY, [text('Drafted: three merges this week, the Projects sidebar the headline. It’s in friday.md.')]),
 ]
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

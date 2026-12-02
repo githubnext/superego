@@ -160,6 +160,11 @@ superego.view('mine.list', { title: 'Mine', context: 'window', fits: ['sidebar']
 } })
 ```
 
+(API ^5.52) A sidebar that marks threads' unread itself, in rows of its own or rolled into one (a project's), says which
+with `useCovers`, a hook drawn the same way that answers their `{ machine, thread }`. While it shows, other sidebars'
+rail buttons leave those out of their marks: a `railButton` gets `covered(machine, thread)` and marks only what's
+unread and not covered (Threads' dot, beside Projects, counts only what's outside projects).
+
 ### Pane widths
 
 Beside its panes, the thread and each pane start at half the row's room, no wider than 760px and no narrower than 640

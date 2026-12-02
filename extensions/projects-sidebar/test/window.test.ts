@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // The Projects sidebar in the window, beside Threads: a row a project, newest first or by name, saying what its lead
 // does; a row opening its lead with the board beside it, or starting one; the open project's other threads under it,
-// three and "N more"; the foot to Threads; and, before any project, the folders you've used to make one of.
+// three and "N more", unread ones marked; the foot, the threads outside projects and their unread, to Threads; the
+// Threads rail dot, beside it, only for those; and, before any project, the folders you've used to make one of.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
@@ -69,7 +70,7 @@ it('lists projects in a stable order, each saying what its lead does', async () 
   expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('has news')
   // Lanes are the board's, not the sidebar's.
   expect($('.psb')?.textContent).not.toContain('lane-a')
-  expect($('.psb-foot')?.textContent).toBe('1 non-project thread open')
+  expect($('.psb-foot')?.textContent).toBe('1 outside projects')
 
   // A decision open on the board: it needs you.
   m.setValue(BOARD, { decisions: [{ id: 'd', question: 'Where?', options: [], about: [], at: now }] }, 'site-lead')
@@ -134,6 +135,45 @@ it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden;
   await ui!.until(() => shownSidebar() === 'threads.list', 'Threads')
   await ui!.select({ thread: 'Earlier 3' })
   await step('mod+shift+]', 'Earlier 4')
+})
+
+it("marks the open project's unread threads as the Threads list does", async () => {
+  const threadList = listed().map((t) => t.id === 'Earlier 2' ? { ...t, status: { state: 'done' as const } } : t)
+  await mount(machine(PROJECTS, threadList))
+  await ui!.until(() => Boolean(row('site')), "Site's row")
+  expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('has news')
+  row('site')!.click()
+  await ui!.until(() => others().length === 4, 'its other threads')
+  const unreadRows = $$('.psb-other').filter((el) => el.querySelector('.psb-other__title.is-unread'))
+  expect(unreadRows.map((el) => el.querySelector('.psb-other__title')?.textContent)).toEqual(['Earlier 2'])
+  expect(unreadRows[0]!.querySelector('.superego-status--done')).toBeTruthy()
+  expect($$('.psb-other .superego-status')).toHaveLength(1)
+})
+
+const stray = (id: string, state: 'done' | 'error' | 'idle', parent?: string) =>
+  testThread({ id, title: id, cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null, status: { state }, ...(parent ? { parent } : {}) })
+const badge = () => $('.app__rail .threads-rail__badge')?.className.match(/threads-rail__badge--(\w+)/)?.[1]
+
+it("leaves the projects' unread out of the Threads dot while it shows", async () => {
+  // Tuna's lead has news; outside, nothing unread but the thread shown.
+  await mount()
+  await ui!.until(() => row('tuna')?.querySelector('.psb-word')?.textContent === 'has news', "Tuna's news")
+  expect($('.psb-foot')?.textContent).toBe('1 outside projects')
+  expect(badge()).toBeUndefined()
+  // The sidebar hidden: the dot marks everything unread again.
+  rail('Projects').click()
+  await ui!.until(() => badge() === 'done', 'the dot for Tuna')
+  rail('Projects').click()
+  await ui!.until(() => badge() === undefined, 'no dot beside Projects')
+})
+
+it('counts the unread outside projects in the foot, marked as the most pressing, and the Threads dot for them', async () => {
+  // Outside: a finished one and a failed one, and a failed one under it (counted with its parent).
+  await mount(machine(PROJECTS, [...listed(), stray('stray', 'done'), stray('broke', 'error'), stray('broke-child', 'error', 'broke')]))
+  await ui!.until(() => $('.psb-foot__unread')?.textContent === '2 unread', 'the foot with unread')
+  expect($('.psb-foot__count')?.textContent).toBe('3 outside projects')
+  expect($('.psb-foot .psb-foot__unread--error .superego-status--error')).toBeTruthy()
+  await ui!.until(() => badge() === 'error', 'the dot for what is outside')
 })
 
 it('goes to Threads from the foot', async () => {

@@ -105,7 +105,17 @@ export type ViewProps<C extends ViewContext = ViewContext> = C extends 'thread'
  * hidden, the open one then shown in the rail alone (with what it draws there while hidden, if anything: a list as
  * dots); and a way to show the sidebar (`show()`) or hide it (`show(false)`).
  */
-export type SidebarRailProps = { open: boolean; sidebarHidden: boolean; show(open?: boolean): void }
+export type SidebarRailProps = {
+  open: boolean
+  sidebarHidden: boolean
+  show(open?: boolean): void
+  /**
+   * (API ^5.52) Whether the window's sidebar, while it shows, marks thread `thread` on machine `machine` unread itself
+   * (its view's `useCovers`; never this sidebar's own): a mark on this button for what's unread out of sight leaves
+   * those out (Threads' dot, beside Projects).
+   */
+  covered(machine: string, thread: string): boolean
+}
 
 /**
  * What a sidebar steps through (`View.useSteps`): the threads its rows go to, top to bottom as it shows them now (a row
@@ -153,6 +163,12 @@ export type View<C extends ViewContext = ViewContext> = {
    * order.
    */
   useSteps?: () => SidebarSteps | undefined
+  /**
+   * (API ^5.52) As a `sidebar`: the threads whose unread it shows itself (in a row of theirs, or rolled into one: a
+   * project's), so other sidebars' rail buttons leave them out of their marks while it shows
+   * (`SidebarRailProps.covered`). A hook, drawn for as long as it's the window's sidebar, as `useSteps` is. Unset: none.
+   */
+  useCovers?: () => readonly Selection[] | undefined
   /**
    * In the rail: the action pressing its button runs (Ego's: open its thread). ⌘1–⌘9 go to the rail's buttons as they
    * stand (the sidebars' among them): this one's number runs it, offered only while the action is; with none, its

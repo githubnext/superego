@@ -1,8 +1,9 @@
 // The Projects sidebar's rows, worked out from what the machines say: each project (by id, across the machines that
-// have it), its lead, the lead's lanes and the project's other threads; the open threads outside any project, for the
-// foot; and the folders those ran in, for the empty state. Then what a row says of its lead, and what stays said until
-// the project is opened. Pure: the components read the machines and hand it here (tests in test/model.test.ts).
-import type { Project, Status, ThreadInfo } from '@superego/protocol'
+// have it), its lead, the lead's lanes and the project's other threads; the top-level threads outside any project, for
+// the foot; and the folders those ran in, for the empty state. Then what a row says: the project's unread (the one rule,
+// protocol's `unreadThreads`) and its board, else what its leads and lanes are doing. Pure: the components read the
+// machines and hand it here (tests in test/model.test.ts).
+import { rollup, statusShape, unreadThreads, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
 import { LEAD_PROFILE, LEAD_THREAD } from './shared.ts'
 
 /** A machine's say: its id and label, its projects (the `projects` value) and its threads in use. */
@@ -23,6 +24,8 @@ export type ProjectRow = {
   lanes: ThreadInfo[]
   /** Its other threads (not the lead nor anything under it), most recently active first. */
   others: At[]
+  /** All its threads, on every machine: its leads, their lanes and anything under them, its others. */
+  threads: At[]
   /** A thread of it is the one shown. */
   open: boolean
   createdAt: number
@@ -52,8 +55,11 @@ function family(threads: readonly At[], root: At): Set<string> {
   return ids
 }
 
-/** The rows, in a stable order (newest project first, or by name), and how many open threads are outside any project. */
-export function projectRows(sources: readonly Source[], selection: { machine: string; thread: string } | undefined, sort: Sort): { rows: ProjectRow[]; outside: number } {
+/**
+ * The rows, in a stable order (newest project first, or by name), and the top-level threads outside any project (a
+ * thread started by another is counted with it), most recently active first.
+ */
+export function projectRows(sources: readonly Source[], selection: { machine: string; thread: string } | undefined, sort: Sort): { rows: ProjectRow[]; outside: At[] } {
   const records = new Map<string, { project: Project; machines: ProjectRow['machines'] }>()
   for (const { machine, projects } of sources) {
     for (const project of projects ?? []) {
@@ -75,7 +81,7 @@ export function projectRows(sources: readonly Source[], selection: { machine: st
     return {
       id: project.id, name: project.name, ...(project.icon ? { icon: project.icon } : {}),
       machines: machines.sort((a, b) => Number(b.id === 'local') - Number(a.id === 'local')),
-      ...(lead ? { lead } : {}), lanes, others,
+      ...(lead ? { lead } : {}), lanes, others, threads: mine,
       open: Boolean(selection && mine.some(({ machine, thread }) => machine === selection.machine && thread.id === selection.thread)),
       createdAt: project.createdAt,
       activeAt: Math.max(project.updatedAt, ...mine.map(({ thread }) => thread.activeAt)),
@@ -84,7 +90,7 @@ export function projectRows(sources: readonly Source[], selection: { machine: st
   rows.sort(sort === 'name'
     ? (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
     : (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
-  const outside = threads.filter(({ thread }) => !thread.project.id).length
+  const outside = threads.filter(({ thread }) => !thread.project.id && !thread.parent).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
   return { rows, outside }
 }
 
@@ -139,48 +145,45 @@ export function usedFolders(sources: readonly Source[], most = 5): { machine: st
 export type BoardSays = { decisions?: { answer?: unknown }[]; stalled?: Record<string, unknown> }
 
 /**
- * What a row says of its lead: it needs you (it asks, or a lane does, or its board has a decision, a stall or a
- * failure), its lanes are at work, it's at work, it has news (an answer you haven't seen), it's quiet, or there's none.
+ * What a row says of its project: it needs you, it has news, its lanes are at work, its lead is, it's quiet, or it has
+ * no lead yet.
  */
 export type Tone = 'blocked' | 'working' | 'done' | 'idle' | 'none'
 export type Word = { tone: Tone; text: string }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-export function toneOf(lead: ThreadInfo | undefined, lanes: readonly ThreadInfo[], asks: number, board: BoardSays | null | undefined): Word {
-  if (!lead) return { tone: 'none', text: 'no lead yet' }
-  const state = (s: Status['state']) => (t: ThreadInfo) => t.status.state === s
-  const asking = asks > 0 || state('blocked')(lead) || state('error')(lead) || lanes.some(state('blocked')) || lanes.some(state('error')) ||
-    (board?.decisions ?? []).some((d) => !d.answer) || Object.keys(board?.stalled ?? {}).length > 0
-  if (asking) return { tone: 'blocked', text: 'needs you' }
-  const working = lanes.filter(state('working')).length
-  if (working) return { tone: 'working', text: `${plural(working, 'lane')} working` }
-  if (state('working')(lead)) return { tone: 'working', text: 'working' }
-  if (state('done')(lead)) return { tone: 'done', text: 'has news' }
+/** A board waits on the user: a decision without an answer, or a stalled lane. */
+const waits = (board: BoardSays | null | undefined) => (board?.decisions ?? []).some((d) => !d.answer) || Object.keys(board?.stalled ?? {}).length > 0
+
+/**
+ * What a row says, by the one rule for unread (protocol's `unreadThreads`) over the project's threads (`threads`: its
+ * leads, their lanes, its others), the one shown aside: it needs you when anything unread asks or failed, or a lead's
+ * board waits on you (`boards`); it has news when anything unread is done. Else its leads' lanes at work, a lead at
+ * work, quiet; or no lead yet. A lane is quiet (its lead hears how it ends), so its result or failure is the lead's to
+ * report: only its question counts. What's unread stays so until it's seen, wherever: nothing to keep here.
+ */
+export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }, boards: readonly (BoardSays | null | undefined)[], shown?: { machine: string; thread: string }): Word {
+  const unread = unreadThreads(project.threads, shown)
+  if (unread.some(({ thread }) => thread.status.state === 'blocked' || thread.status.state === 'error') || boards.some(waits)) return { tone: 'blocked', text: 'needs you' }
+  if (unread.length) return { tone: 'done', text: 'has news' }
+  const { leads } = project
+  if (!leads.length) return { tone: 'none', text: 'no lead yet' }
+  const lanes = project.threads.filter(({ machine, thread }) => thread.status.state === 'working' && leads.some((lead) => lead.machine === machine && lead.thread.id === thread.parent)).length
+  if (lanes) return { tone: 'working', text: `${plural(lanes, 'lane')} working` }
+  if (leads.some(({ thread }) => thread.status.state === 'working')) return { tone: 'working', text: 'working' }
   return { tone: 'idle', text: '' }
 }
 
-/** What stays said of a project until it's opened, by its id: it needed you, or had news. */
-export type Kept = Record<string, 'blocked' | 'done'>
-
-/** What's kept after a row is seen saying `tone`: forgotten once it's open; else the most pressing it has said. */
-export function keep(kept: Kept, id: string, open: boolean, tone: Tone): Kept {
-  const was = kept[id]
-  if (open) {
-    if (!was) return kept
-    const { [id]: _, ...rest } = kept
-    return rest
-  }
-  const now = tone === 'blocked' || (tone === 'done' && was !== 'blocked') ? tone : was
-  return now === was || !now ? kept : { ...kept, [id]: now }
-}
-
-/** The word a row shows: what's kept until it's opened, over what its lead says now, at work in between. */
-export function shown(word: Word, kept: Kept[string] | undefined): Word {
-  if (word.tone === 'blocked' || kept === 'blocked') return { tone: 'blocked', text: 'needs you' }
-  if (word.tone === 'working') return word
-  if (word.tone === 'done' || kept === 'done') return { tone: 'done', text: 'has news' }
-  return word
+/**
+ * The foot: how many top-level threads are outside any project, how many of those are unread (the one shown aside), and
+ * the most pressing one's shape (a question, then a failure, then news).
+ */
+export function footOf(outside: readonly At[], shown?: { machine: string; thread: string }): { count: number; unread: number; shape?: StatusShape } {
+  const unread = unreadThreads(outside, shown)
+  return unread.length
+    ? { count: outside.length, unread: unread.length, shape: statusShape(rollup(unread.map(({ thread }) => thread.status))) }
+    : { count: outside.length, unread: 0 }
 }
 
 /** How long ago, briefly (as the Threads sidebar says it): now, 5m, 2h, then the weekday, then the date. */

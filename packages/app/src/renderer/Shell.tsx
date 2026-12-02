@@ -101,7 +101,12 @@ export function Shell() {
   // What ⌘⇧[ and ⌘⇧] step through: the sidebar's own steps (`useSteps`, drawn by `StepsHost`), while it's the one that said them.
   const [said, setSaid] = useState<{ view: string; steps: SidebarSteps | undefined }>()
   const steps = sidebarView?.useSteps && said?.view === sidebarView.id ? said.steps : undefined
+  // The threads the window's sidebar marks unread itself (`useCovers`, drawn by `CoversHost`), while it shows: other
+  // sidebars' rail buttons leave them out of their marks.
+  const [covers, setCovers] = useState<{ view: string; keys: ReadonlySet<string> }>()
   const tab: 'settings' | 'alone' | 'sidebar' = narrow ? 'sidebar' : settings.open ? 'settings' : shownAlone ? 'alone' : 'sidebar'
+  const covering = tab === 'sidebar' && !sidebar.hidden && sidebarView?.useCovers && covers?.view === sidebarView.id ? covers.keys : undefined
+  const covered = (machine: string, thread: string) => Boolean(covering?.has(`${machine}/${thread}`))
   // Wide, the sidebar's edge resizes it, and hides it dragged narrow.
   const sidebarEdge = useSidebarEdge()
   // Narrow, the sidebar is a drawer (Base UI's): out from ☰ or a swipe from the screen's left edge, back with a swipe to
@@ -227,7 +232,7 @@ export function Shell() {
             const open = view.id === sections.section && !shownAlone
             return (
               <OverflowBox key={view.id} id={`sidebar:${view.id}`} priority={open ? DRAWER_PRIORITY.shown : DRAWER_PRIORITY.sidebars} row={<OverflowRow icon={view.icon}>{view.title}</OverflowRow>}>
-                <ViewContextMenu view={view.id} place="sidebar"><SidebarButton view={view} open={open} sidebarHidden={false} show={() => { if (!open) sections.show(view.id) }} narrow /></ViewContextMenu>
+                <ViewContextMenu view={view.id} place="sidebar"><SidebarButton view={view} open={open} sidebarHidden={false} show={() => { if (!open) sections.show(view.id) }} covered={() => false} narrow /></ViewContextMenu>
               </OverflowBox>
             )
           })}
@@ -275,7 +280,8 @@ export function Shell() {
                   {kind === 'rail'
                     ? <PlacedView view={view} place="rail" frame={withContextMenu('rail')} />
                     : <ViewContextMenu view={view.id} place="sidebar">
-                      <SidebarButton view={view} open={tab === 'sidebar' && view.id === sidebarView?.id} sidebarHidden={sidebar.hidden} show={(open = true) => showSidebarView(view, open)} />
+                      <SidebarButton view={view} open={tab === 'sidebar' && view.id === sidebarView?.id} sidebarHidden={sidebar.hidden} show={(open = true) => showSidebarView(view, open)}
+                        covered={view.id === sidebarView?.id ? () => false : covered} />
                     </ViewContextMenu>}
                 </RailTabNumber.Provider>
               )} />
@@ -358,6 +364,9 @@ export function Shell() {
       {sidebarView?.useSteps && <Contained key={sidebarView.id} name={whose(sidebarView)} scope={scopeOfEntry(sidebarView)} inline>
         <StepsHost view={sidebarView.id} use={sidebarView.useSteps} onSteps={setSaid} />
       </Contained>}
+      {sidebarView?.useCovers && <Contained key={`covers:${sidebarView.id}`} name={whose(sidebarView)} scope={scopeOfEntry(sidebarView)} inline>
+        <CoversHost view={sidebarView.id} use={sidebarView.useCovers} onCovers={setCovers} />
+      </Contained>}
       <LayoutViews />
       <LayoutEditor />
       {inspecting && <InspectLayer where={tab === 'settings' ? undefined : space ? docked : selection ? { machine: selection.machine, thread: selection.thread } : undefined} />}
@@ -392,10 +401,10 @@ function BackForward() {
  * A sidebar's button in the rail: its own (`railButton`), else its icon, lit while the sidebar shows it, and hiding it from
  * there; its tooltip says its number (⌘2). In a phone's drawer, always its icon.
  */
-function SidebarButton({ view, open, sidebarHidden, show, narrow = false }: { view: Registry['views'][number]; narrow?: boolean } & SidebarRailProps) {
+function SidebarButton({ view, open, sidebarHidden, show, covered, narrow = false }: { view: Registry['views'][number]; narrow?: boolean } & SidebarRailProps) {
   const keys = useRailShortcut()
   const info = () => viewInfo(view, narrow ? 'drawer' : 'rail')
-  if (view.railButton && !narrow) return <Inspected info={info}><Contained name={whose(view)} scope={scopeOfEntry(view)} inline><view.railButton open={open} sidebarHidden={sidebarHidden} show={show} /></Contained></Inspected>
+  if (view.railButton && !narrow) return <Inspected info={info}><Contained name={whose(view)} scope={scopeOfEntry(view)} inline><view.railButton open={open} sidebarHidden={sidebarHidden} show={show} covered={covered} /></Contained></Inspected>
   const Icon = view.icon
   const shown = open && !sidebarHidden
   return (
@@ -428,6 +437,16 @@ function StepsHost({ view, use, onSteps }: { view: string; use: () => SidebarSte
   const same = JSON.stringify(steps ?? null)
   useEffect(() => { onSteps({ view, steps }) }, [view, same])
   useEffect(() => () => onSteps(undefined), [view])
+  return null
+}
+
+/** Draws a sidebar's `useCovers` (shown or hidden), and says the threads it gives, as `machine/thread`: for the rail's marks. */
+function CoversHost({ view, use, onCovers }: { view: string; use: () => readonly Selection[] | undefined; onCovers(said: { view: string; keys: ReadonlySet<string> } | undefined): void }) {
+  const keys = (use() ?? []).map((at) => `${at.machine}/${at.thread}`).sort()
+  // Said again only when they change, not each time the hook answers a list of its own.
+  const same = keys.join('\n')
+  useEffect(() => { onCovers({ view, keys: new Set(keys) }) }, [view, same])
+  useEffect(() => () => onCovers(undefined), [view])
   return null
 }
 

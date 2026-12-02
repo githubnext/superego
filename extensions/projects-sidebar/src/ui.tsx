@@ -1,26 +1,27 @@
 // projects-sidebar, UI half: a sidebar of projects, a section beside Threads (a rail button of its own). You don't think
 // in threads here: a project a row, in a stable order (newest first, or by name: the ··· menu). Its first line is its
 // icon and name (and a laptop with a count where it's on more than one machine); its second, what its lead is doing
-// and the lead's word: needs you, 3 lanes working, has news, no lead yet, or, quiet, when it was last active. "Needs
-// you" and "has news" stay said until the project is opened, as unread does. A row opens the project's lead with
-// Lead's board beside it, and starts one where there's none. Lanes aren't listed: they're the board's. The open
-// project's other threads sit under it, a step in, three at most and "N more". + is New project; the foot, kept in
-// view, counts the threads outside any project and goes to Threads. ⌘⇧] and ⌘⇧[ go down and up it as shown: the leads,
-// and the open project's threads under it. Before any project: what one is, New project,
-// and the folders you've used, each to make a project of. The first project made brings the sidebar up.
+// and the project's word, from its unread and its board: needs you, has news, 3 lanes working, no lead yet, or, quiet,
+// when it was last active. A row opens the project's lead with Lead's board beside it, and starts one where there's
+// none. Lanes aren't listed: they're the board's. The open project's other threads sit under it, a step in, three at
+// most and "N more", unread ones as the Threads list has them. + is New project; the foot, kept in view, counts the
+// top-level threads outside any project and their unread, and goes to Threads; while this shows, the Threads rail
+// button's dot marks only those (`useCovers`). ⌘⇧] and ⌘⇧[ go down and up it as shown: the leads, and the open
+// project's threads under it. Before any project: what one is, New project, and the folders you've used, each to make
+// a project of. The first project made brings the sidebar up.
 import { useEffect, useMemo, useState } from 'react'
 import {
-  defineUiExtension, ProjectIcon, useAllProjects, useAllThreads, useDispatch, useLocalState, useMachines, useSelection, useShell,
-  useThreadAsks, useValue, type SidebarSteps, type Store,
+  defineUiExtension, ProjectIcon, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
+  useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
-import type { ThreadInfo } from '@superego/protocol'
+import { statusShape, unread, type ThreadInfo } from '@superego/protocol'
 import {
   ArrowRightIcon, Button, ChatsIcon, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, LaptopIcon, List, ListItem, Menu,
-  PlusIcon, type GlyphShape,
+  PlusIcon, StatusGlyph, type GlyphShape,
 } from '@superego/ui'
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LIST, START_LEAD } from './shared.ts'
 import {
-  ago, homely, keep, projectRows, shown, shownOthers, sidebarSteps, toneOf, usedFolders, type At, type BoardSays, type Kept,
+  ago, footOf, homely, projectRows, shownOthers, sidebarSteps, usedFolders, wordOf, type At, type BoardSays,
   type ProjectRow, type Sort, type Source, type Tone, type Word,
 } from './model.ts'
 import './styles.css'
@@ -39,7 +40,7 @@ export default defineUiExtension({
     moreStore = superego.store<string | null>('more', null)
     superego.view(LIST, {
       title: 'Projects', icon: FolderSimpleIcon, context: 'window', fits: ['sidebar'], default: 'sidebar',
-      component: ProjectsSidebar, useSteps,
+      component: ProjectsSidebar, useSteps, useCovers,
     })
     // The first project made (here or on another machine, in any window): the sidebar comes up.
     superego.on('project.created', ({ first }) => {
@@ -81,10 +82,15 @@ function useSteps(): SidebarSteps {
   return useMemo(() => sidebarSteps(rows, more, selection), [rows, more, selection?.machine, selection?.thread])
 }
 
+/** The threads whose unread this marks itself, while it shows: every project's (its row's word), not those outside. */
+function useCovers() {
+  const { rows } = useRows()
+  return useMemo(() => rows.flatMap((row) => row.threads.map(({ machine, thread }) => ({ machine, thread: thread.id }))), [rows])
+}
+
 function ProjectsSidebar() {
   const { sources, ready, rows, outside, more } = useRows()
   const sort = sortStore.use()
-  const [kept, setKept] = useLocalState<Kept>('projects-sidebar.kept', {}, { shared: true })
   const [problem, setProblem] = useState<string>()
   const failed = (doing: string) => (error: unknown) => {
     console.error(`projects-sidebar: ${doing}`, error)
@@ -97,7 +103,7 @@ function ProjectsSidebar() {
       {!ready ? null : rows.length === 0 ? <Empty sources={sources} /> : (
         <List className="psb-list">
           {rows.map((row) => (
-            <Row key={row.id} row={row} more={more === row.id} kept={kept[row.id]} failed={failed} onSaid={(tone) => setKept((was) => keep(was, row.id, row.open, tone))} />
+            <Row key={row.id} row={row} more={more === row.id} failed={failed} />
           ))}
         </List>
       )}
@@ -133,25 +139,23 @@ function Head({ sort, onSort }: { sort: Sort; onSort(sort: Sort): void }) {
   )
 }
 
-type RowProps = { row: ProjectRow; more: boolean; kept: Kept[string] | undefined; failed(doing: string): (error: unknown) => void; onSaid(tone: Tone): void }
+type RowProps = { row: ProjectRow; more: boolean; failed(doing: string): (error: unknown) => void }
 
-/** A project's row: with a lead, what it says; without, "no lead yet". */
+/** A project's row: its word from its threads' unread and its lead's board (`wordOf`). */
 function Row(props: RowProps) {
-  return props.row.lead ? <LedRow {...props} lead={props.row.lead} /> : <ProjectLines {...props} word={{ tone: 'none', text: 'no lead yet' }} />
-}
-
-/** A project with a lead: its word from the lead's thread, its lanes, its asks and its board. */
-function LedRow(props: RowProps & { lead: At }) {
-  const { row, lead, kept, onSaid } = props
-  const machine = useMachines().find((m) => m.id === lead.machine)
-  const asks = useThreadAsks(lead.machine, lead.thread.id)
-  const board = useValue<BoardSays>(lead.thread.profile?.name === LEAD_PROFILE ? machine : undefined, BOARD, { scope: lead.thread.id })
-  const word = toneOf(lead.thread, row.lanes, asks.length, board)
-  useEffect(() => onSaid(word.tone), [word.tone, row.open])
-  return <ProjectLines {...props} word={shown(word, kept)} />
+  const { row } = props
+  const lead = row.lead
+  const machine = useMachines().find((m) => m.id === lead?.machine)
+  const board = useValue<BoardSays>(lead?.thread.profile?.name === LEAD_PROFILE ? machine : undefined, BOARD, lead ? { scope: lead.thread.id } : {})
+  const { selection } = useSelection()
+  const word = wordOf({ leads: lead ? [lead] : [], threads: row.threads }, [board], selection)
+  return <ProjectLines {...props} word={word} />
 }
 
 const SHAPE: Partial<Record<Tone, GlyphShape>> = { blocked: 'question', working: 'working', done: 'done' }
+
+/** The shapes an other thread's row marks before its title, as the Threads list does: those that want a look, and working. */
+const MARKED = new Set(['working', 'done', 'question', 'permission', 'error'])
 
 /** The two lines, and under the open project its other threads. */
 function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
@@ -197,8 +201,9 @@ function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
       </ListItem>
       {others.map((other) => (
         <ListItem key={`${other.machine}/${other.thread.id}`} className="psb-other" selected={lit(other)}
+          leading={MARKED.has(statusShape(other.thread.status, other.thread.quiet)) ? <StatusGlyph status={other.thread.status} quiet={other.thread.quiet} /> : undefined}
           onClick={() => select({ machine: other.machine, thread: other.thread.id })} trailing={ago(other.thread.activeAt)}>
-          <span className="psb-other__title">{other.thread.title}</span>
+          <span className={`psb-other__title ${unread(other.thread) ? 'is-unread' : ''}`}>{other.thread.title}</span>
         </ListItem>
       ))}
       {hidden > 0 && <ListItem className="psb-other psb-more" onClick={() => moreStore.set(row.id)}>{hidden} more</ListItem>}
@@ -233,15 +238,23 @@ function Empty({ sources }: { sources: readonly Source[] }) {
   )
 }
 
-/** The foot, kept in view: the threads outside any project, and a way to them (Threads). */
-function Foot({ outside }: { outside: number }) {
+/**
+ * The foot, kept in view: the top-level threads outside any project and how many of them are unread, marked as the
+ * most pressing one is; and a way to them (Threads).
+ */
+function Foot({ outside }: { outside: readonly At[] }) {
   const { showSection } = useShell()
-  if (!outside) return null
+  const { selection } = useSelection()
+  const { count, unread, shape } = footOf(outside, selection)
+  if (!count) return null
   return (
     <div className="psb-foot">
       <button type="button" className="psb-foot__button" onClick={() => showSection(THREADS)}>
         <ChatsIcon size={14} aria-hidden />
-        <span>{outside} non-project {outside === 1 ? 'thread' : 'threads'} open</span>
+        <span className="psb-foot__text">
+          <span className="psb-foot__count">{count} outside projects</span>
+          {shape && <span className={`psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
+        </span>
         <ArrowRightIcon className="psb-foot__arrow" size={12} aria-hidden />
       </button>
     </div>
