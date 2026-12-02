@@ -5,7 +5,7 @@
 // beside the thread; an extension's thing as its source says (`<kind>:<id>` by default, for its space or link to open).
 import { call, defineUiExtension, has, mentionHref, type Completion, type ComposerWhere, type MentionSource } from '@superego/app/ui'
 import { FileIcon, StatusGlyph } from '@superego/ui'
-import { mentionAt, offers, scopeOf, type Offer, type SourceItems } from './complete.ts'
+import { mentionAt, offers, scopeOf, threadDetail, type Offer, type SourceItems } from './complete.ts'
 import { createLookup } from './sources.ts'
 import { about, mentionLinks, sentMentions, type SentMention } from './shared.ts'
 
@@ -74,9 +74,7 @@ export default defineUiExtension({
         const detail = offer.item.detail ?? source?.title
         return { label: offer.item.label, ...(detail ? { detail } : {}), ...(icon ? { icon } : {}), insert: offer.insert }
       }
-      // Where it is, where that isn't this thread's project.
-      const { project } = offer.thread
-      const detail = offer.machine.id !== where.machine.id ? `${project.name} on ${offer.machine.label}` : project.root !== (where.thread?.project.root ?? where.cwd) ? project.name : undefined
+      const detail = threadDetail(offer, { machine: where.machine.id, root: where.thread?.project.root ?? where.cwd })
       return {
         label: offer.thread.title,
         ...(detail ? { detail } : {}),

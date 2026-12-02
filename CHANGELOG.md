@@ -6,6 +6,8 @@
 - **Projects sidebar.** Pick a project and talk to its lead; the Threads sidebar is a click away. It comes up the first time you make a project, and a new project starts its lead right away (Settings → Projects sidebar turns that off).
 - **Lead.** A profile that runs your work through parallel threads and keeps a board of the plan, your decisions and reports. Pick it in New thread or make it your default; set how many lanes run at once, and as which profile, in Settings → Lead.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
+- A new project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
+- Mentioning a thread with @ shows its profile beside its title, so a project's lead and another thread of the same name are told apart.
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
 - A project is one project on all your machines: a checkout elsewhere joins it by its committed `.superego/project.json`, or by the same git remote (not a fork's), and a rename, icon or setting reaches every machine. Undo a join from its heading's right-click or `superego project unjoin`.
 - Add a folder on another machine to a project: `superego project path add <dir> -m <machine>`.

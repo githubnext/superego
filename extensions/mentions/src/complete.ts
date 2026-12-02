@@ -19,6 +19,18 @@ export type Offer =
   | { kind: 'file'; path: string; insert: string }
   | { kind: 'other'; type: string; item: MentionItem; insert: string }
 
+/**
+ * What a thread's row says beside its title: its profile, unless it's the one named `default` (what threads start with
+ * unless one's picked), so two threads of one title (a project's lead and another named after it) are told apart; then
+ * where it is, where that isn't where the composer is (`here`: its machine and its project's root, or the folder of a
+ * thread yet to start): its project, and the machine when that's another.
+ */
+export function threadDetail({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }, here: { machine: string; root: string }): string | undefined {
+  const { project, profile } = thread
+  const place = machine.id !== here.machine ? `${project.name} on ${machine.label}` : project.root !== here.root ? project.name : undefined
+  return [profile && profile.name !== 'default' ? profile.name : undefined, place].filter(Boolean).join(' · ') || undefined
+}
+
 /** What a source of an extension's things answered for the word: its items, and whether they were searched for (each a match). */
 export type SourceItems = { kind: string; items: readonly MentionItem[]; searched?: boolean }
 

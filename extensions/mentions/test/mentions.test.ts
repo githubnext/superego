@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MachineEntry, MentionItem, ThreadInfo } from '@superego/app/ui'
 import { mentionHref, mentionRef } from '@superego/protocol'
-import { MAX_MENTIONS, mentionAt, offers, scopeOf, type Offer } from '../src/complete.ts'
+import { MAX_MENTIONS, mentionAt, offers, scopeOf, threadDetail, type Offer } from '../src/complete.ts'
 import { fileRef, mentionLinks, mentionsBlock, mentionsIn, otherLine, sentMentions } from '../src/shared.ts'
 
 /** An offer as a line: what it is, and what taking it writes. */
@@ -69,6 +69,22 @@ describe('what a mention offers', () => {
     expect(named.map((o) => o.insert)).toEqual(['@thread:m-9/7 '])
     expect(fileRef('notes/my plan.md')).toBe('@"notes/my plan.md"')
     expect(fileRef('src/a.ts')).toBe('@src/a.ts')
+  })
+})
+
+describe("what a thread's row says beside its title", () => {
+  const lead = { ...thread('1', 'Site', 0), profile: { name: 'lead', scope: 'user', dir: '/p/lead' } } satisfies ThreadInfo
+  const plain = { ...thread('2', 'Site', 0), profile: { name: 'default', scope: 'user', dir: '/p/default' } } satisfies ThreadInfo
+  const here = { machine: 'local', root: '/work' }
+  it('its profile, unless it is the default, so threads of one title are told apart', () => {
+    expect(threadDetail({ machine: local, thread: lead }, here)).toBe('lead')
+    expect(threadDetail({ machine: local, thread: plain }, here)).toBeUndefined()
+    expect(threadDetail({ machine: local, thread: thread('3', 'Site', 0) }, here)).toBeUndefined()
+  })
+  it('then its project, where that is not here, and its machine, where that is another', () => {
+    expect(threadDetail({ machine: local, thread: lead }, { machine: 'local', root: '/elsewhere' })).toBe('lead · work')
+    expect(threadDetail({ machine: box, thread: lead }, here)).toBe('lead · work on workbox')
+    expect(threadDetail({ machine: box, thread: plain }, here)).toBe('work on workbox')
   })
 })
 
