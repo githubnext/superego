@@ -311,4 +311,28 @@ export default async function session(t, s) {
   t.key('2', ['control'])
   await t.until(`${sent}.some((t) => t.includes('Commit this') && !t.includes('['))`, 'ctrl+2 sent the second suggestion')
   if (await t.run(`${sent}.length`) !== 2) t.fail(`ctrl+3 or ctrl+2 sent more: ${await t.run(`${sent}.join(' | ')`)}`)
+
+  // Clicked, one is sent at once.
+  const sentOnly = (text) => `${sent}.filter((t) => t.includes(${JSON.stringify(text)}) && !t.includes('[')).length`
+  await t.call('thread.send', { thread: suggesting, text: 'next? ["Lint it", "Ship it"]' })
+  await t.until(`document.querySelectorAll('.suggestions__item').length === 2 && document.querySelector('.suggestions__item')?.textContent.endsWith('Lint it')`, 'new suggestions')
+  await t.run(`[...document.querySelectorAll('.suggestions__item')].find((b) => b.textContent.endsWith('Ship it')).classList.add('smoke-ship')`)
+  await t.mouse('.smoke-ship')
+  await t.until(`${sentOnly('Ship it')} === 1`, 'a clicked suggestion sent')
+  // Right-clicked: Edit before sending puts it in the box, unsent; Send sends it.
+  await t.call('thread.send', { thread: suggesting, text: 'next? ["Bump the version", "Tag it"]' })
+  await t.until(`document.querySelectorAll('.suggestions__item').length === 2 && document.querySelector('.suggestions__item')?.textContent.endsWith('Bump the version')`, 'more suggestions')
+  const menu = `[...document.querySelectorAll('.superego-menu .superego-menu__item')].map((i) => i.textContent).join('|')`
+  await t.mouse('.suggestions__item', { button: 'right' })
+  await t.until(`${menu} === 'Send|Edit before sending'`, "a suggestion's menu on a right-click")
+  await t.click('.superego-menu__item', 'Edit before sending')
+  await t.until(`document.querySelector('[data-column="thread"] .composer textarea')?.value === 'Bump the version'`, 'Edit before sending filled the box')
+  if (await t.run(sentOnly('Bump the version'))) t.fail('Edit before sending sent it')
+  await t.run(`(() => { const ta = document.querySelector('[data-column="thread"] .composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await t.until(`document.querySelectorAll('.suggestions__item').length === 2`, 'suggestions back with the box empty')
+  await t.run(`[...document.querySelectorAll('.suggestions__item')].find((b) => b.textContent.endsWith('Tag it')).classList.add('smoke-tag')`)
+  await t.mouse('.smoke-tag', { button: 'right' })
+  await t.until(`${menu} === 'Send|Edit before sending'`, "the other suggestion's menu")
+  await t.click('.superego-menu__item', 'Send')
+  await t.until(`${sentOnly('Tag it')} === 1`, 'Send in the menu sent it')
 }

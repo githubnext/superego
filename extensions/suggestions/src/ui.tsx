@@ -1,11 +1,11 @@
-// suggestions, UI half: what you might send next, numbered, over the composer once the agent has answered. Picking one
-// puts it in the composer to change; in the empty composer ←/→ pick one, ⏎ sends it and ⇥ puts it in the box. ⌃1–⌃9
+// suggestions, UI half: what you might send next, numbered, over the composer once the agent has answered. Clicking one
+// sends it; right-clicking one offers to send it or to put it in the composer to change first. In the empty composer ←/→ pick one, ⏎ sends it and ⇥ puts it in the box. ⌃1–⌃9
 // send the one with that number, wherever the focus is in the thread. One that runs a skill shows the skill's name as
 // its chip does, its description as the tooltip.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { defineUiExtension, keyLabel, useComposer, useValue, type MachineEntry } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
-import { SparkleIcon } from '@superego/ui'
+import { ContextMenu, Menu, SparkleIcon } from '@superego/ui'
 import { about, NEXT, type Suggested } from './shared.ts'
 import './styles.css'
 
@@ -46,19 +46,27 @@ function Suggestions({ machine, thread }: { machine: MachineEntry; thread: Threa
   }, [shown.length > 0, offered])
   useEffect(() => {
     if (composer.picked === undefined) return
-    row.current?.children[composer.picked]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    row.current?.querySelectorAll('.suggestions__item')[composer.picked]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [composer.picked])
   if (!shown.length) return null
   return (
     <div className="suggestions" aria-label="Suggestions" ref={row}>
       {shown.map(({ text, skill }, index) => (
-        <button key={text} type="button" className={`suggestions__item ${index === composer.picked ? 'is-picked' : ''}`} title={skill?.description}
-          aria-keyshortcuts={index < 9 ? `Control+${index + 1}` : undefined} onClick={() => composer.fill(text)}>
-          {index < 9 && <span className="suggestions__key" aria-hidden>{keyLabel(`ctrl+${index + 1}`)}</span>}
-          {skill
-            ? <><span className="suggestions__skill" aria-label={`$${skill.name}`}><SparkleIcon size={12} weight="fill" aria-hidden />{skill.name}</span>{text.slice(skill.name.length + 1)}</>
-            : text}
-        </button>
+        <ContextMenu.Root key={text}>
+          <ContextMenu.Trigger>
+            <button type="button" className={`suggestions__item ${index === composer.picked ? 'is-picked' : ''}`} title={skill?.description}
+              aria-keyshortcuts={index < 9 ? `Control+${index + 1}` : undefined} onClick={() => composer.send(text)}>
+              {index < 9 && <span className="suggestions__key" aria-hidden>{keyLabel(`ctrl+${index + 1}`)}</span>}
+              {skill
+                ? <><span className="suggestions__skill" aria-label={`$${skill.name}`}><SparkleIcon size={12} weight="fill" aria-hidden />{skill.name}</span>{text.slice(skill.name.length + 1)}</>
+                : text}
+            </button>
+          </ContextMenu.Trigger>
+          <ContextMenu.Popup>
+            <Menu.Item onClick={() => composer.send(text)}>Send</Menu.Item>
+            <Menu.Item onClick={() => composer.fill(text)}>Edit before sending</Menu.Item>
+          </ContextMenu.Popup>
+        </ContextMenu.Root>
       ))}
     </div>
   )

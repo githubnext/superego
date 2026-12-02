@@ -72,12 +72,12 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await submit(idle, 'What next? ["Run the tests", "/commit the date fix", "Write a test for a row dated on the first of a month in summer time, and check the Nordea export too"]')
   await until(`${state(idle)}.then((s) => s === 'done')`, 'idle thread answered')
   await open('Dates land a day early')
-  await until(`document.querySelectorAll('.suggestions__item').length === 3 && Boolean(document.querySelector('.suggestions__item:nth-child(2) .suggestions__skill'))`, 'suggestions, one a skill')
+  await until(`document.querySelectorAll('.suggestions__item').length === 3 && Boolean(document.querySelector('.superego-context:nth-child(2) > .suggestions__item .suggestions__skill'))`, 'suggestions, one a skill')
   await both('idle-suggestions')
   // One hovered, the transcript scrolled to run behind them: the pill stays solid over it.
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
-    await t.hover('.suggestions__item:nth-child(2)')
+    await t.hover('.superego-context:nth-child(2) > .suggestions__item')
     await run(`document.querySelectorAll('.thread__scroll').forEach((el) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true })))`)
     await run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 150 })`)
     await until(`Boolean(document.querySelector('.suggestions__item:hover'))`, 'a suggestion hovered')

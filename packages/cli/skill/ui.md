@@ -387,7 +387,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `HeaderChip`, `ThreadBadge`, `Chip`, `RailButton` | for slots (`RailButton`: bundled extensions' rail) |
 | Phosphor icons | `ArchiveIcon`, … |
 
-**Others:** `useComposer()` (the message box); `useComposerClaim({ placeholder, submit })` (take it over while
+**Others:** `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
 something waits on the user); `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go
 with the next message; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;
 `shared`: every window); `useShortcut(actionId, machine?)` (its key's label; `machine` for one of a machine's actions, API ^5.32); `score` (fuzzy matching);

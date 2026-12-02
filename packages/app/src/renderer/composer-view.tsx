@@ -52,6 +52,8 @@ export type Composer = {
   text: string
   /** Replace what's typed with `text`, ready to send or change. */
   fill(text: string): void
+  /** Send `text` now, as if typed and sent: a command runs, what's attached goes with it, and it comes back if it fails. */
+  send(text: string): void
   /**
    * Offer `messages` in the empty composer: ←/→ pick one (shown as the placeholder), ⏎ sends it, ⇥ puts it in the box
    * to change. ⌃1–⌃9 send the first nine, from the prompt or anywhere else in the thread's view. Undefined (or none)
@@ -61,7 +63,7 @@ export type Composer = {
   /** Which offered message is picked, while the composer offers them. */
   picked: number | undefined
 }
-const ComposerContext = createContext<Composer>({ text: '', fill() {}, suggest() {}, picked: undefined })
+const ComposerContext = createContext<Composer>({ text: '', fill() {}, send() {}, suggest() {}, picked: undefined })
 
 /** The composer of the thread this is drawn above. */
 export const useComposer = () => useContext(ComposerContext)
@@ -181,12 +183,15 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   // ⏎ sends what's suggested; under a finger there's no ⏎ to press (the suggestion's chip is tapped), so no hint of it.
   const finger = useUnderFinger()
   const suggest = useCallback((messages: string[] | undefined) => setOffers({ messages: messages ?? [], picked: 0 }), [])
+  // The latest `send` (set once it's defined below), for what's handed out earlier: the composer, the ⌃1–⌃9 keys.
+  const sendRef = useRef<typeof send>(null!)
   const composer = useMemo<Composer>(() => ({
     text,
     fill(next) {
       setText(next)
       requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length) })
     },
+    send(next) { void sendRef.current('steer', next) },
     suggest,
     picked: offering ? offers.picked : undefined,
   }), [text, setText, suggest, offering, offers.picked])
@@ -262,9 +267,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       setError(error as { kind?: string; message: string })
     }
   }
-  // ⌃1–⌃9 send that offer, wherever the focus is in this thread's view (its column and the panes beside it).
-  const sendRef = useRef(send)
   sendRef.current = send
+  // ⌃1–⌃9 send that offer, wherever the focus is in this thread's view (its column and the panes beside it).
   const numbered = offering ? offers.messages : undefined
   useEffect(() => {
     if (!numbered) return

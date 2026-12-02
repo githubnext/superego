@@ -173,11 +173,12 @@ import type { ExtensionAbout } from './app.ts'
  * (`MessageOrigin`), and a message from another thread or an extension shows folded to a line, unless a reader takes
  * its words whole, and leaves out the `From [title](thread:<id>):` line signing one sent with `from`. A pane's column
  * holding the focus passes it on to what the pane marks `data-focus` once that's drawn.
+ * 5.44: the UI half's `useComposer().send(text)` sends `text` now, as the composer sends what's typed.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.43.0'
+export const EXTENSION_API = '5.44.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
