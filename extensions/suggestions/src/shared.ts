@@ -7,6 +7,9 @@ export const NEXT = 'suggestions.next'
 /** A message the user might send next, as they'd type it; `skill`: the skill it runs (it opens with `$name`). */
 export type Suggestion = { text: string; skill?: { name: string; description: string } }
 
+/** The composer's command that archives the thread: a suggestion sends it as it is, and its chip shows it as a word. */
+export const ARCHIVE = '/archive'
+
 /** What a thread's user might send next, after its last answer. */
 export type Suggested = { prompts: Suggestion[] }
 

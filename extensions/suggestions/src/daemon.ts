@@ -1,11 +1,20 @@
 // suggestions, daemon half: when a run answers, a quick side call (`superego.complete`: the Quick model, else a light
-// one of the thread's provider) guesses what the user might send next, published for the UI to offer. The machine's skills (the skills extension's `skills.list`) go with the ask, for
-// one suggestion to run a skill when it fits. Anything the thread does next takes the suggestions away.
+// one of the thread's provider) guesses what the user might send next, published for the UI to offer. The machine's
+// skills (the skills extension's `skills.list`) go with the ask, for one suggestion to run a skill when it fits, and so
+// does the thread's state now: its git work, its workers, tasks, schedules and pull requests, each from the extension
+// that knows when it's on. Anything the thread does next takes the suggestions away.
 import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable'
 import { defineDaemonExtension } from '@superego/daemon'
-import { NOTE_ENTRY, RpcError } from '@superego/protocol'
+import { NOTE_ENTRY, RpcError, type ThreadInfo } from '@superego/protocol'
 import { about, NEXT, type Suggested } from './shared.ts'
-import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type Message, type SkillInfo } from './suggest.ts'
+import { gitState } from './state.ts'
+import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type Context, type Message, type SkillInfo, type ThreadState } from './suggest.ts'
+
+/** A wait in words, by the minute: "12m", "2h 5m". */
+const minutes = (ms: number) => {
+  const m = Math.max(0, Math.round(ms / 60_000))
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`
+}
 
 export default defineDaemonExtension({
   ...about,
@@ -29,6 +38,37 @@ export default defineDaemonExtension({
         console.error('suggestions: listing skills:', error)
         return []
       }
+    }
+    // Whether an extension is on for `thread`: on here, and not one it goes without.
+    const on = (name: string, thread: ThreadInfo) => superego.extensions().some((e) => e.name === name && e.on) && !thread.without?.includes(name)
+    // What another extension knows of the thread, if it's on: best effort, as the suggestions are worth offering without.
+    const fromExtension = async <T>(name: string, thread: ThreadInfo, method: string, params: Record<string, unknown>): Promise<T | undefined> => {
+      if (!on(name, thread)) return undefined
+      try { return await superego.call(method, params as never) as T } catch (error) {
+        console.error(`suggestions: ${method} for thread ${thread.id}:`, error)
+        return undefined
+      }
+    }
+    // The thread's state now (`ThreadState`), and the commands its composer has.
+    const contextOf = async (info: ThreadInfo): Promise<Context> => {
+      const [git, tree, children, processes, schedules] = await Promise.all([
+        gitState(info.cwd),
+        fromExtension<{ ahead: number; merged: boolean; removed: boolean } | null>('worktrees', info, 'worktrees.status', { thread: info.id }),
+        superego.threads.list().catch((error: unknown) => { console.error('suggestions: listing threads:', error); return [] as ThreadInfo[] }),
+        fromExtension<{ name?: string; command: string; kind: string; state: string }[]>('processes', info, 'processes.list', { thread: info.id }),
+        fromExtension<{ label: string; next: number | null }[]>('schedules', info, 'schedules.list', { thread: info.id }),
+      ])
+      const github = info.facts?.github as { prs?: { number: number; state?: string; checks?: string }[] } | undefined
+      const state: ThreadState = {
+        ...git,
+        ...(tree && !tree.removed && !tree.merged && tree.ahead > 0 ? { unmerged: tree.ahead } : {}),
+        workers: children.filter((child) => child.parent === info.id && child.status.state === 'working').map((child) => child.title),
+        // Tasks only: a server (a dev server) runs on by design, and says nothing about the work being done.
+        tasks: (processes ?? []).filter((p) => p.kind === 'task' && ['starting', 'running', 'stopping'].includes(p.state)).map((p) => p.name ?? p.command),
+        schedules: (schedules ?? []).filter((s) => s.next !== null).map((s) => `${s.label} in ${minutes(s.next! - Date.now())}`),
+        prs: (github?.prs ?? []).slice(0, 3).map((pr) => `#${pr.number} ${pr.state ?? 'open'}${pr.checks && pr.checks !== 'none' ? `, checks ${pr.checks}` : ''}`),
+      }
+      return { state, commands: { archive: !info.hidden && !info.archived, schedule: on('schedules', info) } }
     }
     // A thread's own conversation; not a subagent's.
     const threadOf = (conversationId: number) => {
@@ -57,20 +97,26 @@ export default defineDaemonExtension({
             return ((entry.model ?? []) as readonly Message[]).map((message) => by && message.role === 'user' ? { ...message, by } : message)
           }))
           if (!transcript || ask.signal.aborted) return undefined
-          const skills = offeredSkills(await listSkills(), transcript)
-          const { systemPrompt, prompt } = requestOf(transcript, skills)
-          // Not awaited: the run ends now, and the suggestions follow when they come. Cut off as the thread moves on,
-          // or this extension is torn down.
-          void superego.complete({ thread, tier: 'quick', system: systemPrompt, prompt, maxTokens: 300, timeout: 30_000, signal: ask.signal }).then((reply) => {
+          // Not awaited: the run ends now, and the suggestions follow when they come (the thread's state gathered, then
+          // the model asked). Cut off as the thread moves on, or this extension is torn down.
+          void (async () => {
+            const [listed, around] = await Promise.all([listSkills(), superego.threads.get(thread).then(contextOf)])
+            // Moved on, or torn down (the daemon closing) while the state was gathered: nothing to ask.
+            if (ask.signal.aborted || superego.signal.aborted) return
+            const skills = offeredSkills(listed, transcript)
+            const { systemPrompt, prompt } = requestOf(transcript, skills, around)
+            const reply = await superego.complete({ thread, tier: 'quick', system: systemPrompt, prompt, maxTokens: 300, timeout: 30_000, signal: ask.signal })
             if (asks.get(thread) !== ask) return
             asks.delete(thread)
-            const prompts = suggestionsOf(reply.text, skills.map(({ skill }) => skill))
+            const prompts = suggestionsOf(reply.text, skills.map(({ skill }) => skill), around)
             if (prompts.length) next.set(thread, { prompts })
-          }, (error: unknown) => {
+          })().catch((error: unknown) => {
             if (asks.get(thread) === ask) asks.delete(thread)
             // Expected, and nothing to tell: the thread moved on or we were torn down (cancelled), nothing is signed in
             // (no_model), or its model is a test's script (scripted), which a side call would throw off.
             if (error instanceof RpcError && ['cancelled', 'no_model', 'scripted'].includes(error.kind)) return
+            // Torn down mid-way: whatever failed with it, nothing is waiting on these.
+            if (superego.signal.aborted) return
             // Else logged: suggestions are a nicety, so a failure is no suggestions in the window, and the thread's own
             // turns say what's wrong with its provider.
             console.error(`suggestions: asking for thread ${thread}'s:`, error)

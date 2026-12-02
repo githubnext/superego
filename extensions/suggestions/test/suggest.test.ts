@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest'
-import { offeredSkills, promptsOf, requestOf, SKILLS_BUDGET, SKILLS_MAX, suggestionsOf, SYSTEM, transcriptOf } from '../src/suggest.ts'
+import { gitStateOf } from '../src/state.ts'
+import { offeredSkills, promptsOf, requestOf, SKILLS_BUDGET, SKILLS_MAX, stateLine, suggestionsOf, systemOf, transcriptOf, type Context } from '../src/suggest.ts'
+
+/** A thread with both commands, its state unknown. */
+const ALL: Context = { commands: { archive: true, schedule: true } }
 
 it('reads the conversation as who said what, from the end, the last turn\'s steps named before its answer', () => {
   expect(transcriptOf([
@@ -44,13 +48,37 @@ it('tells the model the skills in a line each, their first sentence, leaving out
   ], '')
   expect(offered.map(({ line }) => line)).toEqual(['commit: Write git commit messages.', expect.stringMatching(/^wordy: Does many things .{40,}…$/)])
   expect(offered[1]!.line.length).toBeLessThan(100)
-  const { systemPrompt, prompt } = requestOf('User: hi', offered)
+  const { systemPrompt, prompt } = requestOf('User: hi', offered, ALL)
   expect(prompt).toMatch(/^<conversation>\nUser: hi\n<\/conversation>\n\n/)
-  expect(systemPrompt.startsWith(SYSTEM)).toBe(true)
   expect(systemPrompt).toContain('\ncommit: Write git commit messages.\nwordy: Does')
+  expect(systemPrompt).toContain('"$ship"')
   expect(systemPrompt).not.toContain('secret')
   // No skills, no word of them.
-  expect(requestOf('User: hi', []).systemPrompt).toBe(SYSTEM)
+  expect(requestOf('User: hi', [], ALL).systemPrompt).toBe(systemOf(ALL))
+  expect(systemOf(ALL)).not.toMatch(/\$ship|run a skill/)
+})
+
+it('tells the model only of the commands the thread has', () => {
+  expect(systemOf(ALL)).toContain('"/archive"')
+  expect(systemOf(ALL)).toContain('/schedule in')
+  const none = systemOf({ commands: { archive: false, schedule: false } })
+  expect(none).not.toContain('/archive')
+  expect(none).not.toContain('/schedule')
+})
+
+it('says the thread\'s state in a line after the conversation', () => {
+  expect(stateLine({ branch: 'main', uncommitted: 3, unpushed: 1, workers: ['Date fix'], tasks: ['tests'], schedules: ['Check CI in 12m'], prs: ['#412 open, checks pending'] }))
+    .toBe('3 files changed, not committed; 1 commit not pushed; worker "Date fix" working; task "tests" running; scheduled: Check CI in 12m; PR #412 open, checks pending')
+  expect(stateLine({ branch: 'main', uncommitted: 0, unpushed: 0, workers: [], tasks: [], schedules: [], prs: [] })).toBe('all work committed and pushed')
+  expect(stateLine({ workers: [], tasks: [] })).toBeUndefined()
+  expect(requestOf('User: hi', [], { ...ALL, state: { branch: 'b', unmerged: 2 } }).prompt).toContain('\nState now: 2 commits on its branch not merged.\n')
+  expect(requestOf('User: hi', [], ALL).prompt).not.toContain('State')
+})
+
+it('reads git\'s status: the branch, what isn\'t committed, and what the upstream hasn\'t', () => {
+  expect(gitStateOf('# branch.oid 1\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -0\n1 .M N... 1 2 3 a b x.ts\n? new.ts\n')).toEqual({ branch: 'main', uncommitted: 2, unpushed: 2 })
+  // No upstream: what isn't pushed is unknown.
+  expect(gitStateOf('# branch.oid 1\n# branch.head topic\n')).toEqual({ branch: 'topic', uncommitted: 0 })
 })
 
 it('keeps the skills within their budget, those the conversation brings up first', () => {
@@ -66,14 +94,23 @@ it('keeps the skills within their budget, those the conversation brings up first
 
 it('keeps one suggestion that runs a skill it was told of, as $name, and drops any naming another', () => {
   const skills = [skill('commit', 'Write  commit\nmessages.'), skill('pr', 'Pull requests.')]
-  expect(suggestionsOf('["/commit", "$pr draft for the date fix", "Run the tests"]', skills)).toEqual([
+  expect(suggestionsOf('["/commit", "$pr draft for the date fix", "Run the tests"]', skills, ALL)).toEqual([
     { text: '$commit', skill: { name: 'commit', description: 'Write commit messages.' } },
     { text: 'Run the tests' },
   ])
-  expect(suggestionsOf('["$made-up do it", "/skill:pr draft.", "$commit."]', skills)).toEqual([
+  expect(suggestionsOf('["$made-up do it", "/skill:pr draft.", "$commit."]', skills, ALL)).toEqual([
     { text: '$pr draft.', skill: { name: 'pr', description: 'Pull requests.' } },
   ])
-  expect(suggestionsOf('["/tmp is full", "a", "b", "c", "d"]', [])).toEqual([{ text: 'a' }, { text: 'b' }, { text: 'c' }])
+  expect(suggestionsOf('["/tmp is full", "a", "b", "c", "d"]', [], ALL)).toEqual([{ text: 'a' }, { text: 'b' }, { text: 'c' }])
   // The composer's own commands go as they are.
-  expect(suggestionsOf('["/archive", "/schedule in 10m check the deploy", "/schedule"]', [])).toEqual([{ text: '/archive' }, { text: '/schedule in 10m check the deploy' }])
+  expect(suggestionsOf('["/archive", "/schedule in 10m check the deploy", "/schedule"]', [], ALL)).toEqual([{ text: '/archive' }, { text: '/schedule in 10m check the deploy' }])
+})
+
+it('never offers a command the thread hasn\'t, nor /archive while its work isn\'t landed', () => {
+  const reply = '{"moment": "finished", "suggestions": ["/schedule in 10m check the deploy"]}'
+  expect(suggestionsOf(reply, [], { commands: { archive: false, schedule: false } })).toEqual([])
+  for (const state of [{ uncommitted: 1 }, { unpushed: 2 }, { unmerged: 1 }]) {
+    expect(suggestionsOf(reply, [], { ...ALL, state: { branch: 'b', ...state } })).toEqual([{ text: '/schedule in 10m check the deploy' }])
+  }
+  expect(suggestionsOf(reply, [], { ...ALL, state: { branch: 'b', uncommitted: 0, unpushed: 0 } })[0]).toEqual({ text: '/archive' })
 })

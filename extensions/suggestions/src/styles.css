@@ -15,3 +15,6 @@
 /* A skill it runs: its name as the composer's skill chip has it, the sparkle in the accent. */
 .suggestions__skill { color: var(--superego-text); }
 .suggestions__skill svg { color: var(--superego-accent); vertical-align: -1px; margin-right: 3px; }
+/* A composer command it runs (/archive): its icon and a word, as the skill's chip. */
+.suggestions__command { color: var(--superego-text); }
+.suggestions__command svg { vertical-align: -1px; margin-right: 4px; }

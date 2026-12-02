@@ -1,12 +1,12 @@
 // suggestions, UI half: what you might send next, numbered, over the composer once the agent has answered. Clicking one
 // sends it; right-clicking one offers to send it or to put it in the composer to change first. In the empty composer ←/→ pick one, ⏎ sends it and ⇥ puts it in the box. ⌃1–⌃9
 // send the one with that number, wherever the focus is in the thread. One that runs a skill shows the skill's name as
-// its chip does, its description as the tooltip.
+// its chip does, its description as the tooltip; `/archive` shows as Archive, with its icon.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { defineUiExtension, keyLabel, useComposer, useValue, type MachineEntry } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
-import { ContextMenu, Menu, SparkleIcon } from '@superego/ui'
-import { about, NEXT, type Suggested } from './shared.ts'
+import { ArchiveIcon, ContextMenu, Menu, SparkleIcon } from '@superego/ui'
+import { about, ARCHIVE, NEXT, type Suggested } from './shared.ts'
 import './styles.css'
 
 export default defineUiExtension({
@@ -54,12 +54,14 @@ function Suggestions({ machine, thread }: { machine: MachineEntry; thread: Threa
       {shown.map(({ text, skill }, index) => (
         <ContextMenu.Root key={text}>
           <ContextMenu.Trigger>
-            <button type="button" className={`suggestions__item ${index === composer.picked ? 'is-picked' : ''}`} title={skill?.description}
+            <button type="button" className={`suggestions__item ${index === composer.picked ? 'is-picked' : ''}`} title={skill?.description ?? (text === ARCHIVE ? 'Archive this thread' : undefined)}
               aria-keyshortcuts={index < 9 ? `Control+${index + 1}` : undefined} onClick={() => composer.send(text)}>
               {index < 9 && <span className="suggestions__key" aria-hidden>{keyLabel(`ctrl+${index + 1}`)}</span>}
               {skill
                 ? <><span className="suggestions__skill" aria-label={`$${skill.name}`}><SparkleIcon size={12} weight="fill" aria-hidden />{skill.name}</span>{text.slice(skill.name.length + 1)}</>
-                : text}
+                : text === ARCHIVE
+                  ? <span className="suggestions__command" aria-label={ARCHIVE}><ArchiveIcon size={12} aria-hidden />Archive</span>
+                  : text}
             </button>
           </ContextMenu.Trigger>
           <ContextMenu.Popup>

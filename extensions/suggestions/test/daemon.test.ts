@@ -1,5 +1,6 @@
 // suggestions against a real daemon (the echo model): what the user might send next, asked of the thread's model once it
 // answers, and taken away as the thread moves on; one may run a skill of the machine's.
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,6 +48,27 @@ it('suggests one of the machine\'s skills as the composer names it, which sent r
   const sent = entries.at(-1)!.model![0]!.content as { text?: string }[]
   expect(sent[0]!.text).toBe('$commit the date fix')
   expect(sent[1]!.text).toMatch(/^<skill name="commit" [^]*Imperative subjects\./)
+  await daemon.close()
+  await rm(dir, { recursive: true, force: true })
+})
+
+it('never suggests archiving a thread whose folder holds work not committed, and tells the model so', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'superego-suggestions-'))
+  const git = (...args: string[]) => new Promise<void>((done, fail) => execFile('git', ['-C', dir, ...args], (error) => error ? fail(error) : done()))
+  await git('init', '-q')
+  await writeFile(join(dir, 'a.txt'), 'a\n')
+  await git('add', 'a.txt')
+  await git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'a')
+  const daemon = await testDaemon({ extensions: [suggestions], model: 'echo' })
+  const thread = await daemon.thread(undefined, { cwd: dir })
+  const next = await daemon.watch<Suggested | null>(NEXT, { scope: thread.id })
+  await daemon.send(thread.id, '["/archive", "Run the tests"]')
+  expect((await next.until((value) => value !== null, 'the suggestions'))!.prompts).toEqual([{ text: '/archive' }, { text: 'Run the tests' }])
+
+  // A file changed: /archive is dropped, whatever the model says.
+  await writeFile(join(dir, 'a.txt'), 'b\n')
+  await daemon.send(thread.id, '["/archive", "Commit it"]')
+  expect((await next.until((value) => value !== null, 'the suggestions'))!.prompts).toEqual([{ text: 'Commit it' }])
   await daemon.close()
   await rm(dir, { recursive: true, force: true })
 })
