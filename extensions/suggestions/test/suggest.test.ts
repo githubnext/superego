@@ -1,13 +1,30 @@
 import { expect, it } from 'vitest'
 import { offeredSkills, promptsOf, requestOf, SKILLS_BUDGET, SKILLS_MAX, suggestionsOf, SYSTEM, transcriptOf } from '../src/suggest.ts'
 
-it('reads the conversation as who said what, without tool calls, from the end', () => {
+it('reads the conversation as who said what, from the end, the last turn\'s steps named before its answer', () => {
   expect(transcriptOf([
     { role: 'user', content: 'Fix the dates' },
-    { role: 'assistant', content: [{ type: 'toolCall' }, { type: 'text', text: 'Fixed.' }] },
+    { role: 'assistant', content: [{ type: 'toolCall', name: 'bash' }, { type: 'text', text: 'On it.' }] },
     { role: 'toolResult', content: 'ok' },
-  ])).toBe('User: Fix the dates\n\nAgent: Fixed.')
+    { role: 'assistant', content: [{ type: 'toolCall', name: 'bash' }, { type: 'toolCall', name: 'lane_start', arguments: { title: 'Date fix' } }] },
+    { role: 'user', content: 'From [Date fix](thread:2): finished.', by: 'thread-reports' },
+    { role: 'assistant', content: [{ type: 'text', text: 'Fixed.' }] },
+  ])).toBe([
+    'User: Fix the dates', 'Agent: On it.', 'Notice (thread-reports, not the user): From [Date fix](thread:2): finished.',
+    '(Agent\'s steps this turn: bash ×2, lane_start "Date fix")', 'Agent: Fixed.',
+  ].join('\n\n'))
+  // A skill's instructions are left at its name, an attachment at its own.
+  expect(transcriptOf([{ role: 'user', content: '$ship\n<skill name="ship" location="/s/SKILL.md">\nShip it all.\n</skill>' }])).toBe('User: $ship')
+  expect(transcriptOf([{ role: 'user', content: 'This <attachment name="a.png" type="image/png" path="/a.png" />' }])).toBe('User: This [attached a.png]')
   expect(transcriptOf([{ role: 'user', content: 'x'.repeat(50) }], 10)).toBe(`…${'x'.repeat(10)}`)
+})
+
+it('takes the moment and its suggestions: none while the agent is on it or only the user can say, /archive for a finished one', () => {
+  expect(promptsOf('{"moment": "asked", "suggestions": ["Yes, push it", "Yes, push it", "Ok"]}')).toEqual(['Yes, push it'])
+  expect(promptsOf('```json\n{"moment": "busy", "suggestions": ["Open it when it\'s ready"]}\n```')).toEqual([])
+  expect(promptsOf('{"moment": "needs-user", "suggestions": ["Here it is"]}')).toEqual([])
+  expect(promptsOf('{"moment": "finished", "suggestions": []}')).toEqual(['/archive'])
+  expect(promptsOf('{"moment": "finished", "suggestions": ["Looks good, thanks", "/archive"]}')).toEqual(['/archive'])
 })
 
 it('takes the last JSON array of strings in a reply, short and distinct', () => {
@@ -28,12 +45,12 @@ it('tells the model the skills in a line each, their first sentence, leaving out
   expect(offered.map(({ line }) => line)).toEqual(['commit: Write git commit messages.', expect.stringMatching(/^wordy: Does many things .{40,}…$/)])
   expect(offered[1]!.line.length).toBeLessThan(100)
   const { systemPrompt, prompt } = requestOf('User: hi', offered)
-  expect(prompt).toBe('User: hi')
+  expect(prompt).toMatch(/^<conversation>\nUser: hi\n<\/conversation>\n\n/)
   expect(systemPrompt.startsWith(SYSTEM)).toBe(true)
   expect(systemPrompt).toContain('\ncommit: Write git commit messages.\nwordy: Does')
   expect(systemPrompt).not.toContain('secret')
   // No skills, no word of them.
-  expect(requestOf('User: hi', [])).toEqual({ systemPrompt: SYSTEM, prompt: 'User: hi' })
+  expect(requestOf('User: hi', []).systemPrompt).toBe(SYSTEM)
 })
 
 it('keeps the skills within their budget, those the conversation brings up first', () => {
@@ -57,4 +74,6 @@ it('keeps one suggestion that runs a skill it was told of, as $name, and drops a
     { text: '$pr draft.', skill: { name: 'pr', description: 'Pull requests.' } },
   ])
   expect(suggestionsOf('["/tmp is full", "a", "b", "c", "d"]', [])).toEqual([{ text: 'a' }, { text: 'b' }, { text: 'c' }])
+  // The composer's own commands go as they are.
+  expect(suggestionsOf('["/archive", "/schedule in 10m check the deploy", "/schedule"]', [])).toEqual([{ text: '/archive' }, { text: '/schedule in 10m check the deploy' }])
 })

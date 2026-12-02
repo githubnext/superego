@@ -1,16 +1,46 @@
-// Asking a model what the user might send next: the end of the conversation in, a few short messages out. One of them
-// may run a skill (`$commit`), picked from the machine's skills the model is told about.
+// Asking a model what the user might send next: the end of the conversation in, the moment it's at and a few short
+// messages out, often none. One of them may run a skill (`$commit`), picked from the machine's skills the model is told
+// about, or a composer command (`/archive`, `/schedule in 10m …`). Tuned on real transcripts with eval/ (see its README).
 import type { Suggestion } from './shared.ts'
 
-type Message = { role: string; content: string | { type: string; text?: string }[] }
+/**
+ * A message of the conversation as the daemon has it; `by`: who sent a user-role one when it wasn't the user (a notice,
+ * another thread's report, a schedule's wake).
+ */
+export type Message = {
+  role: string
+  content: string | { type: string; text?: string; name?: string; arguments?: Record<string, unknown> }[]
+  by?: string
+}
 
 /** A skill as the skills extension lists it (`skills.list`); `manual`: only when asked for by name. */
 export type SkillInfo = { name: string; description: string; manual?: boolean }
 
-export const SYSTEM = `You suggest what the user might send next to a coding agent.
-You get the end of their conversation. Reply with a JSON array of at most 3 messages the user is likely to send next, in their own voice, as they would type them: "Run the tests", "Commit this", "Yes, write the migration".
-Lead with the most likely next step. When the agent asked the user something, answer it. Each message under 60 characters.
-Reply [] when nothing is likely. Reply with the JSON array only.`
+export const SYSTEM = `You guess the next message a user will send to their coding agent, to offer it as a one-click reply.
+You get the end of their conversation. The last Agent message is what the user is looking at now.
+
+First name the moment, by the agent's last message, the first of these that fits:
+- "needs-user": it needs something no one could guess for the user: a paste, a code, what they see on screen, whether it works for them, what to work on, their own call on open-ended design questions. No suggestions.
+- "asked": it asks the user a question or offers choices that a short answer settles. Suggest answers, never the question itself. A yes/no question, or "say go", gets one: the answer it leans to ("Yes, push it", "Go"). Choices it names get one each, at most 3; add none it didn't name. Several questions get one answer to them all ("Yes, Capacitor is fine").
+- "busy": it, or a worker, lane or check it set going, is on what comes next: a lane running, CI it watches, a page that opens by itself, "I'll check again in 25 minutes", "I'll merge once green", "I'll report back". No suggestions: never what it already said it will do, not even as "Ok, do that" or "Wait for it, then…".
+- "unshipped": its work is done but not yet committed, pushed or merged. Suggest one message that does that (the skill below when one fits, as "$ship"), both at once if both are needed: "Commit it and push both".
+- "outside": something it doesn't watch is still running (a deploy, CI, a build): no schedule or check_in step, no "I'll check". Suggest one "/schedule in 10m check the deploy", with the time it said.
+- "finished": the job is done and nothing is left: answered or finished, already pushed, merged or installed, nothing running or waiting, or it offers to archive the thread. Suggest "/archive".
+- "other": a status update or an answer. Usually no suggestions; one only when the next step is plain.
+
+Each suggestion is the user's own words, short, 1 to 6 words when it can be: "Push it", "Yes, delete them", "Fix that too". No acknowledgements ("Ok", "Looks good", "Thanks"), no reasons, no placeholders, no ids or paths unless needed. Never two that say the same thing.
+
+Examples, by the agent's last words:
+- "Want me to start on it?" → {"moment": "asked", "suggestions": ["Yes, start it"]}
+- "Should I fix that too, or push as-is?" → {"moment": "asked", "suggestions": ["Fix that too", "Push as-is"]}
+- "Hi! What are we working on?" → {"moment": "needs-user", "suggestions": []}
+- "It may stay blank if the server isn't reachable. Tell me if it does." → {"moment": "needs-user", "suggestions": []}
+- "A worker is drawing it now. The page will open by itself when it's ready." → {"moment": "busy", "suggestions": []}
+- "Committed as 3f2a1b0. It isn't pushed yet." → {"moment": "unshipped", "suggestions": ["Push it"]}
+- "The migration is running on staging and takes about 30 minutes." → {"moment": "outside", "suggestions": ["/schedule in 30m check the migration"]}
+- "Merged and pushed, and the worktree is cleaned up." → {"moment": "finished", "suggestions": ["/archive"]}
+
+Reply with JSON only: {"moment": "...", "suggestions": ["..."]}`
 
 /** How much of the prompt the skills may take, in characters, and how many there may be at most. */
 export const SKILLS_BUDGET = 2_000
@@ -59,38 +89,96 @@ const stems = (text: string) => new Set((text.toLowerCase().match(/[a-z][a-z-]{3
 
 /** What the model is asked: the instructions, with the skills it may suggest, and the conversation. */
 export function requestOf(transcript: string, skills: { line: string }[]): { systemPrompt: string; prompt: string } {
-  if (!skills.length) return { systemPrompt: SYSTEM, prompt: transcript }
+  const prompt = `<conversation>\n${transcript}\n</conversation>\n\nThe moment, and the user's likely next messages, as JSON:`
+  if (!skills.length) return { systemPrompt: SYSTEM, prompt }
   return {
     systemPrompt: `${SYSTEM}
-The user can also run a skill, instructions the agent follows for a kind of task: $ and its name, with a few words after when they help, as "$commit" or "$pr draft for the date fix". When one of these skills clearly fits the next step, one message may run it. At most one, only one of these, and none when none clearly fits:
+
+The user can also run a skill, instructions the agent follows for a kind of task: $ and its name, as "$commit" or "$ship". At most one message may run one, only one of these, and only when it clearly is the next step:
 ${skills.map(({ line }) => line).join('\n')}`,
-    prompt: transcript,
+    prompt,
   }
 }
 
-/** The conversation's text as a model reads it: who said what, tool calls left out, at most `limit` characters from the end. */
+/** A user's message as the model reads it: a skill's instructions left as its `$name`, an attachment as its name. */
+const said = (text: string) => text
+  .replace(/\n?<skill name="[^"]*"[^>]*>[\s\S]*?<\/skill>/g, '')
+  .replace(/<attachment name="([^"]*)"[^>]*\/>/g, '[attached $1]')
+  .trim()
+
+/** What a tool call did, in a few words: its name, and its title or label when it has one. */
+const stepOf = (call: { name?: string; arguments?: Record<string, unknown> }) => {
+  const args = call.arguments ?? {}
+  const what = [args.title, args.label, args.when, args.name].find((v): v is string => typeof v === 'string' && v.length > 0)
+  return what ? `${call.name} "${what.slice(0, 60)}"` : call.name ?? 'tool'
+}
+
+/**
+ * The conversation's text as a model reads it: who said what, at most `limit` characters from the end. Tool calls
+ * are left out but for the last turn's, named in a line before its answer (a worker started, a check scheduled):
+ * what the agent has set going. A message the user didn't write (a notice, a report) says so.
+ */
 export function transcriptOf(messages: Message[], limit = 12_000): string {
   const lines: string[] = []
+  let steps: string[] = []
   for (const message of messages) {
+    if (message.role === 'user' && !message.by) steps = []
+    if (message.role === 'assistant' && typeof message.content !== 'string') {
+      for (const block of message.content) if (block.type === 'toolCall') steps.push(stepOf(block))
+    }
     if (message.role !== 'user' && message.role !== 'assistant') continue
     const text = (typeof message.content === 'string' ? message.content : message.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n')).trim()
-    if (text) lines.push(`${message.role === 'user' ? 'User' : 'Agent'}: ${text}`)
+    if (!text) continue
+    if (message.role === 'assistant') lines.push(`Agent: ${text}`)
+    else if (message.by) lines.push(`Notice (${message.by}, not the user): ${text.slice(0, 600)}`)
+    else lines.push(`User: ${said(text)}`)
   }
+  if (steps.length && lines.at(-1)?.startsWith('Agent: ')) lines.splice(-1, 0, `(Agent's steps this turn: ${counted(steps).join(', ')})`)
   const all = lines.join('\n\n')
   return all.length > limit ? `…${all.slice(-limit)}` : all
 }
 
-/** The messages in a model's reply: its last JSON array of strings (in a code fence, even), short and distinct, else none. */
+/** Steps in order, a repeated one once with its count: "bash ×4". */
+function counted(steps: string[]): string[] {
+  const counts = new Map<string, number>()
+  for (const step of steps) counts.set(step, (counts.get(step) ?? 0) + 1)
+  return [...counts].map(([step, n]) => n > 1 ? `${step} ×${n}` : step)
+}
+
+/** A suggestion that only acknowledges: nothing the agent can act on. */
+const THANKS = /^(?:ok(?:ay)?|sure|great|nice|cool|thanks?(?: you)?|looks good|sounds good|good|perfect)(?:[,!. ]+(?:thanks?|thank you))?[.!]*$/i
+
+/** The moments in which nothing is offered: the agent is on it, or only the user can say. */
+const QUIET = new Set(['busy', 'needs-user'])
+
+/**
+ * The messages in a model's reply: its JSON (in a code fence, even), `{ moment, suggestions }` or a bare array of
+ * strings, short and distinct; none for a quiet moment, `/archive` first for a finished one. Else none.
+ */
 export function promptsOf(reply: string): string[] {
+  const clean = (list: unknown[]) => [...new Set(list.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter((p) => p && p.length <= 120))]
+  const object = /\{[\s\S]*\}/.exec(reply)?.[0]
+  if (object) {
+    try {
+      const { moment, suggestions } = JSON.parse(object) as { moment?: unknown; suggestions?: unknown }
+      if (Array.isArray(suggestions)) {
+        if (typeof moment === 'string' && QUIET.has(moment)) return []
+        const prompts = clean(suggestions).filter((p) => !THANKS.test(p))
+        return moment === 'finished' && !prompts.includes('/archive') ? ['/archive', ...prompts] : prompts
+      }
+    } catch { /* not JSON: an array may be */ }
+  }
   for (const [json] of [...reply.matchAll(/\[[^[\]]*\]/g)].reverse()) {
     try {
       const list = JSON.parse(json) as unknown
-      if (!Array.isArray(list)) continue
-      return [...new Set(list.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter((p) => p && p.length <= 120))]
+      if (Array.isArray(list)) return clean(list)
     } catch { /* not JSON: an earlier one may be */ }
   }
   return []
 }
+
+/** The composer's commands a suggestion may be: `/archive`, and `/schedule <when> <what>`. */
+const COMMAND = /^\/(?:archive$|schedule\s+\S)/
 
 /**
  * The suggestions in a model's reply, at most three. One that opens by naming a skill (`$name`, `/skill:name` or
@@ -102,6 +190,7 @@ export function suggestionsOf(reply: string, skills: SkillInfo[]): Suggestion[] 
   const out: Suggestion[] = []
   let ranSkill = false
   for (const prompt of promptsOf(reply)) {
+    if (COMMAND.test(prompt)) { out.push({ text: prompt }); continue }
     const named = /^(?:\$|\/skill:|\/)(\w[\w.-]*?)\.*(?=\s|$)(.*)$/s.exec(prompt)
     if (!named) { out.push({ text: prompt }); continue }
     const skill = byName.get(named[1]!)

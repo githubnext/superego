@@ -21,6 +21,7 @@
 - Clicking a suggestion sends it right away; right-click one to edit it before sending.
 - A profile that extends another keeps the other's panes and tool rows.
 - Messages from another thread or an extension fold into one line saying whose they are.
+- Suggestions are sharper: none while the agent is still on it or waiting on something it handles, short answers to what it asked, and archiving or a scheduled check when those fit.
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
 - Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.

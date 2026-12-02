@@ -3,9 +3,9 @@
 // one suggestion to run a skill when it fits. Anything the thread does next takes the suggestions away.
 import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable'
 import { defineDaemonExtension } from '@superego/daemon'
-import { RpcError } from '@superego/protocol'
+import { NOTE_ENTRY, RpcError } from '@superego/protocol'
 import { about, NEXT, type Suggested } from './shared.ts'
-import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type SkillInfo } from './suggest.ts'
+import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type Message, type SkillInfo } from './suggest.ts'
 
 export default defineDaemonExtension({
   ...about,
@@ -51,7 +51,11 @@ export default defineDaemonExtension({
           const ask = new AbortController()
           asks.set(thread, ask)
           const page = await api.entries({ maxEntryId: run.last, order: 'descending' }, 40, undefined, context)
-          const transcript = transcriptOf([...page.items].reverse().flatMap((entry) => (entry.model ?? []) as never[]))
+          const transcript = transcriptOf([...page.items].reverse().flatMap((entry) => {
+            // A user-role message the user didn't write: a notice, or another thread's (a report, a schedule's wake).
+            const by = entry.kind === NOTE_ENTRY ? (entry.data as { by?: string } | undefined)?.by ?? 'notice' : (entry.data as { by?: string } | undefined)?.by
+            return ((entry.model ?? []) as readonly Message[]).map((message) => by && message.role === 'user' ? { ...message, by } : message)
+          }))
           if (!transcript || ask.signal.aborted) return undefined
           const skills = offeredSkills(await listSkills(), transcript)
           const { systemPrompt, prompt } = requestOf(transcript, skills)
