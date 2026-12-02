@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { PAGE_EVENTS, RpcError, type Json, type Pane, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite } from '@superego/protocol'
+import { PAGE_EVENTS, RpcError, type Json, type Pane, type PageCapture, type PageCaptureRequest, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite } from '@superego/protocol'
 import type { Clients } from './clients.ts'
 
 /** How long the app has to answer a command: past it, the call fails (`timeout`), the page possibly wedged. */
@@ -174,6 +174,18 @@ export class Pages {
     throw refused ?? new RpcError('no_page', 'No app shows that page.')
   }
 
+  /**
+   * A still of a web page (`PageCaptureRequest`), in `thread`'s terms: taken by the most recently active of the user's
+   * apps that offer it, on a page of its own no window shows, under the rules of the agent's use of a page there. A PNG.
+   */
+  async capture(thread: string, request: PageCaptureRequest): Promise<PageCapture> {
+    const [host] = this.#clients.offering('page-capture').filter(({ info }) => !info.from)
+    if (!host) throw new RpcError('no_page', 'No Superego app is open to take a still of the page.', { hint: 'Open the app, then try again.' })
+    // As long as the app gives the page, and a little for the still.
+    const ms = Math.min(request.timeout ?? CAPTURE_MS, CAPTURE_MS_MAX) + DRIVE_TIMEOUT
+    return within(host.call<PageCapture>('page.drive', { op: 'capture', thread, ...request } satisfies PageDrive), ms)
+  }
+
   /** The user's take-over of `thread`'s pages (or `pane`'s) ends: a message they sent says go on. */
   async handBack(thread: string, pane?: string): Promise<void> {
     await Promise.all(this.#hosts().map((host) =>
@@ -276,6 +288,10 @@ export class Pages {
     }
   }
 }
+
+/** How long a page has to load for a still, unless asked for less (the app's own); and at most. */
+const CAPTURE_MS = 15_000
+const CAPTURE_MS_MAX = 60_000
 
 /** A call to the app, failing (`timeout`) if it doesn't answer in DRIVE_TIMEOUT. */
 function within<T>(call: Promise<T>, ms = DRIVE_TIMEOUT): Promise<T> {

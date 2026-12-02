@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { int, obj, opt, str } from '@earendil-works/pi-schema'
+import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { createRouter, defineAction } from '../src/index.ts'
 
 describe('Router', () => {
@@ -23,6 +23,20 @@ describe('Router', () => {
     const log = router.log()
     expect(log).toHaveLength(3)
     expect(log.map((e) => [e.id, e.ok])).toEqual([['thread.rename', false], ['nope.nope', false], ['thread.rename', false]])
+  })
+
+  it("logs the files an action is given by name, type and size, not their bytes", async () => {
+    const files = createRouter()
+    let got: unknown
+    files.register(defineAction({
+      id: 'canvas.send', title: 'Send', runs: 'machine', expose: ['ui'],
+      params: obj({ thread: str(), attachments: arr(obj({ name: str(), mimeType: str(), data: str() })) }),
+      run: (params) => { got = params; return null },
+    }))
+    const data = Buffer.from('a picture, at last').toString('base64')
+    await files.dispatch('canvas.send', { thread: '2', attachments: [{ name: 'marks.png', mimeType: 'image/png', data }] }, {})
+    expect(got).toMatchObject({ attachments: [{ data }] })
+    expect(files.log()[0]!.params).toEqual({ thread: '2', attachments: [{ name: 'marks.png', mimeType: 'image/png', bytes: 18 }] })
   })
 
   it('lists actions as data, by exposure, and refuses duplicate or badly named ids', () => {

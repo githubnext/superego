@@ -106,8 +106,25 @@ it("sends a message with what the agent alone is told beside the words", async (
   expect(await other.threads.send(thread.id, 'Check CI.', { context: 'Scheduled: run 1 of 3.' })).toEqual({ woke: true })
   await until(async () => (await answers(peer, thread.id)).length === 1)
   const sent = (await entries(peer, thread.id)).find((e) => e.kind === MESSAGE_ENTRY)!
-  expect(sent.data).toEqual({ by: 'clock' })
+  // The last block is the agent's alone: a window leaves it out.
+  expect(sent.data).toEqual({ by: 'clock', context: 1 })
   expect(sent.model![0]!.content).toEqual([{ type: 'text', text: 'Check CI.' }, { type: 'text', text: 'Scheduled: run 1 of 3.' }])
+  await close()
+})
+
+it('sends a message with files: kept in the thread\'s folder, an image given to the model as one', async () => {
+  const { peer, other, close } = await open()
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: dir })
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  await other.threads.send(thread.id, 'Marked.', { context: 'Payload.', attachments: [{ name: 'marks.png', mimeType: 'image/png', data: png }] })
+  await until(async () => (await answers(peer, thread.id)).length === 1)
+  const sent = (await entries(peer, thread.id)).find((e) => e.kind === MESSAGE_ENTRY)!
+  expect(sent.data).toEqual({ by: 'clock', context: 1 })
+  const content = sent.model![0]!.content
+  expect(content[0]).toEqual({ type: 'text', text: 'Marked.' })
+  expect(content.find((b) => b.type === 'text' && b.text?.includes('<attachment name="marks.png"'))?.text).toContain(other.threads.attachments(thread.id))
+  expect(content.some((b) => b.type === 'image')).toBe(true)
+  expect(content.at(-1)).toEqual({ type: 'text', text: 'Payload.' })
   await close()
 })
 

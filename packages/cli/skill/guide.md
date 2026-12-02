@@ -252,6 +252,7 @@ it('queues builds and shows the thread its own', async () => {
 | `extensions` | set up as the app's own (a factory's with what the test needs: `ordersExtension({ clock })`) |
 | `model` | the model's turns in order: `say(text)`, `callTool(name, args)`, `callTools(…)`; or `'echo'`, answering every request (side calls too) with the last user message |
 | `dataDir` | run on a folder you made (kept) |
+| `pages` | `{ capture(thread, request) }`: a Superego app that takes stills of pages (`superego.pages.capture`), answering `{ data, mimeType, width, height, url }` for what's asked; without it, there's no app (`no_page`) |
 
 | Member | |
 |---|---|
@@ -290,7 +291,7 @@ check it's gone.
 | `profile: { extensions, global? }` | set up as that profile's, drawn only in its threads: the test daemon's profile when the machine is one, else the profile `extension test` runs (`ref` for another) |
 | `machines` | test daemons (`daemonMachine(daemon, id)`) or fakes (below) |
 | `narrow` | a phone, with no sidebars |
-| `window: true` | the whole window as the app draws it (rail, sidebar, thread, ⌘K, Settings), with the app's own settings. Needs `// @vitest-environment happy-dom` in the test file for menus, dialogs and fields to work |
+| `window: true` | the whole window as the app draws it (rail, sidebar, thread, ⌘K, Settings), with the app's own settings |
 
 `fakeMachine({ threads, values, methods, extensions, features })`: by default `local`, connected, this build's
 features, no extensions. `threads.watch` and `thread.list` answer `threads` (none archived or hidden); `value.watch`

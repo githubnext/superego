@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { connectSocket, listen, openDaemon, type DaemonExtension } from '@superego/daemon'
-import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, type AppConfig, type ExtensionManifest, type Hello, type Json, type Notifications, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type Hello, type Json, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import type { Turn } from './model.ts'
 
 /** What `testDaemon` sets up: your extensions or your profile, and the model's script. */
@@ -33,6 +33,14 @@ export type TestDaemonOptions = {
   agentPartsLimit?: number
   /** How long a mention resolver may take at a send (2s in the app): shorter, to test one that hangs. */
   mentionLimit?: number
+  /**
+   * A Superego app connected to it that takes stills of pages (`superego.pages.capture`): `capture` answers each, given
+   * the thread and what was asked (its size filled in), as the app would after its rules. Without it, no app is open,
+   * and a still can't be taken (`no_page`).
+   *
+   *   testDaemon({ profile, pages: { capture: (thread, { width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) } })
+   */
+  pages?: { capture(thread: string, request: PageCaptureRequest): PageCapture | Promise<PageCapture> }
 }
 
 /**
@@ -273,8 +281,21 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       if (ready) ready.hello = { ...ready.hello, ...offered }
     })
     const hello = await peer.call<Hello>('hello', { client: 'superego/testing', version: PROTOCOL_VERSION })
+    const others = new Set<{ destroy(): void }>()
+    // The app taking stills: a client of its own, as the app is, offering `page-capture`.
+    if (options.pages) {
+      const { capture } = options.pages
+      const app = await connectSocket(socket)
+      others.add(app.socket)
+      app.peer.handle('page.drive', async (drive: PageDrive) => {
+        if (drive?.op !== 'capture') throw new RpcError('invalid_params', `The test's app takes stills only, not page.drive ${String(drive?.op)}`)
+        const { op: _op, thread, ...request } = drive
+        return capture(thread, request)
+      })
+      await app.peer.call<Hello>('hello', { client: 'superego/testing app', version: PROTOCOL_VERSION, features: ['page-capture'] })
+    }
     const running: Running = {
-      peer, socket, others: new Set(),
+      peer, socket, others,
       hello: { ...hello, ...offered },
       async stop() {
         for (const other of running.others) other.destroy()

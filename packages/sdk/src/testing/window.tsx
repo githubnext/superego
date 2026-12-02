@@ -339,7 +339,7 @@ export type TestWindow = {
   key(keys: string): Promise<void>
   /**
    * Type `text` into the field `selector` matches (in the whole page), as a person would: focused, its value set, an input
-   * event. React hears it only in a DOM that was there as it loaded (`// @vitest-environment happy-dom`).
+   * event. React hears it only in a DOM that was there as it loaded: `superego extension test` loads it with one; plain vitest, with `// @vitest-environment happy-dom`.
    */
   type(selector: string, text: string): Promise<void>
   /**

@@ -95,3 +95,32 @@ it('spins', () => { writeFileSync(${JSON.stringify(pidFile)}, String(process.pid
   const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
   await expect.poll(alive, { timeout: 5_000 }).toBe(false)
 }, 60_000)
+
+it("opens a profile pane's dialog, the window's modules loaded first by a daemon test with no DOM", async () => {
+  const { code, out } = await run('dialog', {
+    // Loaded first, alphabetically: 'superego/testing' (and so the window's modules) before any DOM is asked for.
+    'a.test.ts': `import { it } from 'vitest'\nimport { testThread } from 'superego/testing'\nit('a daemon test', () => { testThread() })\n`,
+    'ui.tsx': `import { useState } from 'react'
+import { defineUiExtension, Dialog } from 'superego/ui'
+function Pane() {
+  const [open, setOpen] = useState(false)
+  return <div><button onClick={() => setOpen(true)}>Open it</button>{open ? <Dialog title="Hello" onClose={() => setOpen(false)}><p>in the dialog</p></Dialog> : null}</div>
+}
+export default defineUiExtension({ name: 'dlg', setup(s) { s.pane('dlg', { title: 'Dlg', component: Pane }) } })
+`,
+    'b.test.tsx': `import { expect, it } from 'vitest'
+import { fakeMachine, mountUi, testThread } from 'superego/testing'
+import ui from './ui.tsx'
+it('opens the dialog', async () => {
+  const w = await mountUi({ profile: { extensions: [ui] }, machines: [fakeMachine()] })
+  const pane = await w.render({ pane: { kind: 'dlg' }, thread: testThread() })
+  await pane.click('Open it')
+  await w.until(() => Boolean(document.querySelector('.superego-dialog')), 'the dialog')
+  expect(document.body.textContent).toContain('in the dialog')
+  await w.unmount()
+})
+`,
+  })
+  expect(out).toContain('2 passed')
+  expect(code).toBe(0)
+}, 60_000)

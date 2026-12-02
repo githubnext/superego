@@ -2,7 +2,7 @@
 // into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it.
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
+import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
 import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, CornersInIcon, FileIcon, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
@@ -440,8 +440,10 @@ const Entry = memo(function Entry({ entry, opening = false }: { entry: EntryReco
   const message = entry.model?.[0] as Message | undefined
   if (message?.role === 'user') {
     // Sent by an extension (`threads.send`) or from another thread: it says so, so it doesn't read as the user's own words.
-    const origin = entry.kind === MESSAGE_ENTRY ? (entry.data ?? {}) as MessageOrigin : {}
-    return <Sent className="msg msg--user" entry={Number(entry.id)} blocks={blocks(message)} origin={origin} opening={opening} />
+    const { context = 0, ...origin } = entry.kind === MESSAGE_ENTRY ? (entry.data ?? {}) as MessageData : {}
+    // What the agent alone was told with it (`threads.send`'s `context`) isn't the message's.
+    const said = blocks(message)
+    return <Sent className="msg msg--user" entry={Number(entry.id)} blocks={context ? said.slice(0, -context) : said} origin={origin} opening={opening} />
   }
   // Superego's own lines (a self-archive that couldn't be done); else the kind, for an entry nothing draws.
   return <div className="msg msg--note">{typeof note?.text === 'string' ? note.text : entry.kind}</div>

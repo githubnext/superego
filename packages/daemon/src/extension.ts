@@ -11,7 +11,7 @@
 // refused, and its live values' `set` and `update` do nothing.
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superego/protocol'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageSite, Pane, Project, SettingsSnapshot, SettingType, Static, ThreadInfo } from '@superego/protocol'
+import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, SettingsSnapshot, SettingType, Static, ThreadInfo } from '@superego/protocol'
 import type { SectionSpec } from '@superego/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
@@ -719,9 +719,10 @@ export type DaemonApi = {
      * Both are kept with the message (`answering`), and send transforms see them. `context` (API ^5.21): what goes with the words for the agent alone (the user sees the
      * words), after send transforms. `wake` (API ^5.21): it's sent unattended (by a clock, not relaying anyone's words
      * now), so it counts in the thread's wake budget (`WakeBudget`): past it, it isn't sent, and it answers why
-     * (`Woken.held`) for the extension to say.
+     * (`Woken.held`) for the extension to say. `attachments` (API ^5.49): files sent with it (base64), as a window's
+     * are: each kept in the thread's folder (`attachments`), an image given to the model as an image too.
      */
-    send(id: string, text: string, options?: { whenBusy?: 'steer' | 'followUp'; exposure?: Exposure; from?: string; context?: string; wake?: boolean | WakeBudget }): Promise<Woken>
+    send(id: string, text: string, options?: { whenBusy?: 'steer' | 'followUp'; exposure?: Exposure; from?: string; context?: string; wake?: boolean | WakeBudget; attachments?: Attachment[] }): Promise<Woken>
     /**
      * (API ^5.17) Tell the user something in a thread without starting a run (`ThreadNotice`): an entry in its transcript
      * from this extension (the window names it), which makes the thread unread and notifies as a finished run does, its
@@ -839,10 +840,21 @@ export type DaemonApi = {
    * `allow`); files for a file field only from the thread's folder, and beyond this computer only as the user says,
    * each time (`allowUpload`); and the user's take-over, which ends the session (its `signal` aborts, `reason.kind`
    * `taken_over`) until they hand the page back. Throws an `RpcError` saying why there's no page (`PageErrorKind`).
-   * Sessions still held are let go of at teardown.
+   * Sessions still held are let go of at teardown. `capture` (API ^5.49) is every extension's, a profile's too.
    */
   pages: {
     attach(pane: { thread: string; pane: string }): Promise<PageSession>
+    /**
+     * (API ^5.49; any extension, a profile's too) A still of a web page, as `thread`'s agent may see it: `url` (the
+     * thread's machine's address: its `localhost` is its own) loaded on a page of its own that no window shows, laid out
+     * at `width`×`height` CSS pixels (1280×800), in `scheme` (`prefers-color-scheme`; the page's own default unless
+     * given), drawn at `scale` (1), once it has loaded and come to rest, or as it is after `timeout` ms (15s, at most 60s).
+     * A PNG (base64), its size in pixels, and the address it ended at. Taken by one of the user's Superego apps (the most
+     * recently used), in the session of the thread's Browser panes (their sign-ins), under the same rules: the page and
+     * every frame in it local to the thread's machine, or of a site the user let the agent use in the thread (else
+     * `site_not_allowed` with `{ site }`); `no_page` when no app is open, `failed` when the page didn't load.
+     */
+    capture(thread: string, request: { url: string } & Partial<Omit<PageCaptureRequest, 'url'>>): Promise<PageCapture>
     /** End the user's take-over of `thread`'s pages (or `pane`'s): they said to go on. */
     handBack(thread: string, pane?: string): Promise<void>
     /** (API ^5.25) Whether the agent may use a page at `url` in `thread`, and the site to ask the user about if not. */

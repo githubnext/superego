@@ -19,8 +19,11 @@ import { getDomain } from 'tldts'
 import { loopbackOf } from './forward.ts'
 import type { Json } from './settings.ts'
 
-/** What a client offers to do for its daemon, said in its hello. `pages`: host pages for `page.drive`. */
-export const CLIENT_FEATURES = ['pages'] as const
+/**
+ * What a client offers to do for its daemon, said in its hello. `pages`: host pages for `page.drive`; `page-capture`:
+ * its `capture` too.
+ */
+export const CLIENT_FEATURES = ['pages', 'page-capture'] as const
 export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
 /**
@@ -59,7 +62,9 @@ export type PageFound = { page: 'shown' | 'drawn' | 'kept' | 'none' }
  * through a forward, and says every address back in the machine's own terms, so the agent sees its own `localhost`.
  * `find` says whether an app has the pane's page (`PageFound`), so the daemon uses the one showing it; one without it
  * opens it unseen, at `attach`'s `open`. `allow` lets the agent use a site in that thread alone, as the user answered
- * the daemon's ask: "Always" is said to the app itself, in its window, never by a daemon.
+ * the daemon's ask: "Always" is said to the app itself, in its window, never by a daemon. `capture` takes a still of
+ * an address on a page of its own, no pane's, under the same rules (`PageCaptureRequest`), from an app that offers
+ * `page-capture`.
  */
 export type PageDrive =
   | { op: 'attach'; session: string; thread: string; pane: string; open?: PageOpen }
@@ -72,6 +77,20 @@ export type PageDrive =
   | { op: 'allow'; thread: string; site: string }
   | { op: 'answer'; session: string; dialog?: number; accept: boolean; value?: string }
   | { op: 'upload'; thread: string; site: string; files: string[] }
+  | ({ op: 'capture'; thread: string } & PageCaptureRequest)
+
+/**
+ * A still of a web page to take (`page.drive` `capture`, `superego.pages.capture`): `url` loaded on a page of its own
+ * that no window shows, laid out at `width`×`height` CSS pixels, in `scheme` (`prefers-color-scheme`), drawn at `scale`
+ * device pixels a CSS pixel, and captured once it has loaded and come to rest, or `timeout` ms have gone (then as it
+ * is). Under the same rules as the agent's use of a page in `thread`: the page and every frame in it local to the
+ * thread's machine, or of a site the user let the agent use there (else `site_not_allowed`, naming it). The page goes
+ * once it's captured.
+ */
+export type PageCaptureRequest = { url: string; width: number; height: number; scheme?: 'light' | 'dark'; scale?: number; timeout?: number }
+
+/** A still taken (`capture`): a PNG, base64, its size in pixels, and the address it ended at (the machine's own). */
+export type PageCapture = { data: string; mimeType: 'image/png'; width: number; height: number; url: string }
 
 /**
  * A frame of the page run apart from it (`page.drive` `frames`): its frame id (what `send`'s `frame` names), its
@@ -89,7 +108,7 @@ export type PageSite = { site?: string; allowed: boolean }
 
 /** The methods a client hosting pages answers (called by the daemon). */
 export type PageMethods = {
-  'page.drive': { params: PageDrive; result: PageInfo | PageSite | PageFrame[] | PageFound | Json | null }
+  'page.drive': { params: PageDrive; result: PageInfo | PageSite | PageFrame[] | PageFound | PageCapture | Json | null }
 }
 
 /**

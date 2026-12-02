@@ -56,6 +56,12 @@ export type NoticeAction = { label: string; style?: 'primary' | 'danger' } & ({ 
 export const MESSAGE_ENTRY = 'superego.message'
 
 /**
+ * A `MESSAGE_ENTRY`'s `data`: how it came, and `context`, how many of its last blocks the agent alone was told (what
+ * `threads.send`'s `context` gave it), which a window leaves out.
+ */
+export type MessageData = MessageOrigin & { context?: number }
+
+/**
  * How a message to a thread came: `by` the extension that sent it (`threads.send`, `threads.start`'s prompt), `from`
  * the thread it was sent from (`thread_send`'s, a child's first message from its parent), `exposure` whom for when a
  * client ran it as the command line (`cli`) or an outside agent (`outside`). Empty for a window's user's.

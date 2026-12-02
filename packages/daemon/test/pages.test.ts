@@ -107,3 +107,18 @@ it('uses the app that shows the pane, on any computer, before the most recently 
   expect(heard).toBe(false)
   expect(unseen.unseen).toBe(false)
 })
+
+it("takes a still through the most recently active app that offers it, and says there's none without one", async () => {
+  const asked: [string, unknown][] = []
+  const app = (id: string) => ({
+    info: { id, label: id, activeAt: 0 },
+    async call(_method: string, drive: PageDrive) { asked.push([id, drive]); return { data: 'iVBO', mimeType: 'image/png', width: 1280, height: 800, url: (drive as { url: string }).url } },
+  })
+  const offered: string[] = []
+  const pages = new Pages({ offering: (feature: string) => { offered.push(feature); return [app('mac'), app('mini')] } } as unknown as Clients)
+  expect(await pages.capture('t1', { url: 'http://localhost:5173/', width: 1280, height: 800, scheme: 'dark' })).toMatchObject({ data: 'iVBO', url: 'http://localhost:5173/' })
+  expect(offered).toEqual(['page-capture'])
+  expect(asked).toEqual([['mac', { op: 'capture', thread: 't1', url: 'http://localhost:5173/', width: 1280, height: 800, scheme: 'dark' }]])
+  const none = new Pages({ offering: () => [] } as unknown as Clients)
+  await expect(none.capture('t1', { url: 'http://localhost:5173/', width: 10, height: 10 })).rejects.toMatchObject({ kind: 'no_page' })
+})

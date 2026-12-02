@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { createInterface } from 'node:readline'
 import { createConnection } from 'node:net'
 import { hostname } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { renderUnicodeCompact } from 'uqr'
@@ -959,6 +959,13 @@ const waitsForUser = (name: string) =>
 type Chosen = ProfileRef & { by: 'name' | 'folder' | 'default' }
 
 const realPath = (path: string) => { try { return realpathSync(path) } catch { return resolve(path) } }
+/** The innermost folder from `dir` up that has a profile.ts: a profile's, wherever it is. */
+function profileFolderAbove(dir: string): string | undefined {
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, 'profile.ts'))) return at
+    if (dirname(at) === at) return undefined
+  }
+}
 const scopeOf = (p: ProfileRef) => p.scope === 'project' ? "this project's" : whoseProfile(p)
 
 /** Where `extension …` says which profile it acts on, and how to pick another. */
@@ -1015,6 +1022,10 @@ async function findProfileHere(values: { profile?: string; user?: boolean }, com
       // The innermost one you're in.
       const enclosing = list.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
       if (enclosing) return chosen(enclosing, 'folder')
+      // Testing a profile's folder no source lists (a worktree of a profile source's checkout, a copy): the one you're in,
+      // as its files are, yours. Its tests run on its own files; nothing else here would load it.
+      const unlisted = command === 'test' ? profileFolderAbove(here) : undefined
+      if (unlisted) return { scope: 'user', name: basename(unlisted), dir: unlisted, by: 'folder' }
       const { profile: named } = await defaults()
       const fallback = named ? list.find((p) => p.name === named && (!make || p.scope === 'project')) : undefined
       if (fallback) return chosen(fallback, 'default')

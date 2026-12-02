@@ -52,7 +52,7 @@
 import type { WebContents } from 'electron'
 import {
   AGENT_MARKS, attributesOf, grantableSite, clipboardKey, KEY_COMMANDS, localPage, loopbackOf, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, secretField, siteOf,
-  type Json, type PageBlocked, type UploadRefusal, type PageDialogInfo, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite, type RpcPeer,
+  type Json, type PageBlocked, type UploadRefusal, type PageCapture, type PageDialogInfo, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite, type RpcPeer,
 } from '@superego/protocol'
 import { artifactUrl, type Driving, type PageDialog, type PageDialogAnswer, type WebViewEvent, type WebViewPane, type WebViewPartition } from '../shared/bridge.ts'
 
@@ -66,6 +66,24 @@ export const REVEAL_MS = 1_500
 const APP_WORLD = 'superego-pages'
 /** The isolated world (Electron's numbering) the app clears a session's marks from. */
 const MARKS_WORLD = 1002
+/** The isolated world a still (`capture`) waits for its page to come to rest in. */
+const CAPTURE_WORLD = 1003
+/** How long a page has to load and come to rest for a still, unless asked for less; and at most. */
+const CAPTURE_MS = 15_000
+const CAPTURE_MS_MAX = 60_000
+/** A still's largest side, in CSS pixels. */
+const CAPTURE_MAX = 4096
+/**
+ * In a page: once its fonts are ready, its images decoded (a second each, at most) and two frames drawn, so a still
+ * shows it at rest.
+ */
+const AT_REST = `(async () => {
+  await document.fonts?.ready
+  await Promise.race([Promise.all([...document.images].filter((img) => !img.complete).map((img) => img.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 1000))])
+  // Two frames drawn; a page no window shows may draw none, so not past a moment.
+  await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 200))])
+  return true
+})()`
 /** The commands that act in the page or take it somewhere: the page asked into the user's sight first. */
 const IN_SIGHT = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText', 'Page.navigate', 'Page.reload', 'Page.navigateToHistoryEntry', 'DOM.setFileInputFiles'])
 /** How long the user's yes to an upload holds, for the step to try it again. */
@@ -147,6 +165,12 @@ export type PageHandle = {
  * (`Pages.add`) before it settles, which is once it has loaded (or failed to).
  */
 export type PageOpener = (pane: WebViewPane, url: string, partition: WebViewPartition) => Promise<void>
+
+/**
+ * A page of no pane, for a still (`capture`): in `machine`'s threads' browser session, laid out at `size` where no
+ * window shows it, never going where `mayGo` refuses. `close` lets it go.
+ */
+export type PageCapturer = (machine: string, size: { width: number; height: number }, mayGo: (url: string) => boolean) => { contents: WebContents; close(): void }
 
 /**
  * Addresses on the threads' machines, and here: another machine's `localhost` loads here through a forward (forwards.ts),
@@ -246,6 +270,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   const pages = new Set<Entry>()
   /** How a pane's page is opened where the app has none (web-views.ts): set once there's a way. */
   let opener: PageOpener | undefined
+  /** How a page of no pane is opened for a still (web-views.ts): set once there's a way. */
+  let capturer: PageCapturer | undefined
   /** The sites the user let the agent use in a thread (`allow`), by machine and thread: until the app quits. */
   const grants = new Map<string, Set<string>>()
   const threadKey = (machine: string, thread: string) => `${machine}\n${thread}`
@@ -371,12 +397,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   /** The page's address as the rules judge it (`addressOf`): a blank page it went to itself is its maker's site. */
   const here = (entry: Entry) => addressOf(entry.contents.getURL(), (entry.contents.mainFrame as unknown as FrameLike | null)?.origin)
   /** Whether a frame at `url` may be: a local page's, or one its parent made (blank, `srcdoc`, `data:`) in one. */
-  const frameOk = (entry: Entry, url: string, parentOk: boolean) => {
-    const scheme = URL.parse(url)?.protocol ?? ''
-    if (!url || scheme === 'about:' || scheme === 'data:') return parentOk
-    if (scheme === 'blob:') return drivable(entry, url.slice('blob:'.length))
-    return drivable(entry, url)
-  }
+  const frameOk = (entry: Entry, url: string, parentOk: boolean) => frameAllowed((at) => drivable(entry, at), url, parentOk)
   /** An address as the session may hear it: whole if it's a local page's, else only its origin. */
   const said = (entry: Entry, url: string) => !url || frameOk(entry, url, true) ? url : originOf(url)
   const notLocal = (url: string, entry?: Entry) => entry ? notLocalTo(entry.pane.machine, url) : refusal(url, 'The page is')
@@ -503,18 +524,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 
   /** The frames in the page that aren't to be driven (their addresses), as Electron knows them: those apart included. */
   function foreignFrames(entry: Entry): string[] {
-    const main = entry.contents.mainFrame as unknown as FrameLike | null
-    if (!main) return []
-    const out: string[] = []
-    const walk = (frame: FrameLike, parentOk: boolean) => {
-      const address = addressOf(frame.url, frame.origin)
-      const ok = frameOk(entry, address, parentOk)
-      if (!ok) out.push(address)
-      for (const child of frame.frames) walk(child, ok)
-    }
-    const mainOk = drivable(entry, here(entry))
-    for (const child of main.frames) walk(child, mainOk)
-    return out
+    return foreignIn(entry.contents, (url) => drivable(entry, url))
   }
 
   /** How far the view of the page (`frame` none) or of a frame run apart is scrolled, and how big it is. */
@@ -1053,6 +1063,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     /** Open a pane's page where the app has none (web-views.ts's way), for `attach`'s `open`. */
     opener(open: PageOpener) { opener = open },
 
+    /** Open a page of no pane for a still (web-views.ts's way), for `capture`. */
+    capturer(make: PageCapturer) { capturer = make },
+
     /**
      * The app quits: every session ends saying so, before its links close (which would say the daemon went, though it
      * was the app).
@@ -1092,6 +1105,46 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         }
         await opener({ machine, thread, pane }, url, partition)
         return pageOf(thread, pane)
+      }
+      /**
+       * A still of `url` (the machine's address), on a page of its own: under the rules of the agent's use of a page in
+       * the thread, its address and every frame's (`PageCaptureRequest`). Captured once it has loaded and come to rest,
+       * or as it is when `timeout` runs out; the page goes either way.
+       */
+      async function capture({ thread, url: asked, width, height, scheme, scale = 1, timeout = CAPTURE_MS }: Extract<PageDrive, { op: 'capture' }>): Promise<PageCapture> {
+        if (!capturer) throw new RpcError('no_page', 'The app can\'t open pages here.')
+        const size = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= CAPTURE_MAX
+        if (!size(width) || !size(height)) throw new RpcError('invalid_params', `A still is 1 to ${CAPTURE_MAX} pixels a side.`)
+        if (!(typeof scale === 'number' && scale > 0 && scale <= 4)) throw new RpcError('invalid_params', 'A still\'s scale is more than 0 and at most 4.')
+        if (scheme !== undefined && scheme !== 'light' && scheme !== 'dark') throw new RpcError('invalid_params', 'A still\'s scheme is light or dark.')
+        if (!/^https?:/i.test(String(asked ?? ''))) throw new RpcError('invalid_params', `Only a web page (http or https) can be captured, not ${String(asked)}.`)
+        const url = await inward(String(asked))
+        const ok = (at: string) => at === 'about:blank' || allowedIn(machine, thread, at)
+        if (!ok(url)) throw notLocalTo(machine, url)
+        const { contents, close } = capturer(machine, { width, height }, ok)
+        try {
+          // A page first: DevTools' emulation, asked of a view that has never loaded one, never answers.
+          await contents.loadURL('about:blank')
+          contents.debugger.attach('1.3')
+          const cdp = (method: string, params?: Record<string, unknown>) => contents.debugger.sendCommand(method, params)
+          await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
+          if (scheme) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
+          const until = Date.now() + Math.max(1000, Math.min(timeout, CAPTURE_MS_MAX))
+          await loadedFor(contents, url, until - Date.now())
+          // At rest (its fonts and images, two frames drawn); still moving when time's up, it's taken as it is.
+          await Promise.race([
+            contents.executeJavaScriptInIsolatedWorld(CAPTURE_WORLD, [{ code: AT_REST }]),
+            new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now()))),
+          ])
+          const at = addressOf(contents.getURL(), (contents.mainFrame as unknown as FrameLike | null)?.origin)
+          if (!ok(at)) throw notLocalTo(machine, at)
+          const foreign = foreignIn(contents, ok)
+          if (foreign.length) throw refusal(foreign[0], 'The page shows a frame')
+          const { data } = await cdp('Page.captureScreenshot', { format: 'png' }) as { data: string }
+          return { data, mimeType: 'image/png', width: Math.round(width * scale), height: Math.round(height * scale), url: at }
+        } finally {
+          close()
+        }
       }
       peer.onClose(() => {
         for (const session of sessions.values()) if (session.page.session === session) end(session.page, PAGE_EVENTS.detached, { reason: 'The daemon went.' })
@@ -1204,6 +1257,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             uploads.set(key, [...(uploads.get(key) ?? []).filter((u) => u.until > Date.now()), { site: drive.site, files: fileList(files), until: Date.now() + UPLOAD_GRANT_MS }])
             return null
           }
+          case 'capture': return capture(drive)
           default: throw new RpcError('invalid_params', `No page.drive op ${String((drive as { op?: unknown })?.op)}`)
         }
       }
@@ -1285,6 +1339,56 @@ function safeHeaders(headers: unknown): Record<string, string> | undefined {
  */
 export function addressOf(url: string, origin: string | undefined): string {
   return /^(about|data):/.test(url) && origin && origin !== 'null' && /^https?:/.test(origin) ? origin : url
+}
+
+/** Whether a frame at `url` may be, by `ok` (a page's rule): one `ok` takes, or one its parent made (blank, `srcdoc`, `data:`) in one. */
+export function frameAllowed(ok: (url: string) => boolean, url: string, parentOk: boolean): boolean {
+  const scheme = URL.parse(url)?.protocol ?? ''
+  if (!url || scheme === 'about:' || scheme === 'data:') return parentOk
+  if (scheme === 'blob:') return ok(url.slice('blob:'.length))
+  return ok(url)
+}
+
+/** The addresses of the frames in `contents` that `ok` doesn't take (`frameAllowed`), however deep. */
+export function foreignIn(contents: WebContents, ok: (url: string) => boolean): string[] {
+  const main = contents.mainFrame as unknown as FrameLike | null
+  if (!main) return []
+  const out: string[] = []
+  const walk = (frame: FrameLike, parentOk: boolean) => {
+    const address = addressOf(frame.url, frame.origin)
+    const allowed = frameAllowed(ok, address, parentOk)
+    if (!allowed) out.push(address)
+    for (const child of frame.frames) walk(child, allowed)
+  }
+  const mainOk = ok(addressOf(contents.getURL(), main.origin))
+  for (const child of main.frames) walk(child, mainOk)
+  return out
+}
+
+/**
+ * Wait for `contents`, loading `url`, to have loaded: it stopped loading, or `ms` went (then as it is). Its page not
+ * loading (no server there, a certificate refused) throws, saying why; a load stopped by the page's own going elsewhere
+ * (`ERR_ABORTED`) doesn't.
+ */
+function loadedFor(contents: WebContents, url: string, ms: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(done, ms)
+    function done() { clear(); resolve() }
+    function failed(_event: unknown, code: number, description: string, at: string, isMainFrame: boolean) {
+      if (!isMainFrame || code === -3) return
+      clear()
+      reject(new RpcError('failed', `${at || url} didn't load: ${description}.`))
+    }
+    function clear() {
+      clearTimeout(timer)
+      contents.off('did-stop-loading', done)
+      contents.off('did-fail-load', failed)
+    }
+    contents.on('did-stop-loading', done)
+    contents.on('did-fail-load', failed)
+    // A load that fails says so through did-fail-load, above.
+    contents.loadURL(url).catch(() => {})
+  })
 }
 
 /**

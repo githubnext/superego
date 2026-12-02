@@ -13,6 +13,10 @@
 - Projects show their icons in the sidebar.
 - Right-click a project's heading in the sidebar to edit the settings extensions add (Project settings…).
 - Fix two repositories with the same folder name sharing a worktrees folder: a project's worktrees go under its own.
+- Extensions can take a still of a web page as the thread's agent may see it (`superego.pages.capture`), a profile's too: off-screen, in the app, under the same site rules.
+- Extensions can send a message with files (`threads.send`'s `attachments`), and what they tell the agent alone (`context`) no longer shows in the message.
+- An action's files are logged by name and size, not their contents.
+- `superego extension test` runs a profile folder you're in that no source lists (a worktree of your profiles), and a profile's dialogs and menus open in its tests.
 - A thread started where the projects list or a repository's `.superego/project.json` can't be read starts anyway, and says why in the thread.
 - An extension's error after setup (a failed new-project hook) shows under it in Settings and in `superego extensions`.
 - Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.

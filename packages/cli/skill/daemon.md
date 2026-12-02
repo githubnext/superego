@@ -73,7 +73,7 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `action(defineAction({ id, title, params?, expose?, keys?, thread?, consent?, run }))` | an action `<name>.<action>`, logged. `consent: true`: the user's to run alone (answering an ask): refused to a thread's shell and to every extension. `expose`: `['ui']` (default) for the window; add `'cli'` for the command line (and Ego); `'outside'` makes it a `superego mcp` tool, only for what's safe to hand any MCP client. `run(params, context)` returns JSON or throws `RpcError(code, message, { hint })`. Who's asking: `context.from`, a thread's agent (from its shell); `context.by` (API ^5.21), the extension that dispatched it; neither, the user `keys: 'mod+shift+b'` binds it in the window while one of this machine's threads is shown; `thread: true` fills in its `thread` |
+| `action(defineAction({ id, title, params?, expose?, keys?, thread?, consent?, run }))` | an action `<name>.<action>`, logged (files in an `attachments` param, `{ name, mimeType, data }` each, by name, type and size: API ^5.49). `consent: true`: the user's to run alone (answering an ask): refused to a thread's shell and to every extension. `expose`: `['ui']` (default) for the window; add `'cli'` for the command line (and Ego); `'outside'` makes it a `superego mcp` tool, only for what's safe to hand any MCP client. `run(params, context)` returns JSON or throws `RpcError(code, message, { hint })`. Who's asking: `context.from`, a thread's agent (from its shell); `context.by` (API ^5.21), the extension that dispatched it; neither, the user `keys: 'mod+shift+b'` binds it in the window while one of this machine's threads is shown; `thread: true` fills in its `thread` |
 | `dispatch(id, params)`, `actions(exposure?)` | run any action on this machine as this extension (`settings.set`, another extension's); list them (`'cli'`: what `superego do` runs) |
 | `method(name, run, { params? })` | a read `<name>.<method>` that clients `call`; params checked first. Not logged, not in ⌘K or the command line |
 | `call(id, params)` | call another extension's method on this machine (`skills.list`); rejects if none has it |
@@ -91,7 +91,7 @@ export default defineDaemonExtension({
 | `threads.conversation(id)` | its pi-durable conversation, to submit to or watch |
 | `threads.attachments(id)` | the folder on this machine where a thread keeps its files. Clients read one with `file.read` by absolute path (an image with `image.read`, thumbnail or whole) |
 | `threads.start({ cwd?, title?, prompt?, profile?, noProfile?, parent?, hidden?, options?, without? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (Ego's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name. `without` (API ^5.40): optional extensions it goes without for its life, besides its profile's (`['thread-tools']`) |
-| `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake? })` | send a message (after its run, if working), drawn as an outlined bubble with your extension's title over it, so it doesn't read as typed by the user. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.47): pass bare words. Both are kept, and transforms see them. `context` (API ^5.21): what the agent alone is told with the words; `wake` (API ^5.21): sent unattended, so within the thread's wake budget: [Waking the agent](#waking-the-agent). Answers `{ woke, held? }` |
+| `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake?, attachments? })` | send a message (after its run, if working), drawn as an outlined bubble with your extension's title over it, so it doesn't read as typed by the user. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.47): pass bare words. Both are kept, and transforms see them. `context` (API ^5.21): what the agent alone is told with the words (a window doesn't show it, API ^5.49); `attachments` (API ^5.49): files, `{ name, mimeType, data }` (base64), as a window's: kept in the thread's folder, an image given to the model as one; `wake` (API ^5.21): sent unattended, so within the thread's wake budget: [Waking the agent](#waking-the-agent). Answers `{ woke, held? }` |
 | `threads.notice(id, { text, kind?, data?, actions?, agent?, wake? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](#notices). Answers `{ woke, held? }` (API ^5.21) |
 | `threads.activity(id)` | (API ^5.40) the tool call it's in now: `{ tool, subject?, since }` (`subject`: a command's first line, a path, a URL…; `since`: ms, when this daemon first saw it running, so from a restart if it ran across one), or undefined. Claude Agent's threads too |
 | `threads.lastAnswer(id)`, `threads.entries(id, limit?)` | its last answer as text; its newest transcript entries since last cleared, newest first (pi-durable's records: not a stable shape) |
@@ -359,6 +359,32 @@ export default defineDaemonExtension({
   },
 })
 ```
+
+## Stills of pages
+
+(API ^5.49) `superego.pages.capture(thread, { url, width?, height?, scheme?, scale?, timeout? })` takes a still of a web
+page as the thread's agent may see it, for any extension (a profile's too): a link's preview, a page's look before and
+after a change, a design's directions side by side.
+
+- The user's Superego app takes it (the most recently used one, on any computer), on a page of its own that no window
+  shows, in the session of the thread's Browser panes (their sign-ins), and lets it go after.
+- `url` is the thread's machine's address: its `localhost` is its own, as the agent's pages are. Laid out at
+  `width`×`height` CSS pixels (1280×800), in `scheme` (`'light'` or `'dark'`, as `prefers-color-scheme`; the page's own
+  unless given), drawn at `scale` (1), once it has loaded and come to rest, or as it is after `timeout` ms (15s, at
+  most 60s).
+- The rules are the agent's: the page and every frame in it local to the thread's machine, or of a site the user let
+  the agent use in the thread. Else it's refused, `site_not_allowed` with `{ site }` in the error's `data`.
+- It answers `{ data, mimeType: 'image/png', width, height, url }` (`data` base64; the size in pixels; the address it
+  ended at), or throws: `no_page` when no app is open, `failed` when the page didn't load (nothing answers there),
+  `invalid_params` for a size, scale or address that won't do.
+
+<!-- check: daemon; import { writeFile } from 'node:fs/promises'; import { join } from 'node:path' -->
+```ts
+const still = await superego.pages.capture('t1', { url: 'http://localhost:5173/deck?v=a', width: 1280, height: 800, scheme: 'dark' })
+await writeFile(join(superego.dir, 'deck-a.png'), Buffer.from(still.data, 'base64'))
+```
+
+In a test, `testDaemon({ pages: { capture } })` is an app that takes them ([Testing](guide.md#testing)).
 
 ## Waking the agent
 

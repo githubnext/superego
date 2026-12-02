@@ -985,6 +985,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           session.signal.addEventListener('abort', () => driven.delete(session), { once: true })
           return session
         },
+        // A still is the app's to take under its rules for the thread, as the agent's use of a page is: anyone may ask.
+        capture: (thread, { url, width = 1280, height = 800, ...rest }) => { life.live('a still of a page'); return later.pages().capture(thread, { url, width, height, ...rest }) },
         // Ending the user's take-over is as much the app's rule as driving: bundled extensions only.
         handBack: async (thread, pane) => { refusePages(); return later.pages().handBack(thread, pane) },
         // Which sites the agent may use is the user's to say: asked by a bundled extension, never a profile's.

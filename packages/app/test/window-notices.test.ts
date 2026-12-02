@@ -126,6 +126,14 @@ it("folds a message an extension or another thread sent to a line saying whose, 
   await ui.until(() => Boolean(from.querySelector('.msg-from__said')), 'opened')
   expect(from.querySelector('.msg-from__said')!.textContent).toBe('Rebase onto main, then land it.')
 
+  // With what the agent alone is told (`context`): not in the message as it's drawn.
+  await api.threads.send(thread.id, 'Rerun them.', { context: 'Run 3 of 5; the last two failed on lint.' })
+  await ui.until(() => $$('.msg-from').length === 3, 'the third line')
+  const told = $$('.msg-from')[2]!
+  told.querySelector('summary')!.click()
+  await ui.until(() => Boolean(told.querySelector('.msg-from__said')), 'opened')
+  expect(told.querySelector('.msg-from__said')!.textContent).toBe('Rerun them.')
+
   // A thread started by another: the message it was started with shows whole, whose over it.
   const child = await api.threads.start({ cwd: thread.cwd, parent: lead.id, prompt: 'Fix the flaky test.' })
   await ui.select({ thread: child.id })

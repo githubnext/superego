@@ -135,6 +135,40 @@ const queueUi = defineUiExtension({
   },
 })
 
+describe('stills of pages', () => {
+  const snapper = {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./snap.ts'] })\n`,
+    'snap.ts': `import { defineDaemonExtension, defineExtension, defineTool, obj, str } from 'superego'
+export default defineDaemonExtension({
+  name: 'snap', version: '1.0.0', api: '^5.49',
+  setup(superego) {
+    superego.agent(defineExtension({ name: 'snap', tools: [defineTool({
+      name: 'snap', description: 'A still of a page.', parameters: obj({ url: str() }),
+      async execute({ url }, api) {
+        const still = await superego.pages.capture(superego.threads.of(api.conversationId), { url, scheme: 'dark' })
+        return { output: [{ type: 'text', text: still.width + 'x' + still.height + ' ' + still.url + ' ' + still.data }] }
+      },
+    })] }))
+  },
+})
+`,
+  }
+
+  it("takes one through the test's app, a profile's extension asking; without one, says there's no app", async () => {
+    const asked: unknown[] = []
+    const daemon = keep(await testDaemon({
+      profile: snapper, model: [callTool('snap', { url: 'http://localhost:5173/' }), say('ok')],
+      pages: { capture: (thread, request) => { asked.push([typeof thread, request]); return { data: 'iVBO', mimeType: 'image/png', width: request.width, height: request.height, url: request.url } } },
+    }))
+    const thread = await daemon.thread('snap it')
+    expect((await daemon.toolCalls(thread))[0]!.result).toEqual({ isError: false, text: '1280x800 http://localhost:5173/ iVBO' })
+    expect(asked).toEqual([['string', { url: 'http://localhost:5173/', width: 1280, height: 800, scheme: 'dark' }]])
+    const none = keep(await testDaemon({ profile: snapper, model: [callTool('snap', { url: 'http://localhost:5173/' }), say('ok')] }))
+    const other = await none.thread('snap it')
+    expect((await none.toolCalls(other))[0]!.result).toMatchObject({ isError: true, text: expect.stringContaining('No Superego app is open') })
+  })
+})
+
 describe('a window for a UI half', () => {
   it('draws a view from a fake machine, and its button calls the machine', async () => {
     const thread = testThread({ id: 't1' })

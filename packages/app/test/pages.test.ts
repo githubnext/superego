@@ -1019,3 +1019,90 @@ describe('frames run apart (another site\'s, in a process of their own)', () => 
     expect(app.page.sent.filter(([m, , session]) => m === 'Target.setAutoAttach' && session === undefined)).toHaveLength(2)
   })
 })
+
+describe('a still of a page', () => {
+  /** A page for a still, as web-views.ts opens one: loading where it's told (or where `lands` says it ends up), framing `frames`. */
+  function stillPage({ lands, frames = [], fails }: { lands?: string; frames?: Frame[]; fails?: string } = {}) {
+    const listeners = new Map<string, Set<(...args: any[]) => void>>()
+    const sent: [string, Params][] = []
+    const page = {
+      url: '', closed: false, mayGo: undefined as ((url: string) => boolean) | undefined, size: undefined as { width: number; height: number } | undefined,
+      mainFrame: { url: '', origin: undefined as string | undefined, frames },
+      getURL: () => page.url,
+      on(event: string, fn: (...args: any[]) => void) { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event)!.add(fn) },
+      off(event: string, fn: (...args: any[]) => void) { listeners.get(event)?.delete(fn) },
+      loaded: [] as string[],
+      async loadURL(url: string) {
+        page.loaded.push(url)
+        if (url === 'about:blank') { page.url = page.mainFrame.url = url; return }
+        page.url = page.mainFrame.url = lands ?? url
+        setTimeout(() => {
+          if (fails) for (const fn of listeners.get('did-fail-load') ?? []) fn({}, -102, fails, url, true)
+          else for (const fn of listeners.get('did-stop-loading') ?? []) fn()
+        }, 5)
+      },
+      async executeJavaScriptInIsolatedWorld() { return true },
+      debugger: {
+        attach() {},
+        async sendCommand(method: string, params: Params = {}) {
+          sent.push([method, params])
+          return method === 'Page.captureScreenshot' ? { data: 'iVBORw0KGgo=' } : {}
+        },
+      },
+      sent,
+    }
+    return page
+  }
+  function capturing(page: ReturnType<typeof stillPage>, options: Parameters<typeof setup>[1] = {}) {
+    const app = setup(undefined, options)
+    app.pages.capturer((machine, size, mayGo) => {
+      page.size = size
+      page.mayGo = mayGo
+      return { contents: page as never, close: () => { page.closed = true } }
+    })
+    const capture = (request: Partial<Extract<PageDrive, { op: 'capture' }>> = {}) =>
+      app.drive({ op: 'capture', thread: 't1', url: 'http://localhost:5173/deck?v=a', width: 800, height: 600, ...request }) as Promise<any>
+    return { ...app, capture }
+  }
+
+  it('loads the address at its size and scheme, waits for it to come to rest, captures it, and lets the page go', async () => {
+    const page = stillPage()
+    const { capture } = capturing(page)
+    expect(await capture({ scheme: 'dark', scale: 2 })).toEqual({ data: 'iVBORw0KGgo=', mimeType: 'image/png', width: 1600, height: 1200, url: 'http://localhost:5173/deck?v=a' })
+    expect(page.size).toEqual({ width: 800, height: 600 })
+    // A blank page first: emulation asked of a view that never loaded one never answers.
+    expect(page.loaded).toEqual(['about:blank', 'http://localhost:5173/deck?v=a'])
+    expect(page.sent).toEqual([
+      ['Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false }],
+      ['Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }],
+      ['Page.captureScreenshot', { format: 'png' }],
+    ])
+    expect(page.closed).toBe(true)
+    // It goes only where the agent may: local pages, not another site.
+    expect(page.mayGo!('http://localhost:3000/')).toBe(true)
+    expect(page.mayGo!('https://mail.example.com/')).toBe(false)
+  })
+
+  it("takes only what the agent may see in the thread: the address, where it ended up, and every frame", async () => {
+    expect(await siteOfRefusal(capturing(stillPage()).capture({ url: 'https://github.com/x' }))).toBe('github.com')
+    const redirected = stillPage({ lands: 'https://accounts.example.com/login' })
+    expect(await siteOfRefusal(capturing(redirected).capture())).toBe('example.com')
+    expect(redirected.closed).toBe(true)
+    const framing = stillPage({ frames: [{ url: 'https://mail.example.com/inbox', frames: [] }] })
+    expect(await siteOfRefusal(capturing(framing).capture())).toBe('example.com')
+    expect(framing.sent.some(([m]) => m === 'Page.captureScreenshot')).toBe(false)
+    // Allowed in the thread: taken.
+    const app = capturing(stillPage({ frames: [{ url: 'https://mail.example.com/inbox', frames: [] }] }))
+    await app.allow('example.com')
+    expect(await kindOf(app.capture())).toBe('passed')
+  })
+
+  it("says why it can't: a page that doesn't load, a size or an address that won't do", async () => {
+    const failing = stillPage({ fails: 'ERR_CONNECTION_REFUSED' })
+    await expect(capturing(failing).capture()).rejects.toMatchObject({ kind: 'failed', message: "http://localhost:5173/deck?v=a didn't load: ERR_CONNECTION_REFUSED." })
+    expect(failing.closed).toBe(true)
+    expect(await kindOf(capturing(stillPage()).capture({ width: 0 }))).toBe('invalid_params')
+    expect(await kindOf(capturing(stillPage()).capture({ url: 'file:///etc/passwd' }))).toBe('invalid_params')
+    expect(await kindOf(setup().drive({ op: 'capture', thread: 't1', url: 'http://localhost:5173/', width: 10, height: 10 }))).toBe('no_page')
+  })
+})

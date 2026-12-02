@@ -164,7 +164,7 @@ export function createRouter<C = unknown>({ logSize = 500 }: { logSize?: number 
     async track(id, params, source, run, { client, secret } = {}) {
       const started = Date.now()
       const held = actions.get(id)?.def
-      const logged = held ? withoutSecrets(params, [...held.secret ?? [], ...held.secretIn?.(params) ?? []]) : secret === 'all' ? undefined : withoutSecrets(params, secret)
+      const logged = withoutFiles(held ? withoutSecrets(params, [...held.secret ?? [], ...held.secretIn?.(params) ?? []]) : secret === 'all' ? undefined : withoutSecrets(params, secret))
       const record = (ok: boolean, error?: string) => {
         const entry: ActionLogEntry = { at: started, id, source, ms: Date.now() - started, ok, ...(logged !== undefined ? { params: logged as Json } : {}), ...(error ? { error } : {}), ...(client ? { client } : {}) }
         log.push(entry)
@@ -207,6 +207,20 @@ const consentOf = (def: ActionDef<any, unknown, any>, parsed: unknown) => def.co
  */
 export const machineConsent = ({ via, command }: { via?: string | undefined; command?: string | undefined }): string | undefined =>
   via ? 'Reach a machine through a command' : command ? 'Run a command to reach a machine' : undefined
+
+/**
+ * `params` as the log keeps them: the files an action is given (its `attachments`, `{ name, mimeType, data }` each, as
+ * `thread.send` takes them, inline base64) by name, type and size, not their bytes.
+ */
+function withoutFiles(params: unknown): unknown {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return params
+  const { attachments } = params as { attachments?: unknown }
+  if (!Array.isArray(attachments)) return params
+  const said = attachments.map((file) => file && typeof file === 'object' && typeof (file as { data?: unknown }).data === 'string'
+    ? (({ data, ...rest }: { data: string }) => ({ ...rest, bytes: Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) }))(file as { data: string })
+    : file)
+  return { ...params, attachments: said }
+}
 
 /** `params` as the log keeps them: those named in `secret` (that are there) as `•••`. */
 function withoutSecrets(params: unknown, secret: string[] | undefined): unknown {

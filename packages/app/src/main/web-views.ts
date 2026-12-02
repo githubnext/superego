@@ -180,13 +180,14 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
    * in a window, even one never shown, it draws on. Made as the first comes, closed with the last.
    */
   let attic: BaseWindow | undefined
-  const intoAttic = (entry: Held) => {
+  type InAttic = Pick<Held, 'view' | 'attic'>
+  const intoAttic = (entry: InAttic) => {
     if (entry.attic) return
     attic ??= new BaseWindow({ show: false, width: UNSEEN_SIZE.width, height: UNSEEN_SIZE.height, skipTaskbar: true, focusable: false })
     attic.contentView.addChildView(entry.view)
     entry.attic = true
   }
-  const outOfAttic = (entry: Held) => {
+  const outOfAttic = (entry: InAttic) => {
     if (!entry.attic) return
     entry.attic = false
     if (attic && !attic.isDestroyed()) attic.contentView.removeChildView(entry.view)
@@ -329,6 +330,12 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
       ses.setPermissionCheckHandler((_contents, permission) => GRANTED.has(permission))
     }
     ses.on('will-download', (_event, item, contents) => {
+      // A page opened for a still (`capture`) saves nothing: it's nobody's to save from.
+      if (contents && capturing.has(contents.id)) {
+        console.error(`A page being captured tried to download ${item.getURL()}: cancelled.`)
+        item.cancel()
+        return
+      }
       const view = contents && held.get(contents.id)
       const path = savePath(app.getPath('downloads'), item.getFilename())
       item.setSavePath(path)
@@ -615,6 +622,43 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
     native.setBounds(entry.window ? { x: 1 - width, y: 1 - height, width, height } : { x: 0, y: 0, width, height })
     native.setVisible(true)
   }
+
+  /** The pages opened for a still (pages.ts's `capturer`), by their contents' ids. */
+  const capturing = new Set<number>()
+  /**
+   * A page of no pane for a still (pages.ts's `capturer`): in `machine`'s threads' browser session, at `size`, awake in
+   * the attic, its dialogs answered no (the preload, as no pane draws them), opening no windows, going nowhere `mayGo`
+   * refuses, saving nothing. Closed by `close`.
+   */
+  pages.capturer((machine, { width, height }, mayGo) => {
+    const view = new WebContentsView({
+      webPreferences: {
+        partition: sessionOf('browser', machine), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+        preload: PAGE_PRELOAD, nodeIntegrationInSubFrames: true, disableDialogs: true,
+      },
+    })
+    const contents = view.webContents
+    const page: InAttic = { view }
+    capturing.add(contents.id)
+    contents.setAudioMuted(true)
+    contents.setBackgroundThrottling(false)
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    const go = (to: string) => mayNavigate('browser', to) && mayGo(to)
+    contents.on('will-navigate', (event, to) => { if (!go(to)) event.preventDefault() })
+    contents.on('will-redirect', (event) => { if (event.isMainFrame && !go(event.url)) event.preventDefault() })
+    view.setBackgroundColor('#ffffff')
+    intoAttic(page)
+    view.setBounds({ x: 0, y: 0, width, height })
+    view.setVisible(true)
+    return {
+      contents,
+      close() {
+        capturing.delete(contents.id)
+        outOfAttic(page)
+        if (!contents.isDestroyed()) contents.close()
+      },
+    }
+  })
 
   /** Open a pane's page in no window (pages.ts's `opener`), for the agent: settled once it has loaded, or failed to. */
   pages.opener(async (pane, url, partition) => {

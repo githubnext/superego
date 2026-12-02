@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
-import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -235,6 +235,12 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     expect(made.dir).toBe(join(folder, 'profiles', 'writer'))
     expect(await superego(['extension', 'reload'], undefined, join(folder, 'profiles', 'writer'))).toMatch(/Profile writer \(yours, from .*: the one you're in/)
     expect(await superegoJson(['profile', 'types', 'writer', '--user'])).toMatchObject([{ name: 'writer', dir: join(folder, 'profiles', 'writer') }])
+    // A checkout of the source's that no source lists (a worktree): its tests run on its own files, there.
+    const checkout = join(sources, 'checkout', 'profiles', 'writer')
+    cpSync(join(folder, 'profiles', 'writer'), checkout, { recursive: true })
+    const tested = await superego(['extension', 'test', 'notes.test.ts'], undefined, join(checkout, 'notes'))
+    expect(tested).toMatch(new RegExp(`^Profile writer \\(yours, ${checkout}\\): the one you're in`))
+    expect(tested).toContain('passed')
 
     expect(await superego(['profile', 'remove', 'my-profiles'], undefined, sources)).toBe(`Removed ${folder}\n`)
     expect(await superegoJson(['profile', 'sources'])).toEqual([])

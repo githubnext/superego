@@ -62,7 +62,7 @@ export function createMachines({ app: appConfig, dataDir, headless, broadcast, o
     // The local daemon is a machine connected already: a configured one that turns out to be it is refused.
     others: () => local?.state === 'connected' && local.hello ? [{ label: local.label, id: local.hello.machine.id }] : [],
     onChange: changed,
-    ...(servePages ? { features: ['pages'], serve: servePages } : {}),
+    ...(servePages ? { features: ['pages', 'page-capture'], serve: servePages } : {}),
   })
   const linkOf = (id: string) => id === 'local' ? local : remotes.get(id)
   const allLinks = () => [...(local ? [local] : []), ...remotes.list()]
@@ -86,7 +86,7 @@ export function createMachines({ app: appConfig, dataDir, headless, broadcast, o
     local?.stop()
     const link: Link = new Link({
       id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startDaemon),
-      ...(servePages ? { features: ['pages'], serve: (peer: RpcPeer) => servePages('local', peer) } : {}),
+      ...(servePages ? { features: ['pages', 'page-capture'], serve: (peer: RpcPeer) => servePages('local', peer) } : {}),
       onEvent: (method, params) => { if (local === link) heard('local', method, params) },
     })
     local = link
