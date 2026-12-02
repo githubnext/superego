@@ -1,5 +1,5 @@
 // The host's summary bar: domain facts the kind counts can't say, with what a comparison added or took away.
-import type {ComparisonModel} from '@githubnext/projections/kit'
+import {countFact as kitCountFact, type ComparisonModel} from '@githubnext/projections/kit'
 
 export const plural = (n: number, singular: string, plural = `${singular}s`) => (n === 1 ? singular : plural)
 
@@ -20,22 +20,10 @@ export function sides(model: ComparisonModel) {
   return {before, after}
 }
 
-/**
- * A fact counted on After, with what the comparison added to or took from it: items that hold on After but not
- * Before are added, the other way round removed.
- */
+/** A fact counted on After by the kit's `countFact`: the rows that `holds`, with what the comparison added or took away. */
 export function countFact(model: ComparisonModel, id: string, holds: (entity: any) => boolean, noun: {singular: string; plural: string}, description: string, tone: 'added' | 'removed' | 'modified' | 'neutral' = 'neutral') {
-  const before = new Set<string>()
-  const after = new Set<string>()
-  for (const row of model.entities) {
-    if (row.before && holds(row.before)) before.add(row.id)
-    if (row.after && holds(row.after)) after.add(row.id)
-  }
-  const added = [...after].filter(x => !before.has(x)).length
-  const removed = [...before].filter(x => !after.has(x)).length
-  return {
-    type: 'fact' as const, id, count: after.size, noun, description, ids: [...after].slice(0, 200),
-    ...(after.size && tone !== 'neutral' ? {tone} : {}),
-    ...(added ? {added} : {}), ...(removed ? {removed} : {}),
-  }
+  return kitCountFact(model.entities as Iterable<{id: string; before?: any; after?: any}>, {
+    id, noun, description, ...(tone !== 'neutral' ? {tone} : {}),
+    key: (item: any, row) => (holds(item) ? row.id : undefined),
+  })
 }

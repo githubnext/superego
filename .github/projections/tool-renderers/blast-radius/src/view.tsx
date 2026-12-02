@@ -3,7 +3,7 @@ import {token} from '@githubnext/projections/kit'
 import {ContentView, EmptyDomain, Field, Fields, Group, Inline, Stack, Text, ValueChange} from '@githubnext/projections/kit/react'
 import type {RendererProps, ViewOptions} from '@githubnext/projections/kit/react'
 import {
-  Chip, Chips, Detail, Diffed, EFFECT_LABEL, GATES, GATE_LABEL, REACH, REACH_LABEL, countFact, emphasisOf, exposed, useCategories, useView, type Item,
+  Chip, Chips, Detail, Diffed, EFFECT_LABEL, GATES, GATE_LABEL, REACH, REACH_LABEL, countFact, emphasisOf, exposed, useCategories, useFolds, useView, type Folds, type Item,
 } from '@tool-renderers/shared'
 
 export const options: ViewOptions = {
@@ -20,7 +20,7 @@ export const options: ViewOptions = {
 
 const placeOf = (item: Item) => `${REACH_LABEL[String(item.data.reach)] ?? item.data.reach} · ${GATE_LABEL[String(item.data.gate)] ?? item.data.gate}`
 
-function ToolChip({item, props, palette, marked}: {item: Item; props: RendererProps; palette: ReturnType<typeof useCategories>; marked: boolean}) {
+function ToolChip({item, props, categories, marked}: {item: Item; props: RendererProps; categories: ReturnType<typeof useCategories>; marked: boolean}) {
   const reach = item.was('reach'), gate = item.was('gate')
   const moved = reach || gate
   const conflicted = ((item.data.conflicts as string[] | undefined) ?? []).length > 0
@@ -31,13 +31,14 @@ function ToolChip({item, props, palette, marked}: {item: Item; props: RendererPr
       onSelect={props.onSelect}
       emphasis={emphasisOf(props, item)}
       marked={marked}
-      palette={palette}
+      categories={categories}
       category={String(item.data.extension)}
       quiet={item.data.effect === 'read'}
+      flag={conflicted}
       description={`${item.data.extension}, ${EFFECT_LABEL[String(item.data.effect)] ?? ''}, ${placeOf(item)}${conflicted ? ', its code contradicts its review' : ''}`}
     >
       {item.data.effect === 'read' && <Text size="xs" tone="muted">reads</Text>}
-      {conflicted && <Text size="xs" weight="semibold">code says more</Text>}
+      {conflicted && <Text size="xs" tone="flag">code says more</Text>}
       {moved && (
         <Text size="xs" tone="muted">
           from {REACH_LABEL[String((reach ?? {before: item.data.reach}).before)] ?? '?'} · {GATE_LABEL[String((gate ?? {before: item.data.gate}).before)] ?? '?'}
@@ -47,27 +48,33 @@ function ToolChip({item, props, palette, marked}: {item: Item; props: RendererPr
   )
 }
 
+const extensionOf = (e: {data?: Record<string, unknown>}) => e.data?.extension as string | undefined
 const byName = (a: Item, b: Item) => String(a.data.extension).localeCompare(String(b.data.extension)) || a.label.localeCompare(b.label)
 
 export function View(props: RendererProps) {
   const view = useView(props)
-  const palette = useCategories(props, e => e.data?.extension as string | undefined, 'Extension')
+  const categories = useCategories(props, extensionOf, 'Extension')
+  const folds: Folds = useFolds(props.scope)
   const tools = view.items.filter(i => i.kind === 'tool').sort(byName)
   if (!tools.length) return <EmptyDomain>This extraction has no tools.</EmptyDomain>
   const wide = (props.viewport?.width ?? 1200) >= 760
   const at = (reach: string, gate: string) => tools.filter(t => t.data.reach === reach && t.data.gate === gate)
   const unreviewed = tools.filter(t => t.data.reach === 'unreviewed' || t.data.gate === 'unreviewed')
   const selected = props.selectedId ? view.item(props.selectedId) : undefined
+  // Under the Changes scope each list keeps the tools it shows and folds the rest ("12 unchanged tools").
   const chips = (list: Item[], label: string): ReactNode =>
-    list.length ? <Chips label={label}>{list.map(t => <ToolChip key={t.id} item={t} props={props} palette={palette} marked={view.marked} />)}</Chips> : null
+    list.length ? (
+      <Chips label={label}>
+        {folds.draw(folds.fold(list, t => t.id), t => <ToolChip key={t.id} item={t} props={props} categories={categories} marked={view.marked} />, 'tools', 'li')}
+      </Chips>
+    ) : null
 
   const cell = {padding: token.space(2), borderTop: `${token.var('border-width')} solid ${token.color('border-muted')}`, minWidth: 0}
   return (
     <ContentView>
       <Stack gap={4}>
         {selected && (
-          <Group title="Selected" meta={String(selected.data.extension)}>
-            <div style={{padding: token.space(3)}}>
+          <Group title="Selected" meta={String(selected.data.extension)} padded>
               <Detail item={selected} kind="tool">
                 <Fields>
                   <Field name="reaches"><Diffed item={selected} field="reach" format={v => REACH_LABEL[String(v)] ?? String(v)} /></Field>
@@ -78,12 +85,11 @@ export function View(props: RendererProps) {
                   {((selected.data.conflicts as string[]) ?? []).map(c => <Field key={c} name="conflict">{c}</Field>)}
                 </Fields>
               </Detail>
-            </div>
           </Group>
         )}
         {unreviewed.length > 0 && (
-          <Group title="Unreviewed" meta="Not in tool-surface/review.json yet">
-            <div style={{padding: token.space(3)}}>{chips(unreviewed, 'Unreviewed tools')}</div>
+          <Group title="Unreviewed" meta="Not in tool-surface/review.json yet" padded>
+            {chips(unreviewed, 'Unreviewed tools')}
           </Group>
         )}
         {wide ? (
@@ -110,8 +116,7 @@ export function View(props: RendererProps) {
             const here = tools.filter(t => t.data.reach === r)
             if (!here.length) return null
             return (
-              <Group key={r} title={REACH_LABEL[r]!}>
-                <div style={{padding: token.space(3)}}>
+              <Group key={r} title={REACH_LABEL[r]!} padded>
                   <Stack gap={2}>
                     {GATES.map(g => {
                       const list = at(r, g)
@@ -123,7 +128,6 @@ export function View(props: RendererProps) {
                       ) : null
                     })}
                   </Stack>
-                </div>
               </Group>
             )
           })

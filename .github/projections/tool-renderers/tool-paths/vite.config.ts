@@ -10,6 +10,7 @@ export default defineConfig({
     title: 'Tool paths',
     handles: [],
     comparisonModes: ['diff', 'side-by-side'],
+    capabilities: {changesScope: true},
   }),
   esbuild: {jsx: 'automatic'},
 })

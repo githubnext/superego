@@ -1,7 +1,7 @@
 import {changeMark, token} from '@githubnext/projections/kit'
 import {ChangePills, ChangeStatus, ContentView, EmptyDomain, Group, Identifier, Inline, Stack, Text, ValueChange} from '@githubnext/projections/kit/react'
 import type {PillItem, RendererProps, ViewOptions} from '@githubnext/projections/kit/react'
-import {Chip, Chips, GATE_LABEL, Lane, REACH_LABEL, countFact, emphasisOf, exposed, useCategories, useView, type Item, type Link, type View as ToolView} from '@tool-renderers/shared'
+import {Chip, Chips, GATE_LABEL, Lane, REACH_LABEL, countFact, emphasisOf, exposed, useCategories, useFolds, useView, type Item, type Link, type View as ToolView} from '@tool-renderers/shared'
 
 const TEACHERS: Record<string, string> = {section: 'Prompt section', instructions: 'Instructions', tool: 'Tool description'}
 
@@ -47,7 +47,7 @@ function linkItem(link: Link, view: ToolView): Item {
   }
 }
 
-function ToolRow({tool, view, props, palette, wide}: {tool: Item; view: ToolView; props: RendererProps; palette: ReturnType<typeof useCategories>; wide: boolean}) {
+function ToolRow({tool, view, props, categories, wide}: {tool: Item; view: ToolView; props: RendererProps; categories: ReturnType<typeof useCategories>; wide: boolean}) {
   const emphasis = emphasisOf(props, tool)
   const changed = view.diff && tool.change !== 'unchanged' && emphasis > 0.01
   const teachers = view.links.filter(l => l.kind === 'teaches' && l.to === tool.id)
@@ -94,7 +94,7 @@ function ToolRow({tool, view, props, palette, wide}: {tool: Item; view: ToolView
                   onSelect={props.onSelect}
                   emphasis={emphasisOf(props, item)}
                   marked={view.marked}
-                  palette={palette}
+                  categories={categories}
                   category={String(item.data.extension)}
                   quiet={item.data.kind === 'tool'}
                   description={`${TEACHERS[String(item.data.kind)] ?? 'Teacher'} that names ${tool.label}`}
@@ -109,7 +109,7 @@ function ToolRow({tool, view, props, palette, wide}: {tool: Item; view: ToolView
         {listPills(tool, 'dispatches').length > 0 && <ChangePills items={listPills(tool, 'dispatches')} label={`Actions ${tool.label} dispatches`} />}
       </Lane>
       <Lane title="Between it and its effect">
-        <Text size="sm" weight={far ? 'semibold' : 'normal'}>
+        <Text size="sm" tone={far ? 'flag' : 'default'}>
           {gate ? <ValueChange layout="inline" before={GATE_LABEL[String(gate.before)] ?? String(gate.before)} after={GATE_LABEL[String(gate.after)] ?? String(gate.after)} /> : GATE_LABEL[String(tool.data.gate)] ?? String(tool.data.gate)}
         </Text>
       </Lane>
@@ -124,37 +124,43 @@ function ToolRow({tool, view, props, palette, wide}: {tool: Item; view: ToolView
   )
 }
 
+const extensionOf = (e: {data?: Record<string, unknown>}) => e.data?.extension as string | undefined
+
 export function View(props: RendererProps) {
   const view = useView(props)
-  const palette = useCategories(props, e => e.data?.extension as string | undefined, 'Extension')
+  const categories = useCategories(props, extensionOf, 'Extension')
+  const folds = useFolds(props.scope)
   const tools = view.items.filter(i => i.kind === 'tool')
   if (!tools.length) return <EmptyDomain>This extraction has no tools.</EmptyDomain>
   const wide = (props.viewport?.width ?? 1200) >= 900
   const extensions = [...new Set(tools.map(t => String(t.data.extension)))].sort()
   const teachers = view.items.filter(i => i.kind !== 'tool').sort((a, b) => a.label.localeCompare(b.label))
+  const extensionsShown = folds.shown && new Set(extensions.filter(ext => tools.some(t => t.data.extension === ext && folds.shown!.has(t.id))).map(ext => `ext:${ext}`))
   return (
     <ContentView>
       <Stack gap={4}>
-        {extensions.map(ext => (
-          <Group key={ext} title={ext} titleFont="code">
-            {tools.filter(t => t.data.extension === ext).sort((a, b) => a.label.localeCompare(b.label)).map(tool => (
-              <ToolRow key={tool.id} tool={tool} view={view} props={props} palette={palette} wide={wide} />
-            ))}
-          </Group>
-        ))}
+        {/* Under the Changes scope, extensions with nothing in scope fold together, and so do unchanged tools in one that has. */}
+        {folds.draw(folds.fold(extensions, ext => `ext:${ext}`, extensionsShown), ext => {
+          const rows = tools.filter(t => t.data.extension === ext).sort((a, b) => a.label.localeCompare(b.label))
+          return (
+            <Group key={ext} title={ext} titleFont="code" holdsChanges={rows.some(t => t.change !== 'unchanged')}>
+              {folds.draw(folds.fold(rows, t => t.id, extensionsShown?.has(`ext:${ext}`) ? folds.shown : undefined), tool => (
+                <ToolRow key={tool.id} tool={tool} view={view} props={props} categories={categories} wide={wide} />
+              ), 'tools')}
+            </Group>
+          )
+        }, 'extensions')}
         {teachers.length > 0 && (
-          <Group title="What teaches the tools" meta="Prompt sections and instructions that name one">
-            <div style={{padding: token.space(3)}}>
+          <Group title="What teaches the tools" meta="Prompt sections and instructions that name one" padded>
               <Chips label="Teachers">
-                {teachers.map(t => (
+                {folds.draw(folds.fold(teachers, t => t.id), t => (
                   <Chip
                     key={t.id} item={t} selected={props.selectedId === t.id} onSelect={props.onSelect} emphasis={emphasisOf(props, t)}
-                    marked={view.marked} palette={palette} category={String(t.data.extension)}
+                    marked={view.marked} categories={categories} category={String(t.data.extension)}
                     description={`${TEACHERS[t.kind] ?? t.kind} of ${t.data.extension}`}
                   />
-                ))}
+                ), 'teachers', 'li')}
               </Chips>
-            </div>
           </Group>
         )}
       </Stack>

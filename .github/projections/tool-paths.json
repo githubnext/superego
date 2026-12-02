@@ -32,8 +32,5 @@
       ".github/projections/tool-renderers/tool-paths/vite.config.ts",
       ".github/projections/tool-renderers/shared/src"
     ]
-  },
-  "presentation": {
-    "changesOnly": false
   }
 }

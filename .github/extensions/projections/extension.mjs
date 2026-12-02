@@ -17,7 +17,7 @@
 //
 // Standard output is the extension's JSON-RPC channel: nothing here writes to it.
 import {execFile, spawn} from 'node:child_process'
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {mkdtemp, readFile, rename, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -180,21 +180,44 @@ async function call({cwd, root}, name, input) {
 // eslint-disable-next-line prefer-const -- `const` at the assignment would put these readers before its declaration.
 let session
 const shownFile = () => (session?.workspacePath ? join(session.workspacePath, 'projections-canvas.json') : undefined)
-async function alreadyShown(instanceId, input) {
-  const file = shownFile()
-  const shown = file ? await readFile(file, 'utf8').then(JSON.parse, () => ({})) : {}
-  const key = JSON.stringify(input)
-  if (shown[instanceId] === key) return true
-  shown[instanceId] = key
-  if (file) await writeFile(file, JSON.stringify(shown)).catch(noop)
-  return false
+/** The recorded inputs: `{}` when there are none yet, or when the file can't be read or parsed (it is only a record). */
+async function readShown(file) {
+  try {
+    const shown = JSON.parse(await readFile(file, 'utf8'))
+    return shown && typeof shown === 'object' && !Array.isArray(shown) ? shown : {}
+  } catch {
+    return {}
+  }
+}
+/**
+ * Canvases opened together run their `open()` at once: each read-modify-write of the record waits for the one before,
+ * and is written to a temporary file then renamed over the record, so a reader never sees half a file.
+ */
+let recording = Promise.resolve()
+function alreadyShown(instanceId, input) {
+  const recorded = recording.then(async () => {
+    const file = shownFile()
+    if (!file) return false
+    const shown = await readShown(file)
+    const key = JSON.stringify(input)
+    if (shown[instanceId] === key) return true
+    shown[instanceId] = key
+    const temporary = `${file}.${process.pid}.tmp`
+    await writeFile(temporary, JSON.stringify(shown))
+      .then(() => rename(temporary, file))
+      .catch(() => rm(temporary, {force: true}).catch(noop))
+    return false
+  })
+  recording = recorded.catch(noop)
+  return recorded
 }
 
 /** The named viewer an instance was opened on, which its actions address unless they name another. */
 async function instanceViewer(instanceId) {
   const file = shownFile()
   if (!file || !instanceId) return undefined
-  const shown = await readFile(file, 'utf8').then(JSON.parse, () => ({}))
+  await recording
+  const shown = await readShown(file)
   try {
     const viewer = JSON.parse(shown[instanceId] ?? '{}').viewer
     return typeof viewer === 'string' ? viewer : undefined

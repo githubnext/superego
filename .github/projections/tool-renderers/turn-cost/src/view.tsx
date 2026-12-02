@@ -2,7 +2,7 @@ import {useMemo} from 'react'
 import {token, type ComparisonModel} from '@githubnext/projections/kit'
 import {ContentView, EmptyDomain, Field, Fields, Group, Identifier, Inline, Stack, Text, ValueChange} from '@githubnext/projections/kit/react'
 import type {RendererProps, ViewOptions} from '@githubnext/projections/kit/react'
-import {Chip, Chips, Detail, Diffed, Swatch, TextChange, emphasisOf, formatTokens, signed, useCategories, useView, type Item} from '@tool-renderers/shared'
+import {Chip, Chips, Detail, Diffed, TextChange, emphasisOf, formatTokens, signed, useCategories, useFolds, useView, type Item} from '@tool-renderers/shared'
 
 const ORDER = ['core', 'full', 'ego']
 const KINDS: Record<string, string> = {instructions: 'Instructions', section: 'Prompt section', tool: 'Tool schema'}
@@ -22,6 +22,7 @@ function totals(model: ComparisonModel, side: Side) {
 }
 const sum = (m: Map<string, number> | undefined) => [...(m?.values() ?? [])].reduce((a, b) => a + b, 0)
 const setupKey = (id: string) => id.replace(/^setup:/, '')
+const extensionOf = (e: {kind: string; data?: Record<string, unknown>}) => (e.kind === 'setup' ? undefined : (e.data?.extension as string | undefined))
 
 export const options: ViewOptions = {
   nouns: {
@@ -48,14 +49,14 @@ export const options: ViewOptions = {
 }
 
 /** A setup's cost as one bar, its extensions in order, as wide as its share of the largest. */
-function Strip({label, parts, scale, palette, order}: {label: string; parts: Map<string, number> | undefined; scale: number; palette: ReturnType<typeof useCategories>; order: string[]}) {
+function Strip({label, parts, scale, categories, order}: {label: string; parts: Map<string, number> | undefined; scale: number; categories: ReturnType<typeof useCategories>; order: string[]}) {
   const total = sum(parts)
   return (
     <Stack gap={1}>
       <Text size="xs" tone="muted">{label} ≈ {formatTokens(total)} tokens</Text>
       <div aria-hidden style={{display: 'flex', width: `${scale ? (total / scale) * 100 : 0}%`, minWidth: token.space(1), height: token.space(4), borderRadius: token.radius('sm'), overflow: 'hidden', background: token.color('bg-inset')}}>
         {order.filter(ext => (parts?.get(ext) ?? 0) > 0).map(ext => (
-          <span key={ext} data-projections-category={ext} title={`${ext}: ≈ ${formatTokens(parts!.get(ext)!)}`} style={{flex: `${parts!.get(ext)} 0 0`, background: palette.paintOf(ext)}} />
+          <span key={ext} data-projections-category={ext} title={`${ext}: ≈ ${formatTokens(parts!.get(ext)!)}`} style={{flex: `${parts!.get(ext)} 0 0`, background: categories.color(ext)}} />
         ))}
       </div>
     </Stack>
@@ -64,7 +65,8 @@ function Strip({label, parts, scale, palette, order}: {label: string; parts: Map
 
 export function View(props: RendererProps) {
   const view = useView(props)
-  const palette = useCategories(props, e => (e.kind === 'setup' ? undefined : (e.data?.extension as string | undefined)), 'Extension')
+  const categories = useCategories(props, extensionOf, 'Extension')
+  const folds = useFolds(props.scope)
   const {model, selectedId, onSelect} = props
   const before = useMemo(() => totals(model, 'before'), [model])
   const after = useMemo(() => totals(model, 'after'), [model])
@@ -82,27 +84,28 @@ export function View(props: RendererProps) {
   const setups = view.items.filter(i => i.kind === 'setup').sort((a, b) => ORDER.indexOf(setupKey(a.id)) - ORDER.indexOf(setupKey(b.id)))
   const partsOf = (setup: string) => view.items.filter(i => i.kind !== 'setup' && i.data.setup === setup)
   const selected = selectedId ? view.item(selectedId) : undefined
+  const setupsShown = folds.shown && new Set(setups.filter(s => folds.shown!.has(s.id) || partsOf(setupKey(s.id)).some(p => folds.shown!.has(p.id))).map(s => s.id))
   if (!setups.length) return <EmptyDomain>This extraction has no setups.</EmptyDomain>
 
   return (
     <ContentView>
       <Stack gap={4}>
         {selected && selected.kind !== 'setup' && (
-          <Group title="Selected" meta={`${KINDS[selected.kind] ?? selected.kind} · ${selected.data.extension}`}>
-            <div style={{padding: token.space(3)}}>
-              <Detail item={selected} kind={KINDS[selected.kind]}>
+          <Group title="Selected" meta={`${KINDS[selected.kind] ?? selected.kind} · ${selected.data.extension}`} padded>
+            <Detail item={selected} kind={KINDS[selected.kind]}>
                 <Fields>
                   <Field name="tokens">≈ <Diffed item={selected} field="tokens" format={v => formatTokens(Number(v))} /></Field>
                   {selected.data.dynamic ? <Field name="built">at run time: its cost here leaves out what's filled in then</Field> : null}
                 </Fields>
                 <TextChange item={selected} field="text" />
               </Detail>
-            </div>
           </Group>
         )}
-        {setups.map(setup => {
+        {folds.draw(folds.fold(setups, s => s.id, setupsShown), setup => {
           const key = setupKey(setup.id)
           const parts = partsOf(key)
+          // Inside a setup the scope shows, its extensions and parts fold too; one opened from a fold is shown whole.
+          const inner = setupsShown?.has(setup.id) ? folds.shown : undefined
           const was = sum(before.get(key)), now = sum(after.get(key))
           const both = view.diff && was !== now
           const shown = view.diff ? after : view.side === 'before' ? before : after
@@ -116,25 +119,26 @@ export function View(props: RendererProps) {
               onSelect={onSelect}
               meta={both ? <ValueChange layout="inline" before={`≈ ${formatTokens(was)}`} after={`≈ ${formatTokens(now)} per turn (${signed(now - was, formatTokens)})`} /> : `≈ ${formatTokens(sum(shown.get(key)))} tokens per turn`}
               {...(view.marked ? {change: setup.row, emphasis: emphasisOf(props, setup), mark: setup.change} : {})}
+              holdsChanges={parts.some(p => p.change !== 'unchanged')}
+              padded
             >
-              <div style={{padding: token.space(3)}}>
                 <Stack gap={4}>
                   <Text size="sm" tone="muted">{String(setup.data.about ?? '')}</Text>
                   {both ? (
                     <Stack gap={2}>
-                      <Strip label="Before" parts={before.get(key)} scale={scale} palette={palette} order={order} />
-                      <Strip label="After" parts={after.get(key)} scale={scale} palette={palette} order={order} />
+                      <Strip label="Before" parts={before.get(key)} scale={scale} categories={categories} order={order} />
+                      <Strip label="After" parts={after.get(key)} scale={scale} categories={categories} order={order} />
                     </Stack>
                   ) : (
-                    <Strip label="Each request" parts={shown.get(key)} scale={scale} palette={palette} order={order} />
+                    <Strip label="Each request" parts={shown.get(key)} scale={scale} categories={categories} order={order} />
                   )}
                   <Stack gap={3}>
-                    {byExtension.map(([ext, list]) => {
+                    {folds.draw(folds.fold(byExtension, ([ext]) => `ext:${key}/${ext}`, inner && new Set(byExtension.filter(([, list]) => list.some(p => inner.has(p.id))).map(([ext]) => `ext:${key}/${ext}`))), ([ext, list]) => {
                       const extWas = before.get(key)?.get(ext) ?? 0, extNow = after.get(key)?.get(ext) ?? 0
                       return (
                         <Stack key={ext} gap={2}>
                           <Inline gap={2} align="center">
-                            <Swatch palette={palette} category={ext} size={3} />
+                            {categories.swatch(ext)}
                             <Text weight="semibold"><Identifier>{ext}</Identifier></Text>
                             <Text size="sm" tone="muted">
                               {view.diff && extWas !== extNow
@@ -143,7 +147,7 @@ export function View(props: RendererProps) {
                             </Text>
                           </Inline>
                           <Chips label={`${ext} in ${setup.label}`}>
-                            {list.map((part: Item) => (
+                            {folds.draw(folds.fold(list, p => p.id, inner), (part: Item) => (
                               <Chip
                                 key={part.id}
                                 item={part}
@@ -156,17 +160,16 @@ export function View(props: RendererProps) {
                               >
                                 <Text size="xs" tone="muted">{part.data.dynamic ? '≥' : ''}{formatTokens(Number(part.data.tokens))}</Text>
                               </Chip>
-                            ))}
+                            ), 'parts', 'li')}
                           </Chips>
                         </Stack>
                       )
-                    })}
+                    }, 'extensions')}
                   </Stack>
                 </Stack>
-              </div>
             </Group>
           )
-        })}
+        }, 'setups')}
       </Stack>
     </ContentView>
   )

@@ -10,7 +10,7 @@ export default defineConfig({
     title: 'Turn cost',
     handles: [],
     comparisonModes: ['diff', 'side-by-side'],
-    capabilities: {drawsRelationships: false},
+    capabilities: {drawsRelationships: false, changesScope: true},
   }),
   esbuild: {jsx: 'automatic'},
 })
