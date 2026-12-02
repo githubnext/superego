@@ -107,6 +107,8 @@ function driver(contentsOf, name, shotsDir) {
       contents().sendInputEvent({ type: 'keyDown', keyCode, modifiers })
       contents().sendInputEvent({ type: 'keyUp', keyCode, modifiers })
     },
+    /** Text typed where the page has the keyboard, as the keyboard types it (the browser's own editing: its caret brought into view). */
+    text: (value) => contents().insertText(value),
     /** Click the first element `selector` matches (whose text is `text`, if given), in the page. */
     async click(selector, text) {
       const found = await run(`(() => {

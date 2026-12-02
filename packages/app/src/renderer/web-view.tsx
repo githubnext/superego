@@ -24,6 +24,7 @@ import { createContext, useContext, useEffect, useImperativeHandle, useRef, useS
 import { Button } from '@superego/ui'
 import type { BridgeWebView, PageDialogAnswer, WebViewEvent, WebViewPartition, WebViewRect, WebViewState } from '../shared/bridge.ts'
 import { BRING_FORWARD } from './focus.ts'
+import { bringColumnIntoView } from './column-view.ts'
 import { holdWebView, type HeldWebView, type PaneRef, type WebViewAsk } from './kept-web-views.ts'
 
 /**
@@ -203,7 +204,7 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, sized = f
       if (event.type === 'reveal') {
         const column = el.closest<HTMLElement>('[data-column]')
         column?.dispatchEvent(new Event(BRING_FORWARD, { bubbles: true }))
-        requestAnimationFrame(() => (column ?? el).scrollIntoView({ inline: 'nearest', block: 'nearest' }))
+        requestAnimationFrame(() => column ? bringColumnIntoView(column) : el.scrollIntoView({ inline: 'nearest', block: 'nearest' }))
       }
       if (event.type === 'elsewhere') setElsewhere(event.elsewhere)
       if (event.type === 'state') {

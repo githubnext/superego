@@ -39,6 +39,7 @@ import { FileEditor } from './file-editor.tsx'
 import { HeaderSlot, PANE_PRIORITY, PaneItem } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
+import { bringColumnIntoView } from './column-view.ts'
 import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
@@ -204,11 +205,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     return () => el?.removeEventListener(BRING_FORWARD, bring)
   }, [panes.length > 0])
   const columnOf = (id: string | undefined) => row.current?.querySelector<HTMLElement>(`[data-column="${id ?? 'thread'}"]`)
-  // Brought into view as it gets the focus, and as it moves: just far enough to show it whole (beside the thread, kept
-  // in view: the row's scroll-padding; the thread itself is in view already, and the panes stay as they are).
+  // Brought into view as it gets the focus, and as it moves: just far enough to show it whole (beside the thread kept
+  // in view, see column-view.ts; the thread itself is in view already, and the panes stay as they are).
   const bringIntoView = (id: string | undefined) => {
-    if (kept && !id) return
-    columnOf(id)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })
+    const column = columnOf(id)
+    if (column) bringColumnIntoView(column, 'smooth')
   }
   // Shown again, the row scrolled as it was left, as soon as its columns are laid out (the row measured): showing what
   // was in view then, the focused column as it was (even partly scrolled away). Shown for the first time in this
@@ -374,11 +375,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={thumb} onShow={show} onClose={close}
         {...(has(machine, 'pane-move') ? { onMove: (id: string, to: number) => { flushSync(() => move(id, to)); show(panes.find((p) => p.id === id)) } } : {})} />}
       {/* Stacked, a grid: the thread, its handle, the panes on top of each other, the room at the end. */}
-      {/* Kept in view, the thread and its handle stand still at the start (sticky) and the panes pass under them: the
-          row's scroll-padding shows one brought into view beside them. */}
+      {/* Kept in view, the thread and its handle stand still at the start (sticky) and the panes pass under them: one
+          brought into view shows beside them (column-view.ts). */}
       <div className={`panes ${narrow ? 'panes--narrow' : ''} ${stacked ? 'panes--stack' : ''} ${kept ? 'panes--keep' : ''} ${kept && scrolled > 0 ? 'is-scrolled' : ''} ${maximized ? 'has-maximized' : ''}`}
         ref={setRow} onScroll={onScroll}
-        style={stacked ? { gridTemplateColumns: `${threadWidth}px ${GAP}px ${stackWidth}px ${GAP}px` } : kept ? { scrollPaddingLeft: `calc(${widths[0]! + GAP}px + var(--side-inset, 0px))` } : undefined}>
+        style={stacked ? { gridTemplateColumns: `${threadWidth}px ${GAP}px ${stackWidth}px ${GAP}px` } : undefined}>
         {/* Focus moving into a column (a click, a key) makes it the focused one: the app and the keyboard agree. */}
         <div data-column={THREAD_COLUMN} tabIndex={-1} className={`panes__column panes__column--thread ${threadMaximized ? 'is-maximized' : maximized ? 'is-covered' : ''}`}
           inert={Boolean(maximized) && !threadMaximized} style={threadMaximized ? undefined : { width: widths[0] }}

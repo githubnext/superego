@@ -9,6 +9,7 @@
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
 - Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.
+- Fix typing in the thread's prompt scrolling its panes back to the start while the thread is kept in view.
 - Messages from another thread or an extension fold into one line saying whose they are. Click to read the whole message.
 - Extensions can orchestrate threads (API 5.40): a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.

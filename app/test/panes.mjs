@@ -3,7 +3,8 @@
 // from the strip's switch, a pane brought to the front by ⌃Tab and one opened from outside the window, then scrolled again
 // by its shortcut; a pane's tab mid-drag; a pane maximized in each, and restored (Esc, a double click, another pane opening). Checks on the way where
 // the thread and one or two panes open in windows 1280 to 2560 wide (and the mat past them), that a stack never passes
-// the window's edge, and that the last pane's handle is clear of it and drags the pane wider. Changes in a worktree thread, highlighted, from each base, its lines
+// the window's edge, that the last pane's handle is clear of it and drags the pane wider, and that typing in the prompt
+// leaves the row scrolled beside the thread kept in view. Changes in a worktree thread, highlighted, from each base, its lines
 // wrapped (Wrap lines); then on a huge diff (10,000 files, a 20,000-line file) and 2,000 long lines wrapped, their numbers
 // in changes-numbers.json. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { execFileSync } from 'node:child_process'
@@ -12,6 +13,8 @@ import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
+/** The shortcuts' ⌘, as the app reads `mod`: Ctrl off a Mac. */
+const MOD = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey'
 
 await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   const { run, until } = t
@@ -185,7 +188,7 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   // ⌘⌥← to the pane before, and ⌃Tab back: each whole beside the thread.
   await run(`document.querySelector('.strip__tab[data-pane="${folder}"]').click()`)
   await until(`document.activeElement?.closest('[data-column]')?.dataset.column === '${folder}'`, 'kept: the last pane focused from its tab')
-  await key({ key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, altKey: true })
+  await key({ key: 'ArrowLeft', code: 'ArrowLeft', [MOD]: true, altKey: true })
   await until(`document.activeElement?.closest('[data-column]')?.dataset.column === '${editor}'`, 'kept: ⌘⌥← focus')
   await until(beside(editor), 'kept: ⌘⌥← shows the pane before beside the thread')
   await key({ key: 'Tab', code: 'Tab', ctrlKey: true })
@@ -200,9 +203,9 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await both('scroll-end-unkept')
   // Maximized and restored, not kept: the row scrolled as it was.
   const unkeptScroll = await run(`document.querySelector('.panes').scrollLeft`)
-  await key({ key: 'Enter', code: 'Enter', metaKey: true, shiftKey: true })
+  await key({ key: 'Enter', code: 'Enter', [MOD]: true, shiftKey: true })
   await until(`document.querySelector('.panes > .is-maximized')?.dataset.column === '${folder}'`, 'not kept: maximized')
-  await key({ key: 'Enter', code: 'Enter', metaKey: true, shiftKey: true })
+  await key({ key: 'Enter', code: 'Enter', [MOD]: true, shiftKey: true })
   await until(`!document.querySelector('.panes.has-maximized')`, 'not kept: restored')
   const unkeptNow = await run(`(() => { const p = document.querySelector('.panes'); return [p.scrollLeft, p.scrollWidth, p.clientWidth, [...p.children].map((c) => c.className.split(' ')[0] + ':' + c.offsetWidth).join(' ')] })()`)
   if (unkeptNow[0] !== unkeptScroll) t.fail(`not kept, restored: the row scrolled as it was (${unkeptScroll}), not ${JSON.stringify(unkeptNow)}`)
@@ -211,6 +214,21 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await until(beside(folder), 'kept again: the thread in view')
   await t.settled()
   await both('scroll-end-kept')
+  // Kept in view, the thread's prompt clicked into and typed in (its caret moved, the browser bringing it into view):
+  // the row stays as it was, the last pane beside the thread.
+  const keptScroll = await run(`document.querySelector('.panes').scrollLeft`)
+  if (!(keptScroll > 0)) t.fail('kept: the row scrolled to the last pane')
+  await t.mouse('.panes__column--thread .composer textarea')
+  await until(`document.activeElement?.matches('.panes__column--thread .composer textarea')`, 'kept: the prompt has the keyboard')
+  await t.text('hello')
+  t.key('Left', [])
+  t.key('Home', [])
+  await t.text('x')
+  await t.settled()
+  const typedScroll = await run(`document.querySelector('.panes').scrollLeft`)
+  if (typedScroll !== keptScroll) t.fail(`kept: typing in the prompt scrolled the row from ${keptScroll} to ${typedScroll}`)
+  if (!await run(beside(folder))) t.fail('kept: typing in the prompt left the last pane beside the thread')
+  await t.type('.panes__column--thread .composer textarea', '')
   // On a phone, each column the screen's width as ever: nothing kept.
   // (The window goes no narrower than 600: zoomed, its page is a phone's 375.)
   await t.resize(600, 820)
@@ -294,19 +312,19 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await inFront(editor, '⌃Tab')
   await key({ key: 'Tab', code: 'Tab', ctrlKey: true })
   await inFront(folder, '⌃Tab again')
-  await key({ key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, altKey: true })
+  await key({ key: 'ArrowLeft', code: 'ArrowLeft', [MOD]: true, altKey: true })
   await inFront(editor, '⌘⌥←')
   await tab(diff)
   await inFront(diff, 'strip again')
   await both('stack-changes')
   // Maximized by its shortcut, from the pane with the focus; its title's double click restores it; maximized again,
   // a pane opening restores it.
-  await key({ key: 'Enter', code: 'Enter', metaKey: true, shiftKey: true })
+  await key({ key: 'Enter', code: 'Enter', [MOD]: true, shiftKey: true })
   await until(`document.querySelector('.panes > .is-maximized')?.dataset.column === '${diff}'`, 'maximized by its shortcut')
   await both('stack-maximized')
   await run(`document.querySelector('[data-column="${diff}"] .panes__label').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await until(`!document.querySelector('.panes.has-maximized')`, 'a double click restored it')
-  await key({ key: 'Enter', code: 'Enter', metaKey: true, shiftKey: true })
+  await key({ key: 'Enter', code: 'Enter', [MOD]: true, shiftKey: true })
   await until(`document.querySelector('.panes > .is-maximized')?.dataset.column === '${diff}'`, 'maximized again')
   // Opened from outside the window (the agent's pane_open, another client's): in front, the focus left where it was.
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'editor', params: { path: 'src/dates.mjs' } })`)
@@ -358,7 +376,7 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await closeMenus()
 
   // Its shortcut toggles it back.
-  await key({ key: '|', code: 'Backslash', metaKey: true, shiftKey: true })
+  await key({ key: '|', code: 'Backslash', [MOD]: true, shiftKey: true })
   await until(`!document.querySelector('.panes--stack')`, 'scrolled again')
 
   // Changes in a worktree thread: since main by default, its picker offering the uncommitted and the staged too; the

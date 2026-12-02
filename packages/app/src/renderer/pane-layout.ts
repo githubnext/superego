@@ -254,3 +254,17 @@ export function placeAmong(ids: string[], shown: string[], id: string, to: numbe
   const last = shownOthers.at(-1)
   return last === undefined ? ids.indexOf(id) : others.indexOf(last) + 1
 }
+
+/**
+ * Where the row scrolls to bring a column (`start` to `end`, along the row) into view the least way, as
+ * `scrollIntoView`'s `nearest` would: in view now from `from` to `to` (scrolled `scroll`). Whole in view, or wider than
+ * the view and over all of it, it stays; else the edge out of view is brought to the view's (the near one, for a column
+ * wider than the view).
+ */
+export function nearestScroll(scroll: number, start: number, end: number, from: number, to: number): number {
+  const fits = end - start <= to - from
+  if (start < from && end > to) return scroll
+  if ((start < from && fits) || (end > to && !fits)) return scroll + start - from
+  if ((start < from && !fits) || (end > to && fits)) return scroll + end - to
+  return scroll
+}

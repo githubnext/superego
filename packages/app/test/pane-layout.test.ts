@@ -1,7 +1,7 @@
 // The pane row's arithmetic: where columns start, as dragged, kept in view, scrolled and stacked, and which pane a
 // stack shows.
 import { describe, expect, it } from 'vitest'
-import { arranged, besideThread, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
+import { arranged, besideThread, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, nearestScroll, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
 
 /**
  * The pane row in a window `width` wide: the window less the side (the rail, 48, and with the sidebar shown its 232)
@@ -324,5 +324,23 @@ describe("the phone's segmented control", () => {
     expect(thumbAt(slots, 1100, 400)).toEqual(slots[2])
     expect(thumbAt(slots, 300, 0)).toEqual(slots[0])
     expect(thumbAt([], 300, 400)).toBeUndefined()
+  })
+})
+
+describe('a column brought into view the least way', () => {
+  // In view from 600 to 1200, scrolled 400.
+  it('stays, whole in view or over all of it', () => {
+    expect(nearestScroll(400, 700, 1100, 600, 1200)).toBe(400)
+    expect(nearestScroll(400, 500, 1300, 600, 1200)).toBe(400)
+  })
+  it('scrolls back to show one to the left beside what stands still', () => {
+    expect(nearestScroll(400, 300, 700, 600, 1200)).toBe(100)
+  })
+  it('scrolls on to show one to the right whole', () => {
+    expect(nearestScroll(400, 1000, 1400, 600, 1200)).toBe(600)
+  })
+  it('wider than the view, brings its near edge to the view', () => {
+    expect(nearestScroll(400, 1000, 1800, 600, 1200)).toBe(800)
+    expect(nearestScroll(400, 0, 800, 600, 1200)).toBe(0)
   })
 })
