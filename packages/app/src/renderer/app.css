@@ -820,9 +820,8 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* On a phone (the narrow layout's width, media.ts's NARROW, under a finger) text reads 15% bigger, on top of the Text
    size setting; not in a narrow window on a desktop. Set on the root, where the type tokens are worked out. */
 @media (max-width: 599px) and (pointer: coarse) { :root { --superego-text-device: 1.15; } }
-/* The bar, as iOS 26 draws a navigation bar: no ground or hairline of its own; what's under it scrolls up beneath it and
-   the status bar, and fades out there (iOS's scroll edge effect: the sheet's colour at the top edge, thinning and
-   blurring what's under it toward the bar's foot). Its buttons are circles of glass, 44 across; the title in the
+/* The bar, as iOS 26 draws a navigation bar: no hairline, on the sheet's colour; what's under it scrolls up beneath
+   it and fades out at its foot (the thread's own mask: iOS's scroll edge effect). Its buttons are circles of glass, 44 across; the title in the
    middle, Headline (17, semibold). Fixed at the top, running up under the status bar (index.html's black-translucent):
    Safari (iOS 26) samples a fixed bar at the top edge for the page's colour there and leaves out the blur it otherwise
    draws under the status bar, over whatever's at the page's top. Under it, the thread's and its panes' segmented
@@ -841,20 +840,21 @@ code { font-family: var(--superego-mono); font-size: .92em; }
   --phone-card-radius: 22px;
   --phone-radius: 56px;
 }
-.app { --mobilebar: calc(env(safe-area-inset-top) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); --phone-edge: color-mix(in srgb, var(--superego-bg) 72%, transparent); }
+.app { --mobilebar: calc(env(safe-area-inset-top) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
 .app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: env(safe-area-inset-top) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); }
 .app__mobilebar::before {
   content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: calc(100% + var(--phone-strip)); pointer-events: none;
-  background: linear-gradient(to bottom, var(--superego-bg) env(safe-area-inset-top), var(--phone-edge));
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  background: var(--superego-bg);
 }
-/* The ground ends at --phone-top, where a pane's tab starts, crisp. Below it the thread's text, scrolled up under the
-   bar, fades in: the thread's own soft edge, so it goes with the thread as a swipe takes it away. */
-.app.is-narrow .panes__column--thread > .thread::before {
-  top: var(--phone-top); right: 0; height: 28px; background: linear-gradient(var(--phone-edge), transparent);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+/* The ground ends at --phone-top, where a pane's tab starts. The thread's text, scrolled up under the bar, is itself
+   faded out on the way there rather than covered: masked from clear at --phone-top to whole a column's top padding
+   below, where its first message starts, unscrolled. No overlay laid on it, so no edge where two meet; and the fade
+   goes with the thread as a swipe takes it away. */
+.app.is-narrow .thread::before { content: none; }
+.app.is-narrow .thread__scroll {
+  --fade: linear-gradient(to bottom, transparent var(--phone-top), #000 calc(var(--phone-top) + var(--superego-space-4)));
+  -webkit-mask-image: var(--fade); mask-image: var(--fade);
 }
 .app.is-narrow .app__main { padding-top: 0; }
 .app__mobiletitle { flex: 1; min-width: 0; text-align: center; font-size: calc(17px * var(--superego-text-size)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

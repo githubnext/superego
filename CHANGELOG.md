@@ -4,6 +4,7 @@
 
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
+- Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.
 
 ## 0.8.0
 
