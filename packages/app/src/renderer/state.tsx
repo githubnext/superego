@@ -37,6 +37,8 @@ export type Selection = { machine: string; thread: string }
  */
 /** What the New project dialog starts with: a folder on a machine (`path`), its name and icon (an emoji or an icon's name). */
 export type NewProjectStart = { machine?: string; path?: string; name?: string; icon?: string }
+/** A project on a machine: what Edit project changes there. */
+export type ProjectAt = { machine: string; id: string }
 /** What the New thread dialog starts with: a machine, a folder there, a profile, model and thinking, extensions' fields. */
 export type NewThreadStart = { machine?: string; cwd?: string; profile?: string; model?: string; thinking?: string; options?: Record<string, Json> }
 
@@ -59,6 +61,8 @@ type ShellState = {
   openNewThread(start?: NewThreadStart | false): void
   newProject: NewProjectStart | undefined
   openNewProject(start?: NewProjectStart | false): void
+  editProject: ProjectAt | undefined
+  openEditProject(at: ProjectAt | false): void
   /** On a phone, the thread's sheet (thread-sheet.tsx): open or not, and for which thread (left out: the selected one). */
   threadSheet: { open: boolean; at?: Selection | undefined }
   openThreadSheet(open: boolean, at?: Selection): void
@@ -208,7 +212,7 @@ export function useThreadSheet() {
 }
 /** The shell's own actions. */
 export function useShell() {
-  const { openSettings, openNewThread, openNewProject, setSettingsTarget, openThreadSheet, sections, showSection, sidebarHidden, showSidebar } = useShellState()
+  const { openSettings, openNewThread, openNewProject, openEditProject, setSettingsTarget, openThreadSheet, sections, showSection, sidebarHidden, showSidebar } = useShellState()
   return {
     /**
      * Show the section `id` (a `sidebar` view's id: `threads.list`), as its rail button does: as it was left, the sidebar
@@ -221,6 +225,8 @@ export function useShell() {
     },
     /** The New project dialog, optionally starting on a machine, a folder there, a name and an icon. */
     newProject: (start: NewProjectStart = {}) => openNewProject(start),
+    /** The Edit project dialog, for a project (`id`) on a machine: its name and icon. */
+    editProject: (at: ProjectAt) => openEditProject(at),
     /** Settings: at a tab (its target, see settings/tabs.ts), or as it was left. */
     openSettings: (at?: string) => {
       if (at !== undefined) setSettingsTarget(at)
@@ -265,6 +271,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [settingsAtTab, setSettingsAtTab] = useState(false)
   const [newThread, setNewThread] = useState<NewThreadStart>()
   const [newProject, setNewProject] = useState<NewProjectStart>()
+  const [editProject, setEditProject] = useState<ProjectAt>()
   const [threadSheet, setThreadSheet] = useState<ShellState['threadSheet']>({ open: false })
   const [sidebarOpen, setSidebarOpen] = useLocalState('sidebar.open', true)
   const [sidebarShownTight, setSidebarShownTight] = useState(false)
@@ -404,7 +411,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const exists = (p: Place) => 'settings' in p || ('space' in p ? Boolean(spaceFor(registry, p.space))
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
-    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, projects, projectLists, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
+    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
     section, sections: sectionList, lastSidebar: sectionState.sidebar && sectionList.some((s) => s.id === sectionState.sidebar) ? sectionState.sidebar : sectionList[0]?.id,
     showSection: (id) => { setSettingsOpen(false); setNewThread(undefined); setSections((state) => toSection(state, id, sectionList)) },
     canBack: Boolean(step(history, -1, place, exists)),
@@ -450,6 +457,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     setSettingsTarget,
     openNewThread: (start = {}) => setNewThread(start === false ? undefined : start),
     openNewProject: (start = {}) => setNewProject(start === false ? undefined : start),
+    openEditProject: (at) => setEditProject(at === false ? undefined : at),
     threadSheet,
     // Closed, it keeps its thread: the sheet still shows it as it slides away.
     openThreadSheet: (open, at) => setThreadSheet((was) => open ? { open, at } : { ...was, open }),
@@ -458,7 +466,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSidebarOpen(next.open)
       setSidebarShownTight(next.shownTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, projects, projectLists, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, history, threadSheet, sectionState, sectionList, space, docked, spaceAgent, spaceTitles, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, editProject, projects, projectLists, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, history, threadSheet, sectionState, sectionList, space, docked, spaceAgent, spaceTitles, registry.version])
   return (
     <Context.Provider value={value}>
       {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}
@@ -559,6 +567,12 @@ export function useNewThreadDialog() {
 export function useNewProjectDialog() {
   const { newProject, openNewProject } = useShellState()
   return { start: newProject, close: () => openNewProject(false) }
+}
+
+/** For the shell: the project the Edit project dialog is open for, if it is, and closing it. */
+export function useEditProjectDialog() {
+  const { editProject, openEditProject } = useShellState()
+  return { at: editProject, close: () => openEditProject(false) }
 }
 
 /** For the shell: whether Settings is open (a pane beside the rail; a dialog on a phone), and closing it. */

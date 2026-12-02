@@ -2,7 +2,8 @@
 // The Projects sidebar in the window, beside Threads: a row a project, newest first or by name, saying what its lead
 // does; a row opening its lead with the board beside it, or starting one; the open project's other threads under it,
 // three and "N more", unread ones marked; the foot, the threads outside projects and their unread, to Threads; the
-// Threads rail dot, beside it, only for those; and, before any project, the folders you've used to make one of.
+// Threads rail dot, beside it, only for those; a row's right-click, to edit the project or its settings; and, before
+// any project, the folders you've used to make one of.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
@@ -41,13 +42,14 @@ const listed = (): ThreadInfo[] => [
 ]
 const machine = (projects: Project[], threadList = listed()) => fakeMachine({
   threads: threadList, extensions: ['projects-sidebar'], features: [...FEATURES],
-  values: { projects: projects as never, [BOARD]: {} },
+  values: { projects: projects as never, [BOARD]: {}, 'project.settings': [{ key: 'tone', title: 'Tone', schema: { type: 'string' } }] as never },
   methods: {
     'thread.watch': () => new Promise(() => {}),
     'pane.open': () => null,
     // Lead's own UI (its board) isn't under test.
     'profile.ui': () => ({ hash: 'none', entries: [] }),
     'project.create': () => null,
+    'project.update': ({ id }: { id: string }) => projects.find((p) => p.id === id),
     [START_LEAD]: ({ id }: { id: string }) => inside(`${id}-lead`, id, { title: 'New thread' }),
   },
 })
@@ -181,6 +183,30 @@ it('goes to Threads from the foot', async () => {
   await ui!.until(() => Boolean($('.psb-foot__button')), 'the foot')
   $('.psb-foot__button')!.click()
   await ui!.until(() => shownSidebar() === 'threads.list', 'Threads')
+})
+
+it("edits a project's name and icon, or its settings, from its row's right-click", async () => {
+  const m = await mount()
+  await ui!.until(() => Boolean(row('field')), 'the rows')
+  const menu = async () => {
+    row('field')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+    await ui!.until(() => Boolean(menuItem('Edit project…')), 'the menu')
+  }
+  await menu()
+  expect(menuItem('Project settings…')).toBeTruthy()
+  await ui!.window!.click('Edit project…')
+  await ui!.until(() => Boolean($('.edit-project #edit-project-icon')), 'Edit project')
+  expect(($('.edit-project .new-project__identity input') as HTMLInputElement).value).toBe('Field notes')
+  expect(($('#edit-project-icon') as HTMLInputElement).value).toBe('🧾')
+  await ui!.type('.edit-project .new-project__identity input', 'Field guide')
+  await ui!.window!.click('Save')
+  await ui!.until(() => !$('.edit-project'), 'saved and closed')
+  // Only what changed, on the project's machine.
+  expect(m.calls.find((c) => c.params?.id === 'project.update')?.params.params).toEqual({ id: 'field', name: 'Field guide' })
+
+  await menu()
+  await ui!.window!.click('Project settings…')
+  await ui!.until(() => $('.superego-dialog')?.textContent?.includes('Tone') === true, 'its settings')
 })
 
 it('says what a project is before there is one, and makes one of a folder used', async () => {

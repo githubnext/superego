@@ -8,15 +8,16 @@
 // top-level threads outside any project and their unread, and goes to Threads; while this shows, the Threads rail
 // button's dot marks only those (`useCovers`). ⌘⇧] and ⌘⇧[ go down and up it as shown: the leads, and the open
 // project's threads under it. Before any project: what one is, New project, and the folders you've used, each to make
-// a project of. The first project made brings the sidebar up.
-import { useEffect, useMemo, useState } from 'react'
+// a project of. The first project made brings the sidebar up. A row's right-click: Edit project (its name and icon),
+// and Project settings… where extensions declared some.
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  defineUiExtension, ProjectIcon, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
+  defineUiExtension, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
   useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
-import { statusShape, unread, type ThreadInfo } from '@superego/protocol'
+import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
-  ArrowRightIcon, Button, ChatsIcon, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, LaptopIcon, List, ListItem, Menu,
+  ArrowRightIcon, Button, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, LaptopIcon, List, ListItem, Menu,
   PlusIcon, StatusGlyph, type GlyphShape,
 } from '@superego/ui'
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LIST, START_LEAD } from './shared.ts'
@@ -181,6 +182,7 @@ function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
   const hidden = row.open ? row.others.length - others.length : 0
   return (
     <>
+      <RowMenu row={row}>
       <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''}`} selected={Boolean(lead && lit(lead))}
         leading={<ProjectIcon machine={row.machines[0]?.id ?? 'local'} project={row} size={16} />}
         onClick={() => void open().catch(failed(lead ? `Opening ${row.name}` : `Starting ${row.name}'s lead`))}>
@@ -199,6 +201,7 @@ function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
             : <span className={`psb-word psb-word--${word.tone}`}>{shape && <Glyph shape={shape} />}{word.text}</span>}
         </span>
       </ListItem>
+      </RowMenu>
       {others.map((other) => (
         <ListItem key={`${other.machine}/${other.thread.id}`} className="psb-other" selected={lit(other)}
           leading={MARKED.has(statusShape(other.thread.status, other.thread.quiet)) ? <StatusGlyph status={other.thread.status} quiet={other.thread.quiet} /> : undefined}
@@ -207,6 +210,32 @@ function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
         </ListItem>
       ))}
       {hidden > 0 && <ListItem className="psb-other psb-more" onClick={() => moreStore.set(row.id)}>{hidden} more</ListItem>}
+    </>
+  )
+}
+
+/**
+ * A row's right-click (a long press): Edit project (its name and icon) and, where extensions declared some, Project
+ * settings…, on its first machine (this computer, if it's here); machines keep the project in step from there.
+ */
+function RowMenu({ row, children }: { row: ProjectRow; children: ReactNode }) {
+  const { editProject } = useShell()
+  const home = row.machines[0]
+  const machine = useMachines().find((m) => m.id === home?.id)
+  const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
+  const declared = useValue<ProjectSettingInfo[]>(machine, PROJECT_SETTINGS)
+  const [settings, setSettings] = useState(false)
+  if (!home) return <>{children}</>
+  return (
+    <>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+        <ContextMenu.Popup className="psb-row-menu">
+          <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>
+          {Array.isArray(declared) && declared.length > 0 && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
+        </ContextMenu.Popup>
+      </ContextMenu.Root>
+      {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}
     </>
   )
 }

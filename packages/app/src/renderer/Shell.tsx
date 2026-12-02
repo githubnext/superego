@@ -43,12 +43,13 @@ import { ActionLog, runsBare } from './actions.tsx'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
 import { NewProjectDialog } from './NewProject.tsx'
+import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
 import { bound, RailTabNumber, shortcutOf, useActions, useRailShortcut, useShortcut, type Keymap } from './keys.ts'
 import { moveBefore, RAIL_ORDER, railItems, railTabs, withNewAtEnd } from './rail-tabs.ts'
 import { RailColumn } from './rail-order.tsx'
-import { useAllThreads, useFold, useHistory, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
+import { useAllThreads, useFold, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
 import { ALONE } from './sections.ts'
 import { SpaceMain, SpaceTitle } from './spaces.tsx'
 
@@ -78,7 +79,8 @@ export function Shell() {
   const settings = useSettingsDialog()
   const newThread = useNewThreadDialog()
   const newProject = useNewProjectDialog()
-  const { openSettings, newThread: openNewThread, newProject: openNewProject, showSection } = useShell()
+  const editProject = useEditProjectDialog()
+  const { openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, showSection } = useShell()
   const allThreads = useAllThreads()
   const history = useHistory()
   // A phone (or a narrow window): the sidebar becomes a drawer over the thread, opened from a bar at the top.
@@ -174,7 +176,7 @@ export function Shell() {
   useEffect(refreshFontsSoon, [])
   // Actions read the shell as it is when they run.
   useWindowContext({
-    openSettings, newThread: openNewThread, newProject: openNewProject, showSection,
+    openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, showSection,
     togglePalette: () => { setNavigator(false); setPanePicker(false); setPalette((open) => !open) },
     toggleNavigator: ({ archived } = {}) => { setPalette(false); setPanePicker(false); setNavigator((open) => archived ? { archived } : !open && { archived: false }) },
     togglePanePicker: () => { setPalette(false); setNavigator(false); setPanePicker((open) => !open) },
@@ -373,6 +375,7 @@ export function Shell() {
       {log && <ActionLog router={registry.router.router} onClose={() => setLog(false)} />}
       {newThread.start && <NewThreadDialog start={newThread.start} onClose={newThread.close} />}
       {newProject.start && <NewProjectDialog start={newProject.start} onClose={newProject.close} />}
+      {editProject.at && <EditProjectDialog at={editProject.at} onClose={editProject.close} />}
     </div>
     </OverflowProvider>
   )

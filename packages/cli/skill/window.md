@@ -551,3 +551,7 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
   opens the dialog: a folder on a machine, its name (the folder's unless given) and its icon (an emoji, a name, or an
   image file, sent whole: `project.create`'s `image`, `{ name, data }` in base64). The Threads sidebar's Make it a
   project opens it on the heading's folder.
+- **Edit project:** (API ^5.53) `useShell().editProject({ machine, id })`, or the window action `project.edit`, opens
+  a dialog for a project's name and icon (the same fields, an image it has kept unless removed), saved with
+  `project.update` on that machine; machines keep the project in step from there. The Threads sidebar's heading and
+  the Projects sidebar's row open it from their right-click.

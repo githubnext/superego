@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Projects in the window, over a real daemon: the Threads headings draw each project's icon (an emoji, a named icon,
-// an image its machine sends); New project makes one (Make it a project opens it on the folder); a project new to the
+// an image its machine sends); New project makes one (Make it a project opens it on the folder), Edit project changes
+// its name and icon; a project new to the
 // window is `project.created`, `first` once, and an extension shows its own section then (`section.show`,
 // `useShell().showSection`).
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -98,6 +99,48 @@ it('makes a project in New project, and from a plain folder with Make it a proje
   await ui.until(() => Boolean($('.new-project')), 'New project again')
   await ui.window!.click('Create')
   await ui.until(() => /is project Marketing site's already/.test($('.new-project .new-project__problem')?.textContent ?? ''), 'why not')
+})
+
+it("edits a project's name and icon from its heading: prefilled, an unknown icon refused, an image kept or removed", async () => {
+  const shop = await folder('shop')
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'
+  const made = await create({ path: shop, name: 'Shop', image: { name: 'logo.svg', data: Buffer.from(svg).toString('base64') } })
+  await daemon.call('thread.start', { cwd: shop, title: 'Checkout' })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [threads] })
+  await ui.until(() => Boolean(heading('Shop')), 'the project listed')
+  const edit = async (name: string) => {
+    heading(name)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+    await ui!.until(() => $$('[role=menuitem]').some((i) => i.textContent === 'Edit project…'), 'the menu')
+    await ui!.window!.click('Edit project…')
+    await ui!.until(() => Boolean($('.edit-project .new-project__identity input')), 'Edit project')
+  }
+
+  // Its image is kept as it is, shown by name; removed, the field to type one.
+  await edit('Shop')
+  expect(($('.edit-project .new-project__identity input') as HTMLInputElement).value).toBe('Shop')
+  expect($('.edit-project .new-project__image')?.textContent).toBe('icon.svg')
+  await ui.window!.click('Remove image')
+  await ui.until(() => Boolean($('#edit-project-icon')), 'the icon field')
+  await ui.type('#edit-project-icon', 'not-an-icon-at-all')
+  await ui.until(() => $('.edit-project .new-project__problem')?.textContent === 'No icon named not-an-icon-at-all', 'an unknown name refused')
+  expect(($$('.edit-project button').find((b) => b.textContent === 'Save') as HTMLButtonElement).disabled).toBe(true)
+  await ui.type('#edit-project-icon', '🛒')
+  await ui.type('.edit-project .new-project__identity input', 'Storefront')
+  await ui.window!.click('Save')
+  await ui.until(() => !$('.edit-project'), 'closed')
+  const [now] = await daemon.call<Project[]>('action.run', { id: 'project.list', params: {} })
+  expect(now).toMatchObject({ id: made.id, name: 'Storefront', icon: '🛒' })
+  await ui.until(() => heading('Storefront')?.querySelector('.threads-project__icon')?.textContent === '🛒', 'its heading, renamed with its icon')
+
+  // Opened again: as it is now. The icon cleared: none.
+  await edit('Storefront')
+  expect(($('#edit-project-icon') as HTMLInputElement).value).toBe('🛒')
+  await ui.type('#edit-project-icon', '')
+  await ui.window!.click('Save')
+  await ui.until(() => !$('.edit-project'), 'closed again')
+  const [after] = await daemon.call<Project[]>('action.run', { id: 'project.list', params: {} })
+  expect(after!.icon).toBeUndefined()
+  expect(after!.name).toBe('Storefront')
 })
 
 it('tells extensions of a project new to the window, the first once, and they show their own section', async () => {

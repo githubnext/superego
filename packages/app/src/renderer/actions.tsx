@@ -7,7 +7,7 @@ import { Dialog } from '@superego/ui'
 import type { ReturnedMessage, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
-import type { NewProjectStart, NewThreadStart, Selection } from './state.tsx'
+import type { NewProjectStart, NewThreadStart, ProjectAt, Selection } from './state.tsx'
 import type { SpaceAt } from './history.ts'
 import { stepBeside, threadBeside, type Project, type Sidebar } from './projects.ts'
 import type { SidebarSteps } from './extension-api.ts'
@@ -45,6 +45,8 @@ export type WindowContext = {
   newThread(start?: NewThreadStart): void
   /** The New project dialog, starting as `start` says. */
   newProject(start?: NewProjectStart): void
+  /** The Edit project dialog, for a project on a machine. */
+  editProject(at: ProjectAt): void
   /** Show a section (a sidebar view's id), as its rail button does; throws when it isn't one of the window's. */
   showSection(id: string): void
   togglePalette(): void
@@ -373,6 +375,13 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     description: '`machine`, `path`: the folder to start on; `name`, `icon` (an emoji or an icon\'s name): what to start with',
     params: obj({ machine: opt(str()), path: opt(str()), name: opt(str()), icon: opt(str()) }),
     run: (start, c) => c.newProject(start),
+  }),
+  // Edit project: a project's name and icon (EditProject.tsx).
+  defineWindowAction({
+    id: 'project.edit', title: 'Edit project…',
+    description: '`id`: the project; `machine`: the one to change it on (this computer unless given)',
+    params: obj({ id: str(), machine: opt(str()) }),
+    run: ({ id, machine }, c) => c.editProject({ machine: machine ?? 'local', id }),
   }),
   // A section of the window (a sidebar view's), as its rail button shows it.
   defineWindowAction({

@@ -555,13 +555,13 @@ const UNPICKED = ''
 /**
  * A project's heading's right-click (a long press), for its folder on its machine. A folder in a project: the profile
  * its new threads start with (the project's profile setting, kept in step on every machine that has it; unpicked, the
- * repository's own named default, else yours; or none, or any profile there), its settings extensions declared, and
- * undoing its join of another machine's project by remote. A folder in none: Make it a project, in New project (a default
- * profile is a project's). Its profiles asked of its machine as it opens.
+ * repository's own named default, else yours; or none, or any profile there), its name and icon (Edit project), its
+ * settings extensions declared, and undoing its join of another machine's project by remote. A folder in none: Make it
+ * a project, in New project (a default profile is a project's). Its profiles asked of its machine as it opens.
  */
 function ProjectMenu({ project, children }: { project: Project; children: ReactNode }) {
   const dispatch = useDispatch()
-  const { newProject } = useShell()
+  const { newProject, editProject } = useShell()
   const app = useApp().name
   const [said, setSaid] = useState<{ profiles: ProfileInfo[]; now: ProfileDefault } | { error: string }>()
   const [editing, setEditing] = useState(false)
@@ -622,7 +622,8 @@ function ProjectMenu({ project, children }: { project: Project; children: ReactN
                   </Menu.RadioGroup>
                 )}
             </Menu.Group>
-            {((Array.isArray(declared) && declared.length > 0) || record.joined) && <Menu.Separator />}
+            <Menu.Separator />
+            <Menu.Item onClick={() => editProject({ machine, id: record.id })}>Edit project…</Menu.Item>
             {Array.isArray(declared) && declared.length > 0 && <Menu.Item onClick={() => setEditing(true)}>Project settings…</Menu.Item>}
             {record.joined && <Menu.Item onClick={() => run('project.unjoin', { id: record.id }, 'Undoing the join of')}>Undo joining by remote</Menu.Item>}
           </>}

@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest'
 import type { Project } from '@superego/protocol'
 import { heardProjects, projectsCreated } from '../src/renderer/project-events.ts'
-import { iconProblem } from '../src/renderer/NewProject.tsx'
+import { iconProblem } from '../src/renderer/project-fields.tsx'
 
 const project = (id: string): Project => ({ id, name: id, settings: {}, paths: [`/work/${id}`], createdAt: 1, updatedAt: 1 })
 

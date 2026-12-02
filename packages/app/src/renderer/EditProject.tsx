@@ -1,0 +1,73 @@
+// The Edit project dialog: a project's name and icon (ProjectFields, as New project asks for them), saved with
+// `project.update` on the machine it was opened for. Machines keep a project in step (the newer change wins), so the
+// others take it from there. Opened with `useShell().editProject({ machine, id })` or `project.edit`.
+import { useState, type FormEvent } from 'react'
+import type { MachineEntry, Project } from '@superego/protocol'
+import { Button, Dialog } from '@superego/ui'
+import { has } from './client.ts'
+import { iconProblem, ProjectFields, type PickedImage } from './project-fields.tsx'
+import { useRegistry } from './registry.tsx'
+import { useAllProjects, useMachines, type ProjectAt } from './state.tsx'
+
+export function EditProjectDialog({ at, onClose }: { at: ProjectAt; onClose(): void }) {
+  const machine = useMachines().find((m) => m.id === at.machine)
+  const list = useAllProjects()[at.machine]
+  const project = list?.find((p) => p.id === at.id)
+  const why = !machine || machine.state !== 'connected' ? `${machine?.label ?? at.machine} isn't connected.`
+    : !has(machine, 'projects') ? `${machine.label} doesn't have projects.`
+    : list && !project ? `No project ${at.id} on ${machine.label}.` : undefined
+  if (why || !project || !machine) {
+    return (
+      <Dialog onClose={onClose} title="Edit project" size="small" className="edit-project" footer={<Button onClick={onClose}>Close</Button>}>
+        <p className="new-project__note">{why ?? 'Loading…'}</p>
+      </Dialog>
+    )
+  }
+  return <EditProjectForm key={`${machine.id}/${project.id}`} machine={machine} project={project} onClose={onClose} />
+}
+
+function EditProjectForm({ machine, project, onClose }: { machine: MachineEntry; project: Project; onClose(): void }) {
+  const dispatch = useRegistry().router.dispatch
+  const [name, setName] = useState(project.name)
+  const [icon, setIcon] = useState(project.icon ?? '')
+  const [image, setImage] = useState<PickedImage>()
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const typed = iconProblem(icon)
+  // Only what changed: an icon left as it was isn't sent again (an image's would be copied onto itself).
+  const patch = {
+    ...(name.trim() !== project.name ? { name: name.trim() } : {}),
+    ...(image ? { image: { name: image.name, data: image.data } } : icon.trim() !== (project.icon ?? '') ? { icon: icon.trim() || null } : {}),
+  }
+  const changed = Object.keys(patch).length > 0
+  const can = !busy && !typed && Boolean(name.trim())
+  const save = async (event?: FormEvent) => {
+    event?.preventDefault()
+    if (!can) return
+    if (!changed) return onClose()
+    setBusy(true)
+    setError(undefined)
+    try {
+      await dispatch('project.update', { id: project.id, ...patch }, { machine: machine.id, source: 'edit project' })
+      onClose()
+    } catch (e) {
+      console.error(`Changing project ${project.name}`, e)
+      setError((e as Error).message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog onClose={onClose} title="Edit project" size="small" className="edit-project" unsaved={changed}
+      footer={<>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={!can} onClick={() => void save()}>Save</Button>
+      </>}>
+      <form className="new-project__form" onSubmit={(e) => void save(e)} noValidate>
+        <ProjectFields machine={machine} name={name} onName={setName} namePlaceholder={project.name} autoFocusName
+          icon={icon} onIcon={setIcon} image={image} onImage={setImage} onError={setError} project={project} iconId="edit-project-icon" />
+        {error && <p className="new-project__problem superego-selectable" role="alert">{error}</p>}
+        <button type="submit" hidden />
+      </form>
+    </Dialog>
+  )
+}
