@@ -28,7 +28,7 @@ From an extension: `superego.threads` (`start({ prompt, cwd, profile, parent, op
 | Context | its prompt only: nothing of its parent's conversation |
 | Folder | `cwd`, else its parent's (a parent's worktree included) |
 | Profile | `profile`, else the folder's `default` (the project's, else yours, else none). Never its parent's. A project's profile must be allowed first |
-| Worktree | `worktree: true`: branch `superego/<slug>` from the folder's HEAD, in `~/.superego/worktrees/<repo>/<slug>`. Left out, its profile's `options` decide; `worktree: false` overrides them. Outside git, the folder |
+| Worktree | `worktree: true`: branch `superego/<slug>` from the folder's HEAD, in `~/.superego/worktrees/<project id or repo>/<slug>`. Left out, its profile's `options` decide; `worktree: false` overrides them. Outside git, the folder |
 | Model | its profile's, else the machine's default |
 
 With `machine`, it starts on that machine (in `cwd` there, or its default folder) as nobody's child: not nested, no

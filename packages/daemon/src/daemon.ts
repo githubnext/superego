@@ -31,6 +31,7 @@ import { serveClient } from './handlers.ts'
 import { context, type DaemonContext, type Host } from './host.ts'
 import { createProfileHost } from './profile-host.ts'
 import { registerProjects } from './project-actions.ts'
+import { syncProjects } from './project-sync.ts'
 import { Projects } from './projects.ts'
 import { loginEnvReader, type LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
@@ -230,6 +231,8 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   daemonLife.add(() => relay.close())
   const { outsideMayStart } = registerCoreActions(host, { harness, machine, threads, files, relay })
   daemonLife.add(registerProjects(host))
+  // This machine's projects kept in step with those of every machine it reaches (project-sync.ts).
+  if (options.reach) daemonLife.add(syncProjects(host.projects, relay, (problem) => console.error(`Projects: ${problem}`)))
 
   // The core's own, then the bundled ones: for the daemon's life, each giving every thread its agent parts unless the
   // thread goes without it.

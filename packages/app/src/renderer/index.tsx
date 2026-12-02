@@ -179,3 +179,5 @@ export * from './sdk-ui.ts'
 export * from './sdk-unstable.ts'
 // Blocks, for the bundled extensions that draw them (agent-ui): not in `superego/ui` or `superego/unstable` (yet).
 export { Blocks, type BlocksHost, type BlocksProps } from './blocks/blocks.tsx'
+// A project's settings form (extensions' project settings), for the bundled extensions that edit a project: not in `superego/ui` (yet).
+export { ProjectSettingsDialog, ProjectSettingsForm } from './project-settings.tsx'

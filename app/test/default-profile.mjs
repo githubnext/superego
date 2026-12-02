@@ -1,6 +1,6 @@
 // Screenshots of the default profile (run by `test/look.sh <dir> default-profile`): Settings → This computer →
-// Profiles with yours picked; New thread starting on it, then in a project with its own picked; a project's heading's
-// right-click, picking it; light and dark. Into $SUPEREGO_SHOWCASE_OUT.
+// Profiles with yours picked; New thread starting on it; a folder's heading's right-click making it a project, then
+// picking the project's own; New thread there; light and dark. Into $SUPEREGO_SHOWCASE_OUT.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
@@ -45,6 +45,12 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   // The ledger's heading's right-click: scout picked for it.
   const menu = () => run(`(() => { const h = ${head('ledger')}; const r = h.getBoundingClientRect()
     h.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 60, clientY: r.top + r.height / 2 })) })()`)
+  // A folder in no project offers to make it one: a default profile is a project's.
+  await menu()
+  await until(`[...document.querySelectorAll('[role=menuitem]')].some((i) => i.textContent === 'Make it a project')`, 'the folder menu')
+  await t.both('project-menu-folder')
+  await t.click('[role=menuitem]', 'Make it a project')
+  await until(`!document.querySelector('[role=menuitem]')`, 'the menu closed')
   await menu()
   await until(`[...document.querySelectorAll('[role=menuitemradio]')].some((i) => i.textContent.includes('scout'))`, 'the project menu')
   await t.both('project-menu')

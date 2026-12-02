@@ -20,12 +20,6 @@ export const GLOBAL_PROFILES = 'profile.globals'
  */
 export const PROFILES_ALLOWED = 'profile.allowed'
 
-/**
- * The core's live value of the default profile picked for each project on a machine (`profile.setDefault`), by the
- * project's folder: a profile's name, or null for none (`Record<string, string | null>`).
- */
-export const PROJECT_PROFILES = 'profile.projects'
-
 /** The machine setting of the user's default profile: what new threads start with where their project has none of its own. */
 export const DEFAULT_PROFILE_SETTING = 'profile.default'
 

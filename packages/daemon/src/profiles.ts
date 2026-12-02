@@ -272,8 +272,7 @@ export function findProfile(cwd: string, roots: UserRoot[], name: string): Profi
 
 /**
  * What a new thread starts with where it names no profile, and whose choice that is. In order: the project's default
- * (picked for it on this machine, `project`: a name, or null for none; else the project's own profile named
- * `default`), then the user's (`user`: picked in Settings, else their profile named `default`, unless `kind`, the default
+ * (its `profile` setting, `project`: a name, or null for none; else the repository's own profile named `default`), then the user's (`user`: picked in Settings, else their profile named `default`, unless `kind`, the default
  * model being another kind of agent's, which brings its own), else none: Superego's own agent on the machine's default
  * model.
  */
@@ -375,34 +374,6 @@ export class Allowances {
     all[ref.dir] = { hash, files }
     await writeAtomic(this.#path, JSON.stringify(all, null, 2) + '\n')
     return hash
-  }
-}
-
-/**
- * The default profile picked for each project on this machine, by its folder (a repository's main checkout, else the
- * folder): a profile's name, or null for none. Kept in the daemon's data dir.
- */
-export class ProjectDefaults {
-  #path: string
-  #picked: Record<string, string | null> | undefined
-  constructor(dataDir: string) { this.#path = join(dataDir, 'project-profiles.json') }
-  async all() {
-    if (this.#picked) return this.#picked
-    const text = await readFile(this.#path, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return '{}'; throw error })
-    try {
-      return this.#picked = JSON.parse(text) as Record<string, string | null>
-    } catch (error) {
-      throw new RpcError('invalid', `${this.#path} isn't JSON: ${(error as Error).message}`, { hint: 'Fix the file (or remove it), then try again.' })
-    }
-  }
-  /** The project's: a name, null for none, undefined when none is picked. */
-  async of(root: string) { const all = await this.all(); return Object.hasOwn(all, root) ? all[root] : undefined }
-  /** Pick one for the project: a name, null for none, undefined to go back to what it'd be without. */
-  async set(root: string, picked: string | null | undefined) {
-    const all = { ...await this.all() }
-    if (picked === undefined) delete all[root]; else all[root] = picked
-    await writeAtomic(this.#path, JSON.stringify(all, null, 2) + '\n')
-    this.#picked = all
   }
 }
 

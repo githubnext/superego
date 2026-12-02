@@ -201,7 +201,10 @@ async function merged(root: string, commit: string, elsewhere?: string) {
   return false
 }
 
-/** Worktrees for threads: kept in `<dataDir>/worktrees/<repo>/<slug>`, on branch `<appId>/<slug>`. */
+/**
+ * Worktrees for threads: kept in `<dataDir>/worktrees/<project id>/<slug>` for a thread in a project (two repositories
+ * of the same folder name apart), else `<dataDir>/worktrees/<repo>/<slug>`; on branch `<appId>/<slug>`.
+ */
 export default defineDaemonExtension({
   ...about,
   setup(superego) {
@@ -221,7 +224,7 @@ export default defineDaemonExtension({
       async starting(draft) {
         if (!draft.checkout || draft.options.worktrees !== true) return
         const name = `${slugOf(draft.title || (draft.prompt ? titleOf(draft.prompt) : ''))}-${randomUUID().slice(0, 6)}`
-        const path = join(folder, basename(draft.checkout.root), name)
+        const path = join(folder, draft.project?.id ?? basename(draft.checkout.root), name)
         const branch = `${superego.app.id}/${name}`
         await mkdir(dirname(path), { recursive: true })
         // In a repository with no commit to start from, it works in the checkout.

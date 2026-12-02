@@ -7,7 +7,8 @@
 //   setting); with the sidebar hidden, a rail of status glyphs; the key to go anywhere (⌘L) beside its heading, while
 //   pointed at; ⌃T puts the keyboard in it, on the selected thread's row (and again, back in the prompt). A row's title is followed by other extensions' marks (the `thread.badge` slot: a worktree's branch,
 //   say); a right-click on it pins or unpins it, does what extensions add (`thread.menu`), or archives it; on a phone, a swipe pins or archives (swipe.tsx).
-//   A right-click on a project's heading picks the profile its new threads start with on its machine (profile.setDefault).
+//   A right-click on a project's heading picks the profile its new threads start with (its project's setting), edits
+//   the settings extensions declared for projects, or undoes a join by remote; on a folder in no project, Make it a project.
 //   Extensions' buttons sit in its heading (`sidebar.heading`). Narrowed by an extension (`superego.sidebarFilter`), it
 //   shows what that lets through, its heading what the narrowing calls itself, and at its end what it hides instead of
 //   the archived. Pinned rows are dragged to reorder them, and a
@@ -21,10 +22,10 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  call, defineAction, defineUiExtension, useApp, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
+  call, defineAction, defineUiExtension, ProjectSettingsDialog, useValue, useApp, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
-import { rollup, statusLabel, statusShape, unread, type ProfileDefault, type ProfileInfo, type StatusShape, type ThreadInfo } from '@superego/protocol'
+import { PROJECT_SETTINGS, PROJECTS, rollup, statusLabel, statusShape, unread, type ProfileDefault, type ProfileInfo, type Project as ProjectInfo, type ProjectSettingInfo, type StatusShape, type ThreadInfo } from '@superego/protocol'
 import { ArchiveIcon, CaretRightIcon, FolderSimpleIcon, ChatsIcon, ContextMenu, DotsThreeIcon, Glyph, HOVER_DELAY, HoverCard, IconButton, List, ListItem, MachineName, MagnifyingGlassIcon, Menu, PlusIcon, ProviderMark, providerOf, PushPinIcon, PushPinSlashIcon, SparkleIcon, StatusGlyph, StatusWord, TooltipProvider, XCircleIcon } from '@superego/ui'
 import './styles.css'
 import { ago } from './ago.ts'
@@ -544,17 +545,30 @@ const NO_PROFILE = '/none'
 const UNPICKED = ''
 
 /**
- * A project's heading's right-click (a long press): the profile its new threads start with on its machine. Unpicked, its
- * own named default, else yours; or none, or any profile there. Asked of its machine as it opens.
+ * A project's heading's right-click (a long press), for its folder on its machine. A folder in a project: the profile
+ * its new threads start with (the project's profile setting, kept in step on every machine that has it; unpicked, the
+ * repository's own named default, else yours; or none, or any profile there), its settings extensions declared, and
+ * undoing its join of another machine's project by remote. A folder in none: Make it a project (a default profile is a
+ * project's). Its profiles asked of its machine as it opens.
  */
 function ProjectMenu({ project, children }: { project: Project; children: ReactNode }) {
   const dispatch = useDispatch()
   const app = useApp().name
   const [said, setSaid] = useState<{ profiles: ProfileInfo[]; now: ProfileDefault } | { error: string }>()
+  const [editing, setEditing] = useState(false)
+  const [problem, setProblem] = useState<string>()
   const machine = project.machine.id
-  const can = has(project.machine, 'default-profile') && project.machine.state === 'connected'
+  const can = has(project.machine, 'project-sync') && project.machine.state === 'connected'
+  const records = useValue<ProjectInfo[]>(can ? project.machine : undefined, PROJECTS)
+  const declared = useValue<ProjectSettingInfo[]>(can ? project.machine : undefined, PROJECT_SETTINGS)
+  const record = Array.isArray(records) ? records.find((p) => p.paths.includes(project.root)) : undefined
+  const failed = (doing: string) => (error: Error) => {
+    console.error(`${doing} ${project.name}`, error)
+    setProblem(`${doing} ${project.name}: ${error.message}`)
+  }
   const ask = () => {
     setSaid(undefined)
+    setProblem(undefined)
     Promise.all([
       dispatch('profile.list', { cwd: project.root }, { machine, source: 'threads' }),
       dispatch('profile.default', { cwd: project.root }, { machine, source: 'threads' }),
@@ -572,28 +586,38 @@ function ProjectMenu({ project, children }: { project: Project; children: ReactN
         setSaid({ error: error.message })
       })
   }
+  const run = (id: string, params: Record<string, unknown>, doing: string) => void dispatch(id, params, { machine, source: 'threads' }).catch(failed(doing))
   if (!can) return <>{children}</>
   const now = said && 'now' in said ? said.now : undefined
   const fallback = now?.fallback
   return (
-    <ContextMenu.Root onOpenChange={(open) => { if (open) ask() }}>
-      <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
-      <ContextMenu.Popup className="threads-project-menu">
-        <Menu.Group>
-          <Menu.GroupLabel>Default profile</Menu.GroupLabel>
-          {!said ? <Menu.Item disabled>Loading…</Menu.Item>
-            : 'error' in said ? <Menu.Item disabled className="threads-project-menu__error">{said.error}</Menu.Item>
-            : (
-              <Menu.RadioGroup value={now!.picked === undefined ? UNPICKED : now!.picked ?? NO_PROFILE} onValueChange={(value) => pick(value as string)}>
-                <Menu.RadioItem value={UNPICKED}>{fallback!.from === 'project' ? 'Its own' : 'Your default'} ({fallback!.profile ?? 'none'})</Menu.RadioItem>
-                <Menu.Separator />
-                {said.profiles.map((p) => <Menu.RadioItem key={p.name} value={p.name}>{p.name}{p.scope === 'user' ? ' (yours)' : p.scope === 'app' ? ` (${app}'s)` : ''}</Menu.RadioItem>)}
-                <Menu.RadioItem value={NO_PROFILE}>None</Menu.RadioItem>
-              </Menu.RadioGroup>
-            )}
-        </Menu.Group>
-      </ContextMenu.Popup>
-    </ContextMenu.Root>
+    <>
+      <ContextMenu.Root onOpenChange={(open) => { if (open) ask() }}>
+        <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+        <ContextMenu.Popup className="threads-project-menu">
+          {problem && <Menu.Item disabled className="threads-project-menu__error">{problem}</Menu.Item>}
+          {!record ? <Menu.Item onClick={() => run('project.create', { path: project.root }, 'Making a project of')}>Make it a project</Menu.Item> : <>
+            <Menu.Group>
+              <Menu.GroupLabel>Default profile</Menu.GroupLabel>
+              {!said ? <Menu.Item disabled>Loading…</Menu.Item>
+                : 'error' in said ? <Menu.Item disabled className="threads-project-menu__error">{said.error}</Menu.Item>
+                : (
+                  <Menu.RadioGroup value={now!.picked === undefined ? UNPICKED : now!.picked ?? NO_PROFILE} onValueChange={(value) => pick(value as string)}>
+                    <Menu.RadioItem value={UNPICKED}>{fallback!.from === 'project' ? "The repository's" : 'Your default'} ({fallback!.profile ?? 'none'})</Menu.RadioItem>
+                    <Menu.Separator />
+                    {said.profiles.map((p) => <Menu.RadioItem key={p.name} value={p.name}>{p.name}{p.scope === 'user' ? ' (yours)' : p.scope === 'app' ? ` (${app}'s)` : ''}</Menu.RadioItem>)}
+                    <Menu.RadioItem value={NO_PROFILE}>None</Menu.RadioItem>
+                  </Menu.RadioGroup>
+                )}
+            </Menu.Group>
+            {((Array.isArray(declared) && declared.length > 0) || record.joined) && <Menu.Separator />}
+            {Array.isArray(declared) && declared.length > 0 && <Menu.Item onClick={() => setEditing(true)}>Project settings…</Menu.Item>}
+            {record.joined && <Menu.Item onClick={() => run('project.unjoin', { id: record.id }, 'Undoing the join of')}>Undo joining by remote</Menu.Item>}
+          </>}
+        </ContextMenu.Popup>
+      </ContextMenu.Root>
+      {editing && record && <ProjectSettingsDialog machine={project.machine} project={record} onClose={() => setEditing(false)} />}
+    </>
   )
 }
 

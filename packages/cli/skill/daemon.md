@@ -175,7 +175,7 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, paths, repo?, createdAt, updatedAt }`; `get` throws `not_found` |
+| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project, kept in step (API ^5.45) |
 | `projects.of(dir)` | the project a folder belongs to (its repository's main checkout, else the folder, among a project's paths), or undefined |
 | `projects.update(id, { name?, icon?, settings? })` | rename it, give it an icon (an emoji, an icon's name, or an image's full path; null: none of the user's), set settings (a key null: unset). Over its `.superego/project.json`, which stays as it is |
 | `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`); not one found by its project file |
@@ -190,7 +190,7 @@ A `starting` hook's draft has `project` when the thread starts in one. See [Proj
 | `machines.add({ label?, target?, command?, via? })`, `machines.update(id, { label?, enabled?, target?, command? })`, `machines.remove(id)` | change that list (shared with the app and `superego machines`); `add` and `update` answer the entry. Refused where the daemon reaches no other machines, and with `via` or `command` (the user's consent: Settings → Machines or their own terminal) |
 | `auth.flow(context, async (flow) => …)` | a sign-in flow from an action, for the client that ran it (`auth.event`, `auth.respond`, `auth.cancel`). Answers `{ flow }` to return. `flow.emit(event)` (`auth_url` with an optional loopback `callback`, `device_code`, `info`, `progress`), `await flow.prompt({ type, message })` (`text`, `secret`, `select`, `manual_code`), `flow.signal`. Ends `done` on resolve, `failed` on throw. The window draws it with `SignInFlow` ([ui](ui.md)) |
 | `extensions()` | the app's extensions here (core, bundled, windows'; not profiles'): `{ name, title?, description?, version?, optional, on, secrets? }` (`on`: its switch here, the machine's preset's unless the user changed it). `secrets`: files in the data folder an extension says hold keys (`about.secrets`), which Ego never reads |
-| `profiles.defaultFor(cwd)` | (API ^5.40) the profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's pick, else the user's, else one named `default`): `{ name, scope, dir }`, or undefined for none. For a profile's half, `mine` too: whether that profile has this half (so an orchestrator doesn't start another of itself); it loads the profile |
+| `profiles.defaultFor(cwd)` | (API ^5.40) the profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's `profile` setting, else its repository's `default`, else the user's): `{ name, scope, dir }`, or undefined for none. For a profile's half, `mine` too: whether that profile has this half (so an orchestrator doesn't start another of itself); it loads the profile |
 | `app` | `{ name, id }` |
 | `signal` | aborted at teardown (profile reloaded or gone, daemon stopping); (API ^5.18) its `reason.why` says which: `'stopping'`, `'reload'` or `'failed'` (its setup) |
 

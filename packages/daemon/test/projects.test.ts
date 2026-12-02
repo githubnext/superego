@@ -93,6 +93,11 @@ it('makes a project of a folder, keeps it, and gives its threads its id, name an
 it("takes a repository with a committed project file for a project, the user's own record over the file", async () => {
   repoFile(repo, { id: 'acme-team', name: 'Acme', icon: 'icon.svg', settings: { lead: true, profile: 'lead' } })
   writeFileSync(join(repo, '.superego', 'icon.svg'), '<svg/>')
+  // The profiles its settings name, the project's default (yours: no project profile to allow).
+  for (const name of ['lead', 'other']) {
+    mkdirSync(join(home, 'profiles', name), { recursive: true })
+    writeFileSync(join(home, 'profiles', name, 'profile.ts'), "import { defineProfile } from 'superego'\nexport default defineProfile({})\n")
+  }
   const { peer, close } = await open()
 
   // Seen where a thread starts: its id is the file's, its name and icon (by its full path) the file's.

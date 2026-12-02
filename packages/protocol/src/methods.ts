@@ -99,11 +99,13 @@ export function unsigned(text: string, from: ThreadId): string {
  * `pane.resize` action, and the column widths kept with a thread (`ThreadInfo.width`, `Pane.width`). `relay-as`: the
  * `relay.as` method, so a call passed on from another machine is refused the user's consent as its caller is there. `file-create`: the
  * `file.create` action. `default-profile`: the `profile.default` and `profile.setDefault` actions, the
- * `profile.default` setting, the PROJECT_PROFILES value, and `noProfile` on `thread.start` and `thread.setProfile`. `pages`: it reads a client's `hello.features`, and may call a client that offers `pages` back
+ * `profile.default` setting, and `noProfile` on `thread.start` and `thread.setProfile`. `pages`: it reads a client's `hello.features`, and may call a client that offers `pages` back
  * (`page.drive`, pages.ts), hearing its `page.event`s. `projects`: the `project.*` actions, the PROJECTS and
- * PROJECT_SETTINGS values, and `ThreadInfo.project`'s `id` and `icon`.
+ * PROJECT_SETTINGS values, and `ThreadInfo.project`'s `id` and `icon`. `project-sync`: `project.records`, `project.join`
+ * and `project.unjoin`, so a daemon reaching it keeps their projects in step (project-sync.ts), and a project's default
+ * profile is its `profile` setting.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -310,13 +312,13 @@ export type ProfileInfo = ProfileRef & {
 /**
  * What a new thread in a folder starts with where it names no profile (`profile.default`): the profile's name (none:
  * Superego's own agent, on the machine's default model), and whose choice it is: the project's (picked for it here, or
- * its own profile named `default`), the user's (picked in Settings, or theirs named `default`), or nobody's (`none`).
- * `root`: the project, by its folder. `picked`: what's picked for the project here, a name or null for none (unset:
- * nothing is); `fallback`, what it'd be without that. `yours`: the user's default, wherever (picked, or theirs named
- * `default`).
+ * its repository's own profile named `default`), the user's (picked in Settings, or theirs named `default`), or nobody's
+ * (`none`). `root`: the project, by its folder. `project`: the id of the project the folder is in, if it's in one.
+ * `picked`: the project's `profile` setting, a name or null for none (unset: nothing is); `fallback`, what it'd be
+ * without that. `yours`: the user's default, wherever (picked, or theirs named `default`).
  */
 export type ProfileDefault = {
-  root: string; profile?: string; from: 'project' | 'user' | 'none'
+  root: string; project?: string; profile?: string; from: 'project' | 'user' | 'none'
   picked?: string | null; fallback: { profile?: string; from: 'project' | 'user' | 'none' }
   yours?: string
 }

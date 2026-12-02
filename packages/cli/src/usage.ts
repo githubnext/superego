@@ -74,7 +74,11 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
       },
       { use: 'project rename [project] <name>', does: 'Rename a project (default: the one you\'re in); a project is named by id, name or a folder in it' },
       { use: 'project icon [project] <icon> | --reset', does: "Give it an icon: an emoji, an icon's name, or an image file; --reset, back to its\nproject file's (or none)", examples: [`${id} project icon 🦊`, `${id} project icon ./logo.svg`] },
-      { use: 'project path [add|rm] [project] <dir>', does: "List a project's paths on this machine, add a folder to it, or take one off" },
+      {
+        use: 'project path [add|rm] [project] <dir>', does: "List a project's paths on this machine, add a folder to it, or take one off.\nWith -m, on that machine: a project of this computer's joins it there",
+        examples: [`${id} project path add ~/dev/acme -m workbox`],
+      },
+      { use: 'project unjoin [project]', does: "Undo a project joining another machine's by its remote: a project here before is its own\nagain, a checkout that joined is in no project" },
       { use: 'project rm [project]', does: 'Remove a project from this machine; its threads stay, outside any project' },
     ],
     [

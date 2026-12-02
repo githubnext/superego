@@ -28,7 +28,7 @@ import {
 import { appEnv, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
 import {
   AUTH_REJECTED, compareVersions, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
-  PROJECT_FILE, projectIconKind, type Project, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
+  PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
 } from '@superego/protocol'
 
 export type CliOptions = {
@@ -838,10 +838,12 @@ async function projectCommand(sub: string | undefined, rest: string[], values: {
   const here = !machine.config
   /** A folder as given: from here, on this computer; as it is, on another. */
   const folder = (dir: string) => here ? resolve(dir) : dir
-  /** The project `ref` names (id, name, or a folder in it), else the one you're in. */
-  async function project(ref: string | undefined): Promise<Project> {
+  /** The project `ref` names (id, name, or a folder in it), else the one you're in; on `where` (default: the machine given). */
+  async function project(ref: string | undefined, where = machine): Promise<Project> {
+    const run = (id: string, params: Record<string, unknown>) => on(where, (call) => call('action.run', { id, params, exposure: 'cli' }))
+    const here = !where.config
     if (!ref) {
-      if (!here) throw new RpcError('usage', `Name the project (its id or name) on ${machine.label}: ${app.id} project list -m ${machine.label}`)
+      if (!here) throw new RpcError('usage', `Name the project (its id or name) on ${where.label}: ${app.id} project list -m ${where.label}`)
       const found = await run('project.get', { path: process.cwd() }) as Project | null
       if (!found) throw new RpcError('not_found', `${process.cwd()} isn't in a project`, { hint: `Make one: ${app.id} project add` })
       return found
@@ -906,10 +908,31 @@ async function projectCommand(sub: string | undefined, rest: string[], values: {
     if (verb !== 'add' && verb !== 'rm') throw new RpcError('usage', `${app.id} project path [add|rm] [project] <dir>`)
     if (!args.length || args.length > 2) throw new RpcError('usage', `${app.id} project path ${verb} [project] <dir>`)
     const [ref, dir] = args.length === 2 ? [args[0], args[1]!] : [undefined, args[0]!]
-    const p = await project(ref)
     const path = folder(dir)
+    // On another machine that hasn't the project yet: this computer's joins it there, at that path.
+    if (verb === 'add' && !here) {
+      const there = ref ? await project(ref).catch((error: unknown) => { if (error instanceof RpcError && error.kind === 'not_found') return undefined; throw error }) : undefined
+      if (!there) {
+        const local = resolveMachine(undefined)
+        const mine = await project(ref, local)
+        const records = await on(local, (call) => call('action.run', { id: 'project.records', params: {}, exposure: 'cli' })) as ProjectRecord[]
+        const record = records.find((r) => r.id === mine.id)
+        if (!record) throw new RpcError('not_found', `No project ${mine.id} here`)
+        const now = await run('project.join', { project: record, path }) as Project
+        return done(now, `${now.name}'s paths on ${machine.label}: ${now.paths.join(', ')}`)
+      }
+    }
+    const p = await project(ref)
     const now = await run(verb === 'add' ? 'project.addPath' : 'project.removePath', { id: p.id, path }) as Project
     return done(now, `${now.name}'s paths${here ? '' : ` on ${machine.label}`}: ${now.paths.join(', ')}`)
+  }
+  if (sub === 'unjoin') {
+    if (rest.length > 1) throw new RpcError('usage', `${app.id} project unjoin [project]`)
+    const p = await project(rest[0])
+    const now = await run('project.unjoin', { id: p.id }) as Project | null
+    return print(now ?? { unjoined: p.id }, () => console.log(now
+      ? `${sayProject(now)} is its own again${here ? '' : ` on ${machine.label}`}, not ${p.name}`
+      : `${p.paths.join(', ')}${here ? '' : ` on ${machine.label}`} left ${sayProject(p)}: in no project now, and not joined by its remote again`))
   }
   if (sub === 'rm' || sub === 'remove') {
     if (rest.length > 1) throw new RpcError('usage', `${app.id} project rm [project]`)

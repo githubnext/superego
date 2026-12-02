@@ -126,6 +126,8 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
 
   return {
     entries,
+    /** Whether a linked machine offers `feature`, as its daemon said. */
+    offers: (machine: string, feature: string) => reach?.offers(machine, feature) ?? false,
     /** Follow the list; returns how to stop. */
     watch(listener: (entries: MachineEntry[]) => void) { watchers.add(listener); return () => { watchers.delete(listener) } },
     /** Call a machine for `caller` (an extension, for an agent's tools): no events come back. */
@@ -137,6 +139,26 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     get list(): Pick<MachineReach, 'add' | 'update' | 'remove'> {
       if (!reach) throw new RpcError('invalid', "This daemon reaches no other machines: the app keeps them, and this one wasn't given them")
       return reach
+    },
+    /**
+     * Watch a live value on another machine for this daemon itself (project-sync.ts): its value as it changes, each to
+     * `listener`, until the link drops (its `$connection` says so) or what this returns is called.
+     */
+    async watchValue(machine: string, name: string, listener: (value: unknown) => void): Promise<() => void> {
+      linked(machine)
+      const own: Peer = {
+        used: new Set(), subs: new Set(), closed: false,
+        notify: (_machine, method, params) => { if (method === 'value.changed') listener((params as { value: unknown }).value) },
+      }
+      const { sub, value } = await reach!.call(machine, 'value.watch', { key: name }) as { sub: string; value: unknown }
+      owners.set(key(machine, sub), own)
+      listener(value)
+      return () => {
+        if (owners.get(key(machine, sub)) !== own) return
+        owners.delete(key(machine, sub))
+        // Gone with its link, or the daemon closing: nothing to unwatch there.
+        void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
+      }
     },
     reconnect(id: string) {
       if (id === 'local') throw new RpcError('invalid', 'This machine has no link to itself')

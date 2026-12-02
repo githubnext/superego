@@ -181,6 +181,10 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     })
     expect(await superego(['profile', 'default'], undefined, project)).toMatch(/^New threads here start with (no profile|default \(your default\))\n$/)
     expect(await superego(['profile', 'default', 'lead', '--user'], undefined, project)).toBe('New threads here start with lead (your default)\n')
+    // A project's pick is its setting: a folder in none has to be made one first.
+    await expect(superego(['profile', 'default', 'support'], undefined, project)).rejects.toThrow(/isn't in a project/)
+    const made = await superegoJson(['project', 'add'], undefined, project)
+    onTestFinished(async () => { await superego(['project', 'rm', made.id]).catch(() => {}) })
     expect(await superego(['profile', 'default', 'support'], undefined, project)).toBe(
       "New threads here start with support (this project's default)\nWithout this project's pick: lead (your default). Unpick it: superego profile default --reset\n")
     expect((await superegoJson(['start', project])).profile).toMatchObject({ name: 'support', scope: 'project' })

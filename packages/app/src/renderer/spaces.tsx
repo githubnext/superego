@@ -4,7 +4,7 @@
 // window's (state.tsx); with none, the column asks what to start one with. A project's spaces are its own: rows under
 // its heading in the Threads sidebar (`useProjectSpaces`), shown in the Threads section (sections.ts).
 import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { PROJECT_PROFILES, type ThreadInfo } from '@superego/protocol'
+import { PROJECTS, type ThreadInfo } from '@superego/protocol'
 import { ArrowSquareOutIcon, Button, ChatCircleIcon, IconButton, StatusGlyph, TextArea, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { SpaceKind } from './extension-api.ts'
@@ -26,7 +26,7 @@ const FLOATING_COVERS = 352
 
 /** The space kind `at` is of, as this window has it (a project's, of its project, its default profile's of two), if any. */
 export function useSpaceKind(at: SpaceAt): Space | undefined {
-  const picks = useValue<unknown>(useMachines().find((m) => m.id === at.machine), PROJECT_PROFILES)
+  const picks = useValue<unknown>(useMachines().find((m) => m.id === at.machine), PROJECTS)
   return spaceFor(useRegistry(), { ...at, picked: pickedFor(picks, at.project) })
 }
 
@@ -200,7 +200,7 @@ export type ProjectSpace = {
 export function useProjectSpaces(project: InProject | undefined): ProjectSpace[] {
   const registry = useRegistry()
   const { space } = useSpace()
-  const picks = useValue<unknown>(useMachines().find((m) => m.id === project?.machine), PROJECT_PROFILES)
+  const picks = useValue<unknown>(useMachines().find((m) => m.id === project?.machine), PROJECTS)
   if (!project) return []
   const { machine, root } = project
   return projectSpaces(registry, project, pickedFor(picks, root)).map((kind) => {

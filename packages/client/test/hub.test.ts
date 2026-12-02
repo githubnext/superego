@@ -235,7 +235,10 @@ it("passes on to an older machine, for a thread's shell or an extension, nothing
   await expect(call(shell.peer, hub.box, 'mail.send', {})).rejects.toMatchObject(consent)
   await expect(call(shell.peer, hub.box, 'action.run', { id: 'mail.send' })).rejects.toMatchObject(consent)
   await expect(call(shell.peer, hub.box, 'relay.call', { machine: 'x', method: 'secrets.set', params: secret })).rejects.toMatchObject(consent)
-  expect(hub.calls.filter((c) => c.method !== 'hello' && c.method !== 'unwatch')).toEqual([])
+  // (Bar the hub keeping its projects in step with the box's: its own, not the shell's or the extension's.)
+  const syncing = (c: { method: string; params: unknown }) => c.method === 'value.watch' ? (c.params as { key: string }).key === 'projects'
+    : c.method === 'action.run' && (c.params as { id: string }).id.startsWith('project.')
+  expect(hub.calls.filter((c) => c.method !== 'hello' && c.method !== 'unwatch' && !syncing(c))).toEqual([])
   // Reads and the core's other actions still go, and the user's own calls as ever.
   expect(await call(shell.peer, hub.box, 'thread.list', {})).toEqual([])
   expect(await machines.call(hub.box, 'thread.list', {})).toEqual([])

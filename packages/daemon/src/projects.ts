@@ -3,10 +3,10 @@
 // a thread works, or a path is added, and kept from then on. The user's own record (rename, icon, settings) wins over
 // that file, which only seeds it. A thread belongs to the project with its root among its paths (see threads.ts).
 import { randomBytes } from 'node:crypto'
-import { copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import {
-  normalizeRemote, valueChecker, PROJECT_FILE, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type ProjectFile, type ProjectSettingInfo,
+  normalizeRemote, valueChecker, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type ProjectFile, type ProjectRecord, type ProjectSettingInfo,
 } from '@superego/protocol'
 import { git, projectRootOf as projectRoot } from './git.ts'
 import { trusted } from './project-files.ts'
@@ -15,12 +15,18 @@ import { writeAtomic } from './write-atomic.ts'
 /**
  * A project as this machine keeps it: what the user said of it (unset: the repo file's, else the folder's), its
  * settings (over the repo file's), and its paths here. An `icon` that's an image is a file in `<dataDir>/projects/<id>/`.
+ * `joined`: it became another machine's project by its remote (`was`: the id it had here before, if it was a project
+ * already), which `unjoin` undoes. `apart`: the projects it was unjoined from, never joined by remote again.
  */
 type Stored = {
   id: string; name?: string; icon?: string; remote?: string; settings: Record<string, Json>
   createdAt: number; updatedAt: number; paths: string[]
+  joined?: { by: 'remote'; was?: string }; apart?: string[]
 }
-/** `projects.json`: the projects, and the repositories whose project file the user said no to (a path removed). */
+/**
+ * `projects.json`: the projects, and the folders the user said no to (a path removed, a project removed or unjoined):
+ * not taken for a project again by their project file or a remote, until the user adds them.
+ */
 type StoreFile = { projects: Stored[]; declined?: string[] }
 
 /** A repository's project file, read: what it says, a problem with it, or nothing there. */
@@ -32,7 +38,9 @@ type Declared = ProjectSettingInfo & { parse(value: unknown): void }
 export type ProjectPatch = { name?: string; icon?: string | null; settings?: Record<string, Json | null> }
 
 /** Settings the core keeps a name for (the default profile, worktrees): no extension declares them. */
-const CORE_SETTINGS = new Set(['profile', 'worktrees'])
+const CORE_SETTINGS = new Set([PROJECT_PROFILE_SETTING, 'worktrees'])
+/** The biggest icon image a project keeps (and sends to the other machines). */
+const MAX_IMAGE = 1024 * 1024
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/
 const newId = () => randomBytes(6).toString('hex')
 
@@ -91,6 +99,8 @@ export class Projects {
   #settingsChanged = new Set<() => void>()
   /** One change at a time, each saved before the next. */
   #queue: Promise<unknown> = Promise.resolve()
+  /** Each root's remote, as last read (none: undefined). */
+  #remotes = new Map<string, string | undefined>()
 
   private constructor(dataDir: string) {
     this.#dataDir = dataDir
@@ -176,7 +186,7 @@ export class Projects {
       ...(icon ? { icon } : {}), ...(record.remote ? { remote: record.remote } : {}),
       settings: { ...repo?.file.settings, ...record.settings },
       createdAt: record.createdAt, updatedAt: record.updatedAt, paths: [...record.paths],
-      ...(repo ? { repo: repo.root } : {}),
+      ...(repo ? { repo: repo.root } : {}), ...(record.joined ? { joined: record.joined.by } : {}),
     }
   }
 
@@ -220,6 +230,8 @@ export class Projects {
     return this.#change(async () => {
       const read = await readRepoFile(root)
       const before = this.#repoFiles.get(root)
+      // Its remote read again when it's next asked for: it may have changed.
+      this.#remotes.delete(root)
       this.#repoFiles.set(root, read)
       if (read && 'problem' in read && JSON.stringify(read) !== JSON.stringify(before)) console.error(`Projects: ${read.problem}`)
       let changed = false
@@ -331,6 +343,9 @@ export class Projects {
   /** A setting's value, checked against its schema when an extension declared it; any JSON for one nobody did (yet). */
   #setting(key: string, value: Json): Json {
     if (!/^[a-z][A-Za-z0-9]*$/.test(key)) throw new RpcError('invalid', `A project setting's key is a word in camelCase, not ${key}`)
+    if (key === PROJECT_PROFILE_SETTING && value !== false && (typeof value !== 'string' || !value.trim())) {
+      throw new RpcError('invalid', "A project's profile setting is a profile's name, or false for none")
+    }
     const declared = this.#settings.get(key)
     declared?.parse(value)
     return value
@@ -346,7 +361,9 @@ export class Projects {
       return icon
     }
     if (!isAbsolute(icon)) throw new RpcError('invalid', `An icon image by its full path, not ${icon}`)
-    if (!(await stat(icon).then((s) => s.isFile(), () => false))) throw new RpcError('invalid', `No image ${icon}`)
+    const size = await stat(icon).then((s) => s.isFile() ? s.size : undefined, () => undefined)
+    if (size === undefined) throw new RpcError('invalid', `No image ${icon}`)
+    if (size > MAX_IMAGE) throw new RpcError('invalid', `An icon image is up to 1 MB; ${icon} is ${Math.ceil(size / 1024)} KB`)
     const dir = join(this.#dataDir, 'projects', id)
     const name = `icon${extname(icon).toLowerCase()}`
     await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -406,9 +423,157 @@ export class Projects {
     })
   }
 
-  #decline(root: string) {
-    const read = this.#repoFiles.get(root)
-    if (read && 'file' in read) this.#declined.add(root)
+  /** A folder the user took off a project: not made one again by its project file or a remote, until they add it. */
+  #decline(root: string) { this.#declined.add(root) }
+
+  /** A root's remote, read once. */
+  async #remoteFor(root: string) {
+    if (!this.#remotes.has(root)) this.#remotes.set(root, await remoteOf(root))
+    return this.#remotes.get(root)
+  }
+
+  /** A project as machines share it (see `ProjectRecord`): an image icon's bytes with it. */
+  async #shared(record: Stored): Promise<ProjectRecord> {
+    const image = record.icon && projectIconKind(record.icon) === 'image'
+      ? await readFile(join(this.#dataDir, 'projects', record.id, record.icon)).then((b) => b.toString('base64'), (error: Error) => {
+        console.error(`Projects: reading ${record.id}'s icon: ${error.message}`)
+        return undefined
+      })
+      : undefined
+    return {
+      id: record.id, ...(record.name !== undefined ? { name: record.name } : {}), ...(record.icon ? { icon: record.icon } : {}), ...(image ? { image } : {}),
+      ...(record.remote ? { remote: record.remote } : {}), settings: { ...record.settings }, ...(record.apart?.length ? { apart: [...record.apart] } : {}),
+      ...(this.#repoOf(record) ? { file: true as const } : {}), createdAt: record.createdAt, updatedAt: record.updatedAt,
+    }
+  }
+
+  /** Every project here as machines share them (`project.records`). */
+  async records(): Promise<ProjectRecord[]> {
+    this.ok()
+    return Promise.all(this.#records.map((r) => this.#shared(r)))
+  }
+
+  /**
+   * Take what another machine says of a project this one has (same id), if it's newer: its name, icon (the image
+   * written into the project's own folder) and settings. The projects it was unjoined from are kept either way.
+   * Whether anything changed.
+   */
+  async #adopt(record: Stored, from: ProjectRecord): Promise<boolean> {
+    const apart = [...new Set([...record.apart ?? [], ...from.apart ?? []])].sort()
+    let changed = apart.length !== (record.apart?.length ?? 0)
+    if (apart.length) record.apart = apart
+    if (!record.remote && from.remote) { record.remote = from.remote; changed = true }
+    if (from.updatedAt <= record.updatedAt) return changed
+    if (from.name !== undefined) record.name = from.name; else delete record.name
+    const dir = join(this.#dataDir, 'projects', record.id)
+    if (from.icon && projectIconKind(from.icon) === 'image') {
+      // An image that didn't come (unreadable there) leaves this one's as it is.
+      if (from.image) {
+        await mkdir(dir, { recursive: true, mode: 0o700 })
+        for (const old of await readdir(dir)) if (old.startsWith('icon.') && old !== from.icon) await rm(join(dir, old), { force: true })
+        await writeFile(join(dir, from.icon), Buffer.from(from.image, 'base64'))
+        record.icon = from.icon
+      }
+    } else {
+      if (from.icon) record.icon = from.icon; else delete record.icon
+      await rm(dir, { recursive: true, force: true })
+    }
+    record.settings = { ...from.settings }
+    record.updatedAt = from.updatedAt
+    return true
+  }
+
+  /** Give a project here another id (another machine's for it): its icon's folder moves with it. */
+  async #rekey(record: Stored, id: string) {
+    const from = join(this.#dataDir, 'projects', record.id)
+    const to = join(this.#dataDir, 'projects', id)
+    await rm(to, { recursive: true, force: true })
+    await rename(from, to).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
+    record.id = id
+  }
+
+  /**
+   * Take another machine's project in (`project.join`), as `record` says it. One this machine has (same id): the newer
+   * of the two kept. With `path`: that folder added to it here (the project made here, if this machine has none), as
+   * the user asked. Else by its remote, exactly (a fork, another owner's, is another remote): a project here with that
+   * remote takes its id, unless its own project file gave it one, or it was made first (a project file's id beats
+   * either), or the two were unjoined; else the folders threads worked in here with that remote, in no project and
+   * not taken off one, become its paths here. The project here after, if there is one.
+   */
+  join(from: ProjectRecord, path?: string): Promise<Project | undefined> {
+    const problem = recordProblem(from)
+    if (problem) return Promise.reject(new RpcError('invalid', `That project isn't one: ${problem}`))
+    return this.#change(async (): Promise<{ value: Project | undefined; changed: boolean }> => {
+      let mine = this.#records.find((r) => r.id === from.id)
+      if (path) {
+        const root = await this.#rootOf(path)
+        const owner = this.#records.find((r) => r.paths.includes(root))
+        if (owner && owner !== mine) throw new RpcError('exists', `${root} is project ${this.#project(owner).name}'s already`)
+        const read = await readRepoFile(root)
+        this.#repoFiles.set(root, read)
+        if (read && 'file' in read && read.file.id !== from.id) throw new RpcError('invalid', `${join(root, PROJECT_FILE)} says it's project ${read.file.id}, not ${from.id}`)
+        this.#declined.delete(root)
+        if (!mine) {
+          mine = { id: from.id, settings: {}, createdAt: from.createdAt, updatedAt: 0, paths: [] }
+          this.#records.push(mine)
+        }
+        if (!owner) mine.paths.push(root)
+        await this.#adopt(mine, from)
+        return { value: this.#project(mine), changed: true }
+      }
+      if (mine) {
+        const changed = await this.#adopt(mine, from)
+        return { value: this.#project(mine), changed }
+      }
+      if (!from.remote) return { value: undefined, changed: false }
+      const apart = (r: Stored) => Boolean(r.apart?.includes(from.id) || from.apart?.includes(r.id))
+      const first = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) => a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id)
+      const other = this.#records.find((r) => r.remote === from.remote && !this.#repoOf(r) && !apart(r) && (from.file || first(from, r)))
+      if (other) {
+        const was = other.id
+        await this.#rekey(other, from.id)
+        other.joined = { by: 'remote', was }
+        // What the user said of it there and here: the newer.
+        if (from.updatedAt > other.updatedAt) await this.#adopt(other, from)
+        else other.apart = [...new Set([...other.apart ?? [], ...from.apart ?? []])]
+        other.createdAt = Math.min(other.createdAt, from.createdAt)
+        return { value: this.#project(other), changed: true }
+      }
+      const roots: string[] = []
+      for (const [root, read] of this.#repoFiles) {
+        if (this.#declined.has(root) || this.#records.some((r) => r.paths.includes(root))) continue
+        if (read && 'file' in read && read.file.id !== from.id) continue
+        if (await this.#remoteFor(root) === from.remote) roots.push(root)
+      }
+      if (!roots.length) return { value: undefined, changed: false }
+      const made: Stored = { id: from.id, remote: from.remote, settings: {}, createdAt: from.createdAt, updatedAt: 0, paths: roots, joined: { by: 'remote' } }
+      await this.#adopt(made, from)
+      this.#records.push(made)
+      return { value: this.#project(made), changed: true }
+    })
+  }
+
+  /**
+   * Undo a join by remote (`project.unjoin`): a project here before goes back to its own id, apart from the one it
+   * joined from then on; folders that joined it go back to being in no project, not joined by their remote again
+   * (until the user adds them).
+   */
+  unjoin(id: string): Promise<Project | undefined> {
+    return this.#change(async () => {
+      const record = this.#record(id)
+      if (!record.joined) throw new RpcError('invalid', `Project ${this.#project(record).name} wasn't joined by its remote here`, { hint: 'Take its path off instead: superego project path rm' })
+      if (!record.joined.was) {
+        for (const root of record.paths) this.#decline(root)
+        this.#records = this.#records.filter((r) => r !== record)
+        await rm(join(this.#dataDir, 'projects', id), { recursive: true, force: true })
+        return { value: undefined, changed: true }
+      }
+      await this.#rekey(record, record.joined.was)
+      delete record.joined
+      record.apart = [...new Set([...record.apart ?? [], id])].sort()
+      record.updatedAt = Date.now()
+      return { value: this.#project(record), changed: true }
+    })
   }
 
   /** Hear every change to what clients see of the projects. */
@@ -439,6 +604,21 @@ export class Projects {
       for (const listener of this.#settingsChanged) listener()
     }
   }
+}
+
+/** Why another machine's word for a project won't do, if it won't. */
+function recordProblem(r: ProjectRecord): string | undefined {
+  if (!isObject(r) || typeof r.id !== 'string' || !ID.test(r.id)) return 'its id must be letters, digits, - and _ (3 to 64)'
+  if (!isObject(r.settings)) return 'its settings must be an object'
+  if (typeof r.createdAt !== 'number' || typeof r.updatedAt !== 'number') return 'it needs createdAt and updatedAt'
+  if (r.name !== undefined && (typeof r.name !== 'string' || !r.name.trim() || r.name.length > 100)) return 'its name must be a line of up to 100 characters'
+  if (r.icon !== undefined) {
+    if (typeof r.icon !== 'string') return 'its icon must be a string'
+    if (projectIconKind(r.icon) === 'image' ? !/^icon\.[a-z]+$/.test(r.icon) : r.icon.length > 64 || /\s/.test(r.icon)) return `its icon ${JSON.stringify(r.icon)} isn't one`
+  }
+  if (r.image !== undefined && (typeof r.image !== 'string' || r.image.length > MAX_IMAGE * 4 / 3 + 4)) return 'its image must be base64, up to 1 MB'
+  if (r.apart !== undefined && (!Array.isArray(r.apart) || r.apart.some((a) => typeof a !== 'string'))) return 'its apart must be a list of ids'
+  return undefined
 }
 
 function checkName(name: string) {

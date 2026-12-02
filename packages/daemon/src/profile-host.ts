@@ -6,14 +6,14 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
-import { bool, DEFAULT_PROFILE_SETTING, GLOBAL_PROFILES, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILES, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
+import { bool, DEFAULT_PROFILE_SETTING, GLOBAL_PROFILES, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
 import { describeProfile } from './extension-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
   allUserProfiles, broughtBy, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isGlobal, isProfileDir, listProfiles, loadProfile, profileModule,
-  ProjectDefaults, shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
+  shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
 import type { Threads } from './threads.ts'
@@ -245,26 +245,23 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     }).catch((error: unknown) => console.error("Declaring the profiles' settings failed:", error))
   }
 
-  // The default profile: the user's (a setting, in Settings → Profiles), and each project's on this machine
-  // (PROJECT_PROFILES, for the window), over the profiles named `default` (see defaultProfile).
-  const projectDefaults = new ProjectDefaults(host.options.dataDir)
-  const setProjects = host.values.core(PROJECT_PROFILES, {})
-  const publishProjects = () => projectDefaults.all().then((all) => setProjects(all), (error: Error) => {
-    console.error(`Reading the projects' default profiles: ${error.message}`)
-  })
-  void publishProjects()
+  // The default profile: the project's (its `profile` setting), over the repository's own named `default`, over the
+  // user's (a setting, in Settings → Profiles; else theirs named `default`). See defaultProfile.
   /** What a new thread in `dir` starts with where it names no profile, and whose choice that is. */
   async function defaultFor(dir: string): Promise<ProfileDefault> {
     const root = await projectRootOf(dir)
     const roots = profileSources.roots()
     const user = settings.get<string | null>(DEFAULT_PROFILE_SETTING)
     const kind = Boolean(host.agent.kindModel())
-    const picked = await projectDefaults.of(root)
+    // A project file that's wrong leaves the folder as it would be without one: said where it's read (projects.ts).
+    const project = await host.projects.of(dir).catch((error: Error) => { console.error(`Projects: ${error.message}`); return undefined })
+    const setting = project?.settings[PROJECT_PROFILE_SETTING]
+    const picked = setting === false ? null : typeof setting === 'string' && setting ? setting : undefined
     const said = ({ name, from }: ReturnType<typeof defaultProfile>) => ({ ...(name ? { profile: name } : {}), from })
     const fallback = said(defaultProfile(dir, roots, { user, kind }))
     const yours = user ?? (!kind && userProfiles(roots).some((p) => p.name === DEFAULT_PROFILE) ? DEFAULT_PROFILE : undefined)
     return {
-      root, ...(picked === undefined ? fallback : said(defaultProfile(dir, roots, { project: picked, user, kind }))), ...(picked !== undefined ? { picked } : {}), fallback,
+      root, ...(project ? { project: project.id } : {}), ...(picked === undefined ? fallback : said(defaultProfile(dir, roots, { project: picked, user, kind }))), ...(picked !== undefined ? { picked } : {}), fallback,
       ...(yours ? { yours } : {}),
     }
   }
@@ -275,21 +272,22 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }
   router.register(defineAction({
     id: 'profile.default', title: 'Default profile', expose: ['ui', 'cli', 'outside'],
-    description: "What a thread in `cwd` starts with when it names no profile, and whose choice that is: the project's (picked for it with profile.setDefault, else its own profile named default), the user's (the profile.default setting, else theirs named default), or none.",
+    description: "What a thread in `cwd` starts with when it names no profile, and whose choice that is: the project's (its profile setting, else the repository's own profile named default), the user's (the profile.default setting, else theirs named default), or none.",
     params: obj({ cwd: opt(str()) }),
     run: ({ cwd }) => defaultFor(folderOf(cwd)),
   }))
   router.register(defineAction({
     id: 'profile.setDefault', title: "Set a project's default profile", expose: ['ui', 'cli'],
-    description: "Pick the profile new threads in a project start with on this machine (`project`: a folder in it): `profile` by name, as profile.list gives them there; `noProfile`, none; neither, what it'd be without (its own profile named default, else the user's). The user's own default is the profile.default setting.",
+    description: "Pick the profile new threads in a project start with (`project`: a folder in it; its profile setting, kept in step on every machine that has it): `profile` by name, as profile.list gives them there; `noProfile`, none; neither, what it'd be without (the repository's own profile named default, else the user's). A folder in no project has none: make it one first (project.create). The user's own default is the profile.default setting.",
     params: obj({ project: str(), profile: opt(str()), noProfile: opt(bool()) }),
     async run({ project, profile, noProfile }) {
       const dir = folderOf(project)
       const name = profile?.trim() || undefined
       if (name && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
       if (name) findProfile(dir, profileSources.roots(), name)
-      await projectDefaults.set(await projectRootOf(dir), name ?? (noProfile ? null : undefined))
-      await publishProjects()
+      const found = await host.projects.of(dir)
+      if (!found) throw new RpcError('not_found', `${dir} isn't in a project, so it has no default profile of its own`, { hint: `Make it a project first: superego project add ${dir}` })
+      await host.projects.update(found.id, { settings: { [PROJECT_PROFILE_SETTING]: name ?? (noProfile ? false : null) } })
       return defaultFor(dir)
     },
   }))

@@ -11,7 +11,9 @@ import type { Json } from './settings.ts'
  * absolute path on this machine (`projectIconKind` tells which). `remote`: its repository's `origin`, normalized
  * (`github.com/mikker/superego`). `settings`: what new threads in it start with, the core's and extensions' keys
  * (`ProjectSettingInfo`), the user's over the repo file's. `paths`: where it is on this machine: main checkouts or
- * plain folders. `repo`: the path whose `.superego/project.json` it comes from, when it does.
+ * plain folders. `repo`: the path whose `.superego/project.json` it comes from, when it does. `joined`: how this
+ * machine's record came to be another machine's project: `remote`, its checkout's `origin` matched that one's (undone
+ * with `project.unjoin`). Unset: made here, by its project file, or a path added to it on purpose.
  */
 export type Project = {
   id: string
@@ -23,7 +25,33 @@ export type Project = {
   updatedAt: number
   paths: string[]
   repo?: string
+  joined?: 'remote'
 }
+
+/**
+ * A project as machines share it (`project.records`, `project.join`): what the user said of it, not where it is. `name`,
+ * `icon`, `settings`: the user's own, over its project file's (unset: the file's). `image`: the icon's image, base64,
+ * when `icon` is one (a file name in the project's own folder). `file`: its id is a repository's project file's.
+ * `apart`: the projects it was unjoined from, never joined by remote again. The newer `updatedAt` wins.
+ */
+export type ProjectRecord = {
+  id: string
+  name?: string
+  icon?: string
+  image?: string
+  remote?: string
+  settings: Record<string, Json>
+  apart?: string[]
+  file?: true
+  createdAt: number
+  updatedAt: number
+}
+
+/**
+ * The core project setting of the profile new threads in a project start with when they name none: a profile's name,
+ * or `false` for none. Unset: the repository's own profile named `default`, else the user's.
+ */
+export const PROJECT_PROFILE_SETTING = 'profile'
 
 /**
  * A project's committed file, `.superego/project.json` at a repository's root: it makes the repository a project

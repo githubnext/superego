@@ -1,7 +1,7 @@
 // What a thread sees of what extensions registered (see `seenIn`): who draws a tool call, an entry or a settings
 // section, which handler claims a link, which pane kind opens a file, folder or web page. A thread's profile's own
 // first, else the app's (`preferProfile`).
-import type { Pane } from '@superego/protocol'
+import { PROJECT_PROFILE_SETTING, type Pane, type Project } from '@superego/protocol'
 import type { LinkHandler, LinkWhere, PaneKind, ToolRow, WorkPart, WorkRun } from './extension-api.ts'
 import { drawsFor, lookUp, preferProfile, sameProject, scopeIsOn, scopeOf, seenIn, type InProject, type Owner, type Registry, type Where } from './registry.tsx'
 
@@ -187,6 +187,12 @@ export function projectSpaces(registry: Registry, project: InProject, picked?: s
 /** A project's default profile by convention, where none is picked for it: its own of this name. */
 const DEFAULT_PROFILE = 'default'
 
-/** The default profile picked for each project on a machine (PROJECT_PROFILES): of `root`, a name, null for none, else undefined. */
-export const pickedFor = (picks: unknown, root: string | undefined): string | null | undefined =>
-  root && picks && typeof picks === 'object' && Object.hasOwn(picks, root) ? (picks as Record<string, string | null>)[root] : undefined
+/**
+ * The default profile picked for the project at `root`, of a machine's projects (its PROJECTS value): its `profile`
+ * setting, a name, null for none, else undefined (none picked, or no project there).
+ */
+export function pickedFor(projects: unknown, root: string | undefined): string | null | undefined {
+  if (!root || !Array.isArray(projects)) return undefined
+  const setting = (projects as Project[]).find((p) => p.paths?.includes(root))?.settings?.[PROJECT_PROFILE_SETTING]
+  return setting === false ? null : typeof setting === 'string' && setting ? setting : undefined
+}

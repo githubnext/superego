@@ -19,7 +19,7 @@ machine    this computer, or one reached over ssh
 - **`/compact`** summarizes the conversation so far to free its context; words after it say what the summary should
   keep (`/compact keep the API changes`). Both are in `⌘K` too, as Clear thread and Compact conversation.
 - **Worktrees.** Tick the New thread checkbox (or `superego -w`) and the thread works in
-  `~/.superego/worktrees/<repo>/<slug>` on branch `superego/<slug>`. Archiving removes a clean worktree and keeps its
+  `~/.superego/worktrees/<project id>/<slug>` (outside a project, `<repo>`) on branch `superego/<slug>`. Archiving removes a clean worktree and keeps its
   branch.
 - **Archived** threads are in the sidebar's Archived list, readable, and take no messages until unarchived.
 - **Threads start threads.** An agent can start, read, message and archive threads of its own
@@ -34,6 +34,10 @@ machine    this computer, or one reached over ssh
 - **A repository can say it's one**, for everyone who checks it out: a committed `.superego/project.json` with an
   `id` (and a name, an icon, settings). What you set yourself wins over it. See
   [Projects](../packages/cli/skill/cli.md#projects).
+- **One project on several machines**: its checkouts there join it by that id, or by the same remote, and a rename,
+  icon or setting reaches them all ([Machines](machines.md#projects-on-several-machines)).
+- **Its settings**: the profile its new threads start with (right-click its heading → Default profile), and what
+  extensions add (Project settings…).
 
 ## Messages
 

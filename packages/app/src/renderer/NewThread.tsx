@@ -7,7 +7,7 @@
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
 // offers that kind's models alone: a thread runs on one kind for its whole life.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { PROJECT_PROFILES, type Attachment, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo, type ThreadInfo } from '@superego/protocol'
+import { PROJECTS, type Attachment, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo, type ThreadInfo } from '@superego/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, Dialog, Select } from '@superego/ui'
@@ -150,7 +150,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   const profilesAsked = useRef(false)
   /** The machine and folder the profile was last set for. */
   const pickedIn = useRef<string | undefined>(undefined)
-  const projectDefaults = useValue<Json>(machine, PROJECT_PROFILES)
+  const projects = useValue<Json>(machine, PROJECTS)
   useEffect(() => {
     if (!machine) return
     let live = true
@@ -185,7 +185,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
         })
     }, wait)
     return () => { live = false; clearTimeout(timer) }
-  }, [machine?.id, cwd, JSON.stringify(projectDefaults ?? null)])
+  }, [machine?.id, cwd, JSON.stringify(projects ?? null)])
   const models = catalog && 'models' in catalog ? catalog : undefined
   /** The profiles other kinds' models start with (Claude Agent's `claude`), for the effect above. */
   const agentProfiles = useRef<string[]>([])

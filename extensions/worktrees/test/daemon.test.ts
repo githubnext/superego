@@ -80,6 +80,28 @@ it('gives a thread in a repository a worktree of its own when asked, in the same
   await daemon.close()
 })
 
+it("keeps a project's worktrees under its id: two repositories of one folder name apart", async () => {
+  const repo = (path: string) => {
+    mkdirSync(path, { recursive: true })
+    const git = (...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
+    execFileSync('git', ['init', '-q', path])
+    writeFileSync(join(path, 'readme.md'), 'hi\n')
+    git('add', '.'); git('commit', '-q', '-m', 'start')
+    return path
+  }
+  const shop = repo(join(dir, 'acme', 'app'))
+  const blog = repo(join(dir, 'other', 'app'))
+  const loose = repo(join(dir, 'loose', 'site'))
+  const daemon = await open()
+  const projects = await Promise.all([shop, blog].map((path) => daemon.call<{ id: string }>('action.run', { id: 'project.create', params: { path } })))
+  const trees = await Promise.all([shop, blog, loose].map(async (cwd) => treeOf(await start(daemon, { cwd, title: 'Fix it', options: { worktrees: true } }))!))
+  expect(dirname(trees[0]!.path)).toBe(join(dir, 'worktrees', projects[0]!.id))
+  expect(dirname(trees[1]!.path)).toBe(join(dir, 'worktrees', projects[1]!.id))
+  // In no project: by its folder's name, as before.
+  expect(dirname(trees[2]!.path)).toBe(join(dir, 'worktrees', 'site'))
+  await daemon.close()
+})
+
 it('deletes the worktrees a previous process was deleting when it ended, and says when it can\'t', async () => {
   const repo = join(dir, 'worktrees', 'app')
   await mkdir(join(repo, '.fix-a1b2c3.removing-0badf00d', 'node_modules'), { recursive: true })

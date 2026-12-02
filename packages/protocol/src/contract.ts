@@ -177,11 +177,16 @@ import type { ExtensionAbout } from './app.ts'
  * 5.44: a `profile` setting type (a profile by name, or none: a machine's setting, offered as a choice of the machine's
  * profiles); a daemon half's declared `settings` (sections as data), registered while it's set up and, for the
  * profiles the user can pick, before any thread loads them; `ThreadRef`'s `glyph={false}`.
+ * 5.45: projects across machines: a project of the same id on each machine that has it, kept in step (the newer
+ * `updatedAt` wins), joined by a committed project file's id or an exact remote (`Project.joined`, undone with
+ * `project.unjoin`); `ProjectRecord`, as machines share one. A project's default profile is its `profile` setting
+ * (`PROJECT_PROFILE_SETTING`: a name, or false for none), and `ProfileDefault.project` says which project; the
+ * PROJECT_PROFILES value went with the per-folder pick it carried. Worktrees of a thread in a project are under its id.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.44.0'
+export const EXTENSION_API = '5.45.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

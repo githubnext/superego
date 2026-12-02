@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+- **Upgrade:** a default profile you picked for a folder (right-click its heading) is now its project's setting, the same on every machine: pick it again, after Make it a project.
 - **Lead.** A profile that runs your work through parallel threads and keeps a board of the plan, your decisions and reports. Pick it in New thread or make it your default; set how many lanes run at once, and as which profile, in Settings → Lead.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
+- A project is one project on all your machines: a checkout elsewhere joins it by its committed `.superego/project.json`, or by the same git remote (not a fork's), and a rename, icon or setting reaches every machine. Undo a join from its heading's right-click or `superego project unjoin`.
+- Add a folder on another machine to a project: `superego project path add <dir> -m <machine>`.
+- Right-click a folder's heading in the sidebar to make it a project; a project's right-click edits the settings extensions add (Project settings…).
+- Fix two repositories with the same folder name sharing a worktrees folder: a project's worktrees go under its own.
 - Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
 - A profile that extends another keeps the other's panes and tool rows: no more symlinking its files.
 - Clicking a suggestion sends it right away; right-click one to edit it before sending.
@@ -26,6 +31,7 @@
 - Extensions (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
 - Extensions (API 5.43): `useThreadAsks` gives another thread's questions and permission requests, to show and answer in a pane.
 - Extensions (API 5.44): a `profile` setting picks one of the machine's profiles, or none; a daemon half's settings declared as data (`settings`) show in Settings before a thread loads its profile; `<ThreadRef glyph={false}>` leaves out the status glyph.
+- Extensions (API 5.45): projects across machines: `Project.joined`, and a project's default profile is its `profile` setting (`ProfileDefault.project` says which project).
 
 ## 0.8.0
 

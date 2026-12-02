@@ -561,11 +561,14 @@ export type DaemonApi = {
    */
   projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema }): void
   /**
-   * (API ^5.41) This machine's projects: those the user made (New project, `superego project add`) and repositories
-   * with a committed `.superego/project.json`. `get` refuses one that isn't (`not_found`); `of` finds the one a folder
-   * belongs to (its repository's main checkout, else the folder, among a project's paths); `update` renames it, gives
-   * it an icon, or sets its settings (null: unset), as `project.update` does. `onCreated` hears each one made on this
-   * machine (not one found by its project file), for as long as the extension is set up.
+   * (API ^5.41) This machine's projects: those the user made (New project, `superego project add`), repositories
+   * with a committed `.superego/project.json`, and (API ^5.45) another machine's joined by an exact remote
+   * (`Project.joined`). The same project (id) on several machines is kept in step: an `update` here reaches every
+   * machine that has it. `get` refuses one that isn't (`not_found`); `of` finds the one a folder belongs to (its
+   * repository's main checkout, else the folder, among a project's paths); `update` renames it, gives it an icon, or
+   * sets its settings (null: unset), as `project.update` does; the core's `profile` setting (`PROJECT_PROFILE_SETTING`)
+   * is the profile its new threads start with, a name or false for none. `onCreated` hears each one made on this
+   * machine (not one found by its project file or joined), for as long as the extension is set up.
    */
   projects: {
     list(): Project[]

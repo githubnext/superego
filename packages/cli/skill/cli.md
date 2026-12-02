@@ -24,7 +24,7 @@ superego unread [--count]                            # what's done, failed or ne
 ```
 
 - `-P <profile>`: without it, the folder's `default` profile, the project's before yours, or none.
-- `-w`: a git worktree of its own, `~/.superego/worktrees/<repo>/<slug>` on branch `superego/<slug>`.
+- `-w`: a git worktree of its own, `~/.superego/worktrees/<project id>/<slug>` (outside a project, `<repo>`) on branch `superego/<slug>`.
 - With `-m`, `dir` is a path on that machine.
 - `superego do thread.start --parent <thread> …` starts a child, nested under that thread. Inside a thread, agents
   have the [thread tools](thread-tools.md).
@@ -68,11 +68,12 @@ superego actions log                            # the latest runs, from anywhere
 | `pane.move` `thread pane to` | move a pane (`to`: 0 is first) |
 | `pane.resize` `thread pane? width? last?` | the thread's column (no `pane`) or a pane's width, a share of the window (no `width`: the default; `last`: the thread's alone) |
 | `profile.list` `cwd? user?`, `profile.allow` `cwd? name?` | `user`: yours only |
-| `profile.default` `cwd?`, `profile.setDefault` `project profile? noProfile?` | the profile new threads in a folder start with, and whose choice it is; pick a project's (neither: unpick). Yours is the `profile.default` setting |
+| `profile.default` `cwd?`, `profile.setDefault` `project profile? noProfile?` | the profile new threads in a folder start with, and whose choice it is; pick a project's, its `profile` setting (neither: unpick; a folder in no project has none). Yours is the `profile.default` setting |
 | `profile.sources`, `profile.install` `source`, `profile.remove` `source`, `profile.update` `source?` | profile sources (`install` is the user's consent) |
 | `project.list`, `project.get` `id? path?` | this machine's projects; one by id, or the one a folder belongs to (null: none) |
 | `project.create` `path name? icon?`, `project.update` `id name? icon? settings?` | make a project of a folder; rename it, give it an icon (null: none), set its settings (a key null: unset) |
 | `project.addPath` `id path`, `project.removePath` `id path`, `project.remove` `id` | its paths on this machine; remove it (its threads stay, outside any project) |
+| `project.records`, `project.join` `project path?`, `project.unjoin` `id` | projects as machines share them; take one in (with `path`: at that folder; else by its remote); undo a join by remote |
 | `ego.ask` `prompt?` | ask Ego, Superego's own agent (one hidden thread per machine) |
 | `ego.clear` | empty Ego's thread |
 
@@ -133,6 +134,8 @@ superego project add [dir] [--name N] [--icon I]   # make one of a folder (in a 
 superego project rename [project] <name>  # a project by id, name or a folder in it; default: the one you're in
 superego project icon [project] <icon>    # an emoji, an icon's name (rocket-launch) or an image file; --reset: none
 superego project path [add|rm] [project] <dir>     # its paths on this machine
+superego project path add [project] <dir> -m box   # on another machine: this computer's project joins it there
+superego project unjoin [project]         # undo its joining another machine's by remote, here
 superego project rm [project]             # remove it here; its threads stay, outside any project
 ```
 
@@ -148,7 +151,12 @@ out, by its id:
 
 Its icon image is a path from `.superego/`. What the user sets (rename, icon, settings) wins over the file, which stays
 as it is. Each machine keeps its own in `~/.superego/projects.json`, an icon image of the user's in
-`~/.superego/projects/<id>/`.
+`~/.superego/projects/<id>/`. The same id on several machines is one project, kept in step (the newer change wins);
+a checkout elsewhere with exactly its remote joins it (`Project.joined: 'remote'`), a fork's never. A daemon keeps
+its projects in step with every machine it reaches; one that was off catches up when it's reached again.
+
+Settings: `profile`, the profile its new threads start with (a name, or `false` for none; `superego profile default`),
+and those extensions declare (`superego.projectSetting`), edited in the window from its heading's right-click.
 
 ## Extensions
 

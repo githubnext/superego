@@ -445,6 +445,35 @@
     ],
     "additionalProperties": false
   },
+  "project.records": null,
+  "project.join": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "object",
+        "properties": {}
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project"
+    ],
+    "additionalProperties": false
+  },
+  "project.unjoin": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
   "settings.set": {
     "type": "object",
     "properties": {

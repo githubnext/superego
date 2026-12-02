@@ -1,6 +1,6 @@
 // The core's project actions (`project.*`) and live values (PROJECTS, PROJECT_SETTINGS): this machine's projects
 // (projects.ts), as windows, the command line and outside agents use them.
-import { nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project } from '@superego/protocol'
+import { nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectRecord } from '@superego/protocol'
 import { defineAction } from './extension.ts'
 import type { Host } from './host.ts'
 
@@ -65,6 +65,23 @@ export function registerProjects(host: Host) {
     description: "Remove a project from this machine. Its threads stay, outside any project; a repository's .superego/project.json doesn't make it one again here until it's added back.",
     params: obj(id),
     async run({ id }) { await projects.remove(id); return null },
+  }))
+  router.register(defineAction({
+    id: 'project.records', title: "Projects as machines share them", expose: ['ui'],
+    description: "This machine's projects as another machine takes them in (project.join): what the user said of each, an icon's image with it, not their paths.",
+    run: (): Promise<ProjectRecord[]> => projects.records(),
+  }))
+  router.register(defineAction({
+    id: 'project.join', title: "Join another machine's project", expose: ['ui', 'cli'],
+    description: "Take in a project of another machine's (`project`, as its project.records gives it): kept in step with this machine's of the same id (the newer kept); with `path`, a folder here added to it (made here if need be); else joined by its remote, by a project or folders here with exactly that remote. The project here after, or null.",
+    params: obj({ project: obj({}, { open: true }), path: opt(str()) }),
+    run: async ({ project, path }) => (await projects.join(project as unknown as ProjectRecord, path ? folderOf(path) : undefined)) ?? null,
+  }))
+  router.register(defineAction({
+    id: 'project.unjoin', title: "Undo joining a project by its remote", expose: ['ui', 'cli'],
+    description: "Undo a project's join by remote on this machine (`Project.joined`): a project here before is its own again, never joined to that one by remote again; folders that joined go back to no project. The project here after, or null.",
+    params: obj(id),
+    run: async ({ id }) => (await projects.unjoin(id)) ?? null,
   }))
   return () => { for (const stop of off) stop() }
 }

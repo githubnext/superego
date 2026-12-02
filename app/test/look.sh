@@ -89,8 +89,8 @@
 #   left with uncommitted changes.
 # - `thread-messages`: messages from other threads folded to a line each: a lead's reports from the threads it started
 #   (one opened), and a lane's brief whole with the lead's message to it folded; light and dark.
-# - `default-profile`: Settings → Profiles with your default picked, New thread on it, a project's heading's right-click
-#   picking its own, and New thread there; light and dark.
+# - `default-profile`: Settings → Profiles with your default picked, New thread on it, a folder's heading's right-click
+#   making it a project and picking its own, and New thread there; light and dark.
 # - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page
 #   open, Threads again as it was, a rail button's board alone; one button lit in each, light and dark.
 set -e

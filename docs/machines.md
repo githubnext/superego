@@ -89,6 +89,30 @@ superego profile allow-ui <name> -m <machine>   # or Allow on the notice; Settin
 A data view (blocks from a daemon half) runs no code in the window and needs no allowing; its buttons still run that
 machine's actions.
 
+## Projects on several machines
+
+A project is the same project on every machine that has it, by its id; each machine keeps its own copy, with its own
+paths (`superego project -m <machine>`). A rename, an icon (an image too) or a setting changes it on every connected
+machine that has it; one that was off catches up when it's reached again, and the newer change wins.
+
+A checkout on another machine joins a project by itself when:
+
+- its repository commits a `.superego/project.json`: the same `id`, wherever it's checked out;
+- else its `origin` is exactly the project's remote (`git@github.com:acme/web.git` and
+  `https://github.com/acme/web` are the same). A fork, another owner's, never matches. A checkout joins once a thread
+  has worked in it there; two projects made apart with one remote become the one made first.
+
+Undo a join by remote from the heading's right-click (Undo joining by remote), or
+`superego project unjoin <project> -m <machine>`: the checkout is in no project again (or its own project again, if it was one), and stays apart.
+
+Add a path on another machine yourself:
+
+```sh
+superego project path add ~/dev/acme -m workbox    # this folder's project, at ~/dev/acme on workbox
+```
+
+The daemon that reaches the other machines (the one on your computer) keeps them in step, also with no window open.
+
 ## In a browser or on a phone
 
 Settings → Web access serves the app on this computer, or over Tailscale at `https://<machine>.<tailnet>.ts.net`
