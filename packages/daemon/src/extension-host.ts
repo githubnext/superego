@@ -16,7 +16,7 @@ import type { AgentChoice, AgentKind, AgentKindDescription, AgentPartsThread, Da
 import { defineAction } from './extension.ts'
 import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
 import type { ProfileHost } from './profile-host.ts'
-import { CORE_KEYS, type LoadedProfile, type ProfileRef } from './profiles.ts'
+import { CORE_KEYS, listProfiles, type LoadedProfile, type ProfileRef } from './profiles.ts'
 import type { RunRecord } from './recap.ts'
 import type { Pages, PageSession } from './pages.ts'
 import type { Relay } from './relay.ts'
@@ -632,6 +632,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       throw refuse((error as Error).message)
     }
     for (const section of extension.settings ?? []) note('settings', section.id)
+    /** Whether a profile has this half: set up for it now, or listed by it (or what it extends) all the same. */
+    const isMine = async (ref: ProfileRef) => Boolean(profiles?.has(ref.dir) || (from.file && await later.profiles().lists(ref, from.file)))
     const ownKey = (key: string) => {
       if (key !== extension.name && !key.startsWith(`${extension.name}.`)) throw new Error(`Extension ${extension.name} must name its settings "${extension.name}.<key>", not "${key}"`)
     }
@@ -929,20 +931,23 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       })),
       threads: {
         ...threads.apiFor(extension.name, extension.title),
-        // Its own: the threads of the profiles it's set up for now (they change as profiles load and let go of it).
+        // Its own: the threads of the profiles that have it, set up for them yet or not.
         async list({ mine, ...rest } = {}) {
           if (mine && !profiles) throw new Error(`Extension ${extension.name}: only a profile's half has threads of its own (threads.list({ mine }))`)
           const all = await threads.list(rest)
-          return mine ? all.filter((t) => t.profile && profiles!.has(t.profile.dir)) : all
+          if (!mine) return all
+          const its = await Promise.all(all.map((t) => t.profile ? isMine(t.profile) : false))
+          return all.filter((_, i) => its[i])
         },
       },
       profiles: {
         async defaultFor(cwd) {
           const ref = await later.profiles().defaultRefFor(host.folderOf(cwd))
-          if (!ref || !profiles) return ref
-          // Loaded, so that the profiles it's set up for include this one if it has it.
-          await later.profiles().profileOf(ref)
-          return { ...ref, mine: profiles.has(ref.dir) }
+          return ref && profiles ? { ...ref, mine: await isMine(ref) } : ref
+        },
+        async find(cwd, name) {
+          const ref = listProfiles(host.folderOf(cwd), host.profileSources.roots()).find((p) => p.name === name)
+          return ref && profiles ? { ...ref, mine: await isMine(ref) } : ref
         },
       },
       machines: {

@@ -5,7 +5,7 @@
 // - Needs you: open decisions (board_ask), lanes' own questions (useThreadAsks), stalled lanes, failed lanes.
 // - In flight: working lanes (the tool call each is in, a held note), queued starts, planned lanes not started.
 // - Ready to land: finished lanes not yet archived (what changed, merged or not, their answer in a line, Archive).
-// - Landed (folded while there's work on, open once everything has landed): archived lanes' reports, until dismissed.
+// - Done (folded while there's work on, open once everything is done): archived lanes' reports, until dismissed.
 // - Answered (folded): answered and closed decisions, until dismissed.
 //
 // Keys: j/k/↑/↓ move, ⏎ open the lane beside (⌘⏎ in its place), 1–9 answer (z takes it back for 3s), r answer in words,
@@ -246,7 +246,7 @@ function BoardPane({ machine, thread }: PaneProps) {
     ...(actionItems.length ? [{ id: 'action' as const, title: 'Needs you', items: actionItems, collapsible: false, defaultFolded: false }] : []),
     ...(flightItems.length ? [{ id: 'flight' as const, title: 'In flight', items: flightItems, collapsible: false, defaultFolded: false }] : []),
     ...(readyItems.length ? [{ id: 'ready' as const, title: 'Ready to land', items: readyItems, collapsible: false, defaultFolded: false }] : []),
-    ...(landedItems.length ? [{ id: 'landed' as const, title: 'Landed', items: landedItems, collapsible: true, defaultFolded: hasActiveWork }] : []),
+    ...(landedItems.length ? [{ id: 'landed' as const, title: 'Done', items: landedItems, collapsible: true, defaultFolded: hasActiveWork }] : []),
     ...(answeredItems.length ? [{ id: 'answered' as const, title: 'Answered', items: answeredItems, collapsible: true, defaultFolded: true }] : []),
   ]
 
@@ -519,6 +519,7 @@ function BoardPane({ machine, thread }: PaneProps) {
           <span className="lead-board__ago" title="Since its last step">{ago(now - child.activeAt)}</span>
         </div>
         {subText && <div className="lead-board__sub">{subText}</div>}
+        {mine?.problems[child.id] && <div className="lead-board__failed superego-selectable">{mine.problems[child.id]}</div>}
         {inspectBlock(item.key, note, changes)}
       </>)
     }
@@ -538,6 +539,7 @@ function BoardPane({ machine, thread }: PaneProps) {
           <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(item) }}><ArchiveIcon /></IconButton>
         </div>
         {report ? said(item, report) : d?.answer ? <div className="lead-board__sub">{d.answer}</div> : null}
+        {mine?.problems[child.id] && <div className="lead-board__failed superego-selectable">{mine.problems[child.id]}</div>}
         {inspectBlock(item.key, undefined, changes)}
       </>)
     }
@@ -701,7 +703,7 @@ export default defineUiExtension({
     const css = `
       .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; }
       .lead-board__body { flex: 1; min-height: 0; overflow: auto; padding: var(--superego-space-2) var(--superego-space-3) var(--superego-space-6); line-height: 1.45; }
-      .lead-board kbd { font: 11px var(--superego-mono); min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 4px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
+      .lead-board kbd { font: var(--superego-text-sm) var(--superego-mono); min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 4px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
       .lead-board__item { border-radius: var(--superego-radius); padding: 5px var(--superego-space-3); margin: 0 calc(-1 * var(--superego-space-3)); }
       .lead-board__item.is-cursor { background: var(--superego-hover); }
       .lead-board:focus-within .lead-board__item.is-cursor { background: var(--superego-selected); }
@@ -713,7 +715,6 @@ export default defineUiExtension({
       .lead-board__sub.is-stalled, .lead-board__about.is-stalled { color: var(--superego-status-blocked-text); }
       .lead-board__said { white-space: normal; }
       .lead-board__said .md { line-height: 1.5; }
-      .lead-board__line > .superego-status { font-size: 13px; }
       .lead-board .superego-status.lead-board__answered { color: var(--superego-faint); }
       .lead-board__heading { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; font-weight: 600; color: var(--superego-muted); }
       .lead-board__sechead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
@@ -734,21 +735,21 @@ export default defineUiExtension({
       .lead-board__failed { margin: 6px 0 0 22px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
       .lead-board__reply { margin: 6px 0 0 22px; width: calc(100% - 22px); }
       .lead-board__plan { padding: var(--superego-space-2) 0; }
-      .lead-board__programme { font-weight: 600; font-size: calc(15px * var(--superego-text-scale)); }
+      .lead-board__programme { font-weight: 600; }
       .lead-board__summary { color: var(--superego-muted); margin-top: 2px; }
       .lead-board__waves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--superego-space-2); }
       .lead-board__wavechip { all: unset; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: var(--superego-text-sm); color: var(--superego-muted); background: var(--superego-hover); cursor: pointer; }
       .lead-board__wavechip:hover { color: var(--superego-text); }
       .lead-board__wavechip.is-selected { background: color-mix(in oklab, var(--superego-accent) 18%, transparent); color: var(--superego-accent); }
       .lead-board__wavechip.is-done { opacity: .75; }
-      .lead-board__wavepill { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-faint); white-space: nowrap; }
+      .lead-board__wavepill { font-size: var(--superego-text-sm); padding: 0 5px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-faint); white-space: nowrap; }
       .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-accent); white-space: nowrap; }
-      .lead-board__inlinebtn { all: unset; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
+      .lead-board__inlinebtn { all: unset; font-size: var(--superego-text-sm); padding: 1px 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
       .lead-board__inlinebtn:hover { background: var(--superego-hover); color: var(--superego-text); }
       .lead-board__inspect { margin: 6px 0 2px 22px; padding: 6px 8px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-sm); display: flex; flex-direction: column; gap: 6px; }
       .lead-board__heldhead { font-weight: 600; color: var(--superego-accent); margin-bottom: 2px; }
       .lead-board__files { display: flex; flex-direction: column; gap: 2px; }
-      .lead-board__file { display: flex; justify-content: space-between; gap: 12px; color: var(--superego-muted); font-family: var(--superego-mono); font-size: 11px; }
+      .lead-board__file { display: flex; justify-content: space-between; gap: 12px; color: var(--superego-muted); font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
       .lead-board__section { margin-top: var(--superego-space-4); }
       .lead-board__body > :first-child { margin-top: 0; }
       .lead-board__lane.is-quiet .lead-board__title { color: var(--superego-muted); }

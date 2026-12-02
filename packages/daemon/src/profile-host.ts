@@ -12,7 +12,7 @@ import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isGlobal, isProfileDir, listProfiles, loadProfile, profileModule,
+  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isGlobal, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
@@ -414,8 +414,21 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     },
   })
 
+  /**
+   * Whether profile `ref`'s threads have the daemon half in `file` (it, or one it extends, lists it), by its profile.ts
+   * alone: loaded or not, so an orchestrator knows its threads from the start.
+   */
+  async function lists(ref: ProfileRef, file: string) {
+    try {
+      return (await listedFiles(ref, profileSources.roots(), allowances)).has(file)
+    } catch {
+      // A profile.ts that doesn't load says so as its threads load, and in Settings → Profiles: here it lists nothing.
+      return false
+    }
+  }
+
   return {
-    profileOf, partsOf, loadGlobals, declareSettings, defaultFor, defaultRefFor,
+    profileOf, partsOf, loadGlobals, declareSettings, defaultFor, defaultRefFor, lists,
     /** A thread's profile, if it's loaded yet. */
     loaded: (meta: ThreadMeta) => meta.profile && profiles.get(meta.profile.dir),
     all: () => [...profiles.values()],

@@ -466,6 +466,23 @@ async function specOf(ref: ProfileRef): Promise<LoadedSpec> {
   return spec
 }
 
+/**
+ * The files a profile lists in `extensions`, and those of what it extends, by their profile.ts alone (nothing of them
+ * loaded or set up): which daemon halves its threads have before it loads. A project's profile not allowed as it is
+ * now isn't read, and lists nothing; nor does a profile that's gone, or an `extends` that loops back.
+ */
+export async function listedFiles(ref: ProfileRef, roots: UserRoot[], allowances: Allowances, seen = new Set<string>()): Promise<Set<string>> {
+  if (seen.has(ref.dir) || !profileThere(ref)) return new Set()
+  seen.add(ref.dir)
+  if (ref.scope === 'project' && !(await allowances.allowed(ref, await hashProfile(ref.dir)))) return new Set()
+  const spec = await specOf(ref)
+  const files = new Set((spec.extensions ?? []).map((path) => resolve(ref.dir, path)))
+  const [scope, name] = spec.extends?.split(':') ?? []
+  const base = !name ? undefined : scope === 'app' ? appProfile(roots, name) : scope === 'user' ? userProfile(roots, name) : undefined
+  if (base) for (const file of await listedFiles(base, roots, allowances, seen)) files.add(file)
+  return files
+}
+
 /** The files a profile lists from outside its own folder (a shared extension), resolved. */
 async function outsideFiles(ref: ProfileRef) {
   // One that doesn't load lists nothing: allowed, it fails to load until fixed (and allowed again, as it changed).

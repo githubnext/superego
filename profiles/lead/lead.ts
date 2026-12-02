@@ -25,12 +25,16 @@ const OPTIONS = 9
 type Start = { prompt: string; title?: string; cwd?: string; profile?: string; worktree?: boolean }
 /** A start waiting for a slot, by its id (named in the plan's lanes until it starts). */
 type Queued = { args: Start; at: number; id: string }
-/** `reported`: by lane, the activity (activeAt) its last report was of, so each is recorded once, dismissed or not. */
+/**
+ * `reported`: by lane, the activity (activeAt) its last report was of, so each is recorded once, dismissed or not.
+ * `warned`: by lane, the activity (activeAt) its last stall was told of, so each stall is told once, restarts too.
+ */
 type State = {
   queue?: Queued[]
   held?: Record<string, HeldNote>
   reports?: Report[]
   reported?: Record<string, number>
+  warned?: Record<string, number>
   plan?: Plan
   decisions?: Decision[]
 }
@@ -89,8 +93,6 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
       const state = superego.state<State>()
       /** What each lead's board shows besides what the window knows of threads. */
       const board = superego.scopedValue<Board>(BOARD, EMPTY_BOARD)
-      /** The stall each lane was last reported for (its activity then), so it's told once. */
-      const warned = new Map<string, number>()
       const answerOf = (id: string) => superego.threads.lastAnswer(id).catch((error: unknown) => {
         console.error(`lead: reading ${id}'s answer failed:`, error)
         return undefined
@@ -108,22 +110,23 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
       /** The user did something on the board the lead should hear of: their words, as a message. */
       const relay = (leadId: string, words: string) => superego.threads.send(leadId, words, { whenBusy: 'followUp' })
 
-      /** A lane's worktree as it stands (worktrees.status): undefined for one without, or when it can't be read (logged). */
+      /** A lane's worktree as it stands (worktrees.status): undefined for one without; rejects when git can't tell. */
       async function worktreeOf(t: ThreadInfo): Promise<WorktreeStatus | undefined> {
         if (!t.facts?.worktrees) return undefined
-        try {
-          return (await superego.call('worktrees.status', { thread: t.id }) as WorktreeStatus | null) ?? undefined
-        } catch (error) {
-          console.error(`lead: reading ${t.id}'s worktree failed:`, error)
-          return undefined
-        }
+        return (await superego.call('worktrees.status', { thread: t.id }) as WorktreeStatus | null) ?? undefined
       }
+      /** Its worktree, or undefined when it can't be read: logged, and said on its row where there is one (`problems`). */
+      const triedTree = (t: ThreadInfo, problems?: Record<string, string>) => worktreeOf(t).catch((error: unknown) => {
+        console.error(`lead: reading ${t.id}'s worktree failed:`, error)
+        if (problems) problems[t.id] = `Its worktree can't be read: ${message(error)}`
+        return undefined
+      })
       /** A lane's report as it stands: what it said (its answer, error or question) and what its branch changed. */
       async function reportOf(lane: ThreadInfo, outcome: Report['outcome'], at: number): Promise<Report | undefined> {
         const answer = outcome === 'done' ? await answerOf(lane.id) : lane.status.msg
         // Idle with nothing said: not started yet, more likely than finished.
         if (!answer && lane.status.state === 'idle') return undefined
-        const tree = await worktreeOf(lane)
+        const tree = await triedTree(lane)
         return {
           id: lane.id, title: lane.title, at, outcome, answer: (answer ?? '').trim().slice(0, REPORT_ANSWER),
           ...(tree ? { branch: tree.branch, merged: tree.merged, ...(tree.changes.files.length ? { changes: tree.changes } : {}) } : {}),
@@ -177,11 +180,19 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
 
       /**
        * Start a lane: as the profile given, else the one the setting names, else the folder's default unless that's a
-       * Lead (then none), so a Lead never starts another of itself. Without the thread tools, always.
+       * Lead (then none). A Lead never starts another of itself: one named that is, or extends, a Lead is refused.
+       * Without the thread tools, always.
        */
       async function startLane(leadThread: ThreadInfo, { worktree, profile, ...args }: Start) {
         const cwd = args.cwd ?? leadThread.cwd
-        const named = profile?.trim() || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
+        const given = profile?.trim()
+        const named = given || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
+        if (named) {
+          const found = await superego.profiles.find(cwd, named)
+          const where = given ? '' : ' (Settings → Lead → Lanes run as)'
+          if (!found) throw new Error(`No profile ${named}${where} for ${cwd}`)
+          if (found.mine) throw new Error(`Lanes can't run as a Lead, and ${named}${where} is one`)
+        }
         const as = named ? { profile: named } : (await superego.profiles.defaultFor(cwd))?.mine ? { noProfile: true } : {}
         return await superego.threads.start({
           ...args, cwd, parent: leadThread.id, without: ['thread-tools'], ...as,
@@ -189,9 +200,24 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         })
       }
 
-      /** Send a lane a message signed by its lead. */
+      /**
+       * A lead's slots, taken one at a time: lane_start and the queue's turn each count what runs and start in it,
+       * so the two never start a lane over the cap together.
+       */
+      const slotLocks = new Map<string, Promise<unknown>>()
+      function withSlots<T>(leadId: string, work: () => Promise<T>): Promise<T> {
+        const run = (slotLocks.get(leadId) ?? Promise.resolve()).then(work)
+        const held = run.catch(() => {}).finally(() => { if (slotLocks.get(leadId) === held) slotLocks.delete(leadId) })
+        slotLocks.set(leadId, held)
+        return run
+      }
+      /** How many of a lead's lanes take a slot now. */
+      const busyOf = async (leadId: string, at = Date.now()) =>
+        (await superego.threads.list()).filter((t) => t.parent === leadId && running(t, at)).length
+
+      /** Send a lane a message from its lead (signed as from it). */
       async function sendToLane(leadThread: ThreadInfo, laneId: string, body: string) {
-        await superego.threads.send(laneId, `From ${linkTo(leadThread)}:\n\n${body.trim()}`, { whenBusy: 'followUp', from: leadThread.id })
+        await superego.threads.send(laneId, body.trim(), { whenBusy: 'followUp', from: leadThread.id })
       }
 
       async function tick() {
@@ -214,22 +240,20 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         const activity: Board['activity'] = {}
         const stalled: Board['stalled'] = {}
         const stall = stallOf()
+        const told = (await state.get(leadThread.id))?.warned ?? {}
+        const warned: Record<string, number> = {}
         for (const lane of lanes) {
-          if (lane.status.state !== 'working') {
-            warned.delete(lane.id)
-            continue
-          }
+          if (lane.status.state !== 'working') continue
           const now = await activityOf(lane.id)
           if (now) activity[lane.id] = now
-          if (at - lane.activeAt < stall) {
-            warned.delete(lane.id)
-            continue
-          }
+          if (at - lane.activeAt < stall) continue
           stalled[lane.id] = { since: lane.activeAt, ...(now ? { activity: now } : {}) }
-          if (warned.get(lane.id) === lane.activeAt) continue
-          warned.set(lane.id, lane.activeAt)
+          warned[lane.id] = lane.activeAt
+          if (told[lane.id] === lane.activeAt) continue
           notes.push(`${linkTo(lane)} has made no progress for ${minutes(at - lane.activeAt)}${doing(now)}.`)
         }
+        // Kept with the lead: a stall told before a restart isn't told again.
+        if (JSON.stringify(told) !== JSON.stringify(warned)) await state.update(leadThread.id, (s) => ({ ...s, warned }))
 
         // Held notes: dropped for lanes gone; delivered, as one message, to a lane that's free.
         for (const [laneId, held] of Object.entries((await state.get(leadThread.id))?.held ?? {})) {
@@ -260,34 +284,37 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
 
         // What each worktree lane's branch has changed so far.
         const changes: Record<string, WorktreeChanges> = {}
+        const problems: Record<string, string> = {}
         for (const lane of lanes) {
-          const status = await worktreeOf(lane)
+          const status = await triedTree(lane, problems)
           if (status?.changes.files.length) changes[lane.id] = status.changes
         }
 
         // Queued starts, as slots free up.
-        let slots = capOf() - lanes.filter((t) => running(t, at)).length
-        let queue = (await state.get(leadThread.id))?.queue ?? []
-        while (slots > 0 && queue.length) {
-          const [next, ...rest] = queue as [Queued, ...Queued[]]
-          queue = rest
-          await state.update(leadThread.id, (s) => ({ ...s, queue: (s?.queue ?? []).filter((q) => q.id !== next.id) }))
-          try {
-            const lane = await startLane(leadThread, next.args)
-            // Its lane in the plan, named by its queue id, is the thread's now.
-            await state.update(leadThread.id, (s) => s?.plan
-              ? { ...s, plan: { ...s.plan, waves: s.plan.waves.map((w) => ({ ...w, lanes: w.lanes.map((l) => l === next.id ? lane.id : l) })) } }
-              : s ?? {})
-            notes.push(`Started ${linkTo(lane)} (id ${lane.id}) from the queue${rest.length ? `; ${rest.length} still queued` : ''}.`)
-            slots--
-          } catch (error) {
-            notes.push(`Couldn't start the queued "${next.args.title ?? next.id}": ${message(error)}`)
+        await withSlots(leadThread.id, async () => {
+          let slots = capOf() - await busyOf(leadThread.id)
+          let queue = (await state.get(leadThread.id))?.queue ?? []
+          while (slots > 0 && queue.length) {
+            const [next, ...rest] = queue as [Queued, ...Queued[]]
+            queue = rest
+            await state.update(leadThread.id, (s) => ({ ...s, queue: (s?.queue ?? []).filter((q) => q.id !== next.id) }))
+            try {
+              const lane = await startLane(leadThread, next.args)
+              // Its lane in the plan, named by its queue id, is the thread's now.
+              await state.update(leadThread.id, (s) => s?.plan
+                ? { ...s, plan: { ...s.plan, waves: s.plan.waves.map((w) => ({ ...w, lanes: w.lanes.map((l) => l === next.id ? lane.id : l) })) } }
+                : s ?? {})
+              notes.push(`Started ${linkTo(lane)} (id ${lane.id}) from the queue${rest.length ? `; ${rest.length} still queued` : ''}.`)
+              slots--
+            } catch (error) {
+              notes.push(`Couldn't start the queued "${next.args.title ?? next.id}": ${message(error)}`)
+            }
           }
-        }
+        })
 
         if (superego.signal.aborted) return
         // Read again: a decision, plan or held note may have come since, and the board shouldn't lose it until the next tick.
-        board.set(leadThread.id, { activity, stalled, changes, ...kept(await state.get(leadThread.id)) })
+        board.set(leadThread.id, { activity, stalled, changes, problems, ...kept(await state.get(leadThread.id)) })
         if (notes.length) await tell(leadThread.id, notes.join('\n\n'))
       }
 
@@ -328,17 +355,17 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
             async execute(args: Start, api) {
               const leadThread = await superego.threads.get(leadOf(api.conversationId))
               const at = Date.now()
-              const busy = (await superego.threads.list()).filter((t) => t.parent === leadThread.id && running(t, at)).length
-              const queued = ((await state.get(leadThread.id))?.queue ?? []).length
-              const most = capOf()
-              if (busy < most && !queued) {
-                const lane = await startLane(leadThread, args)
-                void poke()
-                return text(`Started ${linkTo(lane)} (id ${lane.id}). ${busy + 1} of ${most} lanes at work.`)
-              }
-              const id = `queued-${randomUUID().slice(0, 6)}`
-              await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
+              const { busy, queued, most, lane, id } = await withSlots(leadThread.id, async (): Promise<{ busy: number; queued: number; most: number; lane?: ThreadInfo; id?: string }> => {
+                const busy = await busyOf(leadThread.id, at)
+                const queued = ((await state.get(leadThread.id))?.queue ?? []).length
+                const most = capOf()
+                if (busy < most && !queued) return { busy, queued, most, lane: await startLane(leadThread, args) }
+                const id = `queued-${randomUUID().slice(0, 6)}`
+                await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
+                return { busy, queued, most, id }
+              })
               void poke()
+              if (lane) return text(`Started ${linkTo(lane)} (id ${lane.id}). ${busy + 1} of ${most} lanes at work.`)
               return text(`Queued as ${id}: ${busy} of ${most} lanes at work${queued ? `, ${queued} queued before it` : ''}. It starts when one finishes, and you'll be told. ` +
                 `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.`)
             },
@@ -447,8 +474,15 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         ]
       }
 
+      /** `id`, if it's one of this half's leads: the board's reads and buttons reach no other thread. */
+      async function ownLead(id: string) {
+        if (!(await superego.threads.list({ mine: true })).some((t) => t.id === id)) throw new RpcError('not_found', `No Lead thread ${id}`)
+        return id
+      }
+
       // Each lane's last answer in a line, and whether its branch is merged; reported lanes' too, archived or not.
       superego.method(LANES, async ({ id }): Promise<Lane[]> => {
+        await ownLead(id)
         const lanes = (await superego.threads.list()).filter((t) => t.parent === id)
         const gone = ((await state.get(id))?.reports ?? []).filter((r) => r.branch && !lanes.some((l) => l.id === r.id))
         const archived = (await Promise.all(gone.map((r) => superego.threads.get(r.id).catch((error: unknown) => {
@@ -457,16 +491,17 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         })))).filter((t) => t !== undefined)
         return Promise.all([...lanes, ...archived].map(async (lane) => {
           const answer = lane.archived ? undefined : await answerOf(lane.id)
-          const tree = await worktreeOf(lane)
+          const tree = await triedTree(lane)
           return { id: lane.id, answer: answer?.split('\n').find((l) => l.trim())?.slice(0, 160) ?? null, merged: tree ? tree.merged : null }
         }))
       }, { params: obj({ id: str() }) })
 
       // The board's buttons and keys.
       superego.action(defineAction({
-        id: 'lead.dropNote', title: "Drop a lane's held note", expose: ['ui', 'cli'],
+        id: 'lead.dropNote', title: "Drop a lane's held note", expose: ['ui'],
         params: obj({ id: str(), lane: str() }),
         async run({ id, lane }) {
+          await ownLead(id)
           await keep(id, (s) => s.held?.[lane] ? { ...s, held: withoutKey(s.held, lane) } : s)
           return null
         },
@@ -477,6 +512,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         id: 'lead.dismiss', title: 'Dismiss a report or an answered decision', expose: ['ui'],
         params: obj({ id: str(), lane: opt(str()), decision: opt(str()) }),
         async run({ id, lane, decision }) {
+          await ownLead(id)
           const all = lane === undefined && decision === undefined
           await keep(id, (s) => ({
             ...s,
@@ -491,16 +527,18 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         id: 'lead.clear', title: 'Clear the board: settled reports, answered decisions and the plan', expose: ['ui'],
         params: obj({ id: str() }),
         async run({ id }) {
-          await clear(id)
+          await clear(await ownLead(id))
           return null
         },
       }))
 
-      // The user answers a decision: kept as answered, and the lead told.
+      // The user answers a decision: kept as answered, and the lead told. The window's alone: no thread answers as the user.
       superego.action(defineAction({
-        id: 'lead.decide', title: 'Answer a decision on the board', expose: ['ui', 'cli'],
+        id: 'lead.decide', title: 'Answer a decision on the board', expose: ['ui'],
         params: obj({ id: str(), decision: str(), text: str({ minLength: 1 }) }),
-        async run({ id, decision, text: answer }) {
+        async run({ id, decision, text: answer }, context) {
+          if (context.from) throw new RpcError('forbidden', "A thread can't answer the board's decisions for the user")
+          await ownLead(id)
           const asked = (await state.get(id))?.decisions?.find((d) => d.id === decision)
           if (!asked) throw new RpcError('not_found', 'That decision is no longer on the board')
           if (asked.answer) throw new RpcError('invalid', 'That decision is already answered')
@@ -517,7 +555,9 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
       superego.action(defineAction({
         id: 'lead.relay', title: "Tell the lead how a lane's question was answered", expose: ['ui'],
         params: obj({ id: str(), lane: str(), question: str(), text: str() }),
-        async run({ id, lane, question, text: answer }) {
+        async run({ id, lane, question, text: answer }, context) {
+          if (context.from) throw new RpcError('forbidden', "A thread can't answer for the user")
+          await ownLead(id)
           // A lane gone since is named by its id.
           const thread = await superego.threads.get(lane).catch(() => undefined)
           await relay(id, `On the board, the user answered ${thread ? linkTo(thread) : lane}${question ? `: ${question}` : ''}\n→ ${answer}`)

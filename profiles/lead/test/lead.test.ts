@@ -4,6 +4,8 @@
 // - lane_send: one held note per working lane, delivered when it's free, or dropped on the board;
 // - reports with the lane's worktree changes and merge, kept past the archive until dismissed or cleared;
 // - the board: plan, waves, decisions answered by number (with undo) or in words, lanes' questions, keys and focus.
+// The bundled extensions come from this repository's workspace (profiles/package.json): a copy of this folder elsewhere
+// runs the profile, but not this test.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,7 +20,7 @@ import agentUiWindow from '@superego/agent-ui/ui'
 import threadTools from '@superego/thread-tools/daemon'
 import board from '../board.tsx'
 import type { LeadOptions } from '../lead.ts'
-import { BOARD, LANES, PANE, type Board, type Lane } from '../shared.ts'
+import { BOARD, LANES, PANE, SETTINGS, type Board, type Lane } from '../shared.ts'
 
 const here = new URL('.', import.meta.url).pathname
 const source = (file: string) => readFileSync(join(here, '..', file), 'utf8')
@@ -90,6 +92,8 @@ it('starts lanes without the thread tools, and never as a Lead: as the folder de
   await up({ tickMs: 100 }, [
     callTool('lane_start', { prompt: 'Do A', title: 'A' }), say('Started.'), say('A done.'),
     callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('Started.'), say('B done.'),
+    callTool('lane_start', { prompt: 'Do C', title: 'C', profile: 'lead' }), say('Refused.'),
+    callTool('lane_start', { prompt: 'Do D', title: 'D' }), say('Refused again.'),
   ])
   // Lead is the user's default, and there's another profile of theirs.
   mkdirSync(join(daemon!.dataDir, 'profiles', 'plain'), { recursive: true })
@@ -103,12 +107,22 @@ it('starts lanes without the thread tools, and never as a Lead: as the folder de
   expect(a!.profile).toBeUndefined()
   expect(a!.without).toContain('thread-tools')
 
-  await daemon!.dispatch('settings.set', { key: 'lead.laneProfile', value: 'plain' })
+  await daemon!.dispatch('settings.set', { key: SETTINGS.profile, value: 'plain' })
   await daemon!.send(lead.id, 'Start B')
   await daemon!.until(async () => (await lanesOf(lead.id)).length === 2, 'B started')
   const b = (await lanesOf(lead.id)).find((t) => t.title === 'B')!
   expect(b.profile?.name).toBe('plain')
   expect(b.without).toContain('thread-tools')
+
+  // Never as a Lead, named or picked in the setting.
+  await daemon!.send(lead.id, 'Start C as a Lead')
+  await daemon!.until(async () => (await said(lead.id, 'Refused.')) > 0, 'C refused')
+  expect(await daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead is one")
+  await daemon!.dispatch('settings.set', { key: SETTINGS.profile, value: 'lead' })
+  await daemon!.send(lead.id, 'Start D')
+  await daemon!.until(async () => (await said(lead.id, 'Refused again.')) > 0, 'D refused')
+  expect(await daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead (Settings → Lead → Lanes run as) is one")
+  expect((await lanesOf(lead.id)).map((t) => t.title).sort()).toEqual(['A', 'B'])
 }, 20_000)
 
 it('queues lane_start beyond the cap, and starts the queued as a lane finishes', async () => {
@@ -230,10 +244,10 @@ it("reports a lane with its worktree's changes and merge, keeps it past the arch
   expect(watched.value.reports).toHaveLength(1)
   expect(await daemon!.call<Lane[]>(LANES, { id: lead.id })).toEqual([{ id: lane.id, answer: null, merged: true }])
 
-  // On the board under Landed (open, since nothing else is on); its heading folds and unfolds it.
+  // On the board under Done (open, since nothing else is on); its heading folds and unfolds it.
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   await window!.until(() => pane.text().includes('Did the lane.'), 'the report on the board')
-  expect(pane.text()).toContain('Landed')
+  expect(pane.text()).toContain('Done')
   expect(pane.text()).toContain('merged')
   await pane.click('[data-key="section:landed"]')
   await window!.until(() => !pane.text().includes('Did the lane.'), 'Landed folded')
@@ -453,3 +467,22 @@ it('clears the board once the work is done: settled reports, answered decisions 
   expect(watched.value.decisions.map((d) => d.id)).toEqual([open!.id])
   expect(watched.value.queued).toHaveLength(1)
 }, 40_000)
+
+it("reaches only its own leads' boards, and answers decisions for the user only from the window", async () => {
+  await up({ tickMs: 100 }, [callTool('board_ask', { question: 'Worth a sprite?', options: ['Yes', 'No'] }), say('Asked.')])
+  const lead = await daemon!.thread('Ask', { title: 'Lead' })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.decisions.length === 1, 'the decision')
+  const other = await daemon!.call<ThreadInfo>('thread.start', { noProfile: true, title: 'Other' })
+  await expect(daemon!.call(LANES, { id: other.id })).rejects.toMatchObject({ kind: 'not_found' })
+  for (const [action, params] of [['lead.dismiss', {}], ['lead.clear', {}], ['lead.dropNote', { lane: 'x' }], ['lead.relay', { lane: 'x', question: 'q', text: 'a' }]] as const) {
+    await expect(daemon!.dispatch(action, { id: other.id, ...params })).rejects.toMatchObject({ kind: 'not_found' })
+  }
+  const decision = watched.value.decisions[0]!.id
+  await expect(daemon!.dispatch('lead.decide', { id: other.id, decision, text: 'Yes' })).rejects.toMatchObject({ kind: 'not_found' })
+  // Not from a thread's shell: the command line can't run it.
+  const actions = await daemon!.call<{ id: string; expose?: string[] }[]>('action.list', {})
+  expect(actions.find((a) => a.id === 'lead.decide')?.expose).toEqual(['ui'])
+  await daemon!.dispatch('lead.decide', { id: lead.id, decision, text: 'Yes' })
+  await watched.until((b) => b.decisions[0]?.answer?.text === 'Yes', 'answered')
+}, 20_000)

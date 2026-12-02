@@ -1,8 +1,8 @@
 // thread-reports: report-back. When a thread started by another (a child) ends a run (answered, failed or
 // stopped) or comes to wait on a question, its parent gets a message saying so, from it, with the first lines of its
-// answer: "From [child](thread:<id>): finished.", like thread_send's, or "replied." when the run answered a thread_send
-// of the parent's, or "was stopped" when a stop withdrew messages others had queued for it, saying how many were the
-// parent's. Reports close together go as one message. While the parent is in a run, they wait here (not in its
+// answer, sent from it (signed "From [child](thread:<id>):", like thread_send's): "Finished.", or "Replied." when the
+// run answered a thread_send of the parent's, or "Stopped" when a stop withdrew messages others had queued for it,
+// saying how many were the parent's. Reports close together go as one message, naming each child. While the parent is in a run, they wait here (not in its
 // queue) until that run ends, and what goes is decided then: one about a child the parent has read since (thread_read,
 // waiting on it, say), or one that has been archived, isn't sent at all.
 //
@@ -27,7 +27,7 @@
 // A workflow that must know a child finished asks it (thread_read), not its report.
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import { defineDaemonExtension } from '@superego/daemon'
-import { linkTo, signedBy, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
+import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
 import { about as reportsAbout } from './shared.ts'
 
 /** What reporting needs of the daemon. */
@@ -59,7 +59,7 @@ export function excerpt(answer: string) {
   return cut.length < answer.trim().length ? `${cut}\n\n(thread_read has the rest.)` : cut
 }
 
-type Report = { thread: ThreadInfo; text: string; how: How }
+type Report = { thread: ThreadInfo; text: { alone: string; named: string }; how: How }
 
 /** Whether a thread hears its children's reports: it's there, in use, and not without them. */
 const hears = (parent: ThreadInfo | undefined): parent is ThreadInfo => Boolean(parent && !parent.archived && !parent.without?.includes(reportsAbout.name))
@@ -72,17 +72,26 @@ const speaksFor = (parent: ThreadInfo | undefined) => hears(parent) && !parent.h
  */
 type How = { replied?: boolean; stopped?: { withdrawn: number } }
 
-/** A thread's run ended, or it waits on a question, as its parent hears it. */
-async function describe(thread: ThreadInfo, host: ReportsHost, { replied, stopped }: How): Promise<string> {
-  const from = signedBy(thread)
+/**
+ * A thread's run ended, or it waits on a question, as its parent hears it: `alone`, a message from it (sent with
+ * `from`, which signs it); `named`, a line among several children's, naming it.
+ */
+async function describe(thread: ThreadInfo, host: ReportsHost, { replied, stopped }: How): Promise<{ alone: string; named: string }> {
+  const link = linkTo(thread)
+  const both = (alone: string, named: string) => ({ alone, named: `${link} ${named}` })
   const { state, msg } = thread.status
-  if (state === 'blocked') return `${from} is waiting on a question${msg ? `:\n\n${excerpt(msg)}` : '.'}`
-  if (state === 'error') return `${from} errored${msg ? ` (${msg.split('\n')[0]!.slice(0, 200)})` : ''}.`
+  if (state === 'blocked') {
+    const said = msg ? `:\n\n${excerpt(msg)}` : '.'
+    return both(`Waiting on a question${said}`, `is waiting on a question${said}`)
+  }
+  if (state === 'error') {
+    const why = msg ? ` (${msg.split('\n')[0]!.slice(0, 200)})` : ''
+    return both(`Errored${why}.`, `errored${why}.`)
+  }
   const answer = await host.answer(thread.id)
-  const ended = stopped
-    ? `was stopped${stopped.withdrawn ? `, withdrawing ${stopped.withdrawn === 1 ? 'the message' : `the ${stopped.withdrawn} messages`} you'd queued for it` : ''}`
-    : replied ? 'replied' : 'finished'
-  return answer ? `${from} ${ended}.\n\n${excerpt(answer)}` : `${from} ${ended}, with no answer.`
+  const withdrew = stopped?.withdrawn ? `, withdrawing ${stopped.withdrawn === 1 ? 'the message' : `the ${stopped.withdrawn} messages`} you'd queued for it` : ''
+  const [own, theirs] = stopped ? [`Stopped${withdrew}`, `was stopped${withdrew}`] : replied ? ['Replied', 'replied'] : ['Finished', 'finished']
+  return answer ? both(`${own}.\n\n${excerpt(answer)}`, `${theirs}.\n\n${excerpt(answer)}`) : both(`${own}, with no answer.`, `${theirs}, with no answer.`)
 }
 
 /**
@@ -119,7 +128,8 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
       return now && !now.archived && !host.read(r.thread) ? r : undefined
     }))).filter((r) => r !== undefined)
     // One child's: from it, as its own thread_send would be (a window says so); several's, from none of them.
-    if (going.length) await host.send(parent, going.map((r) => r.text).join('\n\n---\n\n'), going.length === 1 ? going[0]!.thread.id : undefined)
+    if (going.length === 1) await host.send(parent, going[0]!.text.alone, going[0]!.thread.id)
+    else if (going.length) await host.send(parent, going.map((r) => r.text.named).join('\n\n---\n\n'))
   }
   const flushing = (parent: string) => { flush(parent).catch((error) => console.error(`thread-reports: to ${parent}:`, error)) }
   /** What waits for `from` waits for `to` instead, with what waits for it already. */

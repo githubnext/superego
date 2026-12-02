@@ -182,11 +182,14 @@ import type { ExtensionAbout } from './app.ts'
  * `project.unjoin`); `ProjectRecord`, as machines share one. A project's default profile is its `profile` setting
  * (`PROJECT_PROFILE_SETTING`: a name, or false for none), and `ProfileDefault.project` says which project; the
  * PROJECT_PROFILES value went with the per-folder pick it carried. Worktrees of a thread in a project are under its id.
+ * 5.46: `threads.list({ mine })` and `profiles.defaultFor`'s `mine` told by the profiles' profile.ts, loaded or not
+ * (archived threads' too); `profiles.find(cwd, name)`; `threads.send(…, { from })` signs the message for the agent
+ * (`From [title](thread:<id>):`), so callers pass bare words.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.45.0'
+export const EXTENSION_API = '5.46.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

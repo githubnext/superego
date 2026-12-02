@@ -45,10 +45,20 @@ async function removeTree(path: string, signal: AbortSignal): Promise<void> {
   await plainFs.rmdir(path).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
 }
 
-/** git in `cwd`: its output, trimmed; its own message when it fails. */
+/** git in `cwd`: its output, trimmed; its own message when it fails, and its exit status (`status`). */
 function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((done, fail) => execFile('git', ['-C', cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, out, err) =>
-    error ? fail(new Error(String(err).trim() || error.message)) : done(String(out).trim())))
+    error ? fail(Object.assign(new Error(String(err).trim() || error.message), { status: error.code })) : done(String(out).trim())))
+}
+
+/**
+ * `fallback` where git answers "no" by exiting 1 (`rev-parse -q --verify` finds no such ref, `symbolic-ref -q` a
+ * detached HEAD, `merge-base` no common or no ancestor): an answer, not a failure. Anything else (not a repository, a
+ * bad object) rejects.
+ */
+const orNo = <T>(fallback: T) => (error: Error & { status?: unknown }): T => {
+  if (error.status === 1) return fallback
+  throw error
 }
 
 /** A command's output, or '' when it fails or takes longer than `ms`. */
@@ -130,14 +140,14 @@ async function sweepAll(root: string, signal: AbortSignal) {
 }
 
 /** A branch's tip, or undefined when there's no such branch. */
-const tipOf = (root: string, branch: string) => git(root, ['rev-parse', '-q', '--verify', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
+const tipOf = (root: string, branch: string) => git(root, ['rev-parse', '-q', '--verify', `refs/heads/${branch}^{commit}`]).catch(orNo(undefined))
 
 /** Whether `commit` is `into`, or comes before it. */
 const isAncestor = (root: string, commit: string, into: string) =>
-  commit === into || git(root, ['merge-base', '--is-ancestor', commit, into]).then(() => true, () => false)
+  commit === into || git(root, ['merge-base', '--is-ancestor', commit, into]).then(() => true, orNo(false))
 
 /** The repository's main branch: the one its main checkout is on ('' when detached). */
-const mainOf = (root: string) => git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(() => '')
+const mainOf = (root: string) => git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(orNo(''))
 
 /** How many files' changes a status lists, the rest counted (`more`). */
 const FILES = 30
@@ -147,20 +157,19 @@ const FILES = 30
  * (kept with it, else its reflog's first), else where it meets the main branch.
  */
 async function baseOf(tree: Worktree, tip: string, main: string) {
-  const log = (await git(tree.root, ['reflog', 'show', '--format=%H %gs', `refs/heads/${tree.branch}`]).catch(() => '')).split('\n').filter(Boolean)
+  // A branch with no reflog (logging off, or made without one) has none to read: an answer, not a failure.
+  const logged = await git(tree.root, ['reflog', 'exists', `refs/heads/${tree.branch}`]).then(() => true, orNo(false))
+  const log = logged ? (await git(tree.root, ['reflog', 'show', '--format=%H %gs', `refs/heads/${tree.branch}`])).split('\n').filter(Boolean) : []
   const onto = log.map((line) => / onto ([0-9a-f]{40})$/.exec(line)?.[1]).find(Boolean)
   if (onto) return onto
   if (tree.base) return tree.base
   if (log.length) return log.at(-1)!.split(' ')[0]!
-  return main ? git(tree.root, ['merge-base', main, tip]).catch(() => undefined) : undefined
+  return main ? git(tree.root, ['merge-base', main, tip]).catch(orNo(undefined)) : undefined
 }
 
 /** What `tip` changed since `base` (from where the two meet, should `base` not be an ancestor any more: a reset). */
 async function changesOf(root: string, base: string, tip: string): Promise<WorktreeChanges> {
-  const out = await git(root, ['diff', '--numstat', `${base}...${tip}`]).catch((error: Error) => {
-    console.error(`worktrees: reading what ${tip} changed since ${base} failed:`, error.message)
-    return ''
-  })
+  const out = await git(root, ['diff', '--numstat', `${base}...${tip}`])
   const files = out.split('\n').filter(Boolean).map((line) => {
     const [added, removed, ...path] = line.split('\t')
     // A binary file counts no lines ("-").
@@ -175,7 +184,7 @@ async function statusOf(tree: Worktree): Promise<WorktreeStatus> {
   const tip = await tipOf(tree.root, tree.branch) ?? tree.commit
   const main = await mainOf(tree.root)
   const base = tip ? await baseOf(tree, tip, main) : undefined
-  const ahead = tip && main ? Number(await git(tree.root, ['rev-list', '--count', `${main}..${tip}`]).catch(() => '0')) || 0 : 0
+  const ahead = tip && main ? Number(await git(tree.root, ['rev-list', '--count', `${main}..${tip}`])) || 0 : 0
   return {
     branch: tree.branch, path: tree.path, removed: Boolean(tree.removed),
     // A branch that never moved has no work of its own to be merged.
@@ -194,7 +203,7 @@ async function merged(root: string, commit: string, elsewhere?: string) {
   if (elsewhere && await isAncestor(root, commit, elsewhere)) return true
   const main = await mainOf(root)
   if (!main) return false
-  const upstream = await git(root, ['rev-parse', '-q', '--verify', `${main}@{upstream}`]).catch(() => '')
+  const upstream = await git(root, ['rev-parse', '-q', '--verify', `${main}@{upstream}`]).catch(orNo(''))
   for (const into of [main, upstream].filter(Boolean)) {
     if (await isAncestor(root, commit, into)) return true
   }

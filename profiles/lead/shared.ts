@@ -2,7 +2,7 @@
 import type { ThreadActivity, WorktreeChanges } from 'superego'
 
 export const about = {
-  name: 'lead', api: '^5.44', title: 'Lead',
+  name: 'lead', api: '^5.46', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work: the plan's waves, what needs the user (decisions from " +
       "board_ask, lanes' questions, stalls, failures), lanes at work with what they're doing and any held note, lanes " +
@@ -18,7 +18,7 @@ export const PANE = 'lead-board'
 export const LANES = 'lead.lanes'
 
 /** Settings, a section "Lead" (`superego.settings`): lanes at once, minutes until a lane counts as stalled, the profile lanes run as. */
-export const SETTINGS = { cap: 'lead.lanes', stalled: 'lead.stalledAfter', profile: 'lead.laneProfile' } as const
+export const SETTINGS = { cap: 'lead.cap', stalled: 'lead.stalledAfter', profile: 'lead.laneProfile' } as const
 
 /** A lane's report as the board keeps it until dismissed: how it ended, what it said, its branch and what it changed. */
 export type Report = {
@@ -57,11 +57,13 @@ export type Board = {
   held: Record<string, HeldNote>
   queued: { id: string; title: string; at: number }[]
   changes: Record<string, WorktreeChanges>
+  /** What went wrong reading a lane (its worktree), by lane: said on its row. */
+  problems: Record<string, string>
   reports: Report[]
   plan?: Plan
   decisions: Decision[]
 }
-export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, reports: [], decisions: [] }
+export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], decisions: [] }
 
 /** `lead.lanes`: a lane's last answer in a line, and whether its branch is merged (null: no branch, or unknown). */
 export type Lane = { id: string; answer: string | null; merged: boolean | null }

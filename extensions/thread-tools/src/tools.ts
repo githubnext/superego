@@ -7,7 +7,7 @@
 // Plain tools on a host, so Ego's own (`thread_read`, `thread_list`, its `thread_start`) are built from the same parts.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, obj, opt, str } from '@earendil-works/pi-schema'
-import { linkTo, machineNamed, signedBy, offers, type Json, type MachineEntry, type ThreadInfo } from '@superego/protocol'
+import { linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superego/protocol'
 
 /** A thread to start, as `thread.start` takes it. */
 type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; options?: Record<string, Json> }
@@ -209,9 +209,9 @@ export function threadTools(host: ThreadsHost) {
           const place = placeOf(host, machine)
           const to = await place.info(id)
           if (!to) throw new Error(`No thread ${id}${place.away ? ` on ${place.away}` : ''}`)
-          // Elsewhere a link would name the wrong thread: this one is named in words, with its machine.
-          const signed = place.away ? `From "${from.title}" (thread ${from.id} on ${host.hostname?.() ?? 'another machine'}):` : signedBy(from)
-          await place.send(id, `${signed}\n\n${message}`, from.id)
+          // Here, the message is signed as from this thread (send's `from`). Elsewhere, where a link would name the wrong
+          // thread and no thread there is it, it's named in words, with its machine.
+          await place.send(id, place.away ? `From "${from.title}" (thread ${from.id} on ${host.hostname?.() ?? 'another machine'}):\n\n${message}` : message, from.id)
           return text(`Sent to ${place.name(to)}.`)
         },
       }),

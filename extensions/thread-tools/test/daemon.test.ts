@@ -217,7 +217,7 @@ it('notes what a thread read, for its reports (threads.noteRead)', async () => {
 it('messages a thread from this one, and lists the threads in its project', async () => {
   const h = host()
   expect(await run(h, 'thread_send', { thread: '2', text: 'Also ISO dates.' })).toBe('Sent to [Child one](thread:2).')
-  expect(h.sent).toEqual([['2', 'From [Parent](thread:1):\n\nAlso ISO dates.', '1']])
+  expect(h.sent).toEqual([['2', 'Also ISO dates.', '1']])
   const listed = await run(h, 'thread_list', {})
   expect(listed).toContain('[Child one](thread:2)')
   expect(listed).not.toContain('Elsewhere')

@@ -189,3 +189,34 @@ export default defineDaemonExtension({
   expect(value.sections.filter((s) => s.id === 'lead')).toHaveLength(1)
   await close()
 })
+
+it("knows a profile half's threads by their profiles' files, loaded or not: archived ones and those of a profile extending it", async () => {
+  const half = `import { defineDaemonExtension, bool, obj, opt, str } from 'superego'
+export default defineDaemonExtension({
+  name: 'lead',
+  setup(superego) {
+    superego.method('lead.mine', async ({ archived }) => (await superego.threads.list({ mine: true, archived })).map((t) => t.id), { params: obj({ archived: opt(bool()) }) })
+    superego.method('lead.find', async ({ cwd, name }) => (await superego.profiles.find(cwd, name)) ?? null, { params: obj({ cwd: str(), name: str() }) })
+  },
+})
+`
+  write(join(home, 'profiles', 'lead'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./lead.ts'] })\n`, 'lead.ts': half })
+  write(join(home, 'profiles', 'mylead'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extends: 'user:lead' })\n` })
+  write(join(home, 'profiles', 'worker'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({})\n` })
+  let { peer, daemon, close } = await open()
+  const old = await peer.call<ThreadInfo>('thread.start', { cwd: dir, profile: 'mylead' })
+  await peer.call('thread.archive', { thread: old.id })
+  await close()
+
+  // Again: the archived thread's profile isn't loaded, only Lead's own, as a thread starts with it.
+  ;({ peer, daemon, close } = await open())
+  await daemon.profilesLoaded
+  const lead = await peer.call<ThreadInfo>('thread.start', { cwd: dir, profile: 'lead' })
+  await peer.call<ThreadInfo>('thread.start', { cwd: dir, profile: 'worker' })
+  expect(await peer.call('lead.mine', {})).toEqual([lead.id])
+  expect(await peer.call('lead.mine', { archived: true })).toEqual([old.id])
+  expect(await peer.call('lead.find', { cwd: dir, name: 'mylead' })).toMatchObject({ name: 'mylead', mine: true })
+  expect(await peer.call('lead.find', { cwd: dir, name: 'worker' })).toMatchObject({ name: 'worker', mine: false })
+  expect(await peer.call('lead.find', { cwd: dir, name: 'nobody' })).toBeNull()
+  await close()
+})

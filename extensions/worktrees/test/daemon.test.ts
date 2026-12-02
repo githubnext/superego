@@ -2,7 +2,7 @@
 // back when unarchived; its branch deleted when merged and made again, kept when not; and what a previous process left
 // half done (folders half-deleted, merged branches kept) swept.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -278,6 +278,13 @@ it("says how a thread's worktree stands: its branch, what it changed, ahead, mer
   expect(await status(squashed.id)).toMatchObject({ merged: false, ahead: 1 })
   await daemon.call('teller.merged', { thread: squashed.id, commit: tip })
   expect(await status(squashed.id)).toMatchObject({ merged: true, ahead: 1, changes: { files: [{ path: 'b.md', added: 1, removed: 0 }], added: 1 } })
+
+  // A detached main checkout has no main branch to be ahead of: an answer. A repository git can't read: an error.
+  git('checkout', '-q', '--detach')
+  expect(await status(squashed.id)).toMatchObject({ ahead: 0, merged: true })
+  renameSync(join(dir, '.git'), join(dir, '.git-away'))
+  await expect(status(squashed.id)).rejects.toThrow()
+  renameSync(join(dir, '.git-away'), join(dir, '.git'))
   await daemon.close()
 })
 

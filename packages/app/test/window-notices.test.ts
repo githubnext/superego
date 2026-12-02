@@ -114,9 +114,9 @@ it("folds a message an extension or another thread sent to a line saying whose, 
   expect(folded.querySelector('.msg-from__said strong')!.textContent).toBe('2 failing')
   expect(folded.querySelector('.msg-from__said a')!.textContent).toBe('the run')
 
-  // From another thread, as thread_send signs it: "From" and the thread, its first line without the signature.
+  // From another thread, signed for the agent by send's `from`: "From" and the thread, its first line without the signature.
   const lead = await daemon.thread('lead', { title: 'Lead' })
-  await api.threads.send(thread.id, `From [Lead](thread:${lead.id}):\n\nRebase onto main, then land it.`, { from: lead.id })
+  await api.threads.send(thread.id, 'Rebase onto main, then land it.', { from: lead.id })
   await ui.until(() => $$('.msg-from').length === 2, 'the second line')
   const from = $$('.msg-from')[1]!
   expect(from.querySelector('.msg-from__who')!.textContent).toBe('From Lead')

@@ -752,7 +752,7 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
       const call = (await d.toolCalls(parent)).find((c) => c.name === 'thread_start')!
       expect(call.result!.text).toContain(`thread:${child!.id}`)
       // The child's report comes back to its parent, as its next message.
-      await d.until(async () => (await d.transcript(parent)).includes(`From [Its child](thread:${child!.id}): finished.`), 'the report', 20_000)
+      await d.until(async () => (await d.transcript(parent)).includes(`From [Its child](thread:${child!.id}):\\n\\nFinished.`), 'the report', 20_000)
     }, 60_000)
 
     it('pane_open opens a pane beside the calling thread', async () => {

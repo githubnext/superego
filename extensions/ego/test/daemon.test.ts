@@ -165,7 +165,7 @@ it('hands work to a thread of its own, top-level in its project, and hears back 
   expect(await d.transcript(thread.id)).toContain(`Started [Web](thread:${started!.id})`)
   // Its report comes to Ego, which answers it.
   await d.until(async () => (await d.transcript(thread.id)).includes('zz-relayed'), 'Ego to answer the report')
-  expect(await d.transcript(thread.id)).toMatch(new RegExp(`From \\[Web\\]\\(thread:${started!.id}\\): finished\\.\\\\n\\\\nzz-(one|two)`))
+  expect(await d.transcript(thread.id)).toMatch(new RegExp(`From \\[Web\\]\\(thread:${started!.id}\\):\\\\n\\\\nFinished\\.\\\\n\\\\nzz-(one|two)`))
   // Ego's child, yet top-level: listed where Ego isn't, so the sidebar has no parent to put it under.
   const listed = await threads(d)
   expect(listed.map((t) => t.id)).toEqual([started!.id])

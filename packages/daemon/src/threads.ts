@@ -6,7 +6,7 @@ import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
 import { InboxDoc, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState } from '@earendil-works/pi-durable'
-import { deriveStatus, linkTo, MESSAGE_ENTRY, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superego/protocol'
+import { deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superego/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
@@ -1205,7 +1205,9 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       // An extension's attachments are inline: it has no connection to upload on.
       start: ({ hidden, ...params }) => startThread({ ...params as ThreadStart, ...(hidden ? { hidden: owner } : {}), by: owner }),
       async send(id, text, { whenBusy = 'followUp', exposure, from, context: extra, wake } = {}) {
-        const send = async () => { await submit(id, text, randomUUID(), whenBusy, [], { by: owner, exposure, from }, extra) }
+        // From a thread: signed with its name for the agent, as every thread's message to another is (a window shows whose instead).
+        const words = from ? `${signedBy(info(from, await get(from)))}\n\n${text.trim()}` : text
+        const send = async () => { await submit(id, words, randomUUID(), whenBusy, [], { by: owner, exposure, from }, extra) }
         if (!wake) { await send(); return { woke: true } }
         return budgeted(id, { name: owner, title }, wake, send)
       },

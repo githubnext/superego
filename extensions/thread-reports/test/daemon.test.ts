@@ -50,7 +50,7 @@ it("tells a parent its child finished, with the answer's first lines, after a qu
   await vi.advanceTimersByTimeAsync(4_000)
   expect(sent).toEqual([])
   await vi.advanceTimersByTimeAsync(1_000)
-  expect(sent).toEqual([['1', 'From [Dates](thread:2): finished.\n\nDates are UTC now.\nAll tests pass.']])
+  expect(sent).toEqual([['1', 'Finished.\n\nDates are UTC now.\nAll tests pass.']])
   // From the child, as its thread_send would be.
   expect(from).toEqual(['2'])
 })
@@ -65,7 +65,7 @@ it('batches reports that come close together into one message, a later one of a 
   await reports.report(find('2'))
   expect(sent).toEqual([])
   await vi.advanceTimersByTimeAsync(5_000)
-  expect(sent).toEqual([['1', 'From [Icons](thread:3): finished.\n\nIcons swapped.\n\n---\n\nFrom [Dates](thread:2): finished.\n\nDates are UTC now.\nAll tests pass.']])
+  expect(sent).toEqual([['1', '[Icons](thread:3) finished.\n\nIcons swapped.\n\n---\n\n[Dates](thread:2) finished.\n\nDates are UTC now.\nAll tests pass.']])
   // Several children's: from none of them.
   expect(from).toEqual([undefined])
   // Never held past maxMs from the first, however many keep coming.
@@ -82,8 +82,8 @@ it('says when a child errored or waits on a question', async () => {
   await reports.report({ ...find('3'), status: { state: 'blocked', kind: 'question', msg: 'Which icon set?' } })
   await vi.advanceTimersByTimeAsync(10)
   expect(sent).toEqual([
-    ['1', 'From [Dates](thread:2): errored (provider 503).'],
-    ['1', 'From [Icons](thread:3): is waiting on a question:\n\nWhich icon set?'],
+    ['1', 'Errored (provider 503).'],
+    ['1', 'Waiting on a question:\n\nWhich icon set?'],
   ])
 })
 
@@ -114,7 +114,7 @@ it("goes to each thread's own parent: a grandchild reports to its parent, not fu
   await reports.report(find('1'))
   await reports.report({ ...find('3'), status: { state: 'working' } })
   await vi.advanceTimersByTimeAsync(10)
-  expect(sent).toEqual([['2', 'From [Deep](thread:4): finished.\n\nFound it.']])
+  expect(sent).toEqual([['2', 'Finished.\n\nFound it.']])
   find('1').archived = true
   await reports.report(find('2'))
   await vi.advanceTimersByTimeAsync(10)
@@ -147,7 +147,7 @@ it("holds a busy parent's reports until its run ends, then sends what it hasn't 
   busy.delete('1')
   reports.idle('1')
   await vi.advanceTimersByTimeAsync(0)
-  expect(sent).toEqual([['1', 'From [Icons](thread:3): finished.\n\nIcons swapped.']])
+  expect(sent).toEqual([['1', 'Finished.\n\nIcons swapped.']])
 })
 
 it('sends a busy parent one report after its run, however long, and none for a child read or archived meanwhile', async () => {
@@ -177,7 +177,7 @@ it('sends a busy parent one report after its run, however long, and none for a c
   reports.idle('1')
   found()
   await vi.advanceTimersByTimeAsync(0)
-  expect(sent).toEqual([['1', 'From [Dates](thread:2): finished.\n\nDates are UTC now.\nAll tests pass.']])
+  expect(sent).toEqual([['1', 'Finished.\n\nDates are UTC now.\nAll tests pass.']])
   // Archived while it waited: dropped. Read while it waited, all of it: nothing sent.
   sent.length = 0
   busy.add('1')
@@ -211,7 +211,7 @@ it('holds the reports of a parent stuck on a request too large, and sends them t
   reports.moved('1', '5')
   reports.idle('5')
   await vi.advanceTimersByTimeAsync(0)
-  expect(sent).toEqual([['5', 'From [Dates](thread:2): finished.\n\nDates are UTC now.\nAll tests pass.']])
+  expect(sent).toEqual([['5', 'Finished.\n\nDates are UTC now.\nAll tests pass.']])
 })
 
 it("sends an idle parent's reports as soon as they're batched", async () => {
@@ -227,7 +227,7 @@ it("says a run that answered the parent's thread_send replied", async () => {
   const reports = reporter(h, { quietMs: 10, maxMs: 10 })
   await reports.report(find('3'), { replied: true })
   await vi.advanceTimersByTimeAsync(10)
-  expect(sent).toEqual([['1', 'From [Icons](thread:3): replied.\n\nIcons swapped.']])
+  expect(sent).toEqual([['1', 'Replied.\n\nIcons swapped.']])
 })
 
 it('says a child was stopped, and how many of the messages its parent queued for it the stop withdrew, whichever is told first', async () => {
@@ -241,8 +241,8 @@ it('says a child was stopped, and how many of the messages its parent queued for
   await reports.report(find('2'), { replied: true })
   await vi.advanceTimersByTimeAsync(10)
   expect(sent).toEqual([['1', [
-    "From [Icons](thread:3): was stopped, withdrawing the 2 messages you'd queued for it.\n\nIcons swapped.",
-    "From [Dates](thread:2): was stopped, withdrawing the message you'd queued for it.\n\nDates are UTC now.\nAll tests pass.",
+    "[Icons](thread:3) was stopped, withdrawing the 2 messages you'd queued for it.\n\nIcons swapped.",
+    "[Dates](thread:2) was stopped, withdrawing the message you'd queued for it.\n\nDates are UTC now.\nAll tests pass.",
   ].join('\n\n---\n\n')]])
 })
 
@@ -266,7 +266,7 @@ it("relays a child's answer to the parent that started it, as a message from it"
     await daemon.until(async () => (await daemon.transcript(parent.id)).includes('Noted.'), 'the parent to answer the report')
     const child = (await list(daemon)).find((t) => t.parent === parent.id)!
     // The two run at once, so either may have taken either answer.
-    expect(await daemon.transcript(parent.id)).toMatch(new RegExp(`From \\[Dates\\]\\(thread:${child.id}\\): finished\\.\\\\n\\\\n(Started it|Dates are UTC)\\.`))
+    expect(await daemon.transcript(parent.id)).toMatch(new RegExp(`From \\[Dates\\]\\(thread:${child.id}\\):\\\\n\\\\nFinished\\.\\\\n\\\\n(Started it|Dates are UTC)\\.`))
     // Both are told how it works: the parent that its children report, the child that its answer is relayed.
     const { value } = await daemon.call<{ value: unknown }>('thread.watch', { thread: child.id })
     expect(JSON.stringify(value)).toContain('relayed to [Lead]')
@@ -300,7 +300,7 @@ it("reports only what the parent asked for: not the user's own conversation in t
     daemon = await daemon.restart({ model: [callTool('thread_send', { thread: child.id, text: 'More?' }), say('zz-three'), say('zz-four'), say('zz-thanks')] })
     await daemon.call('thread.send', { thread: parent.id, text: 'ask it for more' })
     await daemon.until(async () => await reports() === 2, 'the second report')
-    expect(await daemon.transcript(parent.id)).toContain(`From [Dates](thread:${child.id}): replied.`)
+    expect(await daemon.transcript(parent.id)).toContain(`From [Dates](thread:${child.id}):\\n\\nReplied.`)
     expect(await quiet(daemon, child.id)).toBe(true)
   } finally {
     await daemon.close()

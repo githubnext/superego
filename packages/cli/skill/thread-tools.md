@@ -39,13 +39,15 @@ reports. Read it with `thread_read` and the same `machine`.
 When a child's run ends, or it stops to ask the user something, its parent gets a message:
 
 ```text
-From [Fix the login form](thread:812): finished.
+From [Fix the login form](thread:812):
+
+Finished.
 
 The form now validates on blur; tests in login.test.ts.
 ```
 
-- `finished`, `replied` (to the parent's `thread_send`), `errored (…)`, or `is waiting on a question` with the
-  question. The answer is cut to 6 lines (600 characters); `thread_read` has the rest.
+- `Finished`, `Replied` (to the parent's `thread_send`), `Errored (…)`, or `Waiting on a question` with the
+  question. Several children's reports going as one name each child instead. The answer is cut to 6 lines (600 characters); `thread_read` has the rest.
 - A report starts a parent's turn, so a parent can start its children and end its turn. Reports close together go as
   one; while the parent runs, they wait until it ends.
 - No report if the parent has read the child since (`thread_read`, its wait too), or the child was archived.

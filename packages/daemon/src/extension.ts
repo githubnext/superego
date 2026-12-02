@@ -25,7 +25,10 @@ import type { PageSession } from './pages.ts'
 
 export type { AuthFlow, Completion, CompletionRequest, CompletionTier, MachineDraft, MachinePatch, RunRecord }
 
-/** (API ^5.40) The tool call a thread is in now (`threads.activity`). `since`: ms, when it was first seen running. */
+/**
+ * (API ^5.40) The tool call a thread is in now (`threads.activity`). `since`: ms, when this daemon first saw it running:
+ * a call still running across a restart counts from the restart.
+ */
 export type ThreadActivity = { tool: string; subject?: string; since: number }
 
 /** A tool call that ended, as `toolCalls` hears it: its thread, what the agent asked, and how it went. */
@@ -685,8 +688,9 @@ export type DaemonApi = {
   threads: {
     /**
      * The threads in use, newest first; `archived`: those put away instead; `hidden`: those no list shows instead.
-     * `mine` (API ^5.40; a profile's half only): just those of the profiles it's set up for now, its own and those that
-     * have it through `extends`, rather than by a profile's name, which a profile extending it changes.
+     * `mine` (API ^5.40; a profile's half only): just those of the profiles that have it, its own and those that have
+     * it through `extends`, rather than by a profile's name, which a profile extending it changes. Since ^5.46, told by
+     * their profile.ts, loaded yet or not (archived threads' too); before, only profiles loaded.
      */
     list(options?: { archived?: boolean; hidden?: boolean; mine?: boolean }): Promise<ThreadInfo[]>
     /** One thread (archived ones too); `not_found` when there's none. */
@@ -710,8 +714,9 @@ export type DaemonApi = {
     /**
      * Send a thread a message, as a user would; when it's working, `whenBusy` says how (default: after this run).
      * `exposure`: whom for, when an action of this extension's sends it on a client's behalf (its context's `exposure`).
-     * `from`: the thread it's from, when one thread writes another. Both are kept with the message (`answering`), and
-     * send transforms see them. `context` (API ^5.21): what goes with the words for the agent alone (the user sees the
+     * `from`: the thread it's from, when one thread writes another: since ^5.46 the agent reads it signed with that
+     * thread's name (`From [title](thread:<id>):`, before `text`), so pass the bare words; a window shows whose instead.
+     * Both are kept with the message (`answering`), and send transforms see them. `context` (API ^5.21): what goes with the words for the agent alone (the user sees the
      * words), after send transforms. `wake` (API ^5.21): it's sent unattended (by a clock, not relaying anyone's words
      * now), so it counts in the thread's wake budget (`WakeBudget`): past it, it isn't sent, and it answers why
      * (`Woken.held`) for the extension to say.
@@ -782,10 +787,12 @@ export type DaemonApi = {
     /**
      * (API ^5.40) The profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's
      * pick, else the user's, else one named `default`), or undefined for none. `mine`, for a profile's half only:
-     * whether that profile has this half (it is, or extends, one of its profiles), so an orchestrator doesn't start
-     * another of itself; answering it loads that profile, and rejects as loading it does (not allowed, broken).
+     * whether that profile has this half (it, or one it extends, lists it), so an orchestrator doesn't start another
+     * of itself. Told by the profiles' profile.ts alone, nothing loaded (^5.46).
      */
     defaultFor(cwd: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
+    /** (API ^5.46) The profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as `defaultFor` has it; undefined when there's none. */
+    find(cwd: string, name: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
   }
   /**
    * The other machines this daemon reaches (its `machines.json`, the list the app and `superego machines` keep), a call
