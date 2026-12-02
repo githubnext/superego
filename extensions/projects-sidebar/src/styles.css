@@ -8,15 +8,10 @@
 .psb__actions .superego-icon-button:is(:hover, [data-popup-open]) { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
 .psb__problem { margin: 2px 0 6px; padding: 6px 8px; border-radius: 7px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); background: var(--superego-fill); }
 
-/* A project's icon: an emoji, an icon by name, or the folder in the faint colour. */
-.psb-icon { flex: none; display: inline-grid; place-items: center; line-height: 1; }
-.psb-icon--name { color: var(--superego-accent); }
-.psb-icon--folder { color: var(--superego-faint); }
-
 /* A project: its icon in the status column, by the first line; its name, then what its lead is doing and its word. */
 .psb-list { display: flex; flex-direction: column; gap: 2px; }
 .psb-row { height: auto; min-height: 44px; padding: 5px 8px 5px 5px; align-items: flex-start; gap: 8px; }
-.psb-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; height: 19px; }
+.psb-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; height: 19px; color: var(--superego-muted); }
 .psb-row .superego-list-item__body { display: grid; gap: 1px; min-width: 0; }
 .psb-row__name { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--superego-text-ui); }
 .psb-row__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

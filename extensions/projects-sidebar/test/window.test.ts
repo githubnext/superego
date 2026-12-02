@@ -4,7 +4,7 @@
 // three and "N more"; the foot to Threads; and, before any project, the folders you've used to make one of.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
-import type { Project, ProfileRef, ThreadInfo } from '@superego/protocol'
+import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
 import threads from '@superego/threads/ui'
 import sidebar from '../src/ui.tsx'
 import { BOARD, LIST, START_LEAD } from '../src/shared.ts'
@@ -39,7 +39,7 @@ const listed = (): ThreadInfo[] => [
   testThread({ id: 'loose', title: 'Loose', cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null }),
 ]
 const machine = (projects: Project[], threadList = listed()) => fakeMachine({
-  threads: threadList, extensions: ['projects-sidebar'],
+  threads: threadList, extensions: ['projects-sidebar'], features: [...FEATURES],
   values: { projects: projects as never, [BOARD]: {} },
   methods: {
     'thread.watch': () => new Promise(() => {}),
@@ -117,8 +117,9 @@ it('says what a project is before there is one, and makes one of a folder used',
   expect(folder.querySelector('.psb-folder__name')?.textContent).toBe('scratch')
   expect(folder.querySelector('.psb-folder__where')?.textContent).toBe('~')
   folder.click()
-  await ui!.until(() => m.calls.some((c) => c.params?.id === 'project.create'), 'made a project')
-  expect(m.calls.find((c) => c.params?.id === 'project.create')?.params.params).toEqual({ path: '/Users/me/scratch' })
+  await ui!.until(() => Boolean($('.new-project')), 'New project, on the folder')
+  expect(($('.new-project .folder-field input') as HTMLInputElement).value).toBe('/Users/me/scratch')
+  expect(m.calls.some((c) => c.params?.id === 'project.create')).toBe(false)
 })
 
 it('comes up the first time a project is made, and only then', async () => {

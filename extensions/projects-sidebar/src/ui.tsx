@@ -6,14 +6,11 @@
 // Lead's board beside it, and starts one where there's none. Lanes aren't listed: they're the board's. The open
 // project's other threads sit under it, a step in, three at most and "N more". + is New project; the foot, kept in
 // view, counts the threads outside any project and goes to Threads. Before any project: what one is, New project,
-// and the folders you've used, each to make a project of.
-//
-// What the window's core is still getting (switching sections, project icons, New project, a first project made)
-// comes from window-pieces.tsx, stand-ins until it lands.
+// and the folders you've used, each to make a project of. The first project made brings the sidebar up.
 import { useEffect, useMemo, useState } from 'react'
 import {
-  defineUiExtension, RailButton, useAllThreads, useDispatch, useLocalState, useMachines, useRailShortcut, useSelection,
-  useThreadAsks, useValue, type MachineEntry, type SidebarRailProps,
+  defineUiExtension, ProjectIcon, useAllThreads, useDispatch, useLocalState, useMachines, useSelection, useShell,
+  useThreadAsks, useValue, type MachineEntry,
 } from '@superego/app/ui'
 import { PROJECTS, type Project, type ThreadInfo } from '@superego/protocol'
 import {
@@ -25,7 +22,6 @@ import {
   ago, homely, keep, projectRows, shown, toneOf, usedFolders, type At, type BoardSays, type Kept, type ProjectRow,
   type Sort, type Source, type Tone, type Word,
 } from './model.ts'
-import { ProjectIcon, useFirstProject, useNewProject, useShowSection } from './window-pieces.tsx'
 import './styles.css'
 
 /** The Threads sidebar, which the foot goes to. */
@@ -38,7 +34,11 @@ export default defineUiExtension({
   setup(superego) {
     superego.view(LIST, {
       title: 'Projects', icon: FolderSimpleIcon, context: 'window', fits: ['sidebar'], default: 'sidebar',
-      component: ProjectsSidebar, railButton: ProjectsRail,
+      component: ProjectsSidebar,
+    })
+    // The first project made (here or on another machine, in any window): the sidebar comes up.
+    superego.on('project.created', ({ first }) => {
+      if (first) void superego.dispatch('section.show', { id: LIST }).catch((error) => console.error('projects-sidebar: showing the sidebar failed', error))
     })
   },
 })
@@ -83,9 +83,9 @@ function ProjectsSidebar() {
   return (
     <div className="psb" data-focus-scope>
       {watchers}
-      <Head sort={sort} onSort={setSort} failed={failed} />
+      <Head sort={sort} onSort={setSort} />
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
-      {!ready ? null : rows.length === 0 ? <Empty sources={sources} failed={failed} /> : (
+      {!ready ? null : rows.length === 0 ? <Empty sources={sources} /> : (
         <List className="psb-list">
           {rows.map((row) => (
             <Row key={row.id} row={row} kept={kept[row.id]} failed={failed} onSaid={(tone) => setKept((was) => keep(was, row.id, row.open, tone))} />
@@ -98,8 +98,8 @@ function ProjectsSidebar() {
 }
 
 /** "Projects", the ··· menu (the order) and + (New project). */
-function Head({ sort, onSort, failed }: { sort: Sort; onSort(sort: Sort): void; failed(doing: string): (error: unknown) => void }) {
-  const newProject = useNewProject()
+function Head({ sort, onSort }: { sort: Sort; onSort(sort: Sort): void }) {
+  const { newProject } = useShell()
   return (
     <div className="psb__head">
       <span>Projects</span>
@@ -116,7 +116,7 @@ function Head({ sort, onSort, failed }: { sort: Sort; onSort(sort: Sort): void; 
             </Menu.Group>
           </Menu.Popup>
         </Menu.Root>
-        <IconButton label="New project…" className="psb__new" onClick={() => void Promise.resolve(newProject()).catch(failed('Making a project'))}>
+        <IconButton label="New project…" className="psb__new" onClick={() => newProject()}>
           <PlusIcon size={14} aria-hidden />
         </IconButton>
       </span>
@@ -200,10 +200,10 @@ function ProjectLines({ row, word, failed }: RowProps & { word: Word }) {
 }
 
 /** Before any project: what one is, New project, and the folders you've used, each to make one of. */
-function Empty({ sources, failed }: { sources: readonly Source[]; failed(doing: string): (error: unknown) => void }) {
-  const newProject = useNewProject()
+function Empty({ sources }: { sources: readonly Source[] }) {
+  const { newProject } = useShell()
   const folders = usedFolders(sources)
-  const make = (at?: { machine: string; path: string }) => void Promise.resolve(newProject(at)).catch(failed('Making a project'))
+  const make = (at?: { machine: string; path: string }) => newProject(at)
   return (
     <div className="psb-empty">
       <p>A project is a folder with a lead: you say what you want, it runs the threads.</p>
@@ -228,7 +228,7 @@ function Empty({ sources, failed }: { sources: readonly Source[]; failed(doing: 
 
 /** The foot, kept in view: the threads outside any project, and a way to them (Threads). */
 function Foot({ outside }: { outside: number }) {
-  const showSection = useShowSection()
+  const { showSection } = useShell()
   if (!outside) return null
   return (
     <div className="psb-foot">
@@ -238,23 +238,5 @@ function Foot({ outside }: { outside: number }) {
         <ArrowRightIcon className="psb-foot__arrow" size={12} aria-hidden />
       </button>
     </div>
-  )
-}
-
-/** Projects' rail button; it also brings the sidebar up the first time a project is made. */
-function ProjectsRail({ open, sidebarHidden, show }: SidebarRailProps) {
-  const { sources, watchers } = useSources()
-  const keys = useRailShortcut()
-  const shownNow = open && !sidebarHidden
-  const counted = sources.every((s) => s.projects !== undefined) && sources.length > 0
-  const count = counted ? new Set(sources.flatMap((s) => (s.projects ?? []).map((p) => p.id))).size : undefined
-  useFirstProject(count, () => show(true))
-  return (
-    <>
-      {watchers}
-      <RailButton label="Projects" keys={keys} on={shownNow} onClick={() => show(!shownNow)}>
-        <FolderSimpleIcon size={18} aria-hidden />
-      </RailButton>
-    </>
   )
 }

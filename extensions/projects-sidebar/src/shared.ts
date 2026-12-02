@@ -2,7 +2,7 @@
 import type { ExtensionAbout } from '@superego/protocol'
 
 export const about = {
-  name: 'projects-sidebar', version: '1.0.0', api: '^5.47', title: 'Projects sidebar', group: 'around',
+  name: 'projects-sidebar', version: '1.0.0', api: '^5.48', title: 'Projects sidebar', group: 'around',
   description: 'A sidebar of projects instead of threads: pick a project and talk to its lead.',
 } satisfies ExtensionAbout
 
