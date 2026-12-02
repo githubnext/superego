@@ -42,6 +42,8 @@ export type ThreadMeta = {
   agent?: string
   /** The profile it started with (see profiles.ts); unset runs plain Superego. */
   profile?: ProfileRef
+  /** Optional extensions it goes without for its life, as it was started (`NewThread.without`), besides its profile's. */
+  without?: string[]
   /** Put away: left out of the thread list (and the sidebar) until unarchived. */
   archived?: boolean
   /** To be archived once its run ends: asked by the thread itself (thread_archive), mid-turn. */
@@ -106,6 +108,8 @@ export type Mounted = {
   ranWith?: string
   /** What its last run did, in a line (see recap.ts): its done status says it. */
   recap?: string
+  /** Its tool calls running now (`pi.live`'s tool round), by call id: when each was first seen running (`threads.activity`). */
+  calls?: Map<string, number>
   stop(): Promise<unknown>
 }
 

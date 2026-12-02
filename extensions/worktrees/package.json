@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./daemon": "./src/daemon.ts",
+    "./shared": "./src/shared.ts",
     "./ui": "./src/ui.tsx"
   },
   "dependencies": {

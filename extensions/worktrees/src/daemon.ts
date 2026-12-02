@@ -12,7 +12,7 @@ import { basename, dirname, join, relative } from 'node:path'
 import { defineAction, defineDaemonExtension, slugOf, titleOf } from '@superego/daemon'
 import { obj, str } from '@earendil-works/pi-schema'
 import { RpcError } from '@superego/protocol'
-import { about, MERGED, type Worktree } from './shared.ts'
+import { about, MERGED, STATUS, type Worktree, type WorktreeChanges, type WorktreeStatus } from './shared.ts'
 
 /** What a worktree being deleted is renamed with, between its name and a random suffix (see removeWorktree). */
 const REMOVING = '.removing-'
@@ -136,6 +136,55 @@ const tipOf = (root: string, branch: string) => git(root, ['rev-parse', '-q', '-
 const isAncestor = (root: string, commit: string, into: string) =>
   commit === into || git(root, ['merge-base', '--is-ancestor', commit, into]).then(() => true, () => false)
 
+/** The repository's main branch: the one its main checkout is on ('' when detached). */
+const mainOf = (root: string) => git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(() => '')
+
+/** How many files' changes a status lists, the rest counted (`more`). */
+const FILES = 30
+
+/**
+ * Where a branch's own work starts: the commit it was last rebased onto (its reflog), else the one it was made at
+ * (kept with it, else its reflog's first), else where it meets the main branch.
+ */
+async function baseOf(tree: Worktree, tip: string, main: string) {
+  const log = (await git(tree.root, ['reflog', 'show', '--format=%H %gs', `refs/heads/${tree.branch}`]).catch(() => '')).split('\n').filter(Boolean)
+  const onto = log.map((line) => / onto ([0-9a-f]{40})$/.exec(line)?.[1]).find(Boolean)
+  if (onto) return onto
+  if (tree.base) return tree.base
+  if (log.length) return log.at(-1)!.split(' ')[0]!
+  return main ? git(tree.root, ['merge-base', main, tip]).catch(() => undefined) : undefined
+}
+
+/** What `tip` changed since `base` (from where the two meet, should `base` not be an ancestor any more: a reset). */
+async function changesOf(root: string, base: string, tip: string): Promise<WorktreeChanges> {
+  const out = await git(root, ['diff', '--numstat', `${base}...${tip}`]).catch((error: Error) => {
+    console.error(`worktrees: reading what ${tip} changed since ${base} failed:`, error.message)
+    return ''
+  })
+  const files = out.split('\n').filter(Boolean).map((line) => {
+    const [added, removed, ...path] = line.split('\t')
+    // A binary file counts no lines ("-").
+    return { path: path.join('\t'), added: Number(added) || 0, removed: Number(removed) || 0 }
+  })
+  const sum = (key: 'added' | 'removed') => files.reduce((n, f) => n + f[key], 0)
+  return { files: files.slice(0, FILES), added: sum('added'), removed: sum('removed'), ...(files.length > FILES ? { more: files.length - FILES } : {}) }
+}
+
+/** A worktree as it stands (`worktrees.status`): its branch's tip, or the one kept when archiving deleted it. */
+async function statusOf(tree: Worktree): Promise<WorktreeStatus> {
+  const tip = await tipOf(tree.root, tree.branch) ?? tree.commit
+  const main = await mainOf(tree.root)
+  const base = tip ? await baseOf(tree, tip, main) : undefined
+  const ahead = tip && main ? Number(await git(tree.root, ['rev-list', '--count', `${main}..${tip}`]).catch(() => '0')) || 0 : 0
+  return {
+    branch: tree.branch, path: tree.path, removed: Boolean(tree.removed),
+    // A branch that never moved has no work of its own to be merged.
+    merged: Boolean(tip && base && tip !== base) && await merged(tree.root, tip!, tree.merged),
+    ahead,
+    changes: tip && base ? await changesOf(tree.root, base, tip) : { files: [], added: 0, removed: 0 },
+  }
+}
+
 /**
  * Whether `commit` is merged: reachable from the repository's main branch (the branch its main checkout is on), or
  * from that branch's upstream; or it's the commit said merged elsewhere (`elsewhere`, see `MERGED`), or comes before
@@ -143,7 +192,7 @@ const isAncestor = (root: string, commit: string, into: string) =>
  */
 async function merged(root: string, commit: string, elsewhere?: string) {
   if (elsewhere && await isAncestor(root, commit, elsewhere)) return true
-  const main = await git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(() => '')
+  const main = await mainOf(root)
   if (!main) return false
   const upstream = await git(root, ['rev-parse', '-q', '--verify', `${main}@{upstream}`]).catch(() => '')
   for (const into of [main, upstream].filter(Boolean)) {
@@ -176,10 +225,11 @@ export default defineDaemonExtension({
         const branch = `${superego.app.id}/${name}`
         await mkdir(dirname(path), { recursive: true })
         // In a repository with no commit to start from, it works in the checkout.
-        if (!await git(draft.checkout.top, ['worktree', 'add', '-q', '-b', branch, path, 'HEAD']).then(() => true, () => false)) return
+        const base = await git(draft.checkout.top, ['rev-parse', '-q', '--verify', 'HEAD^{commit}']).catch(() => '')
+        if (!base || !await git(draft.checkout.top, ['worktree', 'add', '-q', '-b', branch, path, base]).then(() => true, () => false)) return
         // git gives real paths; so must the folder be, to find where in the checkout it is.
         const below = relative(draft.checkout.top, await realpath(draft.cwd))
-        return { cwd: below ? join(path, below) : path, state: { path, branch, root: draft.checkout.root } }
+        return { cwd: below ? join(path, below) : path, state: { path, branch, root: draft.checkout.root, base } }
       },
       // Not made after all (a later hook refused): the worktree and its branch go, as if never added.
       async abandoned(draft, made) {
@@ -234,7 +284,7 @@ export default defineDaemonExtension({
         const restore = (error: Error) => { throw new RpcError('invalid', `Couldn't restore its worktree: ${error.message}`) }
         if (tree.commit && !await tipOf(root, tree.branch)) await git(root, ['branch', tree.branch, tree.commit]).catch(restore)
         await git(root, ['worktree', 'add', '-q', tree.path, tree.branch]).catch(restore)
-        await state.set(thread.id, { path: tree.path, branch: tree.branch, root })
+        await state.set(thread.id, { path: tree.path, branch: tree.branch, root, ...(tree.base ? { base: tree.base } : {}) })
       },
     })
 
@@ -276,6 +326,13 @@ export default defineDaemonExtension({
         return {}
       },
     }))
+
+    // A thread's worktree as it stands, for an extension that keeps an eye on threads (an orchestrator's board): null
+    // for a thread with none of its own.
+    superego.method(STATUS, async ({ thread }) => {
+      const tree = await state.get(thread)
+      return tree ? await statusOf(tree) : null
+    }, { params: obj({ thread: str() }) })
 
     /**
      * As the daemon starts: what archiving left half done (the daemon ended mid-way), finished. Leftover folders

@@ -25,6 +25,9 @@ import type { PageSession } from './pages.ts'
 
 export type { AuthFlow, Completion, CompletionRequest, CompletionTier, MachineDraft, MachinePatch, RunRecord }
 
+/** (API ^5.40) The tool call a thread is in now (`threads.activity`). `since`: ms, when it was first seen running. */
+export type ThreadActivity = { tool: string; subject?: string; since: number }
+
 /** A tool call that ended, as `toolCalls` hears it: its thread, what the agent asked, and how it went. */
 export type ToolCallRecord = {
   thread: string
@@ -639,8 +642,12 @@ export type DaemonApi = {
   /** The app's extensions on this machine (not profiles'), as Settings → Extensions has them: switched on or off, now. */
   extensions(): ExtensionEntry[]
   threads: {
-    /** The threads in use, newest first; `archived`: those put away instead; `hidden`: those no list shows instead. */
-    list(options?: { archived?: boolean; hidden?: boolean }): Promise<ThreadInfo[]>
+    /**
+     * The threads in use, newest first; `archived`: those put away instead; `hidden`: those no list shows instead.
+     * `mine` (API ^5.40; a profile's half only): just those of the profiles it's set up for now, its own and those that
+     * have it through `extends`, rather than by a profile's name, which a profile extending it changes.
+     */
+    list(options?: { archived?: boolean; hidden?: boolean; mine?: boolean }): Promise<ThreadInfo[]>
     /** One thread (archived ones too); `not_found` when there's none. */
     get(id: string): Promise<ThreadInfo>
     /** The thread's conversation, to submit, write entries, or watch. */
@@ -705,6 +712,13 @@ export type DaemonApi = {
      */
     idle(id: string, options?: { signal?: AbortSignal }): Promise<ThreadInfo>
     /**
+     * (API ^5.40) The tool call it's in now, as its transcript shows it running: the tool's name, what it's on (a
+     * command's first line, a path, a URL, an id or a title, when its arguments have one), and since when (ms, as this
+     * daemon first saw it running). Undefined while it isn't running a tool (thinking, writing, idle). For any kind of
+     * agent whose turn shows its calls running (Superego's own, Claude Agent's).
+     */
+    activity(id: string): Promise<ThreadActivity | undefined>
+    /**
      * Its newest transcript entries, newest first (`limit`, default 20), none from before it was cleared: what it's doing
      * now, say. pi-durable's `EntryRecord`, which isn't part of the stable API: its shape may change with pi-durable.
      */
@@ -721,6 +735,16 @@ export type DaemonApi = {
      * again), its panes closed. The thread, its title and its state stay.
      */
     clear(id: string): Promise<void>
+  }
+  /** The profiles on this machine, as threads start with them. */
+  profiles: {
+    /**
+     * (API ^5.40) The profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's
+     * pick, else the user's, else one named `default`), or undefined for none. `mine`, for a profile's half only:
+     * whether that profile has this half (it is, or extends, one of its profiles), so an orchestrator doesn't start
+     * another of itself; answering it loads that profile, and rejects as loading it does (not allowed, broken).
+     */
+    defaultFor(cwd: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
   }
   /**
    * The other machines this daemon reaches (its `machines.json`, the list the app and `superego machines` keep), a call

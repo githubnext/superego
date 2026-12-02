@@ -12,6 +12,11 @@ export * from '@superego/daemon/sdk'
 export { defineDaemonExtension, defineAction, type DaemonExtension, type DaemonApi } from '@superego/daemon/sdk'
 import type { ProfileSpec as CoreProfileSpec } from '@superego/daemon/sdk'
 import type { ProfileServers } from '@superego/mcp-servers/shared'
+/**
+ * The worktrees extension's: a thread's worktree as its fact says (`ThreadInfo.facts.worktrees`), and as it stands
+ * (`superego.call('worktrees.status', { thread })`: `WorktreeStatus`, or null for a thread without one).
+ */
+export type { Worktree, WorktreeChanges, WorktreeStatus } from '@superego/worktrees/shared'
 
 /**
  * A profile, as its profile.ts default-exports it (`defineProfile`): the core's keys, and the bundled extensions' own

@@ -46,10 +46,10 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
   const outsideMayStart = () => settings.get(OUTSIDE_THREADS) === true
   router.register(defineAction({
     id: 'thread.start', title: 'Start a thread (no dialog)', expose: ['ui', 'cli', 'outside'],
-    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none.',
+    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life.',
     params: obj({
       cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()), noProfile: opt(bool()),
-      parent: opt(str()), options: opt(obj({}, { open: true })),
+      parent: opt(str()), options: opt(obj({}, { open: true })), without: opt(arr(str())),
     }),
     run(params, { exposure, from }) {
       if (exposure === 'outside' && !outsideMayStart()) {

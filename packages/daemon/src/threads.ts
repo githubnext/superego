@@ -10,7 +10,7 @@ import { deriveStatus, linkTo, MESSAGE_ENTRY, NOTE_ENTRY, RpcError, type Attachm
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
-import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
+import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadActivity, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
 import { checkoutOf } from './git.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { titleOf } from './names.ts'
@@ -73,6 +73,27 @@ export function answeredBy(entries: readonly Pick<EntryRecord, 'kind' | 'data' |
  * A new thread as `startThread` takes it: an extension's attachments are inline (it has no connection to upload on).
  * `from`: the thread whose agent asked, through its shell's command line, when that isn't its parent.
  */
+/** A tool call's states in its round while it runs (not waiting its turn, nor done): parked ones are still in it. */
+const RUNNING = new Set(['running', 'sleeping', 'waiting'])
+/** The arguments that say what a call is on, first found first: a command, a path, a URL, a search, an id, a title. */
+const SUBJECTS = ['command', 'path', 'file_path', 'url', 'query', 'pattern', 'id', 'title']
+
+/** The calls of a tool round running now, each with when it was first seen running (kept from `before`). */
+export function callsRunning(live: LiveState | undefined, before?: Map<string, number>, now = Date.now()): Map<string, number> | undefined {
+  const running = live?.run ? (live.tools ?? []).filter((s) => RUNNING.has(s.status)) : []
+  if (!running.length) return undefined
+  return new Map(running.map((s) => [s.callId, before?.get(s.callId) ?? now]))
+}
+
+/** What a call is on, from its arguments: the first of `SUBJECTS` that's text, its first line, cut short. */
+export function subjectOf(args: unknown): string | undefined {
+  if (!args || typeof args !== 'object') return undefined
+  const found = SUBJECTS.map((key) => (args as Record<string, unknown>)[key]).find((v): v is string => typeof v === 'string' && v.trim() !== '')
+  if (!found) return undefined
+  const line = found.trim().split('\n')[0]!
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line
+}
+
 export type ThreadStart = Omit<NewThread, 'attachments'> & { attachments?: Attachment[]; hidden?: string; by?: string; exposure?: Exposure; from?: string }
 
 export function createThreads(host: Host, { harness, extensions, profiles }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost }) {
@@ -137,6 +158,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     const absorb = (view: ConversationView) => {
       const wasRunning = Boolean(entry.live?.run)
       entry.live = view.docs['pi.live'] as LiveState | undefined
+      entry.calls = callsRunning(entry.live, entry.calls)
       const last = view.entries.at(-1)
       // Activity is a new entry or a run starting, not every streamed chunk (which would churn the thread list).
       // A message's own timestamp survives restarts.
@@ -459,6 +481,24 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
   }
 
   /** A thread's newest transcript entries, newest first: none from before it was last cleared. */
+  /** The tool call a thread is in now (`threads.activity`): the first of its round running, and what it's on. */
+  async function activity(id: string): Promise<ThreadActivity | undefined> {
+    const m = await get(id)
+    const slot = m.live?.run ? m.live.tools?.find((s) => RUNNING.has(s.status)) : undefined
+    if (!slot) return undefined
+    const since = m.calls?.get(slot.callId) ?? Date.now()
+    // Its arguments are in the answer that made the call: among the newest entries, as the round is the latest thing.
+    for (const entry of await newest(id, 20)) {
+      for (const message of (entry.model ?? []) as readonly { role?: string; content?: unknown }[]) {
+        if (message.role !== 'assistant' || !Array.isArray(message.content)) continue
+        const call = (message.content as { type: string; id?: string; arguments?: unknown }[]).find((b) => b.type === 'toolCall' && b.id === slot.callId)
+        if (!call) continue
+        const subject = subjectOf(call.arguments)
+        return { tool: slot.name, ...(subject ? { subject } : {}), since }
+      }
+    }
+    return { tool: slot.name, since }
+  }
   async function newest(id: string, limit: number) {
     const m = await get(id)
     const { items } = await m.conversation.entries({ order: 'descending' }, limit, undefined, context)
@@ -740,12 +780,19 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
    * may move it (a worktree) and give it state.
    */
-  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, options: asked, hidden, by, exposure, from }: ThreadStart) {
+  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, options: asked, without: leaving, hidden, by, exposure, from }: ThreadStart) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
     const named = profileName?.trim() || undefined
     if (named && noProfile) throw new RpcError('invalid', 'A profile, or noProfile: not both')
+    // What it goes without for its life: optional extensions here, each once.
+    const without = [...new Set(leaving ?? [])].sort()
+    for (const name of without) {
+      const about = extensions.known(name)
+      if (!about) throw new RpcError('invalid', `without: ${name} isn't an extension here`)
+      if (about.required) throw new RpcError('invalid', `without: ${name} is required, and can't be done without`)
+    }
     // Another kind of agent's model (Claude Agent's): the thread runs on that kind, with a profile of it.
     const givenKind = given ? await extensions.kindOfModel(given) : undefined
     // Naming no profile, the folder's default (the project's, else the user's); none for an extension's own thread, which
@@ -786,12 +833,12 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       options: { ...clone(loaded?.spec.options), ...clone(asked) },
     }
     const ext: Record<string, Json> = {}
-    const meta = { ...(ref ? { profile: ref } : {}) } as ThreadMeta
+    const meta = { ...(ref ? { profile: ref } : {}), ...(without.length ? { without } : {}) } as ThreadMeta
     // A first message no model could answer: refused before anything is made, rather than leaving an empty thread.
     if ((prompt?.trim() || attachments?.length) && !kind && !(await extensions.agentOf(undefined, { ...meta, ...(ownModel ? { model: ownModel } : {}) })).model) {
       throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
     }
-    const off = extensions.switchedOff(loaded)
+    const off = extensions.switchedOff(loaded, meta)
     // The hooks that took part, to undo what they did (`abandoned`, in reverse) if the thread isn't made after all.
     const took: ReturnType<typeof extensions.hooksFor> = []
     let id: string
@@ -811,7 +858,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       id = await createThread({
         title: draft.title, cwd: draft.cwd, createdAt: Date.now(), root: draft.root, ...(Object.keys(ext).length ? { ext } : {}),
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),
-        ...(hidden ? { hidden: true, owner: hidden } : {}),
+        ...(without.length ? { without } : {}), ...(hidden ? { hidden: true, owner: hidden } : {}),
       })
     } catch (error) {
       for (const hook of took.reverse()) {
@@ -1144,6 +1191,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       lastAnswer: (id) => answerOf(id),
       idle: (id, { signal } = {}) => idle(id, signal),
       entries: (id, limit = 20) => newest(id, limit),
+      activity: (id) => activity(id),
       async archive(id, { whenIdle = false } = {}) {
         if (!whenIdle) return archive(id)
         await archiveWhenDone(id)

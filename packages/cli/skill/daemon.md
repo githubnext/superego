@@ -85,14 +85,15 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `threads.list({ archived?, hidden? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones |
+| `threads.list({ archived?, hidden?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. `mine` (API ^5.40, a profile's half only): those of the profiles it's set up for now, through `extends` too: not by profile name |
 | `threads.get(id)` | one thread, archived too; `not_found` if none |
 | `threads.of(conversationId)` | the thread a tool call belongs to: `threads.of(api.conversationId)` |
 | `threads.conversation(id)` | its pi-durable conversation, to submit to or watch |
 | `threads.attachments(id)` | the folder on this machine where a thread keeps its files. Clients read one with `file.read` by absolute path (an image with `image.read`, thumbnail or whole) |
-| `threads.start({ cwd?, title?, prompt?, profile?, parent?, hidden?, options? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (Ego's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name |
+| `threads.start({ cwd?, title?, prompt?, profile?, noProfile?, parent?, hidden?, options?, without? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (Ego's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name. `without` (API ^5.40): optional extensions it goes without for its life, besides its profile's (`['thread-tools']`) |
 | `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake? })` | send a message (after its run, if working), drawn as an outlined bubble with your extension's title over it, so it doesn't read as typed by the user. `exposure`: whom for, from an action's context; `from`: the thread it's from. Both are kept, and transforms see them. `context` (API ^5.21): what the agent alone is told with the words; `wake` (API ^5.21): sent unattended, so within the thread's wake budget: [Waking the agent](#waking-the-agent). Answers `{ woke, held? }` |
 | `threads.notice(id, { text, kind?, data?, actions?, agent?, wake? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](#notices). Answers `{ woke, held? }` (API ^5.21) |
+| `threads.activity(id)` | (API ^5.40) the tool call it's in now: `{ tool, subject?, since }` (`subject`: a command's first line, a path, a URL…; `since`: ms, first seen running), or undefined. Claude Agent's threads too |
 | `threads.lastAnswer(id)`, `threads.entries(id, limit?)` | its last answer as text; its newest transcript entries since last cleared, newest first (pi-durable's records: not a stable shape) |
 | `threads.answering(conversationId, callId)` | how the message a tool call answers came: `{ by?, from?, exposure? }` (`{}` for a window's user). Undefined if the call isn't found. To act for the user alone, require no `by`, no `from`, and `exposure` not `outside` |
 | `threads.idle(id, { signal? })` | wait until it isn't working (run ended, or needs the user); resolves to its info (as it is, if `signal` aborts) |
@@ -134,7 +135,7 @@ only to its own threads.
 
 | | |
 |---|---|
-| `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot; or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current |
+| `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot; or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current. A profile's half's is there while its profile is loaded |
 | `settings.get(key)`, `settings.snapshot()`, `settings.onChange(fn)` | read any setting; all, with sections (a `value` section's as `data`); hear changes |
 | `secrets.get(key)`, `secrets.onChange(key, fn)` | (API ^5.8) one of its own `secret` settings, or undefined while unset; hear it set, replaced or cleared. See [Secrets](#secrets) |
 | `dir` | (API ^5.8) its folder, `<dataDir>/extensions/<name>`, made 0700 when first read: JSON files, a `node:sqlite` database, a cache. Kept through teardown, being switched off and its profile going (`superego extensions` lists orphaned ones). Ego never reads its files, so the extension's own credentials (a refresh token) may go there |
@@ -151,6 +152,7 @@ only to its own threads.
 | `machines.add({ label?, target?, command?, via? })`, `machines.update(id, { label?, enabled?, target?, command? })`, `machines.remove(id)` | change that list (shared with the app and `superego machines`); `add` and `update` answer the entry. Refused where the daemon reaches no other machines, and with `via` or `command` (the user's consent: Settings → Machines or their own terminal) |
 | `auth.flow(context, async (flow) => …)` | a sign-in flow from an action, for the client that ran it (`auth.event`, `auth.respond`, `auth.cancel`). Answers `{ flow }` to return. `flow.emit(event)` (`auth_url` with an optional loopback `callback`, `device_code`, `info`, `progress`), `await flow.prompt({ type, message })` (`text`, `secret`, `select`, `manual_code`), `flow.signal`. Ends `done` on resolve, `failed` on throw. The window draws it with `SignInFlow` ([ui](ui.md)) |
 | `extensions()` | the app's extensions here (core, bundled, windows'; not profiles'): `{ name, title?, description?, version?, optional, on, secrets? }` (`on`: its switch here, the machine's preset's unless the user changed it). `secrets`: files in the data folder an extension says hold keys (`about.secrets`), which Ego never reads |
+| `profiles.defaultFor(cwd)` | (API ^5.40) the profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's pick, else the user's, else one named `default`): `{ name, scope, dir }`, or undefined for none. For a profile's half, `mine` too: whether that profile has this half (so an orchestrator doesn't start another of itself); it loads the profile |
 | `app` | `{ name, id }` |
 | `signal` | aborted at teardown (profile reloaded or gone, daemon stopping); (API ^5.18) its `reason.why` says which: `'stopping'`, `'reload'` or `'failed'` (its setup) |
 
@@ -427,6 +429,15 @@ tells it with `superego.dispatch('worktrees.merged', { thread, commit })`, the m
 the branch when its tip is that commit or comes before it (an archived thread's kept branch at once). Only an extension
 may: from the command line, a window or a thread it's refused with `forbidden`, as it would have unmerged work
 deleted on someone's word. Say it only for a merge you've seen.
+
+A thread's worktree is its fact `facts.worktrees` (`Worktree` from 'superego'). How it stands now, merged worked out as
+archiving does it, is the method `worktrees.status` (`WorktreeStatus`; null for a thread without one):
+
+<!-- check: daemon; declare const id: string; type WorktreeStatus = import('superego').WorktreeStatus -->
+```ts
+const status = await superego.call('worktrees.status', { thread: id }) as WorktreeStatus | null
+// { branch, path, removed, merged, ahead, changes: { files: [{ path, added, removed }], added, removed, more? } }
+```
 
 ## Watching tool calls
 

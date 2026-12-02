@@ -11,7 +11,7 @@ import { connectSocket, defineDaemonExtension, type DaemonExtension } from '@sup
 import { PROTOCOL_VERSION, RpcError, type Json, type ThreadInfo } from '@superego/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import worktrees from '../src/daemon.ts'
-import { MERGED, type Worktree } from '../src/shared.ts'
+import { MERGED, STATUS, type Worktree, type WorktreeStatus } from '../src/shared.ts'
 
 // The test's folder: the daemon's data, and (most tests) the repository too.
 let dir: string
@@ -125,7 +125,7 @@ it("deletes a merged branch when archiving removes its worktree, and makes it ag
   await daemon.call('thread.unarchive', { thread: thread.id })
   expect(git('rev-parse', tree.branch)).toBe(tip)
   expect(existsSync(join(tree.path, 'work.md'))).toBe(true)
-  expect(treeOf(await find(daemon, thread.id))).toEqual({ path: tree.path, branch: tree.branch, root: tree.root })
+  expect(treeOf(await find(daemon, thread.id))).toEqual({ path: tree.path, branch: tree.branch, root: tree.root, base: tree.base })
   await daemon.close()
 })
 
@@ -214,6 +214,48 @@ it("takes a branch said merged only from an extension: not from an agent's shell
   expect(treeOf(await find(daemon, thread.id))?.merged).toBeUndefined()
   expect((await archive(daemon, thread.id)).notes.worktrees).toContain('kept: not merged')
   expect(git('branch', '--list', tree.branch)).toContain(tree.branch)
+  await daemon.close()
+})
+
+it("says how a thread's worktree stands: its branch, what it changed, ahead, merged (fast-forward or said merged elsewhere), removed", async () => {
+  const git = repository()
+  const daemon = await open([teller])
+  const status = (thread: string) => daemon.call<WorktreeStatus | null>(STATUS, { thread })
+  const commit = (path: string, file: string, lines: string) => {
+    writeFileSync(join(path, file), lines)
+    execFileSync('git', ['-C', path, 'add', file])
+    execFileSync('git', ['-C', path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', file])
+    return execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  }
+  const none = { files: [], added: 0, removed: 0 }
+  // No worktree of its own: null.
+  expect(await status((await start(daemon, { cwd: dir })).id)).toBeNull()
+
+  // Fresh: nothing of its own, so not merged.
+  const landed = await start(daemon, { cwd: dir, title: 'Landed', options: { worktrees: true } })
+  const tree = treeOf(landed)!
+  expect(await status(landed.id)).toEqual({ branch: tree.branch, path: tree.path, removed: false, merged: false, ahead: 0, changes: none })
+  // Its work, committed: ahead, with what it changed; main moving on meanwhile isn't counted.
+  commit(tree.path, 'a.md', 'one\ntwo\n')
+  commit(dir, 'main.md', 'main\n')
+  expect(await status(landed.id)).toEqual({
+    branch: tree.branch, path: tree.path, removed: false, merged: false, ahead: 1,
+    changes: { files: [{ path: 'a.md', added: 2, removed: 0 }], added: 2, removed: 0 },
+  })
+  // Rebased onto main and fast-forwarded into it: merged, still saying what it changed.
+  execFileSync('git', ['-C', tree.path, 'rebase', '-q', git('rev-parse', 'HEAD')])
+  git('merge', '-q', '--ff-only', tree.branch)
+  expect(await status(landed.id)).toMatchObject({ merged: true, ahead: 0, changes: { files: [{ path: 'a.md', added: 2, removed: 0 }] } })
+  // Archived: removed, its branch deleted, and still merged.
+  await archive(daemon, landed.id)
+  expect(await status(landed.id)).toMatchObject({ removed: true, merged: true, ahead: 0 })
+
+  // Squashed elsewhere: merged once an extension says so, though still ahead.
+  const squashed = await start(daemon, { cwd: dir, title: 'Squashed', options: { worktrees: true } })
+  const tip = commit(treeOf(squashed)!.path, 'b.md', 'b\n')
+  expect(await status(squashed.id)).toMatchObject({ merged: false, ahead: 1 })
+  await daemon.call('teller.merged', { thread: squashed.id, commit: tip })
+  expect(await status(squashed.id)).toMatchObject({ merged: true, ahead: 1, changes: { files: [{ path: 'b.md', added: 1, removed: 0 }], added: 1 } })
   await daemon.close()
 })
 

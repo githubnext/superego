@@ -345,6 +345,11 @@ export type NewThread = {
    * `{ worktrees: true }`, a git worktree of its own.
    */
   options?: Record<string, Json>
+  /**
+   * Optional extensions it goes without for its whole life, by name, besides those its profile goes without (as a
+   * profile's `without`): `['thread-tools']`. A required extension, or a name that's no extension here, is refused.
+   */
+  without?: string[]
 }
 
 /**

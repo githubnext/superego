@@ -1247,6 +1247,9 @@ importers:
       '@superego/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@superego/worktrees':
+        specifier: workspace:*
+        version: link:../../extensions/worktrees
       '@typescript/typescript6':
         specifier: ^6
         version: 6.0.2

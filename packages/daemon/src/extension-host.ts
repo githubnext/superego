@@ -161,11 +161,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   /** Whether what an extension registered is for a thread: one it doesn't go without, and of its profile if a profile's. */
   const appliesTo = (entry: Owned<unknown>, without: Set<string>, meta?: ThreadMeta) =>
     !without.has(entry.owner) && (!entry.profiles || Boolean(meta?.profile && entry.profiles.has(meta.profile.dir)))
-  /** The optional extensions turned off on this machine or left out by a profile. */
-  function switchedOff(profile?: LoadedProfile): Set<string> {
+  /** The optional extensions turned off on this machine, left out by a profile, or by the thread as it started (`meta.without`). */
+  function switchedOff(profile?: LoadedProfile, meta?: Pick<ThreadMeta, 'without'>): Set<string> {
     const without = new Set<string>()
     for (const { name, required } of switchable()) {
-      if (!required && (settings.get(`extensions.${name}`) === false || profile?.spec.without?.includes(name))) without.add(name)
+      if (!required && (settings.get(`extensions.${name}`) === false || profile?.spec.without?.includes(name) || meta?.without?.includes(name))) without.add(name)
     }
     return without
   }
@@ -186,12 +186,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     return undefined
   }
   /**
-   * The optional extensions a thread goes without: turned off on this machine, left out by its profile, or left out
-   * by the extension that chose its agent (Ego's). One answer for its agent's parts, the pane kinds it's told of, the
+   * The optional extensions a thread goes without: turned off on this machine, left out by its profile or as it was
+   * started, or left out by the extension that chose its agent (Ego's). One answer for its agent's parts, the pane kinds it's told of, the
    * hooks and facts that are for it, and the UI the window draws for it. With the choice it was worked out from.
    */
   function choiceAndWithout(id?: string, meta?: ThreadMeta, profile?: LoadedProfile) {
-    const without = switchedOff(profile)
+    const without = switchedOff(profile, meta)
     const choice = meta && choiceOf(id, meta, without)
     for (const name of choice?.without ?? []) {
       const about = known(name)
@@ -844,7 +844,24 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         ...(about.version !== undefined ? { version: about.version } : {}), optional: !about.required,
         on: Boolean(about.required) || settings.get(`extensions.${about.name}`) !== false, ...(about.secrets ? { secrets: [...about.secrets] } : {}),
       })),
-      threads: threads.apiFor(extension.name, extension.title),
+      threads: {
+        ...threads.apiFor(extension.name, extension.title),
+        // Its own: the threads of the profiles it's set up for now (they change as profiles load and let go of it).
+        async list({ mine, ...rest } = {}) {
+          if (mine && !profiles) throw new Error(`Extension ${extension.name}: only a profile's half has threads of its own (threads.list({ mine }))`)
+          const all = await threads.list(rest)
+          return mine ? all.filter((t) => t.profile && profiles!.has(t.profile.dir)) : all
+        },
+      },
+      profiles: {
+        async defaultFor(cwd) {
+          const ref = await later.profiles().defaultRefFor(host.folderOf(cwd))
+          if (!ref || !profiles) return ref
+          // Loaded, so that the profiles it's set up for include this one if it has it.
+          await later.profiles().profileOf(ref)
+          return { ...ref, mine: profiles.has(ref.dir) }
+        },
+      },
       machines: {
         list: () => later.relay().entries().slice(1),
         // For this extension: refused there what records the user's consent, as its `dispatch` is here.
@@ -1078,6 +1095,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       if (required) continue
       if (settings.get(`extensions.${name}`) === false) without.push({ extension: name, why: 'switched off on this machine (Settings → Extensions)' })
       else if (profile?.spec.without?.includes(name)) without.push({ extension: name, why: `its profile ${profile.name} goes without it (without)` })
+      else if (meta.without?.includes(name)) without.push({ extension: name, why: 'it was started without it (without)' })
       else if (choice?.without?.includes(name)) without.push({ extension: name, why: `${choice.by}'s agentFor chose an agent without it` })
     }
     for (const [name, { profiles: dirs }] of records) {

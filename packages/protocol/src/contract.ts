@@ -159,11 +159,15 @@ import type { ExtensionAbout } from './app.ts'
  * else opens the pane's page where no window shows it; `PageSession.unseen` says so, as it changes. `pages.allow(thread,
  * site)` lets the agent use a site in that thread alone: "always" is the user's to say in the app's window, for one
  * machine's threads, never a daemon's (`always` went; `pages` is bundled-only, so nothing outside relied on it).
+ * 5.40: for orchestrators (a profile that starts and watches threads of its own): the daemon half's `threads.list({
+ * mine })` (a profile's half: the threads of the profiles that have it, through `extends` too), `threads.activity(id)`
+ * (`ThreadActivity`: the tool call it's in now), `profiles.defaultFor(cwd)` (the profile a new thread there starts with,
+ * and whether it has this half), and `NewThread.without` (optional extensions a thread goes without for its life).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.39.0'
+export const EXTENSION_API = '5.40.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
