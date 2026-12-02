@@ -120,6 +120,10 @@ you (answered with a number key there), the lanes' own questions, stalls and fai
 their reports until you dismiss them. Lanes go without the thread tools, so they can't message each other, and land
 their work the way the project's AGENTS.md says.
 
+A project remembers its lead: a Lead thread at a project's top level becomes it as it starts, and one used where the
+project names none takes it then (the project setting `leadThread`, a thread's id). The Projects sidebar opens it, with
+the board beside; without one it takes the project's newest top-level Lead thread.
+
 Its settings are in Settings → Lead: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
 before the lead is told), **Lanes run as** (one of your profiles; unpicked, the folder's default, unless that's a Lead). Extended,
 it keeps the board and its tools; your profile adds to them (a prompt line on how you land work, your MCP servers, your

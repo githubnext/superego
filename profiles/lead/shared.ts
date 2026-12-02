@@ -17,6 +17,9 @@ export const PANE = 'lead-board'
 /** The method: each lane's last answer in a line, and whether its work is merged (`Lane[]`). */
 export const LANES = 'lead.lanes'
 
+/** The project setting naming the thread that leads a project (its id): a Lead thread sets it (lead.ts). */
+export const LEAD_THREAD = 'leadThread'
+
 /** Settings, a section "Lead" (`superego.settings`): lanes at once, minutes until a lane counts as stalled, the profile lanes run as. */
 export const SETTINGS = { cap: 'lead.cap', stalled: 'lead.stalledAfter', profile: 'lead.laneProfile' } as const
 

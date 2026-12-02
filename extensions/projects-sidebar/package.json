@@ -1,0 +1,20 @@
+{
+  "name": "@superego/projects-sidebar",
+  "version": "0.0.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./daemon": "./src/daemon.ts",
+    "./shared": "./src/shared.ts",
+    "./ui": "./src/ui.tsx"
+  },
+  "dependencies": {
+    "@superego/app": "workspace:*",
+    "@superego/daemon": "workspace:*",
+    "@superego/protocol": "workspace:*",
+    "@superego/ui": "workspace:*"
+  },
+  "peerDependencies": { "react": "^19" },
+  "devDependencies": { "@superego/sdk": "workspace:*", "@superego/threads": "workspace:*", "@types/react": "^19", "react": "^19" }
+}

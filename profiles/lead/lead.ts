@@ -12,7 +12,7 @@ import {
   type ThreadActivity, type ThreadInfo, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, LANES, SETTINGS, type Board, type Decision, type HeldNote, type Lane, type Plan,
+  about, BOARD, describe, EMPTY_BOARD, LANES, LEAD_THREAD, SETTINGS, type Board, type Decision, type HeldNote, type Lane, type Plan,
   type Report,
 } from './shared.ts'
 
@@ -330,12 +330,38 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
       superego.signal.addEventListener('abort', () => { clearInterval(timer); clearTimeout(first) })
       // Promptly as a turn ends, a thread asks or is archived: held notes, reports and the queue move on at once.
       superego.thread({
+        started: claiming(true),
+        turnStart: claiming(false),
         turnEnd() { void poke() },
         archived() { void poke() },
         blocked() { void poke() },
       })
 
       superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))
+
+      // The project remembers its lead (the Projects sidebar opens it): a Lead thread at a project's top level is it as it
+      // starts there, and one used where the project names none (or one archived or gone) becomes it then.
+      superego.projectSetting({
+        key: LEAD_THREAD, title: 'Lead thread', schema: str(),
+        description: "The thread that leads this project, by its id: a Lead thread started here becomes it.",
+      })
+      async function claim(t: ThreadInfo, always: boolean) {
+        const id = t.project.id
+        if (!id || t.parent) return
+        const named = superego.projects.get(id).settings[LEAD_THREAD]
+        if (named === t.id) return
+        if (!always && typeof named === 'string' && named) {
+          const other = await superego.threads.get(named).catch((error: unknown) => {
+            if (error instanceof RpcError && error.kind === 'not_found') return undefined
+            throw error
+          })
+          if (other && !other.archived) return
+        }
+        await superego.projects.update(id, { settings: { [LEAD_THREAD]: t.id } })
+      }
+      function claiming(always: boolean) {
+        return (t: ThreadInfo) => void claim(t, always).catch((error: unknown) => console.error(`lead: remembering ${t.id} as its project's lead failed:`, error))
+      }
 
       function laneTools() {
         return [

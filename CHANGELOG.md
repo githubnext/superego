@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Upgrade:** a default profile you picked for a folder (right-click its heading) is now its project's setting, the same on every machine: pick it again, after Make it a project.
+- **Projects sidebar.** Pick a project and talk to its lead; the Threads sidebar is a click away. It comes up the first time you make a project, and a new project starts its lead right away (Settings → Projects sidebar turns that off).
 - **Lead.** A profile that runs your work through parallel threads and keeps a board of the plan, your decisions and reports. Pick it in New thread or make it your default; set how many lanes run at once, and as which profile, in Settings → Lead.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.

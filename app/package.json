@@ -28,6 +28,7 @@
     "@superego/mermaid": "workspace:*",
     "@superego/processes": "workspace:*",
     "@superego/profiles": "workspace:*",
+    "@superego/projects-sidebar": "workspace:*",
     "@superego/skills": "workspace:*",
     "@superego/suggestions": "workspace:*",
     "@superego/tasks": "workspace:*",

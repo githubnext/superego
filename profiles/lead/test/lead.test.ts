@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import type { ThreadInfo, Worktree } from 'superego'
+import type { Project, ThreadInfo, Worktree } from 'superego'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from 'superego/testing'
 // The bundled extensions Lead works with, as the app sets them up.
 import worktrees from '@superego/worktrees/daemon'
@@ -20,7 +20,7 @@ import agentUiWindow from '@superego/agent-ui/ui'
 import threadTools from '@superego/thread-tools/daemon'
 import board from '../board.tsx'
 import type { LeadOptions } from '../lead.ts'
-import { BOARD, LANES, PANE, SETTINGS, type Board, type Lane } from '../shared.ts'
+import { BOARD, LANES, LEAD_THREAD, PANE, SETTINGS, type Board, type Lane } from '../shared.ts'
 
 const here = new URL('.', import.meta.url).pathname
 const source = (file: string) => readFileSync(join(here, '..', file), 'utf8')
@@ -485,4 +485,25 @@ it("reaches only its own leads' boards, and answers decisions for the user only 
   expect(actions.find((a) => a.id === 'lead.decide')?.expose).toEqual(['ui'])
   await daemon!.dispatch('lead.decide', { id: lead.id, decision, text: 'Yes' })
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Yes', 'answered')
+}, 20_000)
+
+it("is remembered as its project's lead as it starts there, and as it's used where the project names none", async () => {
+  await up({ tickMs: 60_000 }, [say('Here.'), say('Also here.')])
+  const dir = mkdtempSync(join(tmpdir(), 'lead-project-'))
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  const project = await daemon!.dispatch<Project>('project.create', { path: dir, name: 'Site' })
+  const named = async () => (await daemon!.call<Project>('project.get', { id: project.id })).settings[LEAD_THREAD]
+  const first = await daemon!.thread(undefined, { cwd: dir, title: 'First' })
+  await daemon!.until(async () => (await named()) === first.id, 'the first lead remembered')
+  const second = await daemon!.thread(undefined, { cwd: dir, title: 'Second' })
+  await daemon!.until(async () => (await named()) === second.id, 'a newer lead remembered as it starts')
+  // A lane of it isn't the lead; nor is a thread outside any project.
+  await daemon!.call('thread.start', { parent: second.id, title: 'Lane', noProfile: true })
+  expect(await named()).toBe(second.id)
+  // Forgotten, the first one used is it again; while one is named and there, using another doesn't take it.
+  await daemon!.dispatch('project.update', { id: project.id, settings: { [LEAD_THREAD]: null } })
+  await daemon!.send(first, 'Still there?')
+  await daemon!.until(async () => (await named()) === first.id, 'the one used remembered')
+  await daemon!.send(second, 'And you?')
+  expect(await named()).toBe(first.id)
 }, 20_000)

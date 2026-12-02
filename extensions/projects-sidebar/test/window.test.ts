@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+// The Projects sidebar in the window, beside Threads: a row a project, newest first or by name, saying what its lead
+// does; a row opening its lead with the board beside it, or starting one; the open project's other threads under it,
+// three and "N more"; the foot to Threads; and, before any project, the folders you've used to make one of.
+import { afterEach, expect, it } from 'vitest'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import type { Project, ProfileRef, ThreadInfo } from '@superego/protocol'
+import threads from '@superego/threads/ui'
+import sidebar from '../src/ui.tsx'
+import { BOARD, LIST, START_LEAD } from '../src/shared.ts'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const rail = (label: string) => $(`.app__rail [aria-label="${label}"]`)!
+const shownSidebar = () => $('.app__sidebar')?.getAttribute('data-sidebar')
+const title = () => $('.app__titlebar .titlebar__title')?.textContent ?? ''
+const row = (id: string) => $(`.psb [data-project="${id}"]`)
+const names = () => $$('.psb-row .psb-row__title').map((el) => el.textContent)
+const line = (id: string) => row(id)?.querySelector('.psb-row__line')?.textContent
+const others = () => $$('.psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent ?? el.textContent)
+const menuItem = (text: string) => $$('.superego-menu .superego-menu__item').find((i) => i.textContent?.includes(text))
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
+
+const now = Date.now()
+const lead: ProfileRef = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
+const project = (id: string, name: string, createdAt: number, settings: Project['settings'] = {}): Project =>
+  ({ id, name, settings, createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
+const inside = (id: string, where: string, rest: Partial<ThreadInfo> & { profile?: ProfileRef | null } = {}) => testThread({
+  id, title: id, cwd: `/dev/${where}`, project: { root: `/dev/${where}`, name: where, id: where }, createdAt: now - 60_000, activeAt: now - 60_000, profile: null, ...rest,
+})
+const listed = (): ThreadInfo[] => [
+  inside('site-lead', 'site', { title: 'Ship the site', profile: lead }),
+  inside('lane-a', 'site', { parent: 'site-lead', status: { state: 'working' } }),
+  inside('lane-b', 'site', { parent: 'site-lead', status: { state: 'working' } }),
+  ...[1, 2, 3, 4, 5].map((n) => inside(`Earlier ${n}`, 'site', { activeAt: now - n * 60_000 })),
+  inside('tuna-lead', 'tuna', { title: 'Combo mode', profile: lead, status: { state: 'done' } }),
+  testThread({ id: 'loose', title: 'Loose', cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null }),
+]
+const machine = (projects: Project[], threadList = listed()) => fakeMachine({
+  threads: threadList, extensions: ['projects-sidebar'],
+  values: { projects: projects as never, [BOARD]: {} },
+  methods: {
+    'thread.watch': () => new Promise(() => {}),
+    'pane.open': () => null,
+    // Lead's own UI (its board) isn't under test.
+    'profile.ui': () => ({ hash: 'none', entries: [] }),
+    'project.create': () => null,
+    [START_LEAD]: ({ id }: { id: string }) => inside(`${id}-lead`, id, { title: 'New thread' }),
+  },
+})
+const PROJECTS = [project('tuna', 'Tuna', 1, { leadThread: 'tuna-lead' }), project('site', 'Site', 3, { leadThread: 'site-lead' }), project('field', 'Field notes', 2)]
+const mount = async (m = machine(PROJECTS)) => {
+  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [m], select: { thread: 'loose' } })
+  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
+  rail('Projects').click()
+  await ui.until(() => shownSidebar() === LIST, 'the Projects sidebar')
+  return m
+}
+
+it('lists projects in a stable order, each saying what its lead does', async () => {
+  const m = await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  expect(names()).toEqual(['Site', 'Field notes', 'Tuna'])
+  expect(row('site')?.querySelector('.psb-row__work')?.textContent).toBe('Ship the site')
+  expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
+  expect(line('field')).toBe('no lead yet')
+  expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('has news')
+  // Lanes are the board's, not the sidebar's.
+  expect($('.psb')?.textContent).not.toContain('lane-a')
+  expect($('.psb-foot')?.textContent).toBe('1 non-project thread open')
+
+  // A decision open on the board: it needs you.
+  m.setValue(BOARD, { decisions: [{ id: 'd', question: 'Where?', options: [], about: [], at: now }] }, 'site-lead')
+  await ui!.until(() => row('site')?.querySelector('.psb-word')?.textContent === 'needs you', 'needs you')
+
+  // Alphabetical, from the ··· menu.
+  $('.psb [aria-label="Projects options"]')!.click()
+  await ui!.until(() => Boolean(menuItem('Alphabetical')), 'the sort menu')
+  menuItem('Alphabetical')!.click()
+  await ui!.until(() => names().join() === 'Field notes,Site,Tuna', 'by name')
+})
+
+it("opens a project's lead with the board beside, its other threads under it; starts a lead where there's none", async () => {
+  const m = await mount()
+  await ui!.until(() => Boolean(row('site')), "Site's row")
+  row('site')!.click()
+  await ui!.until(() => title().includes('Ship the site'), 'the lead shown')
+  await ui!.until(() => m.calls.some((c) => c.method === 'action.run' && c.params.id === 'pane.open'), 'the board opened')
+  expect(m.calls.find((c) => c.params?.id === 'pane.open')?.params.params).toEqual({ thread: 'site-lead', kind: 'lead-board' })
+  await ui!.until(() => others().length === 4, 'its other threads')
+  expect(others().slice(0, 3)).toEqual(['Earlier 1', 'Earlier 2', 'Earlier 3'])
+  expect(others()[3]).toBe('2 more')
+  $$('.psb-other').at(-1)!.click()
+  await ui!.until(() => others().length === 5, 'all of them')
+  $$('.psb-other')[1]!.click()
+  await ui!.until(() => title().includes('Earlier 2'), 'another thread of it shown')
+
+  row('field')!.click()
+  await ui!.until(() => m.calls.some((c) => c.params?.id === START_LEAD), 'a lead started')
+  expect(m.calls.find((c) => c.params?.id === START_LEAD)?.params.params).toEqual({ id: 'field' })
+})
+
+it('goes to Threads from the foot', async () => {
+  await mount()
+  await ui!.until(() => Boolean($('.psb-foot__button')), 'the foot')
+  $('.psb-foot__button')!.click()
+  await ui!.until(() => shownSidebar() === 'threads.list', 'Threads')
+})
+
+it('says what a project is before there is one, and makes one of a folder used', async () => {
+  const m = await mount(machine([], [testThread({ id: 'loose', title: 'Loose', cwd: '/Users/me/scratch', project: { root: '/Users/me/scratch', name: 'scratch' }, profile: null })]))
+  await ui!.until(() => Boolean($('.psb-empty')), 'the empty state')
+  expect($('.psb-empty p')?.textContent).toContain('A project is a folder with a lead')
+  const folder = $('.psb-folder')!
+  expect(folder.textContent).toContain('~/scratch')
+  folder.click()
+  await ui!.until(() => m.calls.some((c) => c.params?.id === 'project.create'), 'made a project')
+  expect(m.calls.find((c) => c.params?.id === 'project.create')?.params.params).toEqual({ path: '/Users/me/scratch' })
+})
+
+it('comes up the first time a project is made, and only then', async () => {
+  const m = machine([])
+  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [m], select: { thread: 'loose' } })
+  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
+  expect(shownSidebar()).toBe('threads.list')
+  m.setValue('projects', [project('site', 'Site', 1)] as never)
+  await ui.until(() => shownSidebar() === LIST, 'the Projects sidebar, on the first project')
+  rail('Threads').click()
+  await ui.until(() => shownSidebar() === 'threads.list', 'Threads again')
+  m.setValue('projects', [project('site', 'Site', 1), project('app', 'App', 2)] as never)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(shownSidebar()).toBe('threads.list')
+})
