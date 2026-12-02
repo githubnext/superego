@@ -9,7 +9,7 @@ import { MESSAGE_ENTRY } from '@superego/protocol'
 import { testDaemon } from '@superego/sdk/testing'
 import skills from '@superego/skills/daemon'
 import suggestions from '../src/daemon.ts'
-import { NEXT, type Suggested } from '../src/shared.ts'
+import { NEXT, OPENING, type Opened, type Suggested } from '../src/shared.ts'
 
 it('asks the thread\'s model for next prompts once it answers, and drops them when the thread moves on', async () => {
   // The echo model answers with the last user message: the agent echoes the prompt, and the side call echoes the
@@ -70,5 +70,30 @@ it('never suggests archiving a thread whose folder holds work not committed, and
   await daemon.send(thread.id, '["/archive", "Commit it"]')
   expect((await next.until((value) => value !== null, 'the suggestions'))!.prompts).toEqual([{ text: 'Commit it' }])
   await daemon.close()
+  await rm(dir, { recursive: true, force: true })
+})
+
+it('says how a draft might open from its folder here and its peers, three at most, and none without a model to ask', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'superego-suggestions-'))
+  const git = (...args: string[]) => new Promise<void>((done, fail) => execFile('git', ['-C', dir, ...args], (error) => error ? fail(error) : done()))
+  await git('init', '-q', '-b', 'main')
+  await writeFile(join(dir, 'a.txt'), 'a\n')
+  await git('add', 'a.txt')
+  await git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'Add the parser')
+  await mkdir(join(dir, '.tickets'))
+  await writeFile(join(dir, '.tickets', 't-1.md'), '---\nid: t-1\nstatus: open\npriority: 1\n---\n\n# Fix the date parser\n')
+  // The echo model answers with what it's asked: the last JSON array in it (a peer's answer here) is the openers.
+  const daemon = await testDaemon({ extensions: [suggestions], model: 'echo' })
+  const opened = await daemon.call<Opened>(OPENING, {
+    cwd: dir, profile: 'lead', title: 'Tuna',
+    peers: [{ machine: 'workbox', title: 'Load tests', answer: '["Take the parser ticket", "Profile the indexer", "Land the fix", "Write the docs"]' }],
+  })
+  expect(opened.prompts).toEqual(['Take the parser ticket', 'Profile the indexer', 'Land the fix'])
+  await daemon.close()
+
+  // A test's scripted model isn't asked (as nothing signed in isn't): no openers, no failure.
+  const scripted = await testDaemon({ extensions: [suggestions], model: [] })
+  expect(await scripted.call<Opened>(OPENING, { cwd: dir })).toEqual({ prompts: [] })
+  await scripted.close()
   await rm(dir, { recursive: true, force: true })
 })

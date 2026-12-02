@@ -64,8 +64,10 @@ export type Composer = {
   picked: number | undefined
 }
 const ComposerContext = createContext<Composer>({ text: '', fill() {}, send() {}, suggest() {}, picked: undefined })
+/** The composer to what's drawn by it: a thread's, or a draft's (thread-draft.tsx). */
+export const ComposerProvider = ComposerContext.Provider
 
-/** The composer of the thread this is drawn above. */
+/** The composer of the thread this is drawn above (or of the draft it's under, in `draft.below`). */
 export const useComposer = () => useContext(ComposerContext)
 
 /** A prompt's transcript: the thread it's under. */

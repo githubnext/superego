@@ -8,6 +8,8 @@
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
+- An empty lead conversation says which machine it's on and names the project's lead on another machine.
+- An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first.
 - New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project, or to make a separate one.
 - Mentioning a thread with @ shows its profile beside its title, so a project's lead and another thread of the same name are told apart.
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.

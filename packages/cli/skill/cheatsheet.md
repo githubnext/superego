@@ -41,7 +41,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | UI half (`superego.` in `setup`) | For |
 |---|---|
 | `view('x.y', { title, icon, context, fits, default, narrow, withoutSidebar, order, component, railButton, useSteps, useCovers })` | UI the layout places ([Views and the layout](window.md#views-and-the-layout)) |
-| `slot(name, Component, { order })` | `header.chips`, `thread.badge`, `thread.menu`, `sidebar.heading`, `composer.above`, `thread.lead`, `details.section`, `editor.side`, `editor.bar`, `overlay`, `home.section`, `onboarding`, `welcome` ([slots](ui.md#slots)) |
+| `slot(name, Component, { order })` | `header.chips`, `thread.badge`, `thread.menu`, `sidebar.heading`, `composer.above`, `draft.below`, `thread.lead`, `details.section`, `editor.side`, `editor.bar`, `overlay`, `home.section`, `onboarding`, `welcome` ([slots](ui.md#slots)) |
 | `asks(useAsks)` | (API ^5.30) what waits on the user in a thread, drawn at the transcript's end with a line above the composer: a hook returning `Ask[]` (`{ id, at, kind?, context?, question?, detail?, line?, options?, safe?, pick?, reply }`); `<Question … picked>` draws one answered ([asking](window.md#asking-the-user)) |
 | `sidebarFilter(useFilter)` | narrow the sidebar's list: a hook returning `{ shows, title?, footer? }` or undefined ([narrowing](ui.md#narrowing-the-sidebar)) |
 | `paneSuggestion(useSuggestion, { order })` | a pane to lead with on the mat beside a thread with none open: a hook returning `{ kind, params?, title, detail?, icon? }` or undefined ([suggesting](window.md#suggesting-a-pane)) |

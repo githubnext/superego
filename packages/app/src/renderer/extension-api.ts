@@ -9,7 +9,7 @@
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from 'react'
 import type { AppConfig, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, SectionInfo, Status, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
-import type { Selection } from './state.tsx'
+import type { Selection, ThreadDraft } from './state.tsx'
 import type { SetupFound } from './Setup.tsx'
 import type { Dispatch, WindowAction } from './actions.tsx'
 import type { Store } from './local-state.ts'
@@ -39,6 +39,11 @@ export type BehaviourSlot =
   | 'sidebar.heading'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
+  /**
+   * (API ^5.55) Under the composer of a thread not started yet (a draft, `useShell().draftThread`): what it might open
+   * with. `useComposer()` there is the draft's: `send` starts the thread with it, `fill` puts it in the box.
+   */
+  | 'draft.below'
   /**
    * (API ^5.35) At the head of a thread's transcript, scrolling with it: what leads into the conversation (Ego's Home).
    * `empty`: whether the conversation has nothing in it yet (undefined while it loads). Draw nothing for most threads.
@@ -79,6 +84,7 @@ export type SlotProps = {
   'thread.menu': { machine: MachineEntry; thread: ThreadInfo }
   'sidebar.heading': Record<string, never>
   'composer.above': { machine: MachineEntry; thread: ThreadInfo }
+  'draft.below': { machine: MachineEntry; draft: ThreadDraft }
   'thread.lead': { machine: MachineEntry; thread: ThreadInfo; empty: boolean | undefined }
   'details.section': { machine: MachineEntry; thread: ThreadInfo }
   'editor.side': EditorSlotProps

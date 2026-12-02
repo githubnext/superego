@@ -43,6 +43,7 @@ import { ActionLog, runsBare } from './actions.tsx'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
 import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
+import { draftId } from './history.ts'
 import { NewProjectDialog } from './NewProject.tsx'
 import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
@@ -344,7 +345,7 @@ export function Shell() {
           )}
           {space
             ? <SpaceMain at={space} narrow={narrow} />
-            : draft ? <ThreadDraftView key={JSON.stringify(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
+            : draft ? <ThreadDraftView key={draftId(draft)} machine={machines.find((m) => m.id === draft.machine)} draft={draft} />
             : selection && thread && machine
             ? (
               <StripSlot.Provider value={narrow ? null : strip}><SwipeEdgeRef.Provider value={narrow ? setSwipeEdgeHost : null}>

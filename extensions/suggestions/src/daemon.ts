@@ -3,11 +3,16 @@
 // skills (the skills extension's `skills.list`) go with the ask, for one suggestion to run a skill when it fits, and so
 // does the thread's state now: its git work, its workers, tasks, schedules and pull requests, each from the extension
 // that knows when it's on. Anything the thread does next takes the suggestions away.
+// A conversation not started yet (a draft) asks how it might open (`suggestions.opening`): its folder here read (git,
+// recent commits, tk tickets), with the project's other conversations like it the window sends, and a quick side call.
+import { homedir } from 'node:os'
 import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable'
+import { arr, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension } from '@superego/daemon'
 import { NOTE_ENTRY, RpcError, type ThreadInfo } from '@superego/protocol'
-import { about, NEXT, type Suggested } from './shared.ts'
-import { gitState } from './state.ts'
+import { about, NEXT, OPENING, type Opened, type Suggested } from './shared.ts'
+import { gitState, openTickets, recentCommits } from './state.ts'
+import { openersOf, openingRequestOf } from './opening.ts'
 import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type Context, type Message, type SkillInfo, type ThreadState } from './suggest.ts'
 
 /** A wait in words, by the minute: "12m", "2h 5m". */
@@ -75,6 +80,22 @@ export default defineDaemonExtension({
       const thread = superego.threads.of(conversationId)
       return thread === String(conversationId) ? thread : undefined
     }
+
+    // How a draft might open: asked once as it opens (the window keeps the answer while it's open), never waited on.
+    superego.method(OPENING, async ({ cwd: given, profile, title, peers }): Promise<Opened> => {
+      const cwd = given.replace(/^~(?=$|\/)/, homedir())
+      const [git, commits, tickets] = await Promise.all([gitState(cwd), recentCommits(cwd), openTickets(cwd)])
+      const { systemPrompt, prompt } = openingRequestOf({ cwd: given, ...(profile ? { profile } : {}), ...(title ? { title } : {}) }, { ...git, commits, tickets }, peers ?? [])
+      try {
+        const reply = await superego.complete({ tier: 'quick', system: systemPrompt, prompt, maxTokens: 200, timeout: 20_000 })
+        return { prompts: openersOf(reply.text) }
+      } catch (error) {
+        // Expected, and nothing to tell: nothing is signed in (no_model; the draft says so as it's sent), or the model is
+        // a test's script (scripted), which a side call would throw off. Any other failure is the window's to log.
+        if (error instanceof RpcError && ['no_model', 'scripted'].includes(error.kind)) return { prompts: [] }
+        throw error
+      }
+    }, { params: obj({ cwd: str(), profile: opt(str()), title: opt(str()), peers: opt(arr(obj({ machine: str(), title: str(), answer: opt(str()) }))) }) })
 
     superego.agent(defineExtension({
       name: 'suggestions',

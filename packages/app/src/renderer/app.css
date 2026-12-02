@@ -795,6 +795,8 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .thread-draft__title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .thread-draft__where { margin: 4px 0 0; color: var(--superego-muted); }
 .thread-draft__composer { width: min(620px, 100%); }
+.thread-draft__below { width: min(620px, 100%); display: flex; justify-content: center; }
+.thread-draft__below:empty { display: none; }
 .thread-draft__error { width: min(620px, 100%); color: var(--superego-status-error); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
 .thread-draft__error p { margin: 0; }
 .new-thread__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--superego-space-2); padding: var(--superego-space-3) var(--superego-space-4); border-top: 1px solid var(--superego-border); background: var(--superego-sidebar-bg); }

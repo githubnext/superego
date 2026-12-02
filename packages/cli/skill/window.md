@@ -564,8 +564,8 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
 
 ## Drafts
 
-(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, title?, model?, thinking? })`,
-or the window action `thread.draft`, shows an empty conversation in the main area, on that machine, in that folder.
-Nothing is made until its first message, which starts the thread as Home does (with `title` its title) and shows it
-in the draft's place once the window lists it. What's typed in it is kept, by what the draft is, until it's sent. `useSelection().draft` is the draft shown, if one is. The Projects sidebar opens a
-project's lead this way where a machine has none.
+(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, title?, heading?, note? })`
+(`thread.draft`) shows an empty conversation in the main area. Its first message starts it as Home does (`title` its
+title), shown in its place once listed; what's typed is kept till then. Its screen says `heading` (else `title`; "on
+<machine>" off this computer) and `note` (API ^5.55). `useSelection().draft` is the draft shown. Under it, the
+`draft.below` slot ([ui.md](ui.md#slots)).

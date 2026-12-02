@@ -27,7 +27,7 @@ export type { Theme, SyntaxRole, TerminalRole, Appearance, Color } from '@supere
 
 // Reaching machines and the window: calls, live values, threads, the selection, features and versions.
 export { useValue, useMethod, preloadMethod, call, has, version, useAppSetting, type MethodState } from './client.ts'
-export { useMachines, useThreads, useAllThreads, useAllProjects, useSelection, useProjects, useShell, type NewProjectStart, type NewThreadStart, type ProjectAt, type Selection } from './state.tsx'
+export { useMachines, useThreads, useAllThreads, useAllProjects, useSelection, useProjects, useShell, type NewProjectStart, type NewThreadStart, type ProjectAt, type Selection, type ThreadDraft } from './state.tsx'
 export type { Project } from './projects.ts'
 export { ProjectIcon, type ProjectIconOf, type ProjectIconProps } from './project-icon.tsx'
 export { useDispatch } from './Shell.tsx'

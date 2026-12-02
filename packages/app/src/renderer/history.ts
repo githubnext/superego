@@ -10,14 +10,20 @@ export type SpaceAt = { machine: string; kind: string; params: Record<string, Js
 /**
  * A thread not started yet, open in the main area as an empty conversation: on a machine, in a folder, with what it's
  * to start with (a profile, a title, …). Its first message starts it (`thread.start`), and it's that thread from then on.
+ * `heading` and `note`: what its screen says of it, from whoever opened it (its heading, else its title; a line under it,
+ * after the folder). They're how it's shown, not which draft it is (`sameDraft`).
  */
-export type ThreadDraft = { machine: string; cwd?: string; profile?: string; model?: string; thinking?: string; title?: string; options?: Record<string, Json> }
+export type ThreadDraft = {
+  machine: string; cwd?: string; profile?: string; model?: string; thinking?: string; title?: string; options?: Record<string, Json>
+  heading?: string; note?: string
+}
 
 export type Place = { thread: { machine: string; thread: string } } | { space: SpaceAt } | { draft: ThreadDraft } | { settings: true }
 
-/** Whether two drafts are the same one: on a machine, in a folder, to start the same way. */
-export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined) => !a || !b ? a === b : JSON.stringify(draftKeyOf(a)) === JSON.stringify(draftKeyOf(b))
-const draftKeyOf = (d: ThreadDraft) => [d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {})]
+/** Whether two drafts are the same one: on a machine, in a folder, to start the same way (however they're shown). */
+export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined) => !a || !b ? a === b : draftId(a) === draftId(b)
+/** Which draft it is, as a string: its machine, folder and what it starts with; not its heading or note. */
+export const draftId = (d: ThreadDraft) => JSON.stringify([d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {})])
 
 /** Whether two spaces are the same one: of a kind, on a machine (in a project), with the same params. */
 export const sameSpace = (a: SpaceAt | undefined, b: SpaceAt | undefined) =>

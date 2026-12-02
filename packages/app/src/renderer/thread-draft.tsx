@@ -1,12 +1,17 @@
 // A thread not started yet (`useShell().draftThread`, the `thread.draft` window action): an empty conversation in the
 // main area, on a machine, in a folder, with what it's to start with (a profile, a title). What's typed is kept with
 // the draft (by what the draft is) until it's sent; sending starts the thread as Home does (`startThread`), with it as
-// its first message, and the thread takes the draft's place once the window lists it: no empty frame between.
+// its first message, and the thread takes the draft's place once the window lists it: no empty frame between. Its
+// screen says what it is (its heading, else its title, and the machine where that isn't this computer) and where (the
+// folder, and the note whoever opened it gave). Under the composer, `draft.below`: what it might open with, sent by the
+// draft's composer.
 import { useEffect, useRef, useState } from 'react'
 import type { Attachment } from '@superego/protocol'
 import { Button } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ComposerBox } from './composer-box.tsx'
+import { ComposerProvider, type Composer } from './composer-view.tsx'
+import { Slot } from './placement.tsx'
 import type { ThreadDraft } from './history.ts'
 import { useLocalState } from './local-state.ts'
 import { startThread } from './Home.tsx'
@@ -48,10 +53,12 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   if (!machine || machine.state !== 'connected') {
     return <div className="app__empty">{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</div>
   }
-  const where = [draft.cwd && shortPath(draft.cwd), machine.id === 'local' ? undefined : `on ${machine.label}`].filter(Boolean).join(' ')
-  const send = async ({ allow = false } = {}) => {
+  const heading = `${draft.heading?.trim() || draftTitle(draft)}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
+  const where = [draft.cwd && shortPath(draft.cwd), draft.note?.trim()].filter(Boolean).join(' · ')
+  /** Start it with what's typed, or with `given` (a suggestion picked). */
+  const send = async ({ allow = false, given }: { allow?: boolean; given?: string } = {}) => {
     // What the box holds now: a keypress straight after typing can come before the typing's render.
-    const prompt = (input.current?.value ?? text).trim()
+    const prompt = (given ?? input.current?.value ?? text).trim()
     if ((!prompt && !files.length) || busy) return
     setBusy(true)
     setError(undefined)
@@ -62,14 +69,25 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       setMade(created.id)
     } catch (failure) {
       console.error(`Starting ${draftTitle(draft)} on ${machine.label} failed`, failure)
+      // A suggestion picked comes back in the box, to send again (allowed) or change.
+      if (given !== undefined) setText(given)
       setError(failure as Failure)
       setBusy(false)
     }
   }
+  // The composer to what's under it (`draft.below`): sending starts the thread. It offers nothing in its placeholder
+  // (`suggest`): what's under it shows its own.
+  const composer: Composer = {
+    text,
+    fill: (given) => { setText(given); input.current?.focus() },
+    send: (given) => void send({ given }),
+    suggest() {},
+    picked: undefined,
+  }
   return (
     <div className="thread-draft">
       <header className="thread-draft__head">
-        <h1 className="thread-draft__title">{draftTitle(draft)}</h1>
+        <h1 className="thread-draft__title">{heading}</h1>
         {where && <p className="thread-draft__where superego-selectable">{where}</p>}
       </header>
       <ComposerBox className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
@@ -81,6 +99,11 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
             void send()
           }
         }} />
+      <div className="thread-draft__below">
+        <ComposerProvider value={composer}>
+          <Slot name="draft.below" props={{ machine, draft }} />
+        </ComposerProvider>
+      </div>
       {error && (
         <div className="thread-draft__error superego-selectable" role="alert">
           {error.kind === 'no_model' ? <NoModel machine={machine} />

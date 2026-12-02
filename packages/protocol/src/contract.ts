@@ -207,11 +207,13 @@ import type { ExtensionAbout } from './app.ts'
  * `machine` (its daemon's id and hostname). The UI half's drafts, a thread not started yet in the main area:
  * `useShell().draftThread(draft)` (the `thread.draft` window action), `useSelection().draft`, `NewThreadStart.title`;
  * the `project.made` window event (New project made one, or added a folder to one, in this window).
+ * 5.55: a draft's `heading` and `note` (`useShell().draftThread`, `thread.draft`: what its screen says of it), and the
+ * `draft.below` slot under its composer, where `useComposer()` is the draft's (sending starts the thread).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.54.0'
+export const EXTENSION_API = '5.55.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

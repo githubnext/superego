@@ -152,6 +152,7 @@ Each gets `{ machine, thread }`; the editor's also `path` and `open(path)`.
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
 | `sidebar.heading` | (API ^5.13; the app's, no thread: `{}`) in the Threads sidebar's heading, before ··· and +: a small `<IconButton>`. The phone's drawer has it too |
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](window.md#asking-the-user)) |
+| `draft.below` | (API ^5.55) under the composer of a thread not started yet ([Drafts](window.md#drafts)): `{ machine, draft }`, no thread. `useComposer()` is the draft's: `send` starts the thread with it |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
 | `home.section`, `thread.lead` | (API ^5.35) Ego's page, [Home](window.md#home): a section of it (the app's: `{ machines }`); the head of a transcript |

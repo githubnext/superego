@@ -105,7 +105,7 @@ it("opens a project's lead with the board beside, its other threads under it; an
   // No lead here: its lead conversation, empty, and nothing started until its first message.
   row('field')!.click()
   await ui!.until(() => Boolean($('.thread-draft')), 'the lead conversation')
-  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
+  expect($('.thread-draft__title')?.textContent).toBe('Lead Field notes')
   expect(title()).toBe('Field notes')
   expect(row('field')?.classList.contains('is-selected')).toBe(true)
   expect(m.calls.some((c) => c.method === 'thread.start' || c.params?.id === 'thread.start')).toBe(false)
@@ -130,11 +130,11 @@ it('lands a project made in New project in its empty lead conversation', async (
   await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
   ui.registry.emit('project.made', { machine: 'local', project: project('field', 'Field notes', 2), joined: false })
   await ui.until(() => Boolean($('.thread-draft')), 'the lead conversation')
-  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
+  expect($('.thread-draft__title')?.textContent).toBe('Lead Field notes')
   // A machine with a lead of it already: none.
   ui.registry.emit('project.made', { machine: 'local', project: project('tuna', 'Tuna', 1, 'tuna-lead'), joined: true })
   await new Promise((resolve) => setTimeout(resolve, 100))
-  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
+  expect($('.thread-draft__title')?.textContent).toBe('Lead Field notes')
 })
 
 it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden; Threads by its own order', async () => {

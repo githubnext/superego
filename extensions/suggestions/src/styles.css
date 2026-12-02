@@ -18,3 +18,5 @@
 /* A composer command it runs (/archive): its icon and a word, as the skill's chip. */
 .suggestions__command { color: var(--superego-text); }
 .suggestions__command svg { vertical-align: -1px; margin-right: 4px; }
+/* How a draft might open: the same pills under its composer, centred, wrapping rather than scrolling (three at most). */
+.suggestions--opening { flex-wrap: wrap; justify-content: center; overflow: visible; }

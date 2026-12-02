@@ -1,6 +1,9 @@
 // How a thread's work stands in git, for its suggestions (`ThreadState`): its folder's branch, what isn't committed,
-// and what its upstream hasn't. Asked of git quickly; a folder that isn't a repository has none of it.
+// and what its upstream hasn't. Asked of git quickly; a folder that isn't a repository has none of it. For a draft's
+// openers, a folder's recent commits and its open tk tickets too.
 import { execFile } from 'node:child_process'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { ThreadState } from './suggest.ts'
 
 /** How long git may take: suggestions don't wait on a slow disk. */
@@ -30,4 +33,44 @@ export function gitState(cwd: string): Promise<Pick<ThreadState, 'branch' | 'unc
     if (error && !/not a git repository/i.test(String(err))) console.error(`suggestions: git status in ${cwd}:`, error)
     done(error ? undefined : gitStateOf(String(out)))
   }))
+}
+
+/** `cwd`'s newest commits' subjects, newest first: none when it isn't a repository (or has no commits yet). */
+export function recentCommits(cwd: string, most = 8): Promise<string[]> {
+  return new Promise((done) => execFile('git', ['-C', cwd, 'log', `-${most}`, '--format=%s'], { timeout: GIT_TIMEOUT }, (error, out, err) => {
+    // Not a repository, or one with no commits yet: nothing to say. Anything else is logged; the openers go without.
+    if (error && !/not a git repository|does not have any commits/i.test(String(err))) console.error(`suggestions: git log in ${cwd}:`, error)
+    done(error ? [] : String(out).split('\n').map((s) => s.trim()).filter(Boolean))
+  }))
+}
+
+/** A tk ticket as its file says it (`.tickets/<id>.md`): its status and priority (front matter) and its title (`# …`). */
+export function ticketOf(markdown: string): { status: string; priority: number; title: string } | undefined {
+  const head = /^---\n([\s\S]*?)\n---/.exec(markdown)
+  const front = head?.[1]
+  const title = /^# (.+)$/m.exec(markdown.slice(head?.[0].length ?? 0))?.[1]?.trim()
+  if (front === undefined || !title) return undefined
+  const field = (name: string) => new RegExp(`^${name}:\\s*(.*)$`, 'm').exec(front)?.[1]?.trim()
+  return { status: field('status') ?? 'open', priority: Number(field('priority') ?? 2), title }
+}
+
+/**
+ * `cwd`'s open tk tickets (`.tickets/*.md`, not closed), most pressing first (in progress, then by priority), each in a
+ * line: "[in progress] Fix the date parser". None where there's no `.tickets` folder.
+ */
+export async function openTickets(cwd: string, most = 8): Promise<string[]> {
+  const dir = join(cwd, '.tickets')
+  let names: string[]
+  try { names = (await readdir(dir)).filter((name) => name.endsWith('.md')) } catch (error) {
+    // No tickets folder is the common case, and says nothing; anything else is logged, and the openers go without.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as NodeJS.ErrnoException).code !== 'ENOTDIR') console.error(`suggestions: reading ${dir}:`, error)
+    return []
+  }
+  const read = await Promise.all(names.map((name) => readFile(join(dir, name), 'utf8').then(ticketOf, (error: unknown) => {
+    console.error(`suggestions: reading ticket ${name}:`, error)
+    return undefined
+  })))
+  return read.filter((t) => t && t.status !== 'closed')
+    .sort((a, b) => Number(b!.status === 'in_progress') - Number(a!.status === 'in_progress') || a!.priority - b!.priority)
+    .slice(0, most).map((t) => `${t!.status === 'in_progress' ? '[in progress] ' : ''}${t!.title}`)
 }

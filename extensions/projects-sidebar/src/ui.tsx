@@ -17,12 +17,13 @@ import {
   defineUiExtension, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
   useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
-import { PROJECT_SETTINGS, statusShape, unread, type Project, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
+import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
   ArrowRightIcon, Button, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, LaptopIcon, List, ListItem, Menu,
   PlusIcon, StatusGlyph, type GlyphShape,
 } from '@superego/ui'
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LEAD_THREAD, LIST } from './shared.ts'
+import { leadDraft, otherLeads } from './draft.ts'
 import {
   ago, footOf, homely, projectRows, shownOthers, sidebarSteps, usedFolders, wordOf, type At, type BoardSays,
   type ProjectRow, type Sort, type Source, type Tone, type Word,
@@ -54,16 +55,21 @@ export default defineUiExtension({
     superego.on('project.made', ({ machine, project }) => {
       const daemon = superego.window.machines.find((m) => m.id === machine)?.machine?.id
       if (daemon && project.machineSettings?.[daemon]?.[LEAD_THREAD]) return
-      const draft = leadDraft(machine, project)
+      const draft = leadDraft(machine, project, otherLeads(project, machine, superego.window.machines, superego.window.threads))
       if (draft) void superego.dispatch('thread.draft', draft).catch((error) => console.error(`projects-sidebar: opening ${project.name}'s lead conversation failed`, error))
     })
   },
 })
 
-/** A project's empty lead conversation on `machine`: at its first folder there, on the Lead profile, named after it. */
-export function leadDraft(machine: string, project: Pick<Project, 'name' | 'paths'>) {
-  const cwd = project.paths[0]
-  return cwd ? { machine, cwd, profile: LEAD_PROFILE, title: project.name } : undefined
+/** The leads a project has on machines other than one, for its lead conversation's line (`otherLeads`). */
+function useOtherLeads() {
+  const machines = useMachines()
+  const projects = useAllProjects()
+  const threads = useAllThreads()
+  return (project: string, machine: string) => {
+    const record = projects[machine]?.find((p) => p.id === project)
+    return record ? otherLeads(record, machine, machines, threads) : []
+  }
 }
 
 /** What every part of the sidebar reads: the machines' projects and threads, as sources for the model. */
@@ -176,13 +182,14 @@ const MARKED = new Set(['working', 'done', 'question', 'permission', 'error'])
 
 /** The two lines, and under the open project its other threads. */
 function ProjectLines({ row: given, more, word, failed }: RowProps & { word: Word }) {
+  const otherLeadsOf = useOtherLeads()
   const { selection, select, draft: drafted } = useSelection()
   const { draftThread } = useShell()
   const dispatch = useDispatch()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
   const lead = given.lead
   const home = given.machines[0]
-  const draft = !lead && home ? leadDraft(home.id, { name: given.name, paths: [home.path] }) : undefined
+  const draft = !lead && home ? leadDraft(home.id, { name: given.name, paths: [home.path] }, otherLeadsOf(given.id, home.id)) : undefined
   // Its lead conversation shown, not started yet: the project is open.
   const drafting = Boolean(draft && drafted && drafted.machine === draft.machine && drafted.cwd === draft.cwd && drafted.profile === draft.profile)
   const row = drafting ? { ...given, open: true } : given
