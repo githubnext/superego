@@ -88,6 +88,39 @@ export function projectRows(sources: readonly Source[], selection: { machine: st
   return { rows, outside }
 }
 
+/** The other threads an open project shows before "N more". */
+export const OTHERS = 3
+
+const isAt = (selection: { machine: string; thread: string } | undefined, at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
+
+/**
+ * The other threads a row shows under it: none while it's closed; open, the first few (`OTHERS`), every one once it's
+ * shown `more`, and the selected one wherever it is.
+ */
+export function shownOthers(row: ProjectRow, more: boolean, selection: { machine: string; thread: string } | undefined): At[] {
+  if (!row.open) return []
+  if (more) return row.others
+  return row.others.filter((other, i) => i < OTHERS || isAt(selection, other))
+}
+
+/**
+ * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's lead (a row
+ * without one starts one, which a step doesn't), and the other threads shown under the open one (`more`: the project
+ * showing all of them). A lane, drawn as part of its lead's row, stands under the lead (`at`).
+ */
+export function sidebarSteps(rows: readonly ProjectRow[], more: string | undefined, selection: { machine: string; thread: string } | undefined): { threads: { machine: string; thread: string }[]; at?: number } {
+  const threads: { machine: string; thread: string }[] = []
+  let at: number | undefined
+  for (const row of rows) {
+    if (row.lead) {
+      if (row.open && !shownOthers(row, more === row.id, selection).some((o) => isAt(selection, o)) && !isAt(selection, row.lead)) at = threads.length
+      threads.push({ machine: row.lead.machine, thread: row.lead.thread.id })
+    }
+    for (const other of shownOthers(row, more === row.id, selection)) threads.push({ machine: other.machine, thread: other.thread.id })
+  }
+  return at === undefined ? { threads } : { threads, at }
+}
+
 /** The folders threads outside any project ran in, most recently first: what the empty state offers to make a project of. */
 export function usedFolders(sources: readonly Source[], most = 5): { machine: string; path: string }[] {
   const seen = new Map<string, { machine: string; path: string; at: number }>()

@@ -40,7 +40,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 
 | UI half (`superego.` in `setup`) | For |
 |---|---|
-| `view('x.y', { title, icon, context, fits, default, narrow, withoutSidebar, order, component, railButton })` | UI the layout places ([Views and the layout](window.md#views-and-the-layout)) |
+| `view('x.y', { title, icon, context, fits, default, narrow, withoutSidebar, order, component, railButton, useSteps })` | UI the layout places ([Views and the layout](window.md#views-and-the-layout)) |
 | `slot(name, Component, { order })` | `header.chips`, `thread.badge`, `thread.menu`, `sidebar.heading`, `composer.above`, `thread.lead`, `details.section`, `editor.side`, `editor.bar`, `overlay`, `home.section`, `onboarding`, `welcome` ([slots](ui.md#slots)) |
 | `asks(useAsks)` | (API ^5.30) what waits on the user in a thread, drawn at the transcript's end with a line above the composer: a hook returning `Ask[]` (`{ id, at, kind?, context?, question?, detail?, line?, options?, safe?, pick?, reply }`); `<Question … picked>` draws one answered ([asking](window.md#asking-the-user)) |
 | `sidebarFilter(useFilter)` | narrow the sidebar's list: a hook returning `{ shows, title?, footer? }` or undefined ([narrowing](ui.md#narrowing-the-sidebar)) |
@@ -72,7 +72,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 
 Names: everything is `<extension>.<something>`, except tools and pane kinds.
 
-In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useAllThreads`, `useProjects`,
+In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useAllThreads`, `useAllProjects` (API ^5.50), `useProjects`,
 `useSelection`, `useMachines` ([Reading threads](window.md#reading-threads)), `useThreadAsks(machine.id, id)` (API ^5.43: another thread's asks), `useValue(machine, key, { scope })`,
 `useMethod(machine.id, method, params, { enabled, refresh, throttleMs })`, `preloadMethod(machine.id, method, params)` (API ^5.34), `useDispatch`, `call`, `has(machine, 'ext:x@^1.2')`
 (set up and on there, at a version; UI-only extensions never appear), `version(machine, 'x')`; `<PaneHeader>`,

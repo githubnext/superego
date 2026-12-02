@@ -64,6 +64,8 @@ type ShellState = {
   openThreadSheet(open: boolean, at?: Selection): void
   /** Every project, in the sidebar's order; held still while `hold` says so. */
   projects: Project[]
+  /** Each machine's projects (PROJECTS), by machine id: undefined, not heard (yet). */
+  projectLists: Record<string, ProjectInfo[] | undefined>
   /** What the sidebar lists: the pinned threads, then the projects with the rest. */
   sidebar: Sidebar
   /** The threads pinned, in their order, as the app setting has them (listed or not). */
@@ -125,6 +127,15 @@ export const useMachines = () => useShellState().machines
 export const useThreads = (machine: string) => useShellState().threads[machine]
 /** Every machine's threads, by machine id. */
 export const useAllThreads = () => useShellState().threads
+/**
+ * (API ^5.50) Every connected machine's projects (the `projects` value), by machine id: undefined until heard; none on
+ * a machine from before projects.
+ */
+export function useAllProjects(): Record<string, readonly ProjectInfo[] | undefined> {
+  const { machines, projectLists } = useShellState()
+  return useMemo(() => Object.fromEntries(machines.filter((m) => m.state === 'connected')
+    .map((m) => [m.id, has(m, 'projects') ? projectLists[m.id] : []])), [machines, projectLists])
+}
 /** A machine's threads that no list shows (extensions' own, like Ego's). */
 export const useHidden = (machine: string) => useShellState().hiddenAll[machine]
 /** Each machine's providers that rejected its credentials, by machine. */
@@ -393,7 +404,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const exists = (p: Place) => 'settings' in p || ('space' in p ? Boolean(spaceFor(registry, p.space))
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
-    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, projects, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
+    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, projects, projectLists, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
     section, sections: sectionList, lastSidebar: sectionState.sidebar && sectionList.some((s) => s.id === sectionState.sidebar) ? sectionState.sidebar : sectionList[0]?.id,
     showSection: (id) => { setSettingsOpen(false); setNewThread(undefined); setSections((state) => toSection(state, id, sectionList)) },
     canBack: Boolean(step(history, -1, place, exists)),
@@ -447,7 +458,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSidebarOpen(next.open)
       setSidebarShownTight(next.shownTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, projects, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, history, threadSheet, sectionState, sectionList, space, docked, spaceAgent, spaceTitles, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, projects, projectLists, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, history, threadSheet, sectionState, sectionList, space, docked, spaceAgent, spaceTitles, registry.version])
   return (
     <Context.Provider value={value}>
       {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}

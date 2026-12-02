@@ -9,7 +9,8 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import type { NewProjectStart, NewThreadStart, Selection } from './state.tsx'
 import type { SpaceAt } from './history.ts'
-import { threadBeside, type Project, type Sidebar } from './projects.ts'
+import { stepBeside, threadBeside, type Project, type Sidebar } from './projects.ts'
+import type { SidebarSteps } from './extension-api.ts'
 import { isPinned, pinAt, PINS, pinsOf, unpin, type Pin } from './pins.ts'
 import { focusBeside, focusColumn, focusPrompt, focusThread } from './focus.ts'
 import { scrollHalfPage } from './scroll.ts'
@@ -55,6 +56,8 @@ export type WindowContext = {
   projects: Project[]
   /** What the sidebar lists, top to bottom: the pinned threads, then the projects with the rest. */
   sidebar: Sidebar
+  /** What the window's sidebar steps through (its view's `useSteps`), if it says: else the Threads list's order (`sidebar`). */
+  steps: SidebarSteps | undefined
   lastThread: Record<string, string>
   /** Fold sections or threads in the sidebar, by key (projects.ts's `fold`), or unfold them. */
   fold(keys: readonly string[], folded: boolean): void
@@ -234,7 +237,8 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     when: (c) => c.railTabs().length > i,
     run: (_p, c) => c.railTabs()[i]?.open(),
   })),
-  // Through every thread, in the sidebar's order, across projects; and between projects, at the thread last shown in each.
+  // Through the threads the window's sidebar lists, as it shows them (Threads': every thread, across projects); and
+  // between projects, at the thread last shown in each.
   defineWindowAction({ id: 'thread.next', title: 'Next thread', keys: 'mod+shift+]', run: (_p, c) => stepThread(c, 1) }),
   defineWindowAction({ id: 'thread.previous', title: 'Previous thread', keys: 'mod+shift+[', run: (_p, c) => stepThread(c, -1) }),
   defineWindowAction({ id: 'project.next', title: 'Next project', run: (_p, c) => stepProject(c, 1) }),
@@ -432,8 +436,9 @@ function pinOf(c: WindowContext, { machine, thread }: { machine?: string; thread
   return at
 }
 
+/** The thread `by` from the selected one in the window's sidebar, as it shows them. */
 function stepThread(c: WindowContext, by: number) {
-  const next = threadBeside(c.sidebar, c.selection, by)
+  const next = c.steps ? stepBeside(c.steps, c.selection, by) : threadBeside(c.sidebar, c.selection, by)
   if (next) c.select(next)
 }
 

@@ -4,7 +4,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { keep, projectRows, shown, toneOf, usedFolders, type Source } from '../src/model.ts'
+import { keep, projectRows, shown, shownOthers, sidebarSteps, toneOf, usedFolders, type Source } from '../src/model.ts'
 
 const project = (id: string, name: string, createdAt: number, settings: Project['settings'] = {}, path = `/dev/${id}`): Project =>
   ({ id, name, settings, createdAt, updatedAt: createdAt, paths: [path] })
@@ -56,6 +56,31 @@ it('falls back from a named lead that is gone', () => {
   expect(projectRows(sources, undefined, 'created').rows[0]!.lead?.thread.id).toBe('l')
   const none: Source[] = [{ machine: local, projects: [project('site', 'Site', 1)], threads: [t('plain', { in: 'site' })] }]
   expect(projectRows(none, undefined, 'created').rows[0]!.lead).toBeUndefined()
+})
+
+it('steps through the leads and the open project\'s threads as shown; a lane stands under its lead', () => {
+  const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 2, { leadThread: 'site-lead' }), project('app', 'App', 1), project('tuna', 'Tuna', 0, { leadThread: 'tuna-lead' })], threads: [
+    t('site-lead', { in: 'site' }), t('lane', { in: 'site', parent: 'site-lead' }),
+    ...[1, 2, 3, 4, 5].map((n) => t(`other${n}`, { in: 'site', activeAt: 10 - n })),
+    t('app-plain', { in: 'app' }),
+    t('tuna-lead', { in: 'tuna' }),
+  ] }]
+  const ids = (steps: { threads: { thread: string }[]; at?: number }) => [steps.threads.map((s) => s.thread), steps.at]
+  const on = (thread: string) => ({ machine: 'local', thread })
+  const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
+  // Nothing open: the leads (App has none: its row starts one, not a step); its plain thread isn't shown.
+  expect(ids(sidebarSteps(rows(), undefined, undefined))).toEqual([['site-lead', 'tuna-lead'], undefined])
+  // Site open: its first three others under its lead, or all of them shown.
+  expect(ids(sidebarSteps(rows(on('site-lead')), undefined, on('site-lead')))).toEqual([['site-lead', 'other1', 'other2', 'other3', 'tuna-lead'], undefined])
+  expect(sidebarSteps(rows(on('site-lead')), 'site', on('site-lead')).threads).toHaveLength(7)
+  // One past the first three, selected, shows (and is stepped from) where it is.
+  const fifth = rows(on('other5'))[0]!
+  expect(shownOthers(fifth, false, on('other5')).map((o) => o.thread.id)).toEqual(['other1', 'other2', 'other3', 'other5'])
+  expect(ids(sidebarSteps(rows(on('other5')), undefined, on('other5')))).toEqual([['site-lead', 'other1', 'other2', 'other3', 'other5', 'tuna-lead'], undefined])
+  // A lane: under its lead.
+  expect(ids(sidebarSteps(rows(on('lane')), undefined, on('lane')))).toEqual([['site-lead', 'other1', 'other2', 'other3', 'tuna-lead'], 0])
+  // An open project without a lead: its threads, nothing to stand under.
+  expect(ids(sidebarSteps(rows(on('app-plain')), undefined, on('app-plain')))).toEqual([['site-lead', 'app-plain', 'tuna-lead'], undefined])
 })
 
 it('offers the folders threads outside any project ran in, newest first, once each', () => {

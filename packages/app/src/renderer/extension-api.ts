@@ -108,6 +108,14 @@ export type ViewProps<C extends ViewContext = ViewContext> = C extends 'thread'
 export type SidebarRailProps = { open: boolean; sidebarHidden: boolean; show(open?: boolean): void }
 
 /**
+ * What a sidebar steps through (`View.useSteps`): the threads its rows go to, top to bottom as it shows them now (a row
+ * that starts something rather than showing a thread, or one out of sight, left out). `at`: where the selected thread
+ * stands when it isn't listed itself, the index of the one it's under (a project's lane, drawn as part of its lead's
+ * row): down goes past that one, up to it.
+ */
+export type SidebarSteps = { threads: readonly Selection[]; at?: number }
+
+/**
  * A view: UI an extension offers, which the layout puts in places. `fits` says which places it can be
  * drawn in; `default` where it goes unless the user's layout says otherwise (none: offered, not placed).
  */
@@ -138,6 +146,13 @@ export type View<C extends ViewContext = ViewContext> = {
   menuItem?: ComponentType<ViewProps<C>>
   /** As a `sidebar`: what it draws in the rail instead of a button with its icon (the sidebar hidden, a list as dots, say). */
   railButton?: ComponentType<SidebarRailProps>
+  /**
+   * (API ^5.50) As a `sidebar`: what ⌘⇧] and ⌘⇧[ step through while it's the window's sidebar (shown or hidden), the
+   * threads it lists as it shows them (`SidebarSteps`). A hook, drawn for as long as it's the window's sidebar (it may
+   * use any other); work the list out with what draws the sidebar, so the two can't differ. Unset: the Threads list's
+   * order.
+   */
+  useSteps?: () => SidebarSteps | undefined
   /**
    * In the rail: the action pressing its button runs (Ego's: open its thread). ⌘1–⌘9 go to the rail's buttons as they
    * stand (the sidebars' among them): this one's number runs it, offered only while the action is; with none, its

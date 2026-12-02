@@ -102,6 +102,40 @@ it("opens a project's lead with the board beside, its other threads under it; st
   expect(m.calls.find((c) => c.params?.id === START_LEAD)?.params.params).toEqual({ id: 'field' })
 })
 
+it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden; Threads by its own order', async () => {
+  await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  const titled: Record<string, string> = { 'site-lead': 'Ship the site', 'tuna-lead': 'Combo mode' }
+  const step = async (keys: string, to: string) => {
+    await ui!.press(keys)
+    await ui!.until(() => title().includes(titled[to] ?? to), `${keys} to ${to}`)
+  }
+  // From a thread it doesn't list, the first lead; then down the open project's others; past "N more", to the next lead.
+  await step('mod+shift+]', 'site-lead')
+  await step('mod+shift+]', 'Earlier 1')
+  await step('mod+shift+]', 'Earlier 2')
+  await step('mod+shift+]', 'Earlier 3')
+  await step('mod+shift+]', 'tuna-lead')
+  await step('mod+shift+]', 'site-lead')
+  await step('mod+shift+[', 'tuna-lead')
+  // From a lane (the board's), up to its lead, down past it.
+  await ui!.select({ thread: 'lane-a' })
+  await step('mod+shift+]', 'Earlier 1')
+  await ui!.select({ thread: 'lane-a' })
+  await step('mod+shift+[', 'site-lead')
+  // Hidden, the same.
+  await ui!.press('mod+/')
+  await ui!.until(() => !shownSidebar(), 'the sidebar hidden')
+  await step('mod+shift+[', 'tuna-lead')
+  await ui!.press('mod+/')
+  await ui!.until(() => shownSidebar() === LIST, 'the sidebar shown')
+  // Threads: its own order, every thread (Projects goes from Earlier 3 to Tuna's lead).
+  rail('Threads').click()
+  await ui!.until(() => shownSidebar() === 'threads.list', 'Threads')
+  await ui!.select({ thread: 'Earlier 3' })
+  await step('mod+shift+]', 'Earlier 4')
+})
+
 it('goes to Threads from the foot', async () => {
   await mount()
   await ui!.until(() => Boolean($('.psb-foot__button')), 'the foot')

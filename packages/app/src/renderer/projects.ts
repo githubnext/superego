@@ -1,6 +1,7 @@
 // Projects: what holds threads. A project is a repository (its main checkout) or a folder on a machine, and
 // holds the threads started there, worktrees and all. The machine is a fact about the project, not a level above it.
-// One order for every place that walks them (the sidebar, its rail, the navigator, ⌘⇧[ and ⌘⇧]): the rows the sidebar
+// One order for every place that walks them (the sidebar, its rail, the navigator, and ⌘⇧[ and ⌘⇧] while no other
+// sidebar says its own steps: `View.useSteps`, `stepBeside`): the rows the sidebar
 // shows, top to bottom, whether it's open or not; pinned threads first (see pins.ts), then each project's (its pinned
 // at its top, again). The sidebar's sections (Pinned, each project) and the threads with others under them fold, as
 // the window was left (`folded`); ⌘⇧[ and ⌘⇧] go down the rows still shown, the selected one always among them. The
@@ -13,6 +14,7 @@ import { rollup, unreadThreads, type Status, type ThreadInfo } from '@superego/p
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useAppSetting } from './client.ts'
 import type { Pin } from './pins.ts'
+import type { SidebarSteps } from './extension-api.ts'
 
 /** Newest first (`created`): threads by when they were started, projects by their first thread; or alphabetical. */
 export type Sort = 'created' | 'name'
@@ -292,10 +294,23 @@ export function freeze(frozen: Project[], live: Project[]): Project[] {
  * the first or the last.
  */
 export function threadBeside(sidebar: Sidebar, from: { machine: string; thread: string } | undefined, by: number) {
-  const order = sidebarOrder(sidebar, from)
-  if (!order.length) return undefined
-  const at = order.findIndex((o) => o.machine === from?.machine && o.thread === from.thread)
-  return order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]
+  return stepBeside({ threads: sidebarOrder(sidebar, from) }, from, by)
+}
+
+/**
+ * The thread `by` from `from` in a sidebar's steps (a view's `useSteps`, or the Threads list's `sidebarOrder`), around
+ * at the ends. From a thread not listed: from the one it's under (`steps.at`), down goes past it and up to it; else,
+ * as from nothing, the first or the last.
+ */
+export function stepBeside(steps: SidebarSteps, from: { machine: string; thread: string } | undefined, by: number) {
+  const order = steps.threads
+  const n = order.length
+  if (!n) return undefined
+  const at = order.findIndex((o) => isAt(from, o.machine, o.thread))
+  if (at >= 0) return order[(((at + by) % n) + n) % n]
+  const under = steps.at !== undefined && steps.at >= 0 && steps.at < n ? steps.at : undefined
+  if (under !== undefined) return order[(((under + (by > 0 ? by : by + 1)) % n) + n) % n]
+  return order[by > 0 ? 0 : n - 1]
 }
 
 /** The projects as the sidebar orders them, and that order's name (it changes as the sort or the grouping does). */

@@ -145,6 +145,21 @@ goes beside the thread or in a pane.
 (`superego.dispatch`). Both throw for an id that isn't one of the window's sections: the user may have laid that view
 elsewhere, so catch it and say so.
 
+(API ^5.50) ⌘⇧] and ⌘⇧[ go down and up the window's sidebar, shown or hidden, as it shows its threads. A sidebar that
+lists them its own way says what to step through with `useSteps`, a hook drawn for as long as it's the window's sidebar:
+`{ threads, at? }`, the `{ machine, thread }` its rows go to, top to bottom as shown (a row that starts something, or
+one out of sight, left out); `at`, the index of the one the selected thread is under when it isn't listed itself (a
+lane drawn as part of its lead's row): down goes past that one, up to it. Work it out with what draws the list, so the
+two can't differ (the Projects sidebar's `sidebarSteps`). Without it, the steps follow the Threads list.
+
+<!-- check: ui; import { useMemo } from 'react'; declare const Mine: (props: ViewProps<'window'>) => null, useMyRows: () => { machine: string; id: string }[] -->
+```ts
+superego.view('mine.list', { title: 'Mine', context: 'window', fits: ['sidebar'], component: Mine, useSteps: () => {
+  const rows = useMyRows() // what Mine draws, too
+  return useMemo(() => ({ threads: rows.map((r) => ({ machine: r.machine, thread: r.id })) }), [rows])
+} })
+```
+
 ### Pane widths
 
 Beside its panes, the thread and each pane start at half the row's room, no wider than 760px and no narrower than 640
@@ -370,6 +385,7 @@ all, not only its profile's.
 |---|---|
 | `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
+| `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: every connected machine's projects ([Projects](#projects)); `undefined` until heard |
 | `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: the project its folder is a path of) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
 | `useSelection()` | `{ selection, select, machine, thread }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)` |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …) |
@@ -518,7 +534,8 @@ superego.on('project.created', ({ first }) => {
 ## Projects
 
 (API ^5.48) A project is a core noun ([cli.md](cli.md#projects)). Read a machine's with `useValue(machine,
-PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …); a thread's is `thread.project`.
+PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), or every machine's with `useAllProjects()`
+(API ^5.50); a thread's is `thread.project`.
 
 - **Its icon:** `<ProjectIcon machine={machine.id} project={project} size={14} />` draws any of the three kinds: an
   emoji, one of [Phosphor's](https://phosphoricons.com) icons by its name (`rocket-launch`: the whole set, each loaded as

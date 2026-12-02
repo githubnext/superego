@@ -5,36 +5,41 @@
 // you" and "has news" stay said until the project is opened, as unread does. A row opens the project's lead with
 // Lead's board beside it, and starts one where there's none. Lanes aren't listed: they're the board's. The open
 // project's other threads sit under it, a step in, three at most and "N more". + is New project; the foot, kept in
-// view, counts the threads outside any project and goes to Threads. Before any project: what one is, New project,
+// view, counts the threads outside any project and goes to Threads. ⌘⇧] and ⌘⇧[ go down and up it as shown: the leads,
+// and the open project's threads under it. Before any project: what one is, New project,
 // and the folders you've used, each to make a project of. The first project made brings the sidebar up.
 import { useEffect, useMemo, useState } from 'react'
 import {
-  defineUiExtension, ProjectIcon, useAllThreads, useDispatch, useLocalState, useMachines, useSelection, useShell,
-  useThreadAsks, useValue, type MachineEntry,
+  defineUiExtension, ProjectIcon, useAllProjects, useAllThreads, useDispatch, useLocalState, useMachines, useSelection, useShell,
+  useThreadAsks, useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
-import { PROJECTS, type Project, type ThreadInfo } from '@superego/protocol'
+import type { ThreadInfo } from '@superego/protocol'
 import {
   ArrowRightIcon, Button, ChatsIcon, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, LaptopIcon, List, ListItem, Menu,
   PlusIcon, type GlyphShape,
 } from '@superego/ui'
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LIST, START_LEAD } from './shared.ts'
 import {
-  ago, homely, keep, projectRows, shown, toneOf, usedFolders, type At, type BoardSays, type Kept, type ProjectRow,
-  type Sort, type Source, type Tone, type Word,
+  ago, homely, keep, projectRows, shown, shownOthers, sidebarSteps, toneOf, usedFolders, type At, type BoardSays, type Kept,
+  type ProjectRow, type Sort, type Source, type Tone, type Word,
 } from './model.ts'
 import './styles.css'
 
 /** The Threads sidebar, which the foot goes to. */
 const THREADS = 'threads.list'
-/** The other threads an open project shows before "N more". */
-const OTHERS = 3
+
+/** The order (the ··· menu), for every window; and the open project showing all its other threads, not just a few. */
+let sortStore: Store<Sort>
+let moreStore: Store<string | null>
 
 export default defineUiExtension({
   ...about,
   setup(superego) {
+    sortStore = superego.store<Sort>('sort', 'created', { persist: true, shared: true })
+    moreStore = superego.store<string | null>('more', null)
     superego.view(LIST, {
       title: 'Projects', icon: FolderSimpleIcon, context: 'window', fits: ['sidebar'], default: 'sidebar',
-      component: ProjectsSidebar,
+      component: ProjectsSidebar, useSteps,
     })
     // The first project made (here or on another machine, in any window): the sidebar comes up.
     superego.on('project.created', ({ first }) => {
@@ -43,52 +48,56 @@ export default defineUiExtension({
   },
 })
 
-/** Each connected machine's projects (the core's `projects` value), by machine id: undefined until heard. */
-function useMachineProjects(machines: readonly MachineEntry[]) {
-  const [heard, setHeard] = useState<Record<string, readonly Project[] | undefined>>({})
-  const report = (machine: string, projects: readonly Project[] | undefined) =>
-    setHeard((was) => was[machine] === projects ? was : { ...was, [machine]: projects })
-  const watchers = machines.map((machine) => <ProjectsOf key={machine.id} machine={machine} report={report} />)
-  return { heard, watchers }
-}
-
-/** Watches one machine's projects for `useMachineProjects`. A machine without projects (an older one) has none. */
-function ProjectsOf({ machine, report }: { machine: MachineEntry; report(machine: string, projects: readonly Project[] | undefined): void }) {
-  const value = useValue<Project[]>(machine, PROJECTS)
-  useEffect(() => report(machine.id, value === null ? [] : Array.isArray(value) ? value : undefined), [value])
-  return null
-}
-
 /** What every part of the sidebar reads: the machines' projects and threads, as sources for the model. */
 function useSources() {
-  const machines = useMachines().filter((m) => m.state === 'connected')
-  const { heard, watchers } = useMachineProjects(machines)
+  const machines = useMachines()
+  const projects = useAllProjects()
   const threads = useAllThreads()
-  const sources: Source[] = machines.map((machine) => ({ machine, projects: heard[machine.id], threads: threads[machine.id] }))
-  const ready = machines.some((m) => m.id === 'local') && heard.local !== undefined
-  return { sources, watchers, ready }
+  const sources = useMemo(() => machines.filter((m) => m.state === 'connected')
+    .map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] })), [machines, projects, threads])
+  const ready = projects.local !== undefined
+  return { sources, ready }
+}
+
+/**
+ * The rows as the sidebar shows them, and which project shows all its other threads (`more`): one source for the list
+ * drawn and for what ⌘⇧[ and ⌘⇧] step through. Another project opened, the one showing all of them folds back.
+ */
+function useRows() {
+  const { sources, ready } = useSources()
+  const { selection } = useSelection()
+  const sort = sortStore.use()
+  const more = moreStore.use() ?? undefined
+  const { rows, outside } = useMemo(() => projectRows(sources, selection, sort), [sources, selection?.machine, selection?.thread, sort])
+  const open = rows.find((row) => row.open)?.id
+  useEffect(() => { if (more !== undefined && more !== open) moreStore.set(null) }, [open, more])
+  return { sources, ready, rows, outside, more }
+}
+
+/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: the leads, and the open project's threads shown. */
+function useSteps(): SidebarSteps {
+  const { rows, more } = useRows()
+  const { selection } = useSelection()
+  return useMemo(() => sidebarSteps(rows, more, selection), [rows, more, selection?.machine, selection?.thread])
 }
 
 function ProjectsSidebar() {
-  const { sources, watchers, ready } = useSources()
-  const { selection } = useSelection()
-  const [sort, setSort] = useLocalState<Sort>('projects-sidebar.sort', 'created', { shared: true })
+  const { sources, ready, rows, outside, more } = useRows()
+  const sort = sortStore.use()
   const [kept, setKept] = useLocalState<Kept>('projects-sidebar.kept', {}, { shared: true })
   const [problem, setProblem] = useState<string>()
-  const { rows, outside } = useMemo(() => projectRows(sources, selection, sort), [sources, selection?.machine, selection?.thread, sort])
   const failed = (doing: string) => (error: unknown) => {
     console.error(`projects-sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
   }
   return (
     <div className="psb" data-focus-scope>
-      {watchers}
-      <Head sort={sort} onSort={setSort} />
+      <Head sort={sort} onSort={(next) => sortStore.set(next)} />
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
       {!ready ? null : rows.length === 0 ? <Empty sources={sources} /> : (
         <List className="psb-list">
           {rows.map((row) => (
-            <Row key={row.id} row={row} kept={kept[row.id]} failed={failed} onSaid={(tone) => setKept((was) => keep(was, row.id, row.open, tone))} />
+            <Row key={row.id} row={row} more={more === row.id} kept={kept[row.id]} failed={failed} onSaid={(tone) => setKept((was) => keep(was, row.id, row.open, tone))} />
           ))}
         </List>
       )}
@@ -124,7 +133,7 @@ function Head({ sort, onSort }: { sort: Sort; onSort(sort: Sort): void }) {
   )
 }
 
-type RowProps = { row: ProjectRow; kept: Kept[string] | undefined; failed(doing: string): (error: unknown) => void; onSaid(tone: Tone): void }
+type RowProps = { row: ProjectRow; more: boolean; kept: Kept[string] | undefined; failed(doing: string): (error: unknown) => void; onSaid(tone: Tone): void }
 
 /** A project's row: with a lead, what it says; without, "no lead yet". */
 function Row(props: RowProps) {
@@ -145,10 +154,9 @@ function LedRow(props: RowProps & { lead: At }) {
 const SHAPE: Partial<Record<Tone, GlyphShape>> = { blocked: 'question', working: 'working', done: 'done' }
 
 /** The two lines, and under the open project its other threads. */
-function ProjectLines({ row, word, failed }: RowProps & { word: Word }) {
+function ProjectLines({ row, more, word, failed }: RowProps & { word: Word }) {
   const { selection, select } = useSelection()
   const dispatch = useDispatch()
-  const [more, setMore] = useState(false)
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
   const lead = row.lead
   const shape = SHAPE[word.tone]
@@ -165,9 +173,8 @@ function ProjectLines({ row, word, failed }: RowProps & { word: Word }) {
     const thread = await dispatch(START_LEAD, { id: row.id }, { machine: home.id, source: 'projects-sidebar' }) as ThreadInfo
     select({ machine: home.id, thread: thread.id })
   }
-  const others = row.open ? (more ? row.others : row.others.slice(0, OTHERS)) : []
-  const hidden = row.open && !more ? row.others.length - others.length : 0
-  useEffect(() => { if (!row.open) setMore(false) }, [row.open])
+  const others = shownOthers(row, more, selection)
+  const hidden = row.open ? row.others.length - others.length : 0
   return (
     <>
       <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''}`} selected={Boolean(lead && lit(lead))}
@@ -194,7 +201,7 @@ function ProjectLines({ row, word, failed }: RowProps & { word: Word }) {
           <span className="psb-other__title">{other.thread.title}</span>
         </ListItem>
       ))}
-      {hidden > 0 && <ListItem className="psb-other psb-more" onClick={() => setMore(true)}>{hidden} more</ListItem>}
+      {hidden > 0 && <ListItem className="psb-other psb-more" onClick={() => moreStore.set(row.id)}>{hidden} more</ListItem>}
     </>
   )
 }

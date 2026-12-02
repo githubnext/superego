@@ -11,7 +11,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, INTERFACE_FONT, KEYMAP, MONO_FONT, TEXT_SIZE, textScale } from '../shared/app-settings.ts'
 import { useThemeStyle } from './themes.tsx'
 import { useSettings, watched } from './client.ts'
-import type { SidebarRailProps, View, ViewProps } from './extension-api.ts'
+import type { SidebarRailProps, SidebarSteps, View, ViewProps } from './extension-api.ts'
 import { scopeOfEntry, useRegistry, whose, type Registry } from './registry.tsx'
 import { shownPanes } from './lookups.ts'
 import { focusSidebar } from './focus.ts'
@@ -97,6 +97,9 @@ export function Shell() {
   // Wide, the rail is a row of tabs with one in front, joined to what's beside it: Settings while it's open; else what's
   // shown alone (a hidden thread, Ego's; a space no sidebar holds, Vault's), no sidebar, no section lit; else the
   // section's sidebar.
+  // What ⌘⇧[ and ⌘⇧] step through: the sidebar's own steps (`useSteps`, drawn by `StepsHost`), while it's the one that said them.
+  const [said, setSaid] = useState<{ view: string; steps: SidebarSteps | undefined }>()
+  const steps = sidebarView?.useSteps && said?.view === sidebarView.id ? said.steps : undefined
   const tab: 'settings' | 'alone' | 'sidebar' = narrow ? 'sidebar' : settings.open ? 'settings' : shownAlone ? 'alone' : 'sidebar'
   // Wide, the sidebar's edge resizes it, and hides it dragged narrow.
   const sidebarEdge = useSidebarEdge()
@@ -177,7 +180,7 @@ export function Shell() {
       const found = allThreads[s.machine]?.find((x) => x.id === s.thread) ?? (s.machine === selection?.machine && s.thread === selection.thread ? thread : undefined)
       return found?.panes ? { ...found, panes: shownPanes(registry, { machine: s.machine, thread: found }) } : found
     },
-    projects, sidebar: rows, lastThread, fold, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
+    projects, sidebar: rows, steps, lastThread, fold, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
     toggleSidebar: () => narrow ? setDrawer((open) => !open) : sidebar.show(),
     focusSidebar: (id) => {
       const view = sidebarViews.find((v) => v.id === id)
@@ -350,6 +353,10 @@ export function Shell() {
       <Slot name="overlay" props={{}} />
       {/* Other threads' asks, for whatever shows them (useThreadAsks). */}
       <WatchedAsks />
+      {/* The sidebar's steps (⌘⇧[ ⌘⇧]), shown or hidden. */}
+      {sidebarView?.useSteps && <Contained key={sidebarView.id} name={whose(sidebarView)} scope={scopeOfEntry(sidebarView)} inline>
+        <StepsHost view={sidebarView.id} use={sidebarView.useSteps} onSteps={setSaid} />
+      </Contained>}
       <LayoutViews />
       <LayoutEditor />
       {inspecting && <InspectLayer where={tab === 'settings' ? undefined : space ? docked : selection ? { machine: selection.machine, thread: selection.thread } : undefined} />}
@@ -411,6 +418,16 @@ function DrawerViewRow({ view }: { view: Registry['views'][number] }) {
         : <ShownText id={`view:${view.id}`} title={view.title} />}
     </OverflowRow>
   )
+}
+
+/** Draws a sidebar's `useSteps` (shown or hidden), and says what it gives: for ⌘⇧[ and ⌘⇧]. */
+function StepsHost({ view, use, onSteps }: { view: string; use: () => SidebarSteps | undefined; onSteps(said: { view: string; steps: SidebarSteps | undefined } | undefined): void }) {
+  const steps = use()
+  // Said again only when they change, not each time the hook answers a list of its own.
+  const same = JSON.stringify(steps ?? null)
+  useEffect(() => { onSteps({ view, steps }) }, [view, same])
+  useEffect(() => () => onSteps(undefined), [view])
+  return null
 }
 
 /** The open sidebar's view: a window's view (a thread's goes in the thread's places: a sidebar is a section's, whatever thread it shows). */

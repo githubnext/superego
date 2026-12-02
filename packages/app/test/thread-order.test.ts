@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Status, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../src/shared/bridge.ts'
-import { fold, freeze, groupProjects, pinnedFirst, shownRows, sidebarOrder, stillFolded, threadBeside, wayTo, type Project } from '../src/renderer/projects.ts'
+import { fold, freeze, groupProjects, pinnedFirst, shownRows, sidebarOrder, stepBeside, stillFolded, threadBeside, wayTo, type Project } from '../src/renderer/projects.ts'
 
 const machine = (id: string): MachineEntry => ({ id, label: id === 'local' ? 'This computer' : 'Build box', state: 'connected' })
 const thread = (id: string, root: string, createdAt: number, more: Partial<ThreadInfo> = {}): ThreadInfo =>
@@ -110,6 +110,22 @@ it('steps past what is folded, but from the selected thread under a fold', () =>
   expect(threadBeside(sidebar, { machine: 'local', thread: 'grandchild' }, 1)).toEqual({ machine: 'local', thread: 'site' })
   expect(threadBeside(sidebar, { machine: 'local', thread: 'grandchild' }, -1)).toEqual({ machine: 'local', thread: 'parent' })
   expect(threadBeside(sidebar, { machine: 'local', thread: 'solo' }, -1)).toEqual({ machine: 'local', thread: 'stray' })
+})
+
+it("steps through a sidebar's own steps, around at the ends; from a thread under one, past it or up to it", () => {
+  const at = (thread: string) => ({ machine: 'local', thread })
+  const steps = { threads: ['a', 'b', 'c'].map(at) }
+  expect(stepBeside(steps, at('a'), 1)).toEqual(at('b'))
+  expect(stepBeside(steps, at('c'), 1)).toEqual(at('a'))
+  expect(stepBeside(steps, at('a'), -1)).toEqual(at('c'))
+  // From nothing, or one not listed: the first or the last.
+  expect(stepBeside(steps, undefined, 1)).toEqual(at('a'))
+  expect(stepBeside(steps, at('lane'), -1)).toEqual(at('c'))
+  // Under b (a lane of its row): down past it, up to it.
+  expect(stepBeside({ ...steps, at: 1 }, at('lane'), 1)).toEqual(at('c'))
+  expect(stepBeside({ ...steps, at: 1 }, at('lane'), -1)).toEqual(at('b'))
+  expect(stepBeside({ ...steps, at: 2 }, at('lane'), 1)).toEqual(at('a'))
+  expect(stepBeside({ threads: [] }, at('a'), 1)).toBeUndefined()
 })
 
 it('unfolds the way to a thread: its project and the threads above it, or Pinned for a pinned one', () => {
