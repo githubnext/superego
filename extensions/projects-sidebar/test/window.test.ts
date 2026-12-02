@@ -114,7 +114,8 @@ it('says what a project is before there is one, and makes one of a folder used',
   await ui!.until(() => Boolean($('.psb-empty')), 'the empty state')
   expect($('.psb-empty p')?.textContent).toContain('A project is a folder with a lead')
   const folder = $('.psb-folder')!
-  expect(folder.textContent).toContain('~/scratch')
+  expect(folder.querySelector('.psb-folder__name')?.textContent).toBe('scratch')
+  expect(folder.querySelector('.psb-folder__where')?.textContent).toBe('~')
   folder.click()
   await ui!.until(() => m.calls.some((c) => c.params?.id === 'project.create'), 'made a project')
   expect(m.calls.find((c) => c.params?.id === 'project.create')?.params.params).toEqual({ path: '/Users/me/scratch' })

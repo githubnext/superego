@@ -215,7 +215,8 @@ function Empty({ sources, failed }: { sources: readonly Source[]; failed(doing: 
             {folders.map((folder) => (
               <ListItem key={`${folder.machine}/${folder.path}`} className="psb-folder" title={folder.path}
                 leading={<FolderSimpleIcon size={14} aria-hidden />} trailing="Make it a project" onClick={() => make(folder)}>
-                {homely(folder.path)}
+                <span className="psb-folder__name">{folder.path.split('/').filter(Boolean).at(-1) ?? folder.path}</span>
+                <em className="psb-folder__where">{homely(folder.path.replace(/\/[^/]*\/?$/, '') || '/')}</em>
               </ListItem>
             ))}
           </List>

@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' General, Appearance and Hotkeys (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -93,6 +93,9 @@
 #   making it a project and picking its own, and New thread there; light and dark.
 # - `projects`: the sidebar's headings with each kind of project icon (an image, an emoji, a named icon, a folder's), and
 #   New project from a folder's Make it a project: an icon named, a name Phosphor lacks, an emoji; light and dark.
+# - `projects-sidebar`: the Projects sidebar before any project (the folders used), then six projects and their leads
+#   (needs you, lanes working, has news, quiet, none): the window with Ledger's lead and board open, the sidebar alone,
+#   and its foot pressed (Threads); light and dark (projects-sidebar.mjs).
 # - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page
 #   open, Threads again as it was, a rail button's board alone; one button lit in each, light and dark.
 set -e
@@ -101,7 +104,7 @@ cd "$(dirname "$0")/.."
 # seconds), and builds the app first if its sources changed.
 [ "$SUPEREGO_CHECK_COMMAND" = test/look.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SHOWCASE_TIMEOUT=480 test/look.sh "$@"
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -148,6 +151,11 @@ fi
 if [ "$2" = lead ]; then
   node test/showcase/lead.mjs "$SUPEREGO_HOME/lead-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/lead-turns.jsonl"
+fi
+# `projects-sidebar`: the lead scene's turns, and the other projects' leads'.
+if [ "$2" = projects-sidebar ]; then
+  node test/showcase/projects-sidebar.mjs "$SUPEREGO_HOME/projects-sidebar-turns.jsonl"
+  export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/projects-sidebar-turns.jsonl"
 fi
 # `processes`: the project's scripts, a process an earlier daemon left (lost as this one starts), the thread's turns;
 # zsh without the user's own startup files, so what a process prints is the scene's.

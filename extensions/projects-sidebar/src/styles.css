@@ -50,10 +50,14 @@
 .psb-empty__label { margin: 0 0 4px; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 .psb-empty .superego-list-item { margin-left: -5px; padding-left: 5px; font-size: var(--superego-text-sm); }
 .psb-folder .superego-list-item__leading { display: grid; color: var(--superego-faint); }
-.psb-folder .superego-list-item__body { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.psb-folder .superego-list-item__trailing { flex: none; font-size: var(--superego-text-xs); color: var(--superego-accent); opacity: 0; }
-.psb-folder:is(:hover, :focus-visible) .superego-list-item__trailing { opacity: 1; }
-@media (hover: none) { .psb-folder .superego-list-item__trailing { opacity: 1; } }
+/* A folder: its name, then where it is, faint, cut short first; pointed at, Make it a project in its place. */
+.psb-folder .superego-list-item__body { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.psb-folder__name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.psb-folder__where { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-style: normal; font-size: var(--superego-text-xs); color: var(--superego-faint); }
+.psb-folder .superego-list-item__trailing { display: none; flex: none; font-size: var(--superego-text-xs); color: var(--superego-accent); }
+.psb-folder:is(:hover, :focus-visible) .superego-list-item__trailing { display: inline; }
+.psb-folder:is(:hover, :focus-visible) .psb-folder__where { display: none; }
+@media (hover: none) { .psb-folder .superego-list-item__trailing { display: inline; } .psb-folder .psb-folder__where { display: none; } }
 
 /* The foot: a quiet line at the end of the sidebar, kept in sight; pointed at, an arrow says where it goes. */
 .psb-foot { position: sticky; bottom: -18px; margin: auto -10px -18px -6px; padding: 8px 10px 12px 6px; background: linear-gradient(to bottom, transparent, var(--on, var(--superego-ground)) 10px); }
