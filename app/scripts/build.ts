@@ -15,8 +15,8 @@ const out = join(app, 'out')
 const STAMP = join(out, '.build-stamp')
 
 const sources = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
-  'app/src', 'app/electron.vite.config.ts', 'app/superego.config.ts', 'app/package.json', 'packages', 'extensions',
-  ':!packages/*/test', ':!extensions/*/test', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json')
+  'app/src', 'app/electron.vite.config.ts', 'app/superego.config.ts', 'app/package.json', 'packages', 'extensions', 'profiles',
+  ':!packages/*/test', ':!extensions/*/test', ':!profiles/*/test', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json')
   .split('\0').filter((path) => path && existsSync(join(root, path)))
 const hash = createHash('sha256')
 for (const path of [...sources, 'node_modules/.pnpm/lock.yaml'].sort()) {

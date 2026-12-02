@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|thread-messages]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|thread-messages]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' General, Appearance and Hotkeys (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -36,8 +36,8 @@
 # - `dialogs`: the palette, ⌘L (archived threads too), the pane picker and ⌘N's fields.
 # - `machines`: the sidebar with three machines' projects, each named in its colour; Settings → Machines with two other
 #   machines, one behind and needing a service, wide and narrow, a row's menu and its colour's swatches.
-# - `staff`: a lead on the chief-of-staff profile at work, its children, its board and its question (the public site's
-#   hero).
+# - `lead`: a thread on Superego's Lead profile at work, its lanes, its board and its question, light and dark (the
+#   public site's hero).
 # - `picker`: Select element in the Browser pane: the page in pick mode, the element picked in its card, its chip in the composer.
 # - `keptpage`: an editor and a Browser pane's page scrolled partly under the thread kept in view (a still of it, under the thread),
 #   beside it (the page itself, with the focus), maximized, and in front of a stack: the page an inset, rounded sheet in
@@ -99,7 +99,7 @@ cd "$(dirname "$0")/.."
 # seconds), and builds the app first if its sources changed.
 [ "$SUPEREGO_CHECK_COMMAND" = test/look.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SHOWCASE_TIMEOUT=480 test/look.sh "$@"
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|staff|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|thread-messages]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|thread-messages]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -142,12 +142,10 @@ EOF
   echo "export default { agent: 'claude-agent', claudeAgent: { permissionMode: 'default' } }" > "$SUPEREGO_HOME/profiles/claude/profile.ts"
   export SUPEREGO_CLAUDE="$SUPEREGO_HOME/bin/claude"
 fi
-# `staff`: the chief-of-staff profile as one of this home's own (test/showcase/profiles), and its scene's turns.
-if [ "$2" = staff ]; then
-  cp -R test/showcase/profiles "$SUPEREGO_HOME/profiles"
-  rm "$SUPEREGO_HOME/profiles/README.md"
-  node test/showcase/staff.mjs "$SUPEREGO_HOME/staff-turns.jsonl"
-  export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/staff-turns.jsonl"
+# `lead`: its scene's turns (Lead itself is the app's own).
+if [ "$2" = lead ]; then
+  node test/showcase/lead.mjs "$SUPEREGO_HOME/lead-turns.jsonl"
+  export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/lead-turns.jsonl"
 fi
 # `processes`: the project's scripts, a process an earlier daemon left (lost as this one starts), the thread's turns;
 # zsh without the user's own startup files, so what a process prints is the scene's.

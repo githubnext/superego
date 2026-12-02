@@ -38,10 +38,18 @@ const slots = Number(process.env.SUPEREGO_CHECK_SLOTS ?? 2)
 const maxWorkers = slots > 0 ? Math.max(1, Math.floor(availableParallelism() / slots)) : undefined
 
 const SDK_SHIM = fileURLToPath(new URL('./packages/daemon/src/sdk-shim.ts', import.meta.url))
+const sdk = (path: string) => fileURLToPath(new URL(`./packages/sdk/src/${path}`, import.meta.url))
 
 export default defineConfig({
   // Profiles import from 'superego'; under vitest that is the daemon's SDK through a shim (packages/daemon/src/profiles.ts).
-  resolve: { alias: { superego: SDK_SHIM } },
+  // A profile's UI half ('superego/ui') and its tests ('superego/testing', as Superego's own profiles' are) get the SDK's.
+  resolve: {
+    alias: [
+      { find: /^superego\/ui$/, replacement: sdk('ui.ts') },
+      { find: /^superego\/testing$/, replacement: sdk('testing.ts') },
+      { find: /^superego$/, replacement: SDK_SHIM },
+    ],
+  },
   plugins: [{
     // What the daemon's Node hook does for a profile's modules (profiles.ts): their own imports at their versions now,
     // and nothing else but 'superego' (here the shim) and Node's built-ins.

@@ -112,6 +112,19 @@ import { defineProfile } from 'superego'
 export default defineProfile({ extends: 'app:lead', prompt: 'Merge with a rebase onto main.' })
 ```
 
+### Lead
+
+`lead` runs your work through lanes: child threads it starts (in a worktree of their own when they edit code), briefs,
+follows and lands, a few at once. Its **Board** pane (`lead-board`) shows the plan in waves, the decisions it puts to
+you (answered with a number key there), the lanes' own questions, stalls and failures, what each lane is doing, and
+their reports until you dismiss them. Lanes go without the thread tools, so they can't message each other, and land
+their work the way the project's AGENTS.md says.
+
+Its settings are in Settings → Lead: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
+before the lead is told), **Lanes run as** (a profile; empty, the folder's default, unless that's a Lead). Extended,
+it keeps the board and its tools; your profile adds to them (a prompt line on how you land work, your MCP servers, your
+extensions). Its source is the repository's `profiles/lead/`, laid out as any profile is, and a good one to read.
+
 ## Global profiles
 
 `global: true` makes one of your own profiles part of the app:

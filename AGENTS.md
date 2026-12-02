@@ -43,7 +43,7 @@ text matters (output, logs, code, descriptions, paths, errors), with `superego-s
   changed: `pnpm vitest related --run <files>`, or a package's own (`pnpm test packages/cli`).
 - **Before merging:** `pnpm typecheck` and the tests related to what you changed (`pnpm vitest related --run <files>`,
   or the packages you touched). Add `pnpm smoke` when you changed `app/`, `packages/app` or the protocol
-  (`packages/protocol`). The full `pnpm test` runs on main once per batch of merges (the chief of staff's check), not
+  (`packages/protocol`). The full `pnpm test` runs on main once per batch of merges (the lead's check), not
   before every merge; run it yourself only for a change that reaches across many packages (a rename, an API change).
   Run checks with `ELECTRON_RUN_AS_NODE` and `ELECTRON_RENDERER_URL` unset
   (`env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm smoke`): agents started from the dev app inherit them,

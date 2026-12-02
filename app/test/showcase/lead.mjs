@@ -1,9 +1,9 @@
-// The staff scene's script (test/staff.mjs, run by `test/look.sh <dir> staff`): a lead on the chief-of-staff profile
-// (test/showcase/profiles) running a small programme through three children, in the showcase project (ledger). Every
-// turn names the thread it's for (replay.ts's `thread`: text from that thread's first message), so the lead and its
-// children, running at once, each take their own. Tool calls run for real: the children write and commit in their
-// worktrees, one waits on a question, one is still at it (a long `sleep`), and the board shows what the lead's
-// board_plan and board_ask put there, naming the children by id as thread_start's results gave them (`{{thread:…}}`). `node staff.mjs <turns.jsonl>` writes the replay file.
+// The lead scene's script (test/lead.mjs, run by `test/look.sh <dir> lead`): a thread on Superego's Lead profile running
+// a small piece of work through three lanes, in the showcase project (ledger). Every turn names the thread it's for
+// (replay.ts's `thread`: text from that thread's first message), so the lead and its lanes, running at once, each take
+// their own. Tool calls run for real: the lanes write and commit in their worktrees, one waits on a question, one is
+// still at it (a long `sleep`), and the board shows what the lead's board_plan and board_ask put there, naming the lanes
+// by id as lane_start's results gave them (`{{thread:…}}`). `node lead.mjs <turns.jsonl>` writes the replay file.
 import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
@@ -19,7 +19,7 @@ export const LEAD = 'Ship the public site'
 /** The user's request: the lead's first message. */
 export const REQUEST = 'Let\'s give Ledger a public site: a home page, the docs from the README, and a way to publish it on GitHub Pages. Plain HTML, no framework. Run it through threads; I\'m around for decisions.'
 
-/** Each child: its title, its brief, and a phrase from the brief its turns are found by. */
+/** Each lane: its title, its brief, and a phrase from the brief its turns are found by. */
 export const CHILDREN = {
   home: {
     title: 'Home page and layout',
@@ -75,14 +75,14 @@ const docsPages = PAGES.map((page) => `cat > site/docs/${page}.html <<'EOF'
 EOF`).join('\n')
 
 export const turns = [
-  // ── The lead: the request, three children, the board ─────────────────────────────────────────────────────────────
+  // ── The lead: the request, three lanes, the board ─────────────────────────────────────────────────────────────
   turn(lead, [
     thinking('Three parts that don\'t touch each other\'s files: the home page and its stylesheet, the docs pages (which only link the stylesheet), and the publishing setup. One wave, three lanes, each in a worktree. A review pass once they land.'),
     text('Three lanes that don\'t overlap: the home page, the docs, and publishing. Each in a worktree of its own.'),
-    call('thread_start', { title: home.title, prompt: home.prompt, worktree: true }),
+    call('lane_start', { title: home.title, prompt: home.prompt, worktree: true }),
   ]),
-  turn(lead, [call('thread_start', { title: docs.title, prompt: docs.prompt, worktree: true })]),
-  turn(lead, [call('thread_start', { title: deploy.title, prompt: deploy.prompt, worktree: true })]),
+  turn(lead, [call('lane_start', { title: docs.title, prompt: docs.prompt, worktree: true })]),
+  turn(lead, [call('lane_start', { title: deploy.title, prompt: deploy.prompt, worktree: true })]),
   turn(lead, [
     call('board_plan', {
       title: 'Public site',
@@ -97,10 +97,9 @@ export const turns = [
       ],
       about: [`{{thread:${deploy.title}}}`],
     }),
-    call('pane_open', { kind: 'staff-board' }),
-    call('check_in', { minutes: 25, note: 'Look over wave 1' }),
+    call('pane_open', { kind: 'lead-board' }),
   ]),
-  turn(lead, [text('All three are running. The board has the plan, and one question for you when you have a moment: where the site lives. I\'ll look in again in 25 minutes.')]),
+  turn(lead, [text('All three are running. The board has the plan, and one question for you when you have a moment: where the site lives.')]),
   // Both reports, as one message: the docs' finding is the user's to decide before merging.
   turn(lead, [
     text('**Docs from the README** is done, on its branch. **Deploy to GitHub Pages** asks how to publish: it\'s on the board with the domain question.'),

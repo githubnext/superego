@@ -288,7 +288,7 @@ export function build() {
   rmSync(OUT, { recursive: true, force: true })
   mkdirSync(OUT, { recursive: true })
   writeFileSync(join(OUT, 'style.css'), `${appTokens()}\n${readFileSync(join(SITE, 'style.css'), 'utf8')}`)
-  // The window, from `app/test/look.sh <dir> staff` (site/shots.sh makes them).
+  // The window, from `app/test/look.sh <dir> lead` (site/shots.sh makes them).
   for (const shot of ['screenshot-light.webp', 'screenshot-dark.webp']) cpSync(join(SITE, shot), join(OUT, shot))
   // The byline's avatars, from avatars.githubusercontent.com.
   for (const avatar of ['mikker.png', 'githubnext.png']) cpSync(join(SITE, avatar), join(OUT, avatar))

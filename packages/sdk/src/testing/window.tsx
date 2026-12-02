@@ -712,6 +712,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       // The next window fetches its profiles' UI afresh, and keeps no thread or answer of this one's.
       resetProfileUi()
       resetClient()
+      // What that let go of (a shown thread's transcript, kept warm) stops a microtask later: while the DOM is still here.
+      await Promise.resolve()
       if (profile) mountedProfiles.splice(mountedProfiles.lastIndexOf(profile.ref), 1)
       letGoOfDom()
     },
