@@ -55,7 +55,7 @@ type Pending = { key: string; text: string; option?: number; until: number; send
 
 /** What a lane waits on the user for (its oldest ask), lifted to the board: one of these per live lane. */
 function Watch({ machine, child, onChange }: { machine: MachineEntry; child: string; onChange(child: string, ask: Ask | undefined): void }) {
-  const [first] = useThreadAsks(machine, child)
+  const [first] = useThreadAsks(machine.id, child)
   useEffect(() => { onChange(child, first) }, [child, first])
   useEffect(() => () => onChange(child, undefined), [child])
   return null

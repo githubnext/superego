@@ -103,7 +103,7 @@ Superego ships profiles of its own, listed after yours in New thread and Setting
 They run without being allowed, like yours, and are read-only: an app update replaces them, and a thread running one
 moves onto the new version (found again by name).
 
-To change one, make a profile of yours with its name that extends it. Yours then takes its place everywhere (no
+To change one, make a profile of yours with its name that extends it. Yours then takes its place for new threads (no
 shadowing warning) and keeps everything it has, its UI included:
 
 ```ts
@@ -123,7 +123,8 @@ their work the way the project's AGENTS.md says.
 Its settings are in Settings → Lead: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
 before the lead is told), **Lanes run as** (one of your profiles; unpicked, the folder's default, unless that's a Lead). Extended,
 it keeps the board and its tools; your profile adds to them (a prompt line on how you land work, your MCP servers, your
-extensions). Its source is the repository's `profiles/lead/`, laid out as any profile is, and a good one to read.
+extensions). It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
+it in (it moves with each update), and in Superego's repository it's `profiles/lead/`.
 
 ## Global profiles
 

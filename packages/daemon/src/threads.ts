@@ -15,7 +15,7 @@ import { checkoutOf } from './git.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { titleOf } from './names.ts'
 import type { ProfileHost } from './profile-host.ts'
-import { findProfile, profileThere, relocated, whoseProfile, type ProfileRef } from './profiles.ts'
+import { currentRef, findProfile, profileThere, relocated, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, noteRecap, recapOf } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
@@ -69,10 +69,6 @@ export function answeredBy(entries: readonly Pick<EntryRecord, 'kind' | 'data' |
   return undefined
 }
 
-/**
- * A new thread as `startThread` takes it: an extension's attachments are inline (it has no connection to upload on).
- * `from`: the thread whose agent asked, through its shell's command line, when that isn't its parent.
- */
 /** A tool call's states in its round while it runs (not waiting its turn, nor done): parked ones are still in it. */
 const RUNNING = new Set(['running', 'sleeping', 'waiting'])
 /** The arguments that say what a call is on, first found first: a command, a path, a URL, a search, an id, a title. */
@@ -94,6 +90,10 @@ export function subjectOf(args: unknown): string | undefined {
   return line.length > 120 ? `${line.slice(0, 119)}…` : line
 }
 
+/**
+ * A new thread as `startThread` takes it: an extension's attachments are inline (it has no connection to upload on).
+ * `from`: the thread whose agent asked, through its shell's command line, when that isn't its parent.
+ */
 export type ThreadStart = Omit<NewThread, 'attachments'> & { attachments?: Attachment[]; hidden?: string; by?: string; exposure?: Exposure; from?: string }
 
 export function createThreads(host: Host, { harness, extensions, profiles }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost }) {
@@ -152,6 +152,16 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       entry.meta = await conversation.commit(async (tx) => {
         const meta = await tx.doc(ThreadDoc, conversation.id)
         dropStale(meta)
+        return clone(meta)
+      }, context)
+    }
+    // The app's own profile where this build has it, as it's read (archived threads' too): an update moves its folder,
+    // and sweeps the old one away. Found again by name, said nothing of (see rebound).
+    const app = entry.meta.profile?.scope === 'app' ? currentRef(entry.meta.profile, profileSources.roots()) : undefined
+    if (app && app.dir !== entry.meta.profile!.dir) {
+      entry.meta = await conversation.commit(async (tx) => {
+        const meta = await tx.doc(ThreadDoc, conversation.id)
+        if (meta.profile?.scope === 'app') meta.profile = currentRef(meta.profile, profileSources.roots())
         return clone(meta)
       }, context)
     }
@@ -492,7 +502,6 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     }
   }
 
-  /** A thread's newest transcript entries, newest first: none from before it was last cleared. */
   /** The tool call a thread is in now (`threads.activity`): the first of its round running, and what it's on. */
   async function activity(id: string): Promise<ThreadActivity | undefined> {
     const m = await get(id)
@@ -511,6 +520,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     }
     return { tool: slot.name, since }
   }
+  /** A thread's newest transcript entries, newest first: none from before it was last cleared. */
   async function newest(id: string, limit: number) {
     const m = await get(id)
     const { items } = await m.conversation.entries({ order: 'descending' }, limit, undefined, context)

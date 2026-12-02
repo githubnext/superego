@@ -8,8 +8,11 @@ import { importsOf, type ProfileRef, type ProfileUiEntry } from '@superego/proto
 
 /** A module of a profile's UI as `profile.module` serves it: its path in its folder, and its code. */
 export type ProfileModule = { path: string; code: string }
-/** A module as fetched: from `dir`, its profile's folder or that of one it extends. */
-export type FetchedModule = ProfileModule & { dir: string }
+/**
+ * A module as fetched: from `dir`, its profile's folder or that of one it extends; `scope`, of one of the app's own,
+ * its scope and name (`app:lead`), which it's named by (see `fileOf`).
+ */
+export type FetchedModule = ProfileModule & { dir: string; scope?: string }
 
 /**
  * A profile's UI: the profile's folder (`dir`), its entries, and each module by the specifier it was asked for (see
@@ -19,9 +22,18 @@ export type ProfileUiSources = { dir: string; entries: ProfileUiEntry[]; modules
 
 /**
  * A module's name in a profile's UI: its path, for one in the profile's own folder (`own`); else, one of a profile it
- * extends, the path in full.
+ * extends: of the app's own, by its scope and name (`app:lead/board.tsx`), as its folder moves with every update of the
+ * app; of any other, the path in full.
  */
-export const fileOf = (own: string, dir: string, path: string) => dir === own ? path : `${dir}/${path.replace(/^\.\//, '')}`
+export const fileOf = (own: string, from: Pick<ProfileUiEntry, 'dir' | 'scope'>, path: string) =>
+  from.dir === own ? path : `${from.scope ?? from.dir}/${path.replace(/^\.\//, '')}`
+
+/**
+ * A profile's entries as its machine sends them (`profile.ui`): one without `profile-ui-extends` sends each as its path
+ * alone, in the profile's own folder, `dir`.
+ */
+export const entriesOf = (dir: string, entries: readonly (ProfileUiEntry | string)[]): ProfileUiEntry[] =>
+  entries.map((entry) => typeof entry === 'string' ? { dir, path: entry } : entry)
 
 /** What a profile's modules may import by name; anything else is one of its own files, by a relative path. */
 export const SHARED_MODULES = ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'superego/ui', 'superego/unstable']
@@ -41,14 +53,15 @@ export function pointImports(module: ProfileModule, to: (specifier: string) => s
 
 /**
  * Fetch every module the entries of the profile in `dir` need, by `fetch` (the machine's `profile.module`): each from
- * its own profile's folder. Refuses imports a profile can't make.
+ * its own profile's folder. Entries as the machine sent them (`entriesOf`). Refuses imports a profile can't make.
  */
-export async function collectProfileUi(dir: string, entries: ProfileUiEntry[], fetch: (from: string, path: string) => Promise<ProfileModule>): Promise<ProfileUiSources> {
+export async function collectProfileUi(dir: string, sent: readonly (ProfileUiEntry | string)[], fetch: (from: string, path: string) => Promise<ProfileModule>): Promise<ProfileUiSources> {
+  const entries = entriesOf(dir, sent)
   const modules = new Map<string, FetchedModule>()
-  const visit = async (from: string, path: string): Promise<void> => {
+  const visit = async (from: ProfileUiEntry, path: string): Promise<void> => {
     const key = fileOf(dir, from, path)
     if (modules.has(key)) return
-    const module = { ...await fetch(from, path), dir: from }
+    const module: FetchedModule = { ...await fetch(from.dir, path), dir: from.dir, ...(from.scope ? { scope: from.scope } : {}) }
     modules.set(key, module)
     for (const specifier of specifiersOf(module)) {
       if (SHARED_MODULES.includes(specifier)) continue
@@ -56,15 +69,15 @@ export async function collectProfileUi(dir: string, entries: ProfileUiEntry[], f
       await visit(from, resolveSpecifier(module.path, specifier))
     }
   }
-  for (const entry of entries) await visit(entry.dir, entry.path)
+  for (const entry of entries) await visit(entry, entry.path)
   return { dir, entries, modules }
 }
 
 /** The key in `sources.modules` of what `module` imports as `specifier`. */
-export const importedBy = (sources: ProfileUiSources, module: FetchedModule, specifier: string) => fileOf(sources.dir, module.dir, resolveSpecifier(module.path, specifier))
+export const importedBy = (sources: ProfileUiSources, module: FetchedModule, specifier: string) => fileOf(sources.dir, module, resolveSpecifier(module.path, specifier))
 
 /** The key in `sources.modules` of an entry. */
-export const entryOf = (sources: ProfileUiSources, entry: ProfileUiEntry) => fileOf(sources.dir, entry.dir, entry.path)
+export const entryOf = (sources: ProfileUiSources, entry: ProfileUiEntry) => fileOf(sources.dir, entry, entry.path)
 
 /**
  * Each file of a profile's UI once, by its path in the profile (in full, for a profile it extends: `fileOf`), with its
@@ -72,7 +85,7 @@ export const entryOf = (sources: ProfileUiSources, entry: ProfileUiEntry) => fil
  */
 export function filesOf(sources: ProfileUiSources): { path: string; size: number }[] {
   const files = new Map<string, number>()
-  for (const module of sources.modules.values()) files.set(fileOf(sources.dir, module.dir, module.path), new TextEncoder().encode(module.code).length)
+  for (const module of sources.modules.values()) files.set(fileOf(sources.dir, module, module.path), new TextEncoder().encode(module.code).length)
   return [...files].map(([path, size]) => ({ path, size })).sort((a, b) => a.path.localeCompare(b.path))
 }
 
@@ -81,7 +94,7 @@ export function filesOf(sources: ProfileUiSources): { path: string; size: number
  * its code. Any change to any of them is another hash.
  */
 export async function hashProfileUi(sources: ProfileUiSources): Promise<string> {
-  const modules = [...sources.modules].map(([asked, m]) => [asked, fileOf(sources.dir, m.dir, m.path), m.code]).sort((a, b) => a[0]!.localeCompare(b[0]!))
+  const modules = [...sources.modules].map(([asked, m]) => [asked, fileOf(sources.dir, m, m.path), m.code]).sort((a, b) => a[0]!.localeCompare(b[0]!))
   const entries = sources.entries.map((entry) => entryOf(sources, entry))
   const bytes = new TextEncoder().encode(JSON.stringify({ entries, modules }))
   const digest = await crypto.subtle.digest('SHA-256', bytes)
@@ -99,5 +112,11 @@ export type AllowedUi = {
   at: number
 }
 
-export const isAllowed = (list: AllowedUi[], machine: string, dir: string, hash: string) =>
-  list.some((a) => a.machine === machine && a.profile.dir === dir && a.hash === hash)
+/**
+ * Which profile an allowance is of: one of the app's own by its scope and name (its folder moves with every update of
+ * the app), any other by its folder.
+ */
+export const allowedAs = (profile: Pick<ProfileRef, 'scope' | 'name' | 'dir'>) => profile.scope === 'app' ? `app:${profile.name}` : profile.dir
+
+export const isAllowed = (list: AllowedUi[], machine: string, profile: Pick<ProfileRef, 'scope' | 'name' | 'dir'>, hash: string) =>
+  list.some((a) => a.machine === machine && allowedAs(a.profile) === allowedAs(profile) && a.hash === hash)

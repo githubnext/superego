@@ -39,6 +39,13 @@ machine    this computer, or one reached over ssh
 - **Its settings**: the profile its new threads start with (right-click its heading → Default profile), and what
   extensions add (Project settings…).
 
+## Profiles
+
+- **Superego's own profiles.** The core is the daemon, the window and the extension API. What ships on top of it, such
+  as Lead (it runs your work through lanes, each a thread in a worktree of its own), is profiles built as yours are, with
+  nothing the API doesn't offer you. They're read-only and updated with the app; one of yours of the same name that
+  `extends: 'app:<name>'` takes its place. See [Superego's own profiles](../packages/cli/skill/profiles.md#superegos-own-profiles).
+
 ## Messages
 
 - Attach, drop or paste files. Images go to the model as images; every file is saved on the thread's machine and named

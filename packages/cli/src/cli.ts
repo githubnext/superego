@@ -996,9 +996,11 @@ async function findProfileHere(values: { profile?: string; user?: boolean }, com
   // Yours you're in, a project's of that name or not.
   const yoursHere = mine.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
   const exists = (p: ProfileRef) => existsSync(join(p.dir, 'profile.ts'))
-  const defaults = await on(resolveMachine(undefined), (call) => call('action.run', { id: 'profile.default', params: { cwd: process.cwd() }, exposure: 'cli' })) as ProfileDefault
+  // The folder's default, asked only where it's needed: of a machine without picks (`default-profile`), the one named default.
+  const defaults = () => on(resolveMachine(undefined), async (call, hello): Promise<Pick<ProfileDefault, 'yours' | 'profile'>> =>
+    offers(hello, 'default-profile') ? await call('action.run', { id: 'profile.default', params: { cwd: process.cwd() }, exposure: 'cli' }) as ProfileDefault : { yours: 'default', profile: 'default' })
   if (values.user || (yoursHere && !values.profile)) {
-    const picked = values.profile ? yours(values.profile, 'name') : yoursHere ? chosen(yoursHere, 'folder') : yours(defaults.yours ?? 'default', 'default')
+    const picked = values.profile ? yours(values.profile, 'name') : yoursHere ? chosen(yoursHere, 'folder') : yours((await defaults()).yours ?? 'default', 'default')
     if (make || exists(picked)) return picked
   }
   const list = await profiles({})
@@ -1011,7 +1013,8 @@ async function findProfileHere(values: { profile?: string; user?: boolean }, com
       // The innermost one you're in.
       const enclosing = list.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
       if (enclosing) return chosen(enclosing, 'folder')
-      const fallback = defaults.profile ? list.find((p) => p.name === defaults.profile && (!make || p.scope === 'project')) : undefined
+      const { profile: named } = await defaults()
+      const fallback = named ? list.find((p) => p.name === named && (!make || p.scope === 'project')) : undefined
       if (fallback) return chosen(fallback, 'default')
       if (make) return { scope: 'project', name: 'default', dir: join(process.cwd(), '.superego', 'profiles', 'default'), by: 'default' }
     }

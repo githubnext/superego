@@ -26,6 +26,7 @@
 - **API note** (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
 - Extensions: `useThreadAsks` (API 5.43) gives another thread's questions and permission requests, to show and answer in a pane.
 - Extensions: `useComposer().send(text)` (API 5.44) sends a message through the composer.
+- Fix profiles whose `extends` come back round to one another: the profile is refused, naming the chain.
 - Extensions (API 5.40): orchestrate threads: a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
 - Extensions (API 5.41): projects: `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
 - Extensions (API 5.42): a profile's `scope` may be `app`, one of Superego's own.

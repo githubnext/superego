@@ -603,7 +603,7 @@ function ProjectMenu({ project, children }: { project: Project; children: ReactN
                 : 'error' in said ? <Menu.Item disabled className="threads-project-menu__error">{said.error}</Menu.Item>
                 : (
                   <Menu.RadioGroup value={now!.picked === undefined ? UNPICKED : now!.picked ?? NO_PROFILE} onValueChange={(value) => pick(value as string)}>
-                    <Menu.RadioItem value={UNPICKED}>{fallback!.from === 'project' ? "The repository's" : 'Your default'} ({fallback!.profile ?? 'none'})</Menu.RadioItem>
+                    <Menu.RadioItem value={UNPICKED}>{fallback!.from === 'none' || !fallback!.profile ? 'No default' : `${fallback!.from === 'project' ? "The repository's" : 'Your default'} (${fallback!.profile})`}</Menu.RadioItem>
                     <Menu.Separator />
                     {said.profiles.map((p) => <Menu.RadioItem key={p.name} value={p.name}>{p.name}{p.scope === 'user' ? ' (yours)' : p.scope === 'app' ? ` (${app}'s)` : ''}</Menu.RadioItem>)}
                     <Menu.RadioItem value={NO_PROFILE}>None</Menu.RadioItem>

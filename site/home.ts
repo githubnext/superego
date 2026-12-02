@@ -1,4 +1,4 @@
-// The home page: what Superego is, one configured workbench (the Chief of Staff) with marker rings on the parts that
+// The home page: what Superego is, one configured workbench (a Lead) with marker rings on the parts that
 // were asked for, what's built in, and what an extension can add. The screenshot is `app/test/look.sh <dir> lead`'s
 // lead-wide frame, 1440×900 (site/shots.sh); rings are in that frame's points.
 

@@ -103,9 +103,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * (`page.drive`, pages.ts), hearing its `page.event`s. `projects`: the `project.*` actions, the PROJECTS and
  * PROJECT_SETTINGS values, and `ThreadInfo.project`'s `id` and `icon`. `project-sync`: `project.records`, `project.join`
  * and `project.unjoin`, so a daemon reaching it keeps their projects in step (project-sync.ts), and a project's default
- * profile is its `profile` setting.
+ * profile is its `profile` setting. `profile-ui-extends`: `profile.ui`'s entries are `ProfileUiEntry`s (a profile's UI
+ * with that of the profiles it extends), and `profile.module` takes `from`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -294,9 +295,11 @@ export const shipsWithApp = (ref: Pick<ProfileRef, 'scope'>) => ref.scope === 'a
 /**
  * An entry module of a profile's UI (`profile.ui`): its path in the folder of the profile that lists it, `dir`. A profile
  * that `extends` another has the other's UI too, each module served from its own profile's folder (`profile.module`'s
- * `from`).
+ * `from`). `scope`: of an app's own profile, its scope and name (`app:lead`), which a client names its modules by: its
+ * folder moves with every update of the app. A daemon without the `profile-ui-extends` feature sends each entry as its
+ * path alone, in the profile's own folder.
  */
-export type ProfileUiEntry = { dir: string; path: string }
+export type ProfileUiEntry = { dir: string; path: string; scope?: string }
 /**
  * A profile as `profile.list` tells it: once loaded, what it brings (its extensions, and what extensions' keys in it
  * bring, by their titles) and its problems: what's wrong with it that doesn't stop it loading (a key nothing reads).
@@ -540,10 +543,11 @@ export type Methods = {
    */
   'profile.ui': { params: ProfileRef; result: { hash: string; entries: ProfileUiEntry[] } }
   /**
-   * One module of a profile's UI, as JavaScript (types stripped), from `from`: the profile's folder or that of one it
-   * extends (an entry's `dir`); `path` is in that folder. Its own imports are left for the window to load.
+   * One module of a profile's UI, as JavaScript (types stripped), from `from`: the profile's folder (unset, as a daemon
+   * without `profile-ui-extends` takes it) or that of one it extends (an entry's `dir`); `path` is in that folder. Its
+   * own imports are left for the window to load.
    */
-  'profile.module': { params: ProfileRef & { from: string; path: string }; result: { path: string; code: string } }
+  'profile.module': { params: ProfileRef & { from?: string; path: string }; result: { path: string; code: string } }
   'thread.rename': { params: { thread: ThreadId; title: string }; result: null }
   /**
    * Run a thread with another profile from its next turn: by name, as `profile.list` gives them for its folder; unset,

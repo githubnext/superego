@@ -342,14 +342,14 @@ export default defineUiExtension({ name: 'deploys', api: '^5.30', setup: (supere
 
 ### Another thread's asks
 
-(API ^5.43) `useThreadAsks(machine, threadId)` gives what another thread waits on the user for: every extension's asks
+(API ^5.43) `useThreadAsks(machine.id, threadId)` gives what another thread waits on the user for: every extension's asks
 there, oldest first, as its transcript shows them; empty while it waits on nothing. A board of lanes shows each and
 answers it with the ask's own `pick(index)` or `reply.send(text)`, saying why when one rejects. Answered, it's gone.
 
 ```tsx
-import { useThreadAsks, type MachineEntry } from 'superego/ui'
+import { useThreadAsks } from 'superego/ui'
 
-function LaneQuestion({ machine, lane }: { machine: MachineEntry; lane: string }) {
+function LaneQuestion({ machine, lane }: { machine: string; lane: string }) {
   const [ask] = useThreadAsks(machine, lane)
   if (!ask) return null
   return <div>{ask.line ?? ask.question}{ask.options?.map((o, i) => <button key={i} onClick={() => void ask.pick?.(i).catch(console.error)}>{o.label}</button>)}</div>
@@ -368,7 +368,7 @@ all, not only its profile's.
 | `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, threads, depth, activeAt, status }` (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
 | `useSelection()` | `{ selection, select, machine, thread }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)` |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …) |
-| `useThreadAsks(machine, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](#another-threads-asks) |
+| `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](#another-threads-asks) |
 
 None list archived or hidden threads.
 

@@ -40,7 +40,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'file.locate': params({ thread, names: arr(str()) }),
   'file.watch': params({ thread, path: str() }),
   'profile.ui': params(PROFILE_REF),
-  'profile.module': params({ ...PROFILE_REF, from: str(), path: str() }),
+  'profile.module': params({ ...PROFILE_REF, from: opt(str()), path: str() }),
   'thread.history': params({ thread, before: num(), limit: opt(num()) }),
   'thread.lastAnswer': params({ thread }),
   'thread.read': params({ thread, wait: opt(bool()) }),

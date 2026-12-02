@@ -12,7 +12,7 @@ import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isGlobal, isProfileDir, listProfiles, loadProfile, profileModule,
+  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isGlobal, isProfileDir, listProfiles, loadProfile, profileModule,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
@@ -430,7 +430,9 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     /** Let go of every profile, as the daemon closes: what they share goes with the last. */
     unloadAll() { for (const dir of [...holds.keys()]) unload(dir) },
     /** A profile's UI, as the window loads it: its code too, so served only for a real profile folder, once it's allowed. */
-    async ui(ref: ProfileRef) {
+    async ui(asked: ProfileRef) {
+      // The app's own where it is now, though a thread still names the folder of the build before.
+      const ref = currentRef(asked, profileSources.roots())
       // One that was loaded and is gone now is let go of (profileOf), and the window's UI of it with it.
       const known = profiles.get(ref.dir)
       if (!isProfileDir(ref, profileSources.roots()) && !known) throw new RpcError('not_found', `No profile at ${ref.dir}`)
@@ -439,10 +441,15 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const hash = createHash('sha256').update(JSON.stringify(Object.entries(loaded.versions).sort(([a], [b]) => a.localeCompare(b)))).digest('hex').slice(0, 16)
       return { hash, entries: loaded.ui }
     },
-    /** One module of a profile's UI (see profileModule), from its folder or that of a profile it extends that has UI (`from`). */
-    async module(ref: ProfileRef, from: string, path: string) {
+    /**
+     * One module of a profile's UI (see profileModule), from its folder (unset: as a window without `profile-ui-extends`
+     * asks) or that of a profile it extends that has UI (`from`).
+     */
+    async module(asked: ProfileRef, given: string | undefined, path: string) {
+      const ref = currentRef(asked, profileSources.roots())
       if (!isProfileDir(ref, profileSources.roots())) throw new RpcError('not_found', `No profile at ${ref.dir}`)
       const loaded = await profileOf(refOf(ref))
+      const from = given === undefined || given === asked.dir ? loaded.dir : given
       if (from !== loaded.dir && !loaded.ui.some((entry) => entry.dir === from)) throw new RpcError('invalid', `${from} isn't the ${ref.name} profile's, nor one it extends`)
       return profileModule(from, path)
     },

@@ -15,7 +15,7 @@ const now = Date.now()
 const m = 60_000
 /** Each thread's status as shown, by title: `ago`, how long since it was active; `quiet`, it reports to its parent. */
 const DRESS = {
-  'Chief of Staff': { status: { state: 'working' } },
+  'Lead': { status: { state: 'working' } },
   'Design: one language for thread states': { status: { state: 'working' }, quiet: true },
   'Threads list: collapse projects': { status: { state: 'working' }, quiet: true },
   'Release notes for 0.9': { status: { state: 'blocked', kind: 'permission', msg: 'Run `git push origin v0.9`?' }, quiet: true, ago: m },
@@ -84,9 +84,9 @@ await openApp({ name: 'states', timeout: 240_000 }, async (t) => {
   }
   for (const [cwd, title, parent] of [
     [superego, 'Rename settings tabs'], [superego, 'Onboarding copy pass'], [superego, 'Fix flaky sync test'], [superego, 'Smoke split by area'],
-    [superego, '@ mentions in the composer'], [superego, 'Chief of Staff'],
-    [superego, 'Pinned threads stay in their projects', 'Chief of Staff'], [superego, 'Release notes for 0.9', 'Chief of Staff'],
-    [superego, 'Threads list: collapse projects', 'Chief of Staff'], [superego, 'Design: one language for thread states', 'Chief of Staff'],
+    [superego, '@ mentions in the composer'], [superego, 'Lead'],
+    [superego, 'Pinned threads stay in their projects', 'Lead'], [superego, 'Release notes for 0.9', 'Lead'],
+    [superego, 'Threads list: collapse projects', 'Lead'], [superego, 'Design: one language for thread states', 'Lead'],
     [tuna, 'Sentry overview'], [tuna, 'Design: the staff board as an overview'], [tuna, 'Staff board'],
     [tuna, 'Picker keys', 'Staff board'], [tuna, 'Lint pass', 'Staff board'],
   ]) await start(cwd, title, parent)

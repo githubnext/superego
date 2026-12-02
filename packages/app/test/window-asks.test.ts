@@ -198,7 +198,7 @@ it("gives another thread's asks to whatever shows them (useThreadAsks), answered
       superego.pane('lanes', {
         title: 'Lanes',
         component: ({ machine }) => {
-          const asks = useThreadAsks(machine, lane.id)
+          const asks = useThreadAsks(machine.id, lane.id)
           return createElement('ul', { className: 'lanes' }, asks.map((ask) => createElement('li', { key: ask.id, 'data-ask': ask.id },
             String(ask.question), ...(ask.options ?? []).map((o, i) => createElement('button', { key: i, onClick: () => void ask.pick?.(i) }, o.label)))))
         },

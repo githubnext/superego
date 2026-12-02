@@ -7,11 +7,12 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { watchFiles } from '@superego/daemon/client'
-import { isAllowed, type AllowedUi } from './profile-ui.ts'
+import { allowedAs, isAllowed, type AllowedUi } from './profile-ui.ts'
 
 const ALLOWED = 'ui-allowed.json'
 const DECLINED = 'ui-declined.json'
 type Entry = Omit<AllowedUi, 'at'> & { at?: number }
+type Profile = AllowedUi['profile']
 
 export class UiAllowStore {
   #dir: string
@@ -55,8 +56,8 @@ export class UiAllowStore {
   /** The ones put off ("Not now"), each for the sources it was then. */
   declinedList(): AllowedUi[] { return this.#declined.map((a) => ({ ...a })) }
   onChange(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
-  allowed(machine: string, dir: string, hash: string) { return isAllowed(this.#allowed, machine, dir, hash) }
-  declined(machine: string, dir: string, hash: string) { return isAllowed(this.#declined, machine, dir, hash) }
+  allowed(machine: string, profile: Profile, hash: string) { return isAllowed(this.#allowed, machine, profile, hash) }
+  declined(machine: string, profile: Profile, hash: string) { return isAllowed(this.#declined, machine, profile, hash) }
 
   /** Allow these sources of a profile from a machine, in place of any it allowed (or declined) before. */
   async allow(entry: Entry) { await this.#set(entry, 'allowed') }
@@ -65,7 +66,7 @@ export class UiAllowStore {
   async decline(entry: Entry) { await this.#set(entry, 'declined') }
 
   async #set(entry: Entry, as: 'allowed' | 'declined') {
-    const other = (a: AllowedUi) => !(a.machine === entry.machine && a.profile.dir === entry.profile.dir)
+    const other = (a: AllowedUi) => !(a.machine === entry.machine && allowedAs(a.profile) === allowedAs(entry.profile))
     const added = { ...entry, at: entry.at ?? Date.now() }
     const allowed = [...this.#allowed.filter(other), ...as === 'allowed' ? [added] : []]
     const declined = [...this.#declined.filter(other), ...as === 'declined' ? [added] : []]

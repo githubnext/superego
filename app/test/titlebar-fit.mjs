@@ -15,7 +15,7 @@ const WIDTHS = [700, 900, 1100, 1400, 1800]
 const home = process.env.SUPEREGO_HOME
 
 // A profile with a long name, bringing a chip and a pill of its own to the header, and MCP servers this machine hasn't.
-const fleet = join(home, 'profiles', 'chief-of-staff-for-the-ledger-fleet')
+const fleet = join(home, 'profiles', 'lead-for-the-ledger-fleet-and-its-lanes')
 mkdirSync(fleet, { recursive: true })
 writeFileSync(join(fleet, 'profile.ts'), `export default { description: 'Runs the fleet', ui: ['./ui.ts'], mcpServers: ['github', 'linear'] }\n`)
 writeFileSync(join(fleet, 'ui.ts'), `import { createElement as h } from 'react'
@@ -87,7 +87,7 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
   const start = (params) => t.call('thread.start', { cwd: project, ...params })
   const few = await start({ title: 'Fix the dates' })
   const typical = await start({ title: 'Review the ledger import', profile: 'reviewer' })
-  const many = await start({ title: 'Sweatlers: chief of staff on the redesign of the onboarding flow and the billing pages', profile: 'chief-of-staff-for-the-ledger-fleet', parent: few.id })
+  const many = await start({ title: 'Sweatlers: the lead on the redesign of the onboarding flow, the billing pages and settings', profile: 'lead-for-the-ledger-fleet-and-its-lanes', parent: few.id })
   // A turn each, for the servers they'd have (the MCP chip says what the last turn had).
   for (const thread of [typical, many]) {
     await t.call('thread.send', { thread: thread.id, text: threads[0].prompt })
@@ -143,7 +143,7 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
     const rows = await run(`[...document.querySelectorAll('.overflow-menu [data-item]')].map((el) => el.textContent.trim())`)
     console.log(`menu (${theme}): ${rows.join(' | ')}`)
     if (!rows.some((r) => r.startsWith('MCP: 2 left out'))) failures.push(`the menu has no MCP row: ${rows.join(' | ')}`)
-    if (!rows.some((r) => r.startsWith('Profile: chief-of-staff'))) failures.push(`the menu has no profile row: ${rows.join(' | ')}`)
+    if (!rows.some((r) => r.startsWith('Profile: lead-for-the'))) failures.push(`the menu has no profile row: ${rows.join(' | ')}`)
     await until(`!document.querySelector('[data-starting-style]')`, 'the menu open')
     await t.settled()
     writeFileSync(join(OUT, `menu-${theme}.png`), (await capture(t.contents(), { x: 300, y: 0, width: 600, height: 460 })).toPNG())

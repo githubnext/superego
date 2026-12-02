@@ -277,6 +277,39 @@ describe("the app's own profiles", () => {
     expect(await notes(peer, thread.id)).toEqual([])
     await close()
   })
+
+  it("names its threads' profile (archived ones too) and serves its UI where this build has it, once the old build is gone", async () => {
+    write(join(app(), 'lead'), { 'profile.ts': profileTs(`{ ui: ['./board.ts'] }`), 'board.ts': 'export default {}\n' })
+    const first = await open(home, undefined, app())
+    const live = await first.peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'lead' })
+    const archived = await first.peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'lead' })
+    await first.peer.call('thread.archive', { thread: archived.id })
+    await first.close()
+    const old = live.profile!
+    const updated = join(dir, 'app-2', 'profiles')
+    write(join(updated, 'lead'), { 'profile.ts': profileTs(`{ ui: ['./board.ts'] }`), 'board.ts': 'export default {}\n' })
+    await rm(join(dir, 'app'), { recursive: true })
+    const { peer, close } = await open(home, undefined, updated)
+    const now = { scope: 'app', name: 'lead', dir: join(updated, 'lead') }
+    expect((await threadOf(peer, live.id)).profile).toEqual(now)
+    expect((await peer.call<ThreadInfo[]>('thread.list', { archived: true })).find((t) => t.id === archived.id)?.profile).toEqual(now)
+    // A window that still names the old folder is served the app's of that name, as it is now.
+    expect(await peer.call('profile.ui', old)).toMatchObject({ entries: [{ dir: now.dir, path: './board.ts', scope: 'app:lead' }] })
+    expect(await peer.call('profile.module', { ...old, path: 'board.ts' })).toMatchObject({ code: expect.stringContaining('export default') })
+    await close()
+  })
+})
+
+it('refuses a chain of extends that comes back round, spelled out', async () => {
+  const profileTs = (spec: string) => `import { defineProfile } from 'superego'\nexport default defineProfile(${spec})\n`
+  write(join(home, 'profiles', 'a'), { 'profile.ts': profileTs(`{ extends: 'user:b' }`) })
+  write(join(home, 'profiles', 'b'), { 'profile.ts': profileTs(`{ extends: 'user:c' }`) })
+  write(join(home, 'profiles', 'c'), { 'profile.ts': profileTs(`{ extends: 'user:a' }`) })
+  const { peer, close } = await open()
+  await expect(peer.call('thread.start', { cwd: project, profile: 'a' })).rejects.toThrow('Profile a extends itself, through user:a → user:b → user:c → user:a')
+  write(join(home, 'profiles', 'c'), { 'profile.ts': profileTs(`{ extends: 'user:c' }`) })
+  await expect(peer.call('thread.start', { cwd: project, profile: 'c' })).rejects.toThrow('Profile c extends itself')
+  await close()
 })
 
 it("carries the UI of the profile it extends: each entry served from its own profile's folder", async () => {
@@ -331,6 +364,8 @@ it("serves a profile's UI modules, types stripped, only from inside it and only 
   expect(await peer.call('profile.ui', { ...ref, source: 'git:example.com/me/profiles' })).toMatchObject({ entries: [{ dir: profile, path: './ui/badge.ts' }] })
   const badge = await peer.call<{ path: string; code: string }>('profile.module', { ...ref, from: profile, path: 'ui/badge' })
   expect(badge.path).toBe('ui/badge.ts')
+  // A window without `profile-ui-extends` names no folder: the profile's own.
+  expect(await peer.call('profile.module', { ...ref, path: 'ui/badge' })).toEqual(badge)
   expect(badge.code).not.toContain(': number')
   expect(badge.code).toContain(`from './label.ts'`)
   await expect(peer.call('profile.module', { ...ref, from: profile, path: '../../../src/secret.ts' })).rejects.toMatchObject({ kind: 'invalid' })

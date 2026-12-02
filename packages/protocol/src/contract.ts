@@ -168,7 +168,7 @@ import type { ExtensionAbout } from './app.ts'
  * `ThreadInfo.project`'s `id` and `icon`.
  * 5.42: the app's own profiles: a profile's `scope` (a thread's `profile`, `ProfileInfo`) may be `app`, one that ships
  * with the app, read-only; `extends: 'app:<name>'`. A profile extending another has the other's UI halves too.
- * 5.43: the UI half's `useThreadAsks(machine, thread)`, another thread's asks (every extension's, oldest first), each
+ * 5.43: the UI half's `useThreadAsks(machineId, thread)`, another thread's asks (every extension's, oldest first), each
  * answered by its own `pick`/`reply`; `composer.sentWith`'s `read(blocks, origin)` is told how the message came
  * (`MessageOrigin`), and a message from another thread or an extension shows folded to a line, unless a reader takes
  * its words whole, and leaves out the `From [title](thread:<id>):` line signing one sent with `from`. A pane's column

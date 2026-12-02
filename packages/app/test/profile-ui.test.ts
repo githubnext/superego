@@ -12,8 +12,11 @@ let files: Record<string, string>
 let allowed: AllowedUi[]
 let declined: AllowedUi[]
 let listeners: ((event: SuperegoEvent) => void)[]
+/** The daemon is of a build before `profile-ui-extends`: entries are paths, and `profile.module` reads no `from`. */
+let older: boolean
 beforeEach(() => {
   resetProfileUi()
+  older = false
   files = {}
   allowed = []
   declined = []
@@ -25,10 +28,12 @@ beforeEach(() => {
       // Entries as paths in the profile's own folder, or as given (another's: `{ dir, path }`).
       if (method === 'profile.ui') {
         const said = answer() as { hash: string; entries: (string | { dir: string; path: string })[] }
+        if (older) return said
         return { ...said, entries: said.entries.map((path) => typeof path === 'string' ? { dir: (params as { dir: string }).dir, path } : path) }
       }
       if (method === 'profile.module') {
-        const { dir, from, path: asked } = params as { dir: string; from: string; path: string }
+        const { dir, from: given, path: asked } = params as { dir: string; from: string; path: string }
+        const from = older ? dir : given
         const path = asked.replace(/^\.\//, '')
         // Another profile's files by their full path.
         const file = from === dir ? path : `${from}/${path}`
@@ -87,6 +92,16 @@ it("runs this computer's profile UI on its daemon's say", async () => {
   await ensureProfileUi(registry, 'local', p)
   expect(registry.installProfile).toHaveBeenCalledWith('local', p, [expect.objectContaining({ name: 'local code' })])
   expect(pendingUi('local', p.dir)).toBeUndefined()
+})
+
+it("runs the UI of an older machine's profile: its entries paths, its modules from the profile's folder", async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = profile()
+  older = true
+  files = { 'ui/a.ts': `import { b } from './b.ts'\nold code`, 'ui/b.ts': 'export const b = 1' }
+  answer = () => ({ hash: 'v1', entries: ['./ui/a.ts'] })
+  await ensureProfileUi(registry, 'local', p)
+  expect(registry.installProfile).toHaveBeenCalledWith('local', p, [expect.objectContaining({ name: expect.stringContaining('old code') })])
 })
 
 it("runs the UI of the profiles it extends too, each module from its own profile's folder", async () => {

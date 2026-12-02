@@ -17,7 +17,7 @@ const turns = [
     { label: 'All of local main', description: 'Merge the last tweak, run the full test suite (and smoke) on main, then push main to origin' },
     { label: 'Only mine', description: 'Put my commits onto origin/main in a branch of their own, test, and push just those, leaving the other threads\' merges for their batch' },
     { label: "Don't push yet", description: 'Merge to local main only' },
-    { label: 'Ask the chief of staff' },
+    { label: 'Ask the lead' },
     { label: 'Something else', description: 'Say what in your own words' },
   ] })]),
 ]

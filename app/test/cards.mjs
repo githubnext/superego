@@ -12,7 +12,7 @@ const m = 60_000
 const project = process.env.SUPEREGO_SHOWCASE_PROJECT
 const profile = { name: 'staff', scope: 'project', dir: `${project}/.superego/profiles/staff` }
 const DRESS = {
-  'Chief of Staff': { status: { state: 'working' }, model: 'claude-opus-4-5', provider: 'anthropic', cost: 4.12, profile },
+  'Lead': { status: { state: 'working' }, model: 'claude-opus-4-5', provider: 'anthropic', cost: 4.12, profile },
   'Threads list: small info hover cards on rows': {
     status: { state: 'working' }, quiet: true, model: 'claude-opus-4-5', provider: 'anthropic', cost: 1.87, profile, ago: 2 * m,
     facts: { worktrees: { branch: 'superego/threads-list-small-info-hover-cards-on-r-12ff05', path: '/tmp/hover-cards', root: project } },
@@ -48,7 +48,7 @@ await openApp({ name: 'cards', timeout: 180_000 }, async (t) => {
   await t.resize(1100, 600)
   const ids = {}
   for (const [title, parent] of [
-    ['Release notes for 0.9'], ['Chief of Staff'], ['Threads list: small info hover cards on rows', 'Chief of Staff'], ['Title bar: provider icons', 'Chief of Staff'],
+    ['Release notes for 0.9'], ['Lead'], ['Threads list: small info hover cards on rows', 'Lead'], ['Title bar: provider icons', 'Lead'],
   ]) ids[title] = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title, ...(parent ? { parent: ids[parent] } : {}) })}).then((t) => t.id)`)
   const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row('Title bar: provider icons')})`, 'the threads listed')
@@ -71,10 +71,10 @@ await openApp({ name: 'cards', timeout: 180_000 }, async (t) => {
   await point('[data-shot]', 'cards-worktree', 'Threads list: small info hover cards on rows')
   await mark('Release notes for 0.9')
   await point('[data-shot]', 'cards-question', 'Release notes for 0.9')
-  await run(`${row('Chief of Staff')}.querySelector('.threads-caret').click()`)
+  await run(`${row('Lead')}.querySelector('.threads-caret').click()`)
   await until(`!${row('Title bar: provider icons')}`, 'the offshoots folded')
-  await mark('Chief of Staff')
-  await point('[data-shot]', 'cards-folded', 'Chief of Staff')
+  await mark('Lead')
+  await point('[data-shot]', 'cards-folded', 'Lead')
   t.key('/')
   await until(`Boolean(document.querySelector('.threads-rail__dot'))`, 'the dots')
   await point('.threads-rail__dot[aria-label^="Release notes"]', 'cards-rail', 'Release notes for 0.9')

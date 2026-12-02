@@ -34,7 +34,7 @@ const profile = (name, files) => ({
   machine: 'mbp', profile: { scope: 'user', name, dir: `/Users/me/.superego/profiles/${name}` }, hash: name, at: 0,
   files: files.map((size, i) => ({ path: `ui/${i}.ts`, size })),
 })
-const ALLOWED = [profile('default', [9_000, 8_000, 4_200]), profile('chief-of-staff', [20_000, 12_000, 9_000, 9_000, 7_900])]
+const ALLOWED = [profile('default', [9_000, 8_000, 4_200]), profile('lead', [20_000, 12_000, 9_000, 9_000, 7_900])]
 const withMachines = (list) => [...list.filter((m) => !MACHINES.some((made) => made.id === m.id)), ...MACHINES]
 
 const handle = ipcMain.handle.bind(ipcMain)
@@ -78,7 +78,7 @@ await openApp({ name: 'machines', timeout: 180_000 }, async (t) => {
   await t.click('.app__settings')
   await until(`Boolean(document.querySelector('.settings__nav'))`, 'Settings')
   await t.click('.settings__nav button', 'Machines')
-  await until(`document.querySelectorAll('.machine-row').length === 3 && (document.querySelector('.settings')?.textContent.includes('chief-of-staff') || Boolean(document.querySelector('.machine-row__ui-summary')))`, 'three machines, mbp\'s profile UIs')
+  await until(`document.querySelectorAll('.machine-row').length === 3 && (document.querySelector('.settings')?.textContent.includes('lead') || Boolean(document.querySelector('.machine-row__ui-summary')))`, 'three machines, mbp\'s profile UIs')
   const section = `document.querySelector('.machine-row').closest('.settings-section')`
   const both = async (file) => {
     for (const theme of ['light', 'dark']) {

@@ -35,7 +35,7 @@ export function ProfileSelect({ profiles, fallback, value, onChange }: {
         ...profiles.filter((p) => p.name !== named).map((p) => ({ value: p.name, label: label(p) })),
         ...named ? [{ value: NO_PROFILE, label: 'None' }] : [],
       ]}
-      nullLabel={fallback === undefined ? 'Default' : !fallback ? 'Default' : named ? `Default · ${of ? label(of) : named}` : 'None'} onChange={onChange} />
+      nullLabel={!fallback ? 'Default' : named ? `Default · ${of ? label(of) : named}` : 'None'} onChange={onChange} />
   )
 }
 

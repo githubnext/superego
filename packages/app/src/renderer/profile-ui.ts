@@ -20,7 +20,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ProfileInfo, ProfileRef, ThreadInfo } from '@superego/protocol'
 import {
-  collectProfileUi, entryOf, fileOf, filesOf, hashProfileUi, importedBy, isAllowed, pointImports, type AllowedUi, type ProfileUiSources,
+  allowedAs, collectProfileUi, entryOf, fileOf, filesOf, hashProfileUi, importedBy, isAllowed, pointImports, type AllowedUi, type ProfileUiSources,
 } from '@superego/client/profile-ui'
 import { machine as client } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
@@ -62,7 +62,7 @@ const loadProfileUi: LoadUi = async (profile, sources) => {
     if (chain.includes(asked)) throw new Error(`${[...chain, asked].join(' → ')}: a profile's UI modules can't import each other in a cycle`)
     const module = sources.modules.get(asked)!
     const code = pointImports(module, (specifier) => names.get(specifier) ?? urlOf(importedBy(sources, module, specifier), [...chain, asked]))
-    const file = fileOf(sources.dir, module.dir, module.path).replace(/^\//, '')
+    const file = fileOf(sources.dir, module, module.path).replace(/^\//, '')
     const url = URL.createObjectURL(new Blob([`${code}\n//# sourceURL=superego-profile://${profile.scope}/${profile.name}/${file}`], { type: 'text/javascript' }))
     urls.set(asked, url)
     return url
@@ -186,7 +186,7 @@ export function dismissRevokedUi(list: RevokedUi[]) {
 async function settle() {
   for (const entry of known.values()) {
     if (!entry.hash) continue
-    const ok = isAllowed(allowed, entry.machine, entry.profile.dir, entry.hash)
+    const ok = isAllowed(allowed, entry.machine, entry.profile, entry.hash)
     if (ok && !entry.installed) await install(entry).catch((error) => console.error(`The ${entry.profile.name} profile's UI didn't load`, error))
     else if (!ok && entry.installed) {
       entry.registry.installProfile(entry.machine, entry.profile, [])
@@ -222,7 +222,7 @@ export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>
       await allowedList()
     }
     const was = known.get(key)
-    if (!entry.hash || isAllowed(allowed, machine, profile.dir, entry.hash)) await install(entry)
+    if (!entry.hash || isAllowed(allowed, machine, profile, entry.hash)) await install(entry)
     else if (was?.installed) registry.installProfile(machine, profile, [])
     // Only once it's in (or waits to be allowed): a load that failed is tried again.
     known.set(key, entry)
@@ -356,8 +356,8 @@ export function useGlobalProfileUis(machine: string, connected: boolean, refs: P
 /** What `useListedProfileUis` does once the profiles listed change: done when each of them is (or waits to be allowed). */
 export async function loadListedProfileUis(registry: Pick<Registry, 'installProfile'>, machine: string, profiles: ProfileRef[]) {
   if (machine !== 'local') await allowedList().catch(() => undefined)
-  const remoteAllowed = (dir: string) => allowed.some((a) => a.machine === machine && a.profile.dir === dir)
-  await Promise.all(profiles.filter((p) => machine === 'local' || remoteAllowed(p.dir)).map((p) => ensureOnce(registry, machine, p, true)))
+  const remoteAllowed = (profile: ProfileRef) => allowed.some((a) => a.machine === machine && allowedAs(a.profile) === allowedAs(profile))
+  await Promise.all(profiles.filter((p) => machine === 'local' || remoteAllowed(p)).map((p) => ensureOnce(registry, machine, p, true)))
 }
 
 // ── Waiting for this computer's say ─────────────────────────────────────────────────────────────────────────────────
@@ -383,8 +383,8 @@ export function pendingUi(machine: string, dir: string): PendingUi | undefined {
   const pending = { machine, profile: entry.profile, hash: entry.hash }
   return {
     ...pending, files: filesOf(entry.sources),
-    declined: isAllowed(declined, machine, dir, entry.hash) && !reopened.has(pendingKey(pending)),
-    code: (path) => modules.find((m) => fileOf(dir, m.dir, m.path) === path)?.code,
+    declined: isAllowed(declined, machine, entry.profile, entry.hash) && !reopened.has(pendingKey(pending)),
+    code: (path) => modules.find((m) => fileOf(dir, m, m.path) === path)?.code,
   }
 }
 
@@ -398,13 +398,13 @@ export function usePendingUi(machine: string, profile: ProfileRef | undefined): 
 export function useProfileSource(machine: string, dir: string, path: string): string | undefined {
   useSyncExternalStore(subscribe, () => version)
   const entry = known.get(keyOf(machine, dir))
-  return entry && [...entry.sources.modules.values()].find((m) => fileOf(dir, m.dir, m.path) === path)?.code
+  return entry && [...entry.sources.modules.values()].find((m) => fileOf(dir, m, m.path) === path)?.code
 }
 
 /** Not now, said: as the app will tell every window (it keeps it), and no longer asked again in this one. */
 export function declineUi(pending: PendingUi) {
   const { machine, profile, hash, files } = pending
-  declined = [...declined.filter((d) => !(d.machine === machine && d.profile.dir === profile.dir)), { machine, profile, hash, files, at: Date.now() }]
+  declined = [...declined.filter((d) => !(d.machine === machine && allowedAs(d.profile) === allowedAs(profile))), { machine, profile, hash, files, at: Date.now() }]
   reopenUi(pending, false)
 }
 

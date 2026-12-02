@@ -72,7 +72,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 Names: everything is `<extension>.<something>`, except tools and pane kinds.
 
 In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useAllThreads`, `useProjects`,
-`useSelection`, `useMachines` ([Reading threads](window.md#reading-threads)), `useThreadAsks(machine, id)` (API ^5.43: another thread's asks), `useValue(machine, key, { scope })`,
+`useSelection`, `useMachines` ([Reading threads](window.md#reading-threads)), `useThreadAsks(machine.id, id)` (API ^5.43: another thread's asks), `useValue(machine, key, { scope })`,
 `useMethod(machine.id, method, params, { enabled, refresh, throttleMs })`, `preloadMethod(machine.id, method, params)` (API ^5.34), `useDispatch`, `call`, `has(machine, 'ext:x@^1.2')`
 (set up and on there, at a version; UI-only extensions never appear), `version(machine, 'x')`; `<PaneHeader>`,
 `<PaneNote>`, `<PaneButton>`, `<PaneAction>`, `<PaneItem>`, `<PaneTabs>`, `<PaneToolbar>` (API ^5.31: a header's items giving way to its ···, [window.md](window.md#a-panes-header)), `<PaneMessage>`, `useTabNote`, `useTabGlyph`, `usePaneMention` (API ^5.23: Add to message in its header); `<HeaderChip menu?>` (API ^5.17 `menu`: `<ThreadMenuItem>`s), `<ThreadBadge>`, `<Chip>`,

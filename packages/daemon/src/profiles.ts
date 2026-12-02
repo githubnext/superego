@@ -295,6 +295,17 @@ export function findDefault(cwd: string, roots: UserRoot[], picked: DefaultProfi
   })
 }
 
+/**
+ * A profile as it is now: the app's own by its name, in the app's folder of this build (an update moves it, and the
+ * old one is swept away; one the update took away stays as it was). Any other as it is.
+ */
+export function currentRef(ref: ProfileRef, roots: UserRoot[]): ProfileRef {
+  if (ref.scope !== 'app') return ref
+  const root = roots.find((r) => r.app)
+  const dir = root ? join(root.dir, ref.name) : undefined
+  return dir && dir !== ref.dir && existsSync(join(dir, 'profile.ts')) ? { ...ref, dir } : ref
+}
+
 /** Whether a profile's folder is still there to load: its `profile.ts`. */
 export const profileThere = (ref: ProfileRef) => existsSync(join(ref.dir, 'profile.ts'))
 
@@ -463,7 +474,7 @@ async function outsideFiles(ref: ProfileRef) {
 }
 
 /** Load a profile (and what it extends) fresh from disk; refuses a project's profile that isn't allowed as it is now. */
-export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances: Allowances, keys: ProfileKeys = new Map()): Promise<LoadedProfile> {
+export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances: Allowances, keys: ProfileKeys = new Map(), below: ProfileRef[] = []): Promise<LoadedProfile> {
   const hash = await hashProfile(ref.dir)
   if (!(await allowances.allowed(ref, hash))) {
     throw new RpcError('profile_not_allowed', `The profile ${ref.name} in ${dirname(dirname(dirname(ref.dir)))} runs that project's code: allow it first (again, if it changed since)`, {
@@ -486,14 +497,23 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     if ((scope !== 'user' && scope !== 'app') || !name) throw new RpcError('invalid', `extends: '${spec.extends}' — use 'user:<name>' or 'app:<name>'`)
     const found = scope === 'app' ? appProfile(roots, name) : userProfile(roots, name)
     if (!found) throw new RpcError('not_found', `No ${scope === 'app' ? "app's" : 'user'} profile ${name} to extend`)
-    if (same(found.dir, ref.dir)) throw new RpcError('invalid', `Profile ${ref.name} extends itself`)
-    base = await loadProfile(found, roots, allowances, keys)
+    // A chain that comes back round (`user:a` extends `user:b`, which extends `user:a`) is refused, spelled out.
+    const chain = [...below, ref]
+    const back = chain.findIndex((p) => same(p.dir, found.dir))
+    if (back >= 0) {
+      const named = (p: ProfileRef) => `${p.scope}:${p.name}`
+      throw new RpcError('invalid', chain.length === 1 ? `Profile ${ref.name} extends itself`
+        : `Profile ${chain[back]!.name} extends itself, through ${[...chain.slice(back), found].map(named).join(' → ')}`)
+    }
+    base = await loadProfile(found, roots, allowances, keys, chain)
   }
   const extensions: Extension[] = [...(base?.extensions ?? [])]
   const daemon: ProfileDaemonExtension[] = [...(base?.daemon ?? [])]
   const versions: Record<string, string> = { ...base?.versions, [ref.dir]: hash }
   // Its UI after the UI of what it extends, each entry in the folder of the profile that lists it.
-  const ui: ProfileUiEntry[] = [...base?.ui ?? [], ...(spec.ui ?? []).map((path) => ({ dir: ref.dir, path }))]
+  // An app's own named by its scope and name: its folder moves with every update.
+  const scope = ref.scope === 'app' ? { scope: `app:${ref.name}` } : {}
+  const ui: ProfileUiEntry[] = [...base?.ui ?? [], ...(spec.ui ?? []).map((path) => ({ dir: ref.dir, path, ...scope }))]
   for (const path of spec.extensions ?? []) {
     const file = resolve(ref.dir, path)
     if (!existsSync(file)) throw new RpcError('not_found', `${path} in profile ${ref.name} doesn't exist`)
