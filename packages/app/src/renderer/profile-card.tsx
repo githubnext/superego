@@ -1,9 +1,10 @@
 // The thread's profile, in the title bar by its title: a badge of its name, and pointed at (or clicked), a card of what it is.
 import { Fragment, useState } from 'react'
 import type { ProfileInfo, ThreadInfo } from '@superego/protocol'
+import { shipsWithApp } from '@superego/protocol'
 import { IdentificationBadgeIcon, Popover } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { useRegistry } from './registry.tsx'
+import { useApp, useRegistry } from './registry.tsx'
 import { shortPath } from './short-path.ts'
 
 /**
@@ -13,6 +14,7 @@ import { shortPath } from './short-path.ts'
  */
 export function ProfileBadge({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo & { profile: NonNullable<ThreadInfo['profile']> } }) {
   const dispatch = useRegistry().router.dispatch
+  const app = useApp().name
   const [info, setInfo] = useState<ProfileInfo>()
   const ref = thread.profile
   const load = (open: boolean) => {
@@ -26,7 +28,7 @@ export function ProfileBadge({ machine, thread }: { machine: MachineEntry; threa
       <div className="profile-card__name">{ref.name}</div>
       {info?.description && <p className="profile-card__about">{info.description}</p>}
       <dl>
-        <dt>{ref.scope === 'project' ? 'Project' : 'User'}</dt><dd className="profile-card__path">{shortPath(ref.dir)}</dd>
+        <dt>{ref.scope === 'project' ? 'Project' : shipsWithApp(ref) ? app : 'User'}</dt><dd className="profile-card__path">{shortPath(ref.dir)}</dd>
         {info?.extensions && <><dt>Extensions</dt><dd>{info.extensions.join(', ')}</dd></>}
         {Object.entries(info?.brings ?? {}).map(([what, items]) => <Fragment key={what}><dt>{what}</dt><dd>{items.join(', ')}</dd></Fragment>)}
         {info?.problems && <><dt>Problems</dt><dd className="profile-card__problems">{info.problems.map((problem) => <div key={problem}>{problem}</div>)}</dd></>}

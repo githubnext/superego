@@ -3,7 +3,7 @@
 // src/renderer. Everything is bundled (only Electron itself stays out), so a packaged app carries no node_modules: the
 // daemon, run by the app's own Electron as Node, finds all it needs in out/. Native modules can't be bundled: those
 // the app depends on (NATIVE) stay out of it and are copied into out/node_modules, with the build for this platform.
-import { cpSync, existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -41,6 +41,8 @@ export function superegoConfig(root: string) {
         { name: 'superego-native', writeBundle: (options) => copyNative(root, resolve(options.dir!, '../node_modules'), existsSync(cli)) },
         // The `superego` skill (the CLI prints it, the daemon offers it to threads), where both look for it: out/skill.
         { name: 'superego-cli-skill', writeBundle: (options) => { if (existsSync(cli)) cpSync(skill(root), resolve(options.dir!, '../skill'), { recursive: true }) } },
+        // The profiles that ship with the app (@superego/profiles, when it has them), where its daemon serves them from: out/profiles.
+        { name: 'superego-app-profiles', writeBundle: (options) => copyProfiles(root, resolve(options.dir!, '../profiles')) },
         // Types for profile authors (out/types), which the app keeps current in <dataDir>/types and `<id> profile types`
         // links profiles to: built from the SDK's sources, again only when those changed.
         { name: 'superego-author-types', writeBundle: async (options) => { if (existsSync(cli)) await authorTypes(root, resolve(options.dir!, '../types')) } },
@@ -78,6 +80,24 @@ async function authorTypes(root: string, to: string) {
 
 /** The skill pages of the @superego/cli the app at `root` depends on. */
 const skill = (root: string) => resolve(dirname(createRequire(resolve(root, 'package.json')).resolve('@superego/cli')), '../skill')
+
+/**
+ * The app's own profiles (@superego/profiles, if the app at `root` depends on it), copied into `to`: each profile's
+ * folder, not what's there for its authors (the package's own files, node_modules, each profile's tests).
+ */
+function copyProfiles(root: string, to: string) {
+  rmSync(to, { recursive: true, force: true })
+  const dir = packageDir(createRequire(resolve(root, 'package.json')), '@superego/profiles')
+  if (!dir) return
+  for (const name of readdirSync(dir)) {
+    const from = resolve(dir, name)
+    if (name === 'node_modules' || !statSync(from).isDirectory() || !existsSync(resolve(from, 'profile.ts'))) continue
+    cpSync(from, resolve(to, name), {
+      recursive: true, dereference: true,
+      filter: (path) => { const parts = relative(from, path).split(sep); return !parts.includes('node_modules') && parts[0] !== 'test' && !path.endsWith('.tsbuildinfo') },
+    })
+  }
+}
 
 /** Native modules an app may depend on, loaded at run time from out/node_modules: the terminal's PTY. */
 const NATIVE = ['@lydell/node-pty']

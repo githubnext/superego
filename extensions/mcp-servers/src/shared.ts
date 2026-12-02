@@ -120,7 +120,7 @@ export type ServerState = 'off' | 'waiting' | 'stopped' | 'starting' | 'running'
 export type ServerSource =
   | { type: 'machine' }
   /** `dir`: the profile's folder; `project`: the folder holding its `.superego` (where its commands run). */
-  | { type: 'profile'; profile: string; scope: 'user' | 'project'; dir: string; project: string }
+  | { type: 'profile'; profile: string; scope: 'user' | 'project' | 'app'; dir: string; project: string }
 
 /** A secret a server needs, and whether it's set (the value never leaves the machine). */
 export type SecretInfo = {

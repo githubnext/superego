@@ -1,0 +1,18 @@
+{
+  "name": "@superego/profiles",
+  "version": "0.0.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "The profiles that ship with the app (the `app` scope), laid out as a profile source's: <name>/profile.ts",
+  "exports": {
+    ".": "./dir.ts",
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "react": "^19",
+    "superego": "workspace:@superego/sdk@*"
+  }
+}

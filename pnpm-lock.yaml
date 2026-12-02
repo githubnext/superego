@@ -255,6 +255,9 @@ importers:
       '@superego/processes':
         specifier: workspace:*
         version: link:../extensions/processes
+      '@superego/profiles':
+        specifier: workspace:*
+        version: link:../profiles
       '@superego/protocol':
         specifier: workspace:*
         version: link:../packages/protocol
@@ -1324,6 +1327,21 @@ importers:
       vite:
         specifier: ^8.2.0
         version: 8.3.8(@types/node@24.19.2)
+
+  profiles:
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.19.2
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      react:
+        specifier: ^19
+        version: 19.3.1
+      superego:
+        specifier: workspace:@superego/sdk@*
+        version: link:../packages/sdk
 
   site:
     dependencies:

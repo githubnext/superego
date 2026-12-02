@@ -262,11 +262,22 @@ export type Pane = {
 }
 
 /**
- * A profile: the user's (`~/.superego/profiles/<name>`, or a profile source's `profiles/<name>`) or a project's
- * (`.superego/profiles/<name>`), and its folder. `source`: the profile source a user's profile comes from, as it was
- * installed (`git:github.com/mikker/superego-profiles`, `~/dev/superego-profiles`); unset, `~/.superego/profiles`.
+ * A profile: the user's (`~/.superego/profiles/<name>`, or a profile source's `profiles/<name>`), a project's
+ * (`.superego/profiles/<name>`), or the app's own (`app`: one that ships with it, read-only, which one of the user's of
+ * its name hides), and its folder. `source`: the profile source a user's profile comes from, as it was installed
+ * (`git:github.com/mikker/superego-profiles`, `~/dev/superego-profiles`); unset, `~/.superego/profiles`.
  */
-export type ProfileRef = { name: string; scope: 'user' | 'project'; dir: string; source?: string }
+export type ProfileRef = { name: string; scope: 'user' | 'project' | 'app'; dir: string; source?: string }
+
+/** Whether a profile is the app's own (`scope: 'app'`): one that ships with it, read-only. */
+export const shipsWithApp = (ref: Pick<ProfileRef, 'scope'>) => ref.scope === 'app'
+
+/**
+ * An entry module of a profile's UI (`profile.ui`): its path in the folder of the profile that lists it, `dir`. A profile
+ * that `extends` another has the other's UI too, each module served from its own profile's folder (`profile.module`'s
+ * `from`).
+ */
+export type ProfileUiEntry = { dir: string; path: string }
 /**
  * A profile as `profile.list` tells it: once loaded, what it brings (its extensions, and what extensions' keys in it
  * bring, by their titles) and its problems: what's wrong with it that doesn't stop it loading (a key nothing reads).
@@ -504,10 +515,16 @@ export type Methods = {
    * `file.find` gives it; null for nothing there. With the `file-locate` feature.
    */
   'file.locate': { params: { thread: ThreadId; names: string[] }; result: { found: ({ path: string; folder?: boolean; line?: number } | null)[] } }
-  /** A profile's UI halves: their entry modules, and a hash that changes when any of its files do. */
-  'profile.ui': { params: ProfileRef; result: { hash: string; entries: string[] } }
-  /** One module of a profile's UI, as JavaScript (types stripped); its own imports are left for the window to load. */
-  'profile.module': { params: ProfileRef & { path: string }; result: { path: string; code: string } }
+  /**
+   * A profile's UI halves: their entry modules, those of the profiles it extends first, and a hash that changes when any
+   * of their files do.
+   */
+  'profile.ui': { params: ProfileRef; result: { hash: string; entries: ProfileUiEntry[] } }
+  /**
+   * One module of a profile's UI, as JavaScript (types stripped), from `from`: the profile's folder or that of one it
+   * extends (an entry's `dir`); `path` is in that folder. Its own imports are left for the window to load.
+   */
+  'profile.module': { params: ProfileRef & { from: string; path: string }; result: { path: string; code: string } }
   'thread.rename': { params: { thread: ThreadId; title: string }; result: null }
   /**
    * Run a thread with another profile from its next turn: by name, as `profile.list` gives them for its folder; unset,
@@ -659,7 +676,7 @@ export type ExtensionsReport = {
   api: string
   extensions: ExtensionReport[]
   /** The profiles loaded or tried here, and how each stands. */
-  profiles: { name: string; scope: 'user' | 'project'; dir: string; state: 'loaded' | 'failed'; error?: string }[]
+  profiles: { name: string; scope: ProfileRef['scope']; dir: string; state: 'loaded' | 'failed'; error?: string }[]
   /** Given a thread: its profile, and each extension that doesn't take part in it, with why. */
   thread?: { id: string; profile?: string; without: { extension: string; why: string }[] }
   /**

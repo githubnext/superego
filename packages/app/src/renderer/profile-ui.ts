@@ -4,6 +4,7 @@
 //   'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'superego/ui', 'superego/unstable'
 //                                         → this window's own copies, so a profile's components share its React
 //   './other.ts'                          → that module of the profile, loaded the same way
+// A profile that `extends` another has the other's UI too: each module is fetched from its own profile's folder.
 // Their default exports are UI halves, installed for that profile's threads only (see Registry.installProfile); a global
 // profile's (`global: true`, the machine's GLOBAL_PROFILES) as the app's, from the moment the machine says it has it; a
 // project's profile's spaces as its project's, from the moment the project is listed (`useListedProfileUis`).
@@ -19,7 +20,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ProfileInfo, ProfileRef, ThreadInfo } from '@superego/protocol'
 import {
-  collectProfileUi, filesOf, hashProfileUi, isAllowed, pointImports, resolveSpecifier, type AllowedUi, type ProfileUiSources,
+  collectProfileUi, entryOf, fileOf, filesOf, hashProfileUi, importedBy, isAllowed, pointImports, type AllowedUi, type ProfileUiSources,
 } from '@superego/client/profile-ui'
 import { machine as client } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
@@ -60,15 +61,16 @@ const loadProfileUi: LoadUi = async (profile, sources) => {
     if (done) return done
     if (chain.includes(asked)) throw new Error(`${[...chain, asked].join(' → ')}: a profile's UI modules can't import each other in a cycle`)
     const module = sources.modules.get(asked)!
-    const code = pointImports(module, (specifier) => names.get(specifier) ?? urlOf(resolveSpecifier(module.path, specifier), [...chain, asked]))
-    const url = URL.createObjectURL(new Blob([`${code}\n//# sourceURL=superego-profile://${profile.scope}/${profile.name}/${module.path}`], { type: 'text/javascript' }))
+    const code = pointImports(module, (specifier) => names.get(specifier) ?? urlOf(importedBy(sources, module, specifier), [...chain, asked]))
+    const file = fileOf(sources.dir, module.dir, module.path).replace(/^\//, '')
+    const url = URL.createObjectURL(new Blob([`${code}\n//# sourceURL=superego-profile://${profile.scope}/${profile.name}/${file}`], { type: 'text/javascript' }))
     urls.set(asked, url)
     return url
   }
   const extensions: UiExtension[] = []
   for (const entry of sources.entries) {
-    const module = await import(/* @vite-ignore */ urlOf(entry)) as { default?: UiExtension }
-    if (!module.default?.name || typeof module.default.setup !== 'function') throw new Error(`${entry} must export default defineUiExtension({ name, setup })`)
+    const module = await import(/* @vite-ignore */ urlOf(entryOf(sources, entry))) as { default?: UiExtension }
+    if (!module.default?.name || typeof module.default.setup !== 'function') throw new Error(`${entryOf(sources, entry)} must export default defineUiExtension({ name, setup })`)
     extensions.push(module.default)
   }
   return extensions
@@ -212,7 +214,7 @@ export async function ensureProfileUi(registry: Pick<Registry, 'installProfile'>
   try {
     const { hash: daemonHash, entries } = await client(machine).call('profile.ui', profile)
     if (known.get(key)?.version === daemonHash) return
-    const sources = await collectProfileUi(entries, (path) => client(machine).call('profile.module', { ...profile, path }))
+    const sources = await collectProfileUi(profile.dir, entries, (from, path) => client(machine).call('profile.module', { ...profile, from, path }))
       .catch((error: Error & { kind?: string }) => { throw Object.assign(error, { kind: error.kind ?? 'invalid' }) })
     const entry: Known = { registry, machine, profile, version: daemonHash, sources, installed: false }
     if (machine !== 'local' && entries.length) {
@@ -382,7 +384,7 @@ export function pendingUi(machine: string, dir: string): PendingUi | undefined {
   return {
     ...pending, files: filesOf(entry.sources),
     declined: isAllowed(declined, machine, dir, entry.hash) && !reopened.has(pendingKey(pending)),
-    code: (path) => modules.find((m) => m.path === path)?.code,
+    code: (path) => modules.find((m) => fileOf(dir, m.dir, m.path) === path)?.code,
   }
 }
 
@@ -396,7 +398,7 @@ export function usePendingUi(machine: string, profile: ProfileRef | undefined): 
 export function useProfileSource(machine: string, dir: string, path: string): string | undefined {
   useSyncExternalStore(subscribe, () => version)
   const entry = known.get(keyOf(machine, dir))
-  return entry && [...entry.sources.modules.values()].find((m) => m.path === path)?.code
+  return entry && [...entry.sources.modules.values()].find((m) => fileOf(dir, m.dir, m.path) === path)?.code
 }
 
 /** Not now, said: as the app will tell every window (it keeps it), and no longer asked again in this one. */

@@ -56,7 +56,7 @@ export default defineConfig({
     },
   }],
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'extensions/*/test/**/*.test.ts'], testTimeout: 20_000, ...(maxWorkers ? { maxWorkers } : {}),
+    include: ['packages/*/test/**/*.test.ts', 'extensions/*/test/**/*.test.ts', 'profiles/*/test/**/*.test.ts'], testTimeout: 20_000, ...(maxWorkers ? { maxWorkers } : {}),
     // The author types tests share (packages/cli/test/author-types.ts): a data dir to install them in, once a run.
     // Nor from the login shell's, which a daemon the tests start as the app's would read (login-env.ts).
     env: {

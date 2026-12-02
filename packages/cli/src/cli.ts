@@ -923,8 +923,8 @@ async function projectCommand(sub: string | undefined, rest: string[], values: {
 /** A source as given here: a folder as a path from here made absolute (the daemon has no "here"); git ones and `~/…` as they are. */
 const sourceHere = (source: string) => /^(git:|https?:\/\/|~(\/|$))/.test(source) || isAbsolute(source) ? source : resolve(source)
 
-/** Whose a profile is, in a word: the project's, yours, or yours from a profile source. */
-const whoseProfile = (p: ProfileRef) => p.scope === 'project' ? 'project' : p.source ? `yours, from ${p.source}` : 'yours'
+/** Whose a profile is, in a word: the project's, the app's, yours, or yours from a profile source. */
+const whoseProfile = (p: ProfileRef) => p.scope === 'project' ? 'project' : p.scope === 'app' ? `${app.name}'s` : p.source ? `yours, from ${p.source}` : 'yours'
 
 /** What an agent that made or changed a project's profile tells the user: it runs once they allow it. */
 const waitsForUser = (name: string) =>
@@ -947,15 +947,27 @@ const sayProfile = (p: Chosen) => `Profile ${p.name} (${scopeOf(p)}, ${p.dir})${
  * named otherwise or you're in another).
  */
 async function profileHere(values: { profile?: string; user?: boolean }, command: string, make = false): Promise<Chosen> {
+  const chosen = await findProfileHere(values, command, make)
+  // The app's own ship with it: read-only, made yours by a profile of yours extending it.
+  if (make && chosen.scope === 'app') {
+    throw new RpcError('invalid', `${chosen.name} is ${app.name}'s own profile, and read-only`, {
+      hint: `Make it yours: ${app.id} profile new ${chosen.name} --user, with extends: 'app:${chosen.name}' in its profile.ts (yours then takes its place).`,
+    })
+  }
+  return chosen
+}
+
+async function findProfileHere(values: { profile?: string; user?: boolean }, command: string, make = false): Promise<Chosen> {
   const here = realPath(process.cwd())
   const inside = (dir: string) => { const at = relative(realPath(dir), here); return !at.startsWith('..') && !isAbsolute(at) }
   const profiles = (params: Record<string, unknown>) => on(resolveMachine(undefined), (call) => call('action.run', { id: 'profile.list', params: { cwd: process.cwd(), ...params }, exposure: 'cli' })) as Promise<ProfileInfo[]>
-  // Yours, wherever they are (~/.superego/profiles, or a profile source's), those shadowed by another of their name too.
+  // Yours, wherever they are (~/.superego/profiles, or a profile source's), those shadowed by another of their name too,
+  // and the app's.
   const mine = await profiles({ user: true })
   const chosen = (p: ProfileRef, by: Chosen['by']): Chosen => ({ scope: p.scope, name: p.name, dir: p.dir, ...(p.source ? { source: p.source } : {}), by })
-  // Yours of that name (the one used), else where a new one of yours goes.
+  // Yours of that name (the one used; not the app's), else where a new one of yours goes.
   const yours = (name: string, by: Chosen['by']): Chosen => {
-    const found = mine.find((p) => p.name === name)
+    const found = mine.find((p) => p.name === name && p.scope !== 'app')
     return found ? chosen(found, by) : { scope: 'user', name, dir: join(dataDir, 'profiles', name), by }
   }
   // Yours you're in, a project's of that name or not.
@@ -987,7 +999,7 @@ async function profileHere(values: { profile?: string; user?: boolean }, command
     : values.profile ? `No profile ${wanted} here or of yours` : `${here} isn't in a profile's folder, and has no default profile`
   if (!list.length) throw new RpcError('not_found', `There are no profiles here or of yours.`, { hint: `Make one: ${app.id} extension new <name> --user` })
   const width = Math.max(...list.map((p) => p.name.length))
-  const listed = list.map((p) => `  ${p.name.padEnd(width)}  ${p.scope === 'project' ? 'project' : 'yours  '}  ${p.dir}`).join('\n')
+  const listed = list.map((p) => `  ${p.name.padEnd(width)}  ${p.scope === 'project' ? 'project' : p.scope === 'app' ? 'app    ' : 'yours  '}  ${p.dir}`).join('\n')
   throw new RpcError('not_found', `${missing}. The profiles here:\n${listed}`, {
     hint: `Pick one: ${app.id} extension ${command} -P <name> (yours: -P <name> --user), or run it in the profile's folder.`,
   })
@@ -1071,7 +1083,7 @@ async function profileUiCommand(sub: 'allow-ui' | 'revoke-ui', machine: Machine,
     if (!profile) throw new RpcError('not_found', `No profile ${which} on ${machine.label}`)
     const { entries } = await call('profile.ui', profile)
     if (!entries.length) throw new RpcError('invalid', `${profile.name} on ${machine.label} has no UI`)
-    const sources = await collectProfileUi(entries, (path) => call('profile.module', { ...profile, path }))
+    const sources = await collectProfileUi(profile.dir, entries, (from, path) => call('profile.module', { ...profile, from, path }))
     return { machine: machine.id, profile, hash: await hashProfileUi(sources), files: filesOf(sources) }
   })
   await store.allow(allowed)

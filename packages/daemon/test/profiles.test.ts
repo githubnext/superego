@@ -15,9 +15,9 @@ let dir: string
 let home: string
 let project: string
 
-const open = async (dataDir = home, setupTimeout?: number) => {
+const open = async (dataDir = home, setupTimeout?: number, appProfiles?: string) => {
   process.env.SUPEREGO_MODEL = 'faux'
-  const daemon = await openDaemon({ app: SUPEREGO, dataDir, defaultCwd: dir, ...(setupTimeout ? { setupTimeout } : {}) })
+  const daemon = await openDaemon({ app: SUPEREGO, dataDir, defaultCwd: dir, ...(setupTimeout ? { setupTimeout } : {}), ...(appProfiles ? { appProfiles } : {}) })
   const server = await listen(daemon, join(dataDir, 'superego.sock'))
   const { peer, socket } = await connectSocket(join(dataDir, 'superego.sock'))
   await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
@@ -211,6 +211,101 @@ it("lets a project's profile replace the user's, or extend it", async () => {
   await close()
 })
 
+describe("the app's own profiles", () => {
+  const app = () => join(dir, 'app', 'profiles')
+  const profileTs = (spec: string) => `import { defineProfile } from 'superego'\nexport default defineProfile(${spec})\n`
+  beforeEach(() => {
+    write(join(app(), 'lead'), { 'profile.ts': profileTs(`{ description: 'Runs lanes', prompt: 'Lead.' }`) })
+    write(join(app(), 'scout'), { 'profile.ts': profileTs(`{ prompt: 'Scout.' }`) })
+  })
+
+  it('lists them after yours, as the app\'s: trusted, and hidden quietly by one of yours of their name that extends them', async () => {
+    const { peer, close } = await open(home, undefined, app())
+    expect((await peer.call<ProfileInfo[]>('profile.list', { cwd: project })).map((p) => `${p.scope}:${p.name}:${p.allowed}`)).toEqual(['app:lead:true', 'app:scout:true'])
+    const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'lead', prompt: 'hi' })
+    expect(thread.profile).toEqual({ scope: 'app', name: 'lead', dir: join(app(), 'lead') })
+    await done(peer, thread.id)
+    expect((await agentOf(peer, thread.id)).instructions).toBe('Lead.')
+
+    write(join(home, 'profiles', 'lead'), { 'profile.ts': profileTs(`{ extends: 'app:lead', prompt: 'Mine.' }`) })
+    const listed = await peer.call<ProfileInfo[]>('profile.list', { cwd: project })
+    expect(listed.map((p) => `${p.scope}:${p.name}`)).toEqual(['user:lead', 'app:scout'])
+    // No word of shadowing: that's how one makes the app's their own.
+    expect(listed.every((p) => !p.problems)).toBe(true)
+    expect((await peer.call<ProfileInfo[]>('profile.list', { user: true })).filter((p) => p.problems)).toEqual([])
+    const mine = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'lead', prompt: 'hi' })
+    expect(mine.profile).toMatchObject({ scope: 'user', name: 'lead' })
+    await done(peer, mine.id)
+    expect((await agentOf(peer, mine.id)).instructions).toBe('Lead.\n\nMine.')
+    await close()
+  })
+
+  it("takes extends: 'app:<name>' from a project's profile too, and only the app's for it", async () => {
+    write(join(home, 'profiles', 'scout'), { 'profile.ts': profileTs(`{ prompt: 'My scout.' }`) })
+    write(join(project, '.superego', 'profiles', 'default'), { 'profile.ts': profileTs(`{ extends: 'app:scout', prompt: 'Acme.' }`) })
+    const { peer, close } = await open(home, undefined, app())
+    await peer.call('profile.allow', { cwd: project })
+    const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, prompt: 'hi' })
+    await done(peer, thread.id)
+    expect((await agentOf(peer, thread.id)).instructions).toBe('Scout.\n\nAcme.')
+    write(join(project, '.superego', 'profiles', 'default'), { 'profile.ts': profileTs(`{ extends: 'app:nope' }`) })
+    await peer.call('profile.allow', { cwd: project })
+    await expect(peer.call('profile.reload', { cwd: project })).rejects.toThrow("No app's profile nope to extend")
+    await close()
+  })
+
+  it('may be the default for new threads', async () => {
+    const { peer, close } = await open(home, undefined, app())
+    await peer.call('settings.set', { key: 'profile.default', value: 'scout' })
+    const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project })
+    expect(thread.profile).toMatchObject({ scope: 'app', name: 'scout' })
+    await close()
+  })
+
+  it('finds a thread\'s again by name once an update moved them, though the old folder is still there, and says nothing of it', async () => {
+    const first = await open(home, undefined, app())
+    const thread = await first.peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'lead', prompt: 'hi' })
+    await done(first.peer, thread.id)
+    await first.close()
+    const updated = join(dir, 'app-2', 'profiles')
+    write(join(updated, 'lead'), { 'profile.ts': profileTs(`{ prompt: 'Lead, updated.' }`) })
+    const { peer, close } = await open(home, undefined, updated)
+    await peer.call('thread.send', { thread: thread.id, text: 'again' })
+    await done(peer, thread.id)
+    expect((await threadOf(peer, thread.id)).profile).toEqual({ scope: 'app', name: 'lead', dir: join(updated, 'lead') })
+    expect((await agentOf(peer, thread.id)).instructions).toBe('Lead, updated.')
+    expect(await notes(peer, thread.id)).toEqual([])
+    await close()
+  })
+})
+
+it("carries the UI of the profile it extends: each entry served from its own profile's folder", async () => {
+  const base = join(home, 'profiles', 'base')
+  const lead = join(home, 'profiles', 'lead')
+  write(base, {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['./board.ts'] })\n`,
+    'board.ts': `import { size } from './shared.ts'\nexport default { name: 'board', setup() {} }\n`,
+    'shared.ts': `export const size: number = 1\n`,
+  })
+  write(lead, {
+    'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extends: 'user:base', ui: ['./ui.ts'] })\n`,
+    'ui.ts': `export default { name: 'lead-ui', setup() {} }\n`,
+  })
+  const { peer, close } = await open()
+  const ref = { scope: 'user', name: 'lead', dir: lead }
+  const said = await peer.call<{ hash: string; entries: unknown[] }>('profile.ui', ref)
+  expect(said.entries).toEqual([{ dir: base, path: './board.ts' }, { dir: lead, path: './ui.ts' }])
+  // The base's modules, from the base's folder, the files it imports too: no symlink needed.
+  expect(await peer.call('profile.module', { ...ref, from: base, path: 'shared.ts' })).toMatchObject({ path: 'shared.ts', code: expect.stringContaining('export const size') })
+  // Not a folder that's no part of it.
+  write(join(home, 'profiles', 'other'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['./x.ts'] })\n`, 'x.ts': '' })
+  await expect(peer.call('profile.module', { ...ref, from: join(home, 'profiles', 'other'), path: 'x.ts' })).rejects.toMatchObject({ kind: 'invalid' })
+  // A change in the base's UI is a change in its own.
+  write(base, { 'shared.ts': `export const size: number = 2\n` })
+  expect((await peer.call<{ hash: string }>('profile.ui', ref)).hash).not.toBe(said.hash)
+  await close()
+})
+
 it("keeps the test shim for 'superego' in step with the SDK", async () => {
   const { SDK_EXPORTS } = await import('../src/profiles.ts')
   const shim = await import('../src/sdk-shim.ts')
@@ -231,14 +326,16 @@ it("serves a profile's UI modules, types stripped, only from inside it and only 
   const ref = { scope: 'project', name: 'default', dir: profile }
   await expect(peer.call('profile.ui', ref)).rejects.toMatchObject({ kind: 'profile_not_allowed' })
   await peer.call('profile.allow', { cwd: project })
-  expect(await peer.call('profile.ui', ref)).toMatchObject({ entries: ['./ui/badge.ts'] })
+  expect(await peer.call('profile.ui', ref)).toMatchObject({ entries: [{ dir: profile, path: './ui/badge.ts' }] })
   // A ref as profile.list gives it, a source's name included, is taken as it is.
-  expect(await peer.call('profile.ui', { ...ref, source: 'git:example.com/me/profiles' })).toMatchObject({ entries: ['./ui/badge.ts'] })
-  const badge = await peer.call<{ path: string; code: string }>('profile.module', { ...ref, path: 'ui/badge' })
+  expect(await peer.call('profile.ui', { ...ref, source: 'git:example.com/me/profiles' })).toMatchObject({ entries: [{ dir: profile, path: './ui/badge.ts' }] })
+  const badge = await peer.call<{ path: string; code: string }>('profile.module', { ...ref, from: profile, path: 'ui/badge' })
   expect(badge.path).toBe('ui/badge.ts')
   expect(badge.code).not.toContain(': number')
   expect(badge.code).toContain(`from './label.ts'`)
-  await expect(peer.call('profile.module', { ...ref, path: '../../../src/secret.ts' })).rejects.toMatchObject({ kind: 'invalid' })
+  await expect(peer.call('profile.module', { ...ref, from: profile, path: '../../../src/secret.ts' })).rejects.toMatchObject({ kind: 'invalid' })
+  // Nor from another folder than its own (or one it extends).
+  await expect(peer.call('profile.module', { ...ref, from: join(project, 'src'), path: 'secret.ts' })).rejects.toMatchObject({ kind: 'invalid' })
   await expect(peer.call('profile.ui', { ...ref, dir: join(project, 'src') })).rejects.toMatchObject({ kind: 'not_found' })
   await close()
 })
@@ -250,7 +347,7 @@ it("compiles a profile's UI written in TSX to calls into the window's React", as
   })
   const { peer, close } = await open()
   const ref = { scope: 'user', name: 'default', dir: join(home, 'profiles', 'default') }
-  const badge = await peer.call<{ path: string; code: string }>('profile.module', { ...ref, path: 'ui/badge' })
+  const badge = await peer.call<{ path: string; code: string }>('profile.module', { ...ref, from: ref.dir, path: 'ui/badge' })
   expect(badge.path).toBe('ui/badge.tsx')
   expect(badge.code).toContain('react/jsx-runtime')
   expect(badge.code).not.toContain('<span')

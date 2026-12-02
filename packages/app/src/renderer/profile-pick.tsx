@@ -2,8 +2,9 @@
 // in the composer's error).
 import { useEffect, useState } from 'react'
 import type { ProfileDefault, ProfileInfo, ThreadInfo } from '@superego/protocol'
+import { shipsWithApp } from '@superego/protocol'
 import { Button, Select } from '@superego/ui'
-import { useRegistry } from './registry.tsx'
+import { useApp, useRegistry } from './registry.tsx'
 import { has } from './client.ts'
 import { useMachines } from './state.tsx'
 
@@ -24,7 +25,8 @@ export const profileOf = (value: string | null, fallback: ProfileDefault | null 
 export function ProfileSelect({ profiles, fallback, value, onChange }: {
   profiles: ProfileInfo[]; fallback: ProfileDefault | null | undefined; value: string | null; onChange(value: string | null): void
 }) {
-  const label = (p: ProfileInfo) => `${p.name}${p.scope === 'user' ? ' (yours)' : ''}`
+  const app = useApp().name
+  const label = (p: ProfileInfo) => `${p.name}${p.scope === 'user' ? ' (yours)' : shipsWithApp(p) ? ` (${app}'s)` : ''}`
   const named = fallback?.profile
   const of = profiles.find((p) => p.name === named)
   return (

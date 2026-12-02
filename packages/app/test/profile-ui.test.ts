@@ -3,7 +3,7 @@
 // runs only once this computer allowed exactly the sources the window received.
 import { beforeEach, expect, it, vi } from 'vitest'
 import { RpcError } from '@superego/protocol'
-import { collectProfileUi, hashProfileUi, type AllowedUi } from '@superego/client/profile-ui'
+import { collectProfileUi, entryOf, hashProfileUi, type AllowedUi } from '@superego/client/profile-ui'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
 import { declineUi, dismissRevokedUi, ensureProfileUi, loadListedProfileUis, pendingUi, reopenUi, resetProfileUi, revokedUi, setLoader } from '../src/renderer/profile-ui.ts'
 
@@ -22,11 +22,18 @@ beforeEach(() => {
     async call(machine, method, params) {
       if (machine === 'app' && method === 'profileUi.allowed') return allowed
       if (machine === 'app' && method === 'profileUi.declined') return declined
-      if (method === 'profile.ui') return answer()
+      // Entries as paths in the profile's own folder, or as given (another's: `{ dir, path }`).
+      if (method === 'profile.ui') {
+        const said = answer() as { hash: string; entries: (string | { dir: string; path: string })[] }
+        return { ...said, entries: said.entries.map((path) => typeof path === 'string' ? { dir: (params as { dir: string }).dir, path } : path) }
+      }
       if (method === 'profile.module') {
-        const path = (params as { path: string }).path.replace(/^\.\//, '')
-        if (!(path in files)) throw new RpcError('not_found', path)
-        return { path, code: files[path] }
+        const { dir, from, path: asked } = params as { dir: string; from: string; path: string }
+        const path = asked.replace(/^\.\//, '')
+        // Another profile's files by their full path.
+        const file = from === dir ? path : `${from}/${path}`
+        if (!(file in files)) throw new RpcError('not_found', file)
+        return { path, code: files[file] }
       }
       throw new Error(`unexpected ${method}`)
     },
@@ -34,7 +41,7 @@ beforeEach(() => {
   }
   ;(globalThis as { window?: unknown }).window = { superego: bridge }
   // No DOM to load modules from blob URLs: an extension per entry, named for the code it would run.
-  setLoader(async (_profile, sources) => sources.entries.map((entry) => ({ name: sources.modules.get(entry)!.code, setup() {} })))
+  setLoader(async (_profile, sources) => sources.entries.map((entry) => ({ name: sources.modules.get(entryOf(sources, entry))!.code, setup() {} })))
 })
 
 let n = 0
@@ -45,7 +52,7 @@ const allowList = async (list: AllowedUi[]) => {
   for (const listener of listeners) listener({ machine: 'app', method: 'profileUi.allowed', params: list })
   await new Promise((resolve) => setTimeout(resolve, 10))
 }
-const hashOf = async (entries: string[]) => hashProfileUi(await collectProfileUi(entries, async (path) => ({ path: path.replace(/^\.\//, ''), code: files[path.replace(/^\.\//, '')]! })))
+const hashOf = async (dir: string, entries: string[]) => hashProfileUi(await collectProfileUi(dir, entries.map((path) => ({ dir, path })), async (_from, path) => ({ path: path.replace(/^\.\//, ''), code: files[path.replace(/^\.\//, '')]! })))
 
 it('keeps the UI through errors that pass, and lets go of it once the profile is gone', async () => {
   const registry = { installProfile: vi.fn() }
@@ -82,6 +89,22 @@ it("runs this computer's profile UI on its daemon's say", async () => {
   expect(pendingUi('local', p.dir)).toBeUndefined()
 })
 
+it("runs the UI of the profiles it extends too, each module from its own profile's folder", async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = profile()
+  const base = '/app/profiles/lead'
+  files = { 'ui.ts': 'own code', [`${base}/board.tsx`]: `import { b } from './shared.ts'\nboard code`, [`${base}/shared.ts`]: 'export const b = 1' }
+  answer = () => ({ hash: 'v1', entries: [{ dir: base, path: './board.tsx' }, './ui.ts'] })
+  await ensureProfileUi(registry, 'remote', p)
+  // Named in full where they're another profile's: what this computer is asked to allow says whose each file is.
+  const pending = pendingUi('remote', p.dir)!
+  expect(pending.files.map((f) => f.path)).toEqual([`${base}/board.tsx`, `${base}/shared.ts`, 'ui.ts'])
+  expect(pending.code(`${base}/shared.ts`)).toBe('export const b = 1')
+  await allowList([{ machine: 'remote', profile: p, hash: pending.hash, files: [], at: 0 }])
+  // The base's half first, then its own.
+  expect(registry.installProfile).toHaveBeenLastCalledWith('remote', p, [expect.objectContaining({ name: files[`${base}/board.tsx`] }), expect.objectContaining({ name: 'own code' })])
+})
+
 it("runs another machine's profile UI only once allowed here, for exactly those sources", async () => {
   const registry = { installProfile: vi.fn() }
   const p = profile()
@@ -93,7 +116,7 @@ it("runs another machine's profile UI only once allowed here, for exactly those 
   const pending = pendingUi('remote', p.dir)!
   expect(pending.files.map((f) => f.path)).toEqual(['b.ts', 'ui/a.ts'])
   expect(pending.code('b.ts')).toBe('export const b = 1')
-  const hash = await hashOf(['./ui/a.ts'])
+  const hash = await hashOf(p.dir, ['./ui/a.ts'])
   expect(pending.hash).toBe(hash)
 
   // A hash the machine reports means nothing: allowing another hash runs nothing.
@@ -116,7 +139,7 @@ it("runs another machine's profile UI only once allowed here, for exactly those 
   expect(revokedUi()).toEqual([])
 
   // Allowed again, then revoked: what it registered is taken out at once, and, as its code ran here, a reload offered.
-  const again = await hashOf(['./ui/a.ts'])
+  const again = await hashOf(p.dir, ['./ui/a.ts'])
   await allowList([{ machine: 'remote', profile: p, hash: again, files: [], at: 0 }])
   expect(registry.installProfile).toHaveBeenLastCalledWith('remote', p, [expect.anything()])
   await allowList([])
@@ -148,7 +171,7 @@ it('allowed already: runs at once, without asking', async () => {
   const registry = { installProfile: vi.fn() }
   const p = profile()
   files = { 'a.ts': 'code' }
-  allowed = [{ machine: 'remote', profile: p, hash: await hashOf(['./a.ts']), files: [], at: 0 }]
+  allowed = [{ machine: 'remote', profile: p, hash: await hashOf(p.dir, ['./a.ts']), files: [], at: 0 }]
   answer = () => ({ hash: 'v1', entries: ['./a.ts'] })
   await ensureProfileUi(registry, 'remote', p)
   expect(registry.installProfile).toHaveBeenCalledWith('remote', p, [expect.objectContaining({ name: 'code' })])
@@ -158,7 +181,7 @@ it('remembers "Not now" for those sources: asks again when they change, when rev
   const registry = { installProfile: vi.fn() }
   const p = profile()
   files = { 'a.ts': 'code' }
-  const hash = await hashOf(['./a.ts'])
+  const hash = await hashOf(p.dir, ['./a.ts'])
   // Put off on this computer before (in another window, or before a restart): not asked again.
   declined = [{ machine: 'remote', profile: p, hash, files: [], at: 0 }]
   answer = () => ({ hash: 'v1', entries: ['./a.ts'] })
@@ -180,7 +203,7 @@ it('remembers "Not now" for those sources: asks again when they change, when rev
   files['a.ts'] = 'changed'
   answer = () => ({ hash: 'v2', entries: ['./a.ts'] })
   await ensureProfileUi(registry, 'remote', p)
-  expect(pendingUi('remote', p.dir)).toMatchObject({ hash: await hashOf(['./a.ts']), declined: false })
+  expect(pendingUi('remote', p.dir)).toMatchObject({ hash: await hashOf(p.dir, ['./a.ts']), declined: false })
 })
 
 it("loads listed threads' profile UIs once per profile; another machine's only if allowed there before", async () => {
@@ -202,7 +225,7 @@ it("loads listed threads' profile UIs once per profile; another machine's only i
   expect(pendingUi('remote', r.dir)).toBeUndefined()
   // Allowed before, for these sources: runs at once. For other sources: fetched, and waits to be allowed again.
   const s = profile()
-  const hash = await hashOf(['./ui/a.ts'])
+  const hash = await hashOf(p.dir, ['./ui/a.ts'])
   await allowList([{ machine: 'remote', profile: r, hash, files: [], at: 1 }, { machine: 'remote', profile: s, hash: 'old', files: [], at: 1 }])
   await loadListedProfileUis(registry, 'remote', [r, s])
   expect(registry.installProfile).toHaveBeenCalledTimes(1)

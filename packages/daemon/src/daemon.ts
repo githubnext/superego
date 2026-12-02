@@ -75,6 +75,11 @@ export type DaemonOptions = {
   /** The folder agents share: skills in `skills/`, standing instructions in `AGENTS.md`. Defaults to `~/.agents`. */
   agentsDir?: string
   /**
+   * The profiles that ship with the app, laid out as a profile source's (`<name>/profile.ts`): the `app` scope, after the
+   * user's own (see profiles.ts). None by default.
+   */
+  appProfiles?: string
+  /**
    * How long an extension's `setup` (and a profile's modules loading) may take, in ms, before it's given up on and torn
    * down, so one that hangs doesn't hold up every profile after it. 15s by default.
    */
@@ -166,7 +171,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     // The folder agents share: standing instructions in AGENTS.md (see agents-md.ts), and the skills extension's skills.
     agentsDir: options.agentsDir ?? join(homedir(), '.agents'),
     loginEnv,
-    profileSources: new ProfileSources(options.dataDir),
+    profileSources: new ProfileSources(options.dataDir, options.appProfiles),
     allowances: new Allowances(options.dataDir),
     profileKeys: new Map(),
     projects: await Projects.open(options.dataDir),

@@ -7,9 +7,10 @@ A profile is what an agent is: a folder with a `profile.ts`, and the files it na
 | `~/.superego/profiles/<name>/` | yours, for every folder on this machine | always |
 | `<source>/profiles/<name>/` | yours, from an installed [profile source](#profile-sources) | always |
 | `<project>/.superego/profiles/<name>/` | the project's, for threads in it and below (up to its repository's top) | once [allowed](#allowing) |
+| the app's `profiles/<name>/` | [Superego's own](#superegos-own-profiles), read-only, for every folder | always |
 
 A thread takes its profile when it starts and keeps it. A project's profile replaces yours of the same name, unless it
-`extends` it. Without `-P`, it gets the folder's default:
+`extends` it; yours replaces Superego's of the same name the same way. Without `-P`, it gets the folder's default:
 
 1. the project's: picked for it on this machine (`superego profile default <name>`, or a right-click on its heading in
    the sidebar), else its own profile named `default`
@@ -47,7 +48,7 @@ export default defineProfile({
   },
   without: ['agent-ui'],                             // optional extensions to leave out
   options: { worktrees: true },                      // what its threads ask extensions for, by name
-  extends: 'user:default',                           // start from your profile of that name, and add to it
+  extends: 'user:default',                           // start from your profile of that name ('app:<name>': Superego's), and add to it
   // global: true,                                   // yours only: part of the app, not only of its threads
   mcpServers: [                                      // the mcp-servers extension's key
     'linear',                                        // the machine's, by name
@@ -64,13 +65,13 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 |---|---|
 | `prompt` | the agent's instructions, after its extensions' prompt sections. With `extends`, the two are joined |
 | `extensions` | paths from the profile's folder. Each default-exports an **agent part**, `defineExtension({ name, tools, sections })` ([tools](tools.md)), or a **daemon half**, `defineDaemonExtension({ name, setup(superego) { … } })` ([daemon](daemon.md)) |
-| `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads unless it's global |
+| `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads unless it's global. With `extends`, the other's come too, each loaded from its own folder |
 | `panes` | each pane kind its UI registers, with its params, so the agent can open one |
 | `without` | optional extensions (Settings → Extensions, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out |
 | `options` | what its threads ask extensions for, as `thread.start`'s `options` (a thread's own win): `{ worktrees: true }` gives each a git worktree. Not for threads they start ([thread-tools.md](thread-tools.md#what-a-child-gets)) |
 | `model`, `thinking` | apply where a thread hasn't chosen its own |
 | `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life; see [Claude Agent](#claude-agent) |
-| `extends` | `'user:<name>'`: start from your profile of that name |
+| `extends` | `'user:<name>'`: start from your profile of that name; `'app:<name>'`: from Superego's. Its extensions, prompt, UI and panes come along; a project's profile may extend either |
 | `global` | yours only: see [Global profiles](#global-profiles) |
 
 **Extensions' keys.** A bundled extension can add a key (`superego.profileKey`, [daemon.md](daemon.md));
@@ -95,6 +96,21 @@ over `extends`.
 built-ins (`node:fs/promises`) and `'superego'` (and `'superego/ui'`, `'react'` in UI modules). There's no
 `npm install`: a package or a `package.json` `#` alias imported by name is refused, and the profile doesn't load. A
 file imported by path is fine wherever it is (`node_modules` too), and counts toward what's allowed.
+
+## Superego's own profiles
+
+Superego ships profiles of its own, listed after yours in New thread and Settings → Profiles, marked as Superego's.
+They run without being allowed, like yours, and are read-only: an app update replaces them, and a thread running one
+moves onto the new version (found again by name).
+
+To change one, make a profile of yours with its name that extends it. Yours then takes its place everywhere (no
+shadowing warning) and keeps everything it has, its UI included:
+
+```ts
+// ~/.superego/profiles/lead/profile.ts
+import { defineProfile } from 'superego'
+export default defineProfile({ extends: 'app:lead', prompt: 'Merge with a rebase onto main.' })
+```
 
 ## Global profiles
 
@@ -162,8 +178,9 @@ superego profile remove <source>                                    # drop it; a
 - Their profiles are yours: they run without being allowed. **Installing a source is trusting its code**, so an agent
   can't install one for the user.
 - `extends: 'user:<name>'`, `-P <name> --user` and `profile types --user` find them like any of yours.
-- Lookup order: `~/.superego/profiles`, then each source in install order. The first of a name wins; the other is
-  reported as shadowed (`superego profile`, `profile sources`, Settings → Profiles).
+- Lookup order: `~/.superego/profiles`, then each source in install order, then Superego's own. The first of a name
+  wins; the other is reported as shadowed (`superego profile`, `profile sources`, Settings → Profiles), except one of
+  Superego's: yours hiding it is how you make it yours.
 - The list is `~/.superego/profile-sources.json` (`{ "sources": [...] }`); edits are read again, and `profile update`
   clones a listed git source that isn't cloned yet.
 - Edits (or a pull) apply from each thread's next turn.

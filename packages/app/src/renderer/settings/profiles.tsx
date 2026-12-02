@@ -1,8 +1,10 @@
 // Settings → a machine → Profiles.
-import type { SectionInfo } from '@superego/protocol'
+import type { ProfileRef, SectionInfo } from '@superego/protocol'
+import { shipsWithApp } from '@superego/protocol'
+import { useApp } from '../registry.tsx'
 
 type ProfileRow = {
-  name: string; scope: 'user' | 'project'; dir: string; source?: string; allowed: boolean
+  name: string; scope: ProfileRef['scope']; dir: string; source?: string; allowed: boolean
   description?: string; model?: string; extends?: string; extensions?: number; ui?: number; without?: string[]; problems?: string[]; error?: string
 }
 
@@ -12,6 +14,7 @@ const sourceLabel = (source: string) => source.replace(/^git:[^/]+\//, '')
 /** Settings → a machine → Profiles: each one, whose it is, and what it changes about the agent. */
 export function Profiles({ section }: { target: string; section: SectionInfo }) {
   const profiles = (section.data ?? []) as ProfileRow[]
+  const app = useApp().name
   if (!profiles.length) return <p className="settings__note">None yet.</p>
   return (
     <div className="profiles">
@@ -20,7 +23,7 @@ export function Profiles({ section }: { target: string; section: SectionInfo }) 
         const project = profile.scope === 'project' ? profile.dir.split('/').at(-4) : undefined
         const changes = [
           profile.model,
-          profile.extends && `extends ${profile.extends.replace(/^user:/, 'your ')}`,
+          profile.extends && `extends ${profile.extends.replace(/^user:/, 'your ').replace(/^app:/, `${app}'s `)}`,
           profile.extensions ? `${profile.extensions} extension${profile.extensions > 1 ? 's' : ''}` : undefined,
           profile.ui ? 'its own UI' : undefined,
           profile.without?.length ? `without ${profile.without.join(', ')}` : undefined,
@@ -29,7 +32,7 @@ export function Profiles({ section }: { target: string; section: SectionInfo }) 
           <div key={profile.dir} className="profile-row">
             <div className="setting__label">
               <div>
-                {profile.name} <span className="profile-row__scope" title={profile.source}>{project ?? (profile.source ? `yours · ${sourceLabel(profile.source)}` : 'yours')}</span>
+                {profile.name} <span className="profile-row__scope" title={profile.source}>{project ?? (shipsWithApp(profile) ? `${app}'s` : profile.source ? `yours · ${sourceLabel(profile.source)}` : 'yours')}</span>
               </div>
               {profile.description && <div className="settings__note">{profile.description}</div>}
               {changes.length > 0 && <div className="settings__note">{changes.join(' · ')}</div>}

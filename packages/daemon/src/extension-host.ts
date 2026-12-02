@@ -42,7 +42,7 @@ export type Installed = { installed: Extension; undo(): void; replace(next: Exte
 
 /**
  * Where a daemon half is from: the core's own, the app's bundled ones, or a profile's (by its file). A profile's is the
- * user's (`scope: 'user'`) when it's one of their own profiles' (see ProfileHost's `share`): its `window` data views
+ * user's (`scope: 'user'`) when it's one of their own profiles' or the app's (see ProfileHost's `share`): its `window` data views
  * may then be sidebars.
  */
 export type Source = { source: 'core' | 'bundled' | 'profile'; file?: string; scope?: 'user' | 'project' }
@@ -1073,7 +1073,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   async function inspect(threadId?: string): Promise<ExtensionsReport> {
     const profiles = later.profiles()
     const off = switchedOff()
-    const dirName = new Map(profiles.all().map((p) => [p.dir, `${p.scope === 'project' ? 'project' : 'user'}:${p.name}`]))
+    const dirName = new Map(profiles.all().map((p) => [p.dir, `${p.scope}:${p.name}`]))
     const reports: ExtensionReport[] = []
     // The daemon halves, then those the windows declared.
     const ordered = [...records.values()].sort((a, b) => Number(a.source === 'window') - Number(b.source === 'window'))

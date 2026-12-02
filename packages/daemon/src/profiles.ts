@@ -19,8 +19,14 @@
 // (profile-sources.ts: a git repo or a folder, its `profiles/<name>`): of two of one name, the first is used, and the
 // other told of as shadowed. Each is a user root (`UserRoot`), and wherever a user's profile is looked for, it's across them.
 //
-// A project's profile replaces the user's of the same name, unless it `extends: 'user:<name>'`. A project's profile is
-// code from that repo, so it runs only once allowed (`superego profile allow`), and again after any of its files change.
+// After the user's roots comes the app's own (`app` scope): profiles that ship with it, laid out as a profile source's
+// (the repo's `profiles/`, copied into the build). They're trusted as the bundled extensions are, read-only, and one of
+// the user's of the same name hides the app's quietly: that's how the user makes one their own (and it may
+// `extends: 'app:<name>'`). An app update moves its folder: a thread's app profile is found again by name (relocated).
+//
+// A project's profile replaces the user's of the same name, unless it `extends: 'user:<name>'` (or `'app:<name>'`). A
+// project's profile is code from that repo, so it runs only once allowed (`superego profile allow`), and again after any
+// of its files change.
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
@@ -30,7 +36,7 @@ import * as nodeModule from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Extension } from '@earendil-works/pi-durable'
 import type { DaemonExtension } from './extension.ts'
-import { RpcError, type Json } from '@superego/protocol'
+import { RpcError, type Json, type ProfileUiEntry } from '@superego/protocol'
 import { CODE, digestOf, graphOf, profileImport, versionedUrl, versionOf, within } from './module-graph.ts'
 import { projectFolders, trusted } from './project-files.ts'
 import { writeAtomic } from './write-atomic.ts'
@@ -77,7 +83,10 @@ export type ProfileSpec = {
   options?: Record<string, Json>
   /** Built-in extensions this profile does without: 'coding-tools', 'agent-ui', … */
   without?: string[]
-  /** Start from another profile and add to it: 'user:<name>' (a project's profile on the user's). */
+  /**
+   * Start from another profile and add to it: 'user:<name>' (one of yours), or 'app:<name>' (one that ships with the
+   * app). Its extensions, prompt and UI come along.
+   */
   extends?: string
   /**
    * One of your own profiles that is part of the app, not only of its threads: the daemon loads it as it starts (its
@@ -120,16 +129,19 @@ export type ProfileKeys = Map<string, ProfileKey & { owner: string }>
 export const defineProfile = (spec: ProfileSpec) => spec
 
 /**
- * A profile: the user's (`~/.superego/profiles/<name>`, or a profile source's `profiles/<name>`) or a project's
- * (`.superego/profiles/<name>`), its folder, and for one of a source's, the source.
+ * A profile: the user's (`~/.superego/profiles/<name>`, or a profile source's `profiles/<name>`), a project's
+ * (`.superego/profiles/<name>`) or the app's own, its folder, and for one of a source's, the source.
  */
-export type ProfileRef = { scope: 'user' | 'project'; name: string; dir: string; source?: string }
+export type ProfileRef = { scope: 'user' | 'project' | 'app'; name: string; dir: string; source?: string }
 
 /**
- * A folder of the user's own profiles: `~/.superego/profiles` (no `source`), or a profile source's `profiles` folder.
- * Looked in in order: the first holding a name has the profile of that name.
+ * A folder of profiles beyond a project's: the user's own, `~/.superego/profiles` (no `source`) or a profile source's
+ * `profiles` folder, and last the app's (`app`). Looked in in order: the first holding a name has the profile of that name.
  */
-export type UserRoot = { dir: string; source?: string }
+export type UserRoot = { dir: string; source?: string; app?: true }
+
+/** Whose a profile is, as a thread's transcript says it: yours, the project's, or the app's (`app`: its name). */
+export const whoseProfile = (ref: Pick<ProfileRef, 'scope'>, app: string) => ref.scope === 'project' ? "the project's" : ref.scope === 'app' ? `${app}'s` : 'yours'
 
 /**
  * A daemon half a profile names, and which: `key` is its file at the version loaded (the module's URL, versioned
@@ -146,6 +158,8 @@ export type LoadedProfile = ProfileRef & {
   extensions: Extension[]
   /** Its daemon halves, for the daemon to set up (or share with another profile that has them set up already). */
   daemon: ProfileDaemonExtension[]
+  /** Its UI's entry modules, each in its own profile's folder: those of the profiles it extends first, then its own. */
+  ui: ProfileUiEntry[]
   /** What its files hash to: a change means reloading it, and (for a project's) allowing it again. */
   hash: string
   /** What it's made of: its own folder, what it extends, and files it lists from outside them. A change in any means loading it again. */
@@ -203,23 +217,29 @@ export function projectProfiles(cwd: string, roots: UserRoot[]): string | undefi
 const names = (root: string | undefined) => !root || !existsSync(root) ? [] :
   readdirSync(root).filter((name) => existsSync(join(root, name, 'profile.ts'))).sort()
 
-/** Every profile in each of the user's roots, in order: those shadowed by an earlier one of their name too. */
+/** Every profile in each of the user's roots and the app's, in order: those shadowed by an earlier one of their name too. */
 export function allUserProfiles(roots: UserRoot[]): ProfileRef[] {
-  return roots.flatMap((root) => names(root.dir).map((name): ProfileRef => ({ scope: 'user', name, dir: join(root.dir, name), ...(root.source ? { source: root.source } : {}) })))
+  return roots.flatMap((root) => names(root.dir).map((name): ProfileRef => ({
+    scope: root.app ? 'app' : 'user', name, dir: join(root.dir, name), ...(root.source ? { source: root.source } : {}),
+  })))
 }
 
-/** The user's own profiles, by name: of two of one name, the first root's. */
+/** The user's profiles and the app's, by name: of two of one name, the first root's (the user's before the app's). */
 export function userProfiles(roots: UserRoot[]): ProfileRef[] {
   const seen = new Set<string>()
   return allUserProfiles(roots).filter((p) => !seen.has(p.name) && seen.add(p.name))
 }
 
-/** The user's profile `name`, in the first root that has one. */
-export const userProfile = (roots: UserRoot[], name: string) => userProfiles(roots).find((p) => p.name === name)
+/** The user's own profile `name` (not the app's), in the first root that has one. */
+export const userProfile = (roots: UserRoot[], name: string) => userProfiles(roots.filter((r) => !r.app)).find((p) => p.name === name)
+
+/** The app's own profile `name`, whether or not one of the user's hides it. */
+export const appProfile = (roots: UserRoot[], name: string) => userProfiles(roots.filter((r) => r.app)).find((p) => p.name === name)
 
 /**
  * What's wrong with how the user's profiles are found, by the folder of the one it's about: one shadowing another of
- * its name from a later root (a profile source installed after), and that one, which isn't used.
+ * its name from a later root (a profile source installed after), and that one, which isn't used. Not the app's: one of
+ * the user's hiding it is how they make it their own.
  */
 export function shadowing(roots: UserRoot[]): Map<string, string[]> {
   const first = new Map<string, ProfileRef>()
@@ -228,6 +248,7 @@ export function shadowing(roots: UserRoot[]): Map<string, string[]> {
   for (const ref of allUserProfiles(roots)) {
     const winner = first.get(ref.name)
     if (!winner) { first.set(ref.name, ref); continue }
+    if (ref.scope === 'app') continue
     add(winner.dir, `Shadows the ${ref.name} profile of ${ref.source ?? '~/.superego/profiles'} (${ref.dir}), which isn't used`)
     add(ref.dir, `Shadowed by ${winner.dir}, of ${winner.source ?? '~/.superego/profiles'}: not used`)
   }
@@ -280,9 +301,12 @@ export const profileThere = (ref: ProfileRef) => existsSync(join(ref.dir, 'profi
 
 /**
  * Where a thread's profile is now that its folder is gone (moved to the user's profiles, say): the profile of that name
- * a thread in the first of `cwds` that has one would start with now (the project's before the user's). None: undefined.
+ * a thread in the first of `cwds` that has one would start with now (the project's before the user's). The app's own is
+ * found again as the app's, by name (an app update moves its folder), though one of the user's hides it. None: undefined.
  */
 export function relocated(ref: ProfileRef, cwds: string[], roots: UserRoot[]): ProfileRef | undefined {
+  const app = ref.scope === 'app' ? appProfile(roots, ref.name) : undefined
+  if (app && !same(app.dir, ref.dir)) return app
   for (const cwd of new Set(cwds)) {
     const found = listProfiles(cwd, roots).find((p) => p.name === ref.name && !same(p.dir, ref.dir))
     if (found) return found
@@ -340,9 +364,9 @@ export class Allowances {
   async #of(ref: ProfileRef) { return (await this.#load())[ref.dir] }
   /** Every project profile allowed here: its folder, and the hash it was allowed at. */
   async list() { return Object.entries(await this.#load()).map(([dir, { hash }]) => ({ dir, hash })).sort((a, b) => a.dir.localeCompare(b.dir)) }
-  async allowed(ref: ProfileRef, hash: string) { return ref.scope === 'user' || (await this.#of(ref))?.hash === hash }
+  async allowed(ref: ProfileRef, hash: string) { return ref.scope !== 'project' || (await this.#of(ref))?.hash === hash }
   /** Whether `file`, listed from outside the profile's folder, is as it was when the profile was allowed. */
-  async allowedFile(ref: ProfileRef, file: string) { return ref.scope === 'user' || (await this.#of(ref))?.files[file] === await hashProfile(file) }
+  async allowedFile(ref: ProfileRef, file: string) { return ref.scope !== 'project' || (await this.#of(ref))?.files[file] === await hashProfile(file) }
   /** Allow it as it is now: its folder, and the files it lists from outside it (reading its profile.ts to know them). */
   async allow(ref: ProfileRef) {
     const all = await this.#load()
@@ -488,14 +512,17 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   let base: LoadedProfile | undefined
   if (spec.extends) {
     const [scope, name] = spec.extends.split(':')
-    if (scope !== 'user' || !name) throw new RpcError('invalid', `extends: '${spec.extends}' — use 'user:<name>'`)
-    const found = userProfile(roots, name)
-    if (!found) throw new RpcError('not_found', `No user profile ${name} to extend`)
+    if ((scope !== 'user' && scope !== 'app') || !name) throw new RpcError('invalid', `extends: '${spec.extends}' — use 'user:<name>' or 'app:<name>'`)
+    const found = scope === 'app' ? appProfile(roots, name) : userProfile(roots, name)
+    if (!found) throw new RpcError('not_found', `No ${scope === 'app' ? "app's" : 'user'} profile ${name} to extend`)
+    if (same(found.dir, ref.dir)) throw new RpcError('invalid', `Profile ${ref.name} extends itself`)
     base = await loadProfile(found, roots, allowances, keys)
   }
   const extensions: Extension[] = [...(base?.extensions ?? [])]
   const daemon: ProfileDaemonExtension[] = [...(base?.daemon ?? [])]
   const versions: Record<string, string> = { ...base?.versions, [ref.dir]: hash }
+  // Its UI after the UI of what it extends, each entry in the folder of the profile that lists it.
+  const ui: ProfileUiEntry[] = [...base?.ui ?? [], ...(spec.ui ?? []).map((path) => ({ dir: ref.dir, path }))]
   for (const path of spec.extensions ?? []) {
     const file = resolve(ref.dir, path)
     if (!existsSync(file)) throw new RpcError('not_found', `${path} in profile ${ref.name} doesn't exist`)
@@ -532,13 +559,13 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     prompt: [base?.spec.prompt, spec.prompt].filter(Boolean).join('\n\n') || undefined,
     without: [...new Set([...(base?.spec.without ?? []), ...(spec.without ?? [])])],
     options: { ...base?.spec.options, ...spec.options },
-    // UI paths are relative to their own profile's folder: only this profile's are served from here.
+    // Its own UI paths, relative to its folder; with what it extends', as served, in `ui`.
     ui: spec.ui,
     // Its own say, never the one it extends': and only one of the user's own may be.
     global: ref.scope === 'user' && spec.global === true ? true : undefined,
   }
   if (spec.global && ref.scope !== 'user') problems.push("global: only one of your own profiles may be global, not a project's")
-  return { ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, hash, versions }
+  return { ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, hash, versions }
 }
 
 /**
@@ -550,15 +577,16 @@ function ownerOf(file: string, ref: ProfileRef, roots: UserRoot[]) {
   if (within(ref.dir, file)) return `${ref.scope}:${ref.name}`
   for (const root of roots) {
     const name = within(root.dir, file) ? relative(resolve(root.dir), file).split(/[\\/]/)[0] : undefined
-    if (name && existsSync(join(root.dir, name, 'profile.ts'))) return `user:${name}`
+    if (name && existsSync(join(root.dir, name, 'profile.ts'))) return `${root.app ? 'app' : 'user'}:${name}`
   }
   return `file:${createHash('sha256').update(file).digest('hex').slice(0, 12)}`
 }
 
-/** Whether `dir` is a profile folder at all: in one of the user's roots, or a project's `.superego/profiles`. */
+/** Whether `dir` is a profile folder at all: in one of the user's roots, the app's, or a project's `.superego/profiles`. */
 export function isProfileDir(ref: ProfileRef, roots: UserRoot[]): boolean {
   const parent = dirname(ref.dir)
-  const ok = ref.scope === 'user' ? roots.some((root) => resolve(parent) === resolve(root.dir)) : parent.endsWith(join('.superego', 'profiles'))
+  const ok = ref.scope === 'project' ? parent.endsWith(join('.superego', 'profiles'))
+    : roots.some((root) => Boolean(root.app) === (ref.scope === 'app') && resolve(parent) === resolve(root.dir))
   return ok && ref.name === ref.dir.split(/[\\/]/).at(-1) && existsSync(join(ref.dir, 'profile.ts'))
 }
 

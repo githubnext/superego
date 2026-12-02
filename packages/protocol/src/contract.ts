@@ -166,11 +166,13 @@ import type { ExtensionAbout } from './app.ts'
  * 5.41: projects: the daemon half's `projects` (`list`, `get`, `of`, `update`, `onCreated`) and `projectSetting`
  * (a project setting of the extension's own, checked against its schema); a `starting` hook's `draft.project`;
  * `ThreadInfo.project`'s `id` and `icon`.
+ * 5.42: the app's own profiles: a profile's `scope` (a thread's `profile`, `ProfileInfo`) may be `app`, one that ships
+ * with the app, read-only; `extends: 'app:<name>'`. A profile extending another has the other's UI halves too.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.41.0'
+export const EXTENSION_API = '5.42.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

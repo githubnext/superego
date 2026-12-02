@@ -23,7 +23,7 @@ it("loads a project's profile as it's allowed, its spaces there at once", async 
     actions: [{ id: 'profile.list', title: 'List profiles' } as never],
     methods: {
       'profile.list': (params: { cwd: string }) => { listed.push(params.cwd); return [{ ...ref, allowed }] },
-      'profile.ui': () => ({ hash: 'h1', entries: ['./ui.ts'] }),
+      'profile.ui': () => ({ hash: 'h1', entries: [{ dir: ref.dir, path: './ui.ts' }] }),
       'profile.module': () => ({ path: 'ui.ts', code: 'export default {}' }),
     },
   })

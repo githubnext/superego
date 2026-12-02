@@ -13,10 +13,12 @@ import type { DaemonExtension } from './extension.ts'
 import type { MachineReach } from './relay.ts'
 
 /** Run a daemon on `socket` until SIGINT/SIGTERM. Used by `superego daemon` and by the Electron app's daemon process. */
-export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket = socketPath(app, dataDir), defaultCwd, extensions = [], webRoot, reach }: {
+export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket = socketPath(app, dataDir), defaultCwd, extensions = [], webRoot, appProfiles, reach }: {
   app: AppConfig; dataDir?: string; socket?: string; defaultCwd?: string; extensions?: DaemonExtension[]
   /** The window's build, for Web access. */
   webRoot?: string
+  /** The profiles that ship with the app (see DaemonOptions). */
+  appProfiles?: string
   /** The other machines this daemon reaches, from that same list (see relay.ts). */
   reach?: (dataDir: string, self: MachineInfo) => MachineReach
 }) {
@@ -35,7 +37,7 @@ export async function serveDaemon({ app, dataDir = defaultDataDir(app), socket =
   // <ID>_LMSTUDIO: where setup looks for them instead of their usual address.
   const loginEnv = appEnv(app)('LOGIN_ENV') === 'off' ? undefined : () => readLoginEnv()
   const localServers = LOCAL_SERVERS.map((server) => ({ ...server, baseUrl: appEnv(app)(server.id.toUpperCase()) ?? server.baseUrl }))
-  const daemon = await openDaemon({ app, dataDir, service, localServers, ...(loginEnv ? { loginEnv } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
+  const daemon = await openDaemon({ app, dataDir, service, localServers, ...(loginEnv ? { loginEnv } : {}), defaultCwd: appEnv(app)('CWD') ?? defaultCwd ?? process.cwd(), build, extensions, ...(webRoot ? { webRoot } : {}), ...(appProfiles ? { appProfiles } : {}), ...(agentsDir ? { agentsDir } : {}), ...(reach ? { reach: (self: MachineInfo) => reach(dataDir, self) } : {}), onRestart: (env) => void restart(env) })
   const server = await listen(daemon, socket)
   const pidFile = pidPath(dataDir)
   await writeFile(pidFile, String(process.pid))

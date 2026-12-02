@@ -15,7 +15,7 @@ import { checkoutOf } from './git.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { titleOf } from './names.ts'
 import type { ProfileHost } from './profile-host.ts'
-import { findProfile, profileThere, relocated, type ProfileRef } from './profiles.ts'
+import { findProfile, profileThere, relocated, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, noteRecap, recapOf } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
@@ -373,12 +373,16 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
   async function rebound(id: string): Promise<ProfileRef | undefined> {
     const m = await get(id)
     const was = m.meta.profile
-    if (!was || profileThere(was)) return was
-    const found = relocated(was, [m.meta.cwd, rootOf(m)], profileSources.roots())
+    // The app's own moves with every update of the app: it's the app's of that name wherever it is now, said nothing of.
+    const app = was?.scope === 'app' ? relocated(was, [], profileSources.roots()) : undefined
+    if (!was || (!app && profileThere(was))) return was
+    const found = app ?? relocated(was, [m.meta.cwd, rootOf(m)], profileSources.roots())
     if (!found) return was
     await updateMeta(id, (meta) => { meta.profile = found })
     letGoOf(was)
-    await note(id, `The ${was.name} profile is no longer at ${shortPath(was.dir)}: this thread runs ${found.scope === 'user' ? 'yours' : "the project's"}, at ${shortPath(found.dir)}, from now on.`)
+    if (found.scope !== 'app' || was.scope !== 'app') {
+      await note(id, `The ${was.name} profile is no longer at ${shortPath(was.dir)}: this thread runs ${whoseProfile(found, options.app.name)}, at ${shortPath(found.dir)}, from now on.`)
+    }
     return found
   }
   /** A profile whose folder is gone, once no thread is bound to it: what it set up let go of, its failure forgotten. */
@@ -1135,7 +1139,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     })
     if (was) letGoOf(was)
     const on = moving ? `, on ${extensions.kindTitle(kind)}` : ''
-    await note(id, ref ? `This thread runs the ${ref.name} profile now (${ref.scope === 'user' ? 'yours' : "the project's"}, at ${shortPath(ref.dir)})${on}.` : `This thread runs without a profile now${on}.`)
+    await note(id, ref ? `This thread runs the ${ref.name} profile now (${whoseProfile(ref, options.app.name)}, at ${shortPath(ref.dir)})${on}.` : `This thread runs without a profile now${on}.`)
     return ref ?? null
   }
 

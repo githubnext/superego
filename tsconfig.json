@@ -36,6 +36,7 @@
     { "path": "extensions/terminal" },
     { "path": "extensions/processes" },
     { "path": "extensions/mcp-servers" },
+    { "path": "profiles" },
     { "path": "app" },
     { "path": "scripts" },
     { "path": "evals" },

@@ -21,7 +21,7 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  call, defineAction, defineUiExtension, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
+  call, defineAction, defineUiExtension, useApp, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
 import { rollup, statusLabel, statusShape, unread, type ProfileDefault, type ProfileInfo, type StatusShape, type ThreadInfo } from '@superego/protocol'
@@ -549,6 +549,7 @@ const UNPICKED = ''
  */
 function ProjectMenu({ project, children }: { project: Project; children: ReactNode }) {
   const dispatch = useDispatch()
+  const app = useApp().name
   const [said, setSaid] = useState<{ profiles: ProfileInfo[]; now: ProfileDefault } | { error: string }>()
   const machine = project.machine.id
   const can = has(project.machine, 'default-profile') && project.machine.state === 'connected'
@@ -586,7 +587,7 @@ function ProjectMenu({ project, children }: { project: Project; children: ReactN
               <Menu.RadioGroup value={now!.picked === undefined ? UNPICKED : now!.picked ?? NO_PROFILE} onValueChange={(value) => pick(value as string)}>
                 <Menu.RadioItem value={UNPICKED}>{fallback!.from === 'project' ? 'Its own' : 'Your default'} ({fallback!.profile ?? 'none'})</Menu.RadioItem>
                 <Menu.Separator />
-                {said.profiles.map((p) => <Menu.RadioItem key={p.name} value={p.name}>{p.name}{p.scope === 'user' ? ' (yours)' : ''}</Menu.RadioItem>)}
+                {said.profiles.map((p) => <Menu.RadioItem key={p.name} value={p.name}>{p.name}{p.scope === 'user' ? ' (yours)' : p.scope === 'app' ? ` (${app}'s)` : ''}</Menu.RadioItem>)}
                 <Menu.RadioItem value={NO_PROFILE}>None</Menu.RadioItem>
               </Menu.RadioGroup>
             )}

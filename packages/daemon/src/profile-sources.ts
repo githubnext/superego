@@ -5,7 +5,8 @@
 // means trusting its code.
 //
 // The list is `~/.superego/profile-sources.json`, `{ "sources": [...] }` in the order installed, and read again when it
-// changes (by hand, say). Each source's `profiles` is a user root after `~/.superego/profiles` (see profiles.ts).
+// changes (by hand, say). Each source's `profiles` is a user root after `~/.superego/profiles`, and the app's own
+// profiles (`app`) a root after them all (see profiles.ts).
 import { execFile } from 'node:child_process'
 import { readFileSync, readdirSync, rmdirSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -71,6 +72,7 @@ export class ProfileSources {
   #dataDir: string
   #path: string
   #own: UserRoot
+  #app: UserRoot | undefined
   #sources: Source[] = []
   /** What's wrong with the list file, while it is: its sources aren't read, nor is it written over. */
   #problem: string | undefined
@@ -78,10 +80,12 @@ export class ProfileSources {
   /** Installs, removals and updates, one at a time. */
   #queue: Promise<unknown> = Promise.resolve()
 
-  constructor(dataDir: string) {
+  /** `app`: the folder of the profiles that ship with the app, if it has any. */
+  constructor(dataDir: string, app?: string) {
     this.#dataDir = dataDir
     this.#path = join(dataDir, 'profile-sources.json')
     this.#own = { dir: join(dataDir, 'profiles') }
+    this.#app = app ? { dir: app, app: true } : undefined
   }
 
   /** Where the list is kept. */
@@ -110,9 +114,9 @@ export class ProfileSources {
   /** What's wrong with the list file, if anything. */
   problem() { this.list(); return this.#problem }
 
-  /** The user's roots: `~/.superego/profiles`, then each source's `profiles`, in order. */
+  /** The roots: `~/.superego/profiles`, then each source's `profiles`, in order, then the app's. */
   roots(): UserRoot[] {
-    return [this.#own, ...this.list().map((s) => ({ dir: join(s.dir, 'profiles'), source: s.spec }))]
+    return [this.#own, ...this.list().map((s) => ({ dir: join(s.dir, 'profiles'), source: s.spec })), ...this.#app ? [this.#app] : []]
   }
 
   /** Each source, its state and its profiles (which ones an earlier root shadows). */

@@ -2,6 +2,7 @@
 // through the extension host, once however many profiles have them; its agent parts are installed once by name. A
 // profile that changes is loaded again (not under a thread running it); one that's gone or broken lets go of all of it.
 // Also the `profile.*` actions, the window's reads of a profile's UI, and Settings → Profiles.
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
@@ -50,8 +51,9 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }
   /**
    * Profile `ref`'s use of a daemon half: the one set up already for another profile, else set up now. It's the user's
-   * own (its `window` views may be sidebars) when it's in one of their profiles' folders (a project's profile extending one
-   * of theirs shares it as theirs), or set up for a profile of theirs; never a project profile's own file.
+   * own (its `window` views may be sidebars) when it's in one of their profiles' folders or the app's (a project's
+   * profile extending one of them shares it as theirs), or set up for a profile of theirs or the app's; never a project
+   * profile's own file.
    */
   async function share(item: ProfileDaemonExtension, ref: ProfileRef) {
     const dir = ref.dir
@@ -72,7 +74,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
             return named = renamed
           },
         }
-      }, made.profiles, { source: 'profile', file: item.file, scope: ref.scope === 'user' || item.prefix.startsWith('user:') ? 'user' : 'project' })
+      }, made.profiles, { source: 'profile', file: item.file, scope: ref.scope !== 'project' || /^(user|app):/.test(item.prefix) ? 'user' : 'project' })
       shared.set(item.key, entry = made)
     }
     const used = entry
@@ -355,7 +357,9 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         const mine = userProfiles(profileSources.roots())
         return {
           type: 'choice', nullable: true, nullLabel: mine.some((p) => p.name === DEFAULT_PROFILE) && !host.agent.kindModel() ? DEFAULT_PROFILE : 'None',
-          options: mine.filter((p) => p.name !== DEFAULT_PROFILE).map((p) => ({ value: p.name, label: p.name, ...(p.source ? { description: p.source } : {}) })),
+          options: mine.filter((p) => p.name !== DEFAULT_PROFILE).map((p) => ({
+            value: p.name, label: p.name, ...(p.scope === 'app' ? { description: `${host.options.app.name}'s` } : p.source ? { description: p.source } : {}),
+          })),
         }
       },
     }],
@@ -391,13 +395,16 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const known = profiles.get(ref.dir)
       if (!isProfileDir(ref, profileSources.roots()) && !known) throw new RpcError('not_found', `No profile at ${ref.dir}`)
       const loaded = await profileOf(known ? refOf(known) : refOf(ref))
-      return { hash: loaded.hash, entries: loaded.spec.ui ?? [] }
+      // Of every folder along its `extends`: a change to the UI it carries from another is a change to its UI.
+      const hash = createHash('sha256').update(JSON.stringify(Object.entries(loaded.versions).sort(([a], [b]) => a.localeCompare(b)))).digest('hex').slice(0, 16)
+      return { hash, entries: loaded.ui }
     },
-    /** One module of a profile's UI (see profileModule). */
-    async module(ref: ProfileRef, path: string) {
+    /** One module of a profile's UI (see profileModule), from its folder or that of a profile it extends that has UI (`from`). */
+    async module(ref: ProfileRef, from: string, path: string) {
       if (!isProfileDir(ref, profileSources.roots())) throw new RpcError('not_found', `No profile at ${ref.dir}`)
-      await profileOf(refOf(ref))
-      return profileModule(ref.dir, path)
+      const loaded = await profileOf(refOf(ref))
+      if (from !== loaded.dir && !loaded.ui.some((entry) => entry.dir === from)) throw new RpcError('invalid', `${from} isn't the ${ref.name} profile's, nor one it extends`)
+      return profileModule(from, path)
     },
   }
 }

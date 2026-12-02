@@ -20,7 +20,7 @@ import type { WindowImages } from './window-images.ts'
 
 const thread = str()
 const EXPOSURE = union([lit('ui'), lit('cli'), lit('outside')])
-const PROFILE_REF = { scope: union([lit('user'), lit('project')]), name: str(), dir: str(), source: opt(str()) }
+const PROFILE_REF = { scope: union([lit('user'), lit('project'), lit('app')]), name: str(), dir: str(), source: opt(str()) }
 /** A method's params, open to more: a newer client may send what an older daemon of its generation doesn't know yet. */
 const params = (properties: Parameters<typeof obj>[0]) => obj(properties, { open: true })
 /**
@@ -40,7 +40,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'file.locate': params({ thread, names: arr(str()) }),
   'file.watch': params({ thread, path: str() }),
   'profile.ui': params(PROFILE_REF),
-  'profile.module': params({ ...PROFILE_REF, path: str() }),
+  'profile.module': params({ ...PROFILE_REF, from: str(), path: str() }),
   'thread.history': params({ thread, before: num(), limit: opt(num()) }),
   'thread.lastAnswer': params({ thread }),
   'thread.read': params({ thread, wait: opt(bool()) }),
@@ -144,7 +144,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     'file.locate': async ({ thread: id, names }: Methods['file.locate']['params']) => ({ found: await files.locate(id, names) }),
     // A profile's UI is its code too: served only for a real profile folder, and only once it is allowed.
     'profile.ui': (ref: Methods['profile.ui']['params']) => profiles.ui(ref),
-    'profile.module': ({ path, ...ref }: Methods['profile.module']['params']) => profiles.module(ref, path),
+    'profile.module': ({ from, path, ...ref }: Methods['profile.module']['params']) => profiles.module(ref, from, path),
     'thread.history': ({ thread: id, before, limit }: Methods['thread.history']['params']) => threads.history(id, before, limit),
     'thread.lastAnswer': async ({ thread: id }: Methods['thread.lastAnswer']['params']) => ({ text: (await threads.lastAnswer(id)) ?? null }),
     // A wait ends with the connection: held as a watch is, so its close stops it.
