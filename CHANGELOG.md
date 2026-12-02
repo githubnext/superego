@@ -4,9 +4,12 @@
 
 - **Lead.** A profile that runs your work through parallel threads and keeps a board of the plan, your decisions and reports. Pick it in New thread or make it your default.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
+- Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
 - Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
 - A profile that extends another keeps the other's panes and tool rows: no more symlinking its files.
 - Clicking a suggestion sends it right away; right-click one to edit it before sending.
+- A profile that extends another keeps the other's panes and tool rows.
+- Messages from another thread or an extension fold into one line saying whose they are.
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
 - Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.
@@ -18,6 +21,10 @@
 - **API note** (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
 - Extensions: `useThreadAsks` (API 5.43) gives another thread's questions and permission requests, to show and answer in a pane.
 - Extensions: `useComposer().send(text)` (API 5.44) sends a message through the composer.
+- Extensions (API 5.40): orchestrate threads: a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
+- Extensions (API 5.41): projects: `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
+- Extensions (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
+- Extensions (API 5.43): `useThreadAsks` gives another thread's questions and permission requests, to show and answer in a pane.
 
 ## 0.8.0
 
