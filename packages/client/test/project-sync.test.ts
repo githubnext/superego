@@ -112,6 +112,7 @@ it('keeps a project of the same committed id in step both ways: its name, icon i
   await run(hub.peer, 'project.update', { id: 'acme-team', icon: '🦊' })
   await until(async () => (await one(box.peer, 'acme-team'))?.icon === '🦊')
   expect(existsSync(there)).toBe(false)
+  expect(existsSync(join(hub.dataDir, 'projects', 'acme-team'))).toBe(false)
 })
 
 it("catches a machine that was off up when it's reached again: the newer wins", async () => {

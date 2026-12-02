@@ -370,6 +370,8 @@ export class Projects {
   async #icon(id: string, icon: string): Promise<string> {
     if (projectIconKind(icon) !== 'image') {
       if (icon.length > 64 || /\s/.test(icon)) throw new RpcError('invalid', `An icon is an emoji, an icon's name, or an image's path, not ${JSON.stringify(icon)}`)
+      // An image it had goes with it.
+      await rm(join(this.#dataDir, 'projects', id), { recursive: true, force: true })
       return icon
     }
     if (!isAbsolute(icon)) throw new RpcError('invalid', `An icon image by its full path, not ${icon}`)
@@ -487,8 +489,9 @@ export class Projects {
         record.icon = from.icon
       }
     } else {
-      if (from.icon) record.icon = from.icon; else delete record.icon
+      // The image goes before the record says so: what reads the record meanwhile never sees the new icon beside the old file.
       await rm(dir, { recursive: true, force: true })
+      if (from.icon) record.icon = from.icon; else delete record.icon
     }
     record.settings = { ...from.settings }
     record.updatedAt = from.updatedAt
