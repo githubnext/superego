@@ -131,11 +131,46 @@ it('keeps the archived at its end, closed; opened, one list across projects', as
   await ui.until(() => Boolean(rowOf('old')) && !rowOf('old', '.threads-archived'), 'unarchived, back in its project')
 })
 
+it('lists the 50 most recently archived across machines, then searches them all in the navigator', async () => {
+  for (let i = 1; i <= 51; i++) {
+    const thread = await daemon.thread(undefined, { title: `put away ${i}` })
+    await daemon.call('thread.archive', { thread: thread.id })
+  }
+  // A machine of an older build says no `archivedAt`, nor answers `thread.archived`: its own are listed whole, and
+  // fall in by when they were last active.
+  const box = fakeMachine({ id: 'box', archived: [
+    testThread({ id: 'b1', title: 'newest on box', archived: true, activeAt: Date.now() + 60_000 }),
+    testThread({ id: 'b2', title: 'oldest on box', archived: true, activeAt: 1 }),
+  ] })
+  ui = await mountUi({ window: true, extensions: [threads], machines: [daemon, box] })
+  await ui.until(() => Boolean($('.threads-archived__head')), 'the archived, closed')
+  $('.threads-archived__head')!.click()
+  const archived = () => rows('.threads-archived').filter((li) => !li.classList.contains('threads-archived__more'))
+  const more = () => $('.threads-archived__more')
+  await ui.until(() => archived().length === 50 && Boolean(more()), 'fifty listed, then the rest to search')
+  expect($('.threads-archived__head em')?.textContent).toBe('53')
+  expect(more()!.textContent).toContain('Search all 53 archived threads')
+  const titles = archived().map((li) => li.querySelector('.threads-archived__title')?.textContent)
+  expect(titles[0]).toBe('newest on box')
+  expect(titles[1]).toBe('put away 51')
+  expect(titles).not.toContain('oldest on box')
+  // Of the daemon's, only the one archived first is left out.
+  expect(titles.filter((t) => t?.startsWith('put away')).length).toBe(49)
+  expect(box.calls.some((c) => c.method === 'thread.archived')).toBe(false)
+
+  more()!.click()
+  await ui.until(() => Boolean($('.navigator .palette__input')), 'the navigator')
+  expect($('.navigator__chip[aria-pressed=true]')?.textContent).toContain('Archived')
+  expect(document.activeElement).toBe($('.navigator .palette__input'))
+  await ui.type('.navigator .palette__input', 'oldest')
+  await ui.until(() => $$('.navigator [role=option]').some((li) => li.textContent?.includes('oldest on box')), 'the archived past the fifty, found')
+})
+
 it("says where the archived would be why they couldn't be listed", async () => {
   ui = await mountUi({ window: true, extensions: [threads], machines: [daemon] })
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
   const call = window.superego.call
-  window.superego.call = (machine, method, params) => method === 'thread.list' && (params as { archived?: boolean })?.archived
+  window.superego.call = (machine, method, params) => method === 'thread.archived' || (method === 'thread.list' && (params as { archived?: boolean })?.archived)
     ? Promise.reject(new Error('the store is locked')) : call(machine, method, params)
   await ui.until(() => Boolean($('.threads-archived__head')), 'the archived, closed')
   $('.threads-archived__head')!.click()

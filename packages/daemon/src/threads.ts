@@ -222,7 +222,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     project: projectOf(rootOf(m)),
     ...extensions.factsOf(id, m.meta, without),
     ...extensions.quietOf(id, m.meta, without),
-    ...(m.meta.archived ? { archived: true } : {}),
+    ...(m.meta.archived ? { archived: true, ...(m.meta.archivedAt ? { archivedAt: m.meta.archivedAt } : {}) } : {}),
     ...(m.meta.hidden ? { hidden: true, ...(m.meta.owner ? { owner: m.meta.owner } : {}) } : {}),
     ...(m.meta.parent ? { parent: m.meta.parent } : {}),
     ...failureOf(m),
@@ -324,6 +324,23 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       if (Boolean(m.meta.archived) === archived && Boolean(m.meta.hidden) === hidden) items.push(info(String(id), m))
     }
     return items
+  }
+
+  /**
+   * The archived threads (not hidden), the most recently put away first, else the last active: the first `limit` (all,
+   * without), and how many there are. Only those are described: the rest are only counted.
+   */
+  async function archived({ limit }: { limit?: number } = {}): Promise<{ threads: ThreadInfo[]; total: number }> {
+    const catalog = await harness.snapshot(Catalog, context)
+    const away: [string, Mounted][] = []
+    // The newest first, so those put away at once keep that order.
+    for (const id of [...(catalog?.ids ?? [])].reverse()) {
+      const m = await mount(id as ConversationId)
+      if (m.meta.archived && !m.meta.hidden) away.push([String(id), m])
+    }
+    const when = (m: Mounted) => m.meta.archivedAt ?? Math.max(m.activeAt ?? 0, m.meta.createdAt)
+    away.sort(([, a], [, b]) => when(b) - when(a))
+    return { threads: away.slice(0, limit ?? away.length).map(([id, m]) => info(id, m)), total: away.length }
   }
 
   /** A thread by id, listed or hidden. */
@@ -956,7 +973,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       await ask('archiving', id, notes)
       // Cleaned up before clients see it archived: never shown put away with its worktree still there.
       await tell('archived', id, { archived: true }, notes)
-      await updateMeta(id, (m) => { m.archived = true; delete m.archiveWhenDone })
+      await updateMeta(id, (m) => { m.archived = true; m.archivedAt = Date.now(); delete m.archiveWhenDone })
     }
     return { notes }
   }
@@ -966,7 +983,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     await withProfile(id)
     const asked = await ask('unarchiving', id)
     try {
-      await updateMeta(id, (m) => { delete m.archived; delete m.archiveWhenDone })
+      await updateMeta(id, (m) => { delete m.archived; delete m.archivedAt; delete m.archiveWhenDone })
     } catch (error) {
       await abandonUnarchive(id, asked)
       throw error
@@ -1235,7 +1252,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
   }
 
   return {
-    list, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read,
+    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read,
     watchTranscript, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

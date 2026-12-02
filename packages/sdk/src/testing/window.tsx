@@ -75,6 +75,11 @@ export type FakeMachineOptions = {
   extensions?: (ExtensionManifest | string)[]
   /** Its threads. */
   threads?: ThreadInfo[]
+  /**
+   * Its archived threads, as `thread.list` with `archived` answers them; and `thread.archived` (newest put away first),
+   * when its `features` have `thread-archived`.
+   */
+  archived?: ThreadInfo[]
   /** Its live values, by key: what `value.watch` answers. A scoped value: its scopes' values, by scope. */
   values?: Record<string, Json>
   /** Its methods and actions, by name: what a call answers (thrown: the call fails). */
@@ -169,7 +174,11 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { c
       }
       if (method === 'unwatch') { watches.delete(params.sub); return null }
       if (method === 'threads.watch') return { sub: `t${++subs}`, value: params.hidden ? [] : options.threads ?? [] }
-      if (method === 'thread.list') return params.archived ? [] : options.threads ?? []
+      if (method === 'thread.list') return params.archived ? options.archived ?? [] : options.threads ?? []
+      if (method === 'thread.archived' && features.includes('thread-archived')) {
+        const away = [...options.archived ?? []].sort((a, b) => (b.archivedAt ?? b.activeAt) - (a.archivedAt ?? a.activeAt))
+        return { threads: away.slice(0, params.limit ?? away.length), total: away.length }
+      }
       if (method === 'settings.watch') return { sub: `s${++subs}`, value: { sections: [], values: {} } }
       if (method === 'extension.declare') return null
       if (method === 'action.list') return options.actions ?? []

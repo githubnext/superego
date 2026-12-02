@@ -3,7 +3,7 @@
 // call is `invalid_params`, as an action's is. What it watches ends with it.
 import { randomUUID } from 'node:crypto'
 import {
-  arr, bool, EXTENSION_API, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
+  arr, bool, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
   type MachineInfo, type Methods, type Notifications, type PageEvent, type RpcPeer,
 } from '@superego/protocol'
 import { serveSettings } from '@superego/settings'
@@ -32,6 +32,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'relay.call': params({ machine: str(), method: str(), params: opt(unknown()) }),
   'relay.as': params({ caller: params({ from: opt(str()), extension: opt(str()) }), method: str(), params: opt(unknown()) }),
   'thread.list': params({ archived: opt(bool()), hidden: opt(bool()) }),
+  'thread.archived': params({ limit: opt(int({ minimum: 0 })) }),
   'file.read': params({ thread, path: str(), base64: opt(bool()) }),
   'artifact.read': params({ thread, path: str() }),
   'file.stat': params({ thread, paths: arr(str()) }),
@@ -129,6 +130,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       return run(params, caller)
     },
     'thread.list': ({ archived, hidden }: Methods['thread.list']['params']) => threads.list({ archived: Boolean(archived), hidden: Boolean(hidden) }),
+    'thread.archived': ({ limit }: Methods['thread.archived']['params']) => threads.archived({ limit }),
     'agent.models': async () => {
       const agents = await extensions.agentMenus()
       return { ...host.agent.catalog(), ...(agents.length ? { agents } : {}) }

@@ -22,7 +22,7 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  call, defineAction, defineUiExtension, ProjectIcon, ProjectSettingsDialog, useValue, useApp, fold, has, isPinned, listArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
+  call, defineAction, defineUiExtension, ProjectIcon, ProjectSettingsDialog, useValue, useApp, fold, has, isPinned, listArchived, listRecentArchived, MachineDrift, NarrowedFooter, useProjectSpaces, useSpace, search, shownRows, threadPath, useFold, useNarrow, RailButton, SHOW_PINNED, showProject, Slot, SORT, sortOf, GROUP_BY_NAME, SpelledBadges, unreadList, useAppSetting, useDispatch, useLocalState, useMachines, usePlacement, useSelection, useProjects, useThreadView, useShell, useShortcut, useRailShortcut, preloadThread, useHoverPreload,
   type ArchivedThreads, type MachineEntry, type Pin, type Project, type ShownRow, type ShownSection, type Sort, type SidebarRailProps, type WindowContext,
 } from '@superego/app/ui'
 import { PROJECT_SETTINGS, PROJECTS, rollup, statusLabel, statusShape, unread, type ProfileDefault, type ProfileInfo, type Project as ProjectInfo, type ProjectSettingInfo, type StatusShape, type ThreadInfo } from '@superego/protocol'
@@ -478,15 +478,20 @@ function GoKeys() {
   )
 }
 
+/** How many archived threads the sidebar lists, the most recently put away; the rest are searched (⌘L with ⌥A). */
+export const ARCHIVED_SHOWN = 50
+
 /**
- * Threads put away, from every machine and project in one list, newest activity first; closed until opened. Picking one
- * shows it, read only; its Unarchive button brings it back.
+ * Threads put away, from every machine and project in one list, the most recently archived first, the newest
+ * `ARCHIVED_SHOWN` of them, then a row to search them all in the navigator; closed until opened. Picking one shows it,
+ * read only; its Unarchive button brings it back.
  */
 function Archived({ machines, live }: { machines: MachineEntry[]; live: Project[] }) {
   const [open, setOpen] = useLocalState('threads.archived.open', false)
-  const [threads, setThreads] = useState<{ machine: MachineEntry; thread: ThreadInfo }[]>()
+  const [archived, setArchived] = useState<{ threads: { machine: MachineEntry; thread: ThreadInfo }[]; total: number }>()
   // The machines that couldn't say theirs, and why: said where the list is, the rest listed.
   const [failed, setFailed] = useState<{ machine: MachineEntry; error: string }[]>([])
+  const dispatch = useDispatch()
   const connected = machines.filter((m) => m.state === 'connected')
   // Asked again whenever the threads in use change: archiving one moves it here, unarchiving moves it back.
   const inUse = live.flatMap((s) => s.threads.map((t) => `${s.machine.id}/${t.id}`)).sort().join(' ')
@@ -494,32 +499,35 @@ function Archived({ machines, live }: { machines: MachineEntry[]; live: Project[
   useEffect(() => {
     if (!open) return
     let alive = true
-    void Promise.allSettled(connected.map((machine) => call<ThreadInfo[]>(machine.id, 'thread.list', { archived: true })
-      .then((list) => list.map((thread) => ({ machine, thread })))))
-      .then((results) => {
-        if (!alive) return
-        const errors = results.flatMap((result, i) => result.status === 'rejected' ? [{ machine: connected[i]!, error: (result.reason as Error)?.message ?? String(result.reason) }] : [])
-        for (const { machine, error } of errors) console.error(`Archived threads on ${machine.label}: ${error}`)
-        setFailed(errors)
-        setThreads(results.flatMap((result) => result.status === 'fulfilled' ? result.value : []).sort((a, b) => b.thread.activeAt - a.thread.activeAt))
-      })
+    // Each failure is said to the console by listRecentArchived.
+    void listRecentArchived(connected, ARCHIVED_SHOWN).then(({ threads, failed, total }) => {
+      if (!alive) return
+      setFailed(failed.map(({ machine, message }) => ({ machine, error: message })))
+      setArchived({ threads, total })
+    })
     return () => { alive = false }
   }, [open, inUse, asked])
+  const searchAll = () => void dispatch('app.navigator', { archived: true }, { source: 'threads' }).catch((error) => console.error(error))
   return (
     <section className={`threads-archived ${open ? 'is-open' : ''}`}>
       <button className="threads-archived__head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <CaretRightIcon className="threads-archived__caret" size={11} weight="bold" aria-hidden />
         Archived
-        {open && threads && <em>{threads.length}</em>}
+        {open && archived && <em>{archived.total}</em>}
       </button>
       {open && failed.map(({ machine, error }) => (
         <div key={machine.id} className="threads__empty threads-archived__error" role="alert">Couldn’t list {machine.label}’s archived threads: {error}</div>
       ))}
-      {open && (threads?.length === 0
+      {open && (archived?.threads.length === 0
         ? !failed.length && <div className="threads__empty">Nothing archived.</div>
         : (
           <List>
-            {(threads ?? []).map(({ machine, thread }) => <ArchivedRow key={`${machine.id}/${thread.id}`} machine={machine} thread={thread} />)}
+            {(archived?.threads ?? []).map(({ machine, thread }) => <ArchivedRow key={`${machine.id}/${thread.id}`} machine={machine} thread={thread} />)}
+            {archived && archived.total > archived.threads.length && (
+              <ListItem className="threads-archived__more" leading={<MagnifyingGlassIcon size={13} aria-hidden />} onClick={searchAll}>
+                Search all {archived.total} archived threads
+              </ListItem>
+            )}
           </List>
         ))}
     </section>

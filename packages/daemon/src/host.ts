@@ -47,6 +47,8 @@ export type ThreadMeta = {
   without?: string[]
   /** Put away: left out of the thread list (and the sidebar) until unarchived. */
   archived?: boolean
+  /** When it was archived (unset for one archived before this was kept). */
+  archivedAt?: number
   /** To be archived once its run ends: asked by the thread itself (thread_archive), mid-turn. */
   archiveWhenDone?: boolean
   /** The panes open beside it, and the one in front. */

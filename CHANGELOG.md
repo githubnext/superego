@@ -26,6 +26,7 @@
 - Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
 - A profile that extends another keeps the other's panes and tool rows: no more symlinking its files.
 - Hold ⌥ while dropping files on the message box to type their paths instead of attaching them.
+- The sidebar's Archived lists the 50 most recently archived threads, then a link to search them all in ⌘L.
 - Clicking a suggestion sends it right away; right-click one to edit it before sending.
 - A profile that extends another keeps the other's panes and tool rows.
 - Messages from another thread or an extension fold into one line saying whose they are.

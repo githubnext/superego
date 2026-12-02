@@ -67,7 +67,8 @@ export type WindowContext = {
    * used there: its selected row, else its first. Throws when `id` isn't one of the window's sidebars.
    */
   focusSidebar(id: string): void
-  toggleNavigator(): void
+  /** Open or close ⌘L's navigator; `archived`, opened (open still, if it was) with the archived threads listed too. */
+  toggleNavigator(options?: { archived?: boolean }): void
   /** The picker of panes to open beside the selected thread (⌘⇧P). */
   togglePanePicker(): void
   /** The rail's tabs that ⌘1–⌘9 go to, as the rail is now (none on a phone, which has no rail). */
@@ -223,7 +224,12 @@ declare const __SUPEREGO_DEV_SERVER__: string | undefined
 /** The shell's own actions. Extensions add theirs with `superego.action`. */
 export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'app.palette', title: 'Commands', keys: 'mod+k', run: (_p, c) => c.togglePalette() }),
-  defineWindowAction({ id: 'app.navigator', title: 'Go to a project, thread or pane', keys: 'mod+l', run: (_p, c) => c.toggleNavigator() }),
+  defineWindowAction({
+    id: 'app.navigator', title: 'Go to a project, thread or pane', keys: 'mod+l',
+    description: '`archived`: opened (not toggled) with the archived threads listed too, as ⌥A in it does',
+    params: obj({ archived: opt(bool()) }),
+    run: ({ archived }, c) => c.toggleNavigator({ archived }),
+  }),
   // The panes the selected thread can open, as its pane menu has them: only while one is shown.
   defineWindowAction({
     id: 'pane.pick', title: 'Open a pane…', keys: 'mod+shift+p',

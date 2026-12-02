@@ -2,7 +2,8 @@
 // anywhere; pinned threads first, as the sidebar lists them. Typing searches the whole path ("superego login diff"); without a query the tree is browsable: ← to the parent,
 // → to the first child. ⌃P, ⌃T and ⌃G show only projects, threads or panes (again: everything). Enter goes there.
 // ⌥A adds the archived threads, after the rest (asked of each machine the first time, for as long as it's open); each
-// opening starts without them, as getting about is the live work.
+// opening starts without them, as getting about is the live work, unless it's opened for them (`app.navigator`'s
+// `archived`: the sidebar's link to search all the archived).
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ArchiveIcon, autoFocusOnOpen, Dialog, MachineName, PushPinIcon, StatusGlyph } from '@superego/ui'
 import { unread, type Status, type ThreadInfo } from '@superego/protocol'
@@ -59,14 +60,14 @@ export function navigatorToggle(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctr
   return undefined
 }
 
-export function Navigator({ onClose }: { onClose(): void }) {
+export function Navigator({ archived: archivedAtFirst = false, onClose }: { archived?: boolean; onClose(): void }) {
   const registry = useRegistry()
   const machines = useMachines()
   const { sidebar, pins: pinList, lastThread } = useProjects()
   const { selection, select } = useSelection()
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState<Kind>()
-  const [withArchived, setWithArchived] = useState(false)
+  const [withArchived, setWithArchived] = useState(archivedAtFirst)
   const [archived, setArchived] = useState<ArchivedThreads>()
   const dispatch = registry.router.dispatch
   // Asked the first time they're shown, then kept while the navigator's open.

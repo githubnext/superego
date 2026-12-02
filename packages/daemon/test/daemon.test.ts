@@ -382,6 +382,25 @@ describe('record and replay', () => {
     await close()
   })
 
+  it('lists the most recently archived first, as many as asked, and how many there are', async () => {
+    const { peer, close } = await open()
+    const [a, b, c] = [await peer.call<ThreadInfo>('thread.start', { title: 'a' }), await peer.call<ThreadInfo>('thread.start', { title: 'b' }), await peer.call<ThreadInfo>('thread.start', { title: 'c' })]
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
+    // Archived in another order than they started: that's the order they're listed in.
+    for (const thread of [b, a, c]) { await peer.call('thread.archive', { thread: thread.id }); await tick() }
+    const recent = await peer.call<{ threads: ThreadInfo[]; total: number }>('thread.archived', { limit: 2 })
+    expect(recent.total).toBe(3)
+    expect(recent.threads.map((t) => t.title)).toEqual(['c', 'a'])
+    expect(recent.threads[0]!.archivedAt).toBeGreaterThan(recent.threads[1]!.archivedAt!)
+    expect((await peer.call<{ threads: ThreadInfo[] }>('thread.archived', {})).threads.map((t) => t.title)).toEqual(['c', 'a', 'b'])
+    await expect(peer.call('thread.archived', { limit: -1 })).rejects.toMatchObject({ kind: 'invalid_params' })
+    // Back in use, it's no longer said to be archived, nor when.
+    await peer.call('thread.unarchive', { thread: a.id })
+    expect((await threads(peer)).find((t) => t.id === a.id)?.archivedAt).toBeUndefined()
+    expect(await peer.call('thread.archived', { limit: 1 })).toMatchObject({ total: 2, threads: [{ title: 'c' }] })
+    await close()
+  })
+
   it('keeps panes with a thread: open (beside, the same one once), focus, close', async () => {
     const { peer, close } = await open()
     const thread = await peer.call<ThreadInfo>('thread.start', { title: 'panes' })

@@ -111,9 +111,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * and `project.unjoin`, so a daemon reaching it keeps their projects in step (project-sync.ts), and a project's default
  * profile is its `profile` setting. `profile-ui-extends`: `profile.ui`'s entries are `ProfileUiEntry`s (a profile's UI
  * with that of the profiles it extends), and `profile.module` takes `from`. `project-icon`: the `project.icon` action, and
- * `image` on `project.create` and `project.update`.
+ * `image` on `project.create` and `project.update`. `thread-archived`: the `thread.archived` method, and
+ * `ThreadInfo.archivedAt`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -190,6 +191,8 @@ export type ThreadInfo = {
   parent?: ThreadId
   /** Put away: listed only with `archived`, readable, and taking no messages until unarchived. */
   archived?: boolean
+  /** When it was put away, if it is (and was by a daemon that kept it: `thread-archived`). */
+  archivedAt?: number
   /**
    * The optional extensions it goes without: turned off on its machine, or left out by its profile. The window draws
    * none of their UI for it either. Absent: it has them all.
@@ -509,6 +512,11 @@ export type Methods = {
   'ch.open': { params: { ch: string; kind: string; params?: unknown; window: number }; result: { window: number } }
   /** The threads, newest first; `archived` lists the ones put away instead, `hidden` those in no list (extensions' own). */
   'thread.list': { params: { archived?: boolean; hidden?: boolean }; result: ThreadInfo[] }
+  /**
+   * The archived threads, the most recently put away first (by `archivedAt`, else last active): the first `limit` of
+   * them (all, without), and how many there are in all.
+   */
+  'thread.archived': { params: { limit?: number }; result: { threads: ThreadInfo[]; total: number } }
   'thread.start': { params: NewThread; result: ThreadInfo }
   'agent.models': { params: {}; result: ModelCatalog }
   /**

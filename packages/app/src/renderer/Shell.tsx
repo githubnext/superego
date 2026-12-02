@@ -62,7 +62,8 @@ export function Shell() {
   const [palette, setPalette] = useState(false)
   // Where Settings is drawn wide: the window's main area, while it shows Settings.
   const [settingsPlace, setSettingsPlace] = useState<HTMLElement | null>(null)
-  const [navigator, setNavigator] = useState(false)
+  // ⌘L's navigator, while it's open: with the archived threads listed from the start (`app.navigator`'s `archived`), or not.
+  const [navigator, setNavigator] = useState<{ archived: boolean } | false>(false)
   const [panePicker, setPanePicker] = useState(false)
   const sidebar = useSidebar()
   const { projects, sidebar: rows, lastThread } = useProjects()
@@ -170,7 +171,7 @@ export function Shell() {
   useWindowContext({
     openSettings, newThread: openNewThread, newProject: openNewProject, showSection,
     togglePalette: () => { setNavigator(false); setPanePicker(false); setPalette((open) => !open) },
-    toggleNavigator: () => { setPalette(false); setPanePicker(false); setNavigator((open) => !open) },
+    toggleNavigator: ({ archived } = {}) => { setPalette(false); setPanePicker(false); setNavigator((open) => archived ? { archived } : !open && { archived: false }) },
     togglePanePicker: () => { setPalette(false); setNavigator(false); setPanePicker((open) => !open) },
     showLog: () => setLog(true),
     toggleInspect,
@@ -348,7 +349,7 @@ export function Shell() {
       {/* One Settings, wide or narrow: the window crossing between them keeps what's being done in it. */}
       {settings.open && <SettingsView machines={machines} onClose={settings.close} place={narrow ? 'dialog' : settingsPlace} />}
       {palette && <Palette onClose={() => setPalette(false)} />}
-      {navigator && <Navigator onClose={() => setNavigator(false)} />}
+      {navigator && <Navigator key={String(navigator.archived)} archived={navigator.archived} onClose={() => setNavigator(false)} />}
       {panePicker && where && <PanePicker machine={where.machine} thread={where.thread} onClose={() => setPanePicker(false)} />}
       <Slot name="overlay" props={{}} />
       {/* Other threads' asks, for whatever shows them (useThreadAsks). */}
