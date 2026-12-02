@@ -1,12 +1,12 @@
 // The composer's commands, typed to open a message: its own, `/clear` (or `/new`) starts the thread over, a new one like
 // it with what follows the command as its first message, and this one archived; `/compact` summarizes its conversation
-// so far, what follows saying what to keep. And extensions' (`superego.composer.command`: `/schedule in 30m …`), run
+// so far, what follows saying what to keep; `/archive` puts the thread away. And extensions' (`superego.composer.command`: `/schedule in 30m …`), run
 // by the extension with what follows. Completed as they're typed, beside the skills a `/` opening the message also
 // names; ⏎ on one runs it (see ComposerBox).
 import type { ThreadInfo } from '@superego/protocol'
 import type { Completion, CompletionProvider, ComposerCommand } from './composer.ts'
 
-export type CommandName = 'clear' | 'compact'
+export type CommandName = 'clear' | 'compact' | 'archive'
 
 /** A command: its name, others it answers to, what it does (beside it in the menu), and the threads it's for. */
 type Command = { name: CommandName; aliases: string[]; detail: string; takes(thread: ThreadInfo): boolean }
@@ -18,6 +18,8 @@ export const COMMANDS: readonly Command[] = [
   // Only one the sidebar lists: Ego's (hidden) is never archived, and clears itself.
   { name: 'clear', aliases: ['new'], detail: 'Start over in a new thread like this one, and archive this one', takes: (thread) => open(thread) && !thread.hidden },
   { name: 'compact', aliases: [], detail: 'Summarize the conversation so far, to free its context', takes: open },
+  // As /clear: Ego's (hidden) is never archived.
+  { name: 'archive', aliases: [], detail: 'Archive this thread', takes: (thread) => open(thread) && !thread.hidden },
 ]
 
 /** The names the composer's own commands answer to: no extension's command may take one. */

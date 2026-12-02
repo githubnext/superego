@@ -1,4 +1,4 @@
-// The composer's own commands: a message that is one (`/clear`, `/new`, `/compact`, with what follows), what a `/` opening the
+// The composer's own commands: a message that is one (`/clear`, `/new`, `/compact`, `/archive`, with what follows), what a `/` opening the
 // message offers, where they're taken; and what a thread started in another's place takes after it.
 import { describe, expect, it } from 'vitest'
 import { defineApp, type ThreadInfo } from '@superego/protocol'
@@ -18,6 +18,7 @@ describe('commands', () => {
     expect(commandIn('  /NEW  ', here)).toEqual({ command: 'clear', rest: '' })
     expect(commandIn('/clear fix the tests\nand then lint ', here)).toEqual({ command: 'clear', rest: 'fix the tests\nand then lint' })
     expect(commandIn('/compact keep the API changes', here)).toEqual({ command: 'compact', rest: 'keep the API changes' })
+    expect(commandIn('/archive', here)).toEqual({ command: 'archive', rest: '' })
     for (const text of ['/clearer', '/clea', 'clear', 'please /clear', '/skill:clear', '/usr/bin/clear', '/']) expect(commandIn(text, here)).toBeUndefined()
   })
   it("is only a command where the thread takes it: Ego's compacts and doesn't clear, an archived one does neither", () => {
@@ -25,6 +26,8 @@ describe('commands', () => {
     expect(commandIn('/clear', ego)).toBeUndefined()
     expect(commandIn('/compact', ego)).toEqual({ command: 'compact', rest: '' })
     expect(commandIn('/compact', thread({ archived: true }))).toBeUndefined()
+    expect(commandIn('/archive', ego)).toBeUndefined()
+    expect(commandIn('/archive', thread({ archived: true }))).toBeUndefined()
     expect(commandIn('/clear', undefined)).toBeUndefined()
     expect([takes('clear', thread()), takes('clear', ego), takes('compact', ego)]).toEqual([true, false, true])
   })
@@ -32,7 +35,9 @@ describe('commands', () => {
     expect(commandsFor('')).toEqual([
       expect.objectContaining({ label: '/clear', insert: '/clear ', submit: true }),
       expect.objectContaining({ label: '/compact', insert: '/compact ', submit: true }),
+      expect.objectContaining({ label: '/archive', insert: '/archive ', submit: true }),
     ])
+    expect(commandsFor('a').map((c) => c.label)).toEqual(['/archive'])
     expect(commandsFor('CL').map((c) => c.label)).toEqual(['/clear'])
     expect(commandsFor('co').map((c) => c.label)).toEqual(['/compact'])
     expect(commandsFor('n').map((c) => c.label)).toEqual(['/new'])
@@ -48,7 +53,7 @@ describe('commands', () => {
   it("offers a thread's own: none in the New thread dialog", async () => {
     const machine = { id: 'local', label: 'local', state: 'connected' as const }
     const offered = async (t?: ThreadInfo) => (await commandCompletions(() => []).items({ start: 0, query: '' }, { machine, cwd: '/', ...t ? { thread: t } : {} }, { signal: new AbortController().signal, update: () => {} })).map((c) => c.label)
-    expect(await offered(thread())).toEqual(['/clear', '/compact'])
+    expect(await offered(thread())).toEqual(['/clear', '/compact', '/archive'])
     expect(await offered(thread({ hidden: true, owner: 'ego' }))).toEqual(['/compact'])
     expect(await offered(thread({ archived: true }))).toEqual([])
     expect(await offered()).toEqual([])
@@ -84,8 +89,8 @@ describe("extensions' commands", () => {
     const machine = { id: 'local', label: 'local', state: 'connected' as const }
     const provider = commandCompletions((_machine, t) => theirs(t))
     const offered = async (query: string, t: ThreadInfo) => (await provider.items({ start: 0, query }, { machine, cwd: '/', thread: t }, { signal: new AbortController().signal, update: () => {} })).map((c) => c.label)
-    expect(await offered('', thread())).toEqual(['/clear', '/compact', '/schedule'])
-    expect(await offered('', thread({ status: { state: 'done' } }))).toEqual(['/clear', '/compact', '/schedule', '/snooze'])
+    expect(await offered('', thread())).toEqual(['/clear', '/compact', '/archive', '/schedule'])
+    expect(await offered('', thread({ status: { state: 'done' } }))).toEqual(['/clear', '/compact', '/archive', '/schedule', '/snooze'])
     expect(await offered('re', thread())).toEqual(['/remind'])
   })
   it("refuses a name that's the composer's own, or not one", () => {

@@ -208,11 +208,12 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     const attachments = [...sending, ...sendingItems.flatMap((item) => item.files)]
     if (!value && !attachments.length) return
     // A command runs instead: `/clear` with what's typed after it and what goes with it, `/compact` with what's typed,
-    // an extension's with what's typed.
+    // `/archive`, an extension's with what's typed.
     const found = claim || plain ? undefined : commandIn(value, thread, extensionCommands(registry, machine.id, thread))
     if (found && typeof found.command === 'object') return runCommand(found.command, found.rest, value, whenBusy)
-    const command = found as { command: 'clear' | 'compact'; rest: string } | undefined
+    const command = found as { command: 'clear' | 'compact' | 'archive'; rest: string } | undefined
     if (command?.command === 'compact') return compact(value, command.rest)
+    if (command?.command === 'archive') return archive(value, command.rest)
     setText('')
     setFiles([])
     if (sendingItems.length) setComposerItems(where, [])
@@ -263,6 +264,19 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       await dispatch('thread.compact', { thread: thread.id, ...instructions ? { instructions } : {} }, { machine: machine.id, source: 'composer' })
     } catch (error) {
       console.error('Compacting the thread failed', error)
+      setText((now) => now || typed)
+      setError(error as { kind?: string; message: string })
+    }
+  }
+  /** Archive the thread (`/archive`); what's typed back if it can't, or if words follow it (they'd be lost). */
+  const archive = async (typed: string, rest: string) => {
+    if (rest) { setError({ message: '/archive takes nothing after it: send the rest first, or take it out.' }); return }
+    setText('')
+    setError(undefined)
+    try {
+      await dispatch('thread.archive', { thread: thread.id }, { machine: machine.id, source: 'composer' })
+    } catch (error) {
+      console.error('Archiving the thread failed', error)
       setText((now) => now || typed)
       setError(error as { kind?: string; message: string })
     }
