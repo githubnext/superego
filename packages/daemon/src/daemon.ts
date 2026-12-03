@@ -121,6 +121,9 @@ export type Daemon = {
   close(): Promise<void>
 }
 
+/** The setting naming this machine, as it calls itself to the others (Settings → This machine → Name). */
+export const MACHINE_NAME = 'machine.name'
+
 /**
  * This machine's identity, created once and kept in the data dir: two daemons starting at once agree on whichever
  * wrote it first (see writeOnce).
@@ -152,8 +155,19 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const listeners = new Set<() => void>()
   let queued = false
   const self = { id: await machineId(options.dataDir), hostname: hostname() }
+  // What this machine calls itself to others (a lead's lanes elsewhere rebase onto `<name>/main`): its hostname, which
+  // may mean nothing (a managed Mac's serial), unless it's named.
+  const shortHost = self.hostname.split('.')[0]!
+  settings.register({
+    id: 'machine', title: 'This machine', order: 84,
+    settings: [{
+      key: MACHINE_NAME, title: 'Name', default: '', type: { type: 'string', placeholder: shortHost },
+      description: "What this machine calls itself to the others: a lead's lanes on another machine rebase onto <name>/main. Empty: its hostname.",
+    }],
+  })
   const host: Host = {
     options, machine: self, settings, agent, flows,
+    machineName: () => settings.get<string>(MACHINE_NAME).trim() || shortHost,
     router: createRouter<DaemonContext>(),
     registry: createRegistry(),
     values: new Values(),
@@ -226,7 +240,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const daemonLife = new Lifetime('The daemon')
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.
   const relay = createRelay(options.reach?.(machine), () => ({
-    id: 'local', label: machine.hostname, state: 'connected', machine: { id: machine.id, hostname: machine.hostname }, ...extensions.offer(),
+    id: 'local', label: host.machineName(), state: 'connected', machine: { id: machine.id, hostname: machine.hostname }, ...extensions.offer(),
     keepsRunning: kept(),
   }), host.router)
   daemonLife.add(() => relay.close())

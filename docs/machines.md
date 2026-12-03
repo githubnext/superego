@@ -71,15 +71,19 @@ machines in its own `~/.superego/machines.json`. An agent whose window is on ano
 A lead can run a lane on a machine its own reaches over ssh: `lane_start` with `machine: 'workbox'`, say. The lane
 works in the project's checkout there (add one with `superego project path add <dir> -m workbox`), in a worktree that
 starts from this machine's `main` as it is now, committed but unpushed: the lead copies it there as `<this machine>/main`
-(`mac/main`), and again whenever main moves.
+(`mac/main`), and again whenever main moves. "This machine" is its name in Settings → This machine → Name (its hostname
+until named); renamed, the copy moves to the new name.
 
-- The lead hears from it as from a lane here: when it finishes, fails or asks something, within a tick (30s), even
-  after this machine slept. A machine that can't be reached is said once, and its lanes aren't counted stalled meanwhile.
+- The lead hears from it as from a lane here: when it finishes, fails or asks something, at once, and after this
+  machine slept as soon as it's back. A machine that can't be reached is said once, and again once it's back; its lanes
+  aren't counted stalled meanwhile.
 - `lane_send`, `lane_read`, `lane_list` and `lane_archive` reach it there. Archiving removes its worktree, and its
   branch once landed.
 - It doesn't merge: it rebases onto `<this machine>/main`, runs the checks there, commits and reports. The lead lands
   it with `lane_land`, which fetches its branch and fast-forwards main here. If main moved past it meanwhile, the lane
   is sent back to rebase, and nothing moves.
+- A project can name the machine its lanes run on (Project settings → Lead's lanes run on): the lead starts them there
+  unless it names another, or `machine: 'here'`.
 - The lane cap is each machine's. Settings → Lead → Lanes may run on limits which machines take lanes (every machine
   this one reaches, unless set).
 - Machines reached through a command (`via`) don't take lanes yet: git needs ssh to reach their checkout.

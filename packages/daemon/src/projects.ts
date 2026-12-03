@@ -728,8 +728,9 @@ export class Projects {
   declareSetting(extension: string, { key, title, description, schema, machine }: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): () => void {
     if (!/^[a-z][A-Za-z0-9]*$/.test(key)) throw new Error(`Project setting ${key} must be a word in camelCase`)
     if (CORE_SETTINGS.has(key)) throw new Error(`Project setting ${key} is the core's own`)
+    // Declared again by its own extension: replaced (its choices as they change).
     const taken = this.#settings.get(key)
-    if (taken) throw new Error(`Project setting ${key} is ${taken.extension}'s already`)
+    if (taken && taken.extension !== extension) throw new Error(`Project setting ${key} is ${taken.extension}'s already`)
     const parse = valueChecker(`Project setting ${key}`, schema)
     const entry: Declared = { key, title, ...(description ? { description } : {}), schema: schema as Json, extension, ...(machine ? { machine: true as const } : {}), parse }
     this.#settings.set(key, entry)

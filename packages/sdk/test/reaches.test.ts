@@ -37,7 +37,8 @@ async function machines(box: Parameters<typeof testDaemon>[0]) {
   const { extension, api } = reacher()
   const mac = await testDaemon({ extensions: [extension], reaches: [{ label: 'box', daemon: far }] })
   open.push(mac)
-  return { box: far, mac, api: api(), link: mac.reached('box') }
+  // `fresh`: its API as set up now, after a restart of mac's.
+  return { box: far, mac, api: api(), fresh: api, link: mac.reached('box') }
 }
 
 it("starts a thread there for one here (parentAt): kept apart from parent, quiet there until the user writes to it, its activity read from here", async () => {
@@ -106,7 +107,7 @@ it("mirrors this machine's unpushed main into the other's checkout as <label>/ma
   const unpushed = commit(here, 'unpushed.md')
   const boxHead = git(there, 'rev-parse', 'HEAD')
 
-  const { box, mac, api, link } = await machines({ extensions: [worktrees] })
+  const { box, mac, api, fresh, link } = await machines({ extensions: [worktrees] })
   // Its checkout there isn't the project's yet: refused, saying how to add it.
   await mac.dispatch('project.create', { path: here })
   await expect(api.machines.git.mirror(link, { project: 'lanes-test' })).rejects.toMatchObject({ kind: 'not_found', message: 'box has no folder of project mac-checkout' })
@@ -143,4 +144,52 @@ it("mirrors this machine's unpushed main into the other's checkout as <label>/ma
   // Only a branch's name, and only folders the project has.
   await expect(api.machines.git.fetch(link, { project: 'lanes-test', branch: '--upload-pack=touch' })).rejects.toMatchObject({ kind: 'invalid' })
   await expect(api.machines.git.mirror(link, { project: 'lanes-test', there: dir })).rejects.toMatchObject({ kind: 'invalid' })
+
+  // Named (Settings → This machine), it's mirrored under its name, made a ref's: the one under its hostname goes.
+  const mirrors = () => git(there, 'for-each-ref', '--format=%(refname)', 'refs/remotes').split('\n').filter((r) => !r.startsWith('refs/remotes/origin/'))
+  expect(mirrors()).toEqual([`refs/remotes/${name}`])
+  await mac.dispatch('settings.set', { key: 'machine.name', value: "Mikkel's Mac" })
+  expect(api.machine.name).toBe("Mikkel's Mac")
+  expect(await api.machines.git.mirror(link, { project: 'lanes-test' })).toMatchObject({ name: 'mikkel-s-mac/main', ref: 'refs/remotes/mikkel-s-mac/main' })
+  expect(mirrors()).toEqual(['refs/remotes/mikkel-s-mac/main'])
+  // Renamed again, across a restart: the name it had there is kept, and moved.
+  await mac.dispatch('settings.set', { key: 'machine.name', value: 'studio' })
+  await mac.restart()
+  await mac.until(async () => fresh().machines.list().find((m) => m.id === link)?.state === 'connected', 'box linked again')
+  expect(await fresh().machines.git.mirror(link, { project: 'lanes-test' })).toMatchObject({ name: 'studio/main' })
+  expect(mirrors()).toEqual(['refs/remotes/studio/main'])
+  // Unnamed: its hostname's first label, as before.
+  await mac.dispatch('settings.set', { key: 'machine.name', value: '' })
+  expect(fresh().machine.name).toBe(hostname().split('.')[0])
 }, 60_000)
+
+it("follows the other machine's threads as they change: none while it's away, again once it's back, until stopped", async () => {
+  const { box, mac, api, link } = await machines({})
+  const seen: (string[] | null)[] = []
+  const titles = () => seen.at(-1)
+  const until = (check: (last: string[] | null | undefined) => boolean, what: string) => mac.until(async () => check(titles()), what)
+  const stop = api.machines.watchThreads(link, (threads) => seen.push(threads && threads.map((t) => t.title).sort()))
+  await until((last) => Array.isArray(last), 'its threads')
+  expect(titles()).toEqual([])
+  // A change there is heard here at once.
+  await box.thread(undefined, { title: 'Lane' })
+  await until((last) => Boolean(last?.includes('Lane')), 'the new thread')
+
+  // Away: null, once; back: its threads again, as they are then.
+  await box.restart({
+    whileStopped: async () => {
+      await until((last) => last === null, 'away')
+      expect(seen.filter((s) => s === null)).toHaveLength(1)
+    },
+  })
+  await until((last) => Boolean(last?.includes('Lane')), 'back')
+  await box.thread(undefined, { title: 'After' })
+  await until((last) => Boolean(last?.includes('After')), 'a change after it came back')
+
+  // Stopped: nothing more.
+  stop()
+  const told = seen.length
+  await box.thread(undefined, { title: 'Unheard' })
+  await new Promise((r) => setTimeout(r, 200))
+  expect(seen).toHaveLength(told)
+}, 30_000)

@@ -417,9 +417,10 @@ export type DaemonApi = {
   app: AppConfig
   /**
    * (API ^5.54) This machine: its daemon's id, stable (kept in the data folder), as every client and machine knows it
-   * (`MachineInfo.id`, a project's `machineSettings` keys), and its hostname.
+   * (`MachineInfo.id`, a project's `machineSettings` keys), and its hostname. (API ^5.66) `name`: what it calls itself to
+   * the others, as it is now (Settings → This machine → Name; unset, its hostname's first label).
    */
-  machine: { id: string; hostname: string }
+  machine: { id: string; hostname: string; readonly name: string }
   /** This machine's data folder (`~/.superego`): where the app keeps its own files. */
   dataDir: string
   /**
@@ -578,9 +579,11 @@ export type DaemonApi = {
    * `project.update` checks it against. Read it from a project's `settings` (`projects.get`, a `starting` hook's
    * `draft.project`). Gone with the extension. (API ^5.54) `machine`: each machine has its own, kept in step with the
    * others as a project's settings are, so a machine knows every machine's: read from a project's
-   * `machineSettings[<machine id>]`, set this machine's with `projects.update(id, { here })`.
+   * `machineSettings[<machine id>]`, set this machine's with `projects.update(id, { here })`. (API ^5.66) Declared
+   * again, it replaces the one before (its choices as they change: an `anyOf` of constants, each shown by its `title`);
+   * what it returns withdraws it.
    */
-  projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): void
+  projectSetting(setting: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): () => void
   /**
    * (API ^5.41) This machine's projects: those the user made (New project, `superego project add`), repositories
    * with a committed `.superego/project.json`, and (API ^5.46) another machine's joined by an exact remote
@@ -843,13 +846,21 @@ export type DaemonApi = {
     git: {
       /**
        * This machine's main branch of the project (the branch its checkout here is on: committed work, pushed or not)
-       * copied into the checkout there as `refs/remotes/<this machine's label>/main` (`name`: `mac/main`), forced, so
-       * work there starts from it (a worktree's `base`) and rebases onto it. Nothing there is checked out or moved.
+       * copied into the checkout there as `refs/remotes/<this machine's name>/main` (`name`: `mac/main`, from
+       * `machine.name` made a ref's), forced, so work there starts from it (a worktree's `base`) and rebases onto it.
+       * Nothing there is checked out or moved. (API ^5.66) Renamed since the last mirror there, the old name's ref goes.
        */
       mirror(machine: string, at: GitPlaces): Promise<GitMirror>
       /** A branch of the checkout there, fetched (forced) into `refs/superego/lanes/<its daemon id>/<branch>` here: to land it. */
       fetch(machine: string, at: GitPlaces & { branch: string }): Promise<GitFetched>
     }
+    /**
+     * (API ^5.66) Follow `machine`'s threads (by its id), as a window's list does: `listener` gets them (hidden ones left
+     * out) at once and as they change, and `null` while the machine can't be reached; they come again once it's back.
+     * Until what this returns is called, or the extension is torn down. For what must hear another machine's change at
+     * once (a lead's lanes there), rather than reading it now and then.
+     */
+    watchThreads(machine: string, listener: (threads: ThreadInfo[] | null) => void): () => void
   }
   /**
    * (API ^5.26) Ask a model once, outside any turn: `system` and `prompt` in, its answer's text out (`Completion`: the

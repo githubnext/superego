@@ -406,6 +406,7 @@ const load = (url: string) => nativeImport(url).catch((error: unknown) => {
 export const SDK_EXPORTS = [
   'defineProfile', 'defineExtension', 'defineTool', 'GenerationTask', 'section', 'hook', 'wrapTool', 'wrapSection', 'defineDaemonExtension', 'defineAction', 'RpcError', 'spawnGroup', 'adoptGroup', 'processTable',
   'WAKES_PER_HOUR', 'arr', 'blockErrors', 'bool', 'int', 'lit', 'mentionHref', 'mentionRef', 'nullable', 'num', 'obj', 'opt', 'str', 'union', 'unknown',
+  'describeReport', 'reportExcerpt',
 ] as const
 
 let hooked = false

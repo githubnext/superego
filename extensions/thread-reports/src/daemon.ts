@@ -27,13 +27,16 @@
 // A workflow that must know a child finished asks it (thread_read), not its report.
 //
 // A thread started from another machine (`parentAt`: a lead's lane there) has no parent here to report to: the
-// machine that started it pulls (it reaches this one; this one may not reach it), reusing `describe` and `excerpt` for
-// its words. Here it only works for that parent, from its start until the user writes to it themselves (an extension's
+// machine that started it pulls (it reaches this one; this one may not reach it), in these same words
+// (`describeReport`, which 'superego' exports: packages/daemon/src/reports.ts). Here it only works for that parent, from its start until the user writes to it themselves (an extension's
 // message, the lead's relayed one, doesn't hand it to them), quiet meanwhile, and its agent is told its answer is relayed.
 import { defineExtension, section } from '@earendil-works/pi-durable'
-import { defineDaemonExtension } from '@superego/daemon'
+import { defineDaemonExtension, describeReport, type ReportHow } from '@superego/daemon'
 import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
 import { about as reportsAbout } from './shared.ts'
+
+/** How a report came (`ReportHow`): it replied to the parent, or was stopped. */
+export type How = ReportHow
 
 /** What reporting needs of the daemon. */
 export type ReportsHost = {
@@ -54,50 +57,12 @@ export type ReportsHost = {
 export type Batching = { quietMs: number; maxMs: number }
 export const BATCHING: Batching = { quietMs: 5_000, maxMs: 30_000 }
 
-const LINES = 6
-const CHARS = 600
-/** The first lines of an answer, saying when there's more (`rest`: where the rest is). */
-export function excerpt(answer: string, rest = '(thread_read has the rest.)') {
-  const lines = answer.trim().split('\n')
-  let cut = lines.slice(0, LINES).join('\n')
-  if (cut.length > CHARS) cut = `${cut.slice(0, CHARS).trimEnd()}…`
-  return cut.length < answer.trim().length ? `${cut}\n\n${rest}` : cut
-}
-
 type Report = { thread: ThreadInfo; text: { alone: string; named: string }; how: How }
 
 /** Whether a thread hears its children's reports: it's there, in use, and not without them. */
 const hears = (parent: ThreadInfo | undefined): parent is ThreadInfo => Boolean(parent && !parent.archived && !parent.without?.includes(reportsAbout.name))
 /** Whether its children are quiet: it hears them, and the user follows it (it's listed, not hidden like Ego's). */
 const speaksFor = (parent: ThreadInfo | undefined) => hears(parent) && !parent.hidden
-
-/**
- * How a report came: the run answered the parent's thread_send (`replied`); it was stopped, withdrawing `withdrawn` of
- * the parent's messages queued for it (`stopped`).
- */
-export type How = { replied?: boolean; stopped?: { withdrawn: number } }
-
-/**
- * A thread's run ended, or it waits on a question, as its parent hears it: `alone`, a message from it (sent with
- * `from`, which signs it); `named`, a line among several children's, naming it (`link`: as a link here, unless given:
- * a thread on another machine is named in words). `answer`: its last answer, asked for only when it's told.
- */
-export async function describe(thread: ThreadInfo, answer: () => Promise<string | undefined>, { replied, stopped }: How = {}, link = linkTo(thread), rest?: string): Promise<{ alone: string; named: string }> {
-  const both = (alone: string, named: string) => ({ alone, named: `${link} ${named}` })
-  const { state, msg } = thread.status
-  if (state === 'blocked') {
-    const said = msg ? `:\n\n${excerpt(msg, rest)}` : '.'
-    return both(`Waiting on a question${said}`, `is waiting on a question${said}`)
-  }
-  if (state === 'error') {
-    const why = msg ? ` (${msg.split('\n')[0]!.slice(0, 200)})` : ''
-    return both(`Errored${why}.`, `errored${why}.`)
-  }
-  const said = await answer()
-  const withdrew = stopped?.withdrawn ? `, withdrawing ${stopped.withdrawn === 1 ? 'the message' : `the ${stopped.withdrawn} messages`} you'd queued for it` : ''
-  const [own, theirs] = stopped ? [`Stopped${withdrew}`, `was stopped${withdrew}`] : replied ? ['Replied', 'replied'] : ['Finished', 'finished']
-  return said ? both(`${own}.\n\n${excerpt(said, rest)}`, `${theirs}.\n\n${excerpt(said, rest)}`) : both(`${own}, with no answer.`, `${theirs}, with no answer.`)
-}
 
 /**
  * Reports, batched by parent. `report` a child's run ending, its stop or its question (`How`); `idle` says a parent's
@@ -161,7 +126,7 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
       const was = batch.reports.get(thread.id)?.how
       const now: How = { ...(how.replied || was?.replied ? { replied: true } : {}), ...(how.stopped ?? was?.stopped ? { stopped: how.stopped ?? was!.stopped } : {}) }
       // Its answer as it is now, before it moves on.
-      const text = await describe(thread, () => host.answer(thread.id), now)
+      const text = await describeReport(thread, () => host.answer(thread.id), now)
       batch.reports.delete(thread.id)
       batch.reports.set(thread.id, { thread, text, how: now })
       // Due already: it goes with the rest when the parent's run ends.

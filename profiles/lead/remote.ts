@@ -1,8 +1,9 @@
 // Lanes on other machines, as Lead's daemon half reaches them: which machine a name means and whether lanes may run
 // there, what the lead keeps of each lane there (`Remote`), the brief's landing footer, the words a lane there is named
-// and reported in (it can't be linked: a link names a thread of the reader's machine), and git here.
+// in (it can't be linked: a link names a thread of the reader's machine), and git here. Its reports are worded as
+// Thread reports words a lane's here (`describeReport`, from 'superego', in lead.ts: this file takes only its types).
 import { execFile } from 'node:child_process'
-import type { MachineEntry, ThreadInfo } from 'superego'
+import type { MachineEntry } from 'superego'
 
 /**
  * A lane on another machine, as its lead keeps it (`State.remote`, by `remoteKey`): the machine by its daemon id (stable
@@ -71,24 +72,6 @@ export const landingFooter = (mirror: string, here: string) => [
   `You run on another machine than your lead's (on ${here}). Its main branch is mirrored here as \`${mirror}\`, kept current as it moves, and your worktree starts from it.`,
   `To land your work: rebase onto \`${mirror}\`, run the project's before-merging checks here, commit, and report. Never merge into main and never push: your lead lands it from your branch.`,
 ].join('\n')
-
-const LINES = 6
-const CHARS = 600
-/** An answer's first lines, saying when there's more (as Thread reports cuts a child's answer). */
-export function excerpt(answer: string, rest = '(lane_read has the rest.)') {
-  const lines = answer.trim().split('\n')
-  let cut = lines.slice(0, LINES).join('\n')
-  if (cut.length > CHARS) cut = `${cut.slice(0, CHARS).trimEnd()}…`
-  return cut.length < answer.trim().length ? `${cut}\n\n${rest}` : cut
-}
-
-/** A remote lane's report, as its lead is woken with it: it finished (and said what), failed, or asks something. */
-export function remoteReport(lane: ThreadInfo, name: string, answer: string | undefined) {
-  const { state, msg } = lane.status
-  if (state === 'blocked') return `${name} is waiting on a question${msg ? `:\n\n${excerpt(msg)}` : '.'}`
-  if (state === 'error') return `${name} errored${msg ? ` (${msg.split('\n')[0]!.slice(0, 200)})` : ''}.`
-  return answer?.trim() ? `${name} finished.\n\n${excerpt(answer)}` : `${name} finished, with no answer.`
-}
 
 /** git in `cwd`, its output trimmed; a failure rejects with what git said. */
 export function git(cwd: string, ...args: string[]) {

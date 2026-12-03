@@ -1,5 +1,6 @@
 // A project's settings that extensions declared (`superego.projectSetting`, a machine's PROJECT_SETTINGS value): a
-// minimal form drawn from each one's JSON schema. A switch for a boolean, a list for an enum (or `anyOf` constants), a
+// minimal form drawn from each one's JSON schema. A switch for a boolean, a list for an enum (or `anyOf` constants, each
+// shown by its `title` where it has one), a
 // field for a string or a number, else its JSON as text. Each is saved on its own (`project.update`), kept in step on
 // every machine that has the project; Reset unsets it, back to its project file's if it has one.
 import { useState } from 'react'
@@ -10,13 +11,18 @@ import { useDispatch } from './Shell.tsx'
 
 type Schema = { type?: string | string[]; enum?: unknown[]; anyOf?: Schema[]; const?: unknown; title?: string }
 
-/** The control a schema gets: by its type, a list of strings for an enum, JSON text for anything else. */
-type Control = { kind: 'boolean' } | { kind: 'string' } | { kind: 'number'; integer: boolean } | { kind: 'choice'; options: string[] } | { kind: 'json' }
+/**
+ * The control a schema gets: by its type, a list of strings for an enum (an `anyOf` constant shown by its `title`), JSON
+ * text for anything else.
+ */
+type Control = { kind: 'boolean' } | { kind: 'string' } | { kind: 'number'; integer: boolean } | { kind: 'choice'; options: { value: string; label: string }[] } | { kind: 'json' }
 
 export function controlOf(schema: unknown): Control {
   const s = (schema ?? {}) as Schema
-  const choices = s.enum ?? (s.anyOf?.every((o) => 'const' in o) ? s.anyOf.map((o) => o.const) : undefined)
-  if (choices?.length && choices.every((c) => typeof c === 'string')) return { kind: 'choice', options: choices as string[] }
+  const choices = s.enum?.map((value) => ({ value, title: undefined })) ?? (s.anyOf?.every((o) => 'const' in o) ? s.anyOf.map((o) => ({ value: o.const, title: o.title })) : undefined)
+  if (choices?.length && choices.every((c) => typeof c.value === 'string')) {
+    return { kind: 'choice', options: choices.map((c) => ({ value: c.value as string, label: c.title ?? c.value as string })) }
+  }
   switch (s.type) {
     case 'boolean': return { kind: 'boolean' }
     case 'string': return { kind: 'string' }
@@ -42,7 +48,7 @@ function ProjectSettingRow({ setting, value, apply }: { setting: ProjectSettingI
   let field
   switch (control.kind) {
     case 'boolean': field = <Switch label={setting.title} checked={value === true} onChange={set} />; break
-    case 'choice': field = <Select aria-label={setting.title} options={control.options.map((o) => ({ value: o, label: o }))} value={typeof value === 'string' ? value : null}
+    case 'choice': field = <Select aria-label={setting.title} options={control.options} value={typeof value === 'string' ? value : null}
       nullLabel="Not set" onChange={set} />; break
     case 'string': field = <TextField key={shown} type="text" aria-label={setting.title} defaultValue={typeof value === 'string' ? value : ''}
       onBlur={(e) => { if (e.target.value !== (value ?? '')) set(e.target.value || null) }} />; break

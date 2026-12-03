@@ -28,6 +28,8 @@ Lanes (lane_start, lane_send, lane_drop_note, lane_read, lane_list, lane_archive
 
 Lanes on other machines: lane_start with \`machine\` (a machine this one reaches, by name) runs the lane there, in the
 project's checkout there. Use it when the user asks, or when the project's AGENTS.md says where heavy work goes.
+- A project may name the machine its lanes run on (Project settings → Lead's lanes run on): then lane_start without
+  \`machine\` runs the lane there, and \`machine: "here"\` runs one on this machine.
 - With worktree: true, its worktree starts from this machine's main as it is now (committed, pushed or not), mirrored
   there as \`<this machine>/main\` and kept current as main moves. Its brief is told how it lands: it rebases onto
   that, runs the checks there, commits and reports; it never merges or pushes.

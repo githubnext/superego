@@ -7,7 +7,7 @@
 // A call goes with who it's for (a thread's shell, an extension: `Caller`), as `relay.as`, so the machine there refuses
 // it the user's consent as this one would. One whose daemon is older and doesn't know `relay.as` would take a plain call
 // as the user's: what could be consent isn't passed on to it for a caller at all (see `older`).
-import { RpcError, type Caller, type MachineEntry, type Router } from '@superego/protocol'
+import { RpcError, type Caller, type MachineEntry, type Router, type ThreadInfo } from '@superego/protocol'
 import { RESERVED } from './extension-host.ts'
 
 /** A machine to add: reached with ssh (`target`, running `command` there if not Superego's own), or `via` any command piping stdio to it. */
@@ -166,6 +166,71 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
       listener(value)
       return () => {
         if (owners.get(key(machine, sub)) !== own) return
+        owners.delete(key(machine, sub))
+        // Gone with its link, or the daemon closing: nothing to unwatch there.
+        void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
+      }
+    },
+    /**
+     * Follow another machine's threads for this daemon itself (a lead's lanes there): its list (`threads.watch` there,
+     * hidden ones left out) to `listener` as it changes, `null` while the machine can't be reached (its link down, or
+     * the watch refused), watched again as it's back. As `watchValue`, but it outlives the link: until what this
+     * returns is called.
+     */
+    watchThreads(machine: string, listener: (threads: ThreadInfo[] | null) => void): () => void {
+      linked(machine)
+      let stopped = false
+      let opening = false
+      /** The watch there now, if any. */
+      let sub: string | undefined
+      /** What the listener was last told: the list, or that the machine is away. */
+      let told: 'threads' | 'away' | undefined
+      const away = () => {
+        sub = undefined
+        if (told === 'away' || stopped) return
+        told = 'away'
+        listener(null)
+      }
+      const own: Peer = {
+        used: new Set(), subs: new Set(), closed: false,
+        notify: (_machine, method, params) => {
+          if (method === 'threads.changed') { told = 'threads'; listener((params as { value: ThreadInfo[] }).value) }
+          // Ended there (its daemon closing): watched again as its link is back.
+          else if (method === 'watch.end') away()
+        },
+      }
+      const open = async () => {
+        opening = true
+        try {
+          const { sub: opened, value } = await reach!.call(machine, 'threads.watch', {}) as { sub: string; value: ThreadInfo[] }
+          // Stopped meanwhile: nothing to follow.
+          if (stopped) { void reach!.call(machine, 'unwatch', { sub: opened }).catch(() => {}); return }
+          sub = opened
+          owners.set(key(machine, opened), own)
+          told = 'threads'
+          listener(value)
+        } catch (error) {
+          if (!stopped) console.error(`Watching ${reach!.list().find((m) => m.id === machine)?.label ?? machine}'s threads failed:`, error)
+          away()
+        } finally {
+          opening = false
+        }
+      }
+      /** As the machine comes and goes: watched while it's connected, away while it isn't (or its watch went with its link). */
+      function follow() {
+        if (stopped || opening) return
+        const connected = reach!.list().find((m) => m.id === machine)?.state === 'connected'
+        // The link dropped (and its watch with it, `forget`), maybe back already: watched anew.
+        if (sub !== undefined && owners.get(key(machine, sub)) !== own) away()
+        if (!connected) away()
+        else if (sub === undefined) void open()
+      }
+      watchers.add(follow)
+      follow()
+      return () => {
+        stopped = true
+        watchers.delete(follow)
+        if (sub === undefined || owners.get(key(machine, sub)) !== own) return
         owners.delete(key(machine, sub))
         // Gone with its link, or the daemon closing: nothing to unwatch there.
         void reach!.call(machine, 'unwatch', { sub }).catch(() => {})

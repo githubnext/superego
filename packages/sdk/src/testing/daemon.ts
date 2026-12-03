@@ -1,6 +1,7 @@
 // A real daemon for a test, in a folder of its own: your extensions set up as the app's, or your profile copied in as
 // this machine's user profile, and a scripted model that answers each turn as you wrote it. Close it after.
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { machineHub, MachineStore } from '@superego/client'
@@ -289,6 +290,8 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     }
     const socket = join(dataDir, `d${opened}.sock`)
     const server = await listen(daemon, socket)
+    const accepted = new Set<Socket>()
+    server.on('connection', (served) => { accepted.add(served); served.once('close', () => accepted.delete(served)) })
     // Where a daemon reaching it finds it now (`reaches`): a restart listens on another socket.
     await writeFile(join(dataDir, SOCKET_FILE), socket)
     const { peer, socket: connection } = await connectSocket(socket)
@@ -323,6 +326,8 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
         for (const other of running.others) other.destroy()
         connection.destroy()
         server.close()
+        // Every connection it served goes with it, as with a daemon's process ending: a daemon reaching it sees its link drop.
+        for (const served of accepted) served.destroy()
         await daemon.close()
         delete process.env[envName(app, 'MODEL')]
         delete process.env[envName(app, 'REPLAY_SPEED')]

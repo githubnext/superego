@@ -10,6 +10,7 @@ export { defineAction, type AgentChoice, type AgentKind, type AgentKindDescripti
 export type { PageSession } from './pages.ts'
 export { readLoginEnv, type LoginEnv } from './login-env.ts'
 export { slugOf, titleOf } from './names.ts'
+export { describeReport, reportExcerpt, type ReportHow } from './reports.ts'
 export { SECRET_FILES } from './secrets.ts'
 export { sniff, type Sniffed } from './image-kind.ts'
 export { trusted } from './project-files.ts'

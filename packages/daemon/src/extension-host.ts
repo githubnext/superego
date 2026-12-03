@@ -91,7 +91,7 @@ function aboutOf(about: ExtensionAbout): ExtensionAbout {
 /** The extension host: made before the profile host and the threads, which it reaches as they're needed (`later`). */
 export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages }) {
   /** git between this machine's checkouts and another's (`machines.git`). */
-  const machineGits = machineGit({ relay: later.relay, projects: host.projects, self: host.machine })
+  const machineGits = machineGit({ relay: later.relay, projects: host.projects, self: { hostname: host.machine.hostname, name: host.machineName }, dataDir: host.options.dataDir })
   const { options, settings, router, registry, values, changed } = host
   const partsLimit = options.agentPartsLimit ?? 5_000
   const mentionLimit = options.mentionLimit ?? 2_000
@@ -640,6 +640,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
     const life = new Lifetime(`Extension ${extension.name}`)
     const undo = (step: () => unknown, what: string) => life.add(step, what)
+    /** Its project settings declared now, by key: how to withdraw each. */
+    const declaredProjectSettings = new Map<string, () => void>()
     undo(() => { records.delete(extension.name); announce() }, 'its name')
     try {
       undo(declareSettings(extension, from.file ?? extension.name), 'its declared settings')
@@ -684,7 +686,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     undo(() => Promise.all([...driven].map((session) => session.detach())), 'its pages')
     const api: DaemonApi = {
       app: options.app,
-      machine: { ...host.machine },
+      machine: { ...host.machine, get name() { return host.machineName() } },
       dataDir: options.dataDir,
       get dir() {
         if (made) return made
@@ -865,8 +867,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       },
       projectSetting(setting) {
         life.live(`the project setting ${setting.key}`)
-        undo(host.projects.declareSetting(extension.name, setting), 'a project setting')
-        note('project settings', setting.key)
+        const again = declaredProjectSettings.has(setting.key)
+        const withdraw = () => { declaredProjectSettings.get(setting.key)?.(); declaredProjectSettings.delete(setting.key) }
+        declaredProjectSettings.set(setting.key, host.projects.declareSetting(extension.name, setting))
+        // Declared again (its choices changed): it replaced the one before, withdrawn with the rest at teardown all the same.
+        if (!again) {
+          undo(withdraw, 'a project setting')
+          note('project settings', setting.key)
+        }
+        return withdraw
       },
       projects: {
         list: () => host.projects.list(),
@@ -985,6 +994,17 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         git: {
           mirror: (machine, at) => machineGits.mirror(machine, at, { extension: extension.name }),
           fetch: (machine, at) => machineGits.fetch(machine, at, { extension: extension.name }),
+        },
+        watchThreads(machine, listener) {
+          life.live('a watch of threads on another machine')
+          // One that throws is the extension's problem, said where its others are: the watch goes on.
+          const told = life.guard(`threads of ${machine}`, (threads: ThreadInfo[] | null) => {
+            try { listener(threads) } catch (error) { reportProblem(extension.name, `watchThreads' listener failed: ${error instanceof Error ? error.message : String(error)}`) }
+          })
+          let stop: (() => void) | undefined = later.relay().watchThreads(machine, told)
+          const end = () => { stop?.(); stop = undefined }
+          undo(end, 'a watch of threads on another machine')
+          return end
         },
       },
       complete: (request) => later.threads().complete(request, { signal: life.signal }),

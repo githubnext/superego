@@ -4,7 +4,8 @@ import { stuck, type ThreadInfo } from '@superego/protocol'
 import { defineDaemonExtension, type DaemonApi } from '@superego/daemon'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import threadTools from '@superego/thread-tools/daemon'
-import threadReports, { excerpt, reporter, threadReports as withBatching, type ReportsHost } from '../src/daemon.ts'
+import { reportExcerpt as excerpt } from '@superego/daemon'
+import threadReports, { reporter, threadReports as withBatching, type ReportsHost } from '../src/daemon.ts'
 
 const thread = (id: string, title: string, extra: Partial<ThreadInfo> = {}): ThreadInfo =>
   ({ id, title, cwd: '/p', createdAt: 0, activeAt: 1, project: { root: '/p', name: 'p' }, status: { state: 'done' }, ...extra })

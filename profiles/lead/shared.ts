@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.65', title: 'Lead',
+  name: 'lead', api: '^5.66', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -32,6 +32,12 @@ export type Question = { kind: (typeof MENTION)[keyof typeof MENTION]; id: strin
  * (`Project.machineSettings[<machine id>]`): a Lead thread sets its machine's (lead.ts).
  */
 export const LEAD_THREAD = 'leadThread'
+
+/**
+ * The project setting naming the machine a lead starts the project's lanes on when lane_start names none (its daemon
+ * id), each machine's own: one of those it reaches and lanes may run on (Settings → Lead). Unset: the lead's own.
+ */
+export const LANES_MACHINE = 'leadLanesMachine'
 
 /**
  * Settings, a section "Lead" (`superego.settings`): lanes at once (on each machine), minutes until a lane counts as

@@ -14,9 +14,12 @@ server), so everything here is called from the reaching side.
 |---|---|
 | `machines.list()` | the machines this daemon reaches, by link id (`MachineEntry`: `label`, `state`, `machine: { id, hostname }` once it answered, `features`, `extensions`) |
 | `machines.call(machine, method, params)` | a method or action there, by link id, as a client calls it (`thread.list`, `thread.start`, `thread.read`, `worktrees.status`), as this extension: what needs the user's consent is refused there as it would be here |
+| `machines.watchThreads(machine, listener)` | (API ^5.66) its threads, followed: `listener` gets the list (hidden ones left out) at once and as it changes, and `null` while the machine can't be reached; once it's back, the list again. Returns how to stop; stopped with the extension too |
 
 A machine has two ids: the link's (`machines.json`, what `call` takes) and its daemon's (`entry.machine.id`), which is
-stable across routes and reinstalls of the link, and what projects, windows and `parentAt` name it by. Check a feature
+stable across routes and reinstalls of the link, and what projects, windows and `parentAt` name it by. This machine is
+`superego.machine`: its daemon's `id`, its `hostname`, and (API ^5.66) its `name`, what it calls itself to the others
+(Settings → This machine → Name; unset, its hostname's first label). Check a feature
 in `entry.features` before relying on something newer than what the machine runs.
 
 A thread an extension starts or sends to there is that extension's message (`MessageOrigin.by`), not the user's
@@ -41,14 +44,25 @@ const lane = await superego.machines.call(link, 'thread.start', {
 There, Thread reports keeps it working for that parent from its start until the user writes to it themselves: it's
 quiet (its finishing isn't unread there, since its parent hears), and its agent is told its answer is relayed, so it
 puts the outcome first. Nothing is sent from there: no parent there to send to, and the reaching machine may not be
-reachable. Your side pulls instead: read it as it stands (`thread.read` or `thread.list` there, on a tick, or a
-`threads.watch` through `relay.call`), and tell your own thread what happened. Thread reports' words are yours to
-reuse, from `@superego/thread-reports/daemon` for a bundled extension:
+reachable. Your side pulls instead: read it as it stands (`thread.read` or `thread.list` there), when
+`machines.watchThreads` says it changed, and tell your own thread what happened. Thread reports' words are yours to
+reuse (API ^5.66, from 'superego'):
 
-- `describe(thread, answer, how?, link?, rest?)`: `{ alone, named }`, "Finished.\n\n<first lines>", "Waiting on a
-  question: …", "Errored (…)."; `answer` an async getter of its last answer; `link`, how it's named in `named` (a
+- `describeReport(thread, answer, how?, link?, rest?)`: `{ alone, named }`, "Finished.\n\n<first lines>", "Waiting on
+  a question: …", "Errored (…)."; `answer` an async getter of its last answer; `link`, how it's named in `named` (a
   thread elsewhere in words: a link names a thread of the reader's machine); `rest`, where the rest of a cut answer is.
-- `excerpt(answer, rest?)`: an answer's first lines, saying when there's more.
+- `reportExcerpt(answer, rest?)`: an answer's first lines, saying when there's more.
+
+<!-- check: daemon; import { describeReport } from 'superego'; declare const link: string; declare const lead: string -->
+```ts
+const stop = superego.machines.watchThreads(link, async (threads) => {
+  const lane = threads?.find((t) => t.parentAt?.thread === lead && t.status.state === 'done')
+  if (!lane) return
+  const { text } = await superego.machines.call(link, 'thread.lastAnswer', { thread: lane.id }) as { text: string | null }
+  const { named } = await describeReport(lane, async () => text ?? undefined, {}, `"${lane.title}" (on box)`)
+  await superego.threads.notice(lead, { text: named, wake: true })
+})
+```
 
 `thread.activity` (feature `thread-activity`) is the tool call it's in now, `{ activity: ThreadActivity | null }`: what
 `superego.threads.activity` says for a thread of this machine's.
@@ -63,10 +77,10 @@ add one (`superego project path add <dir> -m <machine>`); git failing, `git_fail
 
 | | |
 |---|---|
-| `git.mirror(machine, { project, here?, there? })` | this machine's main branch (the branch its checkout is on: committed work, pushed or not) copied into the checkout there as `refs/remotes/<this machine's label>/main`, forced. `{ path, branch, commit, ref, name }`: `name` is what git there calls it (`mac/main`). Nothing checked out there moves; nothing goes to any remote |
+| `git.mirror(machine, { project, here?, there? })` | this machine's main branch (the branch its checkout is on: committed work, pushed or not) copied into the checkout there as `refs/remotes/<this machine's name>/main` (`superego.machine.name`, lowercased, what a ref can't hold a dash), forced. `{ path, branch, commit, ref, name }`: `name` is what git there calls it (`mac/main`). Nothing checked out there moves; nothing goes to any remote. Renamed since it last mirrored there (API ^5.66), the ref under its old name goes |
 | `git.fetch(machine, { project, branch, here?, there? })` | a branch of the checkout there fetched (forced) into `refs/superego/lanes/<its daemon id>/<branch>` here: `{ path, ref, commit }`. To land it, fast-forward main onto `ref`, then drop the ref |
 
-Mirror again whenever main moves, so work there can rebase onto `<label>/main`. A worktree there starts from the mirror
+Mirror again whenever main moves (or this machine is renamed), so work there can rebase onto `<name>/main`. A worktree there starts from the mirror
 with Worktrees' `base` ([services](services.md#worktrees)):
 
 <!-- check: daemon; declare const link: string; declare const lead: string; type WorktreeStatus = import('superego').WorktreeStatus -->
