@@ -248,7 +248,7 @@ it('queues builds and shows the thread its own', async () => {
 
 | Option | |
 |---|---|
-| `profile` | a folder (copied) or files by path |
+| `profile` | a folder (copied) or files by path. Superego's own profiles are there as in the app, so one that `extends: 'app:lead'` loads |
 | `extensions` | set up as the app's own (a factory's with what the test needs: `ordersExtension({ clock })`) |
 | `model` | the model's turns in order: `say(text)`, `callTool(name, args)`, `callTools(…)`; or `'echo'`, answering every request (side calls too) with the last user message |
 | `dataDir` | run on a folder you made (kept) |

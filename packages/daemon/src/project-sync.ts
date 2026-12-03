@@ -3,13 +3,25 @@
 // the same id on both: the newer `updatedAt` is written to the other (its name, icon with its image, settings), and
 // each machine's own settings (`machineSettings`) go wherever they're newer, whichever record is. One
 // here only, with a remote: offered to the other to join by that remote (`project.join`), and theirs here alike. A
-// machine that was off catches up when it's reached again. Paths stay each machine's own.
+// project a machine no longer has (removed, unjoined) has that machine's own settings emptied on the other. A machine
+// that was off catches up when it's reached again. Paths stay each machine's own.
 import { PROJECTS, type ProjectRecord } from '@superego/protocol'
 import { newerMachineSettings, type Projects } from './projects.ts'
 import type { Relay } from './relay.ts'
 
 /** Whether two records disagree on what they were unjoined from (that travels whatever's newer). */
 const apartDiffers = (a: ProjectRecord, b: ProjectRecord) => JSON.stringify(a.apart ?? []) !== JSON.stringify(b.apart ?? [])
+
+/** Whether a project's record has `machine`'s own settings. */
+const named = (record: ProjectRecord, machine: string) => Object.keys(record.machineSettings?.[machine]?.settings ?? {}).length > 0
+/**
+ * A project's record with `machine`'s own settings emptied, newer than any it had: for a machine that no longer has the
+ * project (it was removed or unjoined there), so the others stop naming its lead. Every other field as it was, so
+ * joining it changes nothing else.
+ */
+function emptied({ image: _, ...record }: ProjectRecord, machine: string): ProjectRecord {
+  return { ...record, machineSettings: { [machine]: { settings: {}, updatedAt: Date.now() } } }
+}
 
 export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 'watch' | 'call' | 'offers' | 'watchValue'>, report: (problem: string) => void): () => void {
   /** The machines whose projects are watched, by id: how to stop. */
@@ -24,13 +36,19 @@ export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 
   async function reconcile(machine: string) {
     const theirs = await call(machine, 'project.records', {}) as ProjectRecord[]
     const mine = await projects.records()
+    // One without `project-machine` keeps no machine's own settings: they'd be offered again each time, never kept.
+    const own = relay.offers(machine, 'project-machine')
+    const them = relay.entries().find((m) => m.id === machine)?.machine?.id
     for (const m of mine) {
       const t = theirs.find((r) => r.id === m.id)
-      if (t ? m.updatedAt > t.updatedAt || apartDiffers(m, t) || newerMachineSettings(m, t) : m.remote) await call(machine, 'project.join', { project: m })
+      if (t ? m.updatedAt > t.updatedAt || apartDiffers(m, t) || (own && newerMachineSettings(m, t)) : m.remote) await call(machine, 'project.join', { project: m })
+      // Not a project there any more, yet its settings there are kept here: gone (see `emptied`).
+      if (!t && own && them && named(m, them)) await projects.join(emptied(m, them))
     }
     for (const t of theirs) {
       const m = mine.find((r) => r.id === t.id)
-      if (m ? t.updatedAt > m.updatedAt || apartDiffers(m, t) || newerMachineSettings(t, m) : t.remote) await projects.join(t)
+      const here = m ? t.updatedAt > m.updatedAt || apartDiffers(m, t) || newerMachineSettings(t, m) ? await projects.join(t) : m : t.remote ? await projects.join(t) : undefined
+      if (!here && own && named(t, projects.machine)) await call(machine, 'project.join', { project: emptied(t, projects.machine) })
     }
   }
 

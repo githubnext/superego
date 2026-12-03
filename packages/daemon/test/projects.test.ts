@@ -296,6 +296,37 @@ it("reports a failing onCreated as that extension's problem, and makes the proje
   await close()
 })
 
+it("takes each machine's own settings from a project it joins by its remote, though this machine's record is newer", async () => {
+  git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git')
+  const { peer, close } = await open()
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme here' })
+  const me = (await readFile(join(home, 'machine-id'), 'utf8')).trim()
+  await run(peer, 'project.update', { id: made.id, here: { leadThread: 'mac-lead' } })
+  // Workbox's, made first (so this one joins it), but said of longer ago.
+  const theirs = {
+    id: 'acme-there', name: 'Acme there', remote: 'github.com/acme/acme', settings: { anything: true }, createdAt: 1, updatedAt: 1,
+    machineSettings: { box: { settings: { leadThread: 'box-lead' }, updatedAt: 1 } },
+  }
+  expect(await run<Project>(peer, 'project.join', { project: theirs })).toMatchObject({
+    id: 'acme-there', name: 'Acme here', settings: {}, joined: 'remote',
+    machineSettings: { [me]: { leadThread: 'mac-lead' }, box: { leadThread: 'box-lead' } },
+  })
+  await close()
+})
+
+it('keeps a problem an extension reports after its setup, once for the same words, for Settings and `superego extensions`', async () => {
+  let api: DaemonApi | undefined
+  const telling = defineDaemonExtension({ name: 'telling', version: '1.0.0', api: '^5.60', setup(superego) { api = superego } })
+  const { peer, close } = await open([telling])
+  const report = async () => (await peer.call<ExtensionsReport>('extension.inspect', {})).extensions.find((e) => e.name === 'telling')
+  expect((await report())!.problems).toBeUndefined()
+  api!.problem('Moving the leads failed: disk full')
+  api!.problem('Moving the leads failed: disk full')
+  api!.problem('  ')
+  expect((await report())!.problems).toEqual(['Moving the leads failed: disk full', 'Something went wrong (no message given)'])
+  await close()
+})
+
 it('reads icons and remotes as projects keep them', () => {
   expect(projectIconKind('🚀')).toBe('emoji')
   expect(projectIconKind('rocket-launch')).toBe('name')

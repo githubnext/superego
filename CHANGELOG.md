@@ -8,6 +8,8 @@
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
+- Upgrading keeps every machine's lead of a project, not only the one that took it last.
+- A project removed from one machine no longer lists that machine's lead on the others.
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
 - An empty conversation (a project's lead before it starts) lets you pick its profile, model and thinking beside Attach before your first message. Pick another profile than Lead and it starts as an ordinary thread.
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first. They're asked only of your Quick model or a light one, and use your other machines' leads only if you turn on Settings → General → Prompt suggestions → Use other machines' leads for openers.
@@ -72,6 +74,10 @@
 - Extensions (API 5.55): a draft's `heading` and `note` say what its screen shows, and the `draft.below` slot draws under its composer, whose `useComposer()` sends the first message.
 - Extensions (API 5.58): `superego.complete({ fallback: false })` runs a quick completion only on the Quick model or a light one, never the thread's own.
 - Extensions (API 5.59): `thread.draft` takes the draft's `options`, as `useShell().draftThread` does.
+- Extensions (API 5.60): `superego.problem(message)` tells you something went wrong after setup, under the extension in Settings and in `superego extensions`. Lead uses it when it can't remember a project's lead.
+- Extensions know which machine they're on (`superego.machine`: its id and hostname).
+- `project.folder` tells what a folder would be as a project (its root, its remote, the project it's in), and `project.create`'s `apart` keeps a new project separate from others of its remote; extensions and `superego do` both have them.
+- A profile that extends one of Superego's own (`extends: 'app:lead'`) loads in its tests (`testDaemon`), as it does in the app.
 
 ## 0.8.0
 

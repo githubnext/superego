@@ -1278,6 +1278,9 @@ importers:
       '@superego/mcp-servers':
         specifier: workspace:*
         version: link:../../extensions/mcp-servers
+      '@superego/profiles':
+        specifier: workspace:*
+        version: link:../../profiles
       '@superego/protocol':
         specifier: workspace:*
         version: link:../protocol

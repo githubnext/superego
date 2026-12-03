@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { connectSocket, listen, openDaemon, type DaemonExtension } from '@superego/daemon'
 import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type Hello, type Json, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { APP_PROFILES_DIR } from '@superego/profiles'
 import type { Turn } from './model.ts'
 
 /** What `testDaemon` sets up: your extensions or your profile, and the model's script. */
@@ -254,6 +255,8 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     await mkdir(work, { recursive: true })
     const daemon = await openDaemon({
       app, dataDir, defaultCwd: work, agentsDir: join(dataDir, 'agents'), extensions: options.extensions ?? [], secrets: 'file',
+      // The app's own profiles, as the app's daemon has them: a profile extending one (`extends: 'app:lead'`) loads.
+      appProfiles: APP_PROFILES_DIR,
       // Setup finds no model server of the machine's (an Ollama running there): what a test sees is its own.
       localServers: [],
       ...(options.setupTimeout ? { setupTimeout: options.setupTimeout } : {}),

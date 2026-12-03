@@ -717,6 +717,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         },
       },
       signal: life.signal,
+      problem(message) {
+        // Said after its teardown too (work it started that failed on its way out): logged, and kept as any problem.
+        reportProblem(extension.name, String(message).trim() || 'Something went wrong (no message given)')
+      },
       agent(agentPart, { always = true } = {}) {
         life.live(`the agent part ${agentPart.name}`)
         const name = agentPart.name

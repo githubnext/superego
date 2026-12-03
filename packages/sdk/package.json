@@ -19,6 +19,7 @@
     "@superego/client": "workspace:*",
     "@superego/daemon": "workspace:*",
     "@superego/mcp-servers": "workspace:*",
+    "@superego/profiles": "workspace:*",
     "@superego/protocol": "workspace:*",
     "@superego/worktrees": "workspace:*",
     "happy-dom": "^21.0.4",

@@ -60,7 +60,7 @@ it("starts from the draft's own profile, model and thinking, keeps what's picked
   expect($('.profile-menu .superego-menu__label')?.textContent).toBe('Run this thread as')
   // Its own checked; none last, apart.
   expect($$('.profile-menu [role="menuitemradio"]').map((row) => `${row.querySelector('.superego-menu__text')!.textContent}${row.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`))
-    .toEqual(['mine ✓', 'reviewer', 'No profile'])
+    .toEqual(['mine ✓', 'reviewer', "leadSuperego test's own", 'No profile'])
   await pick('reviewer')
   await ui.until(() => chip('Profile') === 'reviewer', 'reviewer picked')
   expect($('.thread-draft__title')?.textContent).toBe('Pricing page')

@@ -341,7 +341,8 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
 
       // Each machine's lead of a project is remembered by the project, as that machine's own setting (the Projects
       // sidebar opens it): a Lead thread at a project's top level is it as it starts there, and one used where this
-      // machine names none (or one archived or gone) becomes it then. Another machine's lead is never touched.
+      // machine names none (or one archived or gone) becomes it then. Another machine's lead is never touched. Failing
+      // to remember it is the extension's problem, for the user to see (Settings, `superego extensions`).
       superego.projectSetting({
         key: LEAD_THREAD, title: 'Lead thread', schema: str(), machine: true,
         description: "The thread that leads this project on this machine, by its id: a Lead thread started here becomes it.",
@@ -364,22 +365,34 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         await superego.projects.update(id, { here: { [LEAD_THREAD]: t.id } })
       }
       function claiming(always: boolean) {
-        return (t: ThreadInfo) => void claim(t, always).catch((error: unknown) => console.error(`lead: remembering ${t.id} as its project's lead failed:`, error))
+        return (t: ThreadInfo) => void claim(t, always).catch((error: unknown) => superego.problem(`Remembering ${t.title} (${t.id}) as its project's lead failed: ${message(error)}`))
       }
-      // Once: a project's lead from before leads were each machine's (the project's shared `leadThread`) becomes the
-      // lead of the machine it's on, and the shared one goes. Another machine's is left for that machine to take.
+      // As the daemon starts: a project this machine names no lead of takes its most recently used Lead thread here (at
+      // the project's top level, not archived), so each machine keeps the lead it had before leads were each machine's,
+      // not only the machine the project's shared `leadThread` named (the one that claimed it last). That one isn't
+      // asked: thread ids are each machine's, so it may name another machine's thread of an id this one has too.
+      // The shared one goes, unless another machine names it as its own (that machine's start clears it): moved here,
+      // left by another machine (each takes its own), or gone and archived everywhere.
       void (async () => {
+        const mine = (await superego.threads.list({ mine: true })).filter((t) => !t.archived && !t.parent && t.project.id)
         for (const project of superego.projects.list()) {
-          const before = project.settings[LEAD_THREAD]
-          if (typeof before !== 'string') continue
-          const thread = await live(before)
-          if (!thread || thread.project.id !== project.id) continue
-          await superego.projects.update(project.id, {
-            settings: { [LEAD_THREAD]: null },
-            ...(leadHere(project.id) ? {} : { here: { [LEAD_THREAD]: before } }),
-          })
+          if (superego.signal.aborted) return
+          try {
+            const before = project.settings[LEAD_THREAD]
+            const ours = mine.filter((t) => t.project.id === project.id).sort((a, b) => b.activeAt - a.activeAt)
+            const adopt = leadHere(project.id) ? undefined : ours[0]
+            const elsewhere = Object.entries(project.machineSettings ?? {}).some(([machine, own]) => machine !== superego.machine.id && own[LEAD_THREAD] === before)
+            const clear = before !== undefined && !elsewhere
+            if (!adopt && !clear) continue
+            await superego.projects.update(project.id, {
+              ...(clear ? { settings: { [LEAD_THREAD]: null } } : {}),
+              ...(adopt ? { here: { [LEAD_THREAD]: adopt.id } } : {}),
+            })
+          } catch (error) {
+            superego.problem(`Finding project ${project.name}'s lead on this machine failed: ${message(error)}`)
+          }
         }
-      })().catch((error: unknown) => console.error("lead: moving a project's lead to its machine's own setting failed:", error))
+      })().catch((error: unknown) => superego.problem(`Finding each project's lead on this machine failed: ${message(error)}`))
 
       function laneTools() {
         return [

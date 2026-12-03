@@ -570,18 +570,32 @@ export class Projects {
   }
 
   /**
-   * Take what another machine says of a project this one has (same id), if it's newer: its name, icon (the image
-   * written into the project's own folder) and settings. The projects it was unjoined from are kept either way, and
-   * each machine's own settings where they're newer (only that machine changes its own). Whether anything changed.
+   * Take what another machine says of a project this one has (same id), however it's taken in: the projects it was
+   * kept apart from, each machine's own settings where they're newer (only that machine changes its own), and its
+   * remote if this one has none. Then what the user said of it (`#adoptNewer`), if that's newer. Whether anything changed.
    */
   async #adopt(record: Stored, from: ProjectRecord): Promise<boolean> {
+    const merged = this.#merge(record, from)
+    return await this.#adoptNewer(record, from) || merged
+  }
+
+  /** What's taken from another machine's record whichever is newer (see `#adopt`). Whether anything changed. */
+  #merge(record: Stored, from: ProjectRecord): boolean {
     const apart = [...new Set([...record.apart ?? [], ...from.apart ?? []])].sort()
     let changed = apart.length !== (record.apart?.length ?? 0)
     if (apart.length) record.apart = apart
-    const merged = mergeMachineSettings(record.machineSettings, from.machineSettings)
-    if (merged !== record.machineSettings) { record.machineSettings = merged; changed = true }
+    const machineSettings = mergeMachineSettings(record.machineSettings, from.machineSettings)
+    if (machineSettings !== record.machineSettings) { record.machineSettings = machineSettings; changed = true }
     if (!record.remote && from.remote) { record.remote = from.remote; changed = true }
-    if (from.updatedAt <= record.updatedAt) return changed
+    return changed
+  }
+
+  /**
+   * What the user said of a project on another machine (its name, icon with the image written into the project's own
+   * folder, and shared settings), if it's newer than what's here. Whether it was.
+   */
+  async #adoptNewer(record: Stored, from: ProjectRecord): Promise<boolean> {
+    if (from.updatedAt <= record.updatedAt) return false
     if (from.name !== undefined) record.name = from.name; else delete record.name
     const dir = join(this.#dataDir, 'projects', record.id)
     if (from.icon && projectIconKind(from.icon) === 'image') {
@@ -652,9 +666,8 @@ export class Projects {
         const was = other.id
         await this.#rekey(other, from.id)
         other.joined = { by: 'remote', was }
-        // What the user said of it there and here: the newer.
-        if (from.updatedAt > other.updatedAt) await this.#adopt(other, from)
-        else other.apart = [...new Set([...other.apart ?? [], ...from.apart ?? []])]
+        // Each machine's own settings and what it's apart from, whichever is newer; what the user said of it there and here: the newer.
+        await this.#adopt(other, from)
         other.createdAt = Math.min(other.createdAt, from.createdAt)
         return { value: this.#project(other), changed: true }
       }

@@ -472,6 +472,13 @@ export type DaemonApi = {
    */
   signal: AbortSignal & { readonly reason: Teardown | undefined }
   /**
+   * (API ^5.60) Tell the user something went wrong in this extension after its setup, where its problems show: Settings
+   * (its switch, or its profile's row) and `superego extensions`, with the last few, and the daemon's log. For work it
+   * does on its own that has no thread or window to say it in (a migration, a listener's failure). The same words twice
+   * are kept once. Gone when the daemon restarts.
+   */
+  problem(message: string): void
+  /**
    * Give the agents tools, system prompt sections, hooks or tasks. `always: false`: to no thread but those an
    * `agentFor` or `agentParts` of this extension gives it to. Its handle replaces it (as its tools change, say) or takes
    * it away.

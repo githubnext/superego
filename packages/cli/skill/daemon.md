@@ -175,9 +175,9 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project, kept in step (API ^5.46) |
+| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, machineSettings?, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project, kept in step (API ^5.46). `machineSettings` (API ^5.54): each machine's own settings (`projectSetting({ machine: true })`), by machine id (`superego.machine.id` for this one's): `{ [machine]: { key: value } }` |
 | `projects.of(dir)` | the project a folder belongs to (its repository's main checkout, else the folder, among a project's paths), or undefined |
-| `projects.update(id, { name?, icon?, settings? })` | rename it, give it an icon (an emoji, an icon's name, or an image's full path; null: none of the user's), set settings (a key null: unset). Over its `.superego/project.json`, which stays as it is |
+| `projects.update(id, { name?, icon?, settings?, here? })` | rename it, give it an icon (an emoji, an icon's name, or an image's full path; null: none of the user's), set settings (a key null: unset). Over its `.superego/project.json`, which stays as it is. `here` (API ^5.54): this machine's own settings (a `machine: true` setting's key; null: unset), which every machine sees in `machineSettings`; `settings` refuses those keys, `here` the shared ones |
 | `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`); not one found by its project file. One that throws is this extension's problem (`superego extensions`, Settings) |
 
 A `starting` hook's draft has `project` when the thread starts in one. See [Projects](cli.md#projects).
@@ -195,6 +195,7 @@ A `starting` hook's draft has `project` when the thread starts in one. See [Proj
 | `app` | `{ name, id }` |
 | `machine` | (API ^5.54) `{ id, hostname }`: this machine's daemon id (stable; as clients and other machines know it, and as `machineSettings` keys it) |
 | `signal` | aborted at teardown (profile reloaded or gone, daemon stopping); (API ^5.18) its `reason.why` says which: `'stopping'`, `'reload'` or `'failed'` (its setup) |
+| `problem(message)` | (API ^5.60) tell the user something went wrong after setup, in work of its own with no thread or window to say it in (a migration, a background job): shown where its problems are (Settings, `superego extensions`; the last few, the same words once) and logged. Gone when the daemon restarts |
 
 ### A kind of agent
 
