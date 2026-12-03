@@ -1,7 +1,7 @@
 // What both halves of github agree on: what it is, how a pull request is named (its key, from its URL), what a thread
 // keeps of its pull requests (state) and shows (facts), what the pane reads, and the words and marks a pull request's
 // state is said with, in the window and to the agent alike.
-import { mentionRef, type ExtensionAbout } from '@superego/protocol'
+import { mentionRef, type ExtensionAbout, type ThreadInfo } from '@superego/protocol'
 
 /** The kind of pane that shows one pull request: `{ url }`. */
 export const PANE = 'pull-request'
@@ -143,13 +143,14 @@ export type Mergeable = 'mergeable' | 'conflicting' | 'unknown'
 export type GhProblem = { kind: 'missing' | 'signed-out' | 'unknown-host' | 'not-found' | 'rate-limited' | 'failed'; message: string }
 
 /**
- * What the marks and the card need of a pull request: small. `title` and `state` are unknown until it was first
- * fetched (with `gh` missing, say: then `error` says why).
+ * What the marks and the card need of a pull request: small. `title`, `state` and `branch` (its head's) are unknown
+ * until it was first fetched (with `gh` missing, say: then `error` says why).
  */
 export type PrSummary = {
   key: PrKey; url: string; number: number; repo: string
   title?: string
   state?: PrState
+  branch?: string
   checks: Checks; failing: number
   review: Review; unresolved: number
   mergeable?: Mergeable
@@ -198,7 +199,7 @@ export type ReviewComment = { path: string; line?: number; side?: 'LEFT' | 'RIGH
 
 /** A pull request, all the pane and `pr_view` show of it, as last fetched (`polledAt`). */
 export type PrDetail = PrSummary & {
-  branch?: string; base?: string; head?: string; author?: string
+  base?: string; head?: string; author?: string
   checkList: Check[]; reviews: ReviewBy[]; comments: ReviewComment[]
   polledAt?: number
 }
@@ -316,6 +317,49 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** The pull request that leads a list (the chip, the row): the newest open (or draft), else the newest. */
 export const lead = <T extends PrSummary>(prs: readonly T[]): T | undefined =>
   prs.find((p) => p.state === 'open' || p.state === 'draft') ?? prs[0]
+
+// ── Whose work it is ─────────────────────────────────────────────────────────────────────────────────────────────
+/** The pane kind of Lead's board (profiles/lead): a thread showing one coordinates others. */
+const LEAD_BOARD = 'lead-board'
+
+/** A thread's own branch: its worktree's (`facts.worktrees`), if it has one. */
+export const branchOf = (thread: Pick<ThreadInfo, 'facts'>) => {
+  const tree = thread.facts?.worktrees as { branch?: unknown } | undefined
+  return typeof tree?.branch === 'string' ? tree.branch : undefined
+}
+
+/**
+ * Whether a pull request is the thread's own work: its agent opened it (`gh pr create`), or it's from the thread's own
+ * branch. Not one attached by hand or by `pr_attach`, nor one merged on the way (a lead's lane's): those are someone
+ * else's work the thread follows.
+ */
+export const ownPr = (pr: Pick<PrFact, 'how' | 'branch'>, branch: string | undefined) =>
+  pr.how === 'created' || pr.how === 'branch' || (branch !== undefined && pr.branch === branch)
+
+/**
+ * Whether a thread coordinates others, so no pull request finishes its work: a child thread of its not archived (at
+ * work, or waiting to be looked at), or a Lead board (its profile's, or the pane open beside it). `threads`, its
+ * machine's.
+ */
+export const coordinates = (thread: Pick<ThreadInfo, 'id' | 'profile' | 'panes'>, threads: readonly Pick<ThreadInfo, 'parent' | 'archived'>[]) =>
+  thread.profile?.name === 'lead' || Boolean(thread.panes?.some((p) => p.kind === LEAD_BOARD))
+  || threads.some((t) => t.parent === thread.id && !t.archived)
+
+/**
+ * Whether `pr` merging finished the thread's work, so "Archive this thread" is offered (the notice, the pane, beside the
+ * chip): it's merged and the thread's own, none of its others is open (nor a draft), it coordinates no others, and it
+ * isn't archived already. Anywhere else, the pull request is only shown.
+ */
+export function archivesWith(
+  thread: Pick<ThreadInfo, 'id' | 'archived' | 'facts' | 'profile' | 'panes'>, pr: Pick<PrFact, 'key' | 'state' | 'how' | 'branch'>,
+  prs: readonly Pick<PrSummary, 'key' | 'state'>[], threads: readonly Pick<ThreadInfo, 'parent' | 'archived'>[],
+): boolean {
+  return !thread.archived && pr.state === 'merged' && ownPr(pr, branchOf(thread))
+    && !prs.some((p) => p.key !== pr.key && (p.state === 'open' || p.state === 'draft'))
+    && !coordinates(thread, threads)
+}
+/** What the offer says: which thread it archives, beside a pull request that isn't it. */
+export const ARCHIVE_LABEL = 'Archive this thread'
 
 /** Its state in a word: "open", "draft", "merged", "closed"; "state unknown" before it was fetched. */
 export const stateWord = (pr: PrSummary) => pr.state ?? 'state unknown'

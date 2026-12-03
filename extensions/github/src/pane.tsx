@@ -15,8 +15,8 @@ import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, GitMergeIcon, type
 import { FilesTab } from './files.tsx'
 import { CheckGlyph, CommentGlyph, PrGlyph, Road } from './glyphs.tsx'
 import { showTab, useTab, type Tab } from './tabs.ts'
-import { archivable, archiveThread, askToMerge } from './ui.tsx'
-import { about, MENTION, mentionIdOf, parsePr, problemText, REFRESH, PR, type Check, type Conversation, type GithubFacts, type PrDetail, type PrView, type Remark, type ReviewBy } from './shared.ts'
+import { archiveThread, askToMerge, useArchiveOffer } from './ui.tsx'
+import { about, ARCHIVE_LABEL, MENTION, mentionIdOf, parsePr, problemText, REFRESH, PR, type Check, type Conversation, type GithubFacts, type PrDetail, type PrView, type Remark, type ReviewBy } from './shared.ts'
 
 /** A check's time: "4m 41s", "38s". */
 const took = (check: Check) => {
@@ -64,6 +64,7 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const [refreshing, setRefreshing] = useState<string | false>(false)
   const tab = useTab(ref?.url ?? url)
   const pr = data?.pr
+  const offer = useArchiveOffer(machine.id, thread, ref?.key ?? '')
   usePaneMention(ref ? { kind: MENTION, id: mentionIdOf(ref), title: `${ref.owner}/${ref.repo}#${ref.number}` } : undefined)
   useTabNote(pr ? <Road pr={pr} small /> : null, pr ? `${pr.state}/${pr.checks}/${pr.review}/${pr.mergeable}` : '')
   if (!ref) return <PaneMessage>Not a pull request's URL: {url || '(none)'}</PaneMessage>
@@ -80,11 +81,11 @@ export function PullRequestPane({ machine, thread, pane }: PaneProps) {
   const header = (
     <PaneHeader>
       {/* Short of room: the repo's name first, then Open on GitHub and Refresh shrink to their icons, then go, then Ask
-          to merge (Archive thread, once merged), then the tabs (their choices in the ···). */}
+          to merge (Archive this thread, once its own pull request merged), then the tabs (their choices in the ···). */}
       <PaneTabs label="Show" className="github-pane__tabs" options={TABS} value={tab} onChange={(next) => showTab(pr.url, next)} priority={60} />
       <PaneNote>{pr.repo}</PaneNote>
       {pr.state === 'open' && <PaneAction label="Ask to merge" icon={GitMergeIcon} priority={40} onClick={() => askToMerge(machine.id, thread.id, pr.url)} />}
-      {pr.state === 'merged' && archivable(thread) && <PaneAction label="Archive thread" icon={ArchiveIcon} priority={40} onClick={() => archiveThread(machine.id, thread.id)} />}
+      {offer && <PaneAction label={ARCHIVE_LABEL} icon={ArchiveIcon} priority={40} onClick={() => archiveThread(machine.id, thread.id)} />}
       <PaneAction label={refreshing === '…' ? 'Refreshing…' : 'Refresh'} icon={ArrowClockwiseIcon} priority={30} shrink={10} onClick={refresh} disabled={refreshing === '…'} />
       <PaneAction label="Open on GitHub" icon={ArrowSquareOutIcon} priority={20} shrink={10} onClick={() => window.open(tab === 'files' ? `${pr.url}/files` : pr.url, '_blank', 'noopener,noreferrer')} />
     </PaneHeader>

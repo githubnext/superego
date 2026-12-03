@@ -374,12 +374,33 @@ it("tells the user what happened, once: failed checks and changes requested with
   await gh.set(world({ state: 'MERGED' }))
   await daemon.until(async () => (await notices(thread)).length === 4, 'merged', 10_000)
   expect((await notices(thread))[3]).toMatchObject({ text: '#7 was merged: Mentions', data: { event: 'merged' } })
-  // Its work done: archiving it leads.
+  // Attached by hand: not the thread's own work, so merging it isn't the thread's end. Only Show.
   expect((await notices(thread))[3]!.actions).toEqual([
-    { label: 'Archive thread', style: 'primary', action: 'thread.archive', params: { thread: thread.id } },
     { label: 'Show', action: 'pane.open', params: { thread: thread.id, kind: 'pull-request', params: { url: URL } } },
   ])
   expect(await wakesOf(thread)).toEqual([])
+})
+
+it("offers to archive a thread once the pull request it opened merged, but not one with a child thread at work", async () => {
+  const world = (state: string) => ({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7, { title: 'Mentions', state }) } })
+  const gh = await fakeGh(dir, world('OPEN'))
+  const create = callTool('bash', { command: `echo ${URL} # gh pr create --fill` })
+  daemon = await testDaemon({ model: [create, say('Opened.'), create, say('Opened.'), say('On it.')], extensions: [githubExtension({ env: gh.env, intervals: FAST })] })
+  const own = await daemon.thread('Open a PR')
+  await until('created', (f) => f?.prs[0]?.how === 'created' && f.prs[0].state === 'open', own)
+  await daemon.idle(own)
+  const leading = await daemon.thread('Open a PR too')
+  await until('created', (f) => f?.prs[0]?.how === 'created' && f.prs[0].state === 'open', leading)
+  await daemon.idle(leading)
+  const lane = await daemon.call<ThreadInfo>('thread.start', { cwd: leading.cwd, parent: leading.id, title: 'A lane', prompt: 'Work' })
+  expect(lane.parent).toBe(leading.id)
+
+  await gh.set(world('MERGED'))
+  const merged = async (thread: ThreadInfo) => (await notices(thread)).find((n) => n.data.event === 'merged')
+  await daemon.until(async () => Boolean(await merged(own)) && Boolean(await merged(leading)), 'merged, told', 10_000)
+  expect((await merged(own))!.actions.map((a: { label: string }) => a.label)).toEqual(['Archive this thread', 'Show'])
+  expect((await merged(own))!.actions[0]).toEqual({ label: 'Archive this thread', style: 'primary', action: 'thread.archive', params: { thread: own.id } })
+  expect((await merged(leading))!.actions.map((a: { label: string }) => a.label)).toEqual(['Show'])
 })
 
 it('wakes a watching agent instead, no more than 5 times an hour, and stops watching once merged', async () => {

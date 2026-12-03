@@ -23,7 +23,7 @@ import { fetchAttributes, fetchDiff, fetchFilesPage, fetchPatches, type Rate } f
 import { fetchPrs, ghRunner, ghStatus, GhError, problemOf, prsOfBranch, type Gh } from './gh.ts'
 import { backoff, due, INTERVALS, lookAgain, type Entry, type Intervals } from './schedule.ts'
 import {
-  about, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_CAP, FILES_PAGE, generatedBy, INTENTS, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
+  about, ARCHIVE_LABEL, archivesWith, ATTACH, ATTACH_TOOL, DETACH, DETACH_TOOL, FILES, FILES_CAP, FILES_PAGE, generatedBy, INTENTS, lead, MENTION, NOTICE, OPEN_PRS, prOfMention, PATCH_CHUNK, PATCHES, parsePr, PANE, PR, problemText, PROMPT_SECTION, prsIn, REFRESH, refOf,
   SECTION, STATUS, UNWATCH, VIEW_TOOL, WATCH, WATCH_TOOL, watchWord, type ChangedFile, type Conversation, type FilePatch, type FilesPage, type PatchesAnswer, type PrRef, type GhProblem, type GhStatus, type GithubFacts, type GithubState, type How, type NoticeData, type PrDetail, type PrKey, type PrLink,
   type OpenPr, type OpenPrs, type PrSummary, type PrView, type Watch,
 } from './shared.ts'
@@ -61,7 +61,7 @@ const TOLD = 200
 function summaryOf(key: PrKey, entry: Entry | undefined, error: GhProblem | undefined): PrSummary {
   const detail = entry?.detail
   if (detail) {
-    const { checkList: _c, reviews: _r, comments: _m, branch: _b, base: _a, head: _h, author: _u, polledAt: _p, error: _e, ...summary } = detail
+    const { checkList: _c, reviews: _r, comments: _m, base: _a, head: _h, author: _u, polledAt: _p, error: _e, ...summary } = detail
     return error ? { ...summary, error } : summary
   }
   const ref = refOf(key)!
@@ -196,22 +196,27 @@ export function githubExtension(options: GithubOptions = {}) {
       const publishAll = async () => { for (const key of [...linked.keys()]) await publish(key) }
 
       // ── Attaching and detaching ──────────────────────────────────────────────────────────────────────────────────
-      /** Attach a pull request to a thread; by itself (`created`, `branch`) never one detached there by hand. Whether it was. */
+      /**
+       * Attach a pull request to a thread; by itself (`created`, `branch`) never one detached there by hand. One attached
+       * already is found to be the thread's own (`created`, `branch`) when it is: it says so from then on.
+       */
       async function attach(thread: string, url: string, how: How): Promise<PrSummary> {
         const ref = parsePr(url)
         if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
+        const own = how === 'created' || how === 'branch'
         let added = false
         let refused = false
         await state.update(thread, (s) => {
           const kept = s ?? empty()
-          if (kept.prs.some((p) => p.key === ref.key)) return kept
-          if (kept.detached.includes(ref.key) && (how === 'created' || how === 'branch')) { refused = true; return kept }
+          const had = kept.prs.find((p) => p.key === ref.key)
+          if (had) return own && had.how !== 'created' && had.how !== 'branch' ? { ...kept, prs: kept.prs.map((p) => p === had ? { ...p, how } : p) } : kept
+          if (kept.detached.includes(ref.key) && own) { refused = true; return kept }
           added = true
           const pr: PrLink = { key: ref.key, url: ref.url, how, at: Date.now() }
           // Opened from the thread's branch: it isn't without one any more (until it's looked at again).
           const { pushed: _pushed, ...rest } = kept
           return {
-            ...(how === 'created' || how === 'branch' ? rest : kept), prs: [...kept.prs, pr], detached: kept.detached.filter((k) => k !== ref.key),
+            ...(own ? rest : kept), prs: [...kept.prs, pr], detached: kept.detached.filter((k) => k !== ref.key),
             summaries: { ...kept.summaries, [ref.key]: summaryOf(ref.key, entries.get(ref.key), problems.get(ref.key) ?? ghProblem) },
           }
         })
@@ -369,8 +374,8 @@ export function githubExtension(options: GithubOptions = {}) {
         const kept = await keptOf(thread)
         const link = kept?.prs.find((p) => p.key === key)
         if (!kept || !link) return
-        // Merged, with no other pull request of the thread's still open: its work is done, and the notice offers to archive it.
-        const done = !kept.prs.some((p) => p.key !== key && (kept.summaries[p.key]?.state === 'open' || kept.summaries[p.key]?.state === 'draft'))
+        // Merged, and its work done by that (archivesWith): the notice offers to archive it.
+        const done = events.some((ev) => ev.kind === 'merged') && await finishes(thread, kept, link, pr)
         const watch = link.watch
         const waking = watch ? events.filter((ev) => wakes(watch, ev)) : []
         const over = events.some((ev) => ev.kind === 'merged' || ev.kind === 'closed')
@@ -388,10 +393,18 @@ export function githubExtension(options: GithubOptions = {}) {
         if (watch && over) await setWatch(thread, key, undefined)
       }
 
+      /** Whether `pr` merging finished the thread's work (archivesWith), as its machine knows it now. */
+      async function finishes(id: string, kept: GithubState, link: PrLink, pr: PrDetail) {
+        const [thread, threads] = await Promise.all([threadOf(id), superego.threads.list()])
+        if (!thread) return false
+        const prs = kept.prs.map((p) => ({ key: p.key, state: kept.summaries[p.key]?.state }))
+        return archivesWith(thread, { key: link.key, how: link.how, state: pr.state, branch: pr.branch }, prs, threads)
+      }
+
       /**
        * A notice of an event: drawn by the UI half, with "Fix it" for what can be fixed, and Show. One that wakes the
        * agent (`events`, all it wakes it for, in its detail) has no Fix it: the agent's on it. Merged, and the thread
-       * `done` (no other pull request of its open), "Archive thread" leads.
+       * `done` by it (archivesWith), "Archive this thread" leads.
        */
       function noticeOf(thread: string, pr: PrDetail, event: PrEvent, { events, done = false }: { events?: PrEvent[]; done?: boolean } = {}) {
         const all = events ?? [event]
@@ -404,7 +417,7 @@ export function githubExtension(options: GithubOptions = {}) {
         }
         const text = detail ? `${headline}: ${detail}` : headline
         const actions: NoticeAction[] = [
-          ...(done && all.some((ev) => ev.kind === 'merged') ? [{ label: 'Archive thread', action: 'thread.archive', params: { thread }, style: 'primary' as const }] : []),
+          ...(done && all.some((ev) => ev.kind === 'merged') ? [{ label: ARCHIVE_LABEL, action: 'thread.archive', params: { thread }, style: 'primary' as const }] : []),
           ...(fix ? [{ label: 'Fix it', send: fix, style: 'primary' as const }] : []),
           { label: 'Show', action: 'pane.open', params: { thread, kind: PANE, params: { url: pr.url } } },
         ]

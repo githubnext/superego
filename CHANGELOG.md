@@ -53,6 +53,7 @@
 - Archive a thread from the message box with `/archive`.
 - The pane map in the title bar shows what's in view: drag it to scroll the panes, or click a bar to jump to that pane.
 - Suggestions are sharper: none while the agent is still on it or waiting on something it handles, short answers to what it asked, `$ship` or `$commit` when work isn't landed, and Archive or a scheduled check when those fit. Archive is never offered while a thread has uncommitted or unpushed work.
+- Fix a merged pull request offering to archive a thread whose work it wasn't, such as a lead merging a lane's: Archive this thread shows only once the thread's own pull request merges, and never while it has threads of its own at work.
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
 - Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.

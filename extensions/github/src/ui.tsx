@@ -7,9 +7,9 @@
 // ⌘-click showing it beside. In ⌘K: attach one, show the thread's, go to any thread's. Settings: this machine's gh.
 // What happened to it (checks failed, a review, merged), the daemon half's notices in the thread: drawn here, a glyph
 // and a headline. Watch… (the chip's menu) wakes the thread's agent when its checks finish or it's reviewed. Ask to
-// merge (the chip's menu, the pane) asks the agent to, in a message from the user naming it (`@pr:`). Merged, with none
-// of its others open, the thread's work is done: Archive thread beside the chip, in its menu and the pane (not by
-// itself). A worktree's branch pushed with no pull request: Open pull request (beside where the chip would be, the
+// merge (the chip's menu, the pane) asks the agent to, in a message from the user naming it (`@pr:`). Its own pull
+// request merged, with none of its others open and no others' work it coordinates, the thread's work is done
+// (archivesWith): Archive this thread beside the chip, in its menu and the pane (not by itself). A worktree's branch pushed with no pull request: Open pull request (beside where the chip would be, the
 // thread's menu) asks the agent to open one, as the repository's rules say. On Home, the
 // pull requests failing their checks (Fix asks Ego to have the thread fix them) and those ready to merge (Merge asks the
 // thread's agent), from the threads' facts: each shows its thread, beside it.
@@ -24,7 +24,7 @@ import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
-  about, ATTACH, DETACH, homePrs, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_ASK, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
+  about, ARCHIVE_LABEL, archivesWith, ATTACH, DETACH, homePrs, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_ASK, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
   type GhStatus, type GithubFacts, type NoticeData, type OpenPrs, type PrFact, type PrSummary, type Watch,
 } from './shared.ts'
 import './styles.css'
@@ -70,12 +70,13 @@ export const askToMerge = (machine: string, thread: string, url: string) => {
 }
 
 /**
- * Whether a thread's work is done: a pull request of its merged, and none open (nor a draft). Archive thread is offered
- * then, unless it's archived already.
+ * The pull request of a thread's (`key`'s, else any) whose merging finished its work (archivesWith), so Archive this
+ * thread is offered beside it; nothing when none did.
  */
-export const archivable = (thread: ThreadInfo) => {
+export function useArchiveOffer(machine: string, thread: ThreadInfo, key?: string): PrFact | undefined {
+  const threads = useAllThreads()[machine] ?? []
   const prs = prsOf(thread)
-  return !thread.archived && prs.some((p) => p.state === 'merged') && !prs.some((p) => p.state === 'open' || p.state === 'draft')
+  return prs.find((p) => (key === undefined || p.key === key) && archivesWith(thread, p, prs, threads))
 }
 /** Archive a thread, as its title bar's Archive does: its worktree and branch as archiving goes with them. */
 export const archiveThread = (machine: string, thread: string) => reported(run('thread.archive', { thread }, machine), 'Archiving the thread')
@@ -171,6 +172,7 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
   const narrow = useNarrow()
   const prs = prsOf(thread)
   const first = lead(prs)
+  const done = useArchiveOffer(machine.id, thread)
   // On a phone, the chip's own rows of the sheet have them, and the thread's menu.
   const branch = unopened(thread)
   if (!first) {
@@ -180,12 +182,11 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
       </Tooltip>
     ) : null
   }
-  const done = archivable(thread)
   const others = prs.filter((p) => p !== first)
   // On a phone, the chip's menu is rows of the thread's sheet under it: no head, no separators.
   const menu = <>
     {!narrow && <><PrMenuHead pr={first} machine={machine} /><Menu.Separator /></>}
-    {done && <ThreadMenuItem icon={ArchiveIcon} keys="thread.archive" onClick={() => archiveThread(machine.id, thread.id)}>Archive thread</ThreadMenuItem>}
+    {done && <ThreadMenuItem icon={ArchiveIcon} keys="thread.archive" onClick={() => archiveThread(machine.id, thread.id)}>{ARCHIVE_LABEL}</ThreadMenuItem>}
     {done && !narrow && <Menu.Separator />}
     <PrActions machine={machine} thread={thread} pr={first} separated={!narrow} />
     {others.map((pr) => (
@@ -203,7 +204,7 @@ function PrChip({ machine, thread }: SlotProps['header.chips']) {
       </span>
     </HeaderChip>
     {done && !narrow && (
-      <Tooltip kind="detail" side="bottom" content={`#${first.number} is merged: archive the thread`}>
+      <Tooltip kind="detail" side="bottom" content={`#${done.number} is merged: archive this thread`}>
         <button type="button" className="github-offer" onClick={() => archiveThread(machine.id, thread.id)}><ArchiveIcon size={13} aria-hidden />Archive</button>
       </Tooltip>
     )}

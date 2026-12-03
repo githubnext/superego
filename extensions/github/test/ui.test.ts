@@ -262,7 +262,7 @@ it("shows on Home the pull requests failing checks and those ready to merge, eac
   expect((await ui.render({ slot: 'home.section' })).container.innerHTML).toBe('')
 })
 
-it("offers to archive a thread whose pull request merged, beside its chip and in the pane; not with another open, nor once archived", async () => {
+it("offers to archive a thread whose own pull request merged, beside its chip and in the pane; not with another open, nor once archived", async () => {
   const merged = pr({ state: 'merged', checks: 'passing', failing: 0, review: 'approved', unresolved: 0 })
   const done = testThread({ id: 't1', title: 'Mentions from extensions', facts: { github: { prs: [merged] } } })
   const detail: PrDetail = { ...merged, checkList: [], reviews: [], comments: [] }
@@ -274,7 +274,7 @@ it("offers to archive a thread whose pull request merged, beside its chip and in
   expect(machine.calls.find((c) => c.method === 'action.run')?.params).toEqual({ id: 'thread.archive', params: { thread: 't1' } })
   await chips.unmount()
   const pane = await ui.render({ pane: { kind: PANE, params: { url: URL } }, thread: 't1' })
-  await ui.until(() => pane.text().includes('Archive thread'), "the pane's Archive thread")
+  await ui.until(() => pane.text().includes('Archive this thread'), "the pane's Archive this thread")
   await pane.unmount()
 
   // Another of its pull requests still open, or archived already: not offered.
@@ -282,6 +282,33 @@ it("offers to archive a thread whose pull request merged, beside its chip and in
   const archived = await ui.render({ slot: 'header.chips', thread: testThread({ id: 't2', archived: true, facts: { github: { prs: [merged] } } }) })
   expect(archived.container.innerHTML).not.toContain('github-offer')
   await archived.unmount()
+})
+
+it("doesn't offer to archive a thread for a pull request merged that isn't its own, nor one coordinating others", async () => {
+  const merged = pr({ state: 'merged', checks: 'passing', failing: 0, review: 'approved', unresolved: 0 })
+  const detail: PrDetail = { ...merged, checkList: [], reviews: [], comments: [] }
+  const offered = async (lead: ReturnType<typeof testThread>, ...others: ReturnType<typeof testThread>[]) => {
+    await ui?.unmount()
+    ui = await mountUi({ extensions: [github], machines: [fakeMachine({ threads: [lead, ...others], methods: { [PR]: () => ({ pr: detail, threads: [] }) } })] })
+    const chips = await ui.render({ slot: 'header.chips', thread: lead.id })
+    const pane = await ui.render({ pane: { kind: PANE, params: { url: URL } }, thread: lead.id })
+    await ui.until(() => pane.text().includes('Merged'), 'the pane')
+    const got = { chip: chips.container.innerHTML.includes('github-offer'), pane: pane.text().includes('Archive this thread') }
+    await chips.unmount(); await pane.unmount()
+    return got
+  }
+  const none = { chip: false, pane: false }
+  // Attached by hand, or by pr_attach (a lead following its lane's): someone else's work.
+  expect(await offered(testThread({ id: 't1', facts: { github: { prs: [{ ...merged, how: 'hand' }] } } }))).toEqual(none)
+  expect(await offered(testThread({ id: 't1', facts: { github: { prs: [{ ...merged, how: 'agent' }] } } }))).toEqual(none)
+  // ...unless it's from the thread's own branch.
+  const tree = { branch: 'superego/mentions' }
+  expect(await offered(testThread({ id: 't1', facts: { worktrees: tree, github: { prs: [{ ...merged, how: 'agent', branch: 'superego/mentions' }] } } }))).toEqual({ chip: true, pane: true })
+  // Its own, but with a child thread at work, or a Lead's: not done.
+  const own = testThread({ id: 't1', facts: { github: { prs: [merged] } } })
+  expect(await offered(own, testThread({ id: 'lane', parent: 't1' }))).toEqual(none)
+  expect(await offered(own, testThread({ id: 'lane', parent: 't1', archived: true }))).toEqual({ chip: true, pane: true })
+  expect(await offered(testThread({ id: 't1', profile: { name: 'lead', scope: 'app', dir: '/lead' }, facts: { github: { prs: [merged] } } }))).toEqual(none)
 })
 
 it("offers to ask the agent for a pull request for a pushed branch without one, where its chip would be", async () => {
