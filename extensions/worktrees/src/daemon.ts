@@ -1,7 +1,7 @@
 // worktrees, daemon half: a thread in a git repository can work in a worktree of its own, on a branch of its own, when
 // it's started with `options: { worktrees: true }` or its profile's `options` say so, from the checkout's HEAD; or
-// `{ worktrees: { base: '<ref>' } }`, from that ref (`mac/main`: a lead's main mirrored from another machine), whose
-// branch then stands for the main branch in its status (what it's ahead of, what it's merged into). As each run ends it counts what's
+// `{ worktrees: { base: '<ref>' } }`, from that ref (a lead's main mirrored from another machine), which then stands for
+// the main branch in its status (what it's ahead of, what it's merged into), for good: gone, its status says so. As each run ends it counts what's
 // uncommitted there (`dirty`, for Home's Uncommitted worktrees). Archiving removes the worktree when
 // nothing in it is uncommitted, and its branch too once that's merged into the main branch, or merged elsewhere as
 // another extension says (`worktrees.merged`: a pull request squashed on GitHub) (its tip kept with the thread);
@@ -149,12 +149,13 @@ const isAncestor = (root: string, commit: string, into: string) =>
   commit === into || git(root, ['merge-base', '--is-ancestor', commit, into]).then(() => true, orNo(false))
 
 /**
- * A worktree's main branch: the ref it was started from when one was asked for (`onto`), while that's there; else the
- * one its repository's main checkout is on ('' when detached).
+ * A worktree's main branch (`main`): the ref it was started from when one was asked for (`onto`), for good: one that's
+ * gone since is said (`gone`), never measured against another branch instead. Else the branch its repository's main
+ * checkout is on ('' when detached), whose upstream counts too (`upstream`).
  */
-const mainOf = async ({ root, onto }: Pick<Worktree, 'root' | 'onto'>) => {
-  if (onto && await git(root, ['rev-parse', '-q', '--verify', `${onto}^{commit}`]).then(() => true, orNo(false))) return onto
-  return git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(orNo(''))
+const mainOf = async ({ root, onto }: Pick<Worktree, 'root' | 'onto'>): Promise<{ main: string; upstream?: boolean; gone?: string }> => {
+  if (onto) return await git(root, ['rev-parse', '-q', '--verify', `${onto}^{commit}`]).then(() => true, orNo(false)) ? { main: onto } : { main: '', gone: onto }
+  return { main: await git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(orNo('')), upstream: true }
 }
 
 /** How many files' changes a status lists, the rest counted (`more`). */
@@ -190,7 +191,7 @@ async function changesOf(root: string, base: string, tip: string): Promise<Workt
 /** A worktree as it stands (`worktrees.status`): its branch's tip, or the one kept when archiving deleted it. */
 async function statusOf(tree: Worktree): Promise<WorktreeStatus> {
   const tip = await tipOf(tree.root, tree.branch) ?? tree.commit
-  const main = await mainOf(tree)
+  const { main, gone } = await mainOf(tree)
   const base = tip ? await baseOf(tree, tip, main) : undefined
   const ahead = tip && main ? Number(await git(tree.root, ['rev-list', '--count', `${main}..${tip}`])) || 0 : 0
   return {
@@ -199,20 +200,22 @@ async function statusOf(tree: Worktree): Promise<WorktreeStatus> {
     merged: Boolean(tip && base && tip !== base) && await merged(tree, tip!),
     ahead,
     changes: tip && base ? await changesOf(tree.root, base, tip) : { files: [], added: 0, removed: 0 },
+    ...(gone ? { problem: `${gone}, which it started from, is gone from ${tree.root}: what it's ahead of and whether it's merged can't be told` } : {}),
   }
 }
 
 /**
- * Whether `commit` is merged: reachable from the worktree's main branch (the branch its main checkout is on, or the ref
- * it started from: `mainOf`), or from that branch's upstream; or it's the commit said merged elsewhere (`merged`, see
+ * Whether `commit` is merged: reachable from the worktree's main branch (the ref it started from, or the branch its
+ * main checkout is on, or that branch's upstream: `mainOf`); or it's the commit said merged elsewhere (`merged`, see
  * `MERGED`), or comes before it: a squash or rebase merge leaves no trace of the branch's own commits in the main branch.
+ * Not while the ref it started from is gone: nothing says it's merged then.
  */
 async function merged(tree: Pick<Worktree, 'root' | 'onto' | 'merged'>, commit: string) {
   const { root, merged: elsewhere } = tree
   if (elsewhere && await isAncestor(root, commit, elsewhere)) return true
-  const main = await mainOf(tree)
+  const { main, upstream: followed } = await mainOf(tree)
   if (!main) return false
-  const upstream = await git(root, ['rev-parse', '-q', '--verify', `${main}@{upstream}`]).catch(orNo(''))
+  const upstream = followed ? await git(root, ['rev-parse', '-q', '--verify', `${main}@{upstream}`]).catch(orNo('')) : ''
   for (const into of [main, upstream].filter(Boolean)) {
     if (await isAncestor(root, commit, into)) return true
   }

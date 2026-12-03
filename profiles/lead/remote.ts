@@ -9,9 +9,10 @@ import type { MachineEntry } from 'superego'
  * A lane on another machine, as its lead keeps it (`State.remote`, by `remoteKey`): the machine by its daemon id (stable
  * across links), its thread there, its title and project, when it started, and the activity (`activeAt`) its last
  * report and its last stall were of, so each is told once, restarts too. `archived`: when the lead was told it was
- * archived there with work not landed here (kept for that work, until it's landed, unarchived or let go).
+ * archived there with work not landed here (kept for that work, until it's landed, unarchived or let go). `taken`: the
+ * user took it over there (wrote to it), so it's no longer reported.
  */
-export type Remote = { machine: string; thread: string; title: string; project: string; at: number; reported?: number; warned?: number; archived?: number }
+export type Remote = { machine: string; thread: string; title: string; project: string; at: number; reported?: number; warned?: number; archived?: number; taken?: boolean }
 
 export { isRemoteKey, remoteKey } from './shared.ts'
 

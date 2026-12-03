@@ -357,3 +357,32 @@ it('sends no report of a run its parent read with thread_read; one it didn\'t re
     await daemon.close()
   }
 }, 40_000)
+
+it("keeps a thread started from another machine its parent's while the parent claims it; lets it go once unclaimed for long, and says the user took it over", async () => {
+  vi.useRealTimers()
+  const letGo = { afterMs: 400, everyMs: 50 }
+  let daemon = await testDaemon({ extensions: [withBatching({ quietMs: 50, maxMs: 200 }, letGo)], model: [say('zz-built'), say('zz-mine')] })
+  try {
+    const lane = await daemon.call<ThreadInfo>('thread.start', { prompt: 'Build it', title: 'Lane', parentAt: { machine: 'mac', thread: '9' } })
+    await daemon.idle(lane.id)
+    const claim = (threads: string[]) => daemon.call<{ taken: string[] }>('thread-reports.claim', { threads })
+    // Claimed as its parent reads it: quiet, so its finishing isn't unread here.
+    expect(await claim([lane.id, 'nope'])).toEqual({ taken: [] })
+    expect(await quiet(daemon, lane.id)).toBe(true)
+    // Unclaimed for long (its lead's machine gone for good): an ordinary thread here, unread.
+    await daemon.until(async () => await quiet(daemon, lane.id) === undefined, 'let go')
+    // Claimed again (its lead is back): its parent's again; across a restart, when it was last claimed is kept.
+    await claim([lane.id])
+    expect(await quiet(daemon, lane.id)).toBe(true)
+    daemon = await daemon.restart()
+    expect(await quiet(daemon, lane.id)).toBe(true)
+    await daemon.until(async () => await quiet(daemon, lane.id) === undefined, 'let go after the restart')
+    // The user writes to it: theirs, and its parent is told so as it claims it.
+    await claim([lane.id])
+    await daemon.send(lane.id, 'Mine now')
+    expect(await claim([lane.id])).toEqual({ taken: [lane.id] })
+    expect(await quiet(daemon, lane.id)).toBeUndefined()
+  } finally {
+    await daemon.close()
+  }
+}, 40_000)

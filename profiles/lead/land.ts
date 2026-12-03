@@ -2,7 +2,7 @@
 // main checkout, the first `git worktree list` names, on its main branch, moves onto the lane's tip; never a merge
 // commit). It's how a lead lands any lane: one here from its worktree's branch, rather than each lane merging itself,
 // so landing is the lead's one step whichever machine the work was done on. A lane on another machine rebases onto this
-// machine's main mirrored there (`<label>/main`), checks and commits there, and reports; its branch is fetched here,
+// machine's main mirrored there (`refs/superego/mirrors/<its id>/main`), checks and commits there, and reports; its branch is fetched here,
 // main fast-forwarded onto it, and the mirror pushed again, so the lane's worktree there counts as merged and archiving
 // it deletes its branch. Refused, nothing moved: a lane with uncommitted work in its worktree (it commits first), a main
 // checkout on another branch or with uncommitted changes to files the lane's branch changes. A branch main has moved
@@ -52,7 +52,7 @@ export function lander({ superego, laneNow, mirror, poke }: LandDeps) {
     const mirrored = await mirror(link as MachineEntry & { machine: { id: string } }, project, leadThread.project.root)
     const fetched = await superego.machines.git.fetch(link.id, { project, here: mirrored.here, branch: status.branch })
     return {
-      checkout: mirrored.here, branch: mirrored.branch, ref: fetched.ref, tip: fetched.commit, lane: status.branch, main: mirrored.name,
+      checkout: mirrored.here, branch: mirrored.branch, ref: fetched.ref, tip: fetched.commit, lane: status.branch, main: mirrored.ref,
       // The fetched ref is only for landing: dropped once it's done, landed or not.
       cleanup: async () => { await git(mirrored.here, 'update-ref', '-d', fetched.ref) },
     }

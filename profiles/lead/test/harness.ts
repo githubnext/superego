@@ -15,6 +15,7 @@ import worktrees from '@superego/worktrees/daemon'
 import agentUi from '@superego/agent-ui/daemon'
 import agentUiWindow from '@superego/agent-ui/ui'
 import threadTools from '@superego/thread-tools/daemon'
+import threadReports from '@superego/thread-reports/daemon'
 import { leadBoard, type Later } from '../board.tsx'
 import type { LeadOptions } from '../lead.ts'
 
@@ -81,11 +82,11 @@ export function leadTest() {
     up: async (options: LeadOptions, model: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) =>
       t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [...bundled, ...more] }),
     /**
-     * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too):
-     * as the Mac's reaches workbox.
+     * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too,
+     * and Thread reports, which keeps its lanes the lead's): as the Mac's reaches workbox.
      */
     upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) => {
-      t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools] })
+      t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools, threadReports] })
       t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [...bundled, ...more], reaches: [{ label: 'box', daemon: t.box }] })
       return { mac: t.daemon, box: t.box }
     },
@@ -101,10 +102,13 @@ export function leadTest() {
       })
       return t.window
     },
-    /** A folder of the test's own, removed after it. */
+    /**
+     * A folder of the test's own, removed after it: tried again a few times, as a git a closed daemon started there (a
+     * mirror's push, and the `gc --auto` it sets off) may still be writing in it.
+     */
     dir: (prefix: string) => {
       const dir = mkdtempSync(join(tmpdir(), prefix))
-      cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+      cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
       return dir
     },
     /** A git repository with a commit on main, removed after the test. */

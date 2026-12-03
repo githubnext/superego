@@ -17,9 +17,10 @@ export type WorktreeChanges = { files: { path: string; added: number; removed: n
  * its work is merged (into the main branch or its upstream, or said merged elsewhere: `MERGED`; a branch with no
  * commits of its own isn't), how many commits it has that the main branch hasn't (`ahead`), and what it changed. The
  * main branch is the ref it started from, when it was asked to (`onto`). `tip`: its branch's newest commit (or the one
- * kept when archiving deleted it); none in a repository with no commits.
+ * kept when archiving deleted it); none in a repository with no commits. `problem` (1.4): why `ahead` and `merged`
+ * can't be told: the ref it started from is gone (they're 0 and false then, never measured against another branch).
  */
-export type WorktreeStatus = { branch: string; path: string; removed: boolean; merged: boolean; ahead: number; changes: WorktreeChanges; tip?: string }
+export type WorktreeStatus = { branch: string; path: string; removed: boolean; merged: boolean; ahead: number; changes: WorktreeChanges; tip?: string; problem?: string }
 
 /** The method: `{ thread }` → `WorktreeStatus`, or null for a thread with no worktree of its own. */
 export const STATUS = 'worktrees.status'
@@ -36,4 +37,4 @@ export const MERGED = 'worktrees.merged'
  * threads are asked for by name, `options: { worktrees: true }` (from HEAD) or `{ worktrees: { base: '<ref>' } }` (from
  * that ref, 1.3), as they start or in their profile's `options`.
  */
-export const about = { name: 'worktrees', version: '1.3.0', api: '^5.40', title: 'Worktrees', description: 'Give a thread a git worktree of its own.', required: true } satisfies ExtensionAbout
+export const about = { name: 'worktrees', version: '1.4.0', api: '^5.40', title: 'Worktrees', description: 'Give a thread a git worktree of its own.', required: true } satisfies ExtensionAbout

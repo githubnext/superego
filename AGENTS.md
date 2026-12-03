@@ -34,8 +34,8 @@ text matters (output, logs, code, descriptions, paths, errors), with `superego-s
 - Merge to `main` by rebasing onto the local `main`, then `git -C <main checkout> merge --ff-only <your branch>` (the main
   checkout is the first in `git worktree list`). If that fails, rebase again and retry.
 - Don't push.
-- A lane on another machine doesn't merge: it rebases onto `<lead's machine>/main` (the lead keeps it current), runs the
-  before-merging checks there, commits and reports. The lead lands it (`lane_land`).
+- A lane on another machine doesn't merge: it rebases onto the lead's main mirrored there (the ref its brief names; the
+  lead keeps it current), runs the before-merging checks there, commits and reports. The lead lands it (`lane_land`).
 - Don't use `git stash`: it's shared by every worktree of the repo, so a pop can take another agent's changes. Use a
   WIP commit instead.
 

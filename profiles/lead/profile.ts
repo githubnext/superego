@@ -32,7 +32,7 @@ project's checkout there. Use it when the user asks, or when the project's AGENT
 - A project may name the machine its lanes run on (Project settings → Lead's lanes run on): then lane_start without
   \`machine\` runs the lane there, and \`machine: "here"\` runs one on this machine.
 - It always works in a worktree there, which starts from this machine's main as it is now (committed, pushed or not),
-  mirrored there as a ref of this machine's name (lane_start says which) and kept current as main moves. Its brief is
+  mirrored there (lane_start and its brief name the ref) and kept current as main moves. Its brief is
   told how it lands: it rebases onto that, runs the checks there, commits and reports; it never merges or pushes.
 - You hear from it as from a lane here. lane_send, lane_read, lane_list and lane_archive reach it there; where a lane
   here has the same id, say which with \`machine\`. If its machine stays out of reach, you're told once; wait for it.

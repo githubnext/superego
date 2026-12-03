@@ -1,7 +1,7 @@
 // Two machines, as a lead's lanes on another machine use them: a test daemon reaching another (`reaches`), whose
 // extension starts a thread there for one of its own (`parentAt`), reads what it's doing (`thread.activity`), and moves
-// git between the two checkouts of a project (`machines.git`): this machine's unpushed main mirrored there as
-// `<label>/main`, a worktree there started from it, and its branch fetched back. Both daemons run here, headless.
+// git between the two checkouts of a project (`machines.git`): this machine's unpushed main mirrored there by its
+// daemon id, a worktree there started from it, and its branch fetched back. Both daemons run here, headless.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -93,7 +93,7 @@ it("starts a thread there for one here (parentAt): kept apart from parent, quiet
   await expect(call('thread.start', { parentAt: { machine: boxId, thread: lane.id } })).rejects.toThrow(/names this machine/)
 }, 60_000)
 
-it("mirrors this machine's unpushed main into the other's checkout as <label>/main, starts a worktree there from it, and fetches its branch back", async () => {
+it("mirrors this machine's unpushed main into the other's checkout by its daemon id, starts a worktree there from it, and fetches its branch back", async () => {
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
   const commit = (cwd: string, file: string) => { writeFileSync(join(cwd, file), `${file}\n`); git(cwd, 'add', file); git(cwd, 'commit', '-q', '-m', file); return git(cwd, 'rev-parse', 'HEAD') }
   // The project, committed with its id; the box's checkout a clone, as from a shared origin; then work here, unpushed.
@@ -106,6 +106,7 @@ it("mirrors this machine's unpushed main into the other's checkout as <label>/ma
   execFileSync('git', ['clone', '-q', here, there])
   const unpushed = commit(here, 'unpushed.md')
   const boxHead = git(there, 'rev-parse', 'HEAD')
+  const origin = git(there, 'rev-parse', 'refs/remotes/origin/main')
 
   const { box, mac, api, fresh, link } = await machines({ extensions: [worktrees] })
   // Its checkout there isn't the project's yet: refused, saying how to add it.
@@ -113,17 +114,22 @@ it("mirrors this machine's unpushed main into the other's checkout as <label>/ma
   await expect(api.machines.git.mirror(link, { project: 'lanes-test' })).rejects.toMatchObject({ kind: 'not_found', message: 'box has no folder of project mac-checkout' })
   await box.dispatch('project.create', { path: there })
 
+  // Named "origin": a name, not where the mirror goes, so box's own origin/main is never touched.
+  await mac.dispatch('settings.set', { key: 'machine.name', value: 'origin' })
   const mirrored = await api.machines.git.mirror(link, { project: 'lanes-test' })
-  const name = `${hostname().split('.')[0]!.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}/main`
-  expect(mirrored).toEqual({ path: there, branch: 'main', commit: unpushed, name, ref: `refs/remotes/${name}` })
-  expect(git(there, 'rev-parse', name)).toBe(unpushed)
+  const ref = `refs/superego/mirrors/${api.machine.id}/main`
+  expect(mirrored).toEqual({ path: there, branch: 'main', commit: unpushed, ref })
+  expect(git(there, 'rev-parse', ref)).toBe(unpushed)
+  expect(git(there, 'rev-parse', 'refs/remotes/origin/main')).toBe(origin)
   // Nothing there checked out moved.
   expect(git(there, 'rev-parse', 'HEAD')).toBe(boxHead)
   expect(git(there, 'status', '--porcelain')).toBe('')
+  // A branch there of the same short name doesn't stand in for it: the lane starts from the full ref.
+  git(there, 'branch', `superego/mirrors/${api.machine.id}/main`, boxHead)
 
   // A lane there, in a worktree from the mirror.
   const lane = await api.machines.call(link, 'thread.start', {
-    cwd: there, title: 'Lane', parentAt: { machine: api.machine.id, thread: '1' }, options: { worktrees: { base: name } },
+    cwd: there, title: 'Lane', parentAt: { machine: api.machine.id, thread: '1' }, options: { worktrees: { base: ref } },
   }) as ThreadInfo
   const tree = lane.facts!.worktrees as { path: string; branch: string; base: string }
   expect(tree.base).toBe(unpushed)
@@ -131,12 +137,23 @@ it("mirrors this machine's unpushed main into the other's checkout as <label>/ma
   const done = commit(tree.path, 'lane.md')
   expect(await api.machines.call(link, 'worktrees.status', { thread: lane.id })).toMatchObject({ tip: done, ahead: 1, merged: false } satisfies Partial<WorktreeStatus>)
 
-  // Its branch, fetched back here to land.
-  const fetched = await api.machines.git.fetch(link, { project: 'lanes-test', branch: tree.branch })
+  // Renamed while the lane works from it: mirrored again, the same ref, so the lane's base is still there.
+  await mac.dispatch('settings.set', { key: 'machine.name', value: "Mikkel's Mac" })
+  expect(await api.machines.git.mirror(link, { project: 'lanes-test' })).toEqual(mirrored)
+  const mirrors = () => git(there, 'for-each-ref', '--format=%(refname)', 'refs/superego', 'refs/remotes').split('\n').filter((r) => !r.startsWith('refs/remotes/origin/'))
+  expect(mirrors()).toEqual([ref])
+  expect(await api.machines.call(link, 'worktrees.status', { thread: lane.id })).toMatchObject({ tip: done, ahead: 1, merged: false })
+
+  // Its branch, fetched back here to land, into a ref of this fetch's own: one a daemon left mid-land is swept first.
   const boxId = api.machines.list().find((m) => m.id === link)!.machine!.id
-  expect(fetched).toEqual({ path: there, ref: `refs/superego/lanes/${boxId}/${tree.branch}`, commit: done })
+  git(here, 'update-ref', `refs/superego/lanes/${boxId}/left-behind`, unpushed)
+  const fetched = await api.machines.git.fetch(link, { project: 'lanes-test', branch: tree.branch })
+  expect(fetched).toEqual({ path: there, ref: expect.stringMatching(new RegExp(`^refs/superego/lanes/${boxId}/${tree.branch}@[0-9a-f]{8}$`)), commit: done })
   expect(git(here, 'rev-parse', fetched.ref)).toBe(done)
-  // Landed here (a fast-forward) and mirrored again: the lane's work is merged there.
+  const again = await api.machines.git.fetch(link, { project: 'lanes-test', branch: tree.branch })
+  expect(again.ref).not.toBe(fetched.ref)
+  expect(git(here, 'for-each-ref', '--format=%(refname)', 'refs/superego/lanes').split('\n').sort()).toEqual([fetched.ref, again.ref].sort())
+  // Landed here (a fast-forward) and mirrored again, under its new name: the lane's work is merged there.
   git(here, 'merge', '-q', '--ff-only', fetched.ref)
   expect((await api.machines.git.mirror(link, { project: 'lanes-test' })).commit).toBe(done)
   expect(await api.machines.call(link, 'worktrees.status', { thread: lane.id })).toMatchObject({ tip: done, ahead: 0, merged: true })
@@ -145,20 +162,13 @@ it("mirrors this machine's unpushed main into the other's checkout as <label>/ma
   await expect(api.machines.git.fetch(link, { project: 'lanes-test', branch: '--upload-pack=touch' })).rejects.toMatchObject({ kind: 'invalid' })
   await expect(api.machines.git.mirror(link, { project: 'lanes-test', there: dir })).rejects.toMatchObject({ kind: 'invalid' })
 
-  // Named (Settings → This machine), it's mirrored under its name, made a ref's: the one under its hostname goes.
-  const mirrors = () => git(there, 'for-each-ref', '--format=%(refname)', 'refs/remotes').split('\n').filter((r) => !r.startsWith('refs/remotes/origin/'))
-  expect(mirrors()).toEqual([`refs/remotes/${name}`])
-  await mac.dispatch('settings.set', { key: 'machine.name', value: "Mikkel's Mac" })
-  expect(api.machine.name).toBe("Mikkel's Mac")
-  expect(await api.machines.git.mirror(link, { project: 'lanes-test' })).toMatchObject({ name: 'mikkel-s-mac/main', ref: 'refs/remotes/mikkel-s-mac/main' })
-  expect(mirrors()).toEqual(['refs/remotes/mikkel-s-mac/main'])
-  // Renamed again, across a restart: the name it had there is kept, and moved.
+  // Across a restart, renamed again: still the one ref.
   await mac.dispatch('settings.set', { key: 'machine.name', value: 'studio' })
   await mac.restart()
   await mac.until(async () => fresh().machines.list().find((m) => m.id === link)?.state === 'connected', 'box linked again')
-  expect(await fresh().machines.git.mirror(link, { project: 'lanes-test' })).toMatchObject({ name: 'studio/main' })
-  expect(mirrors()).toEqual(['refs/remotes/studio/main'])
-  // Unnamed: its hostname's first label, as before.
+  expect(await fresh().machines.git.mirror(link, { project: 'lanes-test' })).toMatchObject({ ref })
+  expect(mirrors()).toEqual([ref])
+  // Unnamed: its hostname's first label.
   await mac.dispatch('settings.set', { key: 'machine.name', value: '' })
   expect(fresh().machine.name).toBe(hostname().split('.')[0])
 }, 60_000)

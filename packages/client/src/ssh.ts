@@ -47,11 +47,20 @@ export const linkArgs = (control?: string) => [
 ]
 
 /**
- * How git reaches a repository on `target` (`machines.git`): `target:path`, with ssh as a link runs it (riding the
- * master at `control` when there is one, no prompts), quoted for the shell that runs `GIT_SSH_COMMAND`.
+ * How git reaches a repository on `target` (`machines.git`), with ssh as a link runs it (riding the master at `control`
+ * when there is one, no prompts), quoted for the shell that runs `GIT_SSH_COMMAND`: `target:path` (scp's way), or an
+ * `ssh://` URL where scp's way can't hold the target: one that's a URL already (`ssh://host:2222`, a port) or a bare
+ * IPv6 address (`::1`, `me@fe80::1`, bracketed there). git decodes a URL's path, so it's encoded.
  */
 export const gitOverSsh = (target: string, control?: string) => ({
-  url: (path: string) => `${target}:${path}`,
+  url: (path: string) => {
+    const encoded = path.split('/').map(encodeURIComponent).join('/')
+    if (target.startsWith('ssh://')) return `${target.replace(/\/+$/, '')}${encoded.startsWith('/') ? '' : '/'}${encoded}`
+    if (!target.includes(':')) return `${target}:${path}`
+    const at = target.lastIndexOf('@')
+    const [user, host] = at < 0 ? ['', target] : [target.slice(0, at + 1), target.slice(at + 1)]
+    return `ssh://${user}${host.startsWith('[') ? host : `[${host}]`}${encoded.startsWith('/') ? '' : '/'}${encoded}`
+  },
   env: { GIT_SSH_COMMAND: ['ssh', ...linkArgs(control)].map(shellQuote).join(' ') },
 })
 

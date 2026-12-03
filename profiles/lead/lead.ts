@@ -340,12 +340,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const text = `From your lead, "${leadThread.title}" (thread ${leadThread.id} on ${superego.machine.name}):\n\n${body.trim()}`
         await remoteCall(link, 'thread.send', { thread, text, whenBusy: 'followUp' })
       }
-      /**
-       * The commit of this machine's main each project was last mirrored at on each machine, and this machine's name then
-       * (renamed, it's mirrored again under its new name), by `machine:project`.
-       */
+      /** The commit of this machine's main each project was last mirrored at on each machine, by `machine:project`. */
       const mirrored = new Map<string, string>()
-      const mirroredAs = (commit: string) => `${commit} ${superego.machine.name}`
       const mirrorKey = (machine: string, project: string) => `${machine}:${project}`
       /**
        * Where main is, for a project's lanes on other machines: the main checkout of `from`'s repository (the lead's
@@ -360,14 +356,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         for (const path of paths) if (await real(path) === at) return { ...main, here: path }
         throw new Error(`The main checkout ${main.path} isn't a folder of project ${name} here: add it (superego project path add ${main.path})`)
       }
-      /** This machine's main mirrored into a project's checkout there: `<label>/main`, which lanes there start from and rebase onto. */
+      /**
+       * This machine's main mirrored into a project's checkout there (`refs/superego/mirrors/<this machine's id>/main`),
+       * which lanes there start from and rebase onto.
+       */
       async function mirror(link: MachineEntry & { machine: { id: string } }, project: string, from: string): Promise<Mirrored> {
         // One at a time into each checkout there: two pushes of the ref at once would refuse each other.
         const key = mirrorKey(link.machine.id, project)
         const run = (mirroring.get(key) ?? Promise.resolve()).then(async () => {
           const { here } = await mainHere(project, from)
           const done = await superego.machines.git.mirror(link.id, { project, here }).catch((error: unknown) => { throw machineError(error, link.label) })
-          mirrored.set(key, mirroredAs(done.commit))
+          mirrored.set(key, done.commit)
           return { ...done, here }
         })
         const settled = run.then(() => {}, () => {})
@@ -378,13 +377,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const mirroring = new Map<string, Promise<void>>()
       /** Mirrors that failed, by `machine:project`, each said to its lead once until one works. */
       const mirrorFailed = new Set<string>()
-      /** Mirror again where this machine's main moved since (or this machine was renamed): lanes there rebase onto it. */
+      /** Mirror again where this machine's main moved since: lanes there rebase onto it. */
       async function remirror(leadThread: ThreadInfo, link: MachineEntry & { machine: { id: string } }, projects: string[]) {
         for (const project of new Set(projects)) {
           const key = mirrorKey(link.machine.id, project)
           try {
             const main = await mainHere(project, leadThread.project.root)
-            if (mirrored.get(key) === mirroredAs(await git(main.path, 'rev-parse', `refs/heads/${main.branch}`))) continue
+            if (mirrored.get(key) === await git(main.path, 'rev-parse', `refs/heads/${main.branch}`)) continue
             await mirror(link, project, leadThread.project.root)
             mirrorFailed.delete(key)
           } catch (error) {
@@ -442,7 +441,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const main = await mirror(link, project, leadThread.project.root)
         const there = inside ? posix.join(main.path, ...inside.split(/[\\/]/)) : main.path
         const as = await remoteProfile(link, there, profile)
-        const prompt = `${args.prompt.trim()}\n\n${landingFooter(main.name, superego.machine.name)}`
+        const prompt = `${args.prompt.trim()}\n\n${landingFooter(main.ref, superego.machine.name)}`
         const lane = await remoteCall<ThreadInfo>(link.id, 'thread.start', {
           prompt, cwd: there, ...(args.title ? { title: args.title } : {}), ...as,
           // Without the thread tools, as lanes here, where that machine has them.
@@ -453,10 +452,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }).catch((error: unknown) => { throw machineError(error, link.label) })
         const entry: Remote = { machine: link.machine.id, thread: lane.id, title: lane.title, project, at: Date.now() }
         await keep(leadThread.id, (s) => ({ ...s, remote: { ...s.remote, [remoteKey(entry.machine, lane.id)]: entry } }))
-        return { lane, link, base: main.name }
+        return { lane, link, base: main.ref }
       }
       /** The machines a project's lanes may be set to run on (Project settings → Lead's lanes run on). */
-      const lanesMachineChoices = () => superego.machines.list().filter((m) => m.machine && mayRunOn(allowedOn(), m))
+      // Only machines reached over ssh: git can't reach one reached through a command (`via`), so lanes can't run there.
+      const lanesMachineChoices = () => superego.machines.list().filter((m) => m.machine && m.remote?.ssh && mayRunOn(allowedOn(), m))
       /** Project settings naming a machine that's no longer a choice, by `project:machine`: said once each. */
       const staleChoice = new Set<string>()
       /**
@@ -660,6 +660,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             else await state.update(leadId, (s) => back(s ?? {}))
           }
           await remirror(leadThread, link as MachineEntry & { machine: { id: string } }, lanes.map(([, r]) => r.project))
+          const taken = await claimThere(link, lanes.map(([, r]) => r.thread))
           let archived: Promise<ThreadInfo[]> | undefined
           for (const [key, r] of lanes) {
             // One lane's trouble doesn't keep the others from theirs: it's tried again on the next tick, and said on its row.
@@ -673,6 +674,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               // Unarchived there: one of its lanes again, its kept report of being archived gone.
               if (r.archived) {
                 await keep(leadId, (s) => ({ ...withRemote(s, key, ({ archived: _, ...rest }) => rest), reports: (s.reports ?? []).filter((x) => x.id !== key) }))
+              }
+              // The user's now (they wrote to it there): not reported, said once.
+              if (taken.has(r.thread)) {
+                if (!r.taken) {
+                  await post(leadId, `${name} is the user's now (they wrote to it on ${label}): it isn't reported to you any more.`,
+                    { wake: false, mark: (s) => withRemote(s, key, (x) => ({ ...x, taken: true })) })
+                }
+                continue
               }
               const { state: now } = lane.status
               const held = (await state.get(leadId))?.held?.[key]
@@ -749,6 +758,21 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           mark: (s) => ({ ...withRemote(s, key, (x) => ({ ...x, archived: Date.now(), title: thread.title })), reports: [report, ...(s.reports ?? []).filter((x) => x.id !== key)] }),
         })
       }
+      /**
+       * A lead's lanes on a machine, claimed there as still heard (Thread reports there lets go of one unclaimed for
+       * long): those the user has taken over there, by writing to them. A claim that fails is the extension's problem,
+       * said, and none counts as taken.
+       */
+      async function claimThere(link: MachineEntry, threads: string[]) {
+        const answer = await remoteCall<{ taken: string[] }>(link.id, 'thread-reports.claim', { threads }).catch((error: unknown) => {
+          // Gone since it was read: the next tick says it's unreachable, if it stays away.
+          if ((error as { kind?: unknown } | null)?.kind === 'disconnected') return { taken: [] }
+          if (!superego.signal.aborted) superego.problem(`Telling ${link.label} its lanes there are still heard failed (going on, they're let go there in time): ${message(machineError(error, link.label))}`)
+          return { taken: [] }
+        })
+        return new Set(answer.taken)
+      }
+
       /**
        * The machines leads here have lanes on, followed live (`machines.watchThreads`, by link id): a change of one of
        * this machine's leads' lanes there (its state, a question, archived or gone), or the machine coming back, pokes
@@ -992,8 +1016,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         description: "The thread that leads this project on this machine, by its id: a Lead thread started here becomes it.",
       })
       // The machine a project's lanes start on when lane_start names none, each machine's own: picked (Project settings)
-      // from those this one reaches and lanes may run on, declared again as they change (on the tick, the first as the
-      // daemon half starts). None to pick: not offered at all.
+      // from those this one reaches over ssh and lanes may run on, declared again as they change (on the tick, the first
+      // as the daemon half starts). None to pick: not offered at all.
       let lanesMachines = ''
       let withdrawLanesMachine: (() => void) | undefined
       function offerLanesMachine() {

@@ -49,6 +49,9 @@ export type MachineReach = {
  */
 export type GitTransport = { url(path: string): string; env: Record<string, string> }
 
+/** How long a watch of another machine's threads that failed to open waits before each try again, the last repeated. */
+const RETRY = [5_000, 30_000, 120_000]
+
 /** What only the link's own connection may say: its hello, its heartbeat, its channels, who its calls are for. */
 const UNRELAYED = new Set(['hello', 'ping', 'ch.open', 'relay.as'])
 
@@ -139,6 +142,8 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     entries,
     /** Whether a linked machine offers `feature`, as its daemon said. */
     offers: (machine: string, feature: string) => reach?.offers(machine, feature) ?? false,
+    /** This machine's own entry changed (its name): the list's watchers are told. */
+    changedHere: changed,
     /** Follow the list; returns how to stop. */
     watch(listener: (entries: MachineEntry[]) => void) { watchers.add(listener); return () => { watchers.delete(listener) } },
     /** Call a machine for `caller` (an extension, for an agent's tools): no events come back. */
@@ -175,16 +180,24 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
      * Follow another machine's threads for this daemon itself (a lead's lanes there): its list (`threads.watch` there,
      * hidden ones left out) to `listener` as it changes, `null` while the machine can't be reached (its link down, or
      * the watch refused), watched again as it's back. As `watchValue`, but it outlives the link: until what this
-     * returns is called.
+     * returns is called. A watch that fails to open while the link stays up (a daemon there too old, a passing error) is
+     * said (`failed`) and opened again after each of `retry`'s waits in turn, the last repeated, until it opens.
      */
-    watchThreads(machine: string, listener: (threads: ThreadInfo[] | null) => void): () => void {
+    watchThreads(machine: string, listener: (threads: ThreadInfo[] | null) => void, { failed, retry = RETRY }: { failed?: (error: unknown) => void; retry?: readonly number[] } = {}): () => void {
       linked(machine)
       let stopped = false
       let opening = false
+      /** Asked to look again while a watch was opening: it looks once that's settled. */
+      let again = false
       /** The watch there now, if any. */
       let sub: string | undefined
       /** What the listener was last told: the list, or that the machine is away. */
       let told: 'threads' | 'away' | undefined
+      /** The next try after a failed one, and how many failed in a row (each waits the next of `retry`). */
+      let retrying: ReturnType<typeof setTimeout> | undefined
+      let failures = 0
+      /** Whether its link was up when last looked: a change starts the tries over. */
+      let up: boolean | undefined
       const away = () => {
         sub = undefined
         if (told === 'away' || stopped) return
@@ -206,29 +219,38 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
           // Stopped meanwhile: nothing to follow.
           if (stopped) { void reach!.call(machine, 'unwatch', { sub: opened }).catch(() => {}); return }
           sub = opened
+          failures = 0
           owners.set(key(machine, opened), own)
           told = 'threads'
           listener(value)
         } catch (error) {
-          if (!stopped) console.error(`Watching ${reach!.list().find((m) => m.id === machine)?.label ?? machine}'s threads failed:`, error)
+          if (stopped) return
+          console.error(`Watching ${reach!.list().find((m) => m.id === machine)?.label ?? machine}'s threads failed:`, error)
+          failed?.(error)
           away()
+          retrying = setTimeout(() => { retrying = undefined; follow() }, retry[Math.min(failures++, retry.length - 1)])
+          retrying.unref?.()
         } finally {
           opening = false
+          if (again) { again = false; follow() }
         }
       }
       /** As the machine comes and goes: watched while it's connected, away while it isn't (or its watch went with its link). */
       function follow() {
-        if (stopped || opening) return
+        if (stopped) return
+        if (opening) { again = true; return }
         const connected = reach!.list().find((m) => m.id === machine)?.state === 'connected'
         // The link dropped (and its watch with it, `forget`), maybe back already: watched anew.
         if (sub !== undefined && owners.get(key(machine, sub)) !== own) away()
+        if (connected !== up) { clearTimeout(retrying); retrying = undefined; failures = 0; up = connected }
         if (!connected) away()
-        else if (sub === undefined) void open()
+        else if (sub === undefined && !retrying) void open()
       }
       watchers.add(follow)
       follow()
       return () => {
         stopped = true
+        clearTimeout(retrying)
         watchers.delete(follow)
         if (sub === undefined || owners.get(key(machine, sub)) !== own) return
         owners.delete(key(machine, sub))

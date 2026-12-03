@@ -28,9 +28,14 @@
 //
 // A thread started from another machine (`parentAt`: a lead's lane there) has no parent here to report to: the
 // machine that started it pulls (it reaches this one; this one may not reach it), in these same words
-// (`describeReport`, which 'superego' exports: packages/daemon/src/reports.ts). Here it only works for that parent, from its start until the user writes to it themselves (an extension's
-// message, the lead's relayed one, doesn't hand it to them), quiet meanwhile, and its agent is told its answer is relayed.
+// (`describeReport`, which 'superego' exports: packages/daemon/src/reports.ts). Here it only works for that parent, from
+// its start until the user writes to it themselves (an extension's message, the lead's relayed one, doesn't hand it to
+// them), quiet meanwhile, and its agent is told its answer is relayed. The parent says it still hears its threads here
+// as it reads them (`thread-reports.claim`, which answers those the user has taken over, so it stops relaying them). One
+// whose parent hasn't for a long while (`LetGo`: its machine gone for good, or its lead archived there) is let go: an
+// ordinary thread here, unread once it finishes, until its parent claims it again.
 import { defineExtension, section } from '@earendil-works/pi-durable'
+import { arr, obj, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, describeReport, type ReportHow } from '@superego/daemon'
 import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
 import { about as reportsAbout } from './shared.ts'
@@ -58,6 +63,22 @@ export type Batching = { quietMs: number; maxMs: number }
 export const BATCHING: Batching = { quietMs: 5_000, maxMs: 30_000 }
 
 type Report = { thread: ThreadInfo; text: { alone: string; named: string }; how: How }
+
+/**
+ * Whether a child works for its parent, kept with it: `true`, its parent's here; `{ heard }`, its parent's on another
+ * machine (`parentAt`), which last claimed it then; false, the user's.
+ */
+type Working = boolean | { heard: number }
+const forParent = (working: Working | undefined) => working === true || (typeof working === 'object' && working !== null)
+
+/**
+ * When a thread started from another machine is let go (see the top): not claimed by its parent for `afterMs`; looked
+ * at every `everyMs`.
+ */
+export type LetGo = { afterMs: number; everyMs: number }
+export const LET_GO: LetGo = { afterMs: 3 * 24 * 60 * 60_000, everyMs: 10 * 60_000 }
+/** The method a parent on another machine claims its threads here by: `{ threads }` → `{ taken }`, those the user took over. */
+export const CLAIM = 'thread-reports.claim'
 
 /** Whether a thread hears its children's reports: it's there, in use, and not without them. */
 const hears = (parent: ThreadInfo | undefined): parent is ThreadInfo => Boolean(parent && !parent.archived && !parent.without?.includes(reportsAbout.name))
@@ -149,7 +170,7 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
 }
 
 /** The extension, with reports batched as `batching` says. */
-export const threadReports = (batching: Batching = BATCHING) => defineDaemonExtension({
+export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_GO) => defineDaemonExtension({
   ...reportsAbout,
   setup(s) {
     const info = (id: string) => s.threads.get(id).catch(() => undefined)
@@ -163,7 +184,7 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
     // The children whose run answers their parent's thread_send, so their report says "replied".
     const asked = new Set<string>()
     // Whether a child works for its parent (see the top): set by the messages it's sent, false once the user writes.
-    const working = s.state<boolean>()
+    const working = s.state<Working>()
     // The children whose parent doesn't speak for them (archived, or hidden: see the top), as last looked: checked for
     // each in use from the start, as a run starts (its parent's profile may have changed), and for a parent's children
     // as it's archived or brought back.
@@ -178,7 +199,7 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
     const childrenOf = async (id: string) => (await s.threads.list()).filter((t) => t.parent === id)
     s.threads.list().then((all) => Promise.all(all.map(check))).catch((error) => console.error('thread-reports: checking parents failed:', error))
     // Quiet, so a child's own finishing or failing isn't unread too: its parent hears it.
-    s.quiet<boolean>(({ id, state }) => state === true && !loud.has(id))
+    s.quiet<Working>(({ id, state }) => forParent(state) && !loud.has(id))
     // The children just made, whose next message is the prompt they were started with: what they answer then "finished".
     const fresh = new Set<string>()
     s.beforeSend(async ({ thread, by, from }) => {
@@ -187,7 +208,7 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
       if (thread.continues && from === thread.continues) return
       // Started from another machine: the user's own message (not its first) hands it to them.
       if (!thread.parent) {
-        if (thread.parentAt && by === undefined && !first) await working.set(thread.id, false)
+        if (thread.parentAt && by === undefined && !first && await working.get(thread.id) !== false) await working.set(thread.id, false)
         return
       }
       if (by === undefined) await working.set(thread.id, false)
@@ -204,7 +225,7 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
       started: async (thread) => {
         if (thread.parent) fresh.add(thread.id)
         // Started from another machine, it works for that parent from the start: no message of its here says so.
-        else if (thread.parentAt) { fresh.add(thread.id); await working.set(thread.id, true) }
+        else if (thread.parentAt) { fresh.add(thread.id); await working.set(thread.id, { heard: Date.now() }) }
       },
       turnStart: async (thread) => {
         running.add(thread.id)
@@ -226,13 +247,45 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
       archived: async (thread) => { for (const child of await childrenOf(thread.id)) settle(child.id, false) },
       unarchived: async (thread) => { await Promise.all([thread, ...await childrenOf(thread.id)].map(check)) },
     })
+    // Threads started from another machine: claimed by their parent there as it reads them, let go when it hasn't for
+    // long (see the top). When it last did is kept with each, written at most every so often: it reads them often.
+    const remember = Math.min(60 * 60_000, letGo.afterMs / 4)
+    const heardOf = async (thread: ThreadInfo) => {
+      const now = await working.get(thread.id)
+      // Working for it since before claims were kept: as if claimed as this started.
+      if (now === true) { const since = { heard: Date.now() }; await working.set(thread.id, since); return since.heard }
+      return typeof now === 'object' && now !== null ? now.heard : undefined
+    }
+    async function lookAway() {
+      for (const thread of await s.threads.list()) {
+        if (thread.parent || !thread.parentAt) continue
+        const heard = await heardOf(thread)
+        if (heard !== undefined) settle(thread.id, Date.now() - heard < letGo.afterMs)
+      }
+    }
+    const looking = setInterval(() => { lookAway().catch((error) => console.error('thread-reports: letting go of threads unclaimed from another machine failed:', error)) }, letGo.everyMs)
+    looking.unref?.()
+    lookAway().catch((error) => console.error('thread-reports: letting go of threads unclaimed from another machine failed:', error))
+    s.method(CLAIM, async ({ threads }) => {
+      const taken: string[] = []
+      for (const id of threads) {
+        const thread = await info(id)
+        if (!thread?.parentAt || thread.parent) continue
+        const now = await working.get(id)
+        if (now === false) { taken.push(id); continue }
+        const heard = await heardOf(thread)
+        if (heard === undefined || Date.now() - heard >= remember) await working.set(id, { heard: Date.now() })
+        settle(id, true)
+      }
+      return { taken }
+    }, { params: obj({ threads: arr(str()) }) })
     s.agent(defineExtension({
       name: 'thread-reports',
       sections: [section('thread_reports', async ({ conversationId }) => {
         const self = await info(String(conversationId))
         if (!self) return undefined
         const parent = self.parent ? await info(self.parent) : undefined
-        const away = !self.parent && self.parentAt && await working.get(self.id) === true
+        const away = !self.parent && self.parentAt && typeof await working.get(self.id) === 'object' && !loud.has(self.id)
         return [
           !self.without?.includes('thread-tools') && 'Threads you start usually report back on their own: a message from each when it ' +
             'finishes, fails or waits on a question. You needn\'t wait on them with thread_read: carry on, or end your turn.',
@@ -243,7 +296,7 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
         ].filter(Boolean).join('\n') || undefined
       })],
     }))
-    return () => reports.stop()
+    return () => { clearInterval(looking); reports.stop() }
   },
 })
 

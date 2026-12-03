@@ -846,12 +846,17 @@ export type DaemonApi = {
     git: {
       /**
        * This machine's main branch of the project (the branch its checkout here is on: committed work, pushed or not)
-       * copied into the checkout there as `refs/remotes/<this machine's name>/main` (`name`: `mac/main`, from
-       * `machine.name` made a ref's), forced, so work there starts from it (a worktree's `base`) and rebases onto it.
-       * Nothing there is checked out or moved. (API ^5.66) Renamed since the last mirror there, the old name's ref goes.
+       * copied into the checkout there as `refs/superego/mirrors/<this machine's daemon id>/main` (`ref`), forced, so
+       * work there starts from it (a worktree's `base`) and rebases onto it. (API ^5.67) Named by the daemon's id, not
+       * the machine's name: renaming this machine doesn't move it, and it's no remote's or other machine's. Nothing
+       * there is checked out or moved.
        */
       mirror(machine: string, at: GitPlaces): Promise<GitMirror>
-      /** A branch of the checkout there, fetched (forced) into `refs/superego/lanes/<its daemon id>/<branch>` here: to land it. */
+      /**
+       * A branch of the checkout there, fetched (forced) into a ref of this fetch's own here (API ^5.67:
+       * `refs/superego/lanes/<its daemon id>/<branch>@<attempt>`): to land it. Drop it once done; one a daemon ending
+       * left behind is swept before its next one's first fetch.
+       */
       fetch(machine: string, at: GitPlaces & { branch: string }): Promise<GitFetched>
     }
     /**

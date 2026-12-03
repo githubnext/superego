@@ -14,12 +14,12 @@ server), so everything here is called from the reaching side.
 |---|---|
 | `machines.list()` | the machines this daemon reaches, by link id (`MachineEntry`: `label`, `state`, `machine: { id, hostname }` once it answered, `features`, `extensions`) |
 | `machines.call(machine, method, params)` | a method or action there, by link id, as a client calls it (`thread.list`, `thread.start`, `thread.read`, `worktrees.status`), as this extension: what needs the user's consent is refused there as it would be here |
-| `machines.watchThreads(machine, listener)` | (API ^5.66) its threads, followed: `listener` gets the list (hidden ones left out) at once and as it changes, and `null` while the machine can't be reached; once it's back, the list again. Returns how to stop; stopped with the extension too |
+| `machines.watchThreads(machine, listener)` | (API ^5.66) its threads, followed: `listener` gets the list (hidden ones left out) at once and as it changes, and `null` while the machine can't be reached; once it's back, the list again. A watch that won't open while the machine is up is tried again (5 s, 30 s, then every 2 min), each failure among the extension's problems. Returns how to stop; stopped with the extension too |
 
 A machine has two ids: the link's (`machines.json`, what `call` takes) and its daemon's (`entry.machine.id`), which is
 stable across routes and reinstalls of the link, and what projects, windows and `parentAt` name it by. This machine is
 `superego.machine`: its daemon's `id`, its `hostname`, and (API ^5.66) its `name`, what it calls itself to the others
-(Settings → This machine → Name; unset, its hostname's first label). Check a feature
+(Settings → This machine → Name; unset, its hostname's first label), for people: nothing git writes is named by it. Check a feature
 in `entry.features` before relying on something newer than what the machine runs.
 
 A thread an extension starts or sends to there is that extension's message (`MessageOrigin.by`), not the user's
@@ -44,7 +44,10 @@ const lane = await superego.machines.call(link, 'thread.start', {
 There, Thread reports keeps it working for that parent from its start until the user writes to it themselves: it's
 quiet (its finishing isn't unread there, since its parent hears), and its agent is told its answer is relayed, so it
 puts the outcome first. Nothing is sent from there: no parent there to send to, and the reaching machine may not be
-reachable. Your side pulls instead: read it as it stands (`thread.read` or `thread.list` there), when
+reachable. Your side pulls instead, and says it still hears its threads there as it does: `thread-reports.claim`
+(`{ threads }` → `{ taken }`), whose answer lists those the user has taken over by writing to them, no longer yours to
+report. One not claimed for three days (your lead archived, your machine gone for good) is let go there: an ordinary
+thread, unread once it finishes, until it's claimed again. Read it as it stands read it as it stands (`thread.read` or `thread.list` there) when
 `machines.watchThreads` says it changed, and tell your own thread what happened. Thread reports' words are yours to
 reuse (API ^5.66, from 'superego'):
 
@@ -77,10 +80,10 @@ add one (`superego project path add <dir> -m <machine>`); git failing, `git_fail
 
 | | |
 |---|---|
-| `git.mirror(machine, { project, here?, there? })` | this machine's main branch (the branch its checkout is on: committed work, pushed or not) copied into the checkout there as `refs/remotes/<this machine's name>/main` (`superego.machine.name`, lowercased, what a ref can't hold a dash), forced. `{ path, branch, commit, ref, name }`: `name` is what git there calls it (`mac/main`). Nothing checked out there moves; nothing goes to any remote. Renamed since it last mirrored there (API ^5.66), the ref under its old name goes |
-| `git.fetch(machine, { project, branch, here?, there? })` | a branch of the checkout there fetched (forced) into `refs/superego/lanes/<its daemon id>/<branch>` here: `{ path, ref, commit }`. To land it, fast-forward main onto `ref`, then drop the ref |
+| `git.mirror(machine, { project, here?, there? })` | this machine's main branch (the branch its checkout is on: committed work, pushed or not) copied into the checkout there as `refs/superego/mirrors/<this machine's daemon id>/main` (API ^5.67), forced. `{ path, branch, commit, ref }`. By the daemon's id, never its name: a rename doesn't move it, and it's no remote's (`origin`) or other machine's; a full refname, so no branch there of the same short name stands in for it. Nothing checked out there moves; nothing goes to any remote |
+| `git.fetch(machine, { project, branch, here?, there? })` | a branch of the checkout there fetched (forced) into a ref of this fetch's own here, `refs/superego/lanes/<its daemon id>/<branch>@<attempt>` (API ^5.67): `{ path, ref, commit }`. To land it, fast-forward main onto `ref`, then drop the ref; one a daemon ending left behind is swept before its next first fetch |
 
-Mirror again whenever main moves (or this machine is renamed), so work there can rebase onto `<name>/main`. A worktree there starts from the mirror
+Mirror again whenever main moves, so work there can rebase onto `ref`. A worktree there starts from the mirror
 with Worktrees' `base` ([services](services.md#worktrees)):
 
 <!-- check: daemon; declare const link: string; declare const lead: string; type WorktreeStatus = import('superego').WorktreeStatus -->
@@ -88,7 +91,7 @@ with Worktrees' `base` ([services](services.md#worktrees)):
 const mirror = await superego.machines.git.mirror(link, { project: 'acme' })
 const lane = await superego.machines.call(link, 'thread.start', {
   cwd: mirror.path, title: 'Fix the dates', parentAt: { machine: superego.machine.id, thread: lead },
-  options: { worktrees: { base: mirror.name } },
+  options: { worktrees: { base: mirror.ref } },
 }) as ThreadInfo
 const status = await superego.machines.call(link, 'worktrees.status', { thread: lane.id }) as WorktreeStatus
 const landed = await superego.machines.git.fetch(link, { project: 'acme', branch: status.branch })

@@ -25,8 +25,6 @@ const notes = async (thread: string) => (JSON.parse(await t.daemon!.transcript(t
 /** How many of the notices a thread was told have `text` in them. */
 const told = async (thread: string, text: string) => (await notes(thread)).filter((n) => n.text.includes(text)).length
 
-/** What mac's main is called in box's checkout. */
-const MIRROR = `${hostname().split('.')[0]!.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')}/main`
 
 /** A bash call committing `file` in the lane's worktree, as a lane does its work. */
 const commitIn = (file: string) => callTool('bash', { command: `echo ${file} > ${file} && git add ${file} && git -c user.email=t@t -c user.name=t commit -qm ${file}` })
@@ -64,6 +62,8 @@ const machineOf = async (id: string) => {
   return value.find((m) => m.id === id)!
 }
 const macId = async () => (await machineOf('local')).machine!.id
+/** What mac's main is called in box's checkout: by mac's daemon id, whatever mac is named. */
+const mirror = async () => `refs/superego/mirrors/${await macId()}/main`
 
 it("starts a lane there for the lead, in a worktree from mac's main, and wakes the lead once when it finishes", async () => {
   await t.upWithBox({ tickMs: 100 }, [
@@ -75,7 +75,7 @@ it("starts a lane there for the lead, in a worktree from mac's main, and wakes t
   const unpushed = commit(here, 'unpushed.md')
   const lead = await t.daemon!.thread('Fix the dates there', { cwd: here, title: 'Lead' })
   const calls = await t.daemon!.toolCalls(lead.id)
-  expect(calls[0]!.result!.text).toMatch(new RegExp(`^Started "Dates" \\(thread \\d+ on box\\) \\(id \\d+\\)\\. Its worktree starts from ${MIRROR}, .* 1 of 4 lanes at work on box\\.$`))
+  expect(calls[0]!.result!.text).toMatch(new RegExp(`^Started "Dates" \\(thread \\d+ on box\\) \\(id \\d+\\)\\. Its worktree starts from ${await mirror()}, .* 1 of 4 lanes at work on box\\.$`))
 
   const [lane] = await boxLanes()
   expect(lane!.parentAt).toEqual({ machine: await macId(), thread: lead.id })
@@ -86,7 +86,7 @@ it("starts a lane there for the lead, in a worktree from mac's main, and wakes t
   expect(existsSync(join(tree.path, 'unpushed.md'))).toBe(true)
   // Its brief says how it lands: onto the mirror, never merging or pushing.
   const brief = await t.box!.transcript(lane!.id)
-  expect(brief).toContain(`rebase onto \`${MIRROR}\``)
+  expect(brief).toContain(`rebase onto \`${await mirror()}\``)
   expect(brief).toContain('Never merge into main and never push')
 
   const report = `"Dates" (thread ${lane!.id} on box) finished.\n\nDates fixed.`
@@ -123,6 +123,31 @@ it('wakes the lead once when a lane there fails, and once when it asks something
   await ticks(5)
   expect(await told(lead.id, asked)).toBe(1)
   expect(await told(lead.id, 'errored (')).toBe(1)
+}, 30_000)
+
+it("stops reporting a lane there once the user takes it over there, saying so once", async () => {
+  await t.upWithBox({ tickMs: 100 }, [
+    callTool('lane_start', { prompt: 'Fix the dates', title: 'Dates', machine: 'box' }), say('Started.'),
+    say('Noted.'), say('Fine.'), say('More than asked.'),
+  ], [say('Dates fixed.'), say('zz-mine')])
+  const { here } = await project()
+  const lead = await t.daemon!.thread('Fix the dates there', { cwd: here, title: 'Lead' })
+  await t.daemon!.until(async () => (await told(lead.id, 'finished.')) > 0, 'the lead told it finished')
+  await t.daemon!.idle(lead.id)
+  const [lane] = await boxLanes()
+  // Claimed by the lead as it reads it: quiet there.
+  expect((await t.box!.info(lane!.id)).quiet).toBe(true)
+
+  // The user writes to it there: theirs, its answer not the lead's business.
+  await t.box!.send(lane!.id, 'Mine now')
+  await t.box!.idle(lane!.id)
+  const taken = `"Dates" (thread ${lane!.id} on box) is the user's now (they wrote to it on box): it isn't reported to you any more.`
+  await t.daemon!.until(async () => (await told(lead.id, taken)) > 0, 'the lead told it was taken over')
+  await t.daemon!.idle(lead.id)
+  await ticks(5)
+  expect(await told(lead.id, taken)).toBe(1)
+  expect(await told(lead.id, 'finished.')).toBe(1)
+  expect((await t.box!.info(lane!.id)).quiet).toBeUndefined()
 }, 30_000)
 
 it("hears a lane there change at once, not on the tick's interval", async () => {
@@ -257,7 +282,7 @@ it('lands a lane there by fast-forwarding main here, and archiving it cleans up 
   expect(await result(lead.id)).toBe(`Landed "A" (thread 2 on box): main ${before.slice(0, 8)} → ${tip.slice(0, 8)}, 1 commit from ${tree.branch}. lane_archive it when you're done with it.`)
   expect(git(here, 'rev-parse', 'HEAD').trim()).toBe(tip)
   expect(git(here, 'status', '--porcelain').trim()).toBe('')
-  expect(git(there, 'rev-parse', MIRROR).trim()).toBe(tip)
+  expect(git(there, 'rev-parse', await mirror()).trim()).toBe(tip)
   expect(git(here, 'for-each-ref', 'refs/superego').trim()).toBe('')
   expect(await t.box!.call('worktrees.status', { thread: a!.id })).toMatchObject({ merged: true, tip })
 
@@ -286,13 +311,13 @@ it('sends a lane there whose branch main moved past back to rebase onto the mirr
   const moved = commit(here, 'moved.md')
   await t.daemon!.send(lead.id, 'Land B')
   expect(await result(lead.id)).toBe(`Not landed: main (${moved.slice(0, 8)}) has moved past where "B" (thread 2 on box)'s ${tree.branch} left it. ` +
-    `Sent it back to rebase onto ${MIRROR}; land it again once it reports.`)
+    `Sent it back to rebase onto ${await mirror()}; land it again once it reports.`)
   expect(git(here, 'rev-parse', 'HEAD').trim()).toBe(moved)
   expect(git(here, 'for-each-ref', 'refs/superego').trim()).toBe('')
   // The mirror there is main as it is now, for the lane to rebase onto; it's told so, and works on it.
-  expect(git(there, 'rev-parse', MIRROR).trim()).toBe(moved)
+  expect(git(there, 'rev-parse', await mirror()).trim()).toBe(moved)
   await t.box!.until(async () => (await t.box!.transcript(b!.id)).includes('Rebased.'), 'B told to rebase')
-  expect(await t.box!.transcript(b!.id)).toContain(`Rebase ${tree.branch} onto \`${MIRROR}\` (just updated), run the checks again, commit, and report.`)
+  expect(await t.box!.transcript(b!.id)).toContain(`Rebase ${tree.branch} onto \`${await mirror()}\` (just updated), run the checks again, commit, and report.`)
 }, 30_000)
 
 it('keeps the lane cap for each machine: a full machine queues its lanes, another still starts them', async () => {
@@ -405,10 +430,10 @@ it('starts a lane there always in a worktree from the mirror, with its landing b
   await t.daemon!.send(lead.id, 'With a worktree, then')
   const [refused, started] = (await t.daemon!.toolCalls(lead.id)).map((c) => c.result?.text ?? '')
   expect(refused).toContain('A lane on box always works in a worktree there')
-  expect(started).toContain(`Its worktree starts from ${MIRROR}`)
+  expect(started).toContain(`Its worktree starts from ${await mirror()}`)
   const [lane] = await boxLanes()
-  expect((lane!.facts!.worktrees as Worktree).onto).toBe(`refs/remotes/${MIRROR}`)
-  expect(await t.box!.transcript(lane!.id)).toContain(`rebase onto \`${MIRROR}\``)
+  expect((lane!.facts!.worktrees as Worktree).onto).toBe(await mirror())
+  expect(await t.box!.transcript(lane!.id)).toContain(`rebase onto \`${await mirror()}\``)
 }, 30_000)
 
 it("tells the lead once of a lane archived there with its work not landed, naming its branch, and keeps it; one with nothing to land is let go", async () => {

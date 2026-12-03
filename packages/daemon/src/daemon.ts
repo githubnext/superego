@@ -155,14 +155,14 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const listeners = new Set<() => void>()
   let queued = false
   const self = { id: await machineId(options.dataDir), hostname: hostname() }
-  // What this machine calls itself to others (a lead's lanes elsewhere rebase onto `<name>/main`): its hostname, which
-  // may mean nothing (a managed Mac's serial), unless it's named.
+  // What this machine calls itself to others (a lead's lanes elsewhere name it): its hostname, which may mean nothing (a
+  // managed Mac's serial), unless it's named.
   const shortHost = self.hostname.split('.')[0]!
   settings.register({
     id: 'machine', title: 'This machine', order: 84,
     settings: [{
       key: MACHINE_NAME, title: 'Name', default: '', type: { type: 'string', placeholder: shortHost },
-      description: "What this machine calls itself to the others: a lead's lanes on another machine rebase onto <name>/main. Empty: its hostname.",
+      description: "What this machine calls itself to the others: what a lead here tells its lanes on another machine, say. Empty: its hostname.",
     }],
   })
   const host: Host = {
@@ -244,6 +244,13 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     keepsRunning: kept(),
   }), host.router)
   daemonLife.add(() => relay.close())
+  // Renamed: windows hear this machine's new name as they hear the others' changes.
+  let named = host.machineName()
+  daemonLife.add(settings.onChange(() => {
+    if (host.machineName() === named) return
+    named = host.machineName()
+    relay.changedHere()
+  }))
   const { outsideMayStart } = registerCoreActions(host, { harness, machine, threads, files, relay })
   daemonLife.add(registerProjects(host))
   // This machine's projects kept in step with those of every machine it reaches (project-sync.ts).

@@ -529,8 +529,8 @@ const SOCKET_FILE = 'test-socket'
 
 /**
  * The other test daemons a daemon reaches (`reaches`): each in its `machines.json`, linked through a command that pipes
- * stdio to the socket it listens on now, as `ssh <host> superego connect` would. git reaches their folders as they are,
- * on this computer.
+ * stdio to the socket it listens on now, as `ssh <host> superego connect` would, and said to be reached over ssh. git
+ * reaches their folders as they are, on this computer.
  */
 async function reachFor(dataDir: string, app: AppConfig, reaches: NonNullable<TestDaemonOptions['reaches']>) {
   const store = new MachineStore(dataDir)
@@ -547,7 +547,11 @@ async function reachFor(dataDir: string, app: AppConfig, reaches: NonNullable<Te
     await store.add({ label, via: [process.execPath, splice, join(daemon.dataDir, SOCKET_FILE)].map((word) => `'${word}'`).join(' ') })
   }
   await store.close()
-  return (self: MachineInfo): MachineReach => ({ ...machineHub({ app, dataDir, self }), git: () => ({ url: (path) => path, env: {} }) })
+  // As if over ssh, which git reaches: linked through a command, but git takes their folders as they are.
+  return (self: MachineInfo): MachineReach => {
+    const hub = machineHub({ app, dataDir, self })
+    return { ...hub, list: () => hub.list().map((m) => m.remote ? { ...m, remote: { ...m.remote, ssh: true } } : m), git: () => ({ url: (path) => path, env: {} }) }
+  }
 }
 
 /** Wait until the `count` machines a daemon reaches are linked. */

@@ -237,11 +237,14 @@ import type { ExtensionAbout } from './app.ts'
  * → This machine), which names `machines.git.mirror`'s ref (a rename moves it); a project setting declared again replaces
  * the one before, and `projectSetting` returns how to withdraw it; 'superego' exports Thread reports' wording
  * (`describeReport`, `reportExcerpt`).
+ * 5.67: `machines.git.mirror` writes `refs/superego/mirrors/<this daemon's id>/main` (`GitMirror.ref`, its `name` gone):
+ * renaming this machine no longer moves it, and no machine's name can collide with a remote's or another machine's;
+ * `machines.git.fetch` fetches into a ref of each fetch's own.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.66.0'
+export const EXTENSION_API = '5.67.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

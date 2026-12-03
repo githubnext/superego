@@ -66,8 +66,10 @@ archiving does it, is the method `worktrees.status` (`WorktreeStatus`; null for 
 <!-- check: daemon; declare const id: string; type WorktreeStatus = import('superego').WorktreeStatus -->
 ```ts
 const status = await superego.call('worktrees.status', { thread: id }) as WorktreeStatus | null
-// { branch, path, removed, merged, ahead, tip?, changes: { files: [{ path, added, removed }], added, removed, more? } }
+// { branch, path, removed, merged, ahead, tip?, problem?, changes: { files: [{ path, added, removed }], added, removed, more? } }
 ```
 
 Started from a ref, that ref stands for its main branch: what it's `ahead` of and `merged` into (a lead's main mirrored
-from another machine, `mac/main`: [machines](machines.md#git-between-the-checkouts)). `tip` is its branch's newest commit.
+from another machine: [machines](machines.md#git-between-the-checkouts)). For good: gone since, the status says so in
+`problem` (Worktrees 1.4), `ahead` 0 and `merged` false, never measured against another branch. `tip` is its branch's
+newest commit.

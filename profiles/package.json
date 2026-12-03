@@ -13,6 +13,7 @@
     "@superego/agent-ui": "workspace:*",
     "@superego/mentions": "workspace:*",
     "@superego/suggestions": "workspace:*",
+    "@superego/thread-reports": "workspace:*",
     "@superego/thread-tools": "workspace:*",
     "@superego/worktrees": "workspace:*",
     "@types/node": "^24",

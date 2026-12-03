@@ -205,6 +205,39 @@ describe('git over ssh', () => {
     expect(words).toEqual(['ssh', ...linkArgs(control)])
   })
 
+  it('reaches a target scp\'s way can\'t hold (a port, an IPv6 address) by an ssh:// URL, the folder as it is there', () => {
+    // git, run for real, with an ssh that says what git asked of it and fails.
+    const dir = mkdtempSync(join(tmpdir(), 'superego-git-ssh-'))
+    try {
+      const bin = join(dir, 'bin')
+      mkdirSync(bin)
+      writeFileSync(join(bin, 'ssh'), '#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done > "$ASKED"\nexit 1\n')
+      chmodSync(join(bin, 'ssh'), 0o755)
+      execFileSync('git', ['init', '-q', join(dir, 'repo')])
+      const folder = "/home/me/my app's 100%"
+      const asked = (target: string) => {
+        const git = gitOverSsh(target)
+        const file = join(dir, 'asked')
+        try {
+          execFileSync('git', ['-C', join(dir, 'repo'), 'ls-remote', git.url(folder)], { stdio: 'ignore', env: { ...process.env, ...git.env, PATH: `${bin}:${process.env.PATH}`, ASKED: file } })
+        } catch {
+          // The made-up ssh fails, as it should: what it was asked is what's checked.
+        }
+        const words = readFileSync(join(dir, 'asked'), 'utf8').trimEnd().split('\n')
+        return words.slice(words.findIndex((w) => w === 'BatchMode=yes') + 1).filter((w) => !w.startsWith('ServerAlive') && w !== '-o' && w !== 'SendEnv=GIT_PROTOCOL')
+      }
+      const upload = `git-upload-pack '/home/me/my app'\\''s 100%'`
+      expect(asked('me@box')).toEqual(['me@box', upload])
+      expect(asked('ssh://me@box:2222')).toEqual(['-p', '2222', 'me@box', upload])
+      expect(asked('ssh://box/')).toEqual(['box', upload])
+      expect(asked('::1')).toEqual(['::1', upload])
+      expect(asked('me@fe80::1')).toEqual(['me@fe80::1', upload])
+      expect(asked('me@[::1]')).toEqual(['me@::1', upload])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("is the hub's for a machine reached over ssh, on its login; none for one reached through a command", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'superego-hub-git-'))
     try {

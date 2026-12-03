@@ -91,7 +91,7 @@ function aboutOf(about: ExtensionAbout): ExtensionAbout {
 /** The extension host: made before the profile host and the threads, which it reaches as they're needed (`later`). */
 export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages }) {
   /** git between this machine's checkouts and another's (`machines.git`). */
-  const machineGits = machineGit({ relay: later.relay, projects: host.projects, self: { hostname: host.machine.hostname, name: host.machineName }, dataDir: host.options.dataDir })
+  const machineGits = machineGit({ relay: later.relay, projects: host.projects, self: { id: host.machine.id } })
   const { options, settings, router, registry, values, changed } = host
   const partsLimit = options.agentPartsLimit ?? 5_000
   const mentionLimit = options.mentionLimit ?? 2_000
@@ -1011,7 +1011,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           const told = life.guard(`threads of ${machine}`, (threads: ThreadInfo[] | null) => {
             try { listener(threads) } catch (error) { reportProblem(extension.name, `watchThreads' listener failed: ${error instanceof Error ? error.message : String(error)}`) }
           })
-          let stop: (() => void) | undefined = later.relay().watchThreads(machine, told)
+          // A watch that won't open while the machine is up is the extension's problem too, said as it's tried again.
+          const label = () => later.relay().entries().find((m) => m.id === machine)?.label ?? machine
+          let stop: (() => void) | undefined = later.relay().watchThreads(machine, told, {
+            failed: (error) => reportProblem(extension.name, `Watching ${label()}'s threads failed, so changes there are heard late; it's tried again while ${label()} is connected: ${error instanceof Error ? error.message : String(error)}`),
+          })
           const end = () => { stop?.(); stop = undefined; threadWatches.delete(end) }
           threadWatches.add(end)
           return end

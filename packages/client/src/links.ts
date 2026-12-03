@@ -2,8 +2,9 @@
 // restarted as its route changes. Identity is not the route: the first daemon to answer at a target is remembered, and
 // later a different one there is refused until the user trusts it; one machine reached two ways is refused too. The
 // app's main process keeps one set, and so does a daemon that reaches the others (see hub.ts).
-import { RpcError, type AppConfig, type RpcPeer } from '@superego/protocol'
-import { checkIdentity } from './identity.ts'
+import { hostname } from 'node:os'
+import type { AppConfig, RpcPeer } from '@superego/protocol'
+import { checkIdentity, checkNotSelf } from './identity.ts'
 import { Link, type LinkOptions } from './link.ts'
 import type { MachineStore } from './machines.ts'
 import { routeOf, type MachineConfig, type MachineEntry } from './shared.ts'
@@ -116,7 +117,7 @@ export class MachineLinks {
       onEvent: (method, params) => { if (this.#links.get(config.id) === link) this.#options.onEvent(config.id, method, params) },
       verify: (hello) => {
         const target = config.via ? 'that command' : config.target
-        if (self && hello.machine.id === self) throw new RpcError('duplicate_machine', `${target} reaches this machine itself, which doesn't link to itself`)
+        if (self) checkNotSelf(hello, { id: self, hostname: hostname() }, target)
         const current = store.get(config.id)
         const connected = [
           ...(this.#options.others?.() ?? []),

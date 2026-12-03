@@ -296,33 +296,44 @@ it("starts a worktree from a ref asked for (another machine's main, mirrored), w
     execFileSync('git', ['-C', path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', file])
     return execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   }
-  // The lead's main as a mirror leaves it: a remote-tracking ref a commit ahead of this checkout's own main.
+  // The lead's main as a mirror leaves it: a ref of its own a commit ahead of this checkout's own main.
+  const mirror = 'refs/superego/mirrors/d1/main'
   const own = git('rev-parse', 'HEAD')
   git('checkout', '-q', '-b', 'elsewhere')
   const lead = commit(dir, 'lead.md')
   git('checkout', '-q', '-')
-  git('update-ref', 'refs/remotes/mac/main', lead)
+  git('update-ref', mirror, lead)
   git('branch', '-q', '-D', 'elsewhere')
   const daemon = await open()
   const status = (thread: string) => daemon.call<WorktreeStatus>(STATUS, { thread })
 
-  const lane = await start(daemon, { cwd: dir, title: 'Lane', options: { worktrees: { base: 'mac/main' } } })
+  const lane = await start(daemon, { cwd: dir, title: 'Lane', options: { worktrees: { base: mirror } } })
   const tree = treeOf(lane)!
-  expect(tree).toMatchObject({ base: lead, onto: 'mac/main' })
+  expect(tree).toMatchObject({ base: lead, onto: mirror })
   expect(existsSync(join(tree.path, 'lead.md'))).toBe(true)
   // Ahead of, and merged into, the ref it started from: not this checkout's main, which it's ahead of by the lead's commit too.
   expect(await status(lane.id)).toMatchObject({ tip: lead, ahead: 0, merged: false })
   const done = commit(tree.path, 'lane.md')
   expect(await status(lane.id)).toMatchObject({ tip: done, ahead: 1, merged: false, changes: { files: [{ path: 'lane.md', added: 1, removed: 0 }] } })
   // Landed on the lead's machine, and mirrored back: merged.
-  git('update-ref', 'refs/remotes/mac/main', done)
+  git('update-ref', mirror, done)
   expect(await status(lane.id)).toMatchObject({ tip: done, ahead: 0, merged: true })
   expect(git('rev-parse', 'HEAD')).toBe(own)
+  expect((await status(lane.id)).problem).toBeUndefined()
+
+  // The ref it started from gone: said, and never measured against this checkout's main instead, which has its work.
+  const more = commit(tree.path, 'more.md')
+  git('update-ref', '-d', mirror)
+  git('merge', '-q', '--ff-only', more)
+  expect(await status(lane.id)).toMatchObject({ tip: more, ahead: 0, merged: false, problem: `${mirror}, which it started from, is gone from ${tree.root}: what it's ahead of and whether it's merged can't be told` })
+  // Archived meanwhile: its branch kept, not taken for merged.
+  expect((await archive(daemon, lane.id)).notes.worktrees).toContain(`branch ${tree.branch} kept: not merged`)
+  expect(git('branch', '--list', tree.branch)).toContain(tree.branch)
 
   // A ref that isn't there: refused, never started from HEAD instead; nothing left behind.
   await expect(start(daemon, { cwd: dir, title: 'Nowhere', options: { worktrees: { base: 'nowhere/main' } } })).rejects.toThrow(/No nowhere\/main in/)
   await expect(start(daemon, { cwd: dir, title: 'Dash', options: { worktrees: { base: '--orphan' } } })).rejects.toThrow(/No --orphan in/)
-  expect((await listed(daemon)).map((t) => t.title)).toEqual(['Lane'])
+  expect((await listed(daemon)).map((t) => t.title)).toEqual([])
   await daemon.close()
 })
 
