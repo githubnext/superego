@@ -252,7 +252,7 @@ function Found({ query, found, archived, where }: { query: string; found: Match[
         </div>
       )}
       {archived?.failed.map(({ machine, message }) => (
-        <div key={machine.id} className="threads__empty threads-archived__error" role="alert">Couldn’t search {machine.label}’s archived threads: {message}</div>
+        <div key={machine.id} className="threads__empty threads-archived__error superego-selectable" role="alert">Couldn’t search {machine.label}’s archived threads: {message}</div>
       ))}
       {found.length === 0 && (archived
         ? <div className="threads-found__none" role="status"><strong>No Results for “{query.trim()}”</strong>Check the spelling or try a new search.</div>
@@ -524,9 +524,9 @@ function Archived({ machines, live }: { machines: MachineEntry[]; live: Project[
         {open && archived && <em>{archived.total}</em>}
       </button>
       {open && failed.map(({ machine, error }) => (
-        <div key={machine.id} className="threads__empty threads-archived__error" role="alert">Couldn’t list {machine.label}’s archived threads: {error}</div>
+        <div key={machine.id} className="threads__empty threads-archived__error superego-selectable" role="alert">Couldn’t list {machine.label}’s archived threads: {error}</div>
       ))}
-      {open && searchFailed && <div className="threads__empty threads-archived__error" role="alert">Couldn’t search the archived threads: {searchFailed}</div>}
+      {open && searchFailed && <div className="threads__empty threads-archived__error superego-selectable" role="alert">Couldn’t search the archived threads: {searchFailed}</div>}
       {open && (archived?.threads.length === 0
         ? !failed.length && <div className="threads__empty">Nothing archived.</div>
         : (
