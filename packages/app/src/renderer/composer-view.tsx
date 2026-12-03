@@ -11,7 +11,7 @@ import { sentWithIn, shownPanes } from './lookups.ts'
 import { Slot } from './placement.tsx'
 import { Answering } from './asks.tsx'
 import { NoModel } from './Setup.tsx'
-import { ctrlDigit } from '../shared/shortcuts.ts'
+import { choiceDigit } from '../shared/shortcuts.ts'
 import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
@@ -285,12 +285,12 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     }
   }
   sendRef.current = send
-  // ⌃1–⌃9 send that offer, wherever the focus is in this thread's view (its column and the panes beside it).
+  // ⌃1–⌃9 (Alt+1–9 off macOS: choiceKeys) send that offer, wherever the focus is in this thread's view (its column and the panes beside it).
   const numbered = offering ? offers.messages : undefined
   useEffect(() => {
     if (!numbered) return
     const onKey = (event: globalThis.KeyboardEvent) => {
-      const digit = ctrlDigit(event)
+      const digit = choiceDigit(event)
       const message = digit === undefined ? undefined : numbered[digit - 1]
       if (!message || event.defaultPrevented || event.repeat) return
       const view = input.current?.closest('.panes') ?? input.current?.closest('.thread')

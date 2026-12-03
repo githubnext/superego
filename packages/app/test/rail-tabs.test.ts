@@ -1,9 +1,9 @@
 // The rail's buttons in the user's order, new ones at the end; ⌘1–⌘9 go to them as they stand, through actions the keymap
 // can rebind.
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineApp } from '@superego/protocol'
 import { coreActions, type WindowContext } from '../src/renderer/actions.tsx'
-import { conflicts } from '../src/shared/shortcuts.ts'
+import { bindings, conflicts } from '../src/shared/shortcuts.ts'
 import { moveBefore, RAIL_TABS, railItems, railTabs, tabAction, withNewAtEnd, type RailTab } from '../src/renderer/rail-tabs.ts'
 
 const app = defineApp({ name: 'superego', id: 'superego' })
@@ -14,7 +14,13 @@ describe("the rail's tabs", () => {
   it('are ⌘1 to ⌘9, an action each, with no clash among the shell\'s own shortcuts', () => {
     expect(Array.from({ length: RAIL_TABS }, (_, i) => tabsAction(i + 1).keys)).toEqual(['mod+1', 'mod+2', 'mod+3', 'mod+4', 'mod+5', 'mod+6', 'mod+7', 'mod+8', 'mod+9'])
     expect(tabsAction(1).title).toBe('Go to rail tab 1')
-    expect(conflicts(actions, undefined)).toEqual(new Map())
+  })
+
+  // Off macOS ⌃ is the command key: the shell's ⌃ shortcuts (⌃I, ⌃T) give way to its mod ones there, never two on a key.
+  afterEach(() => { vi.unstubAllGlobals() })
+  it.each(['MacIntel', 'Win32', 'Linux x86_64'])('leave no two of the shell\'s own shortcuts on one key, on %s', (platform) => {
+    vi.stubGlobal('navigator', { platform })
+    expect(conflicts(bindings(actions, undefined))).toEqual(new Map())
   })
 
   it('stand in the user\'s order, the rail\'s views and the sidebars together; the rest after, as the layout puts them', () => {

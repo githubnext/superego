@@ -8,7 +8,7 @@
 // the ask fails, nothing on a machine whose suggestions are from before openers.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  call, defineUiExtension, has, keyLabel, useAllProjects, useAllThreads, useAppSetting, useComposer, useMachines, useValue, type Composer,
+  call, choiceKeys, defineUiExtension, has, keyLabel, useAllProjects, useAllThreads, useAppSetting, useComposer, useMachines, useValue, type Composer,
   type MachineEntry, type ThreadDraft,
 } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
@@ -82,8 +82,8 @@ function Chip({ suggestion: { text, skill }, index, picked = false, composer }: 
     <ContextMenu.Root>
       <ContextMenu.Trigger>
         <button type="button" className={`suggestions__item ${picked ? 'is-picked' : ''}`} title={skill?.description ?? (text === ARCHIVE ? 'Archive this thread' : text === CLEAR ? 'Start over in a new thread like this one, and archive this one' : undefined)}
-          aria-keyshortcuts={keyed ? `Control+${index + 1}` : undefined} onClick={() => composer.send(text)}>
-          {keyed && <span className="suggestions__key" aria-hidden>{keyLabel(`ctrl+${index + 1}`)}</span>}
+          aria-keyshortcuts={keyed ? (choiceKeys(index + 1).startsWith('ctrl+') ? 'Control' : 'Alt') + `+${index + 1}` : undefined} onClick={() => composer.send(text)}>
+          {keyed && <span className="suggestions__key" aria-hidden>{keyLabel(choiceKeys(index + 1))}</span>}
           {skill
             ? <><span className="suggestions__skill" aria-label={`$${skill.name}`}><SparkleIcon size={12} weight="fill" aria-hidden />{skill.name}</span>{text.slice(skill.name.length + 1)}</>
             : text === ARCHIVE

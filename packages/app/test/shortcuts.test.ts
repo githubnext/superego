@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bound, conflicts, ctrlDigit, keyLabel, normalize, safe, shortcutOf } from '../src/shared/shortcuts.ts'
+import { bindings, choiceDigit, choiceKeys, claimed, conflicts, keyLabel, normalize, safe, shortcutOf, yields } from '../src/shared/shortcuts.ts'
 
 const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
   ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods })
@@ -43,19 +43,35 @@ describe.each([['MacIntel', true], ['Win32', false]])('shortcuts on %s', (platfo
   })
 })
 
-describe('ctrl digits', () => {
+describe.each([['MacIntel', true], ['Linux x86_64', false]])('choice keys on %s', (platform, mac) => {
   const press = (code: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
     ({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods })
+  // ⌃ on macOS; Alt elsewhere, where Ctrl+1–9 are mod's (the rail's tabs).
+  const own = mac ? { ctrlKey: true } : { altKey: true }
+  const other = mac ? { altKey: true } : { ctrlKey: true }
 
-  it('reads ⌃1–⌃9 by the key’s place, and nothing else', () => {
-    expect(ctrlDigit(press('Digit1', { ctrlKey: true }))).toBe(1)
-    expect(ctrlDigit(press('Digit9', { ctrlKey: true }))).toBe(9)
-    expect(ctrlDigit(press('Digit0', { ctrlKey: true }))).toBeUndefined()
-    expect(ctrlDigit(press('Numpad1', { ctrlKey: true }))).toBeUndefined()
-    expect(ctrlDigit(press('Digit1'))).toBeUndefined()
-    expect(ctrlDigit(press('Digit1', { ctrlKey: true, metaKey: true }))).toBeUndefined()
-    expect(ctrlDigit(press('Digit1', { ctrlKey: true, shiftKey: true }))).toBeUndefined()
-    expect(ctrlDigit(press('Digit1', { ctrlKey: true, altKey: true }))).toBeUndefined()
+  it('spells and labels them the platform’s way', () => {
+    vi.stubGlobal('navigator', { platform })
+    expect(choiceKeys(3)).toBe(mac ? 'ctrl+3' : 'alt+3')
+    expect(choiceKeys(3, { beside: true })).toBe(mac ? 'mod+ctrl+3' : 'mod+alt+3')
+    expect(keyLabel(choiceKeys(1))).toBe(mac ? '⌃1' : 'Alt+1')
+  })
+
+  it('reads one by the key’s place, and nothing else', () => {
+    vi.stubGlobal('navigator', { platform })
+    expect(choiceDigit(press('Digit1', own))).toBe(1)
+    expect(choiceDigit(press('Digit9', own))).toBe(9)
+    expect(choiceDigit(press('Digit0', own))).toBeUndefined()
+    expect(choiceDigit(press('Numpad1', own))).toBeUndefined()
+    expect(choiceDigit(press('Digit1'))).toBeUndefined()
+    expect(choiceDigit(press('Digit1', other))).toBeUndefined()
+    expect(choiceDigit(press('Digit1', { ...own, shiftKey: true }))).toBeUndefined()
+    expect(choiceDigit(press('Digit1', { ...own, metaKey: true, ctrlKey: true }))).toBeUndefined()
+    expect(choiceDigit(press('Digit2', { ...own, ...(mac ? { metaKey: true } : { ctrlKey: true }) }), { beside: true })).toBe(2)
+    // A browser's event, whose fields are its prototype's getters, not its own.
+    const event = Object.create(Object.fromEntries(Object.entries(press('Digit4', own)).map(([k, v]) => [k, v])))
+    expect(Object.keys(event)).toEqual([])
+    expect(choiceDigit(event)).toBe(4)
   })
 })
 
@@ -64,16 +80,36 @@ describe('keymaps', () => {
 
   it('takes the user’s shortcut over the action’s own, and null for none', () => {
     vi.stubGlobal('navigator', { platform: 'MacIntel' })
-    expect(bound(actions[0]!, undefined)).toBe('mod+k')
-    expect(bound(actions[0]!, { 'a.one': 'mod+shift+K' })).toBe('mod+shift+k')
-    expect(bound(actions[0]!, { 'a.one': null })).toBeUndefined()
-    expect(bound(actions[2]!, { 'a.three': 'cmd+3' })).toBe('mod+3')
+    expect(bindings(actions, undefined)).toEqual(new Map([['a.one', 'mod+k'], ['a.two', 'mod+i']]))
+    expect(bindings(actions, { 'a.one': 'mod+shift+K' }).get('a.one')).toBe('mod+shift+k')
+    expect(bindings(actions, { 'a.one': null }).has('a.one')).toBe(false)
+    expect(bindings(actions, { 'a.three': 'cmd+3' }).get('a.three')).toBe('mod+3')
   })
 
   it('finds shortcuts that two actions share', () => {
     vi.stubGlobal('navigator', { platform: 'MacIntel' })
-    expect(conflicts(actions, undefined).size).toBe(0)
-    expect([...conflicts(actions, { 'a.three': 'cmd+k' })]).toEqual([['mod+k', ['a.one', 'a.three']]])
-    expect(conflicts(actions, { 'a.three': 'cmd+k', 'a.one': null }).size).toBe(0)
+    expect(conflicts(bindings(actions, undefined)).size).toBe(0)
+    expect([...conflicts(bindings(actions, { 'a.three': 'cmd+k' }))]).toEqual([['mod+k', ['a.one', 'a.three']]])
+    expect(conflicts(bindings(actions, { 'a.three': 'cmd+k', 'a.one': null })).size).toBe(0)
+  })
+
+  // Off macOS ⌃ is the command key: an action's own ⌃I (focus the prompt) and another's ⌘I land on one key, Ctrl+I.
+  const both = [{ id: 'details', keys: 'mod+i' }, { id: 'prompt', keys: 'ctrl+i' }, { id: 'down', keys: 'ctrl+d' }]
+  it.each(['MacIntel', 'Win32', 'Linux x86_64'])('binds no two shortcuts to one key on %s', (platform) => {
+    vi.stubGlobal('navigator', { platform })
+    expect(conflicts(bindings(both, undefined))).toEqual(new Map())
+  })
+
+  it('gives an action’s own ⌃ shortcut way to a mod one off macOS, and only there', () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel' })
+    expect(bindings(both, undefined)).toEqual(new Map([['details', 'mod+i'], ['prompt', 'ctrl+i'], ['down', 'ctrl+d']]))
+    vi.stubGlobal('navigator', { platform: 'Win32' })
+    expect(bindings(both, undefined)).toEqual(new Map([['details', 'mod+i'], ['down', 'mod+d']]))
+    expect(yields('ctrl+i', new Set(['mod+i']))).toBe(true)
+    // What a ⌃ key of a view's own (the navigator's ⌃T) gives way to: a mod one, never another ⌃ one.
+    expect(claimed(both, undefined)).toEqual(new Set(['mod+i']))
+    expect(yields('mod+i', new Set(['mod+i']))).toBe(false)
+    // One the user chose is theirs: a clash, said so, not dropped.
+    expect([...conflicts(bindings(both, { prompt: 'ctrl+i' }))]).toEqual([['mod+i', ['details', 'prompt']]])
   })
 })

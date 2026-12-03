@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { session, shell, webContents } from 'electron'
+import { MOD } from '../harness.mjs'
 import { clickInto, home, openRow, pageAt } from './common.mjs'
 
 const listen = (handler) => new Promise((resolve) => { const server = createServer(handler).listen(0, '127.0.0.1', () => resolve(server)) })
@@ -115,7 +116,7 @@ export default async function browser(t) {
   await t.until(`!document.querySelector('.web-view__error') && document.querySelector('.panes__column:has(.web-view) .browser-address__text')?.textContent === ${JSON.stringify(`${appUrl}/`)}`, 'back from the page that failed')
 
   // ⌘L from inside the page is the window's navigator, as anywhere.
-  for (const type of ['keyDown', 'keyUp']) page().sendInputEvent({ type, keyCode: 'l', modifiers: ['meta'] })
+  for (const type of ['keyDown', 'keyUp']) page().sendInputEvent({ type, keyCode: 'l', modifiers: [MOD] })
   await t.until(`Boolean(document.querySelector('.navigator'))`, 'cmd+L in the page opens the navigator')
   t.key('Escape', [])
   await t.until(`!document.querySelector('.navigator')`, 'the navigator closed')
@@ -261,7 +262,7 @@ export default async function browser(t) {
   await t.call('pane.update', { thread, pane: await browserPane(), params: { url: refusingUrl } })
   await t.until(async () => pageAt(refusingUrl)?.isLoading() === false && pageAt(refusingUrl).getTitle() === 'no frames', 'a page that refuses frames, loaded')
   // The window's shortcuts work from inside the page: ⌘W closes its pane, and the page with it.
-  const key = (keyCode) => { for (const type of ['keyDown', 'keyUp']) pageAt(refusingUrl).sendInputEvent({ type, keyCode, modifiers: ['meta'] }) }
+  const key = (keyCode) => { for (const type of ['keyDown', 'keyUp']) pageAt(refusingUrl).sendInputEvent({ type, keyCode, modifiers: [MOD] }) }
   key('w')
   await t.until(`!document.querySelector('.web-view')`, 'cmd+w from inside the page closed its pane')
   await t.until(() => !pageAt(refusingUrl), 'its page closed with its pane')

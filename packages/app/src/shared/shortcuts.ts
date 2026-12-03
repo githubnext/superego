@@ -1,5 +1,6 @@
 // Shortcuts as data. A shortcut is `[mod+][ctrl+][meta+][alt+][shift+]<key>`, with `mod` ⌘ on macOS and Ctrl elsewhere,
-// and the key as the keyboard reports it (`k`, `,`, `\`, `arrowdown`, `space`, `f5`). Actions carry a default; the app
+// and `choice` (spelled, never stored: it's `ctrl` or `alt` once normalized) the key that picks among what's offered by
+// number: ⌃ on macOS, Alt elsewhere, where Ctrl+1–9 are mod's (the rail's tabs). And the key as the keyboard reports it (`k`, `,`, `\`, `arrowdown`, `space`, `f5`). Actions carry a default; the app
 // setting `KEYMAP` (shared/app-settings.ts) holds what the user changed, by action id (`null`: no shortcut).
 import type { ActionInfo } from '@superego/protocol'
 
@@ -14,7 +15,7 @@ export function normalize(keys: string): string {
   const parts = keys.toLowerCase().split('+')
   // `mod++` is mod and the plus key.
   const key = parts.at(-1) === '' && parts.at(-2) === '' ? (parts.splice(-2), '+') : parts.pop()!
-  const set = new Set(parts.map((p) => p === 'cmd' || p === 'command' ? 'meta' : p === 'control' ? 'ctrl' : p === 'option' ? 'alt' : p))
+  const set = new Set(parts.map((p) => p === 'cmd' || p === 'command' ? 'meta' : p === 'control' ? 'ctrl' : p === 'option' ? 'alt' : p === 'choice' ? (mac() ? 'ctrl' : 'alt') : p))
   if (mac() ? set.delete('meta') : set.delete('ctrl')) set.add('mod')
   return [...MODIFIERS.filter((m) => set.has(m)), key === ' ' ? 'space' : key].join('+')
 }
@@ -34,10 +35,19 @@ export function shortcutOf(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlK
   return normalize([...parts, key].join('+'))
 }
 
-/** ⌃1–⌃9 (⌃ on every platform, alone): the digit, by the key's place, as ⌃ may change what the key types. */
-export function ctrlDigit(event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): number | undefined {
-  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return undefined
-  return /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : undefined
+/** The choice key for `n` (1–9): ⌃n on macOS, Alt+n elsewhere (see the top of this file), with `mod` too for `beside`. */
+export const choiceKeys = (n: number, { beside = false }: { beside?: boolean } = {}) => normalize(`${beside ? 'mod+' : ''}choice+${n}`)
+
+/**
+ * A choice key pressed (`choiceKeys`): its digit, by the key's place, as ⌃ or Alt may change what the key types; with
+ * `beside`, held with `mod` too (⌃⌘1, Ctrl+Alt+1), which only a caller that offers it asks for.
+ */
+export function choiceDigit(event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>, { beside = false }: { beside?: boolean } = {}): number | undefined {
+  const digit = /^Digit([1-9])$/.exec(event.code)?.[1]
+  if (!digit) return undefined
+  // Its modifiers read one by one: a DOM event's are its prototype's, which spreading it leaves behind.
+  const { metaKey, ctrlKey, altKey, shiftKey } = event
+  return shortcutOf({ key: digit, metaKey, ctrlKey, altKey, shiftKey }) === choiceKeys(Number(digit), { beside }) ? Number(digit) : undefined
 }
 
 /** Whether a shortcut leaves plain typing alone: it has a modifier other than shift, or is a function or navigation key. */
@@ -59,18 +69,54 @@ export function keyLabel(keys: string): string {
   return [...parts.map((p) => ({ mod: 'Ctrl', ctrl: 'Ctrl', meta: 'Win', alt: 'Alt', shift: 'Shift' })[p]!), name].join('+')
 }
 
-/** An action's shortcut: the user's, else its own. */
-export function bound(action: Pick<ActionInfo, 'id' | 'keys'>, keymap: Keymap | undefined): string | undefined {
-  const keys = keymap && action.id in keymap ? keymap[action.id] : action.keys
-  return keys ? normalize(keys) : undefined
+/**
+ * Whether a shortcut is one of the Mac's ⌃ ones, spelled with `ctrl` and not `mod` (`ctrl+i`). Off macOS ⌃ is the
+ * command key too, so it lands where `mod` with the same key does.
+ */
+function controlOnly(keys: string): boolean {
+  const parts = keys.toLowerCase().split('+').slice(0, -1)
+  return parts.some((p) => p === 'ctrl' || p === 'control') && !parts.some((p) => p === 'mod' || p === 'cmd' || p === 'command' || p === 'meta')
 }
 
-/** The shortcuts that more than one action has, with those actions. */
-export function conflicts(actions: Pick<ActionInfo, 'id' | 'keys'>[], keymap: Keymap | undefined): Map<string, string[]> {
+/**
+ * Whether a ⌃ shortcut of the app's own (an action's default, the navigator's ⌃P) gives way here: off macOS, where it's
+ * a key `taken` (`claimed`: what the window's other shortcuts are bound to) already has, `mod` wins and it isn't bound.
+ */
+export function yields(keys: string, taken: ReadonlySet<string>): boolean {
+  return !mac() && controlOnly(keys) && taken.has(normalize(keys))
+}
+
+/**
+ * Every action's shortcut, by its id: the user's, else its own (none for an action without one). An action's own ⌃
+ * shortcut that lands, off macOS, on another's `mod` one (`ctrl+i` and `mod+i`) gives way to it (`yields`); one the user
+ * chose never does (a clash, `conflicts`).
+ */
+export function bindings(actions: readonly Pick<ActionInfo, 'id' | 'keys'>[], keymap: Keymap | undefined): Map<string, string> {
+  const all = shortcuts(actions, keymap)
+  const taken = claimed(actions, keymap)
+  return new Map(all.filter((b) => !b.weak || !yields(b.keys, taken)).map((b) => [b.id, normalize(b.keys)]))
+}
+
+/**
+ * The keys the window's shortcuts claim over the app's own ⌃ ones (`yields`): every action's but those, the user's
+ * included. Two ⌃ ones on a key (an action's, the navigator's own in its field) stay as on macOS: what has the focus first.
+ */
+export function claimed(actions: readonly Pick<ActionInfo, 'id' | 'keys'>[], keymap: Keymap | undefined): Set<string> {
+  return new Set(shortcuts(actions, keymap).filter((b) => !b.weak).map((b) => normalize(b.keys)))
+}
+
+/** Each action's shortcut as spelled, the user's or its own; `weak`, its own ⌃ one (`controlOnly`). */
+function shortcuts(actions: readonly Pick<ActionInfo, 'id' | 'keys'>[], keymap: Keymap | undefined) {
+  const chosen = (action: Pick<ActionInfo, 'id'>) => Boolean(keymap && action.id in keymap)
+  return actions.flatMap((action) => {
+    const keys = chosen(action) ? keymap![action.id] : action.keys
+    return keys ? [{ id: action.id, keys, weak: !chosen(action) && controlOnly(keys) }] : []
+  })
+}
+
+/** The shortcuts that more than one action is bound to (`bindings`), with those actions. */
+export function conflicts(bound: ReadonlyMap<string, string>): Map<string, string[]> {
   const by = new Map<string, string[]>()
-  for (const action of actions) {
-    const keys = bound(action, keymap)
-    if (keys) by.set(keys, [...by.get(keys) ?? [], action.id])
-  }
+  for (const [id, keys] of bound) by.set(keys, [...by.get(keys) ?? [], id])
   return new Map([...by].filter(([, ids]) => ids.length > 1))
 }

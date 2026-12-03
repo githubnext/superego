@@ -40,7 +40,7 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await until(`document.activeElement?.getAttribute('aria-label') === 'Search Model'`, 'the search field focused')
   t.key('Down', [])
   await until(`document.querySelector('.model-picker__item[data-highlighted]')?.textContent.includes('GPT-6.1 Sol')`, 'GPT-6.1 Sol highlighted')
-  t.key('d', ['meta'])
+  t.key('d', ['mod'])
   await until(`document.querySelectorAll('.model-picker__group:nth-child(2) .model-picker__item').length === 3`, 'one unstarred with ⌘D')
   await t.both('model-menu-unstarred')
   console.log('providers: done')

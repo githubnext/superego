@@ -58,7 +58,7 @@ await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   await close()
 
   // ⌘⇧P: the panes to open beside the thread.
-  t.key('p', ['meta', 'shift'])
+  t.key('p', ['mod', 'shift'])
   await until(`document.activeElement === ${input} && Boolean(document.querySelector('.pane-picker [role=option]'))`, 'the pane picker')
   await t.both('pane-picker')
   await close()

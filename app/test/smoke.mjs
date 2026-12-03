@@ -5,8 +5,13 @@
 // Phase "first" (smoke/*.mjs, in order) starts on a fresh home; phase "reopen" is a fresh app process that must find it
 // all on the same daemon, which outlived the first app; phase "generation" finds a daemon of another protocol generation
 // instead, and restarts it. Run by test/smoke.sh.
+import { app } from 'electron'
 import { openApp } from './harness.mjs'
 import { openNotice } from './smoke/common.mjs'
+
+// A camera and microphone of Chromium's own, so a page asking for them is asked about (permissions.mjs) on a machine
+// with none, where it would be refused before anyone is asked. Whether it's allowed is still the app's to ask.
+app.commandLine.appendSwitch('use-fake-device-for-media-stream')
 
 const phase = process.env.SUPEREGO_SMOKE_PHASE ?? 'first'
 const first = ['threads', 'profile', 'images', 'layout', 'panes', 'browser', 'permissions', 'session', 'settings', 'web', 'remote']

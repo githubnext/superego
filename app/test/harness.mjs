@@ -21,6 +21,11 @@ import { join } from 'node:path'
 /** A failure the harness reports: thrown by `until`, `check` and `fail`, and caught by `openApp`. */
 export class Failure extends Error {}
 
+/** The app's `mod` as Electron's input events name it: ⌘ on macOS, Ctrl elsewhere (shared/shortcuts.ts). */
+export const MOD = process.platform === 'darwin' ? 'meta' : 'control'
+/** The app's `choice` (picking the nth of what's offered) as Electron's input events name it: ⌃ on macOS, Alt elsewhere. */
+export const CHOICE = process.platform === 'darwin' ? 'control' : 'alt'
+
 /**
  * What a page has drawn (`rect` of it), as an image. Beside another run, its surface can be away for a moment ("Current
  * display surface not available for capture"), which passes: tried again for a few seconds then. A window never on the
@@ -108,10 +113,15 @@ function driver(contentsOf, name, shotsDir) {
       const got = await run(`[${list.map(([, el]) => `(() => { const el = ${el}; return el ? getComputedStyle(el).userSelect : 'missing' })()`).join(', ')}]`)
       list.forEach(([what, , want], i) => { if (got[i] !== want) throw new Failure(`${name}: ${what}: user-select ${got[i]}, not ${want}`) })
     },
-    /** A key pressed and let go, as the keyboard sends it: `key('k')` is ⌘K; give `[]` for none. */
-    key(keyCode, modifiers = ['meta']) {
-      contents().sendInputEvent({ type: 'keyDown', keyCode, modifiers })
-      contents().sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+    /**
+     * A key pressed and let go, as the keyboard sends it: `key('k')` is the app's mod+K (⌘K on macOS, Ctrl+K elsewhere);
+     * `'mod'` among `modifiers` is that key, `'choice'` the one picking by number (⌃ on macOS, Alt elsewhere); give `[]`
+     * for none.
+     */
+    key(keyCode, modifiers = ['mod']) {
+      const sent = modifiers.map((m) => m === 'mod' ? MOD : m === 'choice' ? CHOICE : m)
+      contents().sendInputEvent({ type: 'keyDown', keyCode, modifiers: sent })
+      contents().sendInputEvent({ type: 'keyUp', keyCode, modifiers: sent })
     },
     /** Text typed where the page has the keyboard, as the keyboard types it (the browser's own editing: its caret brought into view). */
     text: (value) => contents().insertText(value),

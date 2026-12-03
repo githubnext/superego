@@ -7,6 +7,7 @@ import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { defineUiExtension, type Ask } from '../src/renderer/extension-api.ts'
 import { keyMove } from '../src/renderer/asks.tsx'
+import { choiceKeys } from '../src/shared/shortcuts.ts'
 import { useThreadAsks } from '../src/renderer/thread-asks.tsx'
 import { useValue } from '../src/renderer/client.ts'
 import type { Json } from '@superego/protocol'
@@ -75,7 +76,7 @@ it("draws every extension's asks at the thread's end, oldest first, the composer
   await ui!.key('enter')
   await ui!.until(() => said.length === 2, 'said')
   box().focus()
-  await ui!.key('ctrl+3')
+  await ui!.key('choice+3')
   await ui!.until(() => said.length === 3, 'picked by its key')
   expect(said).toEqual([{ by: 'two', id: 'c', how: 'pick 1' }, { by: 'two', id: 'a', how: 'said purple' }, { by: 'two', id: 'a', how: 'pick 2' }])
 })
@@ -150,13 +151,15 @@ it('goes when its extension stops asking', async () => {
   await ui!.until(() => !cards().length && !line() && box().placeholder !== 'Or tell one…', 'gone')
 })
 
-const key = (key: string, more: Partial<{ code: string; ctrlKey: boolean; shiftKey: boolean }> = {}) =>
+const key = (key: string, more: Partial<{ code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }> = {}) =>
   ({ key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more })
+/** The choice key for `n`, as this platform has it (⌃n on macOS, Alt+n elsewhere). */
+const choice = (n: number) => key(String(n), { code: `Digit${n}`, ...choiceKeys(n).startsWith('ctrl+') ? { ctrlKey: true } : { altKey: true } })
 const three = [{}, {}, {}]
 
-it('picks with ⌃digit, and moves a highlight with ↑/↓ while nothing is typed', () => {
-  expect(keyMove(key('2', { code: 'Digit2', ctrlKey: true }), 'typing', undefined, three)).toEqual({ pick: 1 })
-  expect(keyMove(key('5', { code: 'Digit5', ctrlKey: true }), '', undefined, three)).toBeUndefined()
+it('picks with its choice key (⌃digit), and moves a highlight with ↑/↓ while nothing is typed', () => {
+  expect(keyMove(choice(2), 'typing', undefined, three)).toEqual({ pick: 1 })
+  expect(keyMove(choice(5), '', undefined, three)).toBeUndefined()
   expect(keyMove(key('ArrowUp'), '', undefined, three)).toEqual({ active: 2 })
   expect(keyMove(key('ArrowUp'), '', 0, three)).toEqual({ active: 0 })
   expect(keyMove(key('ArrowDown'), '', 1, three)).toEqual({ active: 2 })
@@ -176,7 +179,7 @@ it('lands ↑ on the safe one, and passes a deliberate one by but for its ⌃ ke
   expect(keyMove(key('ArrowUp'), '', 0, approval, 0)).toEqual({ active: 0 })
   expect(keyMove(key('ArrowDown'), '', 0, approval, 0)).toEqual({ active: 1 })
   expect(keyMove(key('ArrowDown'), '', 1, approval, 0)).toEqual({ active: undefined })
-  expect(keyMove(key('3', { code: 'Digit3', ctrlKey: true }), '', undefined, approval, 0)).toEqual({ pick: 2 })
+  expect(keyMove(choice(3), '', undefined, approval, 0)).toEqual({ pick: 2 })
   // Unset, ↑ lands on the nearest it reaches; a deliberate one between is passed by.
   expect(keyMove(key('ArrowUp'), '', undefined, approval)).toEqual({ active: 1 })
   expect(keyMove(key('ArrowDown'), '', 0, [{}, { deliberate: true }, {}])).toEqual({ active: 2 })

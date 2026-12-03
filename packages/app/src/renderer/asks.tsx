@@ -13,7 +13,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import type { Ask, AskOption } from './extension-api.ts'
 import { Contained } from './contained.tsx'
 import { useComposer, useComposerClaim } from './composer-view.tsx'
-import { keyLabel } from './keys.ts'
+import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { Markdown } from './Markdown.tsx'
 import { seenIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry } from './registry.tsx'
 
@@ -23,7 +23,7 @@ type Key = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey'
 export type KeyMove = { pick: number } | { active: number | undefined } | undefined
 
 /**
- * ⌃1–⌃9 pick that option (by the key's place, as ⌃ may change what it types). With nothing typed, ↑/↓ move a highlight
+ * ⌃1–⌃9 (Alt+1–9 off macOS: `choiceKeys`) pick that option, by the key's place. With nothing typed, ↑/↓ move a highlight
  * through the options above the box (↑ from the box to `safe`, else the nearest; ↓ past the last back to it), ⏎ picks
  * it, esc drops it. A `deliberate` option (Always allow …) is passed by: it's ⌃ or a click, never ↑⏎ out of the habit
  * of recalling the last message.
@@ -31,10 +31,8 @@ export type KeyMove = { pick: number } | { active: number | undefined } | undefi
 export function keyMove(event: Key, text: string, active: number | undefined, options: readonly Pick<AskOption, 'deliberate'>[], safe?: number): KeyMove {
   const count = options.length
   if (!count) return undefined
-  if (event.ctrlKey && !event.altKey && !event.metaKey && /^Digit[1-9]$/.test(event.code)) {
-    const index = Number(event.code.slice(5)) - 1
-    return index < count ? { pick: index } : undefined
-  }
+  const digit = choiceDigit(event)
+  if (digit !== undefined) return digit <= count ? { pick: digit - 1 } : undefined
   if (text.trim() || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return undefined
   const reached = options.flatMap((option, index) => option.deliberate ? [] : [index])
   if (!reached.length) return undefined
@@ -252,7 +250,7 @@ function Options({ options, keys, active, picked, busy, pick }: {
         <button key={`${index}:${option.label}`} ref={index === active ? highlighted : undefined} type="button" disabled={answered || busy}
           className={`ask-option ${index === active ? 'is-active' : ''} ${index === picked ? 'is-picked' : ''}`}
           onClick={() => pick?.(index)}>
-          <span className="ask-option__key" aria-hidden>{index === picked ? '✓' : keys && index < 9 ? keyLabel(`ctrl+${index + 1}`) : ''}</span>
+          <span className="ask-option__key" aria-hidden>{index === picked ? '✓' : keys && index < 9 ? keyLabel(choiceKeys(index + 1)) : ''}</span>
           <span className="ask-option__text">
             <span className="ask-option__label">{option.label}</span>
             {option.description && <span className="ask-option__description">{option.description}</span>}

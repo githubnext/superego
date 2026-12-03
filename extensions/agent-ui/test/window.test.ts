@@ -78,7 +78,7 @@ it('takes an answer in words, a number for an option, ⌃1–⌃9, and ↑ then 
   await ui!.key('enter')
   await next('c')
   box().focus()
-  await ui!.key('ctrl+3')
+  await ui!.key('choice+3')
   await next('d')
   // ↑ from the empty box highlights the last option, on the card in the transcript; ⏎ picks it.
   box().focus()

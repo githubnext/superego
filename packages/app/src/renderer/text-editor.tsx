@@ -259,10 +259,13 @@ export function TextEditor({
     const el = scroller.current
     if (!el) return
     const at = through.current
-    const scroll = () => { el.scrollTop = at * (el.scrollHeight - el.clientHeight) }
-    // The editor measures itself once shown.
+    let set = 0
+    const scroll = () => { el.scrollTop = at * (el.scrollHeight - el.clientHeight); set = el.scrollTop }
     scroll()
-    requestAnimationFrame(scroll)
+    // Again once the editor has measured itself, shown: unless it's been scrolled since (a frame can be long in coming,
+    // in a window out of sight), when where it was scrolled to stands.
+    const frame = requestAnimationFrame(() => { if (el.scrollTop === set) scroll() })
+    return () => cancelAnimationFrame(frame)
   }, [rendered])
 
   return (

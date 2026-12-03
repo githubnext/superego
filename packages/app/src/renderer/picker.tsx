@@ -5,7 +5,7 @@
 // the lit row its active descendant, so a screen reader follows along.
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { autoFocusOnOpen, BaseUI, Dialog } from '@superego/ui'
-import { keyLabel } from './keys.ts'
+import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 
 /** An item as a line of the list: a glyph before it, its title, more after it, and its key. */
 export type PickerRow = { key: string; title: ReactNode; glyph?: ReactNode; detail?: ReactNode; keys?: string; className?: string }
@@ -38,16 +38,19 @@ export type PickerProps<T> = {
 }
 
 /** A key pressed in the box, as far as the picker cares. */
-export type PickerKey = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey'>
+export type PickerKey = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
 
 /**
  * What a key does beyond the Autocomplete's own (↑↓ move, ⏎ picks the lit row): ⌃N/⌃P move as ↓/↑ do (`as`), ⌘⏎
- * picks the lit row beside (`lit`), and with `digits` ⌃1–⌃9 (⌃⌘ beside) pick by place, going by the key's place as ⌃
- * may change what it types.
+ * picks the lit row beside (`lit`), and with `digits` the choice keys pick by place: ⌃1–⌃9 (⌃⌘ beside) on macOS,
+ * Alt+1–9 (Ctrl+Alt beside) elsewhere (`choiceKeys`).
  */
 export function pickerKey(event: PickerKey, { digits = false }: { digits?: boolean } = {}):
   { as: 'ArrowDown' | 'ArrowUp' } | { lit: true; beside: true } | { pick: number; beside: boolean } | undefined {
-  if (digits && event.ctrlKey && !event.altKey && /^Digit[1-9]$/.test(event.code)) return { pick: Number(event.code.slice(5)) - 1, beside: event.metaKey }
+  if (digits) {
+    const here = choiceDigit(event), beside = choiceDigit(event, { beside: true })
+    if (here ?? beside) return { pick: (here ?? beside)! - 1, beside: beside !== undefined }
+  }
   if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'n') return { as: 'ArrowDown' }
   if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'p') return { as: 'ArrowUp' }
   if (event.metaKey && event.key === 'Enter') return { lit: true, beside: true }
@@ -85,7 +88,7 @@ export function Picker<T>({ label, placeholder, className = '', items, filter, r
               {run.items.map((item, within) => {
                 const index = runs.slice(0, at).reduce((n, before) => n + before.items.length, 0) + within
                 const line = row(item, { grouped })
-                const keys = line.keys ?? (digits && index < 9 ? `ctrl+${index + 1}` : undefined)
+                const keys = line.keys ?? (digits && index < 9 ? choiceKeys(index + 1) : undefined)
                 return (
                   <BaseUI.Autocomplete.Item key={line.key} value={item} index={index} render={<li />}
                     className={(state) => `${line.className ?? ''} ${state.highlighted ? 'is-active' : ''}`.trim()}

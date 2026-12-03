@@ -240,11 +240,13 @@ import type { ExtensionAbout } from './app.ts'
  * 5.67: `machines.git.mirror` writes `refs/superego/mirrors/<this daemon's id>/main` (`GitMirror.ref`, its `name` gone):
  * renaming this machine no longer moves it, and no machine's name can collide with a remote's or another machine's;
  * `machines.git.fetch` fetches into a ref of each fetch's own.
+ * 5.68: `choiceKeys(n)` (`superego/ui`): the key that picks the nth of what's offered (⌃n on macOS, Alt+n elsewhere),
+ * for `keyLabel`; off macOS an app's own ⌃ shortcut gives way to a `mod` one on the same key.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.67.0'
+export const EXTENSION_API = '5.68.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

@@ -200,7 +200,7 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   await until(`[...document.querySelectorAll('.new-thread .worktrees-check')].length > 0`, 'the new thread dialog')
   await t.both('new-thread')
   // ⌃2: the folder, its list of the folders this machine's threads worked in open under it.
-  t.key('2', ['control'])
+  t.key('2', ['choice'])
   await until(`document.activeElement?.getAttribute('aria-label') === 'Folder' && !!document.querySelector('.folder-field__list')`, 'the folder list')
   await t.both('new-thread-folders')
   t.key('Escape', [])

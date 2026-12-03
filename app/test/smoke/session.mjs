@@ -4,6 +4,7 @@
 import { BrowserWindow, app } from 'electron'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync } from 'node:fs'
+import { MOD } from '../harness.mjs'
 import { clickInto, home, openRow, pageAt, row } from './common.mjs'
 
 export default async function session(t, s) {
@@ -100,7 +101,7 @@ export default async function session(t, s) {
   // ⌘⇧N: another window, starting as a copy of this one; then each goes its own way, and closing it closes only it.
   {
     const main = t.win()
-    t.key('n', ['meta', 'shift'])
+    t.key('n', ['mod', 'shift'])
     const second = await t.until(() => BrowserWindow.getAllWindows().find((w) => w !== main), 'cmd+shift+n to open a window')
     const m = t.on(() => main.webContents, 'first window')
     const w2 = t.on(() => second.webContents, 'second window')
@@ -178,22 +179,26 @@ export default async function session(t, s) {
 
   // Focus: ⌘⌥← from the prompt goes to the sidebar, on the selected thread; ↓ moves along it; ⌘⌥→ comes back to the
   // thread itself; ⌃I goes to the prompt from anywhere, and esc leaves it for the thread. Wherever it is, it's drawn.
+  // ⌃I is the Mac's: elsewhere Ctrl+I is ⌘I (the thread's details), and the prompt is focused as a click would.
+  const toPrompt = async (label) => {
+    if (process.platform === 'darwin') t.key('i', ['control'])
+    else await t.run(`document.querySelector('.composer textarea').focus()`)
+    await t.until(`document.activeElement?.matches('.composer textarea')`, label)
+  }
   await t.run(`document.querySelector('.composer textarea').focus()`)
-  t.key('Left', ['meta', 'alt'])
+  t.key('Left', ['mod', 'alt'])
   await t.until(`document.activeElement?.matches('.app__sidebar .superego-list-item.is-selected')`, 'focus to the sidebar, on the selected thread')
   await t.until(sideRing, 'the sidebar ringed, reached from the keyboard')
   const ring = await t.run(`getComputedStyle(document.activeElement).outlineStyle`)
   t.key('Down', [])
   await t.until(`document.activeElement?.matches('.app__sidebar .superego-list-item:not(.is-selected)')`, 'down the sidebar')
-  t.key('Right', ['meta', 'alt'])
+  t.key('Right', ['mod', 'alt'])
   await t.until(`document.activeElement?.matches('.thread__scroll')`, 'focus back to the thread')
-  t.key('Left', ['meta', 'alt'])
-  t.key('i', ['control'])
-  await t.until(`document.activeElement?.matches('.composer textarea')`, 'ctrl+i to the prompt')
+  t.key('Left', ['mod', 'alt'])
+  await toPrompt('ctrl+i to the prompt')
   t.key('Escape', [])
   await t.until(`document.activeElement?.matches('.thread__scroll')`, 'esc from the prompt to the thread')
-  t.key('i', ['control'])
-  await t.until(`document.activeElement?.matches('.composer textarea')`, 'ctrl+i back to the prompt')
+  await toPrompt('ctrl+i back to the prompt')
   if (ring !== 'solid') t.fail(`focus not drawn: ${ring}`)
   // Every column draws the focus it holds, the same way: a page's (whose own focus the window can't see), from the
   // keyboard and from a click into it, and a pane with nothing in it to focus but itself.
@@ -215,7 +220,7 @@ export default async function session(t, s) {
   let given = 0
   const giveFocus = shown.focus
   shown.focus = function () { given++; return giveFocus.call(this) }
-  t.key('Right', ['meta', 'alt'])
+  t.key('Right', ['mod', 'alt'])
   await t.until(`document.activeElement?.matches('.web-view')`, 'cmd+alt+right into the pane')
   await ringed('Browser')
   await front('Browser')
@@ -229,7 +234,7 @@ export default async function session(t, s) {
   await t.until(`!(${hint})`, 'the hint gone')
   shown.focus = giveFocus
   // Out of it again: the page has the keyboard, so the window takes the key before it.
-  for (const type of ['keyDown', 'keyUp']) shown.sendInputEvent({ type, keyCode: 'Left', modifiers: ['meta', 'alt'] })
+  for (const type of ['keyDown', 'keyUp']) shown.sendInputEvent({ type, keyCode: 'Left', modifiers: [MOD, 'alt'] })
   await t.until(`document.activeElement?.matches('.thread__scroll')`, 'cmd+alt+left out of the page')
   await ringed('thread')
   await front('thread')
@@ -240,10 +245,10 @@ export default async function session(t, s) {
   await closeBeside()
   another.close()
   // ⌘⇧D: Changes (git's), beside the thread, its tab in the strip.
-  t.key('D', ['meta', 'shift'])
+  t.key('D', ['mod', 'shift'])
   await t.until(`[...document.querySelectorAll('.strip__tab')].some((t) => t.textContent.startsWith('Changes'))`, 'cmd+shift+d: changes beside the thread')
   await t.run(`document.querySelector('.composer textarea').focus()`)
-  t.key('Right', ['meta', 'alt'])
+  t.key('Right', ['mod', 'alt'])
   await t.until(`document.activeElement?.matches('[data-column]:not([data-column="thread"])')`, 'cmd+alt+right to the pane itself')
   await ringed('Changes')
   await t.run(`document.querySelector('.composer textarea').focus()`)
@@ -300,17 +305,17 @@ export default async function session(t, s) {
   await t.until(`(() => { const el = ${scroller}; return el.scrollHeight - el.scrollTop - el.clientHeight < 40 && !document.querySelector('.dock__jump') })()`, 'jumped to the bottom')
 
   // Suggestions: numbered over the composer once the agent has answered (the echo model echoes them back from the
-  // message). ⌃n sends the one with that number, from the thread as from the prompt; a number past them does nothing.
+  // message). ⌃n (Alt+n off macOS) sends the one with that number, from the thread as from the prompt; a number past them does nothing.
   const suggesting = (await t.call('thread.start', { cwd: elsewhere, title: 'suggesting' })).id
   await t.call('thread.send', { thread: suggesting, text: 'next? ["Run the tests", "Commit this"]' })
   await openRow(t, 'suggesting')
-  await t.until(`[...document.querySelectorAll('.suggestions__item')].map((b) => b.textContent).join('|') === '${process.platform === 'darwin' ? '⌃1Run the tests|⌃2Commit this' : 'Ctrl+1Run the tests|Ctrl+2Commit this'}'`, 'suggestions with their keys')
+  await t.until(`[...document.querySelectorAll('.suggestions__item')].map((b) => b.textContent).join('|') === '${process.platform === 'darwin' ? '⌃1Run the tests|⌃2Commit this' : 'Alt+1Run the tests|Alt+2Commit this'}'`, 'suggestions with their keys')
   await t.run(`document.querySelector('[data-column="thread"] .thread__scroll').focus()`)
   const sent = `[...document.querySelectorAll('.msg--user')].map((m) => m.textContent)`
-  t.key('3', ['control'])
-  t.key('2', ['control'])
-  await t.until(`${sent}.some((t) => t.includes('Commit this') && !t.includes('['))`, 'ctrl+2 sent the second suggestion')
-  if (await t.run(`${sent}.length`) !== 2) t.fail(`ctrl+3 or ctrl+2 sent more: ${await t.run(`${sent}.join(' | ')`)}`)
+  t.key('3', ['choice'])
+  t.key('2', ['choice'])
+  await t.until(`${sent}.some((t) => t.includes('Commit this') && !t.includes('['))`, 'choice+2 sent the second suggestion')
+  if (await t.run(`${sent}.length`) !== 2) t.fail(`choice+3 or choice+2 sent more: ${await t.run(`${sent}.join(' | ')`)}`)
 
   // Clicked, one is sent at once.
   const sentOnly = (text) => `${sent}.filter((t) => t.includes(${JSON.stringify(text)}) && !t.includes('[')).length`

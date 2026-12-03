@@ -106,7 +106,7 @@ it("stacks with the agent's questions in the order asked, the composer answering
   m.setValue('agent-ui.waiting', [], 't1')
   await ui!.until(() => line() === 'Answering:Let the agent upload report.csv, .env to github.com?', 'the upload next')
   box().focus()
-  await ui!.key('ctrl+1')
+  await ui!.key('choice+1')
   await ui!.until(() => answers(m).length === 2, 'the upload allowed')
   expect(answers(m)[1]).toEqual({ id: 'u1', answer: 'allow' })
 })

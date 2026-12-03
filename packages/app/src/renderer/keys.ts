@@ -1,10 +1,10 @@
 // The hooks over shortcuts.ts: the user's keymap and what runs on which keys now.
-import { createContext, useContext, useSyncExternalStore } from 'react'
+import { createContext, useContext, useMemo, useSyncExternalStore } from 'react'
 import type { ActionInfo } from '@superego/protocol'
 import { useAppSetting } from './client.ts'
 import { useRegistry } from './registry.tsx'
 import { KEYMAP } from '../shared/app-settings.ts'
-import { bound, keyLabel, type Keymap } from '../shared/shortcuts.ts'
+import { bindings, claimed, keyLabel, type Keymap } from '../shared/shortcuts.ts'
 import { tabAction } from './rail-tabs.ts'
 
 export * from '../shared/shortcuts.ts'
@@ -20,14 +20,30 @@ export function useActions(machine?: string): ActionInfo[] {
 export const useKeymap = () => useAppSetting<Keymap>(KEYMAP)
 
 /**
+ * What each action's shortcut is now (`bindings`), by its id: `machine`'s actions with the window's, given one, else the
+ * selected thread's machine's, where its keys run them.
+ */
+export function useBindings(machine?: string): Map<string, string> {
+  const { router } = useRegistry()
+  const actions = useActions(machine ?? router.selectedMachine())
+  const [keymap] = useKeymap()
+  return useMemo(() => bindings(actions, keymap), [actions, keymap])
+}
+
+/** The keys the window's shortcuts claim over the app's own ⌃ ones (`claimed`), for a ⌃ key of a view's own. */
+export function useClaimedKeys(machine?: string): Set<string> {
+  const { router } = useRegistry()
+  const actions = useActions(machine ?? router.selectedMachine())
+  const [keymap] = useKeymap()
+  return useMemo(() => claimed(actions, keymap), [actions, keymap])
+}
+
+/**
  * The label of the shortcut that runs `id` now, for hints in menus and buttons; undefined when it has none. One of
  * `machine`'s, given one, else of the selected thread's machine, where its keys run it.
  */
 export function useShortcut(id: string, machine?: string): string | undefined {
-  const { router } = useRegistry()
-  const action = useActions(machine ?? router.selectedMachine()).find((a) => a.id === id)
-  const [keymap] = useKeymap()
-  const keys = action && bound(action, keymap)
+  const keys = useBindings(machine).get(id)
   return keys ? keyLabel(keys) : undefined
 }
 

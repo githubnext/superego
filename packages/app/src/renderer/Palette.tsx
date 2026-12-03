@@ -9,7 +9,7 @@ import { NARROW_PLACES, WIDE_PLACES } from '../shared/layout.ts'
 import { PLACE_PHRASES } from './view-menu.tsx'
 import { useSelection } from './state.tsx'
 import { runsBare } from './actions.tsx'
-import { bound, useActions, useKeymap } from './keys.ts'
+import { bindings, useActions, useKeymap } from './keys.ts'
 import { Picker } from './picker.tsx'
 
 type Item = { id: string; title: string; group?: string; keys?: string; run(): void }
@@ -19,11 +19,12 @@ export function Palette({ onClose }: { onClose(): void }) {
   const { selection, machine, thread } = useSelection()
   const actions = useActions(selection?.machine)
   const [keymap] = useKeymap()
+  const bound = useMemo(() => bindings(actions, keymap), [actions, keymap])
 
   // Every action that can run as it is: the palette dispatches it like a key would.
   // The app's and the selected machine's too: thread actions apply to the selected thread.
   const items = useMemo<Item[]>(() => actions.filter((a) => a.expose.includes('ui') && runsBare(a) && registry.router.offered(a.id) && a.id !== 'app.palette' && (!a.thread || selection)).map((a): Item => ({
-    id: a.id, title: a.title, ...(bound(a, keymap) ? { keys: bound(a, keymap) } : {}), ...(a.thread && selection ? { group: 'This thread' } : {}),
+    id: a.id, title: a.title, ...(bound.get(a.id) ? { keys: bound.get(a.id)! } : {}), ...(a.thread && selection ? { group: 'This thread' } : {}),
     run: () => void registry.router.dispatch(a.id, {}, { source: 'palette' }).catch((error) => console.error(error)),
   })), [actions, keymap])
   // The views the selected thread sees (its profile's too), and the window's.

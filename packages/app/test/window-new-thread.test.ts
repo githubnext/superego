@@ -31,7 +31,7 @@ const folders = async (...names: string[]) => Promise.all(names.map(async (name)
   return join(dir, name)
 }))
 
-it('goes field to field by ⌃1–⌃6, and offers the folders each machine worked in, archived threads’ too', async () => {
+it('goes field to field by its choice keys (⌃1–⌃6, Alt off macOS), and offers the folders each machine worked in, archived threads’ too', async () => {
   const [ledger, notes, garden] = await folders('ledger', 'notes', 'garden')
   const local = await testDaemon({ model: 'echo' })
   const box = await testDaemon({ model: 'echo' })
@@ -49,9 +49,9 @@ it('goes field to field by ⌃1–⌃6, and offers the folders each machine work
   await ui.until(() => folder() === notes, 'the folder its threads worked in last')
   // Each field's key, shown beside its name.
   expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(
-    ['Prompt⌃6', 'Machine⌃1', 'Folder⌃2', 'Profile⌃3', 'Model⌃4', 'Thinking⌃5'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Ctrl+')))
+    ['Prompt⌃6', 'Machine⌃1', 'Folder⌃2', 'Profile⌃3', 'Model⌃4', 'Thinking⌃5'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Alt+')))
 
-  await ui.key('ctrl+2')
+  await ui.key('choice+2')
   expect(focused()).toBe('Folder')
   await ui.until(() => listed().join() === 'notes,ledger', "the machine's folders, the archived thread's after")
   await ui.type('.new-thread [aria-label="Folder"]', 'led')
@@ -61,20 +61,20 @@ it('goes field to field by ⌃1–⌃6, and offers the folders each machine work
   expect(listed()).toEqual([])
 
   // Another machine: its own folders.
-  await ui.key('ctrl+1')
+  await ui.key('choice+1')
   expect(focused()).toBe('Machine')
   const machine = $<HTMLSelectElement>('.new-thread [aria-label="Machine"]')!
   machine.value = 'box'
   machine.dispatchEvent(new (machine.ownerDocument.defaultView as unknown as typeof globalThis).Event('change', { bubbles: true }))
   await ui.until(() => folder() === garden, "the other machine's last folder")
 
-  for (const [key, field] of [['ctrl+6', 'Prompt'], ['ctrl+3', 'Profile']] as const) {
+  for (const [key, field] of [['choice+6', 'Prompt'], ['choice+3', 'Profile']] as const) {
     await ui.until(() => !$<HTMLSelectElement>(`.new-thread [aria-label="${field}"]`)?.disabled, `${field} ready`)
     await ui.key(key)
     expect(focused()).toBe(field)
   }
   // Esc with the folder's list open closes only the list.
-  await ui.key('ctrl+2')
+  await ui.key('choice+2')
   await ui.until(() => listed().length > 0, 'the list open')
   await ui.key('escape')
   expect(Boolean($('.new-thread'))).toBe(true)

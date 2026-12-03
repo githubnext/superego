@@ -17,7 +17,7 @@ import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
 import { useLocalState } from './local-state.ts'
 import { useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
 import { APP } from '../shared/app-settings.ts'
-import { ctrlDigit, keyLabel } from './keys.ts'
+import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { ComposerBox } from './composer-box.tsx'
 import { ModelPicker } from './model-picker.tsx'
 import { NO_PICKS, useStartHow, type StartHow } from './start-how.tsx'
@@ -67,7 +67,7 @@ export function startParams(start: NewThreadStart, first: { prompt?: string; att
 function Field({ name, label, children, className = '' }: { name: FieldName; label: string; children: ReactNode; className?: string }) {
   return (
     <label className={`new-thread__field ${className}`} data-field={name}>
-      <span className="new-thread__label">{label}<kbd>{keyLabel(`ctrl+${KEYS[name]}`)}</kbd></span>
+      <span className="new-thread__label">{label}<kbd>{keyLabel(choiceKeys(KEYS[name]))}</kbd></span>
       {children}
     </label>
   )
@@ -196,12 +196,10 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
     }
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    const digit = ctrlDigit(event)
+    const digit = choiceDigit(event)
     const field = (Object.keys(KEYS) as FieldName[]).find((name) => KEYS[name] === digit)
     if (field) {
-      // Its own, here: not the window's shortcut on the same keys (⌘1… is Ctrl+1… off macOS).
       event.preventDefault()
-      event.stopPropagation()
       focus(field)
       return
     }
@@ -226,7 +224,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
       <div ref={body} className="new-thread__body" onKeyDown={onKeyDown}>
         {!machine ? <p className="new-thread__note">No machine is connected.</p> : <>
           <div className="new-thread__field" data-field="prompt">
-            <span className="new-thread__label" onClick={() => focus('prompt')}>Prompt<kbd>{keyLabel(`ctrl+${KEYS.prompt}`)}</kbd></span>
+            <span className="new-thread__label" onClick={() => focus('prompt')}>Prompt<kbd>{keyLabel(choiceKeys(KEYS.prompt))}</kbd></span>
             <ComposerBox className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={draft} setText={setDraft} files={files} setFiles={setFiles}
               inputRef={prompt} aria-label="Prompt" autoFocus={first === 'prompt'} placeholder="What should it work on? (optional)" disabled={busy}
               onError={(message) => setError({ message })}

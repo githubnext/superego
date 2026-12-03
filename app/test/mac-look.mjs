@@ -84,7 +84,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
     if (Math.abs(top - sheet) > 0.5) t.fail(`${what}: the panel's top at ${top}, the sheet's at ${sheet}`)
   }
   const fold = async (folded) => {
-    t.key('/', [process.platform === 'darwin' ? 'meta' : 'control'])
+    t.key('/')
     await until(`${folded ? '!' : '!!'}document.querySelector('.app__sidebar')`, folded ? 'the sidebar hidden' : 'the sidebar back')
   }
   await clear('the sidebar open')

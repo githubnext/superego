@@ -48,7 +48,7 @@ import { NewProjectDialog } from './NewProject.tsx'
 import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
-import { bound, RailTabNumber, shortcutOf, useActions, useRailShortcut, useShortcut, type Keymap } from './keys.ts'
+import { bindings, RailTabNumber, shortcutOf, useActions, useRailShortcut, useShortcut, type Keymap } from './keys.ts'
 import { moveBefore, RAIL_ORDER, railItems, railTabs, withNewAtEnd } from './rail-tabs.ts'
 import { RailColumn } from './rail-order.tsx'
 import { useAllThreads, useDraft, useFold, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSections, useSettingsDialog, useShell, useSidebar, useSpace, useThreadSheet, type Selection } from './state.tsx'
@@ -563,8 +563,10 @@ function useKeyRouting() {
   current.current = { selection, keymap }
   const runKeys = useRef((pressed: string) => {
     const { selection, keymap } = current.current
-    for (const action of registry.router.all(selection?.machine)) {
-      if (runsBare(action) && bound(action, keymap) === pressed && registry.router.offered(action.id)) {
+    const actions = registry.router.all(selection?.machine)
+    const bound = bindings(actions, keymap)
+    for (const action of actions) {
+      if (runsBare(action) && bound.get(action.id) === pressed && registry.router.offered(action.id)) {
         void registry.router.dispatch(action.id, {}, { source: 'keys' }).catch((error) => console.error(error))
         return true
       }
@@ -572,7 +574,8 @@ function useKeyRouting() {
     return false
   }).current
   const actions = useActions(selection?.machine)
-  const boundKeys = [...new Set(actions.filter(runsBare).map((action) => bound(action, keymap)).filter((k): k is string => Boolean(k)))].sort().join(' ')
+  const bound = bindings(actions, keymap)
+  const boundKeys = [...new Set(actions.filter(runsBare).map((action) => bound.get(action.id)).filter((k): k is string => Boolean(k)))].sort().join(' ')
   useEffect(() => {
     if (window.superego.web) return
     void window.superego.call(APP, 'app.boundKeys', { keys: boundKeys ? boundKeys.split(' ') : [] }).catch(() => {})

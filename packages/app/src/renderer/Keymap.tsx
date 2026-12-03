@@ -4,23 +4,25 @@ import { useState, type KeyboardEvent } from 'react'
 import type { ActionInfo, Json, SettingInfo } from '@superego/protocol'
 import { Button, IconButton } from '@superego/ui'
 import { runsBare } from './actions.tsx'
-import { bound, conflicts, keyLabel, normalize, safe, shortcutOf, useActions, type Keymap as KeymapValue } from './keys.ts'
+import { bindings, conflicts, keyLabel, safe, shortcutOf, useActions, type Keymap as KeymapValue } from './keys.ts'
 import { useSelection } from './state.tsx'
 
 export function Keymap({ setting, value, apply }: { setting: SettingInfo; value: Json; apply(value: Json): Promise<unknown> }) {
   const { selection } = useSelection()
   const keymap = (value ?? {}) as KeymapValue
-  const actions = useActions(selection?.machine ?? 'local')
-    .filter((a) => a.expose.includes('ui') && runsBare(a))
-    .sort((a, b) => a.id.localeCompare(b.id))
-  const clashes = conflicts(actions, keymap)
+  const all = useActions(selection?.machine ?? 'local')
+  const actions = all.filter((a) => a.expose.includes('ui') && runsBare(a)).sort((a, b) => a.id.localeCompare(b.id))
+  // As the window binds them: an action's own ⌃ shortcut that gives way to a mod one (off macOS) shows none.
+  const bound = bindings(all, keymap)
+  const own = bindings(all, undefined)
+  const clashes = conflicts(bound)
   const [error, setError] = useState<string>()
   const titles = new Map(actions.map((a) => [a.id, a.title]))
 
   const change = (action: ActionInfo, keys: string | null | undefined) => {
     const next = { ...keymap }
-    // Back to its own: forget the override.
-    if (keys === undefined || (keys ?? null) === (action.keys ? normalize(action.keys) : null)) delete next[action.id]
+    // Back to its own (as it's bound here, none where it gives way): forget the override.
+    if (keys === undefined || (keys ?? null) === (own.get(action.id) ?? null)) delete next[action.id]
     else next[action.id] = keys
     setError(undefined)
     apply(next).catch((e: Error) => setError(e.message))
@@ -42,7 +44,7 @@ export function Keymap({ setting, value, apply }: { setting: SettingInfo; value:
         <div key={group} className="keymap__group">
           <h3>{group}</h3>
           {list.map((action) => {
-            const keys = bound(action, keymap)
+            const keys = bound.get(action.id)
             const others = keys ? (clashes.get(keys) ?? []).filter((id) => id !== action.id) : []
             return (
               <div key={action.id} className="keymap__row" data-action={action.id}>
@@ -52,7 +54,7 @@ export function Keymap({ setting, value, apply }: { setting: SettingInfo; value:
                 </div>
                 <Recorder keys={keys} clash={others.length > 0} onChange={(next) => change(action, next)} />
                 {action.id in keymap
-                  ? <IconButton className="keymap__reset" label={action.keys ? `Back to ${keyLabel(action.keys)}` : 'Back to none'} onClick={() => change(action, undefined)}>↺</IconButton>
+                  ? <IconButton className="keymap__reset" label={own.get(action.id) ? `Back to ${keyLabel(own.get(action.id)!)}` : 'Back to none'} onClick={() => change(action, undefined)}>↺</IconButton>
                   : <span className="keymap__reset" />}
               </div>
             )

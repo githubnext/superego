@@ -9,7 +9,7 @@ import {
 } from '@superego/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superego/app/shared'
 import {
-  bound, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi, spaceFor,
+  bindings, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi, spaceFor,
   scopedViews, seenIn, setLocalState, NO_SECTIONS, startingWith, Shell as Window, ShellStateProvider, Slot, SpaceMain, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useSpace, useWindowContext, windowRegistry,
   type BehaviourSlot, type SpaceAt, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superego/app/internals'
@@ -342,8 +342,8 @@ export type TestWindow = {
   window: Rendered | undefined
   /**
    * A key pressed where the focus is (the window's body, if nothing has it), as the keyboard sends it: `mod+k`,
-   * `shift+mod+]`, `escape`, `enter`, `ctrl+1`. Unlike `press`, it goes through the page: what has the focus hears it
-   * first, then the window's shortcuts.
+   * `shift+mod+]`, `escape`, `enter`, `choice+1` (⌃1 on macOS, Alt+1 elsewhere). Unlike `press`, it goes through the
+   * page: what has the focus hears it first, then the window's shortcuts.
    */
   key(keys: string): Promise<void>
   /**
@@ -576,8 +576,9 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       const key = KEY_NAMES[name] ?? name
       const init: KeyboardEventInit = {
         key, code: /^[a-z]$/.test(name) ? `Key${name.toUpperCase()}` : /^[0-9]$/.test(name) ? `Digit${name}` : CODES[name] ?? key,
-        metaKey: parts.includes('meta') || (mac && parts.includes('mod')), ctrlKey: parts.includes('ctrl') || (!mac && parts.includes('mod')),
-        shiftKey: parts.includes('shift'), altKey: parts.includes('alt'), bubbles: true, cancelable: true,
+        metaKey: parts.includes('meta') || (mac && parts.includes('mod')),
+        ctrlKey: parts.includes('ctrl') || (!mac && parts.includes('mod')) || (mac && parts.includes('choice')),
+        shiftKey: parts.includes('shift'), altKey: parts.includes('alt') || (!mac && parts.includes('choice')), bubbles: true, cancelable: true,
       }
       const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body
       const view = target.ownerDocument.defaultView as unknown as typeof globalThis
@@ -683,7 +684,9 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     },
     async press(keys) {
       const pressed = normalize(keys)
-      const action = registry.router.all(shell.selection?.machine).find((a) => bound(a, undefined) === pressed && registry.router.offered(a.id))
+      const actions = registry.router.all(shell.selection?.machine)
+      const bound = bindings(actions, undefined)
+      const action = actions.find((a) => bound.get(a.id) === pressed && registry.router.offered(a.id))
       if (!action) return undefined
       await ui.dispatch(action.id)
       return action.id

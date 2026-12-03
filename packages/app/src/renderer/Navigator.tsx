@@ -14,7 +14,7 @@ import { useMachines, useSelection, useProjects } from './state.tsx'
 import { showProject } from './actions.tsx'
 import type { Project } from './projects.ts'
 import { focusColumn } from './focus.ts'
-import { keyLabel } from './keys.ts'
+import { keyLabel, useClaimedKeys, yields } from './keys.ts'
 
 type Kind = 'project' | 'thread' | 'pane'
 type Row = {
@@ -44,18 +44,30 @@ type Row = {
   go(): void
 }
 
-const KINDS: Record<string, Kind> = { p: 'project', t: 'thread', g: 'pane' }
+/** A kind the navigator can list alone: its chip, and its ⌃ key (`ctrl+p`) where it has one. */
+export type Filter = { kind: Kind; label: string; keys?: string }
 const FILTERS: { kind: Kind; label: string; keys: string }[] = [
   { kind: 'project', label: 'Projects', keys: 'ctrl+p' }, { kind: 'thread', label: 'Threads', keys: 'ctrl+t' }, { kind: 'pane', label: 'Panes', keys: 'ctrl+g' },
 ]
 
-/** What a key in the navigator's field does to which rows it lists: ⌃P/⌃T/⌃G one kind (again: all), ⌃A all, ⌥A archived too. */
-export function navigatorToggle(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>):
+/**
+ * The navigator's filters, each with its ⌃ key: off macOS, one the window's shortcuts claim (`taken`, `claimed`) has none
+ * (`yields`: mod wins). Its chip stays.
+ */
+export const navigatorFilters = (taken: ReadonlySet<string>): Filter[] =>
+  FILTERS.map(({ keys, ...filter }) => yields(keys, taken) ? filter : { ...filter, keys })
+
+/**
+ * What a key in the navigator's field does to which rows it lists: a filter's ⌃ key one kind (again: all; `filters`, its
+ * own), ⌃A all, ⌥A archived too.
+ */
+export function navigatorToggle(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, filters: readonly Filter[]):
   { only: Kind } | 'all' | 'archived' | undefined {
   // By the key's place: ⌥ changes what it types (å).
   if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'KeyA') return 'archived'
   if (!event.ctrlKey || event.metaKey || event.altKey) return undefined
-  if (KINDS[event.key]) return { only: KINDS[event.key]! }
+  const filter = filters.find((f) => f.keys === `ctrl+${event.key}`)
+  if (filter) return { only: filter.kind }
   if (event.key === 'a') return 'all'
   return undefined
 }
@@ -70,6 +82,8 @@ export function Navigator({ archived: archivedAtFirst = false, onClose }: { arch
   const [withArchived, setWithArchived] = useState(archivedAtFirst)
   const [archived, setArchived] = useState<ArchivedThreads>()
   const dispatch = registry.router.dispatch
+  const claimed = useClaimedKeys()
+  const filters = useMemo(() => navigatorFilters(claimed), [claimed])
   // Asked the first time they're shown, then kept while the navigator's open.
   const asked = useRef(false)
   useEffect(() => {
@@ -168,9 +182,9 @@ export function Navigator({ archived: archivedAtFirst = false, onClose }: { arch
     else if (event.key === 'PageUp' || (ctrl && event.key === 'u')) { event.preventDefault(); move(active - 10) }
     else if (event.key === 'Home' && !query) { event.preventDefault(); move(0) }
     else if (event.key === 'End' && !query) { event.preventDefault(); move(shown.length - 1) }
-    else if (navigatorToggle(event)) {
+    else if (navigatorToggle(event, filters)) {
       event.preventDefault()
-      const toggle = navigatorToggle(event)!
+      const toggle = navigatorToggle(event, filters)!
       if (toggle === 'archived') setWithArchived((was) => !was)
       else if (toggle === 'all') { setOnly(undefined); setQuery('') }
       else filterTo(toggle.only)
@@ -191,9 +205,9 @@ export function Navigator({ archived: archivedAtFirst = false, onClose }: { arch
     return group && (!before || before.group !== row.group) ? <li className="palette__group" role="presentation">{group}</li> : null
   }
   // A filter's chip: clicked, it toggles as its key does, the focus left in the field.
-  const chip = (label: string, keys: string, on: boolean, toggle: () => void, icon?: ReactNode) => (
+  const chip = (label: string, keys: string | undefined, on: boolean, toggle: () => void, icon?: ReactNode) => (
     <button type="button" className={`navigator__chip ${on ? 'is-on' : ''}`} aria-pressed={on}
-      onMouseDown={(e) => e.preventDefault()} onClick={toggle}>{icon}{label}<kbd>{keyLabel(keys)}</kbd></button>
+      onMouseDown={(e) => e.preventDefault()} onClick={toggle}>{icon}{label}{keys && <kbd>{keyLabel(keys)}</kbd>}</button>
   )
   const none = withArchived && !archived ? 'Listing archived threads…' : 'Nothing matches'
 
@@ -229,7 +243,7 @@ export function Navigator({ archived: archivedAtFirst = false, onClose }: { arch
         {withArchived && archived && !archived.threads.length && !archived.failed.length && browsing && shown.length > 0 && <li className="palette__none" role="presentation">Nothing archived</li>}
       </ul>
       <div className="navigator__foot">
-        {FILTERS.map(({ kind, label, keys }) => <Fragment key={kind}>{chip(label, keys, only === kind, () => filterTo(kind))}</Fragment>)}
+        {filters.map(({ kind, label, keys }) => <Fragment key={kind}>{chip(label, keys, only === kind, () => filterTo(kind))}</Fragment>)}
         <span className="navigator__hint">{browsing ? '←→ parent, child' : ''}</span>
         {chip('Archived', 'alt+a', withArchived, () => setWithArchived((was) => !was), <ArchiveIcon size={12} aria-hidden />)}
       </div>

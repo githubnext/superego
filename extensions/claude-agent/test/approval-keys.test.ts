@@ -43,7 +43,7 @@ it('⌃3 picks Always allow, deliberately', async () => {
   ui = await mountUi({ window: true, machines: [machine], extensions: [claudeAgent], select: { thread: thread.id } })
   await ui.until(() => Boolean($('.dock .answering')) && Boolean(box()), 'the approval holding the composer')
   box().focus()
-  await ui.key('ctrl+3')
+  await ui.key('choice+3')
   await ui.until(() => machine.calls.some((c) => c.method === 'action.run' && c.params.id === ANSWER), 'the answer')
   expect(machine.calls.find((c) => c.method === 'action.run' && c.params.id === ANSWER)!.params.params).toEqual({ id: 'toolu_1', choice: 'always' })
 })
