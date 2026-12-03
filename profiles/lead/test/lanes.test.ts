@@ -69,7 +69,10 @@ it("badges what a lane is at: its tool call's command, else a task of its own wh
   // First on the row's second line, the call itself after it.
   const line = row()!.querySelector('.lead-board__l2')!
   expect(line.firstElementChild).toBe(badge())
-  expect(line.querySelector('.lead-board__step')!.textContent).toBe(`bash · ${check}`)
+  // The call as the board shows it, cut to its width: on a Mac the pipe's folder alone is 70 characters and more.
+  const shown = line.querySelector('.lead-board__step')!.textContent!
+  expect(`bash · ${check}`.startsWith(shown.replace(/…$/, ''))).toBe(true)
+  expect(shown).toMatch(/^bash · cd \. && head -n 1 /)
 
   // Done with its turn, but its build runs on as a task of its own: Build, for as long as it runs.
   checking.release()
