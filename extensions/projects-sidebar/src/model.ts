@@ -424,7 +424,7 @@ const waits = (board: BoardSays | null | undefined) => (board?.decisions ?? []).
  * What a row says, by the one rule for unread (protocol's `unreadThreads`) over the project's threads (`threads`: its
  * leads, their lanes, its others), the one shown aside: it needs you when anything unread asks or failed, or a lead's
  * board waits on you (`boards`); it has news when anything unread is done. Else its leads' lanes at work, a lead at
- * work, quiet; or new, no lead yet. A lane is quiet (its lead hears how it ends), so its result or failure is the lead's to
+ * work, quiet; or, no lead anywhere yet, "No lead yet". A lane is quiet (its lead hears how it ends), so its result or failure is the lead's to
  * report: only its question counts. What's unread stays so until it's seen, wherever: nothing to keep here.
  */
 export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }, boards: readonly (BoardSays | null | undefined)[], shown?: Picked): Word {
@@ -432,7 +432,7 @@ export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }
   if (unread.some(({ thread }) => thread.status.state === 'blocked' || thread.status.state === 'error') || boards.some(waits)) return { tone: 'blocked', text: 'needs you' }
   if (unread.length) return { tone: 'done', text: 'has news' }
   const { leads } = project
-  if (!leads.length) return { tone: 'none', text: 'new' }
+  if (!leads.length) return { tone: 'none', text: 'No lead yet' }
   const lanes = project.threads.filter((at) => at.thread.status.state === 'working' && isLane(at, leads)).length
   if (lanes) return { tone: 'working', text: `${plural(lanes, 'lane')} working` }
   if (leads.some(({ thread }) => thread.status.state === 'working')) return { tone: 'working', text: 'working' }

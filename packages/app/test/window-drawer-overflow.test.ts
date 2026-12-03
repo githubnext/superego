@@ -2,7 +2,7 @@
 // A phone's drawer's foot short of room (overflow.tsx, Shell.tsx): what the layout puts in the drawer goes to a ··· beside
 // Commands first (the last first), then the other sidebars; the sidebar shown, Commands and Settings stay. The ··· runs
 // what's gone; widened, everything's back. Laid out by a stand-in for the browser's flex layout (happy-dom lays nothing
-// out): each button 44 wide, no gaps, the room left the spacer's.
+// out): each button 44 wide, no gaps, the room left the spacer's; its capsules as wide as what they show.
 import { createElement as h } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
@@ -14,8 +14,12 @@ const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(sele
 // ── A stand-in layout: the foot `width` wide. ──
 let width = 340
 const bar = () => $('.app__drawer .app__drawer-bar')
-/** What a box of the foot takes: a button's 44 each (none, if it holds none); the spacer, what's left. */
-const natural = (el: Element) => el.matches('button') ? 44 : el.querySelectorAll('button').length * 44
+/** The foot's capsules: as wide as what they hold, but what's gone. */
+const CAPSULE = '.app__drawer-group, .app__drawer-end'
+/** What a box of the foot takes: a button's 44 each (none, if it holds none); a capsule, what it shows; the spacer, what's left. */
+const natural = (el: Element): number => el.matches('button') ? 44
+  : el.matches(CAPSULE) ? [...el.children].filter((c) => !c.matches('[data-out]')).reduce((sum, c) => sum + natural(c), 0)
+  : el.querySelectorAll('button').length * 44
 const layout = (foot: Element) => {
   const shown = [...foot.children].filter((c) => !c.matches('[data-out], .app__drawer-space'))
   const fixed = shown.reduce((sum, c) => sum + natural(c), 0)
@@ -78,7 +82,7 @@ async function resize(to: number) {
   await ui!.settle()
 }
 /** What the foot shows, by label: its items, then the ··· and Commands and Settings. */
-const shown = () => [...bar()!.querySelectorAll<HTMLElement>('.titlebar__item, .app__drawer-more, .app__drawer-end button')]
+const shown = () => [...bar()!.querySelectorAll<HTMLElement>('.titlebar__item, .app__drawer-more, .app__drawer-end > button')]
   .filter((el) => !el.hasAttribute('data-out'))
   .map((el) => el.matches('button') ? el.getAttribute('aria-label') : el.matches('.app__drawer-more') ? '···' : el.querySelector('button')!.getAttribute('aria-label'))
 async function openMore() {

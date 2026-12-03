@@ -57,7 +57,7 @@ it('opens Commands from beside Settings at its foot, closing the drawer', async 
   menu().click()
   await ui.until(() => Boolean(drawer()?.querySelector('.app__drawer-end .app__commands')), 'Commands at the foot')
   const end = drawer()!.querySelector('.app__drawer-end')!
-  expect([...end.children].map((b) => b.getAttribute('aria-label'))).toEqual(['Commands', 'Settings'])
+  expect([...end.children].map((b) => b.matches('.app__drawer-more') ? '···' : b.getAttribute('aria-label'))).toEqual(['···', 'Commands', 'Settings'])
   end.querySelector<HTMLElement>('.app__commands')!.click()
   await ui.until(() => !drawer() && Boolean($('.palette__input')), 'the drawer shut, the palette open')
   expect($$('.palette__list li').length).toBeGreaterThan(0)

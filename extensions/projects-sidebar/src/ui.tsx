@@ -1,8 +1,8 @@
 // projects-sidebar, UI half: a sidebar of projects, a section beside Threads (a rail button of its own). You don't think
 // in threads here: a project a row, in a stable order (newest first, or by name: the ··· menu). Its first line is its
 // icon and name; its second, its lead's title (on several machines, how many: the lines under it name the leads) and
-// the project's word, from its unread and its leads' boards: needs you, has news, 3 lanes working, new (no lead anywhere
-// yet), "workbox · offline" (its leads only on machines the window doesn't reach), or, quiet, when it was last active. Each machine
+// the project's word, from its unread and its leads' boards: needs you, has news, 3 lanes working, No lead yet (no lead
+// anywhere), "workbox · offline" (its leads only on machines the window doesn't reach), or, quiet, when it was last active. Each machine
 // with a folder of a project may have a lead of it. A row opens the lead you last opened of the project (`recentStore`),
 // else this computer's, with Lead's board beside it; where there's none, an empty lead conversation (a draft on the
 // Lead profile, named after the project) whose first message starts it. A project running on several machines (a lead
@@ -40,7 +40,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   defineAction, defineUiExtension, Dialog, isPinned, ProjectIcon, ProjectSettingsDialog, SHOW_PINNED, useAllProjects, useAllThreads, useAppSetting, useDispatch, useMachines,
-  useProjects, useSelection, useShell, useValue, type SidebarFilter, type SidebarSteps, type Store,
+  useNarrow, useProjects, useSelection, useShell, useValue, type SidebarFilter, type SidebarSteps, type Store,
 } from '@superego/app/ui'
 import { obj, opt, PROJECT_SETTINGS, statusShape, str, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
@@ -268,9 +268,11 @@ function ProjectsSidebar() {
     console.error(`projects-sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
   }
+  // On a phone, in the drawer: its own sizes (styles.css), as Threads has there.
+  const narrow = useNarrow()
   return (
     // Esc, focused on a project: out of it first (the shell's Esc, back to the prompt, the next one).
-    <div className="psb" data-focus-scope onKeyDown={(event) => {
+    <div className={`psb ${narrow ? 'is-narrow' : ''}`} data-focus-scope onKeyDown={(event) => {
       if (event.key !== 'Escape' || !focusing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       event.preventDefault()
       setFocus(null)
@@ -420,6 +422,7 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
 function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
   const { selection, select, draft: drafted } = useSelection()
   const { draftThread } = useShell()
+  const narrow = useNarrow()
   const dispatch = useDispatch()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
   const otherLeadsOf = useOtherLeads()
@@ -469,18 +472,12 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
           <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
-            leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={16} />}
+            leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 22 : 16} />}
             onClick={() => void open().catch(failed(`Opening ${row.name}`))}>
             <span className="psb-row__name">
               <span className="psb-row__title">{row.name}</span>
               {row.pinned && <PushPinIcon className="psb-pin" size={10} weight="fill" aria-label="Pinned project" />}
               {!lines && <Chip seat={seat} />}
-              {canFold && (
-                <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${row.name}`}
-                  onClick={(event) => { event.stopPropagation(); setFold([row.id], !folded) }}>
-                  <CaretRightIcon size={10} weight="bold" aria-hidden />
-                </button>
-              )}
             </span>
             <span className="psb-row__line">
               {lines
@@ -489,6 +486,12 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
               {!lines && lead && <PinMark at={lead} />}
               <Said word={word} at={row.activeAt} />
             </span>
+            {canFold && (
+              <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${row.name}`}
+                onClick={(event) => { event.stopPropagation(); setFold([row.id], !folded) }}>
+                <CaretRightIcon size={10} weight="bold" aria-hidden />
+              </button>
+            )}
           </ListItem>
         </RowMenu>
         {shown.map((line) => {
@@ -527,9 +530,11 @@ function LeadLine({ project, seat, line, board, selected, onOpen }: { project: s
     <ListItem data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
       onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">offline</span>}>
-      <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{lead.thread.title}</span>
-      <PinMark at={lead} />
-      <Chip seat={seat} />
+      <span className="psb-other__name">
+        <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{lead.thread.title}</span>
+        <PinMark at={lead} />
+        <Chip seat={seat} />
+      </span>
       <LineCaret line={line} />
     </ListItem>
   )
@@ -552,9 +557,11 @@ function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line:
       data-thread={keyOf(line.at)} {...placed(line)}
       leading={<Mark thread={thread} />}
       onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
-      <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
-      <PinMark at={line.at} />
-      {chip && <Chip seat={named} />}
+      <span className="psb-other__name">
+        <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
+        <PinMark at={line.at} />
+        {chip && <Chip seat={named} />}
+      </span>
       <LineCaret line={line} />
     </ListItem>
   )
@@ -720,7 +727,10 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
         <ListItem className={`psb-pinned__head ${folded ? 'is-folded' : ''}`} aria-expanded={!folded} onKeyDown={foldKeys}
           leading={<PushPinIcon size={13} aria-hidden />} onClick={() => setFold([PINNED], !folded)}>
           <span className="psb-pinned__name">Pinned</span>
-          <span className="psb-caret" aria-hidden><CaretRightIcon size={10} weight="bold" /></span>
+          <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} Pinned`}
+            onClick={(event) => { event.stopPropagation(); setFold([PINNED], !folded) }}>
+            <CaretRightIcon size={10} weight="bold" aria-hidden />
+          </button>
         </ListItem>
         {shown.map((at) => {
           const machine = machines.find((m) => m.id === at.machine)
@@ -730,9 +740,11 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
               <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={lit(at)} data-pin={`${at.machine}/${at.thread.id}`}
                 leading={<Mark thread={at.thread} />}
                 onKeyDown={lineKeys} onClick={() => select({ machine: at.machine, thread: at.thread.id })} trailing={ago(at.thread.activeAt)}>
-                <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
-                <span className="psb-other__where">{row?.name ?? at.where}</span>
-                {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
+                <span className="psb-other__name">
+                  <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
+                  <span className="psb-other__where">{row?.name ?? at.where}</span>
+                  {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
+                </span>
               </ListItem>
             </ThreadMenu>
           )

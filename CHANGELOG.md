@@ -28,6 +28,8 @@
 - Focus on a project from its right-click: the Projects sidebar shows only that project and its pinned threads, Threads narrows to it too, and ⌘⇧[ / ⌘⇧] stay inside it. × on the Focused bar, or Esc in the sidebar, shows every project again.
 - ⌃T puts the keyboard in whichever sidebar is shown, Threads or Projects, on the selected row: ↑ ↓ move, ⏎ opens, ← → fold. ⌃T again or Esc goes back to the message box.
 - A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline", after a reload or restart too.
+- Fix the Projects sidebar on a phone: each thread is one line with its time at the end, in evenly spaced rows. The drawer fills the screen, and its foot is two capsules: your sidebars, then Commands and Settings.
+- A project with no lead says "No lead yet" instead of "new".
 - A project with no lead yet says "new"; one whose leads are all on machines that are offline says "workbox · offline".
 - New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project (pick which, when it's several), or to make a separate one that stays apart from all of them.
 - New project says so when it can't tell whether the folder's repository is a project already.

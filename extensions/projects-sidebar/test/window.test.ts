@@ -77,7 +77,7 @@ it('lists projects in a stable order, each saying what its lead does', async () 
   expect($$('.psb-idle .psb-row').map((el) => el.dataset.project)).toEqual(['field'])
   expect(row('site')?.querySelector('.psb-row__work')?.textContent).toBe('Ship the site')
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
-  expect(line('field')).toBe('new')
+  expect(line('field')).toBe('No lead yet')
   expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('has news')
   // Its lead's lanes under it, newest first, before its other threads (set apart); unread and at work as Threads marks them.
   expect(others()).toEqual(['lane-a', 'lane-b', 'Earlier 5', 'Earlier 4', 'Earlier 3', 'Earlier 2', 'Earlier 1'])
@@ -130,7 +130,7 @@ it("ignores another machine's lead and a lead from before leads were each machin
   const projects = [{ ...project('site', 'Site', 3), settings: { leadThread: 'site-lead' }, machineSettings: { 'box-daemon': { leadThread: 'site-lead' } } }]
   await mount(machine(projects))
   await ui!.until(() => Boolean(row('site')), "Site's row")
-  expect(line('site')).toBe('new')
+  expect(line('site')).toBe('No lead yet')
 })
 
 it('lands a project made in New project in its empty lead conversation', async () => {

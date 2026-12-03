@@ -183,7 +183,7 @@ it("says a project whose leads are all on machines offline is there, not new", (
   // Back online: its lead's word; no lead anywhere: new.
   const back = projectRows([sources[0]!, { ...sources[1]!, machine: box }], undefined, 'created').rows[0]!
   expect(rowWord(back, () => undefined)).toEqual({ tone: 'idle', text: '' })
-  expect(rowWord(projectRows([{ ...sources[0]!, projects: [project('site', 'Site', 1)] }], undefined, 'created').rows[0]!, () => undefined)).toEqual({ tone: 'none', text: 'new' })
+  expect(rowWord(projectRows([{ ...sources[0]!, projects: [project('site', 'Site', 1)] }], undefined, 'created').rows[0]!, () => undefined)).toEqual({ tone: 'none', text: 'No lead yet' })
 })
 
 it('offers the folders threads outside any project ran in, newest first, once each', () => {
@@ -204,7 +204,7 @@ it("says what a project's row says: its unread and its board, else what its lead
     wordOf({ leads: lead ? [lead] : [], threads: [...(lead ? [lead] : []), ...rest.map((r) => at(r))] }, boards, shown).text
   // A lane is quiet: its lead hears how it ends.
   const lane = (state: Status['state'], id = 'lane') => t(id, { parent: 'l', quiet: true, status: status(state) })
-  expect(wordOf({ leads: [], threads: [] }, [])).toEqual({ tone: 'none', text: 'new' })
+  expect(wordOf({ leads: [], threads: [] }, [])).toEqual({ tone: 'none', text: 'No lead yet' })
   // Needs you: the lead asks or failed, a lane asks, the board has an open decision or a stall.
   expect(word(leadThread('blocked'))).toBe('needs you')
   expect(word(leadThread('error'))).toBe('needs you')
@@ -219,7 +219,7 @@ it("says what a project's row says: its unread and its board, else what its lead
   expect(word(leadThread('done'), [lane('working')])).toBe('has news')
   // Seen (the one shown), it's not news.
   expect(word(leadThread('done'), [], [], { machine: 'local', thread: 'l' })).toBe('')
-  // A side thread unread in a project without a lead says so over "new".
+  // A side thread unread in a project without a lead says so over "No lead yet".
   expect(wordOf({ leads: [], threads: [at(t('side', { status: status('done') }))] }, []).text).toBe('has news')
   // At work: lanes, then the lead.
   expect(word(leadThread('idle'), [lane('working', 'a'), lane('working', 'b'), lane('working', 'c')])).toBe('3 lanes working')

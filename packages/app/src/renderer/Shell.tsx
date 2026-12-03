@@ -234,28 +234,33 @@ export function Shell() {
     {narrow && <div className="app__drag" />}
     {sidebarView && <SidebarContent key={sidebarView.id} view={sidebarView} />}
     {narrow && <div className="app__footer">{notices}
-      {/* A phone's drawer: the other sidebars to switch to, what the layout puts in the drawer, and Commands and Settings
-          at the end. Short of room, the views go to a ··· beside Commands, then the other sidebars; the one shown last. */}
+      {/* A phone's drawer: two capsules, the other sidebars to switch to and what the layout puts in the drawer; then
+          Commands and Settings at the end. Short of room, the views go to a ··· beside Commands, then the other
+          sidebars; the one shown last. */}
       <OverflowProvider value={drawerOverflow}>
       <div className="app__drawer-bar overflow-bar" ref={drawerOverflow.setBar}>
-        {sidebarViews.length > 1 && <>
-          {sidebarViews.map((view) => {
-            const open = view.id === sections.section && !shownAlone
-            return (
-              <OverflowBox key={view.id} id={`sidebar:${view.id}`} priority={open ? DRAWER_PRIORITY.shown : DRAWER_PRIORITY.sidebars} row={<OverflowRow icon={view.icon}>{view.title}</OverflowRow>}>
-                <ViewContextMenu view={view.id} place="sidebar"><SidebarButton view={view} open={open} sidebarHidden={false} show={() => { if (!open) sections.show(view.id) }} covered={() => false} narrow /></ViewContextMenu>
-              </OverflowBox>
-            )
-          })}
-          <span className="app__drawer-sep" aria-hidden />
-        </>}
-        <PlacedViews place="drawer" frame={(view, drawn) => (
-          <OverflowBox id={`view:${view.id}`} priority={DRAWER_PRIORITY.views} row={<DrawerViewRow view={view} />}>{inDrawer(view, drawn)}</OverflowBox>
-        )} />
+        <span className="app__drawer-group">
+          {sidebarViews.length > 1 && <>
+            {sidebarViews.map((view) => {
+              const open = view.id === sections.section && !shownAlone
+              return (
+                <OverflowBox key={view.id} id={`sidebar:${view.id}`} priority={open ? DRAWER_PRIORITY.shown : DRAWER_PRIORITY.sidebars} row={<OverflowRow icon={view.icon}>{view.title}</OverflowRow>}>
+                  <ViewContextMenu view={view.id} place="sidebar"><SidebarButton view={view} open={open} sidebarHidden={false} show={() => { if (!open) sections.show(view.id) }} covered={() => false} narrow /></ViewContextMenu>
+                </OverflowBox>
+              )
+            })}
+            <span className="app__drawer-sep" aria-hidden />
+          </>}
+          <PlacedViews place="drawer" frame={(view, drawn) => (
+            <OverflowBox id={`view:${view.id}`} priority={DRAWER_PRIORITY.views} row={<DrawerViewRow view={view} />}>{inDrawer(view, drawn)}</OverflowBox>
+          )} />
+        </span>
         {/* The room left: what comes back as the drawer widens. */}
         <span className="app__drawer-space" data-keep="0" />
-        <OverflowMenu className="app__drawer-more" buttonClassName="app__drawer-more-button" label="More" />
-        <span className="app__drawer-end">{commandsButton}{settingsButton}</span>
+        <span className="app__drawer-end">
+          <OverflowMenu className="app__drawer-more" buttonClassName="app__drawer-more-button" label="More" />
+          {commandsButton}{settingsButton}
+        </span>
       </div>
       </OverflowProvider>
     </div>}
