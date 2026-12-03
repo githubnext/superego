@@ -8,10 +8,16 @@ cd "$(dirname "$0")/.."
 # it's built from, not docs or unit tests) it isn't run again, unless with --force.
 [ "$SUPEREGO_CHECK_COMMAND" = test/smoke.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SMOKE_TIMEOUT=480 --inputs smoke test/smoke.sh "$@"
 node scripts/build.ts
-# `superego extension new` and `test` with only what the build carries, out of the repo's reach.
-bash test/author-test.sh
-# The providers' OAuth flows, which pi loads by a path the bundle can't follow, load in the build.
-bash test/oauth.sh
+# Beside the app's runs, needing nothing of them nor they of it, each with a data folder of its own: `superego extension
+# new` and `test` with only what the build carries, out of the repo's reach; and the providers' OAuth flows, which pi
+# loads by a path the bundle can't follow, loading in the build. Their results are checked once the app's runs pass.
+BESIDE=$(mktemp -d)
+bash test/author-test.sh > "$BESIDE/author-test" 2>&1 &
+AUTHOR_TEST=$!
+bash test/oauth.sh > "$BESIDE/oauth" 2>&1 &
+OAUTH=$!
+# What runs beside, passed or failed: its output, and whether it passed.
+beside() { wait "$2" && cat "$BESIDE/$1" || { echo "$1 failed:"; cat "$BESIDE/$1"; return 1; }; }
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_MODEL=faux SUPEREGO_HEADLESS=1
 # A recorded agent that asks the user something, then uses the answer: offered as the model "replay/replay".
@@ -98,6 +104,10 @@ cat >> "$SUPEREGO_REPLAY" <<TURNS
 TURNS
 . test/run-app.sh
 cleanup() {
+  # What runs beside, if the app's runs ended first (it stops what it started as it ends).
+  kill "$AUTHOR_TEST" "$OAUTH" 2>/dev/null || true
+  wait "$AUTHOR_TEST" "$OAUTH" 2>/dev/null || true
+  rm -rf "$BESIDE"
   stop_started
   rm -rf "$SUPEREGO_HOME"
   # The build as it was: the extra file gone, its build written in again (a failure may have left it in).
@@ -122,3 +132,5 @@ node test/old-generation.mjs "$SUPEREGO_SOCKET" "$SUPEREGO_HOME/daemon.pid" &
 i=0
 while [ ! -e "$SUPEREGO_HOME/daemon.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 run_app env SUPEREGO_SMOKE_PHASE=generation $ELECTRON test/smoke.mjs
+beside author-test $AUTHOR_TEST
+beside oauth $OAUTH

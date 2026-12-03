@@ -39,6 +39,8 @@ export async function capture(contents, rect) {
 
 const FONTS = ['Arial', 'Courier', 'Georgia', 'Helvetica', 'Menlo', 'Monaco', 'Times']
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** SUPEREGO_SLOW_WAITS=<ms>: each wait that took longer is logged, to see where a run's time goes. */
+const SLOW = Number(process.env.SUPEREGO_SLOW_WAITS) || 0
 
 /**
  * In a page: once what's moving has finished (the page's animations and transitions, its fonts, its images) and two
@@ -76,13 +78,17 @@ function driver(contentsOf, name, shotsDir) {
      * error while trying counts as not yet; the last one is in the failure.
      */
     async until(check, label, ms = 15_000) {
-      const end = Date.now() + ms
+      const started = Date.now()
+      const end = started + ms
       let error
       for (;;) {
         try {
           const page = typeof check === 'string' ? contentsOf() : undefined
           const value = typeof check === 'function' ? await check() : page && !page.isDestroyed() && !page.isLoading() ? await page.executeJavaScript(check) : undefined
-          if (value) return value
+          if (value) {
+            if (SLOW && Date.now() - started > SLOW) console.log(`${name}: ${label} took ${((Date.now() - started) / 1000).toFixed(1)}s`)
+            return value
+          }
         } catch (e) { error = e }
         if (Date.now() > end) throw new Failure(`${name}: waiting for ${label}${error ? ` (last: ${error.message ?? error})` : ''}`)
         await tick(50)
