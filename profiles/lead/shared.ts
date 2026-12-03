@@ -50,7 +50,7 @@ export type Decision = {
 
 /**
  * What a lane in the plan is: a lane's work (a thread, the default), a gate (it waits on the user's OK: a decision
- * board_ask put `about` it, drawn on it; approved once that's answered), or something scheduled (it waits on the world:
+ * board_ask put `about` it, drawn on it, its answer under it once decided; passed once the plan says it landed), or something scheduled (it waits on the world:
  * `when`, its next check from the lead's schedules).
  */
 export type LaneKind = 'lane' | 'gate' | 'scheduled'

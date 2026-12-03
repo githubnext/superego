@@ -143,7 +143,7 @@ function NodeMark({ mark }: { mark: Mark | 'now' | 'more' }) {
   if (mark === 'scheduled') return <ClockMark />
   const shape = mark === 'now' ? 'working' : mark === 'asks' || mark === 'gate' ? 'question' : mark === 'ready' ? 'done'
     : mark === 'failed' ? 'error' : mark === 'dropped' || mark === 'archived' ? 'idle'
-    : mark === 'done' || mark === 'approved' ? 'landed'
+    : mark === 'done' || mark === 'decided' ? 'landed'
     : mark === 'planned' || mark === 'queued' || mark === 'more' ? 'queued' : mark
   return <Glyph shape={shape} className={`lead-board__mark--${mark}`} />
 }
@@ -517,7 +517,7 @@ function BoardPane({ machine, thread }: PaneProps) {
   )
   /** What a planned lane still waits on, by name. */
   const waitsOn = (node: Node) => {
-    const names = node.after.map((k) => graph.nodes.get(k)).filter((n): n is Node => n !== undefined && n.state !== 'landed' && n.state !== 'done' && n.state !== 'approved').map((n) => n.title)
+    const names = node.after.map((k) => graph.nodes.get(k)).filter((n): n is Node => n !== undefined && n.state !== 'landed' && n.state !== 'done').map((n) => n.title)
     return names.length ? `waits on ${listed(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}` : undefined
   }
 
@@ -537,7 +537,7 @@ function BoardPane({ machine, thread }: PaneProps) {
     const changes = (child ? mine?.changes[child.id] : undefined) ?? node.report?.changes
     const problem = mine?.problems[node.ref]
     const past = node.state === 'landed' || node.state === 'done' || node.state === 'dropped' || node.state === 'archived'
-    const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || node.state === 'approved' || (past && node.state !== 'landed')
+    const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || (past && node.state !== 'landed')
     const cls = `${asking ? 'is-ask' : node.state === 'working' ? 'is-live' : past ? 'is-past' : quiet ? 'is-plan' : ''}`
     const extra = problem && <div className="lead-board__failed superego-selectable">{problem}</div>
 
@@ -626,7 +626,6 @@ function BoardPane({ machine, thread }: PaneProps) {
         {titleOf(node)}
         {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
         {node.mark === 'gate' && <span className="lead-board__chip" title="Waiting on your OK, once the lead asks">your OK, not asked yet</span>}
-        {node.state === 'approved' && <span className="lead-board__chip is-approved">approved</span>}
         {waveLabel(node.wave)}
       </div>
       {node.state === 'scheduled' ? (
@@ -880,7 +879,7 @@ export default defineUiExtension({
       .lead-board .lead-board__mark--planned, .lead-board .lead-board__mark--more, .lead-board .lead-board__mark--dropped { color: var(--superego-faint); }
       .lead-board .lead-board__mark--gate, .lead-board .lead-board__mark--archived { color: var(--superego-faint); }
       .lead-board .lead-board__mark--done { color: var(--superego-muted); }
-      .lead-board .lead-board__mark--approved { color: var(--superego-accent); }
+      .lead-board .lead-board__mark--decided { color: var(--superego-muted); }
       .lead-board__clock { color: var(--superego-muted); }
 
       .lead-board__l1 { display: flex; gap: 8px; align-items: center; min-width: 0; min-height: 20px; }
@@ -896,7 +895,6 @@ export default defineUiExtension({
       .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
       .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }
       .lead-board__chip.is-error { color: var(--superego-status-error-text); }
-      .lead-board__chip.is-approved { color: var(--superego-accent); background: color-mix(in oklab, var(--superego-accent) 12%, transparent); }
       .lead-board__chip.is-now { background: var(--superego-accent); color: var(--superego-accent-text, #fff); font-weight: 600; padding: 0 7px; }
       .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
       .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }

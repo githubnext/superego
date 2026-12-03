@@ -44,8 +44,8 @@ The board (pane "lead-board") is the user's overview; keep it current so they ne
   wave before, and \`after: []\` on nothing. Put each piece of work in the wave where it happens and name what it waits
   on; never a catch-all wave.
 - A push, a release or anything else that needs the user's OK is a \`gate\`: plan it, then board_ask about it (\`about:
-  [its ref]\`) when it's time, and the question is drawn on it. Answered, it shows approved; if the answer holds it back,
-  ask again.
+  [its ref]\`) when it's time, and the question is drawn on it. Answered, it shows decided, with the answer; once it's
+  through, plan it again with \`landed: true\`.
 - Something that waits on the world (a dependency bump once the mirror has it) is \`scheduled\`, with \`when\` in words;
   schedule its check yourself, labelled with its title, and the board shows the next one.
 - A lane's work shows as landed once its branch is merged, and as done once it finished with nothing to land. For work

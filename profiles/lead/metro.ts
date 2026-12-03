@@ -27,7 +27,7 @@ const HANDLE = 12
  */
 export const RING: Record<Mark | 'now' | 'more', number> = {
   working: 5.5, asks: 5.5, stalled: 5.5, scheduled: 5.5, gate: 5.5, now: 5.5, failed: 5,
-  planned: 3.5, queued: 3.5, more: 3.5, ready: 3, landed: 6, done: 6, approved: 6, dropped: 2, archived: 2,
+  planned: 3.5, queued: 3.5, more: 3.5, ready: 3, landed: 6, done: 6, decided: 6, dropped: 2, archived: 2,
 }
 
 /** A node as placed: its centre, on whole pixels, and its ring. */

@@ -736,11 +736,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
           await keep(id, (s) => ({
             ...s, decisions: (s.decisions ?? []).map((d) => d.id === decision ? { ...d, answer: { text: words, at: Date.now(), by: 'user' as const } } : d),
           }))
-          // A gate it's about shows approved now: the lead hears so, to go on or ask again.
-          const lanes = (await state.get(id))?.plan?.waves.flatMap((w) => w.lanes) ?? []
-          const gate = asked.about.map((a) => lanes.find((l) => l.kind === 'gate' && (same(l.ref, a) || (l.title && same(l.title, a))))).find(Boolean)
-          const approved = gate ? `\nThe gate "${gate.title ?? gate.ref}" shows approved on the board; if this answer holds it back, ask again.` : ''
-          await relay(id, `Decision ${decision}: ${asked.question}\n→ ${words}${approved}`)
+          await relay(id, `Decision ${decision}: ${asked.question}\n→ ${words}`)
           return null
         },
       }))
@@ -771,8 +767,8 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
               '- `after`: the lanes it waits on (refs or titles). Left out, it waits on every lane of the wave before; `[]`, on ' +
               'nothing. Name what each waits on rather than putting odds and ends in a catch-all wave.\n' +
               '- `kind: \'gate\'`: it waits on the user\'s OK (a push, a release). Drawn "not asked yet" until you board_ask ' +
-              'about it (`about: [its ref]`); the question is drawn on it, and once answered it shows approved, the answer under ' +
-              'it. If the answer holds it back, ask again.\n' +
+              'about it (`about: [its ref]`); the question is drawn on it, and once answered it shows decided, the answer under it. ' +
+              "It's passed when you say so: plan it again with `landed: true` once it's through.\n" +
               '- `kind: \'scheduled\'` with `when`: it waits on the world ("when the mirror has 7.1.2"); its next check comes ' +
               'from your schedule whose label is its title (or whose id is its ref).\n' +
               '- `title`: its name, where the thread\'s isn\'t right (or for a title that looks like an id: "2026").\n' +

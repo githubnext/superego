@@ -23,11 +23,14 @@ export type LiveLane = { id: string; title: string; state: LiveState; work?: boo
 /**
  * What a lane is. Past: landed (its work is in: merged, or the plan says so), done (it finished with nothing of its own
  * to land), dropped (it failed, or was put away with its work not merged), archived (put away, and how it ended can't
- * be told). How a live one stands. To come: queued, planned, a gate approved (its decision answered), scheduled.
+ * be told). How a live one stands. To come: queued, planned, scheduled.
  */
-export type NodeState = 'landed' | 'done' | 'dropped' | 'archived' | LiveState | 'queued' | 'planned' | 'approved' | 'scheduled'
-/** Its mark on the rail: its state's, `asks` while a decision on it is open, or a gate's not asked yet. */
-export type Mark = NodeState | 'gate'
+export type NodeState = 'landed' | 'done' | 'dropped' | 'archived' | LiveState | 'queued' | 'planned' | 'scheduled'
+/**
+ * Its mark on the rail: its state's, `asks` while a decision on it is open, or a planned gate's: not asked yet
+ * (`gate`), or decided (its decision answered, whatever the answer: it's passed once the plan says it landed).
+ */
+export type Mark = NodeState | 'gate' | 'decided'
 
 export type Node = {
   key: string
@@ -144,7 +147,7 @@ const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready'
 /** Which side lanes keep a track of their own when there are too many: what needs the user first, by its mark. */
 const URGENCY: Record<Mark, number> = {
   asks: 0, stalled: 1, failed: 2, working: 3, ready: 4, queued: 5, scheduled: 6,
-  gate: 7, planned: 7, approved: 7, landed: 8, done: 8, dropped: 8, archived: 8,
+  gate: 7, decided: 7, planned: 7, landed: 8, done: 8, dropped: 8, archived: 8,
 }
 
 /** What a branch off Now looks like for a lane that stands so. */
@@ -245,9 +248,9 @@ export function nodesOf(input: GraphInput): Node[] {
     } else if (!node.decision && node.state !== 'asks') node.decision = d
   }
   for (const n of nodes) {
-    // A gate: not asked yet, asking (a decision open on it), or approved once one about it is answered.
-    if (n.kind === 'gate' && n.state === 'planned' && !n.decision && n.decided) n.state = 'approved'
-    n.mark = n.decision ? 'asks' : n.kind === 'gate' && n.state === 'planned' ? 'gate' : n.state
+    // A planned gate: not asked yet, asking (a decision open on it), or decided once one about it is answered.
+    const gate = n.kind === 'gate' && n.state === 'planned'
+    n.mark = n.decision ? 'asks' : gate ? (n.decided ? 'decided' : 'gate') : n.state
   }
   return nodes
 }

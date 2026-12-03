@@ -130,13 +130,18 @@ describe('a lane', () => {
     expect(g.loose.map((d) => d.id)).toEqual(['loose'])
   })
 
-  it('a gate: not asked yet, asking, then approved once answered, and asking again if asked again', () => {
+  it('a gate: not asked yet, asking, then decided whatever the answer, asking again if asked again; passed once landed', () => {
     const gate = (decisions: Decision[]) => graphOf(input({ plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate' }] }]), decisions })).nodes.get('lane:Push')!
     expect(gate([])).toMatchObject({ state: 'planned', mark: 'gate' })
     expect(gate([decision('push', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks' })
-    const approved = gate([decision('push', ['push'], 'Push it')])
-    expect(approved).toMatchObject({ state: 'approved', mark: 'approved', decided: { id: 'push' } })
-    expect(approved.decision).toBeUndefined()
+    for (const answer of ['Push + update', 'Hold']) {
+      const decided = gate([decision('push', ['push'], answer)])
+      expect(decided).toMatchObject({ state: 'planned', mark: 'decided', decided: { answer: { text: answer } } })
+      expect(decided.decision).toBeUndefined()
+    }
+    // Still waited on until the plan says it's through.
+    const passed = graphOf(input({ plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate', landed: true }] }]), decisions: [decision('push', ['Push'], 'Push')] })).nodes.get('lane:Push')!
+    expect(passed).toMatchObject({ state: 'landed', mark: 'landed' })
     expect(gate([decision('push', ['Push'], 'Not yet'), decision('again', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks', decision: { id: 'again' } })
   })
 

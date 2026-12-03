@@ -650,13 +650,18 @@ it('tells a lane with nothing to land (a review) from one to land, live and arch
   expect(at(fix.id)!.textContent).toContain('archived, not merged')
   expect(at(fix.id)!.querySelector('.lead-board__mark--landed')).toBeNull()
 
-  // The gate: asked, then answered on the board: approved, and the lead told so.
+  // The gate: asked, then answered on the board: decided, with the answer, in a neutral look; not passed till planned so.
   await board.until((b) => b.decisions.length === 1, 'the question about the gate')
   await window!.until(() => Boolean(shown.find('[data-key="lane:Push"]')?.textContent?.includes('Push?')), 'the gate asking')
-  await daemon.dispatch('lead.decide', { id: lead.id, decision: board.value.decisions[0]!.id, text: 'Push' })
-  await window!.until(() => Boolean(shown.find('[data-key="lane:Push"]')?.querySelector('.lead-board__chip.is-approved')), 'the gate approved')
-  expect(shown.find('[data-key="lane:Push"]')!.textContent).toContain('You decided Push')
-  await daemon.until(async () => (await daemon!.transcript(lead.id)).includes('The gate \\"Push\\" shows approved on the board'), 'the lead told')
+  await daemon.dispatch('lead.decide', { id: lead.id, decision: board.value.decisions[0]!.id, text: 'Hold' })
+  const gate = () => shown.find('[data-key="lane:Push"]')!
+  await window!.until(() => Boolean(gate().querySelector('.lead-board__mark--decided')), 'the gate decided')
+  expect(gate().textContent).toContain('You decided Hold')
+  expect(gate().textContent).not.toContain('approved')
+  expect(gate().querySelector('.lead-board__chip')).toBeNull()
+  expect(gate().compareDocumentPosition(shown.find('.lead-board__now')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  await daemon.until(async () => (await daemon!.transcript(lead.id)).includes('→ Hold'), 'the lead told')
+  expect(await daemon.transcript(lead.id)).not.toContain('approved')
 }, 40_000)
 
 it('clears the board once the work is done: settled reports, answered decisions and the plan; not what runs, asks or waits', async () => {
