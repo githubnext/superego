@@ -571,6 +571,70 @@ it("keeps Pinned whatever narrows Threads' list, and a pin on a machine offline 
   await ui.until(() => !$('.psb-pinned'), 'Pinned hidden')
 })
 
+it("pins a project from its row's right-click: first, in the order pinned, a pin after its name; kept as an app setting", async () => {
+  await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  const pinProject = async (id: string, item: string) => {
+    rightClick(row(id)!)
+    await ui!.until(() => Boolean(exactItem(item)), `${item} in ${id}'s menu`)
+    exactItem(item)!.click()
+  }
+  await pinProject('tuna', 'Pin project')
+  await ui!.until(() => names().join() === 'Tuna,Site,Field notes', 'Tuna first')
+  expect(row('tuna')!.querySelector('.psb-row__name [aria-label="Pinned project"]')).not.toBeNull()
+  expect(row('site')!.querySelector('[aria-label="Pinned project"]')).toBeNull()
+  // An idle one pinned leaves the idle at the bottom for the top, after the first pinned.
+  await pinProject('field', 'Pin project')
+  await ui!.until(() => names().join() === 'Tuna,Field notes,Site', 'Field notes pinned, second')
+  expect($$('.psb-idle .psb-row')).toHaveLength(0)
+  expect(await appSetting('projects-sidebar.pins')).toEqual(['tuna', 'field'])
+  // The thread pins are another list: Pinned (threads) has none.
+  expect($('.psb-pinned')).toBeNull()
+  await pinProject('tuna', 'Unpin project')
+  await ui!.until(() => names().join() === 'Field notes,Site,Tuna', 'Tuna unpinned, in its place again')
+  expect(await appSetting('projects-sidebar.pins')).toEqual(['field'])
+})
+
+it('focuses on a project: only it and its pinned threads, a bar saying so, stepping inside it, Threads narrowed too; × or Esc out', async () => {
+  await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  await ui!.dispatch('thread.pin', { machine: 'local', thread: 'Earlier 3' })
+  await ui!.dispatch('thread.pin', { machine: 'local', thread: 'loose' })
+  await ui!.until(() => pinnedTitles().length === 2, 'two threads pinned')
+  rightClick(row('site')!)
+  await ui!.until(() => Boolean(exactItem('Focus on project')), "Site's menu")
+  exactItem('Focus on project')!.click()
+  await ui!.until(() => names().join() === 'Site', 'only Site')
+  expect($('.psb-focus__text')?.textContent).toBe('Focused on Site')
+  expect(pinnedTitles()).toEqual(['Earlier 3'])
+  // The foot (threads outside projects) is out of it.
+  expect($('.psb-foot')).toBeNull()
+  // ⌘⇧] stays in it: from its last thread around to its first (Pinned's).
+  await ui!.select({ thread: 'Earlier 1' })
+  await ui!.press('mod+shift+]')
+  await ui!.until(() => title().includes('Earlier 3'), 'around, inside the project')
+  // Threads: narrowed to it too, saying so.
+  rail('Threads').click()
+  await ui!.until(() => shownSidebar() === 'threads.list' && $('.threads__head > span')?.textContent === 'Site', 'Threads focused too')
+  expect($$('.threads-row .threads__title').map((el) => el.textContent)).not.toContain('Combo mode')
+  expect($('.psb-focus-foot')?.textContent).toContain('Show all projects')
+  rail('Projects').click()
+  await ui!.until(() => shownSidebar() === LIST, 'Projects again')
+  // Kept for this window, across reloads.
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.focus'))!) ?? 'null')).toBe('site')
+  // ×: every project again.
+  $('.psb-focus [aria-label="Show all projects"]')!.click()
+  await ui!.until(() => names().length === 3 && !$('.psb-focus'), 'every project')
+  // The action: the shown thread's project; Esc in the sidebar leaves it, the keyboard staying there.
+  await ui!.select({ thread: 'tuna-lead' })
+  await ui!.dispatch('projects-sidebar.focus', {})
+  await ui!.until(() => names().join() === 'Tuna', 'focused on Tuna, by the action')
+  row('tuna')!.focus()
+  row('tuna')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  await ui!.until(() => names().length === 3, 'Esc: every project')
+  expect(document.activeElement?.closest('.psb')).toBeTruthy()
+})
+
 it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt', async () => {
   await mount()
   await ui!.until(() => Boolean(otherLine('Earlier 2')), 'the projects')

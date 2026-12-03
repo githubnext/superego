@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/model.ts'
+import { focusOn, foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -410,4 +410,26 @@ it("nests each machine's lanes under that machine's lead line on several, and fo
   expect(sidebarSteps(rows(shown), shown, folded).threads.map((s) => `${s.machine}/${s.thread}`)).toEqual(['local/mac-lead', 'local/mac-lane', 'box/box-lead', 'box/box-lane', 'local/side'])
   // The project folded too: only the one shown, a step in.
   expect(drawn(under(rows(shown)[0]!, new Set([...folded, 'site']), shown))).toEqual(['box-lane 0'])
+})
+
+it('lists pinned projects first, in the order pinned, idle or not; focused on one, only it and its pinned threads', () => {
+  const sources: Source[] = [{ machine: local, projects: [
+    project('site', 'Site', 3, { 'mac-daemon': 'site-lead' }), project('tuna', 'Tuna', 2, { 'mac-daemon': 'tuna-lead' }), project('app', 'App', 1), project('idle', 'Idle', 0),
+  ], threads: [t('site-lead', { in: 'site' }), t('side', { in: 'site' }), t('tuna-lead', { in: 'tuna' }), t('app-thread', { in: 'app' }), t('loose')] }]
+  const rows = (pins: string[] = []) => projectRows(sources, undefined, 'created', {}, pins).rows
+  expect(rows().map((r) => r.id)).toEqual(['site', 'tuna', 'app', 'idle'])
+  const pinned = rows(['idle', 'app'])
+  expect(pinned.map((r) => [r.id, r.pinned])).toEqual([['idle', true], ['app', true], ['site', false], ['tuna', false]])
+  // Alphabetical too: the pinned first, as pinned.
+  expect(projectRows(sources, undefined, 'name', {}, ['tuna']).rows.map((r) => r.id)).toEqual(['tuna', 'app', 'site', 'idle'])
+
+  // Focused on Site: its row, its pinned threads; stepping stays in it.
+  const pins = pinnedRows(sources, rows(), [{ machine: 'local', thread: 'loose' }, { machine: 'local', thread: 'side' }, { machine: 'local', thread: 'tuna-lead' }])
+  const focused = focusOn(rows(), pins, 'site')
+  expect(focused.rows.map((r) => r.id)).toEqual(['site'])
+  expect(focused.pinned.map((p) => p.thread.id)).toEqual(['side'])
+  expect(sidebarSteps(focused.rows, undefined, new Set(), focused.pinned).threads.map((s) => s.thread)).toEqual(['side', 'site-lead'])
+  // Not focused: everything. Focused on one not listed (yet): nothing.
+  expect(focusOn(rows(), pins, null).rows).toHaveLength(4)
+  expect(focusOn(rows(), pins, 'gone')).toEqual({ rows: [], pinned: [] })
 })

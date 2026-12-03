@@ -45,7 +45,7 @@
 .psb .psb-row.is-stale { opacity: .55; }
 .psb-row__line { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; }
 .psb-row__work { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.psb-row__work + :is(.psb-word, .psb-row__ago)::before { content: '·'; margin-right: 4px; color: var(--superego-faint); font-weight: 400; }
+.psb-row__work ~ :is(.psb-word, .psb-row__ago)::before { content: '·'; margin-right: 4px; color: var(--superego-faint); font-weight: 400; }
 .psb-row__ago { flex: none; color: var(--superego-faint); }
 
 /* A lead's word: needs you in the question's colour, at work and news in the accent, none in the faint one. */
@@ -87,6 +87,16 @@
 .psb-pinned__head .superego-list-item__leading { display: grid; place-items: center; width: 18px; color: var(--superego-faint); }
 .psb-pinned__head .superego-list-item__body { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .psb-other__where { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--superego-text-xs); color: var(--superego-faint); }
+
+/* Focused on a project: a bar above it, its icon, "Focused on" and its name, and × to see every project again. */
+.psb-focus { display: flex; align-items: center; gap: 7px; min-height: 28px; margin: 0 0 var(--psb-gap); padding: 0 2px 0 7px; border-radius: 8px; background: var(--superego-fill); font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.psb-focus__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.psb-focus__text strong { font-weight: 600; color: var(--superego-text); }
+.psb-focus .psb-focus__leave { flex: none; width: 22px; height: 22px; min-height: 22px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
+.psb-focus .psb-focus__leave:hover { background: var(--superego-raised); color: var(--superego-text); }
+/* Threads' list end while focused on a project: how many it hides, a click from every project again. */
+.psb-focus-foot { display: block; margin: 8px 0 0; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--superego-text-xs); color: var(--superego-faint); cursor: default; }
+.psb-focus-foot:hover { background: var(--superego-fill); color: var(--superego-text); }
 
 /* Before any project: a line on what one is, New project, and the folders threads ran in. */
 .psb-empty { padding: 6px 5px 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }

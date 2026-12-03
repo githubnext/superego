@@ -12,7 +12,8 @@
 // under it, workbox's chip after its titles; three threads pinned above the projects), `several`
 // (Superego open), `menu` (a thread's right-click: Pin), `keyboard` (⌃T: the keyboard a row down from the selected one,
 // its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
-// `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), and `threads-after-foot` (the foot pressed: Threads, a
+// `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
+// `focused-threads` (Threads narrowed to it too), `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), and `threads-after-foot` (the foot pressed: Threads, a
 // thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -217,6 +218,33 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   }
   for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-row.is-folded').length === 0`, 'unfolded')
+  // Garden planner pinned (yours, every window's): first, a pin after its name.
+  const pinProjects = (ids) => run(`window.superego.call('app', 'app.settings.set', { key: 'projects-sidebar.pins', value: ${JSON.stringify(ids)} })`)
+  await pinProjects([projects.garden.id])
+  await until(`document.querySelector('.psb-list .psb-row')?.dataset.project === ${JSON.stringify(projects.garden.id)}`, 'Garden planner pinned, first')
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  await t.shot('pinned-project', sidebar)
+  // Focused on Superego (from its row's right-click): its row, its pinned thread, the bar; then Threads narrowed to it.
+  await t.mouse(`.psb [data-project="${projects.superego.id}"]`, { button: 'right' })
+  await until(`Boolean(document.querySelector('.psb-row-menu'))`, "the row's menu")
+  await run(`[...document.querySelectorAll('.psb-row-menu .superego-menu__item')].find((i) => i.textContent.trim() === 'Focus on project').click()`)
+  await until(`document.querySelectorAll('.psb-list .psb-row').length === 1 && Boolean(document.querySelector('.psb-focus'))`, 'focused on Superego')
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`focused-${theme}`, sidebar)
+  }
+  await t.theme('light')
+  await run(`document.querySelector('.app__rail [data-rail-item="threads.list"] :is(button, [role="button"])').click()`)
+  await until(`${sidebar}?.dataset.sidebar === 'threads.list' && document.querySelector('.threads__head > span')?.textContent === 'Superego'`, 'Threads focused too')
+  await t.settled()
+  await t.shot('focused-threads', sidebar)
+  await run(`document.querySelector('.psb-focus-foot').click()`)
+  await run(`document.querySelector('.app__rail [data-rail-item="projects-sidebar.list"] :is(button, [role="button"])').click()`)
+  await until(`${sidebar}?.dataset.sidebar === 'projects-sidebar.list' && !document.querySelector('.psb-focus')`, 'every project again')
+  await pinProjects([])
   // workbox gone: Superego's lead there muted, Notebook greyed (in its place: not idle, its thread as last heard), the
   // pinned thread there kept, muted.
   workbox.state = 'disconnected'

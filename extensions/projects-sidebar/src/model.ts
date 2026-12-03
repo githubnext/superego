@@ -71,6 +71,8 @@ export type ProjectRow = {
    * as a machine comes and goes): nothing open there. It's listed after the rest, dimmed.
    */
   idle: boolean
+  /** You pinned it (`pins`): it's listed first, with the others pinned, in the order they were pinned. */
+  pinned: boolean
   createdAt: number
   /** When anything in it last happened. */
   activeAt: number
@@ -151,11 +153,12 @@ function starting(at: Source['machine'], threads: readonly At[], selection: Pick
 }
 
 /**
- * The rows, in a stable order (newest project first, or by name; the idle after the rest), and the top-level threads outside any project (a
- * thread started by another is counted with it), most recently active first. `recent`: the lead last opened in each
- * project, which its row opens while there's more than one.
+ * The rows, in a stable order (the pinned first, as pinned (`pins`, project ids); then newest project first, or by name;
+ * the idle after the rest), and the top-level threads outside any project (a thread started by another is counted with
+ * it), most recently active first. `recent`: the lead last opened in each project, which its row opens while there's
+ * more than one.
  */
-export function projectRows(sources: readonly Source[], selection: Picked | undefined, sort: Sort, recent: Recent = {}): { rows: ProjectRow[]; outside: At[] } {
+export function projectRows(sources: readonly Source[], selection: Picked | undefined, sort: Sort, recent: Recent = {}, pins: readonly string[] = []): { rows: ProjectRow[]; outside: At[] } {
   const records = new Map<string, { project: Project; on: { project: Project; machine: Source['machine'] }[] }>()
   for (const { machine, projects } of sources) {
     for (const project of projects ?? []) {
@@ -190,6 +193,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       open: mine.some((at) => isAt(selection, at)),
       offline: !machines.some((m) => m.online),
       idle: mine.length === 0,
+      pinned: pins.includes(project.id),
       createdAt: project.createdAt,
       activeAt: Math.max(project.updatedAt, ...mine.map(({ thread }) => thread.activeAt)),
     }
@@ -198,7 +202,9 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     ? (a: ProjectRow, b: ProjectRow) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
     : (a: ProjectRow, b: ProjectRow) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)
   // The idle (no thread anywhere, as last heard) after the rest, each group in the order picked.
-  rows.sort((a, b) => Number(a.idle) - Number(b.idle) || order(a, b))
+  // The pinned first, as they were pinned (idle or not); then the idle after the rest.
+  const rank = (row: ProjectRow) => row.pinned ? 0 : row.idle ? 2 : 1
+  rows.sort((a, b) => rank(a) - rank(b) || (a.pinned && b.pinned ? pins.indexOf(a.id) - pins.indexOf(b.id) : 0) || order(a, b))
   const outside = threads.filter(({ thread }) => !thread.project.id && !thread.parent).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
   return { rows, outside }
 }
@@ -214,6 +220,15 @@ export const several = (row: ProjectRow) => row.running.length > 1
  * conversation opens): the one it runs on, else the first the window reaches (this computer, with a folder of it here).
  */
 export const seatOf = (row: ProjectRow): Seat | undefined => row.running[0] ?? row.machines.find((m) => m.online) ?? row.machines[0]
+
+/**
+ * The sidebar focused on a project (`focus`, its id): its row alone (none while it isn't listed: its machine not heard
+ * yet), and the pinned threads in it. No focus: all of them.
+ */
+export function focusOn(rows: readonly ProjectRow[], pinned: readonly PinnedAt[], focus: string | null | undefined): { rows: ProjectRow[]; pinned: PinnedAt[] } {
+  if (!focus) return { rows: [...rows], pinned: [...pinned] }
+  return { rows: rows.filter((row) => row.id === focus), pinned: pinned.filter((at) => at.thread.project.id === focus) }
+}
 
 /**
  * What folds, by project id (and `PINNED`, the Pinned section; `threadFold`, a thread with others under it): a folded

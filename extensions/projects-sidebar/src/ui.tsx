@@ -30,21 +30,25 @@
 // declared some. Opening a project's lead conversation as New project made it, if it fails, says so in the window.
 // Projects with no threads (on any machine, as last heard: not moving as a machine comes and goes) are idle: a group of
 // their own after the rest, dimmed, still opened (their empty lead conversation) and stepped through as any.
+// A project pins from its row's right-click (Pin project: yours, every window's, `PROJECT_PINS`): the pinned first, in
+// the order pinned, a pin after the name. Focus on project (its right-click, or the `FOCUS` action) narrows this
+// window to it: its row and its pinned threads, a "Focused on" bar above them, ⌘⇧[ ⌘⇧] inside it, and Threads narrowed
+// to its threads too (a `sidebarFilter`); × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css): between projects, a row's padding, the indent, a thread's line.
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  defineUiExtension, Dialog, isPinned, ProjectIcon, ProjectSettingsDialog, SHOW_PINNED, useAllProjects, useAllThreads, useAppSetting, useDispatch, useMachines,
-  useProjects, useSelection, useShell, useValue, type SidebarSteps, type Store,
+  defineAction, defineUiExtension, Dialog, isPinned, ProjectIcon, ProjectSettingsDialog, SHOW_PINNED, useAllProjects, useAllThreads, useAppSetting, useDispatch, useMachines,
+  useProjects, useSelection, useShell, useValue, type SidebarFilter, type SidebarSteps, type Store,
 } from '@superego/app/ui'
-import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
+import { obj, opt, PROJECT_SETTINGS, statusShape, str, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
   ArrowRightIcon, Button, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, List, ListItem, machineStyle, Menu,
-  PlusIcon, PushPinIcon, StatusGlyph, Tooltip, type GlyphShape,
+  PlusIcon, PushPinIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
-import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LEAD_THREAD, LIST } from './shared.ts'
+import { about, BOARD, BOARD_PANE, FOCUS, LEAD_PROFILE, LEAD_THREAD, LIST, PROJECT_PINS } from './shared.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
-  ago, foldable, footOf, homely, initials, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
+  ago, focusOn, foldable, footOf, homely, initials, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
   under, usedFolders, wordOf, type At, type BoardSays, type Folded, type Line, type Picked, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type Word,
 } from './model.ts'
@@ -61,6 +65,8 @@ let sortStore: Store<Sort>
 let recentStore: Store<Record<string, Picked>>
 /** The projects folded (by id), and the threads (`threadFold`), as this window was left: kept across reloads, each window its own, as Threads' folds are. */
 let foldStore: Store<string[]>
+/** The project this window's sidebars are focused on (its id), as the window was left: kept across reloads, each window its own. */
+let focusStore: Store<string | null>
 /** What went wrong away from the sidebar (opening a project's lead conversation as New project made it): said in the window. */
 let failure: Store<string | null>
 
@@ -70,6 +76,27 @@ export default defineUiExtension({
     sortStore = superego.store<Sort>('sort', 'created', { persist: true, shared: true })
     recentStore = superego.store<Record<string, Picked>>('recent', {}, { persist: true, shared: true })
     foldStore = superego.store<string[]>('folded', [], { persist: true })
+    focusStore = superego.store<string | null>('focus', null, { persist: true })
+    // Changed from a project's right-click, not in Settings.
+    superego.appSettings({
+      id: 'projects-sidebar', title: 'Projects sidebar', order: 63,
+      settings: [{ key: PROJECT_PINS, title: 'Pinned projects', default: [], type: 'ids', hidden: true }],
+    })
+    // Focused on a project, Threads narrows to it too: the one narrowing, whichever sidebar shows.
+    superego.sidebarFilter(useProjectFocus)
+    // Focus on a project (by id; unsaid, the shown thread's), or leave it: focused on that one already, or unsaid while focused.
+    superego.action(defineAction({
+      id: FOCUS, title: 'Focus on project', params: obj({ project: opt(str()) }),
+      when: (c) => Boolean(focusStore.get() || (c.selection && c.threadOf(c.selection)?.project.id)),
+      run: ({ project }, c) => {
+        const shown = c.selection && c.threadOf(c.selection)?.project.id
+        const focused = focusStore.get()
+        const to = project ?? (focused ? undefined : shown)
+        if (!to && !focused) throw new Error('The thread shown isn’t in a project')
+        focusStore.set(!to || to === focused ? null : to)
+        return null
+      },
+    }))
     failure = superego.store<string | null>('failure', null)
     superego.view(LIST, {
       title: 'Projects', icon: FolderSimpleIcon, context: 'window', fits: ['sidebar'], default: 'sidebar',
@@ -124,7 +151,14 @@ function useOtherLeads() {
   }
 }
 
-type Model = { sources: Source[]; ready: boolean; rows: ProjectRow[]; pinned: PinnedAt[]; outside: At[]; folded: Folded; steps: SidebarSteps; covers: Picked[] }
+/**
+ * The model: `all`, every project's row; `rows` and `pinned`, what shows (focused on a project, its row and its pinned
+ * threads: `focusOn`); `focus`, the project focused on, if it's listed.
+ */
+type Model = {
+  sources: Source[]; ready: boolean; all: ProjectRow[]; rows: ProjectRow[]; pinned: PinnedAt[]; outside: At[]; folded: Folded; focus?: ProjectRow
+  steps: SidebarSteps; covers: Picked[]
+}
 
 /** Whether two records hold the same values, by identity (each machine's list, as the window keeps it). */
 const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>) => {
@@ -133,7 +167,10 @@ const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 }
 
 /** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
-let last: { machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string; model: Model } | undefined
+let last: {
+  machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
+  projectPins: unknown; focus: string | null; model: Model
+} | undefined
 
 /**
  * The sidebar's model, one for every part of it (the list drawn, what ⌘⇧[ and ⌘⇧] step through, the threads it
@@ -149,29 +186,63 @@ function useModel(): Model {
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
   // The pins (the app's, Threads' the same), as they were pinned, whatever narrows Threads' list: none while Show pinned is off.
-  const { pins: all } = useProjects()
+  const { pins: threadPins } = useProjects()
   const [showPinned] = useAppSetting<boolean>(SHOW_PINNED)
-  const shownPins = showPinned === false ? [] : all
+  const shownPins = showPinned === false ? [] : threadPins
   const pins = shownPins.map((pin) => `${pin.machine}/${pin.thread}`).join(' ')
   const picked = selection ? `${selection.machine}/${selection.thread}` : ''
-  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins) return last.model
+  // The projects pinned (yours, every window's), first pinned first; and the one this window is focused on.
+  const [projectPins] = useAppSetting<string[]>(PROJECT_PINS)
+  const focus = focusStore.use()
+  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
+    && last.projectPins === projectPins && last.focus === focus) return last.model
   const sources = machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] }))
-  const { rows, outside } = projectRows(sources, selection, sort, recent)
+  const { rows: all, outside } = projectRows(sources, selection, sort, recent, Array.isArray(projectPins) ? projectPins : [])
   const folded: Folded = new Set(folds)
-  const pinnedAt = pinnedRows(sources, rows, shownPins)
+  const { rows, pinned: pinnedAt } = focusOn(all, pinnedRows(sources, all, shownPins), focus)
+  const focused = all.find((row) => row.id === focus)
   const model: Model = {
-    sources, ready: projects.local !== undefined, rows, pinned: pinnedAt, outside, folded, steps: sidebarSteps(rows, selection, folded, pinnedAt),
+    sources, ready: projects.local !== undefined, all, rows, pinned: pinnedAt, outside, folded, ...(focused ? { focus: focused } : {}),
+    steps: sidebarSteps(rows, selection, folded, pinnedAt),
     covers: rows.flatMap((row) => row.threads.map(({ machine, thread }) => ({ machine, thread: thread.id }))),
   }
-  last = { machines, projects, threads, selection: picked, sort, recent, folds, pins, model }
+  last = { machines, projects, threads, selection: picked, sort, recent, folds, pins, projectPins, focus, model }
   return model
 }
 
-/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: the pinned, then each project's leads and threads. */
+/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: the pinned, then each project's leads and threads (focused, its own). */
 const useSteps = (): SidebarSteps => useModel().steps
 
-/** The threads whose unread this marks itself, while it shows: every project's (its row's word), not those outside. */
+/** The threads whose unread this marks itself, while it shows: every project's shown (its row's word), not those outside nor another's while focused. */
 const useCovers = () => useModel().covers
+
+/** Focus this window's sidebars on a project (by id), or leave it (null). */
+const setFocus = (project: string | null) => focusStore.set(project)
+
+/**
+ * The narrowing while this window is focused on a project (`superego.sidebarFilter`): Threads shows only that project's
+ * threads, its heading the project's name (the sidebar's is narrow: "Focused on" would wrap), and at its end how many it hides and a way out. It lets a focus on a project that's
+ * gone (deleted, on every machine heard) go.
+ */
+function useProjectFocus(): SidebarFilter | undefined {
+  const focus = focusStore.use()
+  const projects = useAllProjects()
+  const machines = useMachines()
+  const known = Object.values(projects).flatMap((list) => list ?? [])
+  const name = known.find((p) => p.id === focus)?.name
+  const heard = machines.filter((m) => m.state === 'connected').every((m) => projects[m.id] !== undefined)
+  useEffect(() => { if (focus && heard && !name) setFocus(null) }, [focus, heard, name])
+  return useMemo(() => focus ? { title: name ?? 'A project', shows: (thread) => thread.project.id === focus, footer: FocusFooter } : undefined, [focus, name])
+}
+
+/** The end of Threads' list while focused on a project: how many threads it hides, and a way back to all of them. */
+function FocusFooter({ hidden }: { hidden: number; shown: number }) {
+  return (
+    <button type="button" className="psb-focus-foot" onClick={() => setFocus(null)}>
+      {hidden > 0 ? `${hidden} hidden · ` : ''}Show all projects
+    </button>
+  )
+}
 
 /** Fold projects (by id) or threads (`threadFold`), or unfold them. */
 const setFold = (ids: readonly string[], on: boolean) => foldStore.set(on
@@ -179,15 +250,16 @@ const setFold = (ids: readonly string[], on: boolean) => foldStore.set(on
   : foldStore.get().filter((id) => !ids.includes(id)))
 
 function ProjectsSidebar() {
-  const { sources, ready, rows, pinned, outside, folded } = useModel()
+  const { sources, ready, all, rows, pinned, outside, folded, focus } = useModel()
+  const focusing = focusStore.use()
   // A fold of a project no longer listed (deleted), or a thread (archived), goes, once every machine has said what it has.
   const heard = ready && sources.every((s) => s.projects !== undefined && s.threads !== undefined)
   useEffect(() => {
     if (!heard) return
-    const listed = new Set([PINNED, ...rows.flatMap((row) => [row.id, ...row.threads.map(threadFold)])])
+    const listed = new Set([PINNED, ...all.flatMap((row) => [row.id, ...row.threads.map(threadFold)])])
     const gone = [...folded].filter((id) => !listed.has(id))
     if (gone.length) setFold(gone, false)
-  }, [heard, rows, folded])
+  }, [heard, all, folded])
   const sort = sortStore.use()
   const [problem, setProblem] = useState<string>()
   const failed = (doing: string) => (error: unknown) => {
@@ -195,25 +267,45 @@ function ProjectsSidebar() {
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
   }
   return (
-    <div className="psb" data-focus-scope>
+    // Esc, focused on a project: out of it first (the shell's Esc, back to the prompt, the next one).
+    <div className="psb" data-focus-scope onKeyDown={(event) => {
+      if (event.key !== 'Escape' || !focusing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      event.preventDefault()
+      setFocus(null)
+    }}>
       <Head sort={sort} onSort={(next) => sortStore.set(next)} onProblem={setProblem} />
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
-      {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={rows} folded={folded.has(PINNED)} />}
-      {!ready ? null : rows.length === 0 ? <Empty sources={sources} /> : (
+      {focusing && <FocusBar row={focus} />}
+      {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={all} folded={folded.has(PINNED)} />}
+      {!ready ? null : all.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
-          {rows.filter((row) => !row.idle).map((row) => (
+          {rows.filter((row) => !row.idle || row.pinned).map((row) => (
             <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
           ))}
-          {rows.some((row) => row.idle) && (
+          {rows.some((row) => row.idle && !row.pinned) && (
             <div className="psb-idle">
-              {rows.filter((row) => row.idle).map((row) => (
+              {rows.filter((row) => row.idle && !row.pinned).map((row) => (
                 <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
               ))}
             </div>
           )}
         </div>
       )}
-      <Foot outside={outside} />
+      {!focusing && <Foot outside={outside} />}
+    </div>
+  )
+}
+
+/**
+ * Focused on a project: a bar saying which, above it, and × (or Esc in the sidebar) to see every project again. A
+ * project not listed (yet: its machine not heard) is "a project".
+ */
+function FocusBar({ row }: { row: ProjectRow | undefined }) {
+  return (
+    <div className="psb-focus" role="status">
+      {row && <ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={14} />}
+      <span className="psb-focus__text">Focused on <strong>{row?.name ?? 'a project'}</strong></span>
+      <IconButton label="Show all projects" className="psb-focus__leave" onClick={() => setFocus(null)}><XIcon size={12} aria-hidden /></IconButton>
     </div>
   )
 }
@@ -372,7 +464,7 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
             onClick={() => void open().catch(failed(`Opening ${row.name}`))}>
             <span className="psb-row__name">
               <span className="psb-row__title">{row.name}</span>
-              {!lines && lead && <PinMark at={lead} />}
+              {row.pinned && <PushPinIcon className="psb-pin" size={10} weight="fill" aria-label="Pinned project" />}
               {!lines && <Chip seat={seat} />}
               {canFold && (
                 <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${row.name}`}
@@ -385,6 +477,7 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
               {lines
                 ? <span className="psb-row__work">{row.running.length} machines</span>
                 : lead && <span className="psb-row__work">{lead.thread.title}</span>}
+              {!lines && lead && <PinMark at={lead} />}
               <Said word={word} at={row.activeAt} />
             </span>
           </ListItem>
@@ -466,9 +559,10 @@ function LineCaret({ line }: { line: Line }) {
 }
 
 /**
- * A row's right-click (a long press): Edit project (its name and icon) and, where extensions declared some, Project
- * settings…, on its first machine the window reaches (this computer, if it's here); machines keep the project in step
- * from there. On one machine, the row is its lead: Pin lead (or Unpin), as its line's would on several.
+ * A row's right-click (a long press): Pin project (or Unpin: yours, every window's, `PROJECT_PINS`), Focus on project
+ * (or Show all projects: this window's); on one machine, the row is its lead: Pin lead (or Unpin), as its line's would on
+ * several. Then Edit project (its name and icon) and, where extensions declared some, Project settings…, on its first
+ * machine the window reaches (this computer, if it's here); machines keep the project in step from there.
  */
 function RowMenu({ row, failed, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
   const { editProject } = useShell()
@@ -479,16 +573,24 @@ function RowMenu({ row, failed, children }: { row: ProjectRow; failed(doing: str
   const [settings, setSettings] = useState(false)
   const lead = several(row) ? undefined : row.lead
   const pin = usePin(lead, failed)
-  if (!home && !lead) return <>{children}</>
+  const focused = focusStore.use() === row.id
+  const [projectPins, setProjectPins] = useAppSetting<string[]>(PROJECT_PINS)
+  const togglePin = () => {
+    const now = Array.isArray(projectPins) ? projectPins : []
+    void setProjectPins(row.pinned ? now.filter((id) => id !== row.id) : [...now.filter((id) => id !== row.id), row.id])
+      .catch(failed(`${row.pinned ? 'Unpinning' : 'Pinning'} ${row.name}`))
+  }
   return (
     <>
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="psb-row-menu">
+          <Menu.Item onClick={togglePin}>{row.pinned ? 'Unpin project' : 'Pin project'}</Menu.Item>
+          <Menu.Item onClick={() => setFocus(focused ? null : row.id)}>{focused ? 'Show all projects' : 'Focus on project'}</Menu.Item>
+          {lead && <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin lead' : 'Pin lead'}</Menu.Item>}
+          {home && <Menu.Separator />}
           {home && <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>}
           {home && Array.isArray(declared) && declared.length > 0 && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
-          {home && lead && <Menu.Separator />}
-          {lead && <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin lead' : 'Pin lead'}</Menu.Item>}
         </ContextMenu.Popup>
       </ContextMenu.Root>
       {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}
