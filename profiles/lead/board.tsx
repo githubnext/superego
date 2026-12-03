@@ -143,14 +143,53 @@ function Options({ options, picked, pick, other }: { options: readonly Option[];
     <div className={`lead-board__options${inline ? ' is-inline' : ''}`}>
       {options.map((o, i) => (
         <button key={i} type="button" className={picked === i ? 'is-picked' : ''} onClick={(e) => { e.stopPropagation(); pick(i) }}>
-          <kbd>{i + 1}</kbd><span className="lead-board__label">{o.label}</span>{o.description && <span className="lead-board__desc">{o.description}</span>}
+          <kbd>{i + 1}</kbd>
+          <span className="lead-board__option">
+            <span className="lead-board__label">{o.label}</span>
+            {o.description && <span className="lead-board__desc">{o.description}</span>}
+          </span>
         </button>
       ))}
       {/* An answer in words, last: the next number key, while there is one. */}
       <button type="button" className="lead-board__other" onClick={(e) => { e.stopPropagation(); other() }}>
-        {options.length < 9 ? <kbd>{options.length + 1}</kbd> : null}<span className="lead-board__label">Other…</span>
+        {options.length < 9 ? <kbd>{options.length + 1}</kbd> : null}<span className="lead-board__option"><span className="lead-board__label">Other…</span></span>
       </button>
     </div>
+  )
+}
+
+/** How many lines a question shows until "more" opens it. */
+const QUESTION_LINES = 4
+
+/**
+ * A question in Markdown, clamped to `QUESTION_LINES`, then a line of what goes with it (`children`: what it goes after,
+ * its buttons), led by "more" to read it whole (and "less" to fold it again): "more" only where the clamp cuts something
+ * off, measured as the board's width changes.
+ */
+function Words({ text, open, toggle, children }: { text: string; open: boolean; toggle(): void; children?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const md = box.current?.querySelector<HTMLElement>('.md')
+    if (!md || open) { setCut(false); return }
+    const measure = () => setCut(md.scrollHeight > md.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(md)
+    return () => observer.disconnect()
+  }, [text, open])
+  return (
+    <>
+      <div ref={box} className="lead-board__words superego-selectable">
+        <Markdown text={text} compact {...(open ? {} : { lines: QUESTION_LINES })} />
+      </div>
+      <div className="lead-board__qfoot">
+        {(cut || open) && (
+          <button type="button" className="lead-board__more" onClick={(e) => { e.stopPropagation(); toggle() }}>{open ? 'less' : 'more'}</button>
+        )}
+        {children}
+      </div>
+    </>
   )
 }
 
@@ -347,6 +386,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const [cursor, setCursor] = useState<string>()
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [opened, setOpened] = useState<Record<string, boolean>>({})
+  // Questions read whole ("more"), by item.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [replying, setReplying] = useState<string>()
   const [failed, setFailed] = useState<Record<string, string>>({})
   const [help, setHelp] = useState(false)
@@ -672,14 +713,16 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   /** The question an item asks, its options, and what's being sent. */
   const question = (item: Item, asking: Asking, aside?: ReactNode) => {
     const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
-    const words = asking.kind === 'decision' ? asking.decision.question : lineOf(asking.ask)
+    const words = asking.kind === 'decision' ? asking.decision.question : typeof asking.ask.question === 'string' && asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
     return <>
-      <div className="lead-board__q superego-selectable">
-        {words}{aside && <> <span className="lead-board__aside">{aside}</span></>}
-        <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
-          onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
-        <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over with the lead: mention it in the message box (m)"
-          onClick={(e) => { e.stopPropagation(); setCursor(item.key); mention(item) }}>Mention</button>
+      <div className="lead-board__q">
+        <Words text={words} open={Boolean(expanded[item.key])} toggle={() => setExpanded((x) => ({ ...x, [item.key]: !x[item.key] }))}>
+          {aside && <span className="lead-board__aside superego-selectable">{aside}</span>}
+          <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
+            onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
+          <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over with the lead: mention it in the message box (m)"
+            onClick={(e) => { e.stopPropagation(); setCursor(item.key); mention(item) }}>Mention</button>
+        </Words>
       </div>
       <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)}
         other={() => { setCursor(item.key); setReplying(item.key) }} />
@@ -1120,7 +1163,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__wire.is-soft { stroke: var(--superego-faint); opacity: .55; stroke-linecap: round; }
         .lead-board__wire.is-rule { stroke: var(--superego-accent); stroke-width: 1; opacity: .7; }
 
-        .lead-board__row { position: relative; padding: 5px 0 6px var(--gutter, 78px); min-height: 30px; border-radius: 6px; }
+        .lead-board__row { position: relative; padding: 5px 0 6px var(--gutter, 78px); min-height: 30px; min-width: 0; border-radius: 6px; overflow-wrap: anywhere; }
         .lead-board__row.is-loose { padding-left: 8px; margin-bottom: 4px; }
         .lead-board__row.is-ask { background: var(--ask-wash); }
         .lead-board__row.is-cursor { background: var(--superego-hover); }
@@ -1188,20 +1231,28 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__intent--push { --intent: var(--superego-link); font-weight: 600; }
         .lead-board__intent--deploy { --intent: light-dark(#7c3aed, #a78bfa); font-weight: 600; background: color-mix(in oklab, var(--intent) 16%, transparent); }
 
-        .lead-board__q { margin-top: 2px; }
-        .lead-board__context { margin-left: 8px; vertical-align: 1px; user-select: none; }
-        .lead-board__mention { margin-left: 4px; vertical-align: 1px; user-select: none; }
+        /* A question: its Markdown clamped (more opens it), then what it goes after and its buttons, in a line that wraps. */
+        .lead-board__q { margin-top: 2px; min-width: 0; padding-right: 8px; }
+        .lead-board__words { min-width: 0; max-width: 80ch; overflow-wrap: anywhere; }
+        .lead-board__words .md { line-height: 1.45; }
+        .lead-board__qfoot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 3px; min-width: 0; }
+        .lead-board__more { all: unset; flex: none; cursor: pointer; color: var(--superego-link); font-size: var(--superego-text-sm); user-select: none; }
+        .lead-board__more:hover { text-decoration: underline; }
+        .lead-board__qfoot .lead-board__aside { min-width: 0; font-size: var(--superego-text-sm); overflow-wrap: anywhere; }
+        .lead-board__context, .lead-board__mention { user-select: none; }
         .lead-board__options button.lead-board__other .lead-board__label { color: var(--superego-muted); }
         .lead-board__aside { color: var(--superego-faint); }
         .lead-board__about { flex: 1; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
-        .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; }
+        /* Options: each its number, then its label (wrapping, never clipped) with its description under it, full width. */
+        .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; min-width: 0; padding-right: 8px; }
         .lead-board__options.is-inline { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
-        .lead-board__options button { all: unset; display: flex; align-items: baseline; gap: 7px; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; cursor: default; }
+        .lead-board__options button { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 7px; padding: 2px 6px; margin: 0 0 0 -6px; border-radius: 6px; cursor: default; min-width: 0; max-width: calc(100% + 6px); }
+        .lead-board__options button > kbd { flex: none; }
+        .lead-board__option { flex: 0 1 auto; min-width: 0; max-width: 80ch; display: flex; flex-direction: column; overflow-wrap: anywhere; }
         .lead-board__options button:hover { background: var(--superego-hover); }
         .lead-board__options button.is-picked { background: color-mix(in oklab, var(--superego-accent) 14%, transparent); }
         .lead-board__options button.is-picked kbd { background: var(--superego-accent); color: var(--superego-accent-text); }
-        .lead-board__label { flex: none; white-space: nowrap; }
-        .lead-board__desc { min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+        .lead-board__desc { color: var(--superego-muted); font-size: var(--superego-text-sm); line-height: 1.4; }
         .lead-board__sending { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-accent); display: flex; gap: 6px; align-items: center; }
         .lead-board__failed { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
         .lead-board__reply { margin-top: 6px; width: 100%; }

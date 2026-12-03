@@ -29,6 +29,7 @@
 - Fix lane_start refusing every lane once the machine a project's lanes run on is no longer one lanes may run on: they start here.
 - Fix mentioning a question of a lane on a machine whose name has a slash in it.
 - Fix the board's spinners wobbling around their node as they turn; a spinner anywhere now turns on its own centre.
+- Fix a long question on the lead's board breaking its layout: the question reads as Markdown, a few lines with "more" to read it whole, and each option's description sits under its label at full width.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.

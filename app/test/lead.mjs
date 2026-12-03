@@ -1,13 +1,15 @@
 // Lead at work, for the public site's hero (run by `test/look.sh <dir> lead`): a thread on Superego's own Lead profile
 // with three lanes under it in the sidebar (one working, one done, one waiting on you), its transcript (the request, the
 // lanes started, their reports relayed), the Board beside it with the plan and a decision, and its own question over
-// the composer. Then the board alone and maximized, and the window at 1440×900. Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
+// the composer. Then the board alone and maximized, the window at 1440×900, and a gate asked at length (`lead-gate-*`).
+// Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
 // Last, the lead's lanes on other machines (`lead-board-remote`), which are made up on their way to the window (as
 // machines.mjs makes up its machines): two on workbox (one at its tests, one done with work to land), one on mbp, away.
+import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
 import { openApp } from './harness.mjs'
-import { CHILDREN, EARLIER, LEAD, MORE, REQUEST } from './showcase/lead.mjs'
+import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, REQUEST } from './showcase/lead.mjs'
 
 // Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
 const remote = { on: false, lead: '', self: '', away: 0 }
@@ -185,10 +187,90 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await t.lights()
   await t.both('lead-wide', `${end}; document.querySelector('.thread__scroll').focus({ preventScroll: true, focusVisible: true })`)
 
+  // A gate asked at length (`lead-gate-*`): the lead's own question answered, its next turn asks how to announce it, a
+  // long Markdown question and three long options with long descriptions. Its question drawn as Markdown, clamped with
+  // "more" (opened too); each option's label on its own lines, wrapping, never clipped, its description under it at
+  // full width; nothing spilling out of its row or into the rows around it. At 420px, 520px and maximized, each at 4×
+  // too (`…@4x`).
+  // Tall enough for the row opened at 420px, whole.
+  await t.resize(width, 1500)
+  await run(`[...document.querySelectorAll('.thread .ask-option')].find((b) => b.textContent.includes('Fix both')).click()`)
+  const gate = `document.querySelector('.lead-board [data-key=${JSON.stringify(`lane:${LONG_GATE.about}`)}]')`
+  await until(`Boolean(${gate}?.querySelector('.lead-board__options')) && ${gate}.textContent.includes('How should we announce it?')`, 'the gate asked at length', 60_000)
+  await run(`document.activeElement?.blur()`)
+  /** What's wrong with the gate's row as drawn now: none, or each thing in words. */
+  const problems = (opened) => run(`(() => {
+    const row = ${gate}, out = []
+    const r = row.getBoundingClientRect()
+    const rows = [...row.parentElement.children].filter((el) => el.matches('.lead-board__row, .lead-board__now'))
+    const i = rows.indexOf(row)
+    if (rows[i - 1] && rows[i - 1].getBoundingClientRect().bottom > r.top + 0.5) out.push('it overlaps the row above')
+    if (rows[i + 1] && rows[i + 1].getBoundingClientRect().top < r.bottom - 0.5) out.push('it overlaps the row below')
+    for (const el of row.querySelectorAll('.lead-board__q *, .lead-board__options *')) {
+      const b = el.getBoundingClientRect()
+      if (!b.width) continue
+      if (b.right > r.right + 0.5 || b.left < r.left - 0.5 || b.bottom > r.bottom + 0.5) out.push(el.className + ' spills out of its row')
+    }
+    for (const el of row.querySelectorAll('.lead-board__label, .lead-board__desc')) if (el.scrollWidth > el.clientWidth + 1) out.push(el.textContent.slice(0, 30) + '… is clipped')
+    const words = row.querySelector('.lead-board__words')
+    const room = row.querySelector('.lead-board__options').getBoundingClientRect().width
+    for (const option of row.querySelectorAll('.lead-board__options button:not(.lead-board__other)')) {
+      const column = option.querySelector('.lead-board__option'), d = option.querySelector('.lead-board__desc')
+      const label = option.querySelector('.lead-board__label').getBoundingClientRect(), desc = d.getBoundingClientRect(), own = column.getBoundingClientRect()
+      if (desc.top < label.bottom - 0.5 || Math.abs(desc.left - label.left) > 0.5) out.push('a description beside its label, not under it')
+      if (desc.width < own.width - 0.5) out.push('a description narrower than its option')
+      // Wrapping onto more lines while there's room beside it: squeezed.
+      const wraps = desc.height > parseFloat(getComputedStyle(d).lineHeight) * 1.5
+      const cap = parseFloat(getComputedStyle(column).maxWidth) || Infinity
+      if (wraps && own.width < Math.min(room - 40, cap) - 10) out.push('a description squeezed to ' + Math.round(own.width) + 'px')
+    }
+    if (!words.querySelector('strong') || !words.querySelector('code')) out.push('the question not drawn as Markdown')
+    if (words.textContent.includes('**')) out.push('Markdown shown raw')
+    if (${opened} ? words.querySelector('.md--clamped') : !words.querySelector('.md--clamped')) out.push(${opened} ? 'still clamped' : 'not clamped')
+    if (!row.querySelector('.lead-board__more')) out.push('no more')
+    if (row.querySelector('.lead-board__more').textContent !== (${opened} ? 'less' : 'more')) out.push('more says ' + row.querySelector('.lead-board__more').textContent)
+    return out
+  })()`)
+  const debug = t.contents().debugger
+  if (!debug.isAttached()) debug.attach()
+  /** The gate's row as `lead-gate-<name>-<theme>`, and at 4× (`@4x`), each checked. */
+  const gateShots = async (name) => {
+    await run(`${gate}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    for (const opened of [false, true]) {
+      if (opened) await run(`${gate}.querySelector('.lead-board__more').click()`)
+      await t.settled()
+      const wrong = await problems(opened)
+      if (wrong.length) t.fail(`the gate at length, ${name}${opened ? ', opened' : ''}: ${wrong.join('; ')}`)
+      for (const theme of ['light', 'dark']) {
+        await t.theme(theme)
+        const file = `lead-gate-${name}${opened ? '-opened' : ''}-${theme}`
+        const path = await t.shot(file, gate)
+        if (!path) continue
+        // 4× the page's own pixels, whatever the screen's.
+        const box = await run(`(() => { const r = ${gate}.getBoundingClientRect(); return { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height), scale: 4 / devicePixelRatio } })()`)
+        const { data } = await debug.sendCommand('Page.captureScreenshot', { format: 'png', clip: box })
+        writeFileSync(path.replace(/\.png$/, '@4x.png'), Buffer.from(data, 'base64'))
+      }
+    }
+    // Folded again for the next.
+    await run(`${gate}.querySelector('.lead-board__more').click()`)
+  }
+  const column = `document.querySelector('.lead-board').closest('[data-column]')`
+  for (const px of [420, 520]) {
+    await run(`(() => { const col = ${column}; col.style.flex = '0 0 ${px}px'; col.style.width = '${px}px' })()`)
+    await gateShots(`${px}`)
+  }
+  await run(`(() => { const col = ${column}; col.style.flex = ''; col.style.width = '' })()`)
+  await run(`${column}.querySelector('.panes__maximize').click()`)
+  await until(`Boolean(document.querySelector('.panes > .is-maximized .lead-board'))`, 'the board maximized')
+  await gateShots('max')
+  await run(`document.querySelector('.panes > .is-maximized .panes__maximize').click()`)
+  await until(`!document.querySelector('.panes.has-maximized')`, 'the board restored')
+  await t.resize(width, height)
+
   // Lanes on other machines: the lanes here past the first three put away, workbox's two and mbp's drawn, each its
   // machine's chip after its title in its colour; one at its tests, one to land (Land), mbp's muted, away since 40
   // minutes ago.
-  await t.resize(width, height)
   for (const { title } of MORE) {
     const { id } = await run(byTitle(title))
     await t.call('thread.stop', { thread: id })

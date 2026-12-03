@@ -274,3 +274,35 @@ it("reaches only its own leads' boards, and answers decisions for the user only 
   await t.daemon!.dispatch('lead.decide', { id: lead.id, decision, text: 'Yes' })
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Yes', 'answered')
 }, 20_000)
+
+it("draws a gate's long question as Markdown, clamped, and each option's description under its label", async () => {
+  const question = 'Final batch status:\n- **`site`**: green (`npm test`), ready to merge & push.\n- **Security flag:** `marked@4.0.10` is EOL.\n\nHow should we announce it?'
+  await up({ tickMs: 100 }, [
+    callTool('board_plan', { waves: [{ lanes: [{ ref: 'Announce it', kind: 'gate' }] }] }),
+    callTool('board_ask', {
+      question, about: ['Announce it'],
+      options: [
+        { label: 'Announce on the blog, Mastodon and the newsletter, & upgrade marked first', description: 'Merge & deploy the site (CI) + the docs, AND upgrade marked from 4.0.10 to 4.0.12' },
+        { label: 'Announce as-is & stop', description: 'Just merge & deploy as they are' },
+      ],
+    }),
+    say('Asked.'),
+  ])
+  const lead = await t.daemon!.thread('Ask', { title: 'Lead' })
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const gate = () => pane.find('[data-key="lane:Announce it"]')
+  await t.window!.until(() => Boolean(gate()?.querySelector('.lead-board__options')), 'the gate asking')
+  // The question as Markdown (bold, code, a list), clamped to a few lines: never its raw asterisks and backticks.
+  const words = gate()!.querySelector('.lead-board__words')!
+  expect(words.querySelector('.md--clamped')).not.toBeNull()
+  expect(words.querySelector('strong code')?.textContent).toBe('site')
+  expect(words.querySelectorAll('li')).toHaveLength(2)
+  expect(words.textContent).not.toContain('**')
+  expect(words.textContent).not.toContain('`')
+  // Each option: its number, then its label with its description under it, in a column of their own.
+  const options = [...gate()!.querySelectorAll('.lead-board__options button:not(.lead-board__other)')]
+  expect(options.map((o) => [...o.querySelector('.lead-board__option')!.children].map((c) => c.className))).toEqual([
+    ['lead-board__label', 'lead-board__desc'], ['lead-board__label', 'lead-board__desc'],
+  ])
+  expect(options[0]!.querySelector('.lead-board__desc')!.textContent).toBe('Merge & deploy the site (CI) + the docs, AND upgrade marked from 4.0.10 to 4.0.12')
+}, 20_000)

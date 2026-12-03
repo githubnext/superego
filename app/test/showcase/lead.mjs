@@ -19,6 +19,34 @@ export const LEAD = 'Ship the public site'
 /** The user's request: the lead's first message. */
 export const REQUEST = 'Let\'s give Ledger a public site: a home page, the docs from the README, and a way to publish it on GitHub Pages. Plain HTML, no framework. Run it through threads; I\'m around for decisions.'
 
+/**
+ * The gate the lead asks last, at length (the scene's last part, once its own question is answered): a long Markdown
+ * question (bold, code, a list) and three long options, each with a long description, as leads write them.
+ */
+export const LONG_GATE = {
+  about: 'Announce it',
+  question: 'Final batch status:\n' +
+    '- **`site`**: green (`npm test`, 44 runs incl. the link checker), ready to merge & push (CI deploys to `gh-pages`).\n' +
+    '- **`docs`** (on `mbp`, `ae710ff`): rewrote 31 pages from the README, fixed the install line to `npm i ledger`, typecheck/lint/build pass on Node 22 & 26.\n' +
+    '- **Security flag:** `marked@4.0.10` is EOL and has an XSS advisory via raw HTML in Markdown (which the docs render for every page); fixes start at `4.0.12` / `5.x`.\n' +
+    '- **`publish`**: paused because the live site is on the local branch `deployed-20261119` (`8e4dbf4`, built by hand), whereas `origin/main` is older.\n\n' +
+    'How should we announce it?',
+  options: [
+    {
+      label: 'Announce on the blog, Mastodon and the newsletter, & upgrade marked to 4.0.12 first',
+      description: 'Merge & deploy the site (CI) + the docs (gh-pages), AND upgrade marked from 4.0.10 to 4.0.12 so no page can inject HTML; retire deployed-20261119 (point the Pages source at gh-pages); announce once the deploy is green everywhere',
+    },
+    {
+      label: 'Also write a release-notes page with a screenshot of every report + announce everywhere',
+      description: 'Same as above, PLUS a release-notes page under site/notes/ with a screenshot of each report, linked from the announcement; another lane of about an hour before anything goes out',
+    },
+    {
+      label: 'Announce as-is & stop',
+      description: 'Just merge & deploy the site and the docs as they are; skip the marked upgrade for now and post a short note on the blog only, nothing else',
+    },
+  ],
+}
+
 /** Each lane: its title, its brief, and a phrase from the brief its turns are found by. */
 export const CHILDREN = {
   home: {
@@ -119,6 +147,12 @@ export const turns = [
       options: [{ label: 'Fix both', description: 'One commit on the docs branch' }, { label: 'Only the docs pages' }],
     }),
   ]),
+  // Answered (the scene's last part): the gate asked at length.
+  turn(lead, [
+    text('Fixing both on the docs branch.'),
+    call('board_ask', { question: LONG_GATE.question, options: LONG_GATE.options, about: [LONG_GATE.about] }),
+  ]),
+  turn(lead, [text('One more on the board when you have a moment: how we announce it.')]),
 
   // ── Home page: writes and commits, then still at it ──────────────────────────────────────────────────────────────
   turn(home.key, [
