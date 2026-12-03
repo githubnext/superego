@@ -20,3 +20,5 @@
 .suggestions__command svg { vertical-align: -1px; margin-right: 4px; }
 /* How a draft might open: the same pills under its composer, centred, wrapping rather than scrolling (three at most). */
 .suggestions--opening { flex-wrap: wrap; justify-content: center; overflow: visible; }
+/* The openers couldn't be asked: said faintly where they'd be, why in its tooltip. */
+.suggestions__failed { padding: 4px 2px; font-size: var(--superego-text-xs); color: var(--superego-faint); }

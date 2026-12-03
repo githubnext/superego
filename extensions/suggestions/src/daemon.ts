@@ -4,7 +4,9 @@
 // does the thread's state now: its git work, its workers, tasks, schedules and pull requests, each from the extension
 // that knows when it's on. Anything the thread does next takes the suggestions away.
 // A conversation not started yet (a draft) asks how it might open (`suggestions.opening`): its folder here read (git,
-// recent commits, tk tickets), with the project's other conversations like it the window sends, and a quick side call.
+// recent commits, tk tickets), with the project's other conversations like it the window sends (their titles and last
+// answers, the draft's machine's only unless the user lets other machines' go too), and a quick side call on the Quick
+// model or a light one, never another: the folder named from the home folder (~), the same ask answered once a while.
 import { homedir } from 'node:os'
 import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable'
 import { arr, obj, opt, str } from '@earendil-works/pi-schema'
@@ -13,7 +15,15 @@ import { NOTE_ENTRY, RpcError, type ThreadInfo } from '@superego/protocol'
 import { about, NEXT, OPENING, type Opened, type Suggested } from './shared.ts'
 import { gitState, openTickets, recentCommits } from './state.ts'
 import { openersOf, openingRequestOf } from './opening.ts'
+import { PEERS } from './peers.ts'
 import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type Context, type Message, type SkillInfo, type ThreadState } from './suggest.ts'
+
+/** How long an opening ask's answer is kept for the same ask, and how many are kept at most. */
+const ANSWERED_FOR = 10 * 60_000
+const ANSWERED_MOST = 50
+
+/** A path with the user's home folder as ~. */
+const homely = (path: string) => path === homedir() || path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path
 
 /** A wait in words, by the minute: "12m", "2h 5m". */
 const minutes = (ms: number) => {
@@ -81,21 +91,37 @@ export default defineDaemonExtension({
       return thread === String(conversationId) ? thread : undefined
     }
 
-    // How a draft might open: asked once as it opens (the window keeps the answer while it's open), never waited on.
+    // How a draft might open: asked as it opens (the window keeps the answer a few minutes), never waited on. The same
+    // ask (the same folder state, the same peers: a new commit makes another) answered once here for a while: one model
+    // call however often a draft opens, and one at a time for an ask already going.
+    const answered = new Map<string, { at: number; prompts: Promise<string[]> }>()
     superego.method(OPENING, async ({ cwd: given, profile, title, peers }): Promise<Opened> => {
       const cwd = given.replace(/^~(?=$|\/)/, homedir())
       const [git, commits, tickets] = await Promise.all([gitState(cwd), recentCommits(cwd), openTickets(cwd)])
-      const { systemPrompt, prompt } = openingRequestOf({ cwd: given, ...(profile ? { profile } : {}), ...(title ? { title } : {}) }, { ...git, commits, tickets }, peers ?? [])
+      // The folder as the user's home-relative path: the model needn't know who they are.
+      const { systemPrompt, prompt } = openingRequestOf({ cwd: homely(cwd), ...(profile ? { profile } : {}), ...(title ? { title } : {}) }, { ...git, commits, tickets }, peers ?? [])
+      const now = Date.now()
+      for (const [key, { at }] of answered) if (now - at > ANSWERED_FOR) answered.delete(key)
+      let entry = answered.get(prompt)
+      if (!entry) {
+        // Only on the Quick model or a light one (`fallback: false`): openers aren't worth the thread's own model's time.
+        const prompts = superego.complete({ tier: 'quick', fallback: false, system: systemPrompt, prompt, maxTokens: 200, timeout: 15_000 }).then((reply) => openersOf(reply.text))
+        entry = { at: now, prompts }
+        answered.set(prompt, entry)
+        while (answered.size > ANSWERED_MOST) answered.delete(answered.keys().next().value!)
+        // A failure isn't kept: the next open asks again.
+        const kept = entry
+        prompts.catch(() => { if (answered.get(prompt) === kept) answered.delete(prompt) })
+      }
       try {
-        const reply = await superego.complete({ tier: 'quick', system: systemPrompt, prompt, maxTokens: 200, timeout: 20_000 })
-        return { prompts: openersOf(reply.text) }
+        return { prompts: await entry.prompts }
       } catch (error) {
-        // Expected, and nothing to tell: nothing is signed in (no_model; the draft says so as it's sent), or the model is
-        // a test's script (scripted), which a side call would throw off. Any other failure is the window's to log.
+        // Expected, and nothing to tell: no Quick or light model here (no_model: the openers aren't worth another), or the
+        // model is a test's script (scripted), which a side call would throw off. Any other failure is the window's to say.
         if (error instanceof RpcError && ['no_model', 'scripted'].includes(error.kind)) return { prompts: [] }
         throw error
       }
-    }, { params: obj({ cwd: str(), profile: opt(str()), title: opt(str()), peers: opt(arr(obj({ machine: str(), title: str(), answer: opt(str()) }))) }) })
+    }, { params: obj({ cwd: str(), profile: opt(str()), title: opt(str()), peers: opt(arr(obj({ machine: str(), title: str(), answer: opt(str()) }), { maxItems: PEERS })) }) })
 
     superego.agent(defineExtension({
       name: 'suggestions',

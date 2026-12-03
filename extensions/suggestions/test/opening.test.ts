@@ -1,14 +1,14 @@
 // How a draft might open: what the model is told (the folder's git state, recent commits, open tickets, the project's
 // other conversations like it), what's read of its answer (three at most, no commands), a tk ticket read, and which
 // threads are the draft's peers.
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, ProfileRef } from '@superego/protocol'
 import { openersOf, openingRequestOf, OPENING_SYSTEM } from '../src/opening.ts'
-import { openTickets, ticketOf } from '../src/state.ts'
+import { openTickets, ticketOf, TICKETS_READ } from '../src/state.ts'
 import { peersOf } from '../src/peers.ts'
 
 it('tells the model where the draft works, how its folder stands and what its peers last said', () => {
@@ -52,6 +52,16 @@ it('reads a tk ticket, and lists a folder\'s open ones most pressing first', asy
   await writeFile(join(dir, '.tickets', 't-3.md'), ticket('t-3', 'open', 1, 'Fix the parser'))
   await writeFile(join(dir, '.tickets', 't-4.md'), ticket('t-4', 'in_progress', 2, 'Profile the indexer'))
   expect(await openTickets(dir)).toEqual(['[in progress] Profile the indexer', 'Fix the parser', 'Write the docs'])
+  // A folder of more than are read: the most recently changed only.
+  const many = Array.from({ length: TICKETS_READ }, (_, n) => n)
+  await Promise.all(many.map((n) => writeFile(join(dir, '.tickets', `old-${n}.md`), ticket(`old-${n}`, 'closed', 0, `Old ${n}`))))
+  const old = new Date(Date.now() - 60_000)
+  await Promise.all(many.map((n) => utimes(join(dir, '.tickets', `old-${n}.md`), old, old)))
+  await writeFile(join(dir, '.tickets', 't-5.md'), ticket('t-5', 'open', 0, 'Newest'))
+  expect(await openTickets(dir)).toEqual(['[in progress] Profile the indexer', 'Newest', 'Fix the parser', 'Write the docs'])
+  await Promise.all(['t-1', 't-3', 't-4', 't-5'].map((id) => utimes(join(dir, '.tickets', `${id}.md`), new Date(0), new Date(0))))
+  await writeFile(join(dir, '.tickets', 't-6.md'), ticket('t-6', 'open', 0, 'Only this'))
+  expect(await openTickets(dir)).toEqual(['Only this'])
   await rm(dir, { recursive: true, force: true })
 })
 

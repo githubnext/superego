@@ -213,11 +213,13 @@ import type { ExtensionAbout } from './app.ts'
  * it, as `useAllThreads` keeps its threads.
  * 5.57: the `thread.draft` window action's `model` and `thinking` (what the draft starts with, as `draftThread`'s); a
  * draft's profile, model and thinking picked under its composer, `draft.below`'s `draft` with them.
+ * 5.58: `superego.complete`'s `fallback: false`: a quick completion only on the Quick model or a light one, else
+ * `no_model`, never the thread's own (or the default).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.57.0'
+export const EXTENSION_API = '5.58.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

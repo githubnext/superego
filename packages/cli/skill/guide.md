@@ -353,7 +353,7 @@ The build queue is in [`examples/`](examples). The bundled extensions are in Sup
 |---|---|
 | [`build-queue`](examples/build-queue), [`build-queue-ui`](examples/build-queue-ui) | a profile's extension both ways: a tool, a `scopedValue` per thread, a Cancel action, a data view or a UI half's view, a shortcut; tests on `superego/testing` |
 | `tasks` | the smallest: two tools and a prompt section; a `work` divider |
-| `suggestions` | a hook, a side call, a `scopedValue` per thread, a `composer.above` slot; a method asked from a `draft.below` slot |
+| `suggestions` | a hook, a side call, a `scopedValue` per thread, a `composer.above` slot; a method asked from a `draft.below` slot, an app setting |
 | `agent-ui` | tools that wait on you (one queue, a `scopedValue` per thread, `status` while it asks, an action to answer, what waits handed to the window as the thread's asks (`asks`), drawn at the transcript's end with a line above the composer that claims it), tools that draw blocks (`tool` views, some `{ fold: false }`), a pane kind drawn from its `state` with each thread, published per thread (`state({ publish })`), and a prompt section the tools' descriptions point to |
 | `images` | a tool with `{ fold: false }`, files kept with `threads.attachments` |
 | `git` | Changes: `method`s (reads: the files listed, then a few files' patches as they're scrolled to), a `pane` the agent is told of, built on the kit's diffs (the GitHub pane's Files too), an `action` with keys |

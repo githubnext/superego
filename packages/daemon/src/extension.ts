@@ -832,7 +832,8 @@ export type DaemonApi = {
    *
    * `tier` picks the model: `quick` (the default), the Quick model the user set in Settings → Model, else a light model
    * (Haiku, Flash, mini) of the thread's provider, else the thread's own; `thread`, the thread's own model. `thread`:
-   * the thread it's for, whose model the pick starts from; none, this machine's default. A replayed model (a test's
+   * the thread it's for, whose model the pick starts from; none, this machine's default. (API ^5.58) `fallback: false`:
+   * a `quick` one never falls back to the thread's own model, rejecting `no_model` instead. A replayed model (a test's
    * script) is refused, as a side call would take the answer its script has for a turn.
    *
    * Cut off by `signal`, by this extension's teardown, or after `timeout` ms (60s quick, 180s thread). Rejects with an

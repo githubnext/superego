@@ -84,11 +84,16 @@ it('says how a draft might open from its folder here and its peers, three at mos
   await writeFile(join(dir, '.tickets', 't-1.md'), '---\nid: t-1\nstatus: open\npriority: 1\n---\n\n# Fix the date parser\n')
   // The echo model answers with what it's asked: the last JSON array in it (a peer's answer here) is the openers.
   const daemon = await testDaemon({ extensions: [suggestions], model: 'echo' })
-  const opened = await daemon.call<Opened>(OPENING, {
-    cwd: dir, profile: 'lead', title: 'Tuna',
-    peers: [{ machine: 'workbox', title: 'Load tests', answer: '["Take the parser ticket", "Profile the indexer", "Land the fix", "Write the docs"]' }],
-  })
+  const ask = { cwd: dir, profile: 'lead', title: 'Tuna', peers: [{ machine: 'workbox', title: 'Load tests', answer: '["Take the parser ticket", "Profile the indexer", "Land the fix", "Write the docs"]' }] }
+  // Not on the machine's own model: with no Quick model set, and no light one of its provider, none.
+  expect(await daemon.call<Opened>(OPENING, ask)).toEqual({ prompts: [] })
+  // The Quick model set (the machine's own, here): asked.
+  const { default: { model } } = await daemon.call<{ default: { model: string } }>('agent.models')
+  await daemon.dispatch('settings.set', { key: 'agent.quick', value: model })
+  const opened = await daemon.call<Opened>(OPENING, ask)
   expect(opened.prompts).toEqual(['Take the parser ticket', 'Profile the indexer', 'Land the fix'])
+  // More peers than go with an ask: refused.
+  await expect(daemon.call(OPENING, { ...ask, peers: [1, 2, 3, 4].map((n) => ({ machine: 'workbox', title: `Lead ${n}` })) })).rejects.toThrow()
   await daemon.close()
 
   // A test's scripted model isn't asked (as nothing signed in isn't): no openers, no failure.

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import { FEATURES, type Project, type ProfileRef } from '@superego/protocol'
 import suggestions from '../src/ui.tsx'
-import { OPENING } from '../src/shared.ts'
+import { OPENING, OTHER_MACHINES } from '../src/shared.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const chips = () => [...document.querySelectorAll<HTMLElement>('.thread-draft .suggestions__item')].map((el) => el.textContent)
@@ -48,6 +48,8 @@ it('heads a draft as its opener says, with the machine where it isn\'t this comp
 it('offers how it might open, asked once with its peers, and a click starts the thread with one', async () => {
   const { local, box } = machines(() => ({ prompts: ['Run the load tests nightly', 'Profile the indexer'] }))
   ui = await mountUi({ window: true, extensions: [suggestions], machines: [local, box] })
+  // Other machines' conversations go with the ask once the user lets them.
+  await ui.dispatch('app.settings.set', { key: OTHER_MACHINES, value: true })
   await ui.dispatch('thread.draft', DRAFT)
   await ui.until(() => chips().length === 2, 'the openers')
   expect(chips()).toEqual(['Run the load tests nightly', 'Profile the indexer'])
@@ -62,6 +64,12 @@ it('offers how it might open, asked once with its peers, and a click starts the 
   await ui.type('.thread-draft textarea', '')
   await ui.until(() => chips().length === 2, 'back')
   expect(local.calls.filter((c) => c.method === OPENING)).toHaveLength(1)
+  // Away and back a moment later: kept, not asked again.
+  await ui.select({ thread: 'nothing' })
+  await ui.until(() => !$('.thread-draft'), 'away')
+  await ui.dispatch('thread.draft', DRAFT)
+  await ui.until(() => chips().length === 2, 'back again')
+  expect(local.calls.filter((c) => c.method === OPENING)).toHaveLength(1)
 
   document.querySelectorAll<HTMLElement>('.thread-draft .suggestions__item')[1]!.click()
   await ui.until(() => local.calls.some((c) => c.params?.id === 'thread.start'), 'the thread started')
@@ -69,12 +77,36 @@ it('offers how it might open, asked once with its peers, and a click starts the 
   await ui.until(() => !$('.thread-draft'), 'the draft gone')
 })
 
-it('shows nothing while it\'s asked or when the ask fails, logged, and the draft starts without it', async () => {
+it("leaves out other machines' conversations unless the user lets them go, and asks nothing of a machine from before openers", async () => {
+  const { local, box } = machines(() => ({ prompts: ['Profile the indexer'] }))
+  ui = await mountUi({ window: true, extensions: [suggestions], machines: [local, box] })
+  await ui.dispatch('thread.draft', DRAFT)
+  await ui.until(() => chips().length === 1, 'the openers')
+  expect(local.calls.filter((c) => c.method === OPENING).map((c) => c.params)).toEqual([{ cwd: '/dev/tuna', profile: 'lead', title: 'Tuna' }])
+  expect(box.calls.some((c) => c.method === 'thread.lastAnswer')).toBe(false)
+  await ui.unmount()
+
+  const before = fakeMachine({
+    extensions: [{ name: 'suggestions', version: '2.3.0', api: '^5.40' }], features: [...FEATURES], values: { projects: [tuna('/dev/tuna')] as never },
+    threads: [], methods: { [OPENING]: () => ({ prompts: ['Profile the indexer'] }) },
+  })
+  ui = await mountUi({ window: true, extensions: [suggestions], machines: [before] })
+  await ui.dispatch('thread.draft', DRAFT)
+  await ui.until(() => Boolean($('.thread-draft textarea')), 'the draft')
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(before.calls.some((c) => c.method === OPENING)).toBe(false)
+  expect($('.suggestions__failed')).toBeNull()
+})
+
+it('says faintly when the ask fails, logged, shows nothing while it\'s asked, and the draft starts without it', async () => {
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
   const { local, box } = machines(() => { throw new Error('The quick model is down') })
   ui = await mountUi({ window: true, extensions: [suggestions], machines: [local, box] })
   await ui.dispatch('thread.draft', DRAFT)
   await ui.until(() => logged.mock.calls.some(([said]) => String(said).startsWith('suggestions: asking how Tuna on local might open')), 'the failure logged')
+  await ui.until(() => Boolean($('.thread-draft .suggestions__failed')), 'the failure said')
+  expect($('.suggestions__failed')?.textContent).toBe('Couldn’t suggest openers')
+  expect($('.suggestions__failed')?.title).toContain('The quick model is down')
   expect(chips()).toEqual([])
   await ui.unmount()
 

@@ -37,6 +37,9 @@ describe('pickModel', () => {
     // A light model it lists but doesn't offer with this sign-in isn't picked.
     expect(pickModel({ tier: 'quick', base: ref('anthropic/claude-opus-5-5'), offered: () => [{ id: 'claude-opus-5-5' }] }))
       .toEqual({ ref: ref('anthropic/claude-opus-5-5'), by: 'thread' })
+    // Asked not to fall back: none.
+    expect(pickModel({ tier: 'quick', base: ref('xai/grok-4.7'), offered, fallback: false })).toBeUndefined()
+    expect(pickModel({ tier: 'quick', base: ref('anthropic/claude-opus-5-5'), offered, fallback: false })).toEqual({ ref: ref('anthropic/claude-haiku-5-5'), by: 'light' })
   })
 
   it("runs thread work on the thread's own, whatever the Quick model; and finds none with no model at all", () => {

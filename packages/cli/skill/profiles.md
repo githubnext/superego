@@ -132,6 +132,13 @@ it keeps the board and its tools; your profile adds to them (a prompt line on ho
 extensions). It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
 it in (it moves with each update), and in Superego's repository it's `profiles/lead/`.
 
+Under an empty lead conversation, Prompt suggestions (the `suggestions` extension) offers up to three ways to start. It
+asks that machine's Quick model, or a light model of its provider (none: no openers, never the default model), with
+the folder named from your home (`~/dev/site`), its branch, uncommitted and unpushed work, recent commit subjects, open
+tk tickets' titles, and the titles and last answers of the project's other leads on that machine. Leads on your other
+machines go too only with **Use other machines' leads for openers** on (Settings → General → Prompt suggestions): what
+they said would reach this machine's model.
+
 ## Global profiles
 
 `global: true` makes one of your own profiles part of the app:

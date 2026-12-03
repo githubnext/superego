@@ -28,4 +28,16 @@ export type OpeningParams = { cwd: string; profile?: string; title?: string; pee
 /** Its answer: up to three first messages, none when there's nothing to say (or no model to ask). */
 export type Opened = { prompts: string[] }
 
-export const about = { name: 'suggestions', version: '2.4.0', api: '^5.55', title: 'Prompt suggestions', group: 'agent', description: 'After each answer, suggest what you might send next, a skill when one fits; in a new conversation, how it might open.' } satisfies ExtensionAbout
+/**
+ * The app's setting (Settings → Prompt suggestions) letting a draft's openers use what the project's conversations on
+ * other machines last said: off, only the draft's own machine's go with the ask.
+ */
+export const OTHER_MACHINES = 'suggestions.otherMachines'
+
+/** The first version of this extension whose daemon half answers `suggestions.opening`. */
+export const OPENING_SINCE = '^2.4'
+
+export const about = {
+  name: 'suggestions', version: '2.5.0', api: '^5.58', title: 'Prompt suggestions', group: 'agent',
+  description: "After each answer, suggest what you might send next, a skill when one fits; in a new conversation, how it might open. A quick side call on the thread's machine reads the recent conversation; for a new one, its folder's branch, recent commits and open tickets, and what the project's other conversations on that machine last said (on your other machines too, if you turn that on in Settings → General → Prompt suggestions).",
+} satisfies ExtensionAbout

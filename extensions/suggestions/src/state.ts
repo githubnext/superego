@@ -2,7 +2,7 @@
 // and what its upstream hasn't. Asked of git quickly; a folder that isn't a repository has none of it. For a draft's
 // openers, a folder's recent commits and its open tk tickets too.
 import { execFile } from 'node:child_process'
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ThreadState } from './suggest.ts'
 
@@ -54,9 +54,13 @@ export function ticketOf(markdown: string): { status: string; priority: number; 
   return { status: field('status') ?? 'open', priority: Number(field('priority') ?? 2), title }
 }
 
+/** At most this many ticket files are read for a folder's open tickets: the most recently changed. */
+export const TICKETS_READ = 200
+
 /**
  * `cwd`'s open tk tickets (`.tickets/*.md`, not closed), most pressing first (in progress, then by priority), each in a
- * line: "[in progress] Fix the date parser". None where there's no `.tickets` folder.
+ * line: "[in progress] Fix the date parser", from the `TICKETS_READ` most recently changed. None where there's no
+ * `.tickets` folder.
  */
 export async function openTickets(cwd: string, most = 8): Promise<string[]> {
   const dir = join(cwd, '.tickets')
@@ -65,6 +69,11 @@ export async function openTickets(cwd: string, most = 8): Promise<string[]> {
     // No tickets folder is the common case, and says nothing; anything else is logged, and the openers go without.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as NodeJS.ErrnoException).code !== 'ENOTDIR') console.error(`suggestions: reading ${dir}:`, error)
     return []
+  }
+  // A folder of thousands: only the most recently changed are read.
+  if (names.length > TICKETS_READ) {
+    const changed = await Promise.all(names.map((name) => stat(join(dir, name)).then((s) => s.mtimeMs, () => 0)))
+    names = names.map((name, i) => ({ name, at: changed[i]! })).sort((a, b) => b.at - a.at).slice(0, TICKETS_READ).map(({ name }) => name)
   }
   const read = await Promise.all(names.map((name) => readFile(join(dir, name), 'utf8').then(ticketOf, (error: unknown) => {
     console.error(`suggestions: reading ticket ${name}:`, error)

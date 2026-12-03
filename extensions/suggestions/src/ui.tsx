@@ -3,15 +3,17 @@
 // send the one with that number, wherever the focus is in the thread. One that runs a skill shows the skill's name as
 // its chip does, its description as the tooltip; `/archive` shows as Archive, with its icon.
 // Under a conversation not started yet (a draft), the same chips say how it might open: asked of the draft's machine
-// once as it opens (`suggestions.opening`), kept while it's open, nothing shown until they come (or if the ask fails).
+// as it opens (`suggestions.opening`) with its project's conversations like it there (and on other machines, if the
+// user lets them: Settings → Prompt suggestions), kept a few minutes; nothing shown until they come, a faint line if
+// the ask fails, nothing on a machine whose suggestions are from before openers.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  call, defineUiExtension, keyLabel, useAllProjects, useAllThreads, useComposer, useMachines, useValue, type Composer, type MachineEntry,
-  type ThreadDraft,
+  call, defineUiExtension, has, keyLabel, useAllProjects, useAllThreads, useAppSetting, useComposer, useMachines, useValue, type Composer,
+  type MachineEntry, type ThreadDraft,
 } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
 import { ArchiveIcon, ContextMenu, Menu, SparkleIcon } from '@superego/ui'
-import { about, ARCHIVE, NEXT, OPENING, type Opened, type OpeningParams, type Peer, type Suggested, type Suggestion } from './shared.ts'
+import { about, ARCHIVE, NEXT, OPENING, OPENING_SINCE, OTHER_MACHINES, type Opened, type OpeningParams, type Peer, type Suggested, type Suggestion } from './shared.ts'
 import { peersOf } from './peers.ts'
 import './styles.css'
 
@@ -19,7 +21,15 @@ export default defineUiExtension({
   ...about,
   setup(superego) {
     superego.slot('composer.above', Suggestions, { order: 200 })
+    opened = new Map()
     superego.slot('draft.below', Openers, { order: 200 })
+    superego.appSettings({
+      id: 'suggestions', title: 'Prompt suggestions',
+      settings: [{
+        key: OTHER_MACHINES, title: "Use other machines' leads for openers", default: false, type: 'boolean',
+        description: "An empty conversation's openers are asked of its machine's Quick model. On: what the project's conversations on your other machines last said goes with the ask too.",
+      }],
+    })
   },
 })
 
@@ -89,11 +99,19 @@ function Chip({ suggestion: { text, skill }, index, picked = false, composer }: 
   )
 }
 
+/** How long a draft's openers are kept, by the draft: opening it again in that time asks nothing. */
+const KEPT_FOR = 5 * 60_000
+
+/** What an opening ask came to: its openers, or why it failed. */
+type Openers = { prompts: string[] } | { failed: string }
+
 /**
- * Each draft's openers while it's open, by the draft (its machine, folder, profile and title): asked once as it opens,
- * shared by what draws it meanwhile, let go a moment after the last of those goes (a remount keeps it).
+ * Each draft's openers, by the draft (its machine, folder, profile and title, and whether other machines' leads go):
+ * asked once as it opens, shared by what draws it, and kept `KEPT_FOR` after they were asked; a failure only while
+ * something draws it, so the next open asks again. The daemon half keeps its answer to the same ask (a new commit
+ * makes another) a while longer. Begun afresh as the extension is set up.
  */
-const opened = new Map<string, { openers: Promise<string[]>; holders: number }>()
+let opened = new Map<string, { openers: Promise<Openers>; at: number; holders: number }>()
 
 /** A peer with what it last said, as the ask sends it: asked of its machine, left out where that fails. */
 async function withAnswer({ machine, thread }: ReturnType<typeof peersOf>[number]): Promise<Peer> {
@@ -107,34 +125,46 @@ async function withAnswer({ machine, thread }: ReturnType<typeof peersOf>[number
   }
 }
 
-/** How a draft might open: chips under its composer, which its composer sends (`draft.below`). */
+/**
+ * How a draft might open: chips under its composer, which its composer sends (`draft.below`); a faint line saying so
+ * where the ask failed, the error its tooltip. Nothing on a machine whose suggestions are from before openers.
+ */
 function Openers({ machine, draft }: { machine: MachineEntry; draft: ThreadDraft }) {
   const composer = useComposer()
   const machines = useMachines()
   const projects = useAllProjects()
   const threads = useAllThreads()
+  const [others] = useAppSetting<boolean>(OTHER_MACHINES)
+  const everywhere = others === true
   // What the window knows as the draft opens: the ask is made once, not again as threads change.
   const known = useRef({ machines, projects, threads })
   known.current = { machines, projects, threads }
-  const [openers, setOpeners] = useState<string[]>([])
-  const key = JSON.stringify([machine.id, draft.cwd ?? '', draft.profile ?? '', draft.title ?? ''])
+  const [openers, setOpeners] = useState<Openers>({ prompts: [] })
+  const able = has(machine, `ext:${about.name}@${OPENING_SINCE}`)
+  const key = JSON.stringify([machine.id, draft.cwd ?? '', draft.profile ?? '', draft.title ?? '', everywhere])
   useEffect(() => {
     const cwd = draft.cwd
-    if (!cwd) return
+    setOpeners({ prompts: [] })
+    if (!cwd || !able) return
+    const now = Date.now()
+    for (const [k, entry] of opened) if (!entry.holders && now - entry.at > KEPT_FOR) opened.delete(k)
     let entry = opened.get(key)
     if (!entry) {
-      const ask = async () => {
+      const ask = async (): Promise<Openers> => {
         const { machines, projects, threads } = known.current
-        const peers = await Promise.all(peersOf({ ...draft, machine: machine.id }, machines.filter((m) => m.state === 'connected'), projects, threads).map(withAnswer))
+        // Other machines' conversations go only as the user lets them (Settings → Prompt suggestions): what they last
+        // said would reach this machine's model.
+        const reachable = machines.filter((m) => m.state === 'connected' && (everywhere || m.id === machine.id))
+        const peers = await Promise.all(peersOf({ ...draft, machine: machine.id }, reachable, projects, threads).map(withAnswer))
         const params: OpeningParams = { cwd, ...(draft.profile ? { profile: draft.profile } : {}), ...(draft.title ? { title: draft.title } : {}), ...(peers.length ? { peers } : {}) }
-        return (await call<Opened>(machine.id, OPENING, params)).prompts
+        return { prompts: (await call<Opened>(machine.id, OPENING, params)).prompts }
       }
       entry = {
-        holders: 0,
+        at: now, holders: 0,
         openers: ask().catch((error: unknown) => {
-          // A nicety: a failure shows nothing under the draft, which never waits on it; logged here to look into.
+          // A nicety: the draft never waits on it. Said faintly where the openers would be, and here to look into.
           console.error(`suggestions: asking how ${draft.title ?? cwd} on ${machine.label} might open:`, error)
-          return []
+          return { failed: error instanceof Error ? error.message : String(error) }
         }),
       }
       opened.set(key, entry)
@@ -142,17 +172,22 @@ function Openers({ machine, draft }: { machine: MachineEntry; draft: ThreadDraft
     const held = entry
     held.holders++
     let live = true
-    void held.openers.then((prompts) => { if (live) setOpeners(prompts) })
+    void held.openers.then((said) => { if (live) setOpeners(said) })
     return () => {
       live = false
       held.holders--
-      setTimeout(() => { if (held.holders === 0 && opened.get(key) === held) opened.delete(key) })
+      // A failure is let go as the last thing drawing it goes (a remount a tick later keeps it): asked again next time.
+      setTimeout(() => {
+        if (held.holders === 0 && opened.get(key) === held) void held.openers.then((said) => { if ('failed' in said && opened.get(key) === held && !held.holders) opened.delete(key) })
+      })
     }
-  }, [key])
-  if (!openers.length || composer.text) return null
+  }, [key, able])
+  if (composer.text) return null
+  if ('failed' in openers) return <div className="suggestions__failed" title={openers.failed}>Couldn’t suggest openers</div>
+  if (!openers.prompts.length) return null
   return (
     <div className="suggestions suggestions--opening" aria-label="Suggestions">
-      {openers.map((text) => <Chip key={text} suggestion={{ text }} composer={composer} />)}
+      {openers.prompts.map((text) => <Chip key={text} suggestion={{ text }} composer={composer} />)}
     </div>
   )
 }

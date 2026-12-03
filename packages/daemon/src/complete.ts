@@ -18,6 +18,11 @@ export type CompletionRequest = {
   thread?: string
   /** `quick` unless said. */
   tier?: CompletionTier
+  /**
+   * `false`: a `quick` completion runs only on the Quick model or a light one, never falling back to the thread's own
+   * (or the default): it rejects `no_model` instead. For a nicety not worth an expensive model's time.
+   */
+  fallback?: boolean
   /** The system prompt: what the model is, and how it answers. */
   system: string
   /** What it's asked, as the user's message. */
@@ -41,16 +46,17 @@ const TIMEOUT: Record<CompletionTier, number> = { quick: 60_000, thread: 180_000
 
 /**
  * The model a completion of `tier` runs on. `quick`: the Quick model (`quick`) while its provider offers it, else the
- * first light model `base`'s provider offers, else `base`. `thread`: `base`, the thread's model (or the default).
- * Undefined with no model at all.
+ * first light model `base`'s provider offers, else `base` (unless `fallback` is false). `thread`: `base`, the thread's
+ * model (or the default). Undefined with no model at all.
  */
-export function pickModel({ tier, quick, base, offered }: {
-  tier: CompletionTier; quick?: ModelRef; base?: ModelRef; offered(provider: string): readonly { id: string }[]
+export function pickModel({ tier, quick, base, offered, fallback = true }: {
+  tier: CompletionTier; quick?: ModelRef; base?: ModelRef; offered(provider: string): readonly { id: string }[]; fallback?: boolean
 }): PickedModel | undefined {
   if (tier === 'quick') {
     if (quick && offered(quick.provider).some((m) => m.id === quick.modelId)) return { ref: quick, by: 'quick' }
     const [light] = base ? lightOf(base.provider, offered(base.provider)) : []
     if (light) return { ref: { provider: base!.provider, modelId: light.id }, by: 'light' }
+    if (!fallback) return undefined
   }
   return base && { ref: base, by: 'thread' }
 }
