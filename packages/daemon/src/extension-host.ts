@@ -640,9 +640,18 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
     const life = new Lifetime(`Extension ${extension.name}`)
     const undo = (step: () => unknown, what: string) => life.add(step, what)
-    /** Its project settings declared now, by key: how to withdraw each. */
+    /** Its project settings declared now, by key: how to withdraw each; all withdrawn at teardown. */
     const declaredProjectSettings = new Map<string, () => void>()
+    /** Its watches of threads on other machines open now: each ended at teardown, or once its own end is called. */
+    const threadWatches = new Set<() => void>()
     undo(() => { records.delete(extension.name); announce() }, 'its name')
+    // One step at teardown for each (not one per declaration or watch: a setting declared again and again as its choices
+    // change, or watches started and ended as lanes come and go, would pile them up for the extension's life).
+    undo(() => {
+      for (const withdraw of declaredProjectSettings.values()) withdraw()
+      declaredProjectSettings.clear()
+    }, 'its project settings')
+    undo(() => { for (const end of [...threadWatches]) end() }, 'its watches of threads on other machines')
     try {
       undo(declareSettings(extension, from.file ?? extension.name), 'its declared settings')
     } catch (error) {
@@ -867,15 +876,16 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       },
       projectSetting(setting) {
         life.live(`the project setting ${setting.key}`)
-        const again = declaredProjectSettings.has(setting.key)
-        const withdraw = () => { declaredProjectSettings.get(setting.key)?.(); declaredProjectSettings.delete(setting.key) }
-        declaredProjectSettings.set(setting.key, host.projects.declareSetting(extension.name, setting))
-        // Declared again (its choices changed): it replaced the one before, withdrawn with the rest at teardown all the same.
-        if (!again) {
-          undo(withdraw, 'a project setting')
-          note('project settings', setting.key)
+        if (!(registered.get('project settings') ?? []).includes(setting.key)) note('project settings', setting.key)
+        // Declared again (its choices changed): it replaces the one before.
+        const declared = host.projects.declareSetting(extension.name, setting)
+        declaredProjectSettings.set(setting.key, declared)
+        // Withdraws this declaration, while it's the one in place: one declared since has replaced it.
+        return () => {
+          if (declaredProjectSettings.get(setting.key) !== declared) return
+          declared()
+          declaredProjectSettings.delete(setting.key)
         }
-        return withdraw
       },
       projects: {
         list: () => host.projects.list(),
@@ -1002,8 +1012,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
             try { listener(threads) } catch (error) { reportProblem(extension.name, `watchThreads' listener failed: ${error instanceof Error ? error.message : String(error)}`) }
           })
           let stop: (() => void) | undefined = later.relay().watchThreads(machine, told)
-          const end = () => { stop?.(); stop = undefined }
-          undo(end, 'a watch of threads on another machine')
+          const end = () => { stop?.(); stop = undefined; threadWatches.delete(end) }
+          threadWatches.add(end)
           return end
         },
       },

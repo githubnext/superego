@@ -69,24 +69,29 @@ machines in its own `~/.superego/machines.json`. An agent whose window is on ano
 ### A lead's lanes on another machine
 
 A lead can run a lane on a machine its own reaches over ssh: `lane_start` with `machine: 'workbox'`, say. The lane
-works in the project's checkout there (add one with `superego project path add <dir> -m workbox`), in a worktree that
-starts from this machine's `main` as it is now, committed but unpushed: the lead copies it there as `<this machine>/main`
+works in the project's checkout there (add one with `superego project path add <dir> -m workbox`), always in a worktree
+(`worktree: false` is refused there) that starts from this machine's `main` as it is now, committed but unpushed: the lead copies it there as `<this machine>/main`
 (`mac/main`), and again whenever main moves. "This machine" is its name in Settings → This machine → Name (its hostname
 until named); renamed, the copy moves to the new name.
 
 - The lead hears from it as from a lane here: when it finishes, fails or asks something, at once, and after this
-  machine slept as soon as it's back. A machine that can't be reached is said once, and again once it's back; its lanes
-  aren't counted stalled meanwhile.
+  machine slept as soon as it's back; told once, even if the lead's daemon stops or a tick fails between noticing and
+  telling. A machine out of reach for two minutes is said once, and once it's back (with the next report, not waking
+  the lead for that alone); a shorter blip, such as a laptop waking before its links are back, isn't said at all. Its
+  lanes aren't counted stalled meanwhile.
 - `lane_send`, `lane_read`, `lane_list` and `lane_archive` reach it there. Archiving removes its worktree, and its
-  branch once landed.
+  branch once landed. Archived there (or from the board) with work not landed, the lead is told, with its branch, and
+  the board keeps it ("archived, not merged") until it's unarchived and landed, or let go with `lane_archive`.
 - It doesn't merge: it rebases onto `<this machine>/main`, runs the checks there, commits and reports. The lead lands
-  it with `lane_land`, which fetches its branch and fast-forwards main here. If main moved past it meanwhile, the lane
-  is sent back to rebase, and nothing moves. On the board, a lane there that's done with work to land has Land (l),
+  it with `lane_land`, which fetches its branch and fast-forwards main in the main checkout here (the first `git
+  worktree list` names). If main moved past it meanwhile, the lane is sent back to rebase, and nothing moves. Nothing
+  lands either while the lane has uncommitted work, or while the main checkout is on another branch (main isn't
+  mirrored then either) or has uncommitted changes to files the branch changes. On the board, a lane there that's done with work to land has Land (l),
   which does the same and tells the lead.
 - The board draws lanes there as rows, the machine's chip after the title. A lane whose machine is out of reach stays,
   muted, saying since when.
 - A project can name the machine its lanes run on (Project settings → Lead's lanes run on): the lead starts them there
-  unless it names another, or `machine: 'here'`.
+  unless it names another, or `machine: 'here'`. Once lanes may no longer run on that machine, lanes start here.
 - The lane cap is each machine's. Settings → Lead → Lanes may run on limits which machines take lanes (every machine
   this one reaches, unless set).
 - Machines reached through a command (`via`) don't take lanes yet: git needs ssh to reach their checkout.

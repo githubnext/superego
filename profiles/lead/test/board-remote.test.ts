@@ -11,7 +11,7 @@ import { callTool, say } from 'superego/testing'
 import mentions from '@superego/mentions/daemon'
 import { BOARD, PANE, type Board } from '../shared.ts'
 import { initials } from '../board.tsx'
-import { git, leadTest } from './harness.ts'
+import { daemonId, git, leadTest } from './harness.ts'
 
 const t = leadTest()
 /** How many times `text` is in a thread's transcript, as its JSON has it (quotes and new lines escaped). */
@@ -71,7 +71,9 @@ it("draws a lane there as a row: its machine's chip, its live line, its question
   expect(chip.style.color).toBe('var(--superego-machine-4)')
   expect(row('Dates')!.querySelector('.lead-board__intent')!.textContent).toBe('Test')
   expect(row('Dates')!.querySelector('.lead-board__step')!.textContent).toMatch(/^bash · head -n 1 /)
-  expect($('.lead-board__now ~ .lead-board__row .lead-board__title')!.getAttribute('href')).toBe(`thread:box/${lane!.id}`)
+  // Named by its key, box's daemon id and its id there: a machine's name may have a slash in it, or be another's too.
+  const key = `${await daemonId(t.box!)}/${lane!.id}`
+  expect($('.lead-board__now ~ .lead-board__row .lead-board__title')!.getAttribute('href')).toBe(`thread:${key}`)
 
   // It asks: its question on its row, with its options, Other…, Show context and Mention.
   checking.release()
@@ -80,11 +82,11 @@ it("draws a lane there as a row: its machine's chip, its live line, its question
   expect([...asking().querySelectorAll('.lead-board__options button')].map((b) => b.textContent)).toEqual(['1Migrate', '2Wipe', '3Other…'])
   expect(asking().querySelector('.lead-board__machine')?.textContent).toBe('bo')
 
-  // Mention: `@lane-ask:box/<id>` in the lead's message box, which the lead reads as the lane's question there.
+  // Mention: `@lane-ask:<box's daemon id>/<id>` in the lead's message box, which the lead reads as the lane's question there.
   const box = () => $('.composer textarea') as HTMLTextAreaElement | null
   asking().querySelector<HTMLElement>('.lead-board__mention')!.click()
-  await t.window!.until(() => box()?.value.includes(`@lane-ask:box/${lane!.id}`) ?? false, 'its question mentioned')
-  await t.daemon!.send(lead.id, `About @lane-ask:box/${lane!.id}: let's talk`)
+  await t.window!.until(() => box()?.value.includes(`@lane-ask:${key}`) ?? false, 'its question mentioned')
+  await t.daemon!.send(lead.id, `About @lane-ask:${key}: let's talk`)
   await t.daemon!.until(async () => (await said(lead.id, `"Dates" (thread ${lane!.id} on box) (id ${lane!.id}) waits on the user`)) > 0, 'the mention read', 10_000)
 
   // Show context: the lane, on box, at its question.
@@ -107,7 +109,7 @@ it("draws a lane there as a row: its machine's chip, its live line, its question
 
 it("keeps a lane there drawn while its machine is away, muted, saying since when, and as it stands once it's back", async () => {
   const build = t.hold('build')
-  await t.upWithBox({ tickMs: 100 }, [
+  await t.upWithBox({ tickMs: 100, awayMs: 300 }, [
     callTool('lane_start', { prompt: 'Build', title: 'Build', machine: 'box' }), say('Started.'),
     say('Noted.'), say('Noted.'), say('Noted.'),
   ], [callTool('bash', { command: build.command }), say('Built.')])

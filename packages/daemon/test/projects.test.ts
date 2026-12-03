@@ -239,6 +239,30 @@ it("gives extensions the projects, new ones as they're made, and settings of the
   await close()
 })
 
+it('lets an extension declare a project setting again and withdraw it: an old withdraw leaves the new one, all go at teardown', async () => {
+  let api: DaemonApi | undefined
+  const lead = defineDaemonExtension({ name: 'lead', version: '1.0.0', api: '^5.66', setup(superego) { api = superego } })
+  const { peer, close } = await open([lead])
+  const watched = await peer.call<{ sub: string; value: ProjectSettingInfo[] }>('value.watch', { key: PROJECT_SETTINGS })
+  let now = watched.value
+  peer.on('value.changed', (p: { sub: string; value: unknown }) => { if (p.sub === watched.sub) now = p.value as ProjectSettingInfo[] })
+  const first = api!.projectSetting({ key: 'on', title: 'Runs on', schema: str() })
+  const second = api!.projectSetting({ key: 'on', title: 'Runs on, again', schema: str() })
+  await until(async () => now.some((s) => s.title === 'Runs on, again'))
+  // The first declaration's withdraw, called late, leaves the one that replaced it.
+  first()
+  await new Promise((r) => setTimeout(r, 50))
+  expect(now.map((s) => s.title)).toEqual(['Runs on, again'])
+  second()
+  await until(async () => now.length === 0)
+  // Declared after being withdrawn, and still there until the extension goes.
+  api!.projectSetting({ key: 'on', title: 'Runs on, once more', schema: str() })
+  await until(async () => now.some((s) => s.title === 'Runs on, once more'))
+  const report = await peer.call<ExtensionsReport>('extension.inspect', {})
+  expect(report.extensions.find((e) => e.name === 'lead')?.registered['project settings']).toEqual(['on'])
+  await close()
+})
+
 it("keeps each machine's own settings apart from the shared ones, and says what a folder would be", async () => {
   git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git')
   let api: DaemonApi | undefined

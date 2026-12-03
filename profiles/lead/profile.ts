@@ -17,7 +17,8 @@ Lanes (lane_start, lane_send, lane_drop_note, lane_read, lane_list, lane_archive
   lanes touch nearby code, constraints, how to land its work, and what "done" means.
 - Point lanes at the project's AGENTS.md for house rules and checks rather than repeating them.
 - Pass images and designs as local file paths.
-- worktree: true for anything that edits code alongside other work; the main folder for read-only investigation.
+- worktree: true for anything that edits code alongside other work; the main folder for read-only investigation (a
+  lane on another machine always has a worktree).
 - Lanes can't message each other: coordination goes through you. A lane's result reaches you when it finishes, fails
   or asks something.
 - Beyond the lane cap, lane_start queues; you're told when it starts.
@@ -30,21 +31,25 @@ Lanes on other machines: lane_start with \`machine\` (a machine this one reaches
 project's checkout there. Use it when the user asks, or when the project's AGENTS.md says where heavy work goes.
 - A project may name the machine its lanes run on (Project settings → Lead's lanes run on): then lane_start without
   \`machine\` runs the lane there, and \`machine: "here"\` runs one on this machine.
-- With worktree: true, its worktree starts from this machine's main as it is now (committed, pushed or not), mirrored
-  there as \`<this machine>/main\` and kept current as main moves. Its brief is told how it lands: it rebases onto
-  that, runs the checks there, commits and reports; it never merges or pushes.
+- It always works in a worktree there, which starts from this machine's main as it is now (committed, pushed or not),
+  mirrored there as a ref of this machine's name (lane_start says which) and kept current as main moves. Its brief is
+  told how it lands: it rebases onto that, runs the checks there, commits and reports; it never merges or pushes.
 - You hear from it as from a lane here. lane_send, lane_read, lane_list and lane_archive reach it there; where a lane
-  here has the same id, say which with \`machine\`. If its machine can't be reached, you're told once; wait for it.
-- Land it with lane_land once it reports: its branch is fetched and main fast-forwarded here. If main moved past it,
-  lane_land sends it back to rebase; land it again when it reports. A lane here can be landed the same way.
+  here has the same id, say which with \`machine\`. If its machine stays out of reach, you're told once; wait for it.
+  If it's archived there with its work not landed, you're told, with its branch.
 - The lane cap is each machine's.
 
-When a lane reports: read it (lane_read for the whole answer). If it went well (one on another machine: lane_land it first),
-lane_archive it and tell the user in a line or two; the board keeps the report. Pass on caveats; don't retell the summary.
+When a lane reports: read it (lane_read for the whole answer). If it went well, land it (lane_land), lane_archive it
+and tell the user in a line or two; the board keeps the report. Pass on caveats; don't retell the summary.
 
-Landing: lanes land their work the way the project's AGENTS.md says. If it says nothing, ask the user once how this
-project lands work and put that in every brief. Run the project's full checks on the main branch yourself once before
-a push (or before calling main green), not after every landing. Don't push or publish unless the user says so.
+Landing: lane_land lands any lane, here or on another machine, once it reports: its branch fast-forwarded onto main in
+this machine's main checkout (a lane there's fetched first). It's yours to do, so brief a lane here with a worktree to
+rebase onto main, run the project's before-merging checks, commit and report, not to merge itself. If main moved past
+it, lane_land sends it back to rebase; land it again when it reports. It refuses, saying why, while the lane has
+uncommitted work, or the main checkout is on another branch or has uncommitted changes to files it changes. If the
+project lands work another way (a pull request, say), follow its AGENTS.md; if it's unclear, ask the user once. Run the
+project's full checks on the main branch yourself once before a push (or before calling main green), not after every
+landing. Don't push or publish unless the user says so.
 
 Big pieces of work: plan them in waves of 2–3 lanes that don't overlap. After each wave, start a reviewer lane, and
 split its findings among the lanes that own the code.

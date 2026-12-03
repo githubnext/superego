@@ -1,12 +1,15 @@
 // lane_land: a lane's branch landed on this machine's main, by fast-forward, as AGENTS.md's merge rule has it (the
-// main checkout moves onto the lane's tip, never a merge commit). A lane on another machine rebases onto this
+// main checkout, the first `git worktree list` names, on its main branch, moves onto the lane's tip; never a merge
+// commit). It's how a lead lands any lane: one here from its worktree's branch, rather than each lane merging itself,
+// so landing is the lead's one step whichever machine the work was done on. A lane on another machine rebases onto this
 // machine's main mirrored there (`<label>/main`), checks and commits there, and reports; its branch is fetched here,
-// main fast-forwarded onto it in the main checkout, and the mirror pushed again, so the lane's worktree there counts
-// as merged and archiving it deletes its branch. A lane here lands the same way from its worktree's branch. A branch
-// main has moved past since it left is sent back to rebase, and nothing moves. The board's Land (`lead.land`) takes
-// the same path (`lander`).
+// main fast-forwarded onto it, and the mirror pushed again, so the lane's worktree there counts as merged and archiving
+// it deletes its branch. Refused, nothing moved: a lane with uncommitted work in its worktree (it commits first), a main
+// checkout on another branch or with uncommitted changes to files the lane's branch changes. A branch main has moved
+// past since it left is sent back to rebase. One land at a time for each lead: the tool and the board's Land
+// (`lead.land`) share one `lander`.
 import { defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
-import { git, isAncestor, type Remote } from './remote.ts'
+import { git, isAncestor, onMain, someOf, uncommitted, type Remote } from './remote.ts'
 import type { Landed } from './shared.ts'
 
 /** A lane as the tools read it now (lead.ts's `laneNow`): here, or on another machine through its link. */
@@ -19,12 +22,17 @@ export type LaneAt = {
   send(leadThread: ThreadInfo, body: string): Promise<void>
 }
 
+/** This machine's main mirrored there, and the folder of the project here it was mirrored from (`here`: its main checkout). */
+export type Mirrored = GitMirror & { here: string }
+
 export type LandDeps = {
   superego: DaemonApi
-  leadOf(conversationId: number): string
   laneNow(leadId: string, thread: string, machine?: string): Promise<LaneAt>
-  /** This machine's main mirrored into the project's checkout on a machine (and remembered as mirrored). */
-  mirror(link: MachineEntry & { machine: { id: string } }, project: string): Promise<GitMirror>
+  /**
+   * This machine's main mirrored into the project's checkout on a machine (and remembered as mirrored): main as the
+   * main checkout of `from`'s repository has it, refused unless that's on its main branch.
+   */
+  mirror(link: MachineEntry & { machine: { id: string } }, project: string, from: string): Promise<Mirrored>
   poke(): unknown
 }
 
@@ -32,35 +40,33 @@ const text = (value: string) => ({ output: [{ type: 'text' as const, text: value
 const short = (commit: string) => commit.slice(0, 8)
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** Where a lane's work is to land: the main checkout here, the lane's branch tip as a ref here, and how to say main. */
-type Landing = { checkout: string; ref: string; tip: string; branch: string; main: string; cleanup(): Promise<void> }
+/** Where a lane's work is to land: the main checkout here and its branch, the lane's tip as a ref here, and how to say main. */
+type Landing = { checkout: string; branch: string; ref: string; tip: string; lane: string; main: string; cleanup(): Promise<void> }
 
-/** lane_land's path: the tool's, and the board's Land (`lead.land`). */
-export function lander({ superego, laneNow, mirror, poke }: Omit<LandDeps, 'leadOf'>) {
+/** lane_land's path: the tool's, and the board's Land (`lead.land`). One land at a time for each lead. */
+export function lander({ superego, laneNow, mirror, poke }: LandDeps) {
   /** A lane there: main mirrored again (the lane rebases onto what's newest), its branch fetched here. */
-  async function fromRemote(at: LaneAt & { remote: NonNullable<LaneAt['remote']> }, status: WorktreeStatus): Promise<Landing> {
+  async function fromRemote(leadThread: ThreadInfo, at: LaneAt & { remote: NonNullable<LaneAt['remote']> }, status: WorktreeStatus): Promise<Landing> {
     const { remote, link } = at.remote
     const project = remote.project
-    const checkout = superego.projects.get(project).paths[0]
-    if (!checkout) throw new Error(`Project ${project} has no folder on this machine to land in`)
-    const mirrored = await mirror(link as MachineEntry & { machine: { id: string } }, project)
-    const fetched = await superego.machines.git.fetch(link.id, { project, branch: status.branch })
+    const mirrored = await mirror(link as MachineEntry & { machine: { id: string } }, project, leadThread.project.root)
+    const fetched = await superego.machines.git.fetch(link.id, { project, here: mirrored.here, branch: status.branch })
     return {
-      checkout, ref: fetched.ref, tip: fetched.commit, branch: status.branch, main: mirrored.name,
+      checkout: mirrored.here, branch: mirrored.branch, ref: fetched.ref, tip: fetched.commit, lane: status.branch, main: mirrored.name,
       // The fetched ref is only for landing: dropped once it's done, landed or not.
-      cleanup: async () => { await git(checkout, 'update-ref', '-d', fetched.ref) },
+      cleanup: async () => { await git(mirrored.here, 'update-ref', '-d', fetched.ref) },
     }
   }
-  /** A lane here: its worktree's branch, in the checkout it belongs to. */
+  /** A lane here: its worktree's branch, onto the main checkout of the repository it belongs to. */
   async function fromHere(lane: ThreadInfo, status: WorktreeStatus): Promise<Landing> {
     const tree = lane.facts?.worktrees as Worktree | undefined
     if (!tree) throw new Error(`Thread ${lane.id} has no worktree`)
-    const tip = await git(tree.root, 'rev-parse', '--verify', `refs/heads/${status.branch}^{commit}`)
-    return { checkout: tree.root, ref: `refs/heads/${status.branch}`, tip, branch: status.branch, main: 'main', cleanup: async () => {} }
+    const main = await onMain(tree.root)
+    const tip = await git(main.path, 'rev-parse', '--verify', `refs/heads/${status.branch}^{commit}`)
+    return { checkout: main.path, branch: main.branch, ref: `refs/heads/${status.branch}`, tip, lane: status.branch, main: main.branch, cleanup: async () => {} }
   }
 
-  /** Land a lead's lane (by its id, and machine where its id could be another's). */
-  return async function land(leadId: string, thread: string, machine?: string): Promise<Landed> {
+  async function landNow(leadId: string, thread: string, machine?: string): Promise<Landed> {
     const leadThread = await superego.threads.get(leadId)
     const at = await laneNow(leadId, thread, machine)
     const { lane, name } = at
@@ -69,58 +75,88 @@ export function lander({ superego, laneNow, mirror, poke }: Omit<LandDeps, 'lead
       ? await superego.machines.call(at.remote.link.id, 'worktrees.status', { thread: lane.id })
       : await superego.call('worktrees.status', { thread: lane.id })) as WorktreeStatus | null
     if (!status) throw new Error(`${name} has no worktree: there's no branch to land`)
-    if (status.removed) throw new Error(`${name}'s worktree was removed (archived): unarchive it to land its branch`)
+    const there = at.remote ? ` on ${at.remote.label}` : ''
+    if (status.removed) throw new Error(`${name} is archived${there}, its worktree removed: unarchive it${there} to land its branch ${status.branch}`)
+    // What it left uncommitted isn't on its branch: it commits it first. There, as its worktree said when its last run
+    // ended (it isn't working now); here, as it is.
+    if (at.remote) {
+      const dirty = (lane.facts?.worktrees as Worktree | undefined)?.dirty ?? 0
+      if (dirty) throw new Error(`${name} has ${plural(dirty, 'uncommitted file')} in its worktree${there}, which landing would leave behind: ask it to commit, then land it`)
+    } else {
+      const dirty = await uncommitted(status.path)
+      if (dirty.length) throw new Error(`${name} has uncommitted changes in its worktree (${someOf(dirty)}), which landing would leave behind: ask it to commit, then land it`)
+    }
 
-    const landing = at.remote ? await fromRemote(at as LaneAt & { remote: NonNullable<LaneAt['remote']> }, status) : await fromHere(lane, status)
-    const { checkout, ref, tip, branch, main } = landing
+    const landing = at.remote ? await fromRemote(leadThread, at as LaneAt & { remote: NonNullable<LaneAt['remote']> }, status) : await fromHere(lane, status)
+    const { checkout, branch, ref, tip, main } = landing
     let landed!: { from: string; count: number }
     try {
-      const head = await git(checkout, 'rev-parse', 'HEAD')
-      if (await isAncestor(checkout, tip, head)) return { landed: true, text: `Nothing to land: ${name}'s ${branch} (${short(tip)}) is already in main.` }
+      const head = await git(checkout, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`)
+      if (await isAncestor(checkout, tip, head)) return { landed: true, text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is already in ${branch}.` }
       if (!await isAncestor(checkout, head, tip)) {
-        await at.send(leadThread, `Main has moved on since your branch left it, so it can't land as it is. Rebase ${branch} onto \`${main}\`` +
+        await at.send(leadThread, `${branch} has moved on since your branch left it, so it can't land as it is. Rebase ${landing.lane} onto \`${main}\`` +
           `${at.remote ? ' (just updated)' : ''}, run the checks again, commit, and report.`)
         poke()
         return {
           landed: false,
-          text: `Not landed: main (${short(head)}) has moved past where ${name}'s ${branch} left it. Sent it back to rebase onto ${main}; ` +
+          text: `Not landed: ${branch} (${short(head)}) has moved past where ${name}'s ${landing.lane} left it. Sent it back to rebase onto ${main}; ` +
             'land it again once it reports.',
         }
       }
+      // Uncommitted changes in the main checkout to what the branch changes: the fast-forward would refuse, or carry
+      // them along. Said, nothing moved.
+      const touched = new Set((await git(checkout, 'diff', '--name-only', head, tip)).split('\n').filter(Boolean))
+      const inTheWay = (await uncommitted(checkout)).filter((path) => touched.has(path))
+      if (inTheWay.length) {
+        throw new Error(`Not landed: the main checkout ${checkout} has uncommitted changes to ${someOf(inTheWay)}, which ${name}'s ${landing.lane} changes too. ` +
+          'Commit them or put them aside, then land it again')
+      }
       const count = Number(await git(checkout, 'rev-list', '--count', `${head}..${tip}`))
       await git(checkout, 'merge', '--ff-only', '--quiet', ref).catch((error: Error) => {
-        throw new Error(`Couldn't fast-forward main in ${checkout} onto ${name}'s ${branch}, so nothing moved: ${error.message}`)
+        throw new Error(`Couldn't fast-forward ${branch} in ${checkout} onto ${name}'s ${landing.lane}, so nothing moved: ${error.message}`)
       })
       landed = { from: head, count }
     } finally {
       await landing.cleanup().catch((error: unknown) => console.error(`lead: dropping ${ref} in ${checkout} failed:`, error))
     }
     // Mirrored again: the lane's worktree there starts from it, so its branch now counts as merged there.
-    const mirrored = at.remote ? await mirror(at.remote.link as MachineEntry & { machine: { id: string } }, at.remote.remote.project).then(
+    const mirrored = at.remote ? await mirror(at.remote.link as MachineEntry & { machine: { id: string } }, at.remote.remote.project, leadThread.project.root).then(
       () => '',
-      (error: unknown) => ` Mirroring main into ${at.remote!.label} again failed, so its branch there doesn't show merged yet: ${error instanceof Error ? error.message : String(error)}`,
+      (error: unknown) => ` Mirroring ${branch} into ${at.remote!.label} again failed, so its branch there doesn't show merged yet: ${error instanceof Error ? error.message : String(error)}`,
     ) : ''
     poke()
     return {
       landed: true,
-      text: `Landed ${name}: main ${short(landed.from)} → ${short(tip)}, ${plural(landed.count, 'commit')} from ${branch}. ` +
+      text: `Landed ${name}: ${branch} ${short(landed.from)} → ${short(tip)}, ${plural(landed.count, 'commit')} from ${landing.lane}. ` +
         `lane_archive it when you're done with it.${mirrored}`,
     }
   }
+
+  // One at a time for each lead: two lands of one lane would fetch into one ref (and drop it under each other), and two
+  // lanes' would race on one checkout.
+  const locks = new Map<string, Promise<unknown>>()
+  return function land(leadId: string, thread: string, machine?: string): Promise<Landed> {
+    const run = (locks.get(leadId) ?? Promise.resolve()).then(() => landNow(leadId, thread, machine))
+    // Only for the order: the next land waits on this one whatever it did, which its own caller hears.
+    const settled = run.then(() => {}, () => {})
+    locks.set(leadId, settled)
+    void settled.then(() => { if (locks.get(leadId) === settled) locks.delete(leadId) })
+    return run
+  }
 }
 
-export function landTool(deps: LandDeps) {
-  const land = lander(deps)
+export function landTool({ leadOf, land }: { leadOf(conversationId: number): string; land: ReturnType<typeof lander> }) {
   return defineTool({
     name: 'lane_land',
-    description: "Land a lane's work: its branch fast-forwarded onto this machine's main, in the main checkout. For a lane on " +
-      "another machine, which doesn't merge itself: its branch is fetched from there, and main mirrored there again. A " +
-      'branch main has moved past since it left is sent back to the lane to rebase, and nothing lands. Once it has reported, ' +
-      'not while it works.',
+    description: "Land a lane's work, here or on another machine: its branch fast-forwarded onto main in this machine's main " +
+      "checkout. A lane on another machine's branch is fetched from there, and main mirrored there again. A branch main " +
+      'has moved past since it left is sent back to the lane to rebase, and nothing lands. Nothing lands either while the ' +
+      'lane has uncommitted work, or the main checkout is off main or has uncommitted changes to files the branch changes. ' +
+      'Once it has reported, not while it works.',
     executionMode: 'sequential',
     parameters: obj({ thread: str({ minLength: 1 }), machine: opt(str({ description: "The lane's machine, where its id could be another's." })) }),
     async execute({ thread, machine }, api) {
-      return text((await land(deps.leadOf(api.conversationId), thread, machine)).text)
+      return text((await land(leadOf(api.conversationId), thread, machine)).text)
     },
   })
 }

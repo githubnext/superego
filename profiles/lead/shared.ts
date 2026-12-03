@@ -19,7 +19,8 @@ export const PANE = 'lead-board'
 export const LANES = 'lead.lanes'
 /**
  * The mentions of what the board asks, for the user to talk it over with the lead in their own words:
- * `@decision:<id>`, a decision on the board (board_ask, a gate's); `@lane-ask:<lane id>`, what a lane asks the user.
+ * `@decision:<id>`, a decision on the board (board_ask, a gate's); `@lane-ask:<lane id>`, what a lane asks the user (a lane on
+ * another machine by its key, `remoteKey`).
  */
 export const MENTION = { decision: 'decision', laneAsk: 'lane-ask' } as const
 /** The method: what the board asks now, as mentions offer them (`Question[]`). */
@@ -130,6 +131,8 @@ export type Board = {
   decisions: Decision[]
   /** Machines its lanes run on that can't be read now (by daemon id), since when: their lanes drawn muted. */
   unreachable?: Record<string, number>
+  /** What failed in the lead's last tick, while it fails: the board says it may be behind, and why. */
+  failing?: string
 }
 export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
 
@@ -149,6 +152,8 @@ export type RemoteLane = {
   machine: string; label: string; thread: string; title: string
   activity?: LaneActivity; changes?: WorktreeChanges
   unread?: true; problem?: string
+  /** Archived there with its work not landed here: drawn as its kept report ("archived, not merged"), not as a lane at work. */
+  archived?: true
 }
 
 /** What the board's Land (`lead.land`) did: landed (main moved, or had it already), or sent back to rebase; in words. */

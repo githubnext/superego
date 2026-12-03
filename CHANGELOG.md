@@ -11,6 +11,15 @@
 - Name the machine a project's lanes run on in its Project settings (Lead's lanes run on): the lead starts them there unless told otherwise.
 - Name this machine in Settings → This machine: lanes on other machines rebase onto `<name>/main` (`mac/main`) instead of a hostname that may mean nothing.
 - The lead's board shows its lanes on other machines as rows like any other, the machine's chip after the title, with what each is doing there; answer a lane's question, Show context or Mention it as for a lane here. A lane whose machine is out of reach stays on the board, muted, saying since when. One that's done with work to land has Land (l).
+- A lead lands every lane itself, here or on another machine, with a fast-forward onto main in your main checkout. It won't land a lane with uncommitted work, or while your main checkout is on another branch or has uncommitted changes to files the lane changed, and says which.
+- A lane on another machine always works in a worktree from your main, briefed how to land it.
+- Fix a lead never hearing a lane on another machine finish when its daemon stopped or stumbled at the wrong moment.
+- Fix a lead waking twice each time your laptop sleeps and wakes: a machine is said unreachable only once it's been for two minutes, and its coming back is said with the next report.
+- A lead is told when its lane on another machine is archived there (or from the board) with work not landed, with its branch; the board keeps it until it's landed or let go.
+- Fix pressing Land on the board while the lead lands the same lane failing confusingly.
+- The board says when it can't keep up, and why; a lane on another machine that stalls is drawn stalled.
+- Fix lane_start refusing every lane once the machine a project's lanes run on is no longer one lanes may run on: they start here.
+- Fix mentioning a question of a lane on a machine whose name has a slash in it.
 - Fix the board's spinners wobbling around their node as they turn; a spinner anywhere now turns on its own centre.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.

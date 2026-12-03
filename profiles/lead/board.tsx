@@ -78,7 +78,7 @@ type Child = { key: string; id: string; title: string; on?: MachineEntry; info?:
  * Another machine a lane runs on: its daemon id, its name and colour, and whether it's out of reach (`away`: from here
  * or from the lead's machine), since when the lead's machine found so (`since`).
  */
-type There = { daemon: string; label: string; colour?: number; away: boolean; since?: number }
+type There = { daemon: string; label: string; colour?: number; away: boolean; since?: number; archived?: true }
 
 /** What a row asks the user, if it does: a decision (board_ask), or a lane's own question. */
 type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Ask }
@@ -328,7 +328,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const away = since !== undefined || Boolean(r.unread) || on?.state !== 'connected'
       there.set(lane.id, {
         key: lane.id, id: r.thread, title: before?.title ?? r.title, ...(on ? { on } : {}), ...(before?.info ? { info: before.info } : {}),
-        remote: { ...at(on, r.machine, r.label), away, ...(since !== undefined ? { since } : {}) },
+        remote: { ...at(on, r.machine, r.label), away, ...(since !== undefined ? { since } : {}), ...(r.archived ? { archived: true } : {}) },
       })
     }
     return [...local.map((t): Child => ({ key: t.id, id: t.id, title: t.title, on: machine, info: t })), ...there.values()]
@@ -381,7 +381,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   // ── The graph ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const childOf = useMemo(() => new Map(children.map((c) => [c.key, c])), [children])
   const reportOf = useMemo(() => new Map(reports.map((r) => [r.id, r])), [reports])
-  const live: LiveLane[] = children.map((c) => ({
+  // A lane archived there with its work not landed is drawn by its kept report, not as a lane at work.
+  const live: LiveLane[] = children.filter((c) => !c.remote?.archived).map((c) => ({
     id: c.key, title: c.title,
     state: c.remote?.away || !c.info ? 'away' : waits[c.key] ? 'asks' : mine?.stalled[c.key] ? 'stalled' : c.info.status.state === 'error' ? 'failed' : working(c.info) ? 'working' : 'ready',
     work: lanes[c.key]?.work ?? reportOf.get(c.key)?.work ?? null,
@@ -515,9 +516,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const mention = (item: Item | undefined) => {
     const asking = askingOf(item)
     if (!asking) return
-    // A lane there's by its machine's name and its id, as `thread:` links name one.
+    // A lane there's by its key (its machine's daemon id and its id): a name may have a slash in it, or be another's too.
     insertInComposer({ machine: machine.id, thread: thread.id }, asking.kind === 'question'
-      ? mentionRef(MENTION.laneAsk, asking.child.remote ? `${asking.child.remote.label}/${asking.child.id}` : asking.child.id)
+      ? mentionRef(MENTION.laneAsk, asking.child.key)
       : mentionRef(MENTION.decision, asking.decision.id))
   }
   /** Show a question in its thread (on its machine), selected in the window, scrolled to it. */
@@ -725,7 +726,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   /** Its title, a link to its thread (on its machine), and the machine's chip after it for a lane on another. */
   const titleOf = (node: Node) => {
     const there = childFor(node)?.remote
-    const href = there ? `thread:${there.label}/${childFor(node)!.id}` : `thread:${node.thread}`
+    const href = there ? `thread:${childFor(node)!.key}` : `thread:${node.thread}`
     const title = node.thread
       ? <a href={href} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (⌘-click: beside, read-only)`}
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, e.metaKey || e.ctrlKey) }}>{node.title}</a>
@@ -990,6 +991,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       </PaneHeader>
       <div className="lead-board__body">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
+        {mine?.failing && <div className="lead-board__failed superego-selectable">{mine.failing}</div>}
         {plan && (plan.title || plan.summary) && (
           <div className="lead-board__plan">
             {plan.title && <div className="lead-board__programme">{plan.title}</div>}

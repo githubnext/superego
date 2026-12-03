@@ -349,3 +349,50 @@ it("lands a lane here by fast-forwarding main onto its branch, or sends it back 
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(moved)
   expect(await said(more.id, `Rebase ${moreTree.branch} onto \`main\`, run the checks again`)).toBeGreaterThan(0)
 }, 20_000)
+
+it("lands nothing while the lane has uncommitted work, or the main checkout is off main or has changes to what it changes", async () => {
+  await up({ tickMs: 100 }, [
+    callTool('lane_land', { thread: '{{thread:Fix}}' }), say('Uncommitted.'),
+    callTool('lane_land', { thread: '{{thread:Fix}}' }), say('Off main.'),
+    callTool('lane_land', { thread: '{{thread:Fix}}' }), say('In the way.'),
+    callTool('lane_land', { thread: '{{thread:Fix}}' }), say('Landed.'),
+  ])
+  const root = repo()
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix', options: { worktrees: true } })
+  const tree = fix.facts!.worktrees as Worktree
+  writeFileSync(join(tree.path, 'fix.md'), 'fix\n')
+  git(tree.path, 'add', 'fix.md')
+  git(tree.path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'fix')
+  const tip = git(tree.path, 'rev-parse', 'HEAD').trim()
+  const before = git(root, 'rev-parse', 'HEAD').trim()
+  const answered = async () => (await t.daemon!.toolCalls(lead.id)).at(-1)?.result?.text
+
+  // Left uncommitted in its worktree: named, nothing landed.
+  writeFileSync(join(tree.path, 'forgot.md'), 'forgot\n')
+  await t.daemon!.send(lead.id, `Land [Fix](thread:${fix.id})`)
+  expect(await answered()).toContain("[Fix](thread:" + fix.id + ") has uncommitted changes in its worktree (`forgot.md`), which landing would leave behind")
+  git(tree.path, 'add', 'forgot.md')
+  git(tree.path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'forgot')
+  const last = git(tree.path, 'rev-parse', 'HEAD').trim()
+  expect(last).not.toBe(tip)
+
+  // The main checkout on another branch: that's not main, and nothing moves.
+  git(root, 'checkout', '-q', '-b', 'elsewhere')
+  await t.daemon!.send(lead.id, `Land [Fix](thread:${fix.id})`)
+  expect(await answered()).toContain(`is on branch elsewhere, not main: switch it back to main first`)
+  git(root, 'checkout', '-q', 'main')
+
+  // Uncommitted in the main checkout, in a file the branch changes too: named; one it doesn't change is no matter.
+  writeFileSync(join(root, 'fix.md'), 'mine\n')
+  writeFileSync(join(root, 'other.md'), 'other\n')
+  await t.daemon!.send(lead.id, `Land [Fix](thread:${fix.id})`)
+  expect(await answered()).toContain('has uncommitted changes to `fix.md`, which [Fix](thread:')
+  expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before)
+  git(root, 'clean', '-qf', 'fix.md')
+
+  await t.daemon!.send(lead.id, `Land [Fix](thread:${fix.id})`)
+  expect(await answered()).toMatch(/^Landed \[Fix\]/)
+  expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(last)
+  expect(git(root, 'status', '--porcelain').trim()).toBe('?? other.md')
+}, 20_000)

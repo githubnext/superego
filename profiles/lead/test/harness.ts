@@ -155,6 +155,13 @@ async function asItself(daemon: TestDaemon, id: string, more: Partial<MachineEnt
   return machine
 }
 
+/** A test daemon's own id (`superego.machine.id`): how a lead keys its lanes there (`remoteKey`). */
+export async function daemonId(daemon: TestDaemon) {
+  const { sub, value } = await daemon.call<{ sub: string; value: MachineEntry[] }>('machines.watch', {})
+  await daemon.call('unwatch', { sub })
+  return value.find((m) => m.id === 'local')!.machine!.id
+}
+
 /** As long as `n` of the tests' ticks (`tickMs: 100`), for what mustn't happen on them. */
 export const ticks = (n: number) => new Promise((r) => setTimeout(r, n * 100))
 
