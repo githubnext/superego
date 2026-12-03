@@ -9,16 +9,18 @@
 import { randomUUID } from 'node:crypto'
 import {
   arr, bool, defineAction, defineDaemonExtension, defineExtension, defineTool, lit, obj, opt, RpcError, str, union,
-  type ThreadActivity, type ThreadInfo, type WorktreeChanges, type WorktreeStatus,
+  type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, LANE_KINDS, LANES, LEAD_THREAD, SETTINGS, type Board, type Decision, type HeldNote, type Known, type Lane,
-  type LaneActivity, type Plan, type Report,
+  about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LEAD_THREAD, SETTINGS, type Board, type Decision, type HeldNote, type Known,
+  type Lane, type LaneActivity, type Plan, type Report,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, type PlanArgs } from './graph.ts'
 
 const MINUTE = 60_000
+/** How often an archived lane in the plan is read again (its worktree) when nothing says it changed. */
+const REREAD = 10 * MINUTE
 const ANSWER_CLIP = 6_000
 const REPORT_ANSWER = 4_000
 /** A decision's options take a number key each on the board: at most nine. */
@@ -75,13 +77,15 @@ function outcomeOf(t: ThreadInfo, now: number): Report['outcome'] | undefined {
 
 /** Schedules' list of a thread's schedules (`schedules.list`), as much of each as the board reads. */
 const SCHEDULES = 'schedules.list'
+const SCHEDULES_EXTENSION = 'schedules'
 type Schedule = { id: string; label: string; next: number | null; paused: boolean; ended?: unknown }
 /** A thread's id, as against a title: the plan names lanes by either. */
 const idLike = (ref: string) => /^\d+$/.test(ref)
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/** A plan as the board keeps it now: a plan from before lanes were objects is dropped (the lead plans again). */
-const current = (plan: Plan | undefined) => plan?.waves.every((w) => w.lanes.every((l) => typeof l === 'object')) ? plan : undefined
+/** How a thread ended, if it can be told: it finished (a run of its own done), or failed. */
+const endedOf = (t: ThreadInfo): Known['ended'] =>
+  t.status.state === 'error' ? 'error' : t.status.state === 'done' || (t.status.state === 'idle' && t.activeAt > t.createdAt) ? 'done' : undefined
 
 const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
   const { [key]: _, ...rest } = record ?? {}
@@ -155,7 +159,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         const tree = await triedTree(lane)
         return {
           id: lane.id, title: lane.title, at, outcome, answer: (answer ?? '').trim().slice(0, REPORT_ANSWER),
-          ...(tree ? { branch: tree.branch, merged: tree.merged, ...(tree.changes.files.length ? { changes: tree.changes } : {}) } : {}),
+          ...(tree ? { branch: tree.branch, work: hasWork(tree), merged: tree.merged, ...(tree.changes.files.length ? { changes: tree.changes } : {}) } : {}),
         }
       }
 
@@ -166,15 +170,19 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         held: s?.held ?? {},
         reports: s?.reports ?? [],
         decisions: s?.decisions ?? [],
-        ...(current(s?.plan) ? { plan: s!.plan } : {}),
+        ...(s?.plan ? { plan: s.plan } : {}),
       })
-      /** Change a lead's state, and its board with it at once rather than on the next tick. */
-      async function keep(leadId: string, edit: (s: State) => State) {
+      /**
+       * Change a lead's state, and its board with it at once rather than on the next tick; `known`: what's just been
+       * learnt of the plan's lanes, merged into the board's.
+       */
+      async function keep(leadId: string, edit: (s: State) => State, known?: Record<string, Known>) {
         await state.update(leadId, (s) => edit(s ?? {}))
         const next = await state.get(leadId)
         board.update(leadId, (b) => {
           const { plan: _, ...rest } = b ?? EMPTY_BOARD
-          return { ...rest, ...kept(next) }
+          const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
+          return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next) }
         })
         return next
       }
@@ -246,18 +254,41 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         await superego.threads.send(laneId, body.trim(), { whenBusy: 'followUp', from: leadThread.id })
       }
 
-      /** Lanes known merged: a merge isn't undone, so an archived lane's worktree is read until it is, then no more. */
-      const landed = new Set<string>()
-      /** Plan lanes naming a thread that isn't here, told once each. */
-      const missing = new Set<string>()
       /**
-       * What the window can't see of the plan's lanes: each thread's title (archived ones too), whether its work is
-       * merged (`merged`: the live lanes', this tick's), and a scheduled lane's next check, from the lead's schedules
-       * (or its own thread's). What can't be read is said on the lane's row (`problems`).
+       * Archived lanes of plans, as last read: read again only once archived anew or said merged elsewhere
+       * (`worktrees.merged`, on its worktree's facts), or every 10 minutes, not on every tick.
+       */
+      const archivedKnown = new Map<string, { key: string; at: number; known: Known }>()
+      /** Plan lanes naming a thread that isn't here, logged once each; leads told schedules is off, once each. */
+      const missing = new Set<string>()
+      const schedulesOff = new Set<string>()
+      /** What's known of an archived thread: how it ended, whether its worktree has work of its own and that's merged. */
+      async function archivedOf(thread: ThreadInfo, at: number): Promise<Known> {
+        const tree = thread.facts?.worktrees as Worktree | undefined
+        const key = `${thread.archivedAt ?? ''}:${tree?.merged ?? ''}`
+        const cached = archivedKnown.get(thread.id)
+        if (cached && cached.key === key && at - cached.at < REREAD) return cached.known
+        const status = await worktreeOf(thread)
+        const ended = endedOf(thread)
+        const known: Known = {
+          ...(ended ? { ended } : {}),
+          work: status ? hasWork(status) : null,
+          ...(status ? { merged: status.merged } : {}),
+        }
+        archivedKnown.set(thread.id, { key, at, known })
+        return known
+      }
+      /**
+       * What the window can't see of the plan's lanes: each thread's title (archived ones too), how an archived one
+       * ended and whether its work is merged (`merged`: the live lanes', this tick's), and a scheduled lane's next check,
+       * from the lead's schedules (or its own thread's), each by its label or id. What can't be read is said on the
+       * lane's row (`problems`).
        */
       async function knownOf(leadThread: ThreadInfo, plan: Plan | undefined, inUse: ThreadInfo[], merged: Record<string, boolean>, problems: Record<string, string>) {
         const known: Record<string, Known> = {}
         if (!plan) return known
+        const at = Date.now()
+        const schedulesOn = superego.extensions().some((e) => e.name === SCHEDULES_EXTENSION && e.on)
         const schedulesOf = new Map<string, Promise<Schedule[]>>()
         const scheduled = (thread: string) => {
           if (!schedulesOf.has(thread)) schedulesOf.set(thread, superego.call(SCHEDULES, { thread }) as Promise<Schedule[]>)
@@ -271,23 +302,24 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
             if (thread) {
               k.title = thread.title
               k.thread = true
-              if (thread.archived) k.archived = true
-              if (merged[ref] !== undefined) k.merged = merged[ref]
-              else if (landed.has(ref)) k.merged = true
-              else if (thread.archived) {
-                const tree = await triedTree(thread, problems)
-                if (tree) k.merged = tree.merged
+              if (thread.archived) Object.assign(k, { archived: true }, await archivedOf(thread, at))
+              else {
+                archivedKnown.delete(ref)
+                if (merged[ref] !== undefined) k.merged = merged[ref]
               }
-              if (k.merged) landed.add(ref)
             } else if (idLike(ref)) {
               k.missing = true
               if (!missing.has(ref)) console.error(`lead: ${leadThread.id}'s plan names thread ${ref}, which isn't on this machine`)
               missing.add(ref)
             }
-            if (lane.kind === 'scheduled') {
-              const mine = (await scheduled(leadThread.id)).filter((s) => !s.ended)
-              const theirs = thread ? (await scheduled(thread.id)).filter((s) => !s.ended) : []
-              const s = mine.find((s) => s.id === ref) ?? mine.find((s) => same(s.label, lane.title ?? ref)) ?? theirs[0]
+            if (lane.kind === 'scheduled' && !schedulesOn) {
+              k.schedulesOff = true
+              if (!schedulesOff.has(leadThread.id)) console.error(`lead: ${leadThread.id}'s plan has a scheduled lane, but the schedules extension is off`)
+              schedulesOff.add(leadThread.id)
+            } else if (lane.kind === 'scheduled') {
+              schedulesOff.delete(leadThread.id)
+              const match = (list: Schedule[]) => list.find((s) => !s.ended && s.id === ref) ?? list.find((s) => !s.ended && same(s.label, lane.title ?? ref))
+              const s = match(await scheduled(leadThread.id)) ?? (thread ? match(await scheduled(thread.id)) : undefined)
               if (s) {
                 k.next = s.paused ? null : s.next
                 k.schedule = s.label
@@ -388,9 +420,11 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
               const lane = await startLane(leadThread, next.args)
               // Its lane in the plan, named by its queue id, is the thread's now; so is what waits on it.
               const named = (ref: string) => ref === next.id ? lane.id : ref
-              await state.update(leadThread.id, (s) => current(s?.plan)
-                ? { ...s, plan: { ...s!.plan!, waves: s!.plan!.waves.map((w) => ({ ...w, lanes: w.lanes.map((l) => ({ ...l, ref: named(l.ref), ...(l.after ? { after: l.after.map(named) } : {}) })) })) } }
-                : s ?? {})
+              await state.update(leadThread.id, (s) => ({
+                ...s,
+                ...(s?.plan ? { plan: { ...s.plan, waves: s.plan.waves.map((w) => ({ ...w, lanes: w.lanes.map((l) => ({ ...l, ref: named(l.ref), ...(l.after ? { after: l.after.map(named) } : {}) })) })) } } : {}),
+                ...(s?.decisions ? { decisions: s.decisions.map((d) => ({ ...d, about: d.about.map(named) })) } : {}),
+              }))
               notes.push(`Started ${linkTo(lane)} (id ${lane.id}) from the queue${rest.length ? `; ${rest.length} still queued` : ''}.`)
               slots--
             } catch (error) {
@@ -406,15 +440,26 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         if (superego.signal.aborted) return
         // Read again: a decision, plan or held note may have come since, and the board shouldn't lose it until the next tick.
         const now = await state.get(leadThread.id)
-        const known = await knownOf(leadThread, current(now?.plan), all, merged, problems)
+        const known = await knownOf(leadThread, now?.plan, all, merged, problems)
         board.set(leadThread.id, { activity, stalled, changes, problems, known, ...(own?.intent ? { own } : {}), ...kept(now) })
         if (notes.length) await tell(leadThread.id, notes.join('\n\n'))
       }
 
-      // One tick at a time; a failed one is logged and the next tries again.
+      // One tick at a time; a failed one is logged and the next tries again. A poke during a tick has one more run
+      // after it, so what changed after the tick read its state isn't left for the next interval.
       let ticking: Promise<void> | undefined
+      let again = false
       const poke = () => {
-        ticking ??= tick().catch((error) => console.error('lead: the tick failed:', error)).finally(() => { ticking = undefined })
+        if (ticking) {
+          again = true
+          return ticking
+        }
+        ticking = (async () => {
+          do {
+            again = false
+            await tick().catch((error) => console.error('lead: the tick failed:', error))
+          } while (again && !superego.signal.aborted)
+        })().finally(() => { ticking = undefined })
         return ticking
       }
       const timer = setInterval(poke, tickMs)
@@ -634,7 +679,10 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         return Promise.all([...lanes, ...archived].map(async (lane) => {
           const answer = lane.archived ? undefined : await answerOf(lane.id)
           const tree = await triedTree(lane)
-          return { id: lane.id, answer: answer?.split('\n').find((l) => l.trim())?.slice(0, 160) ?? null, merged: tree ? tree.merged : null }
+          return {
+            id: lane.id, answer: answer?.split('\n').find((l) => l.trim())?.slice(0, 160) ?? null,
+            work: tree ? hasWork(tree) : null, merged: tree ? tree.merged : null,
+          }
         }))
       }, { params: obj({ id: str() }) })
 
@@ -688,7 +736,11 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
           await keep(id, (s) => ({
             ...s, decisions: (s.decisions ?? []).map((d) => d.id === decision ? { ...d, answer: { text: words, at: Date.now(), by: 'user' as const } } : d),
           }))
-          await relay(id, `Decision ${decision}: ${asked.question}\n→ ${words}`)
+          // A gate it's about shows approved now: the lead hears so, to go on or ask again.
+          const lanes = (await state.get(id))?.plan?.waves.flatMap((w) => w.lanes) ?? []
+          const gate = asked.about.map((a) => lanes.find((l) => l.kind === 'gate' && (same(l.ref, a) || (l.title && same(l.title, a))))).find(Boolean)
+          const approved = gate ? `\nThe gate "${gate.title ?? gate.ref}" shows approved on the board; if this answer holds it back, ask again.` : ''
+          await relay(id, `Decision ${decision}: ${asked.question}\n→ ${words}${approved}`)
           return null
         },
       }))
@@ -718,13 +770,15 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
               'is); as a string, or `{ ref, … }` to say more:\n' +
               '- `after`: the lanes it waits on (refs or titles). Left out, it waits on every lane of the wave before; `[]`, on ' +
               'nothing. Name what each waits on rather than putting odds and ends in a catch-all wave.\n' +
-              '- `kind: \'gate\'`: it waits on the user\'s OK (a push, a release); board_ask about it (`about: [its ref]`), and ' +
-              'the question is drawn on it.\n' +
+              '- `kind: \'gate\'`: it waits on the user\'s OK (a push, a release). Drawn "not asked yet" until you board_ask ' +
+              'about it (`about: [its ref]`); the question is drawn on it, and once answered it shows approved, the answer under ' +
+              'it. If the answer holds it back, ask again.\n' +
               '- `kind: \'scheduled\'` with `when`: it waits on the world ("when the mirror has 7.1.2"); its next check comes ' +
               'from your schedule whose label is its title (or whose id is its ref).\n' +
-              "- `kind: 'step'`: work you do yourself (release notes, a merge).\n" +
-              '- `title`: its name, where the thread\'s isn\'t right. `landed: { sha? }`: done outside a lane, or before the plan.\n' +
-              "A lane's thread merged, or reported done, shows as landed by itself. Replaces the last plan.",
+              '- `title`: its name, where the thread\'s isn\'t right (or for a title that looks like an id: "2026").\n' +
+              '- `landed: true` (or `{ sha }`): done outside a lane (a step of your own, release notes), or before the plan.\n' +
+              "A lane's thread shows landed by itself once its work is merged; done once it finished with nothing to land. " +
+              'What a lane waits on comes before it in the plan. Replaces the last plan.',
             parameters: obj({
               title: opt(str()), summary: opt(str()),
               waves: arr(obj({
@@ -735,25 +789,39 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
                   after: opt(arr(str({ minLength: 1 }))),
                   kind: opt(union(LANE_KINDS.map((k) => lit(k)))),
                   when: opt(str()),
-                  landed: opt(obj({ sha: opt(str()) })),
+                  landed: opt(union([lit(true), obj({ sha: str({ minLength: 1 }) })])),
                 })])),
               })),
             }),
             async execute(args, api) {
-              // A lane named by its thread's id may be waited on by the thread's title.
+              const leadId = leadOf(api.conversationId)
+              // A lane named by its thread's id may be waited on by the thread's title, and is drawn by it at once.
               const titles: Record<string, string> = {}
+              const known: Record<string, Known> = {}
+              const missed: string[] = []
               for (const w of (args as PlanArgs).waves) {
                 for (const lane of w.lanes) {
                   const ref = (typeof lane === 'string' ? lane : lane.ref).trim()
-                  const thread = idLike(ref) ? await live(ref, true) : undefined
-                  if (thread) titles[ref] = thread.title
+                  if (!idLike(ref)) continue
+                  const thread = await live(ref, true)
+                  if (thread) {
+                    titles[ref] = thread.title
+                    known[ref] = { title: thread.title, thread: true, ...(thread.archived ? { archived: true } : {}) }
+                  } else if (typeof lane === 'string' || !lane.title) {
+                    known[ref] = { missing: true }
+                    missed.push(ref)
+                  }
                 }
               }
               const plan = planOf(args as PlanArgs, Date.now(), titles)
-              await keep(leadOf(api.conversationId), (s) => ({ ...s, plan }))
+              await keep(leadId, (s) => ({ ...s, plan }), known)
               void poke()
               const lanes = plan.waves.reduce((n, w) => n + w.lanes.length, 0)
-              return text(`The board shows ${plural(plan.waves.length, 'wave')}, ${plural(lanes, 'lane')}.`)
+              const gone = missed.length
+                ? ` ${missed.length === 1 ? `Thread ${missed[0]} isn't` : `Threads ${missed.join(', ')} aren't`} on this machine: drawn as ` +
+                  `"Thread <id>", muted. If one is a name rather than a thread, give it a \`title\`.`
+                : ''
+              return text(`The board shows ${plural(plan.waves.length, 'wave')}, ${plural(lanes, 'lane')}.${gone}`)
             },
           }),
           defineTool({

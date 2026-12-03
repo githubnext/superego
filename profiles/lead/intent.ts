@@ -4,8 +4,10 @@
 //
 // A command line is split the way a shell would (quotes, `&&`, `;`, `|`, newlines, heredocs and redirections), and
 // each command in it is looked at past what only wraps it: `env -u …`, `timeout N`, `VAR=x`, `npx`, `zsh -ilc "…"`,
-// `ssh host '…'`, `pnpm exec`. Where a line does several things, the weightiest wins (`pnpm build && wrangler deploy`
-// is a Deploy, `cd x && pnpm test` a Test).
+// `ssh host '…'`, `pnpm exec`, `xargs`, `op run --`, and the shell's own words (`if`, `do`, `!`, `{`). Where a line
+// does several things, the weightiest wins (`pnpm build && wrangler deploy` is a Deploy, `cd x && pnpm test` a Test).
+// Only what clearly does it counts: a dry run or a command's help pushes and deploys nothing, and a rebase or a merge
+// is a Land only as one (`git merge --ff-only`, `gh pr merge`).
 
 /** What a lane is at. In order of weight: the first a command line does of these is what it's at. */
 export const INTENTS = ['deploy', 'push', 'land', 'test', 'build', 'install'] as const
@@ -173,13 +175,19 @@ const WRAPPERS: Record<string, readonly string[]> = {
   nice: ['-n', '--adjustment'],
   nohup: [], time: [], exec: [], command: [], builtin: [], caffeinate: ['-t', '-w'], sudo: ['-u', '-g', '-h', '-p', '-C'],
   npx: ['-p', '--package', '-c', '--call'], pnpx: [], bunx: ['-p', '--package'], unbuffer: [], stdbuf: [], chronic: [],
+  xargs: ['-n', '--max-args', '-I', '-L', '--max-lines', '-P', '--max-procs', '-d', '--delimiter', '-E', '-s', '--max-chars', '-a', '--arg-file'],
+  watch: ['-n', '--interval', '-d', '--differences'],
 }
+/** The shell's own words before a command (`if pnpm test; then`, `do pnpm build`, `! pnpm test`, `{ pnpm test; }`). */
+const RESERVED = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time'])
+/** Options that make a push or a deploy not one: a dry run, or the command's help. */
+const NOT_REALLY = ['--dry-run', '--help']
 const SSH_VALUED = ['-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-p', '-Q', '-R', '-S', '-W', '-w']
 
 /** What a simple command is at, past what wraps it. */
 function intentOfWords(words: string[], depth: number): Intent | undefined {
   let rest = words
-  while (rest.length && ASSIGNMENT.test(rest[0]!)) rest = rest.slice(1)
+  while (rest.length && (ASSIGNMENT.test(rest[0]!) || RESERVED.has(rest[0]!))) rest = rest.slice(1)
   if (!rest.length) return undefined
   const [first, ...args] = rest as [string, ...string[]]
   const name = base(first)
@@ -193,6 +201,8 @@ function intentOfWords(words: string[], depth: number): Intent | undefined {
       while (after.length && ASSIGNMENT.test(after[0]!)) after = after.slice(1)
     }
     if (name === 'timeout' || name === 'gtimeout') after = after.slice(1)
+    // `watch` runs its words as one line, in a shell.
+    if (name === 'watch') return after.length ? intentOf(after.join(' '), depth + 1) : undefined
     if (name === 'npx' && args.some((a) => a === '-c' || a === '--call')) {
       const call = args[args.findIndex((a) => a === '-c' || a === '--call') + 1]
       return call ? intentOf(call, depth + 1) : undefined
@@ -212,15 +222,18 @@ function intentOfWords(words: string[], depth: number): Intent | undefined {
     if (host.startsWith('dokku@')) return 'deploy'
     return command.length ? intentOf(command.join(' '), depth + 1) : undefined
   }
-  return RULES[name]?.(args, depth) ?? (first.includes('/') || /\.(sh|bash|zsh|mjs|cjs|js|ts|py|rb)$/.test(first) ? scriptIntent(first) : undefined)
+  const intent = RULES[name]?.(args, depth) ?? (first.includes('/') || /\.(sh|bash|zsh|mjs|cjs|js|ts|py|rb)$/.test(first) ? scriptIntent(first) : undefined)
+  return (intent === 'push' || intent === 'deploy') && args.some((a) => NOT_REALLY.includes(a)) ? undefined : intent
 }
 
 // ── The rules ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What a script, a task or a make target is at, by its name: `test:unit`, `smoke`, `build`, `deploy.sh`, `typecheck`. */
 export function scriptIntent(name: string): Intent | undefined {
-  const head = base(name).toLowerCase().replace(/\.(sh|bash|zsh|mjs|cjs|js|ts|py|rb)$/, '').split(/[:._\-/ ]/)[0] ?? ''
-  if (['deploy', 'release', 'publish', 'ship'].includes(head)) return 'deploy'
+  const whole = base(name).toLowerCase().replace(/\.(sh|bash|zsh|mjs|cjs|js|ts|py|rb)$/, '')
+  // Deploying only as the whole name or before a `:` (`release`, `release:prod`): `release-notes` writes notes.
+  if (/^(deploy|release|publish|ship)(:|$)/.test(whole)) return 'deploy'
+  const head = whole.split(/[:._\-/ ]/)[0] ?? ''
   if (['test', 'tests', 'spec', 'specs', 'e2e', 'smoke', 'look', 'typecheck', 'check', 'checks', 'lint', 'verify'].includes(head)) return 'test'
   if (['build', 'compile', 'bundle', 'dist', 'package'].includes(head)) return 'build'
   if (['install', 'deps'].includes(head)) return 'install'
@@ -271,15 +284,30 @@ function interpreter(valued: readonly string[]): Rule {
 }
 
 const RULES: Record<string, Rule> = {
-  // Version control: pushing, and landing (merging, rebasing). A push to a PaaS's remote deploys.
+  // Version control: pushing, and landing (a fast-forward merge: a rebase or another merge may as well be catching
+  // up). A push to a PaaS's remote deploys; a dry run (`-n`) does nothing.
   git: (args) => {
     const [s, ...rest] = sub(args, ['-C', '-c', '--git-dir', '--work-tree', '--namespace'])
     if (s === 'push') {
+      if (rest.includes('-n')) return undefined
       const [remote] = sub(rest, ['-o', '--push-option', '--repo', '--receive-pack', '--exec'])
       return remote && ['dokku', 'heroku', 'piku', 'production', 'prod'].includes(remote) ? 'deploy' : 'push'
     }
-    if (s === 'merge' || s === 'rebase') return 'land'
+    if (s === 'merge' && rest.includes('--ff-only') && !rest.some((a) => ['--abort', '--continue', '--quit'].includes(a))) return 'land'
     return undefined
+  },
+  op: (args, depth) => {
+    const [s, ...rest] = sub(args, ['--account', '--config', '--encoding'])
+    return s === 'run' ? intentOfWords(pastOptions(rest, ['--env-file']), depth) : undefined
+  },
+  direnv: (args, depth) => {
+    const [s, , ...command] = sub(args)
+    return s === 'exec' ? intentOfWords(command, depth) : undefined
+  },
+  nix: (args, depth) => {
+    const [s, ...rest] = sub(args)
+    const c = rest.findIndex((a) => a === '-c' || a === '--command')
+    return (s === 'develop' || s === 'shell') && c >= 0 ? intentOfWords(rest.slice(c + 1), depth) : undefined
   },
   gh: (args) => {
     const [s, verb] = sub(args, ['-R', '--repo'])

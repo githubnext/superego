@@ -7,7 +7,8 @@
 //   its own (never along main) and lands vertical on its track; a merge leaves its track vertical and enters its node
 //   at an angle of its own. The lanes at a node share out 70°..20°, the inner track steepest, so they part at once;
 // - a dashed or dotted wire is fitted between its two nodes' rings, so it starts and ends on a whole dash (or dot)
-//   touching each, never a stub.
+//   touching each, never a stub; where three or more merge into one node, they stop a dash short of its ring, so their
+//   ends don't bunch in it; and two rings too close for a dash between them have no wire.
 import type { Edge, EdgeKind, Mark } from './graph.ts'
 
 /** Pixels between tracks. */
@@ -26,7 +27,7 @@ const HANDLE = 12
  */
 export const RING: Record<Mark | 'now' | 'more', number> = {
   working: 5.5, asks: 5.5, stalled: 5.5, scheduled: 5.5, gate: 5.5, now: 5.5, failed: 5,
-  planned: 3.5, queued: 3.5, more: 3.5, ready: 3, landed: 6, dropped: 2,
+  planned: 3.5, queued: 3.5, more: 3.5, ready: 3, landed: 6, done: 6, approved: 6, dropped: 2, archived: 2,
 }
 
 /** A node as placed: its centre, on whole pixels, and its ring. */
@@ -77,15 +78,21 @@ function out(i: number, of: number): Pt {
   return [Math.round(REACH * Math.cos(a)), Math.round(REACH * Math.sin(a))]
 }
 
-/** A dashed or dotted wire's dashes, fitted between the rings of the nodes it joins. */
-function fit(kind: EdgeKind, length: number, from: number, to: number): Pick<Wire, 'dash' | 'offset'> {
+/** A dash's length, and the least room between two rings for a dashed or dotted wire at all. */
+const DASH = 4
+/**
+ * A dashed or dotted wire's dashes, fitted between the rings of the nodes it joins (`from` and `to` out from their
+ * centres); none when there's no room for one dash.
+ */
+function fit(kind: EdgeKind, length: number, from: number, to: number): Pick<Wire, 'dash' | 'offset'> | undefined {
   const span = length - from - to
+  if (span < DASH) return undefined
   if (kind === 'soft') {
     const run = span - 2, n = Math.max(2, Math.round(run / 6) + 1)
     return { dash: `0 ${round(run / (n - 1))}`, offset: round(-(from + 1)) }
   }
-  const n = Math.max(1, Math.round((span + 4) / 8)), gap = n > 1 ? (span - n * 4) / (n - 1) : span
-  return { dash: `4 ${round(gap)}`, offset: round(-from) }
+  const n = Math.max(1, Math.round((span + DASH) / 8)), gap = n > 1 ? (span - n * DASH) / (n - 1) : span
+  return { dash: `${DASH} ${round(Math.max(0, gap))}`, offset: round(-from) }
 }
 
 /**
@@ -109,16 +116,20 @@ export function wiresOf(edges: readonly Edge[], at: ReadonlyMap<string, Placed>,
   for (const e of placed) {
     const { a, b } = e
     let shape: { d: string; length: number }
+    let short = 0
     if (e.shape === 'branch') {
       const [dx, dy] = out(branches.indexOf(e), branches.length)
       shape = path([a.x, a.y], [{ c1: [a.x + dx, a.y + dy], c2: [b.x, a.y + H - K], to: [b.x, a.y + H] }, { to: [b.x, b.y] }])
     } else if (e.shape === 'merge') {
       const into = mergesInto(e.to)
+      if (into.length > 2) short = DASH
       const [dx, dy] = out(into.indexOf(e), into.length)
       shape = path([a.x, a.y], [{ to: [a.x, b.y - H] }, { c1: [a.x, b.y - H + K], c2: [b.x + dx, b.y - dy], to: [b.x, b.y] }])
     } else shape = path([a.x, a.y], [{ to: [b.x, b.y] }])
-    const dashed = e.kind === 'next' || e.kind === 'soft'
-    wires.push({ kind: e.kind, d: shape.d, ...(dashed ? fit(e.kind, shape.length, a.r, b.r) : {}) })
+    if (e.kind === 'next' || e.kind === 'soft') {
+      const dashes = fit(e.kind, shape.length, a.r, b.r + short)
+      if (dashes) wires.push({ kind: e.kind, d: shape.d, ...dashes })
+    } else wires.push({ kind: e.kind, d: shape.d })
   }
   return wires
 }

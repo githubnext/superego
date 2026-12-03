@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { graphOf, nodesOf, planOf, TRACKS, type GraphInput, type LiveLane } from '../graph.ts'
 import { RING, wiresOf, type Placed } from '../metro.ts'
-import type { Decision, Plan } from '../shared.ts'
+import type { Decision, Known, Plan } from '../shared.ts'
 
 const plan = (waves: Parameters<typeof planOf>[0]['waves'], more: Partial<Parameters<typeof planOf>[0]> = {}): Plan => planOf({ waves, ...more }, 1)
 const input = (given: Partial<GraphInput>): GraphInput => ({ known: {}, live: [], reports: [], queued: [], decisions: [], ...given })
@@ -21,6 +21,27 @@ describe('the plan', () => {
     expect(() => plan([{ lanes: [{ ref: 'Bump', kind: 'scheduled' }] }])).toThrow('say when')
     expect(() => plan([{ lanes: [{ ref: 'Bump', when: 'later' }] }])).toThrow("isn't scheduled")
   })
+
+  it('refuses a lane waiting on a later one, a cycle, itself by its title, and names that name two lanes', () => {
+    expect(() => plan([{ lanes: [{ ref: 'P', after: ['Q'] }] }, { lanes: ['Q'] }])).toThrow(`"P" waits on "Q", which comes after it in the plan`)
+    expect(() => plan([{ lanes: [{ ref: 'X', after: ['Y'] }, { ref: 'Y', after: ['X'] }] }])).toThrow(`"X" waits on "Y", which comes after it`)
+    expect(() => plan([{ lanes: [{ ref: '12', title: 'Fix', after: ['fix'] }] }])).toThrow('"12" waits on itself')
+    // Its thread's title is a name of it too.
+    expect(() => planOf({ waves: [{ lanes: [{ ref: '12', after: ['The fix'] }] }] }, 1, { 12: 'The fix' })).toThrow('"12" waits on itself')
+    expect(() => plan([{ lanes: ['a', 'A'] }])).toThrow('"A" is in the plan twice')
+    expect(() => plan([{ lanes: [{ ref: '1', title: 'Review' }, { ref: '2', title: 'review' }] }])).toThrow('"review" names both "1" and "2"')
+    expect(() => planOf({ waves: [{ lanes: ['12', 'The fix'] }] }, 1, { 12: 'The Fix' })).toThrow('"The fix" names both "12" and "The fix"')
+    // Waiting on an earlier lane of its own wave is fine.
+    expect(plan([{ lanes: ['A', { ref: 'B', after: ['a'] }] }]).waves[0]!.lanes[1]).toEqual({ ref: 'B', after: ['a'] })
+  })
+
+  it('takes `landed: true`, or a commit', () => {
+    expect(plan([{ lanes: [{ ref: 'Notes', landed: true }, { ref: 'Fix', landed: { sha: ' a6d7c0f4 ' } }] }]).waves[0]!.lanes)
+      .toEqual([{ ref: 'Notes', landed: true }, { ref: 'Fix', landed: { sha: 'a6d7c0f4' } }])
+    const nodes = byRef(nodesOf(input({ plan: plan([{ lanes: [{ ref: 'Notes', landed: true }] }]) })))
+    expect(nodes.Notes).toMatchObject({ state: 'landed' })
+    expect(nodes.Notes).not.toHaveProperty('sha')
+  })
 })
 
 describe('a lane', () => {
@@ -36,23 +57,50 @@ describe('a lane', () => {
 
   it('is landed once its thread is merged, its report says so, or the plan does; never planned once it’s in', () => {
     const live: LiveLane[] = [
-      { id: '11', title: 'Merged, at rest', state: 'ready', merged: true },
-      { id: '12', title: 'Not merged', state: 'ready', merged: false },
-      { id: '13', title: 'Merged, still checking', state: 'working', merged: true },
+      { id: '11', title: 'Merged, at rest', state: 'ready', work: true, merged: true },
+      { id: '12', title: 'Not merged', state: 'ready', work: true, merged: false },
+      { id: '13', title: 'Merged, still checking', state: 'working', work: true, merged: true },
     ]
     const nodes = byRef(nodesOf(input({
-      plan: plan([{ lanes: ['11', '12', '13', '21', '22', '23', '24', { ref: 'Before', landed: { sha: 'a6d7c0f4e5' } }, 'Later'] }]),
+      plan: plan([{ lanes: ['11', '12', '13', '21', '23', { ref: 'Before', landed: { sha: 'a6d7c0f4e5' } }, 'Later'] }]),
       live,
-      reports: [
-        { id: '21', title: 'Reported merged', at: 1, outcome: 'done', answer: '', branch: 'b', merged: true },
-        { id: '22', title: 'Reported, no branch', at: 1, outcome: 'done', answer: '' },
-      ],
-      known: { '23': { title: 'Archived, merged', thread: true, archived: true, merged: true }, '24': { title: 'Archived, unmerged', thread: true, archived: true, merged: false } },
+      reports: [{ id: '21', title: 'Reported merged', at: 1, outcome: 'done', answer: '', branch: 'b', work: true, merged: true }],
+      known: { '23': { title: 'Archived, merged', thread: true, archived: true, ended: 'done', work: true, merged: true } },
     })))
     expect(Object.fromEntries(Object.values(nodes).map((n) => [n.ref, n.state]))).toEqual({
-      11: 'landed', 12: 'ready', 13: 'working', 21: 'landed', 22: 'landed', 23: 'landed', 24: 'dropped', Before: 'landed', Later: 'planned',
+      11: 'landed', 12: 'ready', 13: 'working', 21: 'landed', 23: 'landed', Before: 'landed', Later: 'planned',
     })
     expect(nodes.Before!.sha).toBe('a6d7c0f4e5')
+    expect(nodes['12']!.toLand).toBe(true)
+  })
+
+  it('is never landed for being archived: done with nothing to land, dropped if it failed or its work is out, else just archived', () => {
+    const archived = (more: Partial<Known>): Known => ({ title: 'x', thread: true, archived: true, ...more })
+    const nodes = byRef(nodesOf(input({
+      plan: plan([{ lanes: ['31', '32', '33', '34', '35', '36', '37', '38', '39', '40'] }]),
+      known: {
+        31: archived({}), // no worktree, how it ended can't be told
+        32: archived({ ended: 'done', work: null }), // no worktree, it finished
+        33: archived({ ended: 'done', work: false, merged: false }), // a worktree with no commits: a review
+        34: archived({ ended: 'error', work: null }),
+        35: archived({ ended: 'done', work: true, merged: false }),
+        36: archived({ work: false, merged: false }),
+      },
+      reports: [
+        { id: '37', title: 'Reported, no branch', at: 1, outcome: 'done', answer: '' },
+        { id: '38', title: 'Reported, no commits', at: 1, outcome: 'done', answer: '', branch: 'b', work: false, merged: false },
+        { id: '39', title: 'Failed', at: 1, outcome: 'error', answer: 'boom' },
+      ],
+      live: [
+        { id: '40', title: 'A review at rest', state: 'ready', work: false, merged: false },
+      ],
+    })))
+    expect(Object.fromEntries(Object.values(nodes).map((n) => [n.ref, n.state]))).toEqual({
+      31: 'archived', 32: 'done', 33: 'done', 34: 'dropped', 35: 'dropped', 36: 'archived', 37: 'done', 38: 'done', 39: 'dropped', 40: 'ready',
+    })
+    // Nothing to land: done, not "to land".
+    expect(nodes['40']!.toLand).toBeUndefined()
+    expect(nodesOf(input({ live: [{ id: '41', title: 'No branch', state: 'ready', merged: null }] }))[0]!.toLand).toBeUndefined()
   })
 
   it("is named by its thread, archived ones too, never by a bare id; and is its thread's once started under its title", () => {
@@ -82,6 +130,16 @@ describe('a lane', () => {
     expect(g.loose.map((d) => d.id)).toEqual(['loose'])
   })
 
+  it('a gate: not asked yet, asking, then approved once answered, and asking again if asked again', () => {
+    const gate = (decisions: Decision[]) => graphOf(input({ plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate' }] }]), decisions })).nodes.get('lane:Push')!
+    expect(gate([])).toMatchObject({ state: 'planned', mark: 'gate' })
+    expect(gate([decision('push', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks' })
+    const approved = gate([decision('push', ['push'], 'Push it')])
+    expect(approved).toMatchObject({ state: 'approved', mark: 'approved', decided: { id: 'push' } })
+    expect(approved.decision).toBeUndefined()
+    expect(gate([decision('push', ['Push'], 'Not yet'), decision('again', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks', decision: { id: 'again' } })
+  })
+
   it('scheduled: its condition and next check, on a track of its own merging dotted into what waits on it', () => {
     const g = graphOf(input({
       plan: plan([{ lanes: [{ ref: 'Bump', kind: 'scheduled', when: 'when the mirror has 7.1.2' }] }, { lanes: [{ ref: 'Push', kind: 'gate' }] }]),
@@ -107,7 +165,7 @@ const MOCK = input({
     ] },
     { title: 'Ship', lanes: [
       { ref: 'Push main + update machines', kind: 'gate', after: ['Review of waves 1 and 2', '103', 'cross-spawn 7.0.6 → 7.1.2'] },
-      { ref: '0.9.0 release notes', kind: 'step' },
+      '0.9.0 release notes',
     ] },
   ]),
   known: { 101: { title: 'Rows for several leads', thread: true, archived: true, merged: true } },
@@ -160,6 +218,48 @@ describe('the graph', () => {
   })
 })
 
+describe('nothing asking is out of sight', () => {
+  it('never folds a landed wave with a decision on it', () => {
+    const g = graphOf(input({
+      plan: plan([{ lanes: [{ ref: 'A', landed: true }, { ref: 'B', landed: true }] }, { lanes: ['C'] }]),
+      decisions: [decision('push', ['A'])],
+    }))
+    expect(g.rows.map((r) => r.key)).toEqual(['lane:A', 'lane:B', 'now', 'lane:C'])
+    expect(g.nodes.get('lane:A')).toMatchObject({ mark: 'asks', decision: { id: 'push' } })
+    expect(g.loose).toEqual([])
+  })
+
+  it('ranks lanes for the tracks by their mark, and draws a decision on a lane folded away above the graph', () => {
+    // Three asking, three working, the lead's decision on the last working one.
+    const live: LiveLane[] = ['asks', 'asks', 'asks', 'working', 'working', 'working'].map((state, i) => ({ id: `${60 + i}`, title: `L${i}`, state: state as LiveLane['state'] }))
+    const at = input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live, decisions: [decision('six', ['65'])] })
+    const g = graphOf(at)
+    expect(g.nodes.get('lane:65')).toMatchObject({ mark: 'asks' })
+    // It asks: it ranks with the asking ones, before the working ones; the last of the four to ask folds…
+    expect(g.rows.find((r) => r.type === 'more')).toMatchObject({ nodes: [{ ref: '63' }, { ref: '64' }, { ref: '65' }] })
+    expect(g.rows.filter((r) => r.track > 0 && r.type === 'node').map((r) => r.key)).toEqual(['lane:60', 'lane:61', 'lane:62'])
+    // …and its decision is drawn above the graph until the folded lanes open.
+    expect(g.loose.map((d) => d.id)).toEqual(['six'])
+    expect(graphOf(at, { more: true }).loose).toEqual([])
+    // A decision on a lane that fits takes its track ahead of the lanes only working.
+    const fits = graphOf({ ...at, live: live.map((l, i) => i === 1 ? { ...l, state: 'working' } : l) })
+    expect(fits.rows.filter((r) => r.track > 0 && r.type === 'node').map((r) => r.key)).toEqual(['lane:60', 'lane:62', 'lane:65'])
+    expect(fits.loose).toEqual([])
+  })
+
+  it('merges a lane at work that another at work waits on where that one merges, beside it', () => {
+    const g = graphOf(input({
+      plan: plan([{ lanes: ['1'] }, { lanes: ['2'] }, { lanes: ['Rev'] }]),
+      live: [{ id: '1', title: 'One', state: 'ready', work: true, merged: false }, { id: '2', title: 'Two', state: 'working' }],
+    }))
+    expect(g.rows.map((r) => [r.key, r.track])).toEqual([['now', 0], ['lane:2', 1], ['lane:1', 2], ['lane:Rev', 0]])
+    expect(g.edges.filter((e) => e.shape === 'merge')).toEqual([
+      { from: 'lane:2', to: 'lane:Rev', kind: 'next', shape: 'merge' },
+      { from: 'lane:1', to: 'lane:Rev', kind: 'next', shape: 'merge' },
+    ])
+  })
+})
+
 describe('the wires', () => {
   // The mock's node centres (index.html?v=b2&w=520), by its rows: as board.tsx places them, on whole pixels.
   const at = new Map<string, Placed>(Object.entries({
@@ -198,6 +298,34 @@ describe('the wires', () => {
       expect(oursGap).toBeCloseTo(gap!, 2)
       expect(wire!.offset).toBeCloseTo(offset!, 3)
     }
+  })
+
+  it('draws no dashed wire between rings too close for a dash, and never a negative gap', () => {
+    const near = new Map<string, Placed>([['now', { x: 14, y: 10, r: RING.now }], ['a', { x: 14, y: 19, r: RING.planned }], ['b', { x: 14, y: 32, r: RING.planned }]])
+    const wires = wiresOf([{ from: 'now', to: 'a', kind: 'next', shape: 'main' }, { from: 'a', to: 'b', kind: 'next', shape: 'main' }], near, 100)
+    expect(wires.map((w) => w.d)).toEqual(['M14 10H100', 'M14 19V32'])
+    for (const w of wires) if (w.dash) expect(Number(w.dash.split(' ')[1])).toBeGreaterThanOrEqual(0)
+  })
+
+  it('stops three or more merges into one node a dash short of its ring', () => {
+    const three = new Map<string, Placed>([
+      ['now', { x: 14, y: 10, r: RING.now }], ['a', { x: 27, y: 40, r: RING.working }], ['b', { x: 40, y: 60, r: RING.working }],
+      ['c', { x: 53, y: 80, r: RING.working }], ['t', { x: 14, y: 160, r: RING.planned }],
+    ])
+    const edges = ['a', 'b', 'c'].map((from) => ({ from, to: 't', kind: 'next' as const, shape: 'merge' as const }))
+    const two = wiresOf(edges.slice(0, 2), three, 100).find((w) => w.d.startsWith('M27'))!
+    const all = wiresOf(edges, three, 100).filter((w) => w.kind === 'next')
+    expect(all).toHaveLength(3)
+    for (const w of all) {
+      // Its dashes end a dash short of the ring: the fitted run is 4px shorter.
+      const [dash, gap] = w.dash!.split(' ').map(Number)
+      expect(dash).toBe(4)
+      expect(gap).toBeGreaterThanOrEqual(0)
+    }
+    // Two merging fit right up to the ring.
+    expect(two.dash).toBeDefined()
+    const a3 = all.find((w) => w.d.startsWith('M27'))!
+    expect(a3.dash).not.toBe(two.dash)
   })
 
   it('puts every point on whole pixels, and fits each dashed wire to whole dashes between its rings', () => {

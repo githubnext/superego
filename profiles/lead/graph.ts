@@ -2,10 +2,11 @@
 // joins what. Pure: board.tsx feeds it what the window and the daemon know and draws its rows; metro.ts shapes the
 // wires between them. Tests in test/graph.test.ts.
 //
-// From the top: what landed, on main (a wave all landed folds into one row), then the Now line, then the lanes at
-// work, each on a track of its own that branches off Now and merges back into the first planned lane that waits on it
-// (`after`), then the plan, on main, in order. Five tracks at most, main's included: past that, the least urgent lanes
-// fold into a "+N more" row on the last.
+// From the top: what's past, on main (a wave all landed or done folds into one row, unless something on it asks), then
+// the Now line, then the lanes at work, each on a track of its own that branches off Now and merges back into the first
+// planned lane that waits on it (`after`: directly, or through another lane at work), then the plan, on main, in order.
+// Five tracks at most, main's included: past that, the least pressing lanes (by their mark) fold into a "+N more" row on
+// the last. Nothing asking is ever out of sight: an open decision whose lane isn't drawn is drawn above the graph.
 import type { Decision, Known, LaneKind, Plan, PlanLane, Report } from './shared.ts'
 
 /** Columns in the gutter, main's included. */
@@ -13,16 +14,20 @@ export const TRACKS = 5
 
 /** How a live lane stands, as the window sees it. */
 export type LiveState = 'working' | 'asks' | 'stalled' | 'failed' | 'ready'
-/** A lane at work (a child of the lead, not archived): `merged`, whether its branch is in (null: no branch, or unknown). */
-export type LiveLane = { id: string; title: string; state: LiveState; merged?: boolean | null }
+/**
+ * A lane at work (a child of the lead, not archived): `work`, whether its worktree has work of its own (null: no
+ * worktree, or unknown); `merged`, whether that's in (null: no branch, or unknown).
+ */
+export type LiveLane = { id: string; title: string; state: LiveState; work?: boolean | null; merged?: boolean | null }
 
 /**
- * What a lane is: landed (in: merged, reported done, or said by the plan), dropped (archived without landing), how a
- * live one stands, queued, planned, or scheduled.
+ * What a lane is. Past: landed (its work is in: merged, or the plan says so), done (it finished with nothing of its own
+ * to land), dropped (it failed, or was put away with its work not merged), archived (put away, and how it ended can't
+ * be told). How a live one stands. To come: queued, planned, a gate approved (its decision answered), scheduled.
  */
-export type NodeState = 'landed' | 'dropped' | LiveState | 'queued' | 'planned' | 'scheduled'
-/** Its mark on the rail: its state's, or a gate's (waiting for a decision to be asked, or asking). */
-export type Mark = Exclude<NodeState, 'planned'> | 'planned' | 'gate'
+export type NodeState = 'landed' | 'done' | 'dropped' | 'archived' | LiveState | 'queued' | 'planned' | 'approved' | 'scheduled'
+/** Its mark on the rail: its state's, `asks` while a decision on it is open, or a gate's not asked yet. */
+export type Mark = NodeState | 'gate'
 
 export type Node = {
   key: string
@@ -33,6 +38,8 @@ export type Node = {
   kind: LaneKind
   state: NodeState
   mark: Mark
+  /** A lane at rest whose branch has work not merged yet: for the lead to land. */
+  toLand?: boolean
   /** Its wave's index; none for a lane the plan doesn't name. */
   wave?: number
   /** Its thread, live or archived. */
@@ -41,9 +48,10 @@ export type Node = {
   after: string[]
   sha?: string
   when?: string
-  /** A scheduled one's next check (null: paused), and its schedule's label. */
+  /** A scheduled one's next check (null: paused), and its schedule's label; `schedulesOff`: none can be read. */
   next?: number | null
   schedule?: string
+  schedulesOff?: true
   /** The open decision drawn on it (board_ask about it), and the last one answered. */
   decision?: Decision
   decided?: Decision
@@ -53,7 +61,7 @@ export type Node = {
 export type Row =
   | { key: string; type: 'node'; node: Node; track: number }
   | { key: 'now'; type: 'now'; track: 0 }
-  /** A wave all landed, folded into one row on main. */
+  /** A wave all landed or done, folded into one row on main. */
   | { key: string; type: 'wave'; wave: number; title?: string; nodes: Node[]; track: 0 }
   /** Lanes past the last track, folded (opened, they follow it on its track). */
   | { key: 'more'; type: 'more'; nodes: Node[]; wave?: number; track: number }
@@ -69,9 +77,9 @@ export type Edge = { from: string; to: string; kind: EdgeKind; shape: 'main' | '
 export type Graph = {
   rows: Row[]
   edges: Edge[]
-  /** Every node, by key. */
+  /** Every node, by key, drawn or not. */
   nodes: Map<string, Node>
-  /** Open decisions on no node: drawn above the graph. */
+  /** Open decisions on no drawn row (about no lane, or one folded away): drawn above the graph. */
   loose: Decision[]
 }
 
@@ -89,22 +97,38 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /** The plan as board_plan takes it: a lane a bare string (its ref) or an object. */
 export type PlanArgs = { title?: string; summary?: string; waves: { title?: string; lanes: (string | PlanLane)[] }[] }
 /**
- * The plan board_plan was given, as kept: each lane an object, every `after` naming a lane of the plan (by its ref, or
- * its title: its own, or its thread's in `titles`). Refused, saying why, if it can't be drawn.
+ * The plan board_plan was given, as kept: each lane an object, every `after` naming a lane earlier in the plan (by its
+ * ref, or its title: its own, or its thread's in `titles`), every name naming one lane. Refused, saying why, if it
+ * can't be drawn: a lane waiting on a later one (a cycle among them), on itself, or on no lane of the plan.
  */
 export function planOf({ title, summary, waves }: PlanArgs, at: number, titles: Record<string, string> = {}): Plan {
-  const lanes = waves.map((w) => w.lanes.map((l): PlanLane => typeof l === 'string' ? { ref: l.trim() } : { ...l, ref: l.ref.trim() }))
+  const lanes = waves.map((w) => w.lanes.map((l): PlanLane => {
+    if (typeof l === 'string') return { ref: l.trim() }
+    const { landed, ...rest } = l
+    return { ...rest, ref: l.ref.trim(), ...(landed === true ? { landed } : landed ? { landed: { sha: landed.sha.trim() } } : {}) }
+  }))
   const all = lanes.flat()
   const problems: string[] = []
-  const refs = new Set<string>()
+  const say = (problem: string) => { if (!problems.includes(problem)) problems.push(problem) }
+  // Every name of a lane (its ref, its title, its thread's title), each naming one lane.
+  const byName = new Map<string, PlanLane>()
   for (const lane of all) {
-    if (refs.has(lane.ref)) problems.push(`"${lane.ref}" is in the plan twice`)
-    refs.add(lane.ref)
-    if (lane.kind === 'scheduled' && !lane.when?.trim()) problems.push(`"${lane.ref}" is scheduled: say when, in words (\`when\`)`)
-    if (lane.when && lane.kind !== 'scheduled') problems.push(`"${lane.ref}" has a \`when\` but isn't scheduled (\`kind: 'scheduled'\`)`)
+    const names = [lane.ref, lane.title, titles[lane.ref]].filter((n): n is string => Boolean(n?.trim())).map((n) => n.trim())
+    for (const name of names.filter((n, i) => !names.slice(0, i).some((m) => same(m, n)))) {
+      const other = byName.get(name.toLowerCase())
+      if (!other) byName.set(name.toLowerCase(), lane)
+      else if (same(other.ref, lane.ref)) say(`"${lane.ref}" is in the plan twice`)
+      else say(`"${name}" names both "${other.ref}" and "${lane.ref}": give one another title`)
+    }
+  }
+  for (const [i, lane] of all.entries()) {
+    if (lane.kind === 'scheduled' && !lane.when?.trim()) say(`"${lane.ref}" is scheduled: say when, in words (\`when\`)`)
+    if (lane.when && lane.kind !== 'scheduled') say(`"${lane.ref}" has a \`when\` but isn't scheduled (\`kind: 'scheduled'\`)`)
     for (const name of lane.after ?? []) {
-      if (!all.some((o) => same(o.ref, name) || [o.title, titles[o.ref]].some((t) => t && same(t, name)))) problems.push(`"${lane.ref}" waits on "${name}", which isn't a lane of the plan`)
-      else if (name === lane.ref) problems.push(`"${lane.ref}" waits on itself`)
+      const on = byName.get(name.trim().toLowerCase())
+      if (!on) say(`"${lane.ref}" waits on "${name}", which isn't a lane of the plan`)
+      else if (on === lane) say(`"${lane.ref}" waits on itself`)
+      else if (all.indexOf(on) > i) say(`"${lane.ref}" waits on "${name}", which comes after it in the plan: put what it waits on first`)
     }
   }
   if (problems.length) throw new Error(`The plan isn't drawn: ${problems.join('; ')}.`)
@@ -115,13 +139,25 @@ export function planOf({ title, summary, waves }: PlanArgs, at: number, titles: 
 }
 
 const keyOf = (ref: string) => `lane:${ref}`
+const PAST = new Set<NodeState>(['landed', 'done', 'dropped', 'archived'])
 const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready', 'queued', 'scheduled'])
-/** Which side lanes keep a track of their own when there are too many: what needs the user first. */
-const URGENCY: Record<NodeState, number> = { asks: 0, stalled: 1, failed: 2, working: 3, ready: 4, queued: 5, scheduled: 6, planned: 7, landed: 8, dropped: 9 }
+/** Which side lanes keep a track of their own when there are too many: what needs the user first, by its mark. */
+const URGENCY: Record<Mark, number> = {
+  asks: 0, stalled: 1, failed: 2, working: 3, ready: 4, queued: 5, scheduled: 6,
+  gate: 7, planned: 7, approved: 7, landed: 8, done: 8, dropped: 8, archived: 8,
+}
 
 /** What a branch off Now looks like for a lane that stands so. */
 export const branchKind = (node: Node): EdgeKind =>
   node.state === 'working' ? 'live' : node.state === 'asks' || node.state === 'stalled' || node.decision ? 'ask' : node.state === 'queued' ? 'next' : 'past'
+
+/**
+ * A lane gone from the lead's lanes (archived, or reported and gone): landed if its work is merged; dropped if it failed
+ * or its work isn't merged; done if it finished with nothing of its own to land (no worktree, or one with no work);
+ * else archived (how it ended can't be told). Never landed for being put away.
+ */
+const gone = (merged: boolean | undefined, work: boolean | null | undefined, ended: Known['ended']): NodeState =>
+  merged ? 'landed' : ended === 'error' || work ? 'dropped' : ended === 'done' ? 'done' : 'archived'
 
 /** The plan's lanes, and the lanes it doesn't name, as nodes; titles, states and dependencies worked out. */
 export function nodesOf(input: GraphInput): Node[] {
@@ -152,23 +188,28 @@ export function nodesOf(input: GraphInput): Node[] {
     const queue = id ? queued.get(id) : undefined
     const kind = lane.kind ?? 'lane'
     const title = lane.title ?? child?.title ?? known.title ?? report?.title ?? queue?.title ?? (known.missing ? `Thread ${ref}` : lane.ref)
+    const merged = child ? child.merged ?? known.merged : known.merged ?? report?.merged
     const state: NodeState = lane.landed ? 'landed'
-      : child ? (child.state === 'ready' && (child.merged ?? known.merged) ? 'landed' : child.state)
-      : known.merged || report?.merged ? 'landed'
-      : report ? (report.outcome === 'done' && report.merged !== false ? 'landed' : 'dropped')
-      : known.archived ? (known.merged === false ? 'dropped' : 'landed')
+      : child ? (child.state === 'ready' && merged ? 'landed' : child.state)
+      : report || known.archived || known.merged ? gone(
+        merged,
+        known.work !== undefined ? known.work : report ? (report.branch ? report.work ?? Boolean(report.changes) : null) : undefined,
+        (report ? ({ done: 'done', error: 'error', question: undefined } as const)[report.outcome] : undefined) ?? known.ended,
+      )
       : queue ? 'queued'
       : kind === 'scheduled' ? 'scheduled'
       : 'planned'
     const node: Node = {
       key: keyOf(ref), ref, title, kind, state, mark: state, after: [],
       ...(known.missing && !lane.title ? { missing: true } : {}),
+      ...(state === 'ready' && merged === false && child?.work ? { toLand: true } : {}),
       ...(wave !== undefined ? { wave } : {}),
       ...(id && (child || report || known.thread) ? { thread: id } : {}),
-      ...(lane.landed?.sha ? { sha: lane.landed.sha } : {}),
+      ...(typeof lane.landed === 'object' ? { sha: lane.landed.sha } : {}),
       ...(lane.when ? { when: lane.when } : {}),
       ...(known.next !== undefined ? { next: known.next } : {}),
       ...(known.schedule ? { schedule: known.schedule } : {}),
+      ...(known.schedulesOff ? { schedulesOff: true } : {}),
       ...(report ? { report } : {}),
     }
     nodes.push(node)
@@ -181,7 +222,7 @@ export function nodesOf(input: GraphInput): Node[] {
   for (const r of [...input.reports].sort((a, b) => a.at - b.at)) add({ ref: r.id }, undefined)
 
   // What each waits on, as keys: the lanes `after` names (by ref, thread or title), else every lane of the wave before.
-  const find = (name: string) => nodes.find((n) => n.ref === name || n.thread === name) ?? nodes.find((n) => same(n.title, name))
+  const find = (name: string) => nodes.find((n) => n.ref === name || n.thread === name) ?? nodes.find((n) => same(n.title, name) || same(n.ref, name))
   const byWave = (wave: number) => nodes.filter((n) => n.wave === wave).map((n) => n.key)
   for (const node of nodes) {
     const after = waits.get(node)
@@ -203,7 +244,11 @@ export function nodesOf(input: GraphInput): Node[] {
       if (!node.decided || (node.decided.answer?.at ?? 0) < d.answer.at) node.decided = d
     } else if (!node.decision && node.state !== 'asks') node.decision = d
   }
-  for (const n of nodes) n.mark = n.decision && n.state !== 'landed' ? 'asks' : n.kind === 'gate' && n.state === 'planned' ? 'gate' : n.state
+  for (const n of nodes) {
+    // A gate: not asked yet, asking (a decision open on it), or approved once one about it is answered.
+    if (n.kind === 'gate' && n.state === 'planned' && !n.decision && n.decided) n.state = 'approved'
+    n.mark = n.decision ? 'asks' : n.kind === 'gate' && n.state === 'planned' ? 'gate' : n.state
+  }
   return nodes
 }
 
@@ -211,16 +256,16 @@ export function nodesOf(input: GraphInput): Node[] {
 export function graphOf(input: GraphInput, { more = false }: { more?: boolean } = {}): Graph {
   const nodes = nodesOf(input)
   const index = new Map(nodes.map((n, i) => [n.key, i]))
-  const past = nodes.filter((n) => n.state === 'landed' || n.state === 'dropped')
+  const past = nodes.filter((n) => PAST.has(n.state))
   const side = nodes.filter((n) => SIDE.has(n.state))
   const main = nodes.filter((n) => !past.includes(n) && !side.includes(n))
 
-  // Landed, on main: a wave all landed (two lanes or more) as one row.
+  // Past, on main: a wave all landed or done (two lanes or more), with nothing on it asking, as one row.
   const rows: Row[] = []
   const folded = new Set<number>()
-  for (const [wave, w] of (input.plan?.waves ?? []).entries()) {
+  for (const wave of (input.plan?.waves ?? []).keys()) {
     const of = nodes.filter((n) => n.wave === wave)
-    if (of.length > 1 && of.every((n) => n.state === 'landed')) folded.add(wave)
+    if (of.length > 1 && of.every((n) => (n.state === 'landed' || n.state === 'done') && !n.decision)) folded.add(wave)
   }
   for (const n of past) {
     if (n.wave !== undefined && folded.has(n.wave)) {
@@ -233,17 +278,28 @@ export function graphOf(input: GraphInput, { more = false }: { more?: boolean } 
   if (rows.length) edges.push({ from: rows[0]!.key, to: 'now', kind: 'past', shape: 'main' })
   rows.push({ key: 'now', type: 'now', track: 0 })
 
+  // Where a lane at work merges: the first lane on main that waits on it, directly or through lanes at work that do
+  // (so a lane whose follower already runs merges where its follower does, beside it).
+  const targets = new Map<Node, Node | undefined>()
+  const target = (n: Node, path: Node[] = []): Node | undefined => {
+    if (targets.has(n)) return targets.get(n)
+    if (path.includes(n)) return undefined
+    const through = side.filter((s) => s !== n && s.after.includes(n.key)).map((s) => target(s, [...path, n]))
+    const t = [main.find((m) => m.after.includes(n.key)), ...through]
+      .filter((m): m is Node => m !== undefined).sort((a, b) => main.indexOf(a) - main.indexOf(b))[0]
+    targets.set(n, t)
+    return t
+  }
   // The lanes at work: those merging into earlier lanes on the inner tracks, so no merge crosses a rail.
-  const target = (n: Node) => main.find((m) => m.after.includes(n.key))
   const rank = (n: Node) => {
     const t = target(n)
     return t ? main.indexOf(t) : Infinity
   }
-  const byUrgency = [...side].sort((a, b) => URGENCY[a.state] - URGENCY[b.state] || index.get(a.key)! - index.get(b.key)!)
+  const urgency = (a: Node, b: Node) => URGENCY[a.mark] - URGENCY[b.mark] || index.get(a.key)! - index.get(b.key)!
   const room = TRACKS - 1
-  const shown = side.length > room ? byUrgency.slice(0, room - 1) : side
+  const shown = side.length > room ? [...side].sort(urgency).slice(0, room - 1) : side
   const hidden = side.filter((n) => !shown.includes(n))
-  const ordered = [...shown].sort((a, b) => rank(a) - rank(b) || URGENCY[a.state] - URGENCY[b.state] || index.get(a.key)! - index.get(b.key)!)
+  const ordered = [...shown].sort((a, b) => rank(a) - rank(b) || urgency(a, b))
   for (const [i, n] of ordered.entries()) {
     rows.push({ key: n.key, type: 'node', node: n, track: i + 1 })
     if (n.state !== 'scheduled') edges.push({ from: 'now', to: n.key, kind: branchKind(n), shape: 'branch' })
@@ -263,7 +319,7 @@ export function graphOf(input: GraphInput, { more = false }: { more?: boolean } 
         last = n.key
       }
     }
-    const t = hidden.map(target).filter((m): m is Node => m !== undefined).sort((a, b) => main.indexOf(a) - main.indexOf(b))[0]
+    const t = hidden.map((n) => target(n)).filter((m): m is Node => m !== undefined).sort((a, b) => main.indexOf(a) - main.indexOf(b))[0]
     if (t) edges.push({ from: last, to: t.key, kind: 'next', shape: 'merge' })
   }
 
@@ -275,6 +331,7 @@ export function graphOf(input: GraphInput, { more = false }: { more?: boolean } 
     last = n.key
   }
 
-  const placed = new Set(nodes.filter((n) => n.decision).map((n) => n.decision!.id))
-  return { rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !placed.has(d.id)) }
+  // Every open decision is drawn: on its lane's row, else above the graph.
+  const drawn = new Set(rows.flatMap((r) => r.type === 'node' && r.node.decision ? [r.node.decision.id] : []))
+  return { rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !drawn.has(d.id)) }
 }

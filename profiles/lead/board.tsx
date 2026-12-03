@@ -1,7 +1,8 @@
 // Lead's board, drawn as a git graph (Metro): one row per lane, keyboard-driven.
 //
 // From the top:
-// - The plan (board_plan): its title and where it stands; then a line of what needs the user, each a jump to its row.
+// - The plan (board_plan): its title and where it stands; then a line of what needs the user, each a jump to its row
+//   (one folded past the last track opens them). The counts in the header are the graph's nodes', drawn or folded.
 // - Decisions on no lane of the plan (board_ask), as rows with their options.
 // - The graph (graph.ts, its wires metro.ts): what landed on main (a wave all landed folds into one row: space opens
 //   it), the Now line (what the lead itself is at: a check, a push), the lanes at work branching off it each on a track
@@ -13,7 +14,7 @@
 // Keys: j/k/↑/↓ move, ⏎ open the lane beside (⌘⏎ in its place), 1–9 answer (z takes it back for 3s), r answer in words,
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
 // files), c drop a held note, s stop a lane, a archive it, x dismiss a report or answered decision, X clear the board,
-// ? these keys.
+// ? these keys, esc back to the message box.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
@@ -44,6 +45,8 @@ const clock = (at: number, now: number) => {
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   return new Date(now).toDateString() === d.toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`
 }
+/** What a lane gone from the lanes is, in words. */
+const PAST_WORDS = { landed: 'landed', done: 'done', dropped: 'archived, not merged', archived: 'archived' } as const
 /** A list in words: "a, b and c". */
 const listed = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 
@@ -139,7 +142,9 @@ const ClockMark = () => (
 function NodeMark({ mark }: { mark: Mark | 'now' | 'more' }) {
   if (mark === 'scheduled') return <ClockMark />
   const shape = mark === 'now' ? 'working' : mark === 'asks' || mark === 'gate' ? 'question' : mark === 'ready' ? 'done'
-    : mark === 'failed' ? 'error' : mark === 'dropped' ? 'idle' : mark === 'planned' || mark === 'queued' || mark === 'more' ? 'queued' : mark
+    : mark === 'failed' ? 'error' : mark === 'dropped' || mark === 'archived' ? 'idle'
+    : mark === 'done' || mark === 'approved' ? 'landed'
+    : mark === 'planned' || mark === 'queued' || mark === 'more' ? 'queued' : mark
   return <Glyph shape={shape} className={`lead-board__mark--${mark}`} />
 }
 
@@ -156,7 +161,8 @@ const KEYS: [string, string][] = [
   ['a', 'Archive a finished lane'],
   ['x', 'Dismiss an answered decision or a landed report'],
   ['X', 'Clear the board: settled reports, answered decisions, the plan'],
-  ['? esc', 'These keys'],
+  ['?', 'These keys'],
+  ['esc', 'Back to the message box'],
 ]
 
 /**
@@ -259,6 +265,7 @@ function BoardPane({ machine, thread }: PaneProps) {
   const live: LiveLane[] = children.map((c) => ({
     id: c.id, title: c.title,
     state: waits[c.id] ? 'asks' : mine?.stalled[c.id] ? 'stalled' : c.status.state === 'error' ? 'failed' : working(c) ? 'working' : 'ready',
+    work: lanes[c.id]?.work ?? reportOf.get(c.id)?.work ?? null,
     merged: lanes[c.id]?.merged ?? reportOf.get(c.id)?.merged ?? null,
   }))
   const moreOpen = folded['more'] === false
@@ -296,10 +303,11 @@ function BoardPane({ machine, thread }: PaneProps) {
     else if (top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + el.offsetHeight - box.clientHeight + 8
   }, [at?.key])
 
-  // The wires: drawn after every render, and as the pane changes size.
+  // The wires: drawn as the graph changes (its edges, its rows), and as the pane or the list changes size.
   const edges = useRef(graph.edges)
   edges.current = graph.edges
-  useLayoutEffect(() => { if (list && svg.current) drawWires(list, svg.current, edges.current) })
+  const shape = JSON.stringify([graph.edges, graph.rows.map((r) => r.key)])
+  useLayoutEffect(() => { if (list && svg.current) drawWires(list, svg.current, edges.current) }, [list, shape])
   useEffect(() => {
     if (!list) return
     let frame = 0
@@ -418,7 +426,12 @@ function BoardPane({ machine, thread }: PaneProps) {
     else if (k === 'x') dismiss(at)
     else if (k === 'a') archive(child)
     else if (k === '?') setHelp(true)
-    else if (k === 'Escape') root.current?.blur()
+    else if (k === 'Escape') {
+      dispatch('focus.prompt', {}).catch((error: Error) => {
+        console.error('lead: going back to the message box failed:', error)
+        setTrouble(error.message)
+      })
+    }
     else return
     e.preventDefault()
   }
@@ -504,7 +517,7 @@ function BoardPane({ machine, thread }: PaneProps) {
   )
   /** What a planned lane still waits on, by name. */
   const waitsOn = (node: Node) => {
-    const names = node.after.map((k) => graph.nodes.get(k)).filter((n): n is Node => n !== undefined && n.state !== 'landed').map((n) => n.title)
+    const names = node.after.map((k) => graph.nodes.get(k)).filter((n): n is Node => n !== undefined && n.state !== 'landed' && n.state !== 'done' && n.state !== 'approved').map((n) => n.title)
     return names.length ? `waits on ${listed(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}` : undefined
   }
 
@@ -523,8 +536,8 @@ function BoardPane({ machine, thread }: PaneProps) {
     const note = child ? held[child.id] : undefined
     const changes = (child ? mine?.changes[child.id] : undefined) ?? node.report?.changes
     const problem = mine?.problems[node.ref]
-    const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || node.state === 'dropped'
-    const past = node.state === 'landed' || node.state === 'dropped'
+    const past = node.state === 'landed' || node.state === 'done' || node.state === 'dropped' || node.state === 'archived'
+    const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || node.state === 'approved' || (past && node.state !== 'landed')
     const cls = `${asking ? 'is-ask' : node.state === 'working' ? 'is-live' : past ? 'is-past' : quiet ? 'is-plan' : ''}`
     const extra = problem && <div className="lead-board__failed superego-selectable">{problem}</div>
 
@@ -536,7 +549,7 @@ function BoardPane({ machine, thread }: PaneProps) {
         {question(item, asking, aside && `${aside}.`)}
         {decided(node)}{extra}
         {inspectBlock(item.key, note, changes)}
-      </>, node.mark === 'asks' ? 'asks' : node.mark)
+      </>, node.mark)
     }
     if (node.state === 'working' || node.state === 'stalled') {
       const stall = mine?.stalled[node.ref]
@@ -571,7 +584,6 @@ function BoardPane({ machine, thread }: PaneProps) {
       </>, node.mark)
     }
     if (node.state === 'ready') {
-      const merged = child ? lanes[child.id]?.merged ?? node.report?.merged : undefined
       const said = child ? node.report?.answer ?? lanes[child.id]?.answer ?? undefined : undefined
       return rowOf(item, row, cls, <>
         <div className="lead-board__l1">
@@ -581,7 +593,7 @@ function BoardPane({ machine, thread }: PaneProps) {
         </div>
         {child && <Doing machine={machine} lane={child.id} quiet className="lead-board__l2" />}
         <div className="lead-board__l2">
-          <span>{merged === false ? 'done, not merged' : 'done'}{child ? ` · ${ago(now - child.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+          <span>{node.toLand ? 'done, not merged' : 'done'}{child ? ` · ${ago(now - child.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
         </div>
         {said && !opened[item.key] && <div className="lead-board__said superego-selectable"><Markdown text={said} compact lines={1} /></div>}
         {decided(node)}{extra}
@@ -598,9 +610,9 @@ function BoardPane({ machine, thread }: PaneProps) {
           {child && settled(child) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
           {waveLabel(node.wave)}
         </div>
-        {(node.state === 'dropped' || report || changes?.files.length) && (
+        {(node.state !== 'landed' || report || changes?.files.length) && (
           <div className="lead-board__l2">
-            <span>{node.state === 'dropped' ? 'archived, not merged' : `landed${report ? ` ${ago(now - report.at)} ago` : ''}`}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+            <span>{PAST_WORDS[node.state as keyof typeof PAST_WORDS]}{report && node.state !== 'archived' ? ` ${ago(now - report.at)} ago` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
           </div>
         )}
         {decided(node)}{extra}
@@ -613,11 +625,12 @@ function BoardPane({ machine, thread }: PaneProps) {
       <div className="lead-board__l1">
         {titleOf(node)}
         {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
-        {node.kind === 'gate' && <span className="lead-board__chip is-ask">your OK</span>}
+        {node.mark === 'gate' && <span className="lead-board__chip" title="Waiting on your OK, once the lead asks">your OK, not asked yet</span>}
+        {node.state === 'approved' && <span className="lead-board__chip is-approved">approved</span>}
         {waveLabel(node.wave)}
       </div>
       {node.state === 'scheduled' ? (
-        <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
+        <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.schedulesOff ? 'Schedules is off' : node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
       ) : waiting ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
       {decided(node)}{extra}
     </>, node.mark)
@@ -659,14 +672,17 @@ function BoardPane({ machine, thread }: PaneProps) {
       const open = opened[item.key]
       return rowOf(item, row, 'is-past', <>
         <div className="lead-board__l1">
-          <span className="lead-board__title">{row.title ?? `Wave ${row.wave + 1}`} · {row.nodes.length} landed</span>
+          <span className="lead-board__title">{row.title ?? `Wave ${row.wave + 1}`} · {listed((['landed', 'done'] as const).flatMap((state) => {
+            const n = row.nodes.filter((node) => node.state === state).length
+            return n ? [`${n} ${state}`] : []
+          }))}</span>
           {shas.length > 0 && <span className="lead-board__sha">{shas.map(short).join(' ')}</span>}
           {waveLabel(row.wave)}
         </div>
         {open && (
           <div className="lead-board__commits">
             {row.nodes.map((n) => (
-              <div key={n.key}><Glyph shape="landed" className="lead-board__mark--landed" /><span className="lead-board__title">{n.title}</span>{n.sha && <span className="lead-board__sha">{short(n.sha)}</span>}{n.report?.changes && <Changed changes={n.report.changes} />}</div>
+              <div key={n.key}><Glyph shape="landed" className={`lead-board__mark--${n.state}`} /><span className="lead-board__title">{n.title}</span>{n.sha && <span className="lead-board__sha">{short(n.sha)}</span>}{n.report?.changes && <Changed changes={n.report.changes} />}</div>
             ))}
           </div>
         )}
@@ -684,23 +700,35 @@ function BoardPane({ machine, thread }: PaneProps) {
     return null
   }
 
-  const runningCount = children.filter(working).length
-  const needs = items.filter(asks)
-  const stalls = graph.rows.filter((r) => r.type === 'node' && (r.node.state === 'stalled' || r.node.state === 'failed'))
-  const toLand = graph.rows.filter((r) => r.type === 'node' && r.node.state === 'ready').length
+  // The counts, from every node, drawn or folded away: what needs the user (asking, stalled, failed, and decisions about
+  // no lane), what runs (not what waits on the user), what's left to land (work not merged), what's queued.
+  const nodes = [...graph.nodes.values()]
+  const placed = new Set(nodes.flatMap((n) => n.decision ? [n.decision.id] : []))
+  type Need = { key: string; node?: Node; decision?: Decision }
+  const needs: Need[] = [
+    ...graph.loose.filter((d) => !placed.has(d.id)).map((decision) => ({ key: `decision:${decision.id}`, decision })),
+    ...nodes.filter((n) => n.mark === 'asks').map((node) => ({ key: node.key, node })),
+  ]
+  const stalls: Need[] = nodes.filter((n) => n.state === 'stalled' || n.state === 'failed').map((node) => ({ key: node.key, node }))
+  const runningCount = nodes.filter((n) => n.state === 'working').length
+  const toLand = nodes.filter((n) => n.toLand).length
+  const queuedCount = nodes.filter((n) => n.state === 'queued').length
   const needing = needs.length + stalls.length
   const watches = children.map((c) => <Watch key={c.id} machine={machine} child={c.id} onChange={onWait} />)
   const drawn = Boolean(plan || graph.rows.length > 1 || graph.loose.length || answered.length)
   if (!drawn) return <>{watches}<PaneMessage>No lanes yet.</PaneMessage></>
 
-  /** What needs the user, in a line: each a jump to its row. */
-  const needsLine = [...needs, ...stalls.map((r) => items.find((i) => i.key === r.key)!).filter(Boolean)].map((item) => {
-    const node = nodeOf(item)
-    const asking = askingOf(item)
+  /** What needs the user, in a line: each a jump to its row (opening the lanes folded past the last track for one there). */
+  const needsLine = [...needs, ...stalls].map(({ key, node }) => {
     const words = !node ? 'The lead asks'
-      : asking ? `${node.title}${node.kind === 'gate' ? ': your OK' : ' asks'}`
+      : node.mark === 'asks' ? `${node.title}${node.kind === 'gate' ? ': your OK' : ' asks'}`
       : `${node.title} ${node.state === 'failed' ? 'failed' : 'stalled'}`
-    return <button key={item.key} type="button" onClick={() => { setCursor(item.key); root.current?.focus() }}><NodeMark mark={node && !asking ? node.mark : 'asks'} /><span>{words}</span></button>
+    const jump = () => {
+      if (!items.some((i) => i.key === key)) setFolded((f) => ({ ...f, more: false }))
+      setCursor(key)
+      root.current?.focus()
+    }
+    return <button key={key} type="button" onClick={jump}><NodeMark mark={node?.mark ?? 'asks'} /><span>{words}</span></button>
   })
 
   const nowRow = graph.rows.find((r) => r.type === 'now')!
@@ -710,7 +738,7 @@ function BoardPane({ machine, thread }: PaneProps) {
       <PaneHeader>
         <PaneNote>
           {needing ? <span className="lead-board__needing">{needing} need{needing === 1 ? 's' : ''} you</span> : null}
-          {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queued.length ? ` · ${queued.length} queued` : ''}
+          {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queuedCount ? ` · ${queuedCount} queued` : ''}
         </PaneNote>
         <PaneButton onClick={clear} disabled={!clearable} title="Settled reports, answered decisions and the plan (X)">Clear board</PaneButton>
       </PaneHeader>
@@ -850,7 +878,9 @@ export default defineUiExtension({
       .lead-board .lead-board__mark--landed { color: var(--superego-status-success); }
       .lead-board .lead-board__mark--ready { color: var(--superego-accent); }
       .lead-board .lead-board__mark--planned, .lead-board .lead-board__mark--more, .lead-board .lead-board__mark--dropped { color: var(--superego-faint); }
-      .lead-board .lead-board__mark--gate { color: var(--superego-faint); }
+      .lead-board .lead-board__mark--gate, .lead-board .lead-board__mark--archived { color: var(--superego-faint); }
+      .lead-board .lead-board__mark--done { color: var(--superego-muted); }
+      .lead-board .lead-board__mark--approved { color: var(--superego-accent); }
       .lead-board__clock { color: var(--superego-muted); }
 
       .lead-board__l1 { display: flex; gap: 8px; align-items: center; min-width: 0; min-height: 20px; }
@@ -866,6 +896,7 @@ export default defineUiExtension({
       .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
       .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }
       .lead-board__chip.is-error { color: var(--superego-status-error-text); }
+      .lead-board__chip.is-approved { color: var(--superego-accent); background: color-mix(in oklab, var(--superego-accent) 12%, transparent); }
       .lead-board__chip.is-now { background: var(--superego-accent); color: var(--superego-accent-text, #fff); font-weight: 600; padding: 0 7px; }
       .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
       .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }

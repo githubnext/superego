@@ -2,19 +2,14 @@
 
 ## Unreleased
 
-- **Upgrade:** Lead's board drops a plan made before this version: ask the lead to plan again.
 - **Upgrade:** a default profile you picked for a folder (right-click its heading) is now its project's setting, the same on every machine: pick it again, after Make it a project.
 - **Projects sidebar.** Pick a project and talk to its lead; the Threads sidebar is a click away. It comes up the first time you make a project. Nothing starts a lead for you: a project with no lead on this machine (a new one too) opens an empty conversation with Lead, and your first message starts it.
-- **Lead.** A profile that runs your work through parallel threads and keeps a board of the plan, your decisions and reports. Pick it in New thread or make it your default; set how many lanes run at once, and as which profile, in Settings → Lead.
+- **Lead.** A profile that runs your work through parallel threads and keeps a board of it drawn as a git graph: what landed above a Now line (with what the lead itself is running, such as a check on main), lanes at work branching off and merging into what waits on them, gates for your OK and scheduled work with its next check, each lane badged with what it's at (Test, Push, Deploy…). Your decisions and lanes' questions show on their lane, with their options. Pick it in New thread or make it your default; set how many lanes run at once, and as which profile, in Settings → Lead.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
 - Upgrading keeps every machine's lead of a project, not only the one that took it last.
 - A project removed from one machine no longer lists that machine's lead on the others.
-- Lead's board badges what each lane is at (Deploy, Push, Land, Test, Build, Install) before the command it's running, and keeps it for as long as a test run or build it started runs.
-- Lead's board is drawn as a git graph: what landed sits on main above a Now line, lanes at work branch off it and merge back into what waits on them, and the plan runs below. Decisions, a push waiting on your OK and lanes' questions show on their lane, with their options.
-- Lead's board shows a lane as landed once its work is merged or it reported done, and names it by its thread's title even after it's archived.
-- Lead can say what each lane waits on, and plan work that waits on something outside, shown with its next check. The Now line says what the lead itself is running, such as a check on main.
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
 - An empty conversation (a project's lead before it starts) lets you pick its profile, model and thinking beside Attach before your first message. Pick another profile than Lead and it starts as an ordinary thread.
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first. They're asked only of your Quick model or a light one, and use your other machines' leads only if you turn on Settings → General → Prompt suggestions → Use other machines' leads for openers.

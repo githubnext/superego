@@ -1,5 +1,5 @@
 // What Lead is, for both halves (spread into each), and what they share: the board's value and its shapes.
-import type { ThreadActivity, WorktreeChanges } from 'superego'
+import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
@@ -27,10 +27,13 @@ export const LEAD_THREAD = 'leadThread'
 /** Settings, a section "Lead" (`superego.settings`): lanes at once, minutes until a lane counts as stalled, the profile lanes run as. */
 export const SETTINGS = { cap: 'lead.cap', stalled: 'lead.stalledAfter', profile: 'lead.laneProfile' } as const
 
-/** A lane's report as the board keeps it until dismissed: how it ended, what it said, its branch and what it changed. */
+/**
+ * A lane's report as the board keeps it until dismissed: how it ended, what it said, and for a lane with a worktree,
+ * its branch, whether it has work of its own (`work`), what it changed and whether that's merged.
+ */
 export type Report = {
   id: string; title: string; at: number; outcome: 'done' | 'error' | 'question'; answer: string
-  branch?: string; changes?: WorktreeChanges; merged?: boolean
+  branch?: string; work?: boolean; changes?: WorktreeChanges; merged?: boolean
 }
 
 /** An answer offered to a decision, with a line about it where the label needs one. */
@@ -47,30 +50,36 @@ export type Decision = {
 
 /**
  * What a lane in the plan is: a lane's work (a thread, the default), a gate (it waits on the user's OK: a decision
- * board_ask put `about` it, drawn on it), something scheduled (it waits on the world: `when`, its next check from the
- * lead's schedules), or a step the lead takes itself (a push, release notes).
+ * board_ask put `about` it, drawn on it; approved once that's answered), or something scheduled (it waits on the world:
+ * `when`, its next check from the lead's schedules).
  */
-export type LaneKind = 'lane' | 'gate' | 'scheduled' | 'step'
-export const LANE_KINDS: readonly LaneKind[] = ['lane', 'gate', 'scheduled', 'step']
+export type LaneKind = 'lane' | 'gate' | 'scheduled'
+export const LANE_KINDS: readonly LaneKind[] = ['lane', 'gate', 'scheduled']
 
 /**
  * A lane in the plan. `ref`: a thread's id, a queued start's (until it starts, when it becomes its thread's), a
  * schedule's id (`s_…`, scheduled), or a title for one not started yet. `title`: its name, where the thread's isn't
- * the right one. `after`: the lanes it waits on (their refs or titles); left out, every lane of the wave before; `[]`,
- * none. `when`: a scheduled one's condition, in words. `landed`: done before the plan was drawn, or done by the lead
- * (`sha`: its commit), where nothing else says so.
+ * the right one. `after`: the lanes it waits on (their refs or titles), each earlier in the plan; left out, every lane
+ * of the wave before; `[]`, none. `when`: a scheduled one's condition, in words. `landed`: done before the plan was
+ * drawn, or done by the lead, where nothing else says so (`{ sha }`: its commit).
  */
-export type PlanLane = { ref: string; title?: string; after?: string[]; kind?: LaneKind; when?: string; landed?: { sha?: string } }
+export type PlanLane = { ref: string; title?: string; after?: string[]; kind?: LaneKind; when?: string; landed?: true | { sha: string } }
 
 /** The work as the lead lays it out (board_plan): a title, a line on where it stands, its waves of lanes in order. */
 export type Plan = { title?: string; summary?: string; waves: { title?: string; lanes: PlanLane[] }[]; at: number }
 
 /**
  * What the daemon knows of a lane in the plan that the window can't see, by its ref: its thread's title (archived
- * ones too; `missing`, an id no thread here has), whether its thread's work is merged, and a scheduled one's next
- * check (`next`: null while paused; `schedule`: the schedule's label).
+ * ones too; `missing`, an id no thread here has), how it ended (`ended`: finished or failed; left out, it can't be
+ * told), whether its worktree has work of its own (`work`: commits on its branch; null, it has no worktree; left out,
+ * unknown) and whether that's merged, and a scheduled one's next check (`next`: null while paused; `schedule`: the
+ * schedule's label; `schedulesOff`: the schedules extension isn't on, so there's none to read).
  */
-export type Known = { title?: string; thread?: boolean; archived?: boolean; missing?: boolean; merged?: boolean; next?: number | null; schedule?: string }
+export type Known = {
+  title?: string; thread?: boolean; archived?: boolean; missing?: boolean
+  ended?: 'done' | 'error'; work?: boolean | null; merged?: boolean
+  next?: number | null; schedule?: string; schedulesOff?: true
+}
 
 /** A follow-up held for a working lane, delivered as one message when it's free (or dropped). */
 export type HeldNote = { text: string; at: number; count: number }
@@ -103,8 +112,14 @@ export type Board = {
 }
 export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
 
-/** `lead.lanes`: a lane's last answer in a line, and whether its branch is merged (null: no branch, or unknown). */
-export type Lane = { id: string; answer: string | null; merged: boolean | null }
+/**
+ * `lead.lanes`: a lane's last answer in a line, whether its branch has work of its own (commits; null: no worktree, or
+ * unknown), and whether that's merged (null: no branch, or unknown).
+ */
+export type Lane = { id: string; answer: string | null; work: boolean | null; merged: boolean | null }
+
+/** Whether a worktree has work of its own to land: commits the main branch hasn't, or changed files since it left it. */
+export const hasWork = (tree: Pick<WorktreeStatus, 'ahead' | 'changes'>) => tree.ahead > 0 || tree.changes.files.length > 0
 
 /** A tool call as a line: `bash · sleep 3`. */
 export const describe = (activity: LaneActivity) => activity.subject ? `${activity.tool} · ${activity.subject}` : activity.tool

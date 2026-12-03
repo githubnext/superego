@@ -91,7 +91,7 @@ export const turns = [
         { title: 'Groundwork', lanes: [{ ref: 'Importer: dates and --dry-run', landed: { sha: '4e1c0a97' } }] },
         { title: 'Build', lanes: [home, docs, deploy].map((c) => `{{thread:${c.title}}}`) },
         { title: 'Review', lanes: ['Review pass: links, copy, phones'] },
-        { title: 'Ship', lanes: [{ ref: 'Go live', kind: 'gate' }] },
+        { title: 'Ship', lanes: [{ ref: 'Go live', kind: 'gate' }, { ref: 'Announce it', kind: 'gate', after: ['Go live'] }] },
       ],
     }),
     call('board_ask', {

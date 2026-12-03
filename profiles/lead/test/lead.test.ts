@@ -299,14 +299,14 @@ it("reports a lane with its worktree's changes and merge, keeps it past the arch
   await daemon!.send(lane.id, 'Finish it')
   await watched.until((b) => b.reports.length === 1, 'its report')
   expect(watched.value.reports[0]).toMatchObject({
-    id: lane.id, title: 'Lane', outcome: 'done', answer: 'Did the lane.\nAll green.', branch: tree.branch, merged: true,
+    id: lane.id, title: 'Lane', outcome: 'done', answer: 'Did the lane.\nAll green.', branch: tree.branch, work: true, merged: true,
     changes: { added: 3, removed: 1, files: [{ path: 'a.txt', added: 2, removed: 1 }, { path: 'b.txt', added: 1, removed: 0 }] },
   })
 
   await daemon!.dispatch('thread.archive', { thread: lane.id })
   await watched.until((b) => !b.changes[lane.id], 'its changes gone with it')
   expect(watched.value.reports).toHaveLength(1)
-  expect(await daemon!.call<Lane[]>(LANES, { id: lead.id })).toEqual([{ id: lane.id, answer: null, merged: true }])
+  expect(await daemon!.call<Lane[]>(LANES, { id: lead.id })).toEqual([{ id: lane.id, answer: null, work: true, merged: true }])
 
   // Landed, on main above Now, with what it changed; space shows what it said.
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
@@ -380,7 +380,9 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   expect(pane.find('[data-key="lane:Ship"]')!.textContent).toContain('waits on Ranger feel and Sound')
   // The one about no lane, above the graph; the wires drawn between them.
   expect(pane.find('.lead-board__row.is-loose')!.textContent).toContain('Ship the lookbook?')
-  await window!.until(() => pane.container.querySelectorAll('.lead-board__wire').length === 5, 'the wires')
+  // The wires drawn between them (happy-dom lays nothing out: every node at one spot, so the dashed ones, with no room
+  // for a dash, are left out).
+  await window!.until(() => Boolean(pane.find('.lead-board__wire.is-rule') && pane.find('.lead-board__wire.is-past')), 'the wires')
   pane.find('.lead-board')!.focus()
   await window!.key('j')
   await window!.key(' ')
@@ -463,6 +465,9 @@ it('takes the focus as the window goes to its pane, so keys work at once', async
   await window!.key('1')
   expect(window!.window!.text()).toContain('Sending “Yes”')
   await window!.key('z')
+  // Esc goes back to the message box.
+  await window!.key('escape')
+  await window!.until(() => document.activeElement?.matches('.composer textarea') ?? false, 'the message box focused')
 }, 20_000)
 
 it('names queued starts in the plan, gives their lane the thread once started, drawn on its own track until then', async () => {
@@ -478,16 +483,19 @@ it('names queued starts in the plan, gives their lane the thread once started, d
 
   daemon = await daemon!.restart({ model: [
     callTool('board_plan', { waves: [{ title: 'One', lanes: [a.id, queued] }, { title: 'Two', lanes: ['Sound'] }] }),
+    callTool('board_ask', { question: 'B in one go?', options: ['Yes', 'No'], about: [queued] }),
     say('Planned.'), say('Ok.'), say('Ok.'),
   ] })
   watched = await daemon.watch<Board>(BOARD, { scope: lead.id })
   await daemon.send(lead.id, 'Plan it')
-  await watched.until((b) => Boolean(b.plan), 'the plan')
+  await watched.until((b) => Boolean(b.plan) && b.decisions.length === 1, 'the plan and the question about B')
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   const row = (key: string) => pane.find(`[data-key="${key}"]`)
   await window!.until(() => Boolean(row(`lane:${queued}`) && row('lane:Sound')), 'the plan drawn')
-  expect(row(`lane:${queued}`)!.textContent).toContain('Bqueued')
+  // Queued, with the question about it drawn on it.
+  expect(row(`lane:${queued}`)!.textContent).toContain('B in one go?')
+  expect(pane.text()).toContain('1 queued')
   expect(row(`lane:${queued}`)!.textContent).toContain('W1')
   expect(row('lane:Sound')!.textContent).toContain('W2')
 
@@ -497,17 +505,22 @@ it('names queued starts in the plan, gives their lane the thread once started, d
   const b = (await lanesOf(lead.id)).find((c) => c.title === 'B')!
   await watched.until((x) => x.plan?.waves[0]?.lanes[1]?.ref === b.id, "B's lane its thread's")
   expect(watched.value.plan!.waves.map((w) => w.lanes.map((l) => l.ref))).toEqual([[a.id, b.id], ['Sound']])
-  await window!.until(() => Boolean(row(`lane:${b.id}`)), "B's row its thread's")
+  // So is what a decision is about: still drawn on its row.
+  expect(watched.value.decisions[0]!.about).toEqual([b.id])
+  await window!.until(() => Boolean(row(`lane:${b.id}`)?.textContent?.includes('B in one go?')), "B's row its thread's, with its question")
+  expect(pane.find('.lead-board__row.is-loose')).toBeNull()
 }, 30_000)
 
 it("knows what the window can't of the plan's lanes: archived threads' titles, a missing id, merged lanes, a scheduled lane's next check", async () => {
   // Schedules' list, as the board reads it: the lead's one check, a stand-in.
   let leadId = ''
+  let bumpId = ''
   const schedules: DaemonExtension = {
     name: 'schedules',
     setup(superego) {
       const mine: Json[] = [{ id: 's_1', label: 'cross-spawn bump', next: 5_000, paused: false }, { id: 's_0', label: 'old', next: null, paused: false, ended: { at: 1 } }]
-      superego.method('schedules.list', ({ thread }) => thread === leadId ? mine : [])
+      // A lane's own schedule of something else (its CI check) is no scheduled lane's next check.
+      superego.method('schedules.list', ({ thread }) => thread === leadId ? mine : thread === bumpId ? [{ id: 's_9', label: 'CI check', next: 7_000, paused: false }] : [])
     },
   }
   const root = repo()
@@ -525,24 +538,36 @@ it("knows what the window can't of the plan's lanes: archived threads' titles, a
   await watched.until((b) => b.reports.length === 1, 'its report')
   await daemon!.dispatch('lead.dismiss', { id: lead.id, lane: fix.id })
   await daemon!.dispatch('thread.archive', { thread: fix.id })
+  const bump = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Bump' })
+  bumpId = bump.id
 
   daemon = await daemon!.restart({ model: [
     callTool('board_plan', { waves: [
       { lanes: [fix.id, '999999'] },
-      { lanes: [{ ref: 'cross-spawn bump', kind: 'scheduled', when: 'when the mirror has 7.1.2', after: [] }, { ref: 'Push', kind: 'gate', after: ['Archived lanes keep their unread dot'] }] },
+      { lanes: [
+        { ref: 'cross-spawn bump', kind: 'scheduled', when: 'when the mirror has 7.1.2', after: [] },
+        { ref: bump.id, kind: 'scheduled', when: 'when CI is green', after: [] },
+        { ref: 'Push', kind: 'gate', after: ['Archived lanes keep their unread dot'] },
+      ] },
     ] }),
     callTool('board_plan', { waves: [{ lanes: [{ ref: 'Push', after: ['Nothing'] }] }] }),
     say('Planned.'),
   ] })
   const board = await daemon!.watch<Board>(BOARD, { scope: lead.id })
   await daemon!.send(lead.id, 'Plan it')
+  // Its title comes with the plan, not a tick later.
+  await board.until((b) => Boolean(b.plan), 'the plan')
+  expect(board.value.known[fix.id]?.title).toBe('Archived lanes keep their unread dot')
   await board.until((b) => Boolean(b.known[fix.id]?.merged && b.known['cross-spawn bump']?.next), "the lanes known")
   expect(board.value.known).toEqual({
-    [fix.id]: { title: 'Archived lanes keep their unread dot', thread: true, archived: true, merged: true },
+    [fix.id]: { title: 'Archived lanes keep their unread dot', thread: true, archived: true, ended: 'done', work: true, merged: true },
     999999: { missing: true },
     'cross-spawn bump': { next: 5_000, schedule: 'cross-spawn bump' },
+    [bump.id]: { title: 'Bump', thread: true },
     Push: {},
   })
+  // The lead hears of the id no thread here has.
+  await daemon!.until(async () => (await daemon!.transcript(lead.id)).includes("Thread 999999 isn't on this machine"), 'told of the missing thread')
   // A plan that names a lane it doesn't have is refused, and the last one stays.
   await daemon!.until(async () => (await daemon!.transcript(lead.id)).includes('Planned.'), 'planned')
   expect(await daemon!.transcript(lead.id)).toContain(`waits on \\"Nothing\\", which isn't a lane of the plan`)
@@ -555,7 +580,83 @@ it("knows what the window can't of the plan's lanes: archived threads' titles, a
   expect(row(`lane:${fix.id}`)!.textContent).toContain('Archived lanes keep their unread dot')
   expect(row('lane:999999')!.querySelector('.is-missing')!.textContent).toBe('Thread 999999')
   expect(row('lane:cross-spawn bump')!.textContent).toContain('when the mirror has 7.1.2 · next check')
-  expect(row('lane:Push')!.textContent).toContain('your OK')
+  expect(row('lane:Push')!.textContent).toContain('your OK, not asked yet')
+  expect(row('lane:Push')!.querySelector('.lead-board__chip.is-ask')).toBeNull()
+}, 40_000)
+
+it('says a scheduled lane has no next check while Schedules is off, not that it failed', async () => {
+  await up({ tickMs: 100 }, [callTool('board_plan', { waves: [{ lanes: [{ ref: 'Bump', kind: 'scheduled', when: 'when the mirror has it' }] }] }), say('Planned.')])
+  const lead = await daemon!.thread('Plan it', { title: 'Lead' })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => Boolean(b.known.Bump?.schedulesOff), 'Schedules off')
+  expect(watched.value.problems).toEqual({})
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  await window!.until(() => pane.find('[data-key="lane:Bump"]')?.textContent?.includes('when the mirror has it · Schedules is off') ?? false, 'said on its row')
+}, 20_000)
+
+it('tells a lane with nothing to land (a review) from one to land, live and archived; an archived one is read once, not every tick', async () => {
+  const root = repo()
+  await up({ tickMs: 100 }, 'echo')
+  const lead = await daemon!.thread(undefined, { title: 'Lead', cwd: root })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const review = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Review', cwd: root, options: { worktrees: true } })
+  const fix = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Fix', cwd: root, options: { worktrees: true } })
+  const tree = (await daemon!.facts(fix)).worktrees as Worktree
+  writeFileSync(join(tree.path, 'a.txt'), 'one\nTWO\n')
+  git(tree.path, 'commit', '-qam', 'fix')
+  await daemon!.send(review.id, 'Review it')
+  await watched.until((b) => b.reports.length === 1, "the review's report")
+  await daemon!.send(fix.id, 'Fix it')
+  await watched.until((b) => b.reports.length === 2, "the fix's report")
+  expect(watched.value.reports.find((r) => r.id === review.id)).toMatchObject({ work: false, merged: false })
+  expect(await daemon!.call<Lane[]>(LANES, { id: lead.id })).toEqual(expect.arrayContaining([
+    { id: review.id, answer: 'echo: Review it', work: false, merged: false },
+    { id: fix.id, answer: 'echo: Fix it', work: true, merged: false },
+  ]))
+
+  // Both at rest: the review done, the fix done and not merged, the one to land; neither running.
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = (id: string) => pane.find(`[data-key="lane:${id}"]`)
+  await window!.until(() => Boolean(row(fix.id)?.textContent?.includes('done, not merged')), 'the fix to land')
+  expect(row(review.id)!.textContent).toContain('done')
+  expect(row(review.id)!.textContent).not.toContain('not merged')
+  expect(pane.text()).toContain('0 running · 1 to land')
+
+  // Archived, and planned by id: the review done, the fix dropped (its work not merged), each read once.
+  await daemon!.dispatch('lead.dismiss', { id: lead.id })
+  await daemon!.dispatch('thread.archive', { thread: review.id })
+  await daemon!.dispatch('thread.archive', { thread: fix.id })
+  await window!.unmount()
+  window = undefined
+  daemon = await daemon!.restart({ model: [
+    callTool('board_plan', { waves: [{ lanes: [review.id, fix.id] }, { lanes: [{ ref: 'Push', kind: 'gate' }] }] }),
+    callTool('board_ask', { question: 'Push?', options: ['Push', 'Hold'], about: ['Push'] }),
+    say('Planned.'), say('Pushing.'),
+  ] })
+  const board = await daemon.watch<Board>(BOARD, { scope: lead.id })
+  await daemon.send(lead.id, 'Plan it')
+  await board.until((b) => b.known[fix.id]?.work !== undefined && b.known[review.id]?.work !== undefined, 'the archived lanes read')
+  expect(board.value.known[review.id]).toMatchObject({ archived: true, ended: 'done', work: false, merged: false })
+  expect(board.value.known[fix.id]).toMatchObject({ archived: true, ended: 'done', work: true, merged: false })
+  // Merged in git behind the board's back: not read again on the next ticks (only once archived anew, said merged, or
+  // ten minutes on).
+  git(root, 'merge', '-q', '--ff-only', tree.branch)
+  await new Promise((r) => setTimeout(r, 600))
+  expect(board.value.known[fix.id]?.merged).toBe(false)
+
+  const shown = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const at = (id: string) => shown.find(`[data-key="lane:${id}"]`)
+  await window!.until(() => Boolean(at(review.id)?.querySelector('.lead-board__mark--done')), 'the review done')
+  expect(at(fix.id)!.textContent).toContain('archived, not merged')
+  expect(at(fix.id)!.querySelector('.lead-board__mark--landed')).toBeNull()
+
+  // The gate: asked, then answered on the board: approved, and the lead told so.
+  await board.until((b) => b.decisions.length === 1, 'the question about the gate')
+  await window!.until(() => Boolean(shown.find('[data-key="lane:Push"]')?.textContent?.includes('Push?')), 'the gate asking')
+  await daemon.dispatch('lead.decide', { id: lead.id, decision: board.value.decisions[0]!.id, text: 'Push' })
+  await window!.until(() => Boolean(shown.find('[data-key="lane:Push"]')?.querySelector('.lead-board__chip.is-approved')), 'the gate approved')
+  expect(shown.find('[data-key="lane:Push"]')!.textContent).toContain('You decided Push')
+  await daemon.until(async () => (await daemon!.transcript(lead.id)).includes('The gate \\"Push\\" shows approved on the board'), 'the lead told')
 }, 40_000)
 
 it('clears the board once the work is done: settled reports, answered decisions and the plan; not what runs, asks or waits', async () => {

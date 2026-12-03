@@ -61,8 +61,6 @@ describe('a command line', () => {
   cases('land', [
     'git merge --ff-only superego/lane-1',
     'git -C /Users/me/dev/superego merge --ff-only superego/lane-1',
-    'git rebase main',
-    'git fetch && git rebase origin/main',
     'gh pr merge 12 --squash',
   ])
   cases('deploy', [
@@ -117,7 +115,31 @@ describe('a command line', () => {
     'vercel env pull',
     'gh pr create --fill',
     'pnpm vitest bench',
+    // Catching up, or getting out of one: not landing.
+    'git rebase main',
+    'git fetch && git rebase origin/main',
+    'git rebase --abort',
+    'git rebase --continue',
+    'git rebase --skip',
+    'git merge --abort',
+    'git merge origin/main',
+    // Writing notes isn't releasing.
+    'pnpm release-notes',
+    'node scripts/release-notes.ts',
+    // A dry run or a command's help does nothing.
+    'git push --dry-run',
+    'git push -n origin main',
+    'helm install --dry-run app ./chart',
+    './deploy.sh --help',
+    'npm publish --dry-run',
   ])
+  cases('deploy', ['pnpm release:prod', 'node scripts/deploy.ts'])
+})
+
+describe("the shell's own words", () => {
+  cases('test', ['if pnpm test; then echo ok; fi', '! pnpm test', '{ pnpm test; }', 'while pnpm test; do sleep 1; done', 'time pnpm test'])
+  cases('push', ['if pnpm test; then git push; fi'])
+  cases('build', ['for p in a b; do pnpm build; done'])
 })
 
 describe('past what wraps the command', () => {
@@ -141,7 +163,17 @@ describe('past what wraps the command', () => {
     'pnpm test &> /tmp/out.txt',
     'cd a && \\\n  pnpm test',
   ])
-  cases('land', ['git rebase main && pnpm typecheck'])
+  cases('test', [
+    'git rebase main && pnpm typecheck',
+    'ls packages | xargs -I {} pnpm --filter {} test',
+    'watch -n 5 pnpm test',
+    "watch 'pnpm test'",
+    'op run --env-file=.env -- pnpm test',
+    'op run -- pnpm test',
+    'direnv exec . pnpm test',
+    'nix develop -c pnpm test',
+    'nix develop --command cargo test',
+  ])
   cases('push', ["pnpm test && git push # ship it"])
   cases(undefined, [
     'ssh workbox',
