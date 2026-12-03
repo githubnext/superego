@@ -2,7 +2,7 @@
 // default, gates, scheduled lanes), where its row goes and on which track, and the wires drawn as Metro b2 draws them:
 // the mock's own plan, at the mock's own node positions, gives the mock's paths exactly.
 import { describe, expect, it } from 'vitest'
-import { graphOf, nodesOf, planOf, TRACKS, type GraphInput, type LiveLane } from '../graph.ts'
+import { graphOf, nodesOf, planOf, storedPlan, TRACKS, type GraphInput, type LiveLane } from '../graph.ts'
 import { RING, wiresOf, type Placed } from '../metro.ts'
 import type { Decision, Known, Plan } from '../shared.ts'
 
@@ -41,6 +41,23 @@ describe('the plan', () => {
     const nodes = byRef(nodesOf(input({ plan: plan([{ lanes: [{ ref: 'Notes', landed: true }] }]) })))
     expect(nodes.Notes).toMatchObject({ state: 'landed' })
     expect(nodes.Notes).not.toHaveProperty('sha')
+  })
+})
+
+describe('a stored plan', () => {
+  it('reads one of an older Lead: bare-string lanes, a step, `landed: {}`', () => {
+    expect(storedPlan({ title: 'Old', at: 5, waves: [{ title: 'One', lanes: ['A', ' B '] }, { lanes: [{ ref: 'Notes', kind: 'step', landed: {} }, { ref: 'Fix', landed: { sha: 'a6d7' } }] }] })).toEqual({
+      plan: { title: 'Old', at: 5, waves: [{ title: 'One', lanes: [{ ref: 'A' }, { ref: 'B' }] }, { lanes: [{ ref: 'Notes', landed: true }, { ref: 'Fix', landed: { sha: 'a6d7' } }] }] },
+    })
+    expect(storedPlan(undefined)).toEqual({})
+  })
+
+  it("is none, saying why, when it won't read as a plan; never throws", () => {
+    for (const bad of ['plan', 3, [], { waves: 'nope' }, { waves: [{ lanes: [{}] }] }, { waves: [{ lanes: [null] }] }, { waves: [{}] }]) {
+      const read = storedPlan(bad)
+      expect(read.plan).toBeUndefined()
+      expect(read.problem).toBeTruthy()
+    }
   })
 })
 

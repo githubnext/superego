@@ -29,7 +29,7 @@ import {
   about, BOARD, describe, LANES, PANE, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Option,
 } from './shared.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
-import { graphOf, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
+import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
 import { MAIN_X, RING, TRACK, wiresOf, type Placed } from './metro.ts'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
@@ -209,7 +209,10 @@ function BoardPane({ machine, thread }: PaneProps) {
   const children = useMemo(() => (all ?? []).filter((t) => t.parent === thread.id && !t.archived).sort((a, b) => a.createdAt - b.createdAt), [all, thread.id])
   const reports = mine?.reports ?? []
   const decisions = mine?.decisions ?? []
-  const plan = mine?.plan
+  // The plan read tolerantly, as the daemon reads it: one of a shape it doesn't know (an older daemon's) is none, said.
+  const read = useMemo(() => storedPlan(mine?.plan), [mine?.plan])
+  const plan = read.plan
+  useEffect(() => { if (read.problem) console.warn(`lead: the board's plan can't be read (${read.problem}): showing none`) }, [read.problem])
   const held = mine?.held ?? {}
   const activity = mine?.activity ?? {}
   const queued = mine?.queued ?? []

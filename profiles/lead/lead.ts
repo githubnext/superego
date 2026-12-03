@@ -16,7 +16,7 @@ import {
   type Lane, type LaneActivity, type Plan, type Report,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
-import { planOf, type PlanArgs } from './graph.ts'
+import { planOf, storedPlan, type PlanArgs } from './graph.ts'
 
 const MINUTE = 60_000
 /** How often an archived lane in the plan is read again (its worktree) when nothing says it changed. */
@@ -111,7 +111,24 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
       const capOf = () => cap ?? superego.settings.get<number>(SETTINGS.cap)
       const stallOf = () => stallMs ?? superego.settings.get<number>(SETTINGS.stalled) * MINUTE
 
-      const state = superego.state<State>()
+      // Each lead's state, its plan read tolerantly as it's read (one a version before kept, as the plan it is now; one
+      // that won't read, none, said once on the console): no stored shape reaches the board or the tools as it was.
+      const stored = superego.state<State>()
+      const unread = new Set<string>()
+      const tidy = (leadId: string, s: State | undefined): State | undefined => {
+        if (!s?.plan) return s
+        const { plan, problem } = storedPlan(s.plan)
+        if (problem && !unread.has(leadId)) {
+          unread.add(leadId)
+          console.warn(`lead: ${leadId}'s stored plan can't be read (${problem}): the board shows none until it plans again`)
+        }
+        const { plan: _, ...rest } = s
+        return plan ? { ...rest, plan } : rest
+      }
+      const state = {
+        get: async (leadId: string) => tidy(leadId, await stored.get(leadId)),
+        update: (leadId: string, edit: (s: State | undefined) => State | undefined) => stored.update(leadId, (s) => edit(tidy(leadId, s))),
+      }
       /** What each lead's board shows besides what the window knows of threads. */
       const board = superego.scopedValue<Board>(BOARD, EMPTY_BOARD)
       const answerOf = (id: string) => superego.threads.lastAnswer(id).catch((error: unknown) => {

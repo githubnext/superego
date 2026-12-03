@@ -141,6 +141,49 @@ export function planOf({ title, summary, waves }: PlanArgs, at: number, titles: 
   }
 }
 
+/**
+ * A plan as stored, read tolerantly: whatever version of Lead kept it (lanes as bare strings before they were objects;
+ * a `step` lane, or `landed: {}`, from before those went), as the plan it is now. One that won't read as a plan at all
+ * is none: undefined, with why (`problem`), for the caller to log. Never throws.
+ */
+export function storedPlan(stored: unknown): { plan?: Plan; problem?: string } {
+  if (stored === undefined || stored === null) return {}
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+  const text = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : undefined
+  if (!isObject(stored) || !Array.isArray(stored.waves)) return { problem: 'it has no waves' }
+  const waves: Plan['waves'] = []
+  for (const [i, w] of stored.waves.entries()) {
+    if (!isObject(w) || !Array.isArray(w.lanes)) return { problem: `wave ${i + 1} has no lanes` }
+    const lanes: PlanLane[] = []
+    for (const l of w.lanes) {
+      if (typeof l === 'string') {
+        if (!l.trim()) return { problem: `wave ${i + 1} has an empty lane` }
+        lanes.push({ ref: l.trim() })
+        continue
+      }
+      const ref = isObject(l) ? text(l.ref) : undefined
+      if (!isObject(l) || !ref) return { problem: `wave ${i + 1} has a lane with no ref` }
+      const title = text(l.title)
+      const after = Array.isArray(l.after) ? l.after.filter((a): a is string => typeof a === 'string') : undefined
+      const kind = l.kind === 'gate' || l.kind === 'scheduled' ? l.kind : undefined
+      const when = text(l.when)
+      const sha = isObject(l.landed) ? text(l.landed.sha) : undefined
+      lanes.push({
+        ref, ...(title ? { title } : {}), ...(after ? { after } : {}), ...(kind ? { kind } : {}),
+        ...(kind === 'scheduled' && when ? { when } : {}),
+        ...(sha ? { landed: { sha } } : l.landed ? { landed: true } : {}),
+      })
+    }
+    waves.push({ ...(text(w.title) ? { title: text(w.title)! } : {}), lanes })
+  }
+  return {
+    plan: {
+      ...(text(stored.title) ? { title: text(stored.title)! } : {}), ...(text(stored.summary) ? { summary: text(stored.summary)! } : {}),
+      at: typeof stored.at === 'number' ? stored.at : 0, waves,
+    },
+  }
+}
+
 const keyOf = (ref: string) => `lane:${ref}`
 const PAST = new Set<NodeState>(['landed', 'done', 'dropped', 'archived'])
 const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready', 'queued', 'scheduled'])

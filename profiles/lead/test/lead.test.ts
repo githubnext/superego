@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { DaemonExtension, Json, Project, ThreadInfo, Worktree } from 'superego'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from 'superego/testing'
 // The bundled extensions Lead works with, as the app sets them up.
@@ -513,6 +513,40 @@ it('shows each question in its thread: where the lead asked it, the lane asking,
   row('Worth a sprite?')!.querySelector<HTMLElement>('.lead-board__context')!.click()
   await window!.until(() => title() === 'Save v3', 'the lane it is about')
 }, 30_000)
+
+it("reads a plan an older Lead stored (lanes as bare strings) and draws it; one that won't read is none, never a crash", async () => {
+  // The profile as it ships, with a way to put a lead's state as an older version left it.
+  const seeded = {
+    ...profile({ tickMs: 100 }),
+    'lead.ts': `import { lead } from ${JSON.stringify(join(here, '..', 'lead.ts'))}
+const shipped = lead({ tickMs: 100 })
+export default { ...shipped, setup(superego) {
+  const stored = superego.state()
+  superego.method('lead.seed', async ({ id, state }) => { await stored.set(id, state); return null })
+  return shipped.setup(superego)
+} }
+`,
+  }
+  daemon = await testDaemon({ profileName: 'lead', profile: seeded, model: [], extensions: [worktrees, agentUi, threadTools] })
+  const lead = await daemon.thread(undefined, { title: 'Lead' })
+  await daemon.call('lead.seed', { id: lead.id, state: { plan: { title: 'Colony polish', at: 1, waves: [{ title: 'Feel', lanes: ['Ranger feel', 'Sound'] }, { lanes: [{ ref: 'Notes', kind: 'step', landed: {} }] }] } } })
+  const watched = await daemon.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => Boolean(b.plan), 'the plan on the board')
+  expect(watched.value.plan!.waves.map((w) => w.lanes)).toEqual([[{ ref: 'Ranger feel' }, { ref: 'Sound' }], [{ ref: 'Notes', landed: true }]])
+
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  await window!.until(() => Boolean(pane.find('[data-key="lane:Ranger feel"]') && pane.find('[data-key="lane:Sound"]')), 'its lanes drawn')
+  expect(pane.text()).toContain('Colony polish')
+  expect(pane.text()).not.toContain('failed to draw')
+
+  // A plan of no shape it knows: none, the board drawn without it, said once on the console.
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await daemon.call('lead.seed', { id: lead.id, state: { plan: { waves: [{ lanes: [{ title: 'no ref' }] }] } } })
+  await watched.until((b) => !b.plan, 'no plan on the board')
+  await window!.until(() => pane.text().includes('No lanes yet.'), 'the board without it')
+  expect(warned.mock.calls.some(([m]) => String(m).includes("stored plan can't be read (wave 1 has a lane with no ref)"))).toBe(true)
+  warned.mockRestore()
+}, 20_000)
 
 it('names queued starts in the plan, gives their lane the thread once started, drawn on its own track until then', async () => {
   await up({ tickMs: 100, cap: 1 }, [callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('B queued.')])
