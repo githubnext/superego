@@ -8,6 +8,7 @@
     "typecheck": "node scripts/check.ts tsc -b",
     "test": "node scripts/check.ts --inputs tests vitest run",
     "test:related": "node scripts/check.ts --inputs tests vitest related --run",
+    "test:perf": "node scripts/check.ts --inputs tests vitest run --config vitest.perf.config.ts",
     "dev": "pnpm --filter superego dev",
     "build": "pnpm --filter superego build",
     "link:cli": "ln -sf \"$PWD/app/bin/superego.ts\" \"$HOME/.local/bin/superego\" && echo \"Linked $HOME/.local/bin/superego\"",

@@ -1,7 +1,7 @@
 // git's daemon half against a real daemon: the changes in a thread's folder as reads (the files listed, then the patches
 // of those asked for, and the whole diff grouped by intent), and Changes told to the agent while the machine has git
-// on. Then a folder of 2,000 changed files and a 20,000-line one: listed and a file's patch read in a moment, the
-// daemon answering all along.
+// on. Then a folder of many changed files and a 20,000-line one (huge.ts): listed and a file's patch read, the daemon
+// answering all along.
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { defineDaemonExtension, IntentCache, intentModel } from '@superego/daemo
 import type { IntentsAnswer } from '@superego/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import git from '../src/daemon.ts'
+import { listsHuge } from './huge.ts'
 import { baseLabel, BASES_OF, changesLabel, DIFF, INTENTS, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
 
 /** What a thread's resolver of `@changes:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
@@ -213,45 +214,9 @@ it("lists how each file changed, without reading its patch: renamed, binary, gen
   await daemon.close()
 })
 
-it('lists 2,000 changed files and reads a 20,000-line one in a moment, the daemon answering all along', { timeout: 120_000 }, async () => {
-  const daemon = await testDaemon({ extensions: [git] })
-  const repo = join(daemon.dataDir, 'huge')
-  const { files, ms } = await hugeRepo(repo, 2_000)
-  const thread = await daemon.thread(undefined, { cwd: repo })
-  // The daemon asked something else every 20 ms throughout: its slowest answer.
-  let slowest = 0
-  let pinging = true
-  const pings = (async () => {
-    while (pinging) {
-      const at = performance.now()
-      await daemon.call('thread.list')
-      slowest = Math.max(slowest, performance.now() - at)
-      await new Promise((done) => setTimeout(done, 20))
-    }
-  })()
-  const listedAt = performance.now()
-  const got = await daemon.call<Changes>(DIFF, { thread: thread.id })
-  const listMs = performance.now() - listedAt
-  if (!got.repo) throw new Error('not a repository')
-  expect(got.files).toHaveLength(files + 1)
-  expect(got.files.find((f) => f.path === 'src/huge.ts')).toMatchObject({ additions: 20_000, deletions: 20_000 })
-  const readAt = performance.now()
-  const { patches } = await daemon.call<Patches>(PATCHES, { thread: thread.id, base: got.base, ref: got.ref, files: [{ path: 'src/huge.ts' }] })
-  const hugeMs = performance.now() - readAt
-  expect(patches[0]!.patch!.split('\n').length).toBeGreaterThan(40_000)
-  // The first screen's files: 8 at a time, as the pane asks.
-  const screenAt = performance.now()
-  await daemon.call<Patches>(PATCHES, { thread: thread.id, base: got.base, ref: got.ref, files: got.files.slice(0, 8).map((f) => ({ path: f.path })) })
-  const screenMs = performance.now() - screenAt
-  pinging = false
-  await pings
-  const json = JSON.stringify(got).length
-  console.log('git: 2,000 changed files and a 20,000-line one:', JSON.stringify({ setupMs: Math.round(ms), listMs: Math.round(listMs), listBytes: json, hugePatchMs: Math.round(hugeMs), firstScreenPatchesMs: Math.round(screenMs), slowestOtherAnswerMs: Math.round(slowest) }))
-  // How long git takes to list them turns on the machine (its disk, what else runs); the daemon's answers don't wait on it.
-  expect(hugeMs).toBeLessThan(5_000)
-  expect(slowest).toBeLessThan(1_000)
-  await daemon.close()
-})
+// At a tenth of the scale of huge.perf.ts's (`pnpm test:perf`), which sees it done in a moment: what's listed and read,
+// and the daemon answering all along.
+it('lists many changed files and reads a 20,000-line one, the daemon answering all along', { timeout: 60_000 }, () => listsHuge(200))
 
 it('answers other calls while git lists slowly, and lists a folder one at a time: those asked meanwhile share the next', { timeout: 60_000 }, async () => {
   const daemon = await testDaemon({ extensions: [git] })
@@ -302,28 +267,6 @@ it('answers other calls while git lists slowly, and lists a folder one at a time
     await daemon.close()
   }
 })
-
-/**
- * A repository with `files` small files changed and a 20,000-line file each of whose lines changed, uncommitted. Its
- * commit is made by `git fast-import`, in one pack, and the files written once, changed: as many files written and git
- * objects made one by one took a minute on a Mac whose file scanning looks at each.
- */
-async function hugeRepo(repo: string, files: number) {
-  const at = performance.now()
-  await mkdir(join(repo, 'src'), { recursive: true })
-  const run = (args: string[], input?: string) => execFileSync('git', ['-C', repo, ...args], { maxBuffer: 256 * 1024 * 1024, ...(input === undefined ? {} : { input }) })
-  run(['init', '-q', '-b', 'main'])
-  const contents = (round: number) => [
-    ...Array.from({ length: files }, (_, i) => [join('src', `f${String(i).padStart(5, '0')}.ts`), `export const f${i} = ${round}\n`] as const),
-    [join('src', 'huge.ts'), Array.from({ length: 20_000 }, (_, i) => `export const value${i} = ${round ? `'${i}'` : i}`).join('\n') + '\n'] as const,
-  ]
-  const commit = ['commit refs/heads/main\ncommitter t <t@t> 0 +0000\ndata 5\nstart\n']
-  for (const [path, text] of contents(0)) commit.push(`M 100644 inline ${path}\ndata ${Buffer.byteLength(text)}\n${text}\n`)
-  run(['fast-import', '--quiet'], commit.join(''))
-  run(['read-tree', 'HEAD'])
-  await Promise.all(contents(1).map(([path, text]) => writeFile(join(repo, path), text)))
-  return { files, ms: performance.now() - at }
-}
 
 type Result = { role?: string; toolCallId?: string; isError?: boolean; content?: { text?: string }[] }
 /** A thread's tool result for the call `id`. */

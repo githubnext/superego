@@ -49,6 +49,8 @@ Every lane's checks share this machine. Run each once, and only what your change
   or unit tests). `--force` runs one anyway.
 - **The full suite** (`pnpm test` with no path) is the lead's: on main, once before a push. Not a lane's, unless its
   change reaches across many packages (a rename, an API change).
+- **Performance tests** (`*.perf.ts`: work at full scale, such as 2,000 changed files) are `pnpm test:perf`, in neither
+  `pnpm test` nor `test:related`: run them when you change what they measure.
 - **A failure:** read it before running anything again. Rerun only once you know why, and say so in your report.
 
 Tests go through `pnpm test` and `pnpm test:related`, not `pnpm vitest`: those wait for a check slot. Run checks with

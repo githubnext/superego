@@ -32,7 +32,7 @@ import { basename, join, relative } from 'node:path'
 const NOT_READ = [':(exclude)docs', ':(exclude)site', ':(exclude)evals', ':(top,exclude,glob)*.md', ':(top,exclude)LICENSE', ':(top,exclude,glob)Dockerfile.site*']
 const INPUTS: Record<string, string[]> = {
   tests: ['.', ...NOT_READ],
-  smoke: ['.', ...NOT_READ, ':(exclude,glob)packages/*/test/**', ':(exclude,glob)extensions/*/test/**', ':(exclude,glob)profiles/*/test/**', ':(top,exclude)vitest.config.ts'],
+  smoke: ['.', ...NOT_READ, ':(exclude,glob)packages/*/test/**', ':(exclude,glob)extensions/*/test/**', ':(exclude,glob)profiles/*/test/**', ':(top,exclude)vitest.config.ts', ':(top,exclude)vitest.perf.config.ts'],
 }
 
 let argv = process.argv.slice(2)
