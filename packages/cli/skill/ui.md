@@ -398,7 +398,8 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 
 **Others:** `useShell()` (API ^5.48: `showSection(id)`, `newProject(start)`, `newThread(start)`, `openSettings(at)`; API ^5.53: `editProject({ machine, id })`; API ^5.54: `draftThread(draft)`, [Drafts](window.md#drafts); [Sections](window.md#sections)); `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
 something waits on the user); `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go
-with the next message; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;
+with the next message; takes the keyboard); `insertInComposer({ machine, thread }, text)` (API ^5.64: words, such as
+`mentionRef(kind, id)`, put in a thread's draft where its caret was, from anywhere: a pane's button; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;
 `shared`: every window); `useShortcut(actionId, machine?)` (its key's label; `machine` for one of a machine's actions, API ^5.32); `score` (fuzzy matching);
 `transcriptLinks(machine, thread)` (a transcript's links in order: `{ text, href, target, open(beside) }`);
 `factsOf(thread, name)`; `parseWikilink(href)`; `h` (`React.createElement`, without JSX).

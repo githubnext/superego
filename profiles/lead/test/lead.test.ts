@@ -18,6 +18,7 @@ import worktrees from '@superego/worktrees/daemon'
 import agentUi from '@superego/agent-ui/daemon'
 import agentUiWindow from '@superego/agent-ui/ui'
 import threadTools from '@superego/thread-tools/daemon'
+import mentions from '@superego/mentions/daemon'
 import board from '../board.tsx'
 import type { LeadOptions } from '../lead.ts'
 import { BOARD, LANES, LEAD_THREAD, PANE, SETTINGS, type Board, type Lane } from '../shared.ts'
@@ -558,6 +559,65 @@ export default { ...shipped, setup(superego) {
   expect(warned.mock.calls.some(([m]) => String(m).includes("stored plan can't be read (wave 1 has a lane with no ref)"))).toBe(true)
   warned.mockRestore()
 }, 20_000)
+
+it('answers in words through Other…, and mentions a question in the message box for the lead to read', async () => {
+  await up({ tickMs: 100 }, [
+    callTool('board_ask', { question: 'Ship the lookbook?', options: ['Yes', 'No'] }), say('Asked.'),
+    callTool('ask_user', { question: 'Keep v2 saves loadable?', options: ['Migrate', 'Wipe'] }),
+    say('Noted.'), say('Ok.'), say('Ok.'), say('Ok.'),
+  ], [mentions])
+  const lead = await daemon!.thread('Ask', { title: 'Lead' })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.decisions.length === 1, 'the decision')
+  const { id } = watched.value.decisions[0]!
+  const save = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Save v3', prompt: 'Do the save format' })
+
+  await showBoard(lead, { window: true })
+  await window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
+  const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+  const row = (text: string) => [...document.querySelectorAll<HTMLElement>('.lead-board__row')].find((r) => r.textContent?.includes(text))
+  await window!.until(() => Boolean(row('Ship the lookbook?') && row('Keep v2 saves loadable?')), 'both questions', 10_000)
+  // Other… last on each, with the next number.
+  expect([...row('Ship the lookbook?')!.querySelectorAll('.lead-board__options button')].map((b) => b.textContent)).toEqual(['1Yes', '2No', '3Other…'])
+  expect(row('Keep v2 saves loadable?')!.querySelector('.lead-board__other')?.textContent).toBe('3Other…')
+
+  // Mention puts a decision in the lead's message box, which takes the keyboard; m does a lane's question.
+  const box = () => $('.composer textarea') as HTMLTextAreaElement | null
+  row('Ship the lookbook?')!.querySelector<HTMLElement>('.lead-board__mention')!.click()
+  await window!.until(() => box()?.value.includes(`@decision:${id}`) ?? false, 'the decision mentioned')
+  expect(document.activeElement).toBe(box())
+  $('.lead-board')!.focus()
+  await window!.key('n')
+  expect($('.lead-board__row.is-cursor')?.textContent).toContain('Keep v2 saves loadable?')
+  await window!.key('m')
+  await window!.until(() => box()?.value.includes(`@lane-ask:${save.id}`) ?? false, "the lane's question mentioned")
+  expect(box()!.value).toBe(`@decision:${id} @lane-ask:${save.id} `)
+  expect(document.activeElement).toBe(box())
+
+  // 3, the number after the options, opens a field for an answer in words; Esc lets it go.
+  $('.lead-board')!.focus()
+  await window!.key('n')
+  expect($('.lead-board__row.is-cursor')?.textContent).toContain('Ship the lookbook?')
+  await window!.key('3')
+  await window!.until(() => Boolean($('.lead-board__reply')), 'the field')
+  await window!.key('escape')
+  await window!.until(() => !$('.lead-board__reply'), 'let go')
+  // Other… clicked, then sent with ⏎: the lead hears it as the decision's answer.
+  row('Ship the lookbook?')!.querySelector<HTMLElement>('.lead-board__other')!.click()
+  await window!.until(() => Boolean($('.lead-board__reply')), 'the field again')
+  await window!.type('.lead-board__reply', 'Next week, after the review')
+  await window!.key('enter')
+  await daemon!.until(async () => (await said(lead.id, `Decision ${id}: Ship the lookbook?\\n→ Next week, after the review`)) > 0, 'the lead told', 10_000)
+
+  // Sent, the lead is told what each names: the question, its options, and how to settle it.
+  await daemon!.send(lead.id, `About @decision:${id} and @lane-ask:${save.id}: let's talk`)
+  await daemon!.until(async () => (await daemon!.transcript(lead.id)).includes('decision on your board'), 'the mentions read', 10_000)
+  const transcript = await daemon!.transcript(lead.id)
+  expect(transcript).toContain('Ship the lookbook?')
+  expect(transcript).toContain('Options: 1. Yes; 2. No')
+  expect(transcript).toContain(`lane's question`)
+  expect(transcript).toContain('Keep v2 saves loadable?')
+}, 40_000)
 
 it('names queued starts in the plan, gives their lane the thread once started, drawn on its own track until then', async () => {
   await up({ tickMs: 100, cap: 1 }, [callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('B queued.')])

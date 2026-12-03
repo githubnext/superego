@@ -17,6 +17,15 @@ export const BOARD = 'lead.board'
 export const PANE = 'lead-board'
 /** The method: each lane's last answer in a line, and whether its work is merged (`Lane[]`). */
 export const LANES = 'lead.lanes'
+/**
+ * The mentions of what the board asks, for the user to talk it over with the lead in their own words:
+ * `@decision:<id>`, a decision on the board (board_ask, a gate's); `@lane-ask:<lane id>`, what a lane asks the user.
+ */
+export const MENTION = { decision: 'decision', laneAsk: 'lane-ask' } as const
+/** The method: what the board asks now, as mentions offer them (`Question[]`). */
+export const QUESTIONS = 'lead.questions'
+/** A question on the board as `@` offers it: its mention's kind and id, and what it asks. */
+export type Question = { kind: (typeof MENTION)[keyof typeof MENTION]; id: string; label: string; detail?: string }
 
 /**
  * The project setting naming the thread that leads a project on a machine (its id), each machine's own

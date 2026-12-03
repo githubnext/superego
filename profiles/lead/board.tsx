@@ -20,13 +20,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
-  DotsThreeIcon, IconButton, Markdown, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
+  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
   useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type Ask, type MachineEntry, type PaneProps, type ThreadInfo, type ToolRow,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
-  about, BOARD, describe, LANES, PANE, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Option,
+  about, BOARD, describe, LANES, MENTION, PANE, QUESTIONS, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Option,
+  type Question,
 } from './shared.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
@@ -82,7 +83,7 @@ function Watch({ machine, child, onChange }: { machine: MachineEntry; child: str
 }
 
 /** Numbered options; the one picked, marked while it waits to be sent. `inline`: in a line, where none says more. */
-function Options({ options, picked, pick }: { options: readonly Option[]; picked?: number; pick(i: number): void }) {
+function Options({ options, picked, pick, other }: { options: readonly Option[]; picked?: number; pick(i: number): void; other(): void }) {
   const inline = options.every((o) => !o.description)
   return (
     <div className={`lead-board__options${inline ? ' is-inline' : ''}`}>
@@ -91,6 +92,10 @@ function Options({ options, picked, pick }: { options: readonly Option[]; picked
           <kbd>{i + 1}</kbd><span className="lead-board__label">{o.label}</span>{o.description && <span className="lead-board__desc">{o.description}</span>}
         </button>
       ))}
+      {/* An answer in words, last: the next number key, while there is one. */}
+      <button type="button" className="lead-board__other" onClick={(e) => { e.stopPropagation(); other() }}>
+        {options.length < 9 ? <kbd>{options.length + 1}</kbd> : null}<span className="lead-board__label">Other…</span>
+      </button>
     </div>
   )
 }
@@ -157,7 +162,8 @@ const KEYS: [string, string][] = [
   ['⏎', 'Open the thread (⌘⏎ beside, read-only)'],
   ['1–9', 'Answer the decision or question under the cursor'],
   ['z', 'Take back an answer before it’s sent'],
-  ['r', 'Answer in words'],
+  ['r', 'Answer in words (as Other…, the number after the options)'],
+  ['m', 'Mention the question in the message box, to talk it over with the lead'],
   ['o', 'Show the question in its thread: the lane asking, the lane a decision is about, else where the lead asked it'],
   ['n N', 'Next and previous open question'],
   ['space', 'Open a landed wave or the lanes folded past the last track; inspect a lane (report, held note, files)'],
@@ -382,6 +388,17 @@ function BoardPane({ machine, thread }: PaneProps) {
     if (lane) return { thread: lane }
     return { thread: thread.id, ...(asking.decision.call ? { call: asking.decision.call } : {}) }
   }
+  /**
+   * Mention a question in the lead's message box (`@decision:<id>`, `@lane-ask:<lane>`), given the keyboard: for the user
+   * to talk it over in their own words; the lead reads what it asks, and closes it once settled.
+   */
+  const mention = (item: Item | undefined) => {
+    const asking = askingOf(item)
+    if (!asking) return
+    insertInComposer({ machine: machine.id, thread: thread.id }, asking.kind === 'question'
+      ? mentionRef(MENTION.laneAsk, asking.child.id)
+      : mentionRef(MENTION.decision, asking.decision.id))
+  }
   /** Show a question in its thread, selected in the window, scrolled to it. */
   const showContext = (item: Item | undefined) => {
     const at = contextOf(item)
@@ -449,11 +466,15 @@ function BoardPane({ machine, thread }: PaneProps) {
       const next = items[Math.max(0, Math.min(items.length - 1, i + (k === 'j' || k === 'ArrowDown' ? 1 : -1)))]
       if (next) setCursor(next.key)
     } else if (/^[1-9]$/.test(k)) {
-      const option = optionsOf(at)[Number(k) - 1]
+      const options = optionsOf(at)
+      const option = options[Number(k) - 1]
       if (option && at) answer(at, option.label, Number(k) - 1)
+      // The number after the options: Other…, an answer in words.
+      else if (at && asks(at) && Number(k) === options.length + 1) setReplying(at.key)
     } else if (k === 'z') { if (pending) setPending(undefined) }
     else if (k === 'r') { if (at && asks(at)) setReplying(at.key) }
     else if (k === 'o') showContext(at)
+    else if (k === 'm') mention(at)
     else if (k === 'n' || k === 'N') {
       const asking = items.filter(asks)
       const i = items.indexOf(at!)
@@ -508,8 +529,11 @@ function BoardPane({ machine, thread }: PaneProps) {
         {words}{aside && <> <span className="lead-board__aside">{aside}</span></>}
         <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
           onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
+        <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over with the lead: mention it in the message box (m)"
+          onClick={(e) => { e.stopPropagation(); setCursor(item.key); mention(item) }}>Mention</button>
       </div>
-      {options.length > 0 && <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)} />}
+      <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)}
+        other={() => { setCursor(item.key); setReplying(item.key) }} />
       {sending(item)}{reply(item)}
     </>
   }
@@ -836,6 +860,15 @@ export default defineUiExtension({
   setup(superego) {
     superego.pane(PANE, { title: 'Board', component: BoardPane, menu: true })
 
+    // What the board asks, offered by @ in the lead's message box (the board's Mention puts one there): a decision, or a
+    // lane's question, which links to the lane.
+    const questions = async ({ machine, thread }: { machine: MachineEntry; thread?: ThreadInfo }, kind: Question['kind']) =>
+      thread && has(machine, 'ext:lead')
+        ? (await call<Question[]>(machine.id, QUESTIONS, { id: thread.id })).filter((q) => q.kind === kind).map(({ id, label, detail }) => ({ id, label, ...(detail ? { detail } : {}) }))
+        : []
+    superego.composer.mention({ kind: MENTION.decision, title: 'Decisions on the board', list: (where) => questions(where, MENTION.decision), href: false })
+    superego.composer.mention({ kind: MENTION.laneAsk, title: "Lanes' questions", list: (where) => questions(where, MENTION.laneAsk), href: (id) => `thread:${id}` })
+
     const threadArg = (args: Record<string, unknown>) => typeof args.thread === 'string' ? args.thread : undefined
     const titleArg = (args: Record<string, unknown>) => typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined
     const refSubject = (call: Parameters<NonNullable<ToolRow['subject']>>[0]) => {
@@ -975,6 +1008,8 @@ export default defineUiExtension({
 
       .lead-board__q { margin-top: 2px; }
       .lead-board__context { margin-left: 8px; vertical-align: 1px; user-select: none; }
+      .lead-board__mention { margin-left: 4px; vertical-align: 1px; user-select: none; }
+      .lead-board__options button.lead-board__other .lead-board__label { color: var(--superego-muted); }
       .lead-board__aside { color: var(--superego-faint); }
       .lead-board__about { flex: 1; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
       .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; }

@@ -1370,6 +1370,9 @@ importers:
       '@superego/agent-ui':
         specifier: workspace:*
         version: link:../extensions/agent-ui
+      '@superego/mentions':
+        specifier: workspace:*
+        version: link:../extensions/mentions
       '@superego/suggestions':
         specifier: workspace:*
         version: link:../extensions/suggestions

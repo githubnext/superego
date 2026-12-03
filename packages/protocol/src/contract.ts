@@ -227,11 +227,13 @@ import type { ExtensionAbout } from './app.ts'
  * shell's (`focus.sidebar`): a view that wants Esc handles it and calls `preventDefault`.
  * 5.63: the window action `thread.select` takes `call` (a tool call's id) or `ask` (a question's id): the thread is
  * shown scrolled to it, lit, settling once it's in view.
+ * 5.64: `insertInComposer(where, text)` (`superego/ui`): words (a mention) put in a thread's draft where its caret was,
+ * its composer given the keyboard.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.63.0'
+export const EXTENSION_API = '5.64.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

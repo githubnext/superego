@@ -12,8 +12,8 @@ import {
   type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LEAD_THREAD, SETTINGS, type Board, type Decision, type HeldNote, type Known,
-  type Lane, type LaneActivity, type Plan, type Report,
+  about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LEAD_THREAD, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
+  type HeldNote, type Known, type Lane, type LaneActivity, type Plan, type Question, type Report,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, storedPlan, type PlanArgs } from './graph.ts'
@@ -23,8 +23,8 @@ const MINUTE = 60_000
 const REREAD = 10 * MINUTE
 const ANSWER_CLIP = 6_000
 const REPORT_ANSWER = 4_000
-/** A decision's options take a number key each on the board: at most nine. */
-const OPTIONS = 9
+/** A decision's options take a number key each on the board, and Other… (an answer in words) the next: at most eight. */
+const OPTIONS = 8
 
 type Start = { prompt: string; title?: string; cwd?: string; profile?: string; worktree?: boolean }
 /** A start waiting for a slot, by its id (named in the plan's lanes until it starts). */
@@ -683,6 +683,32 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         if (!(await superego.threads.list({ mine: true })).some((t) => t.id === id)) throw new RpcError('not_found', `No Lead thread ${id}`)
         return id
       }
+
+      // What the board asks, mentioned in a lead's message (the user talking it over in their own words): the agent is
+      // told what it asks, its options and what it's about, and how to settle it.
+      const optionsLine = (options: Decision['options']) => options.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` (${o.description})` : ''}`).join('; ')
+      superego.mention(MENTION.decision, async ({ id, thread }) => {
+        const asked = (await state.get(thread.id))?.decisions?.find((d) => d.id === id)
+        if (!asked) return undefined
+        return `${JSON.stringify(asked.question)}, asked with board_ask${asked.about.length ? `, about ${asked.about.map((a) => JSON.stringify(a)).join(', ')}` : ''}. ` +
+          `Options: ${optionsLine(asked.options)}. ` +
+          (asked.answer ? `Answered: ${JSON.stringify(asked.answer.text)}.` : `Open: once settled with the user, board_close it (id: ${JSON.stringify(id)}) with what was decided.`)
+      }, { noun: 'decision on your board' })
+      superego.mention(MENTION.laneAsk, async ({ id, thread }) => {
+        const lane = await live(id)
+        if (!lane || lane.parent !== thread.id || lane.status.state !== 'blocked') return undefined
+        return `${linkTo(lane)} (id ${lane.id}) waits on the user${lane.status.msg ? `: ${JSON.stringify(lane.status.msg)}` : ''}. ` +
+          'It is answered on the board, or in the lane; what you agree on, the user picks there.'
+      }, { noun: "lane's question" })
+      superego.method(QUESTIONS, async ({ id }): Promise<Question[]> => {
+        await ownLead(id)
+        const decisions = ((await state.get(id))?.decisions ?? []).filter((d) => !d.answer)
+        const lanes = (await superego.threads.list()).filter((t) => t.parent === id && !t.archived && t.status.state === 'blocked' && t.status.kind !== 'auth')
+        return [
+          ...decisions.map((d): Question => ({ kind: MENTION.decision, id: d.id, label: d.question, detail: d.options.map((o) => o.label).join(' · ') })),
+          ...lanes.map((t): Question => ({ kind: MENTION.laneAsk, id: t.id, label: t.status.msg?.split('\n')[0] ?? 'Waiting on you', detail: t.title })),
+        ]
+      }, { params: obj({ id: str() }) })
 
       // Each lane's last answer in a line, and whether its branch is merged; reported lanes' too, archived or not.
       superego.method(LANES, async ({ id }): Promise<Lane[]> => {
