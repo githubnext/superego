@@ -1127,7 +1127,6 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__row > *:not(.lead-board__dot), .lead-board__now > *:not(.lead-board__dot) { position: relative; z-index: 2; }
         .lead-board__dot { position: absolute; top: 7px; width: 14px; height: 14px; font-size: 14px; display: grid; place-items: center; z-index: 3; --wash: transparent;
           background: radial-gradient(circle, var(--wash) var(--r), transparent calc(var(--r) + .01px)), radial-gradient(circle, var(--superego-bg) var(--r), transparent calc(var(--r) + .01px)); }
-        .lead-board__dot > .superego-status { display: block; }
         .lead-board__row.is-ask .lead-board__dot { --wash: var(--ask-wash); }
         .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-hover); }
         .lead-board:focus-within .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-selected); }

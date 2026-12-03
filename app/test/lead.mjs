@@ -127,6 +127,47 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await t.both('lead-board-max')
   await run(`document.querySelector('.panes > .is-maximized .panes__maximize').click()`)
   await until(`!document.querySelector('.panes.has-maximized')`, 'the board restored')
+  // Every spinning node turns on its rail: each phase of its turn, the arc's centre is the node's (where its rails
+  // meet), at 1× and at 4×, and its ring (the rails knocked out around it) just takes the arc's outer edge. Frames of
+  // the Now node and the working lane's at 4× (`lead-spin-<node>-<n>`), across a turn.
+  const spinning = `[...document.querySelectorAll('.lead-board__dot')].filter((d) => d.querySelector('.superego-glyph__spin'))`
+  /** Each spinning node, its spinner held at `ms` into its turn: how far the arc's centre is from the node's, its ring and the arc's outer edge. */
+  const at = (ms) => run(`${spinning}.map((d) => {
+    const spin = d.querySelector('.superego-glyph__spin')
+    for (const a of spin.getAnimations()) { a.pause(); a.currentTime = ${ms} }
+    const c = spin.querySelector('circle').getBoundingClientRect(), n = d.getBoundingClientRect(), box = spin.getBoundingClientRect()
+    const scale = spin.offsetWidth / 16
+    return { node: d.dataset.node, dx: c.x + c.width / 2 - (n.x + n.width / 2), dy: c.y + c.height / 2 - (n.y + n.height / 2), ring: Number(d.dataset.ring),
+      outer: (Number(spin.querySelector('circle').getAttribute('r')) + Number(spin.querySelector('circle').getAttribute('stroke-width')) / 2) * scale }
+  })`)
+  const spinsOn = async (zoom) => {
+    const phases = [0, 200, 400, 600, 800, 1000, 1200, 1400]
+    const seen = []
+    for (const ms of phases) seen.push(...await at(ms))
+    if (seen.length < 2 * phases.length) t.fail(`expected the Now node and a working lane spinning, found ${seen.length / phases.length}`)
+    for (const s of seen) {
+      // A CSS pixel at 1×; at 4×, a device pixel's worth (a quarter of one).
+      if (Math.hypot(s.dx, s.dy) > 0.3 / zoom) t.fail(`${s.node}'s spinner turns off its centre at ${zoom}×: ${s.dx.toFixed(2)}, ${s.dy.toFixed(2)}px`)
+      if (s.outer > s.ring || s.ring - s.outer > 0.5) t.fail(`${s.node}'s ring (${s.ring}px) doesn't fit its arc (outer edge ${s.outer}px)`)
+    }
+  }
+  await spinsOn(1)
+  t.contents().setZoomFactor(4)
+  await until(`${spinning}.length >= 2`, 'the board at 4×')
+  await spinsOn(4)
+  const nodes = await run(`${spinning}.map((d) => d.dataset.node)`)
+  for (const node of nodes) {
+    await run(`document.querySelector('[data-node=${JSON.stringify(node)}]').scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })`)
+    await t.settled()
+    // One box for its frames, so they line up: the node with room around it, in the page's pixels at 4× (the capture's at 1×).
+    const box = await run(`(() => { const r = document.querySelector('[data-node=${JSON.stringify(node)}]').getBoundingClientRect(); return { x: (r.x - 14) * 4, y: (r.y - 14) * 4, width: (r.width + 28) * 4, height: (r.height + 28) * 4 } })()`)
+    for (const [i, ms] of [0, 400, 800, 1200].entries()) {
+      await at(ms)
+      await t.shot(`lead-spin-${node.replace(/[^a-z0-9]+/gi, '-')}-${i + 1}`, `({ getBoundingClientRect: () => (${JSON.stringify(box)}) })`)
+    }
+  }
+  t.contents().setZoomFactor(1)
+  await run(`${spinning}.forEach((d) => d.querySelector('.superego-glyph__spin').getAnimations().forEach((a) => a.play()))`)
   // Seven lanes live at once, past the board's five tracks: none folded away, the gutter wider for them.
   for (const { title, prompt } of MORE) await t.call('thread.start', { cwd: project, parent: lead.id, title, prompt })
   for (const { title } of MORE) await until(`${state(title)}.then((s) => s === 'working')`, `${title} working`, 60_000)
