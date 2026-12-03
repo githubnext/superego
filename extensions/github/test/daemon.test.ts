@@ -124,7 +124,7 @@ it("attaches a worktree thread's branch's pull request once it's pushed, but nev
   const thread = await daemon.call<ThreadInfo>('thread.start', { cwd: repo, title: 'Mentions', options: { worktrees: true } })
   const { branch } = thread.facts!.worktrees as { branch: string }
   await gh.set({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7) }, branches: { [branch]: [URL] } })
-  // Not pushed: not looked for.
+  // Not pushed: not looked for. (A thread's refresh answers once its branch has been looked at.)
   await daemon.dispatch(REFRESH, { thread: thread.id })
   expect(await factsOf(thread)).toBeUndefined()
   expect((await gh.calls()).some((c) => c.args[1] === 'list')).toBe(false)
@@ -140,7 +140,7 @@ it("attaches a worktree thread's branch's pull request once it's pushed, but nev
   git(thread.cwd, 'add', '.'); git(thread.cwd, 'commit', '-q', '-m', 'more'); git(thread.cwd, 'push', '-q')
   const before = (await gh.calls()).filter((c) => c.args[1] === 'list').length
   await daemon.dispatch(REFRESH, { thread: thread.id })
-  await daemon.until(async () => (await gh.calls()).filter((c) => c.args[1] === 'list').length > before, 'looked again', 10_000)
+  expect((await gh.calls()).filter((c) => c.args[1] === 'list').length).toBeGreaterThan(before)
   expect(await factsOf(thread)).toBeUndefined()
   // By hand, it comes back.
   await daemon.dispatch(ATTACH, { thread: thread.id, url: URL })

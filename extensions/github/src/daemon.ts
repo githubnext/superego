@@ -483,12 +483,15 @@ export function githubExtension(options: GithubOptions = {}) {
       /** When each thread's branch was last looked at, in this process. */
       const lookedAt = new Map<string, number>()
       const settling = new Map<string, ReturnType<typeof setTimeout>>()
+      /** Look at a thread's branch now, instead of when it settles; done once it's been looked at. */
+      const lookNow = (id: string, asked = false) => {
+        clearTimeout(settling.get(id))
+        settling.delete(id)
+        return lookAtBranch(id, { asked }).catch((error: unknown) => trouble(`branch ${id}`, `looking at thread ${id}'s branch failed: ${messageOf(error)}`, error))
+      }
       const lookSoon = (id: string, ms = intervals.settle, asked = false) => {
         clearTimeout(settling.get(id))
-        settling.set(id, setTimeout(() => {
-          settling.delete(id)
-          void lookAtBranch(id, { asked }).catch((error: unknown) => trouble(`branch ${id}`, `looking at thread ${id}'s branch failed: ${messageOf(error)}`, error))
-        }, ms))
+        settling.set(id, setTimeout(() => { void lookNow(id, asked) }, ms))
       }
       /**
        * A thread's pull requests, hot (asked about often); `now`, asked about now too (it pushed), a held host still
@@ -667,8 +670,8 @@ export function githubExtension(options: GithubOptions = {}) {
         async run({ thread, pr }) {
           await checkGh()
           const keys = pr ? [parsePr(pr)?.key ?? pr] : thread ? (await state.get(thread))?.prs.map((p) => p.key) ?? [] : [...linked.keys()]
-          if (thread) lookSoon(thread, 0, true)
-          await poll(keys, { asked: true })
+          // A thread's branch looked at too, and done with when this answers: what it attached or found wrong is in it.
+          await Promise.all([thread ? lookNow(thread, true) : undefined, poll(keys, { asked: true })])
           return status.get()
         },
       }))
