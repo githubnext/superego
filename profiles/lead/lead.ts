@@ -17,11 +17,11 @@ import {
 } from 'superego'
 import {
   about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LANES_MACHINE, LEAD_THREAD, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
-  type HeldNote, type Known, type Lane, type LaneActivity, type Plan, type Question, type Report,
+  type HeldNote, type Known, type Lane, type LaneActivity, type Plan, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, storedPlan, type PlanArgs } from './graph.ts'
-import { landTool } from './land.ts'
+import { lander, landTool } from './land.ts'
 import {
   isRemoteKey, landingFooter, laneMachine, machineError, machineNamed, mayRunOn, named, remoteKey, git, type Remote,
 } from './remote.ts'
@@ -211,6 +211,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         reports: s?.reports ?? [],
         decisions: s?.decisions ?? [],
         ...(s?.plan ? { plan: s.plan } : {}),
+        ...(s?.unreachable && Object.keys(s.unreachable).length ? { unreachable: s.unreachable } : {}),
       })
       /**
        * Change a lead's state, and its board with it at once rather than on the next tick; `known`: what's just been
@@ -1133,20 +1134,92 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
           (asked.answer ? `Answered: ${JSON.stringify(asked.answer.text)}.` : `Open: once settled with the user, board_close it (id: ${JSON.stringify(id)}) with what was decided.`)
       }, { noun: 'decision on your board' })
       superego.mention(MENTION.laneAsk, async ({ id, thread }) => {
-        const lane = await live(id)
-        if (!lane || lane.parent !== thread.id || lane.status.state !== 'blocked') return undefined
-        return `${linkTo(lane)} (id ${lane.id}) waits on the user${lane.status.msg ? `: ${JSON.stringify(lane.status.msg)}` : ''}. ` +
+        // A lane there's by `<machine>/<thread>` (its machine by name, as `thread:` links name one), as the board mentions it.
+        const slash = id.indexOf('/')
+        const asking = slash < 0
+          ? await live(id).then((lane) => lane?.parent === thread.id ? { lane, name: linkTo(lane) } : undefined)
+          : await laneNow(thread.id, id.slice(slash + 1), id.slice(0, slash)).then(({ lane, name }) => ({ lane, name }), (error: unknown) => {
+            // Gone, or its machine away: not mentioned, as a lane here that's gone isn't; said on the console.
+            console.error(`lead: reading the lane ${id} mentioned in ${thread.id} failed:`, error)
+            return undefined
+          })
+        if (!asking || asking.lane.status.state !== 'blocked') return undefined
+        const { lane, name } = asking
+        return `${name} (id ${lane.id}) waits on the user${lane.status.msg ? `: ${JSON.stringify(lane.status.msg)}` : ''}. ` +
           'It is answered on the board, or in the lane; what you agree on, the user picks there.'
       }, { noun: "lane's question" })
       superego.method(QUESTIONS, async ({ id }): Promise<Question[]> => {
         await ownLead(id)
         const decisions = ((await state.get(id))?.decisions ?? []).filter((d) => !d.answer)
-        const lanes = (await superego.threads.list()).filter((t) => t.parent === id && !t.archived && t.status.state === 'blocked' && t.status.kind !== 'auth')
+        const asks = (t: ThreadInfo) => !t.archived && t.status.state === 'blocked' && t.status.kind !== 'auth'
+        const lanes = (await superego.threads.list()).filter((t) => t.parent === id && asks(t))
+        const label = (t: ThreadInfo) => t.status.msg?.split('\n')[0] ?? 'Waiting on you'
+        const there = (await remoteThreads(id)).flatMap(({ label: on, lanes }) => lanes.flatMap(({ lane }) => lane && asks(lane)
+          ? [{ kind: MENTION.laneAsk, id: `${on}/${lane.id}`, label: label(lane), detail: `${lane.title} on ${on}` } satisfies Question]
+          : []))
         return [
           ...decisions.map((d): Question => ({ kind: MENTION.decision, id: d.id, label: d.question, detail: d.options.map((o) => o.label).join(' · ') })),
-          ...lanes.map((t): Question => ({ kind: MENTION.laneAsk, id: t.id, label: t.status.msg?.split('\n')[0] ?? 'Waiting on you', detail: t.title })),
+          ...lanes.map((t): Question => ({ kind: MENTION.laneAsk, id: t.id, label: label(t), detail: t.title })),
+          ...there,
         ]
       }, { params: obj({ id: str() }) })
+
+      /**
+       * A lead's lanes on other machines, each machine read once (`thread.list` there): by machine, its label and whether
+       * it could be read (`there`), and each lane's thread there (none: archived or gone, or its machine unreadable).
+       */
+      async function remoteThreads(leadId: string) {
+        const remote = Object.entries((await state.get(leadId))?.remote ?? {})
+        return Promise.all([...new Set(remote.map(([, r]) => r.machine))].map(async (machine) => {
+          const link = linkOf(machine)
+          const label = link?.label ?? machine
+          const there = link?.state === 'connected'
+            ? await remoteCall<ThreadInfo[]>(link.id, 'thread.list', {}).catch((error: unknown) => {
+              console.error(`lead: reading ${leadId}'s lanes on ${label} failed:`, error)
+              return undefined
+            })
+            : undefined
+          const lanes = remote.filter(([, r]) => r.machine === machine)
+            .map(([key, r]) => ({ key, r, lane: there?.find((t) => t.id === r.thread && !t.archived) }))
+          return { machine, link, label, there: there !== undefined, lanes }
+        }))
+      }
+      /**
+       * Its lanes on other machines, as the board draws them: each lane's last answer in a line, its worktree (whether
+       * it has work and that's merged: in the mirror of this machine's main there, which lane_land moves), and the tool
+       * call it's in; a machine that can't be read, its lanes as last kept (`unread`).
+       */
+      async function remoteLanes(leadId: string): Promise<Lane[]> {
+        const machines = await remoteThreads(leadId)
+        return (await Promise.all(machines.map(({ machine, link, label, there, lanes }) => Promise.all(lanes.map(async ({ key, r, lane }): Promise<Lane | undefined> => {
+          const known: RemoteLane = { machine, label, thread: r.thread, title: r.title }
+          if (!there || !link) return { id: key, answer: null, work: null, merged: null, remote: { ...known, unread: true } }
+          // Gone there (archived): the tick forgets it.
+          if (!lane) return undefined
+          const problems: string[] = []
+          const read = <T,>(what: string, method: string): Promise<T | undefined> => remoteCall<T>(link.id, method, { thread: lane.id }).catch((error: unknown) => {
+            console.error(`lead: reading ${what} of ${leadId}'s lane ${lane.id} on ${label} failed:`, error)
+            problems.push(`Its ${what} can't be read: ${message(error)}`)
+            return undefined
+          })
+          const working = lane.status.state === 'working'
+          const [said, tree, call] = await Promise.all([
+            working ? undefined : read<{ text: string | null }>('answer', 'thread.lastAnswer'),
+            lane.facts?.worktrees ? read<WorktreeStatus | null>('worktree', 'worktrees.status') : undefined,
+            working ? read<{ activity: ThreadActivity | null }>('tool call', 'thread.activity') : undefined,
+          ])
+          return {
+            id: key, answer: said?.text?.split('\n').find((l) => l.trim())?.slice(0, 160) ?? null,
+            work: tree ? hasWork(tree) : null, merged: tree ? tree.merged : null,
+            remote: {
+              ...known, title: lane.title,
+              ...(call?.activity ? { activity: onBoard(call.activity) } : {}),
+              ...(tree?.changes.files.length ? { changes: tree.changes } : {}),
+              ...(problems.length ? { problem: problems.join('; ') } : {}),
+            },
+          }
+        }))))).flat().filter((l) => l !== undefined)
+      }
 
       // Each lane's last answer in a line, and whether its branch is merged; reported lanes' too, archived or not.
       superego.method(LANES, async ({ id }): Promise<Lane[]> => {
@@ -1157,7 +1230,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
           console.error(`lead: reading lane ${r.id} failed:`, error)
           return undefined
         })))).filter((t) => t !== undefined)
-        return Promise.all([...lanes, ...archived].map(async (lane) => {
+        const here = await Promise.all([...lanes, ...archived].map(async (lane): Promise<Lane> => {
           const answer = lane.archived ? undefined : await answerOf(lane.id)
           const tree = await triedTree(lane)
           return {
@@ -1165,6 +1238,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
             work: tree ? hasWork(tree) : null, merged: tree ? tree.merged : null,
           }
         }))
+        return [...here, ...await remoteLanes(id)]
       }, { params: obj({ id: str() }) })
 
       // The board's buttons and keys.
@@ -1258,14 +1332,32 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
       // The user answered a lane's question on the board: the lead hears how.
       superego.action(defineAction({
         id: 'lead.relay', title: "Tell the lead how a lane's question was answered", expose: ['ui'],
-        params: obj({ id: str(), lane: str(), question: str(), text: str() }),
-        async run({ id, lane, question, text: answer }, context) {
+        // `there`: the daemon id of the lane's machine, for one on another (not `machine`, which the window takes as where the action runs).
+        params: obj({ id: str(), lane: str(), question: str(), text: str(), there: opt(str()) }),
+        async run({ id, lane, question, text: answer, there }, context) {
           if (context.from) throw new RpcError('forbidden', "A thread can't answer for the user")
           await ownLead(id)
-          // A lane gone since is named by its id.
-          const thread = await superego.threads.get(lane).catch(() => undefined)
-          await relay(id, `On the board, the user answered ${thread ? linkTo(thread) : lane}${question ? `: ${question}` : ''}\n→ ${answer}`)
+          // A lane there by its title as kept; a lane gone since by its id.
+          const remote = there ? (await state.get(id))?.remote?.[remoteKey(there, lane)] : undefined
+          const thread = there ? undefined : await superego.threads.get(lane).catch(() => undefined)
+          const name = there ? named(remote ?? { title: `Thread ${lane}`, thread: lane }, linkOf(there)?.label ?? there) : thread ? linkTo(thread) : lane
+          await relay(id, `On the board, the user answered ${name}${question ? `: ${question}` : ''}\n→ ${answer}`)
           return null
+        },
+      }))
+
+      // The board's Land, for a lane on another machine that's done: lane_land's path, the lead told how it went.
+      const land = lander({ superego, laneNow, mirror, poke })
+      superego.action(defineAction({
+        id: 'lead.land', title: "Land a lane's work", expose: ['ui'],
+        // `there`: the lane's machine (its daemon id), as `lead.relay`'s.
+        params: obj({ id: str(), lane: str(), there: opt(str()) }),
+        async run({ id, lane, there }, context) {
+          if (context.from) throw new RpcError('forbidden', "A thread can't land a lane from the board")
+          await ownLead(id)
+          const landed = await land(id, lane, there)
+          await relay(id, `On the board, the user pressed Land: ${landed.text}`)
+          return landed
         },
       }))
 

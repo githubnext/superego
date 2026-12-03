@@ -37,7 +37,8 @@
 # - `machines`: the sidebar with three machines' projects, each named in its colour; Settings → Machines with two other
 #   machines, one behind and needing a service, wide and narrow, a row's menu and its colour's swatches.
 # - `lead`: a thread on Superego's Lead profile at work, its lanes, its board (a gate asking, one not asked yet) and its
-#   question, light and dark (the public site's hero); then seven lanes live at once, at 420px (`lead-board-many`).
+#   question, light and dark (the public site's hero); then seven lanes live at once, at 420px (`lead-board-many`); then
+#   lanes on other machines (made up): their machines' chips, one at its tests, one to land, one away (`lead-board-remote`).
 # - `picker`: Select element in the Browser pane: the page in pick mode, the element picked in its card, its chip in the composer.
 # - `keptpage`: an editor and a Browser pane's page scrolled partly under the thread kept in view (a still of it, under the thread),
 #   beside it (the page itself, with the focus), maximized, and in front of a stack: the page an inset, rounded sheet in

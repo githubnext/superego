@@ -128,14 +128,36 @@ export type Board = {
   /** The lead's own tool call, while it's in one: the board's Now line says what it's at ("full check running"). */
   own?: LaneActivity
   decisions: Decision[]
+  /** Machines its lanes run on that can't be read now (by daemon id), since when: their lanes drawn muted. */
+  unreachable?: Record<string, number>
 }
 export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
 
 /**
  * `lead.lanes`: a lane's last answer in a line, whether its branch has work of its own (commits; null: no worktree, or
- * unknown), and whether that's merged (null: no branch, or unknown).
+ * unknown), and whether that's merged (null: no branch, or unknown). A lane on another machine (`remote`) is by its
+ * key (`remoteKey`).
  */
-export type Lane = { id: string; answer: string | null; work: boolean | null; merged: boolean | null }
+export type Lane = { id: string; answer: string | null; work: boolean | null; merged: boolean | null; remote?: RemoteLane }
+
+/**
+ * A lane on another machine, as `lead.lanes` reads it there: its machine (by its daemon id, and its name here) and thread, its title, the
+ * tool call it's in (while it works), what its branch changed; `unread`, its machine couldn't be read (its lane as
+ * last kept); `problem`, what went wrong reading it.
+ */
+export type RemoteLane = {
+  machine: string; label: string; thread: string; title: string
+  activity?: LaneActivity; changes?: WorktreeChanges
+  unread?: true; problem?: string
+}
+
+/** What the board's Land (`lead.land`) did: landed (main moved, or had it already), or sent back to rebase; in words. */
+export type Landed = { landed: boolean; text: string }
+
+/** A lane on another machine, by its machine's daemon id and its thread there: how the lead keys it (held notes, `State.remote`). */
+export const remoteKey = (machine: string, thread: string) => `${machine}/${thread}`
+/** A key of `held` (or the like) naming a remote lane rather than a thread here. */
+export const isRemoteKey = (key: string) => key.includes('/')
 
 /** Whether a worktree has work of its own to land: commits the main branch hasn't, or changed files since it left it. */
 export const hasWork = (tree: Pick<WorktreeStatus, 'ahead' | 'changes'>) => tree.ahead > 0 || tree.changes.files.length > 0

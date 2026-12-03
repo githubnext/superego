@@ -10,6 +10,7 @@
 - A lead hears from its lanes on other machines the moment they finish, fail or ask, rather than up to 30 seconds later, and is told once when an unreachable machine is back.
 - Name the machine a project's lanes run on in its Project settings (Lead's lanes run on): the lead starts them there unless told otherwise.
 - Name this machine in Settings → This machine: lanes on other machines rebase onto `<name>/main` (`mac/main`) instead of a hostname that may mean nothing.
+- The lead's board shows its lanes on other machines as rows like any other, the machine's chip after the title, with what each is doing there; answer a lane's question, Show context or Mention it as for a lane here. A lane whose machine is out of reach stays on the board, muted, saying since when. One that's done with work to land has Land (l).
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.

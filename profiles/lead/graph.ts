@@ -15,8 +15,8 @@ export const TRACKS = 5
 /** What may fold into "+N more": a side lane that isn't live (queued, scheduled, at rest), nothing open on it. */
 const foldable = (n: Node) => n.mark === 'queued' || n.mark === 'scheduled' || n.mark === 'ready'
 
-/** How a live lane stands, as the window sees it. */
-export type LiveState = 'working' | 'asks' | 'stalled' | 'failed' | 'ready'
+/** How a live lane stands, as the window sees it; `away`: on a machine that can't be reached now, so it can't be told. */
+export type LiveState = 'working' | 'asks' | 'stalled' | 'failed' | 'ready' | 'away'
 /**
  * A lane at work (a child of the lead, not archived): `work`, whether its worktree has work of its own (null: no
  * worktree, or unknown); `merged`, whether that's in (null: no branch, or unknown).
@@ -191,10 +191,10 @@ export function storedPlan(stored: unknown): { plan?: Plan; problem?: string } {
 
 const keyOf = (ref: string) => `lane:${ref}`
 const PAST = new Set<NodeState>(['landed', 'done', 'dropped', 'archived'])
-const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready', 'queued', 'scheduled'])
+const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready', 'away', 'queued', 'scheduled'])
 /** Which side lanes keep a track of their own when there are too many: what needs the user first, by its mark. */
 const URGENCY: Record<Mark, number> = {
-  asks: 0, stalled: 1, failed: 2, working: 3, ready: 4, queued: 5, scheduled: 6,
+  asks: 0, stalled: 1, failed: 2, working: 3, ready: 4, away: 5, queued: 5, scheduled: 6,
   gate: 7, decided: 7, planned: 7, landed: 8, done: 8, dropped: 8, archived: 8,
 }
 

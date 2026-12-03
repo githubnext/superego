@@ -3,8 +3,72 @@
 // lanes started, their reports relayed), the Board beside it with the plan and a decision, and its own question over
 // the composer. Then the board alone and maximized, and the window at 1440×900. Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
+// Last, the lead's lanes on other machines (`lead-board-remote`), which are made up on their way to the window (as
+// machines.mjs makes up its machines): two on workbox (one at its tests, one done with work to land), one on mbp, away.
+import { ipcMain, app } from 'electron'
 import { openApp } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, MORE, REQUEST } from './showcase/lead.mjs'
+
+// Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
+const remote = { on: false, lead: '', self: '', away: 0 }
+const WORKBOX = { id: 'workbox', label: 'workbox', state: 'connected', features: [], extensions: [], machine: { id: 'workbox-id', hostname: 'mikker-workbox' }, colour: 4 }
+const MBP = { id: 'mbp', label: 'mbp', state: 'offline', features: [], extensions: [], machine: { id: 'mbp-id', hostname: 'Mikkels-MBP.localdomain' }, colour: 2 }
+const ledger = { root: '/home/me/ledger', name: 'ledger' }
+/** workbox's threads: the lead's two lanes there. */
+const there = () => {
+  const now = Date.now()
+  const lane = (id, title, status, activeAt) => ({ id, title, cwd: ledger.root, createdAt: now - 3_600_000, activeAt, project: ledger, status, parentAt: { machine: remote.self, thread: remote.lead } })
+  return [
+    lane('wb7', 'Importer: faster parsing', { state: 'working' }, now),
+    lane('wb9', 'Docs search', { state: 'idle' }, now - 6 * 60_000),
+  ]
+}
+/** What the lead's machine reads of them (`lead.lanes`): workbox's call and branches, mbp's as last kept. */
+const lanesThere = () => [
+  {
+    id: 'workbox-id/wb7', answer: null, work: true, merged: false,
+    remote: { machine: 'workbox-id', label: 'workbox', thread: 'wb7', title: 'Importer: faster parsing', activity: { tool: 'bash', subject: 'pnpm test importer', since: Date.now(), intent: 'test' } },
+  },
+  {
+    id: 'workbox-id/wb9', answer: 'The docs pages search their own index; 6 tests added.', work: true, merged: false,
+    remote: { machine: 'workbox-id', label: 'workbox', thread: 'wb9', title: 'Docs search', changes: { files: [{ path: 'site/search.js', added: 118, removed: 0 }, { path: 'site/docs/index.html', added: 9, removed: 2 }], added: 127, removed: 2 } },
+  },
+  { id: 'mbp-id/41', answer: null, work: null, merged: null, remote: { machine: 'mbp-id', label: 'mbp', thread: '41', title: 'Release notes', unread: true } },
+]
+const withMachines = (list) => remote.on ? [...list.filter((m) => m.id !== 'workbox' && m.id !== 'mbp'), WORKBOX, MBP] : list
+/** The board's value with mbp unreachable since `remote.away`. */
+const boardOf = (value) => remote.on && value && typeof value === 'object' ? { ...value, unreachable: { 'mbp-id': remote.away } } : value
+/** Each board the window watches, by lead: its watch and its value as last sent, to send again once mbp is away. */
+const boards = new Map()
+
+const handle = ipcMain.handle.bind(ipcMain)
+ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machines'
+  ? async (...args) => withMachines(await run(...args))
+  : channel === 'superego:call'
+    ? async (event, machine, method, params) => {
+      if (machine === 'workbox' || machine === 'mbp') {
+        const value = method === 'threads.watch' && machine === 'workbox' && !params?.hidden ? there() : method === 'threads.watch' ? [] : null
+        return { ok: true, result: method.endsWith('.watch') ? { sub: `${machine}-${method}`, value } : null }
+      }
+      const answer = await run(event, machine, method, params)
+      if (answer.ok && machine === 'local' && method === 'value.watch' && params?.key === 'lead.board') boards.set(params.scope, { ...answer.result })
+      if (!remote.on || !answer.ok || machine !== 'local') return answer
+      if (method === 'lead.lanes' && params?.id === remote.lead) return { ...answer, result: [...answer.result, ...lanesThere()] }
+      if (method === 'value.watch' && params?.key === 'lead.board' && params.scope === remote.lead) return { ...answer, result: { ...answer.result, value: boardOf(answer.result.value) } }
+      return answer
+    }
+    : run)
+app.on('web-contents-created', (_event, contents) => {
+  const send = contents.send.bind(contents)
+  contents.send = (channel, message, ...rest) => {
+    if (channel === 'superego:event' && message?.method === '$machines') message = { ...message, params: withMachines(message.params) }
+    if (channel === 'superego:event' && message?.method === 'value.changed' && message.params?.key === 'lead.board') {
+      for (const watch of boards.values()) if (watch.sub === message.params.sub) watch.value = message.params.value
+      message = { ...message, params: { ...message.params, value: boardOf(message.params.value) } }
+    }
+    return send(channel, message, ...rest)
+  }
+})
 
 await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   const { run, until } = t
@@ -79,4 +143,30 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await t.emulateFocus()
   await t.lights()
   await t.both('lead-wide', `${end}; document.querySelector('.thread__scroll').focus({ preventScroll: true, focusVisible: true })`)
+
+  // Lanes on other machines: the lanes here past the first three put away, workbox's two and mbp's drawn, each its
+  // machine's chip after its title in its colour; one at its tests, one to land (Land), mbp's muted, away since 40
+  // minutes ago.
+  await t.resize(width, height)
+  for (const { title } of MORE) {
+    const { id } = await run(byTitle(title))
+    await t.call('thread.stop', { thread: id })
+    await t.call('action.run', { id: 'thread.archive', params: { thread: id } })
+  }
+  Object.assign(remote, { on: true, lead: lead.id, self: await run(`window.superego.machines().then((l) => l.find((m) => m.id === 'local').machine.id)`), away: Date.now() - 40 * 60_000 })
+  t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
+  // The board's value again, with mbp away.
+  const watched = boards.get(lead.id)
+  if (!watched) t.fail("the board's value isn't watched")
+  t.contents().send('superego:event', { machine: 'local', method: 'value.changed', params: { sub: watched.sub, key: 'lead.board', value: watched.value } })
+  // workbox's lane to land, folded past the last track: opened.
+  await until(`Boolean(document.querySelector('.lead-board [data-key="more"]'))`, 'the lanes past the last track')
+  await run(`document.querySelector('.lead-board [data-key="more"]').click()`)
+  const board = `document.querySelector('.lead-board')`
+  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__land')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
+  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__land').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-board-remote-${theme}`, `${board}.closest('[data-column]')`)
+  }
 })

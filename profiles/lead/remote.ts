@@ -12,9 +12,7 @@ import type { MachineEntry } from 'superego'
  */
 export type Remote = { machine: string; thread: string; title: string; project: string; at: number; reported?: number; warned?: number }
 
-export const remoteKey = (machine: string, thread: string) => `${machine}/${thread}`
-/** A key of `held` (or the like) naming a remote lane rather than a thread here. */
-export const isRemoteKey = (key: string) => key.includes('/')
+export { isRemoteKey, remoteKey } from './shared.ts'
 
 /** What a lane there needs of its daemon: threads started for a thread here, and what they're doing. */
 const FEATURES = ['parent-at', 'thread-activity']

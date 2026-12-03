@@ -81,7 +81,10 @@ until named); renamed, the copy moves to the new name.
   branch once landed.
 - It doesn't merge: it rebases onto `<this machine>/main`, runs the checks there, commits and reports. The lead lands
   it with `lane_land`, which fetches its branch and fast-forwards main here. If main moved past it meanwhile, the lane
-  is sent back to rebase, and nothing moves.
+  is sent back to rebase, and nothing moves. On the board, a lane there that's done with work to land has Land (l),
+  which does the same and tells the lead.
+- The board draws lanes there as rows, the machine's chip after the title. A lane whose machine is out of reach stays,
+  muted, saying since when.
 - A project can name the machine its lanes run on (Project settings → Lead's lanes run on): the lead starts them there
   unless it names another, or `machine: 'here'`.
 - The lane cap is each machine's. Settings → Lead → Lanes may run on limits which machines take lanes (every machine

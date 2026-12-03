@@ -8,8 +8,8 @@ import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, writ
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect } from 'vitest'
-import type { ThreadInfo } from 'superego'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from 'superego/testing'
+import type { MachineEntry, ThreadInfo } from 'superego'
+import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestMachine, type TestWindow } from 'superego/testing'
 // The bundled extensions Lead works with, as the app sets them up.
 import worktrees from '@superego/worktrees/daemon'
 import agentUi from '@superego/agent-ui/daemon'
@@ -84,18 +84,19 @@ export function leadTest() {
      * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too):
      * as the Mac's reaches workbox.
      */
-    upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model']) => {
+    upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) => {
       t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools] })
-      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: bundled, reaches: [{ label: 'box', daemon: t.box }] })
+      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [...bundled, ...more], reaches: [{ label: 'box', daemon: t.box }] })
       return { mac: t.daemon, box: t.box }
     },
     /** How many times `text` is in a thread's transcript. */
     said: async (thread: string, text: string) => (await t.daemon!.transcript(thread)).split(text).length - 1,
     lanesOf: async (lead: string) => (await t.daemon!.call<ThreadInfo[]>('thread.list', {})).filter((c) => c.parent === lead),
-    /** A window on the lead, its board's undo the test's. */
+    /** A window on the lead, its board's undo the test's; reaching box too, where there's one (in colour 4). */
     showBoard: async (lead: ThreadInfo, options: { window?: boolean } = {}) => {
+      const machines = t.box ? [await asItself(t.daemon!, 'local'), await asItself(t.box, 'box', { colour: 4 })] : [t.daemon!]
       t.window = await mountUi({
-        machines: [t.daemon!], extensions: [agentUiWindow], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
+        machines, extensions: [agentUiWindow], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
         select: { thread: lead.id }, ...options,
       })
       return t.window
@@ -140,6 +141,18 @@ export function leadTest() {
     t.undo = undoClock()
   })
   return t
+}
+
+/**
+ * A test daemon as a window's machine `id`, named by its own daemon id (as the app's are: a lane there names its lead's
+ * machine by it), not the made-up one `daemonMachine` gives.
+ */
+async function asItself(daemon: TestDaemon, id: string, more: Partial<MachineEntry> = {}): Promise<TestMachine> {
+  const { sub, value } = await daemon.call<{ sub: string; value: MachineEntry[] }>('machines.watch', {})
+  await daemon.call('unwatch', { sub })
+  const machine = daemonMachine(daemon, id)
+  Object.assign(machine.entry, { machine: value.find((m) => m.id === 'local')!.machine, ...more })
+  return machine
 }
 
 /** As long as `n` of the tests' ticks (`tickMs: 100`), for what mustn't happen on them. */

@@ -8,26 +8,28 @@
 //   it), the Now line (what the lead itself is at: a check, a push), the lanes at work branching off it each on a track
 //   of its own and merging back into what waits on them, then the plan below on main. A lane's question, a decision
 //   about it or a gate's are drawn on its row with their options; an answered one under it. A lane's live line starts
-//   with a badge for what it's at (Test, Push, Deploy…), then its tool call and any held note.
+//   with a badge for what it's at (Test, Push, Deploy…), then its tool call and any held note. A lane on another machine
+//   is a row as any other, its machine's two letters in its colour after its title, its live line read there; one whose
+//   machine can't be reached stays drawn, muted, saying since when; one done with work to land has Land (l).
 // - Answered (folded): answered and closed decisions, until dismissed.
 //
 // Keys: j/k/↑/↓ move, ⏎ open the lane (⌘⏎ beside, read-only, as the app's thread links do), 1–9 answer (z takes it back for 3s), r answer in words,
 // o show the question in its thread (Show context: the lane asking, the lane a decision is about, else where the lead
 // asked it; selected in the window, scrolled there),
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
-// files), c drop a held note, s stop a lane, a archive it, x dismiss a report or answered decision, X clear the board,
+// files), c drop a held note, s stop a lane, a archive it, l land a lane on another machine, x dismiss a report or answered decision, X clear the board,
 // ? these keys, esc back to the message box.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
   call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
-  useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
+  Tooltip, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type Ask, type MachineEntry, type PaneProps, type ThreadInfo, type ToolRow,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
-  about, BOARD, describe, LANES, MENTION, PANE, QUESTIONS, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Option,
-  type Question,
+  about, BOARD, describe, LANES, MENTION, PANE, QUESTIONS, remoteKey, type Board, type Decision, type HeldNote, type Lane, type LaneActivity,
+  type Landed, type Option, type Question,
 } from './shared.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
@@ -66,8 +68,20 @@ const col = (track: number) => MAIN_X + track * TRACK
 /** The gutter's width: b2's 78px for five tracks, a track's more for each past them (live lanes never fold away). */
 const gutterOf = (graph: { rows: readonly Row[] }) => Math.max(78, col(Math.max(0, ...graph.rows.map((r) => r.track))) + 12)
 
+/**
+ * A lane of the lead's, by its key (a thread here by its id; one on another machine by `remoteKey`): its thread's id
+ * and title; `on`, its machine as this window has it, and `info`, its thread as the window sees it (neither, for a
+ * machine this window doesn't reach or hasn't heard from); `remote`, where it runs when that's another machine.
+ */
+type Child = { key: string; id: string; title: string; on?: MachineEntry; info?: ThreadInfo; remote?: There }
+/**
+ * Another machine a lane runs on: its daemon id, its name and colour, and whether it's out of reach (`away`: from here
+ * or from the lead's machine), since when the lead's machine found so (`since`).
+ */
+type There = { daemon: string; label: string; colour?: number; away: boolean; since?: number }
+
 /** What a row asks the user, if it does: a decision (board_ask), or a lane's own question. */
-type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: ThreadInfo; ask: Ask }
+type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Ask }
 
 /** One row the cursor stops at, in the order drawn. */
 type Item =
@@ -82,12 +96,44 @@ const lineOf = (ask: Ask) => ask.line ?? (typeof ask.question === 'string' ? fir
 /** An answer picked and waiting to be sent: what it answers, in what words, when it goes. */
 type Pending = { key: string; text: string; option?: number; until: number; send(): Promise<unknown> }
 
-/** What a lane waits on the user for (its oldest ask), lifted to the board: one of these per live lane. */
-function Watch({ machine, child, onChange }: { machine: MachineEntry; child: string; onChange(child: string, ask: Ask | undefined): void }) {
+/** What a lane waits on the user for (its oldest ask), on its machine, lifted to the board by its key: one of these per live lane. */
+function Watch({ machine, child, lane, onChange }: { machine: MachineEntry; child: string; lane: string; onChange(lane: string, ask: Ask | undefined): void }) {
   const [first] = useThreadAsks(machine.id, child)
-  useEffect(() => { onChange(child, first) }, [child, first])
-  useEffect(() => () => onChange(child, undefined), [child])
+  useEffect(() => { onChange(lane, first) }, [lane, first])
+  useEffect(() => () => onChange(lane, undefined), [lane])
   return null
+}
+
+/** A name in two letters by the plain rule: a name of words their initials ("old box": "ob"), else its first two. */
+function plainInitials(label: string): string {
+  const words = label.split(/[\s._-]+/).filter(Boolean)
+  return words.length > 1 ? words.slice(0, 2).map((w) => [...w][0]).join('') : [...label.trim()].slice(0, 2).join('')
+}
+/**
+ * A machine's name in two letters, as the Projects sidebar's chips have it (its `initials`): where that's another of
+ * `labels`' too, its first letter and the next one that differs from theirs ("workbox" and "workstation": "wb", "ws").
+ */
+export function initials(label: string, labels: readonly string[] = []): string {
+  const plain = plainInitials(label)
+  const lower = (s: string) => s.toLocaleLowerCase()
+  const clash = labels.filter((other) => other !== label && lower(plainInitials(other)) === lower(plain))
+  if (!clash.length) return plain
+  const letters = (s: string) => [...lower(s).replace(/[\s._-]+/g, '')]
+  const mine = [...label.replace(/[\s._-]+/g, '')]
+  const own = letters(label)
+  const theirs = clash.map(letters)
+  const at = own.findIndex((c, i) => i > 0 && theirs.every((other) => other[i] !== c))
+  return at < 0 ? plain : mine[0]! + mine[at]!
+}
+
+/** A lane's machine, after its title, as the Projects sidebar draws machines: two letters in its colour, its name the tooltip. */
+function MachineChip({ there, labels }: { there: There; labels: readonly string[] }) {
+  const style = there.colour ? { color: `var(--superego-machine-${there.colour})` } : undefined
+  return (
+    <Tooltip content={there.label} side="top">
+      <span className="lead-board__machine" role="img" aria-label={there.label} data-machine={there.daemon} style={style}>{initials(there.label, labels)}</span>
+    </Tooltip>
+  )
 }
 
 /** Numbered options; the one picked, marked while it waits to be sent. `inline`: in a line, where none says more. */
@@ -159,7 +205,7 @@ const ClockMark = () => (
 function NodeMark({ mark }: { mark: Mark | 'now' | 'more' }) {
   if (mark === 'scheduled') return <ClockMark />
   const shape = mark === 'now' ? 'working' : mark === 'asks' || mark === 'gate' ? 'question' : mark === 'ready' ? 'done'
-    : mark === 'failed' ? 'error' : mark === 'dropped' || mark === 'archived' ? 'idle'
+    : mark === 'failed' ? 'error' : mark === 'dropped' || mark === 'archived' || mark === 'away' ? 'idle'
     : mark === 'done' || mark === 'decided' ? 'landed'
     : mark === 'planned' || mark === 'queued' || mark === 'more' ? 'queued' : mark
   return <Glyph shape={shape} className={`lead-board__mark--${mark}`} />
@@ -176,6 +222,7 @@ const KEYS: [string, string][] = [
   ['n N', 'Next and previous open question'],
   ['space', 'Open a landed wave or the lanes folded past the last track; inspect a lane (report, held note, files)'],
   ['c', 'Drop the held follow-up note on the selected lane'],
+  ['l', 'Land a lane on another machine that’s done: its branch onto main here'],
   ['s', 'Stop a working or stalled lane'],
   ['a', 'Archive a finished lane'],
   ['d', 'Dismiss an answered decision or a landed report'],
@@ -222,8 +269,16 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const dispatch = useDispatch()
   const { select } = useSelection()
   const all = useThreads(machine.id)
+  const everywhere = useAllThreads()
+  const machines = useMachines()
+  const labels = useMemo(() => machines.map((m) => m.label), [machines])
   const mine = useValue<Board>(machine, BOARD, { scope: thread.id }) ?? undefined
-  const children = useMemo(() => (all ?? []).filter((t) => t.parent === thread.id && !t.archived).sort((a, b) => a.createdAt - b.createdAt), [all, thread.id])
+  const local = useMemo(() => (all ?? []).filter((t) => t.parent === thread.id && !t.archived).sort((a, b) => a.createdAt - b.createdAt), [all, thread.id])
+  // Its lanes on other machines, as this window sees them there: threads started for it (`parentAt`, by this machine's daemon id).
+  const self = machine.machine?.id
+  const seen = useMemo(() => machines.filter((m) => m.id !== machine.id && m.machine).flatMap((on) => (everywhere[on.id] ?? [])
+    .filter((t) => self && t.parentAt?.machine === self && t.parentAt.thread === thread.id && !t.archived)
+    .map((info) => ({ on, info }))), [machines, everywhere, self, machine.id, thread.id])
   const reports = mine?.reports ?? []
   const decisions = mine?.decisions ?? []
   // The plan read tolerantly, as the daemon reads it: one of a shape it doesn't know (an older daemon's) is none, said.
@@ -235,18 +290,57 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const queued = mine?.queued ?? []
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(t) }, [])
-  const changed = [...children.map((c) => `${c.id}:${c.activeAt}:${c.status.state}`), ...reports.map((r) => `${r.id}:${r.at}`)].join(',')
-  const { data } = useMethod<Lane[]>(machine.id, LANES, { id: thread.id },
+  // Landed from the board (Land): its lane read again, its branch now merged.
+  const [landedAt, setLandedAt] = useState(0)
+  const unreachable = useMemo(() => mine?.unreachable ?? {}, [mine?.unreachable])
+  const changed = [
+    ...Object.keys(unreachable),
+    ...local.map((c) => `${c.id}:${c.activeAt}:${c.status.state}`), ...seen.map(({ on, info }) => `${on.id}/${info.id}:${info.activeAt}:${info.status.state}`),
+    ...machines.map((m) => `${m.id}:${m.state}`), ...reports.map((r) => `${r.id}:${r.at}`), landedAt,
+  ].join(',')
+  const { data, error: unread } = useMethod<Lane[]>(machine.id, LANES, { id: thread.id },
     { enabled: machine.state === 'connected' && has(machine, 'ext:lead'), refresh: changed })
+  useEffect(() => { if (unread) console.error("lead: reading the board's lanes failed:", unread) }, [unread])
   const lanes = useMemo(() => Object.fromEntries((data ?? []).map((d) => [d.id, d])), [data])
+  /**
+   * Every lane: here, then on other machines, each as this window sees it there, joined with what the lead's machine
+   * reads of it (`lead.lanes`): a lane there the window doesn't see (its machine not reached from here) is drawn by
+   * that. Away (muted, since when): its machine out of reach from here or from the lead's.
+   */
+  const children = useMemo((): Child[] => {
+    const there = new Map<string, Child>()
+    const at = (on: MachineEntry | undefined, daemon: string, label: string) => ({ daemon, label: on?.label ?? label, ...(on?.colour ? { colour: on.colour } : {}) })
+    for (const { on, info } of [...seen].sort((a, b) => a.info.createdAt - b.info.createdAt)) {
+      const key = remoteKey(on.machine!.id, info.id)
+      const daemon = on.machine!.id
+      const since = unreachable[daemon]
+      there.set(key, {
+        key, id: info.id, title: info.title, on, info,
+        remote: { ...at(on, daemon, on.label), away: on.state !== 'connected' || since !== undefined, ...(since !== undefined ? { since } : {}) },
+      })
+    }
+    for (const lane of data ?? []) {
+      const r = lane.remote
+      if (!r) continue
+      const before = there.get(lane.id)
+      const on = before?.on ?? machines.find((m) => m.machine?.id === r.machine)
+      const since = unreachable[r.machine]
+      const away = since !== undefined || Boolean(r.unread) || on?.state !== 'connected'
+      there.set(lane.id, {
+        key: lane.id, id: r.thread, title: before?.title ?? r.title, ...(on ? { on } : {}), ...(before?.info ? { info: before.info } : {}),
+        remote: { ...at(on, r.machine, r.label), away, ...(since !== undefined ? { since } : {}) },
+      })
+    }
+    return [...local.map((t): Child => ({ key: t.id, id: t.id, title: t.title, on: machine, info: t })), ...there.values()]
+  }, [local, seen, data, machines, machine, unreachable])
 
   // What each lane waits on, as its Watch says.
   const [waits, setWaits] = useState<Record<string, Ask>>({})
-  const onWait = useMemo(() => (child: string, ask: Ask | undefined) => setWaits((w) => {
-    if (w[child] === ask) return w
+  const onWait = useMemo(() => (lane: string, ask: Ask | undefined) => setWaits((w) => {
+    if (w[lane] === ask) return w
     const next = { ...w }
-    if (ask) next[child] = ask
-    else delete next[child]
+    if (ask) next[lane] = ask
+    else delete next[lane]
     return next
   }), [])
 
@@ -285,14 +379,17 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   useEffect(() => () => flush(pendingRef.current), [])
 
   // ── The graph ───────────────────────────────────────────────────────────────────────────────────────────────────────
-  const childOf = useMemo(() => new Map(children.map((c) => [c.id, c])), [children])
+  const childOf = useMemo(() => new Map(children.map((c) => [c.key, c])), [children])
   const reportOf = useMemo(() => new Map(reports.map((r) => [r.id, r])), [reports])
   const live: LiveLane[] = children.map((c) => ({
-    id: c.id, title: c.title,
-    state: waits[c.id] ? 'asks' : mine?.stalled[c.id] ? 'stalled' : c.status.state === 'error' ? 'failed' : working(c) ? 'working' : 'ready',
-    work: lanes[c.id]?.work ?? reportOf.get(c.id)?.work ?? null,
-    merged: lanes[c.id]?.merged ?? reportOf.get(c.id)?.merged ?? null,
+    id: c.key, title: c.title,
+    state: c.remote?.away || !c.info ? 'away' : waits[c.key] ? 'asks' : mine?.stalled[c.key] ? 'stalled' : c.info.status.state === 'error' ? 'failed' : working(c.info) ? 'working' : 'ready',
+    work: lanes[c.key]?.work ?? reportOf.get(c.key)?.work ?? null,
+    merged: lanes[c.key]?.merged ?? reportOf.get(c.key)?.merged ?? null,
   }))
+  /** What a lane is doing (its tool call), and what its branch changed: the lead's tick's for a lane here, read there for one there. */
+  const callOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.activity : activity[c.key]
+  const changesOf = (c: Child) => c.remote ? lanes[c.key]?.remote?.changes : mine?.changes[c.key]
   const moreOpen = folded['more'] === false
   const graph = graphOf({ plan, known: mine?.known ?? {}, live, reports, queued, decisions }, { more: moreOpen })
   const answered = decisions.filter((d) => d.answer)
@@ -311,7 +408,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     if (item?.kind === 'loose') return { kind: 'decision', decision: item.decision }
     const node = nodeOf(item)
     const child = childFor(node)
-    if (child && waits[child.id]) return { kind: 'question', child, ask: waits[child.id]! }
+    if (child && waits[child.key]) return { kind: 'question', child, ask: waits[child.key]! }
     return node?.decision ? { kind: 'decision', decision: node.decision } : undefined
   }
 
@@ -346,23 +443,34 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   // ── Doing things ────────────────────────────────────────────────────────────────────────────────────────────────────
   const on = { machine: machine.id }
-  /** Run an action; one that fails says so at the top of the board. */
-  const act = (id: string, params: Record<string, unknown>) => {
-    dispatch(id, params, on).then(() => setTrouble(undefined), (error: Error) => {
+  /** Run an action (on the lead's machine, unless `where`); one that fails says so at the top of the board. */
+  const act = (id: string, params: Record<string, unknown>, where = on) => {
+    dispatch(id, params, where).then(() => setTrouble(undefined), (error: Error) => {
       console.error(`lead: ${id} failed:`, error)
       setTrouble(error.message)
     })
   }
-  /** Open a thread in full, as a thread link does; `beside`: read-only in a pane, as a ⌘-click on one does. */
-  const open = (id: string, beside = false) => beside
-    ? act('pane.open', { thread: thread.id, kind: 'thread', params: { thread: id } })
-    : select({ machine: machine.id, thread: id })
-
+  /**
+   * Open a lane's thread (by its key) in full, on its machine, as a thread link does; `beside`: read-only in a pane, as
+   * a ⌘-click on one does. A lane on a machine this window doesn't reach can't be: said.
+   */
+  const open = (key: string, beside = false) => {
+    const c = childOf.get(key)
+    const id = c?.id ?? key
+    if (c?.remote && !c.on) {
+      setTrouble(`${c.title} runs on ${c.remote.label}, which this window doesn't reach`)
+      return
+    }
+    if (beside) act('pane.open', { thread: thread.id, kind: 'thread', params: c?.remote ? { thread: id, machine: c.remote.daemon } : { thread: id } })
+    else select({ machine: c?.on?.id ?? machine.id, thread: id })
+  }
+  /** A lane named in a decision: by its key, its id (one here), or its title. */
+  const named = (name: string) => children.find((c) => c.key === name || same(c.title, name))
   const threadOf = (item: Item | undefined): string | undefined => {
     if (!item) return undefined
     if (item.kind === 'loose' || item.kind === 'answered') {
       const first = item.decision.about[0]
-      return first && (children.find((c) => c.id === first || same(c.title, first))?.id ?? reports.find((r) => r.id === first || same(r.title, first))?.id)
+      return first && (named(first)?.key ?? reports.find((r) => r.id === first || same(r.title, first))?.id)
     }
     return nodeOf(item)?.thread
   }
@@ -377,7 +485,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const { child, ask } = asking
       send = async () => {
         await (option !== undefined && ask.pick ? ask.pick(option) : ask.reply.send(text))
-        await dispatch('lead.relay', { id: thread.id, lane: child.id, question: lineOf(ask), text }, on)
+        await dispatch('lead.relay', { id: thread.id, lane: child.id, question: lineOf(ask), text, ...(child.remote ? { there: child.remote.daemon } : {}) }, on)
       }
     }
     if (pending && pending.key !== item.key) flush(pending)
@@ -389,14 +497,16 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
    * Where a question on the board was asked, to show it in context: a lane's own question in that lane; a decision
    * about a lane that has a thread in that lane; else (a gate, a lane not started, nothing) where the lead asked it.
    */
-  const contextOf = (item: Item | undefined): { thread: string; call?: string; ask?: string } | undefined => {
+  const contextOf = (item: Item | undefined): { machine: string; thread: string; call?: string; ask?: string } | undefined => {
     const asking = askingOf(item)
     if (!asking) return undefined
-    if (asking.kind === 'question') return { thread: asking.child.id, ask: asking.ask.id }
+    if (asking.kind === 'question') return { machine: asking.child.on?.id ?? machine.id, thread: asking.child.id, ask: asking.ask.id }
     const node = nodeOf(item)
     const lane = node ? (node.kind === 'gate' ? undefined : node.thread) : threadOf(item)
-    if (lane) return { thread: lane }
-    return { thread: thread.id, ...(asking.decision.call ? { call: asking.decision.call } : {}) }
+    const c = lane ? childOf.get(lane) : undefined
+    if (c?.on) return { machine: c.on.id, thread: c.id }
+    if (lane && !c) return { machine: machine.id, thread: lane }
+    return { machine: machine.id, thread: thread.id, ...(asking.decision.call ? { call: asking.decision.call } : {}) }
   }
   /**
    * Mention a question in the lead's message box (`@decision:<id>`, `@lane-ask:<lane>`), given the keyboard: for the user
@@ -405,14 +515,15 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const mention = (item: Item | undefined) => {
     const asking = askingOf(item)
     if (!asking) return
+    // A lane there's by its machine's name and its id, as `thread:` links name one.
     insertInComposer({ machine: machine.id, thread: thread.id }, asking.kind === 'question'
-      ? mentionRef(MENTION.laneAsk, asking.child.id)
+      ? mentionRef(MENTION.laneAsk, asking.child.remote ? `${asking.child.remote.label}/${asking.child.id}` : asking.child.id)
       : mentionRef(MENTION.decision, asking.decision.id))
   }
-  /** Show a question in its thread, selected in the window, scrolled to it. */
+  /** Show a question in its thread (on its machine), selected in the window, scrolled to it. */
   const showContext = (item: Item | undefined) => {
     const at = contextOf(item)
-    if (at) act('thread.select', { machine: machine.id, ...at })
+    if (at) act('thread.select', at)
   }
 
   const optionsOf = (item: Item | undefined): readonly Option[] => {
@@ -423,18 +534,20 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const dismiss = (item: Item | undefined) => {
     const node = nodeOf(item)
     if (item?.kind === 'answered') act('lead.dismiss', { id: thread.id, decision: item.decision.id })
-    else if (node?.report && !(childFor(node) && working(childFor(node)!))) act('lead.dismiss', { id: thread.id, lane: node.report.id })
+    else if (node?.report && !(childFor(node)?.info && working(childFor(node)!.info!))) act('lead.dismiss', { id: thread.id, lane: node.report.id })
   }
 
-  const dropNote = (childId: string) => {
-    if (held[childId]) act('lead.dropNote', { id: thread.id, lane: childId })
+  const dropNote = (lane: string) => {
+    if (held[lane]) act('lead.dropNote', { id: thread.id, lane })
   }
 
-  const stopLane = (child: ThreadInfo | undefined) => {
-    if (child && working(child)) act('thread.stop', { thread: child.id })
+  /** Where an action on a lane's thread goes: its own machine. */
+  const onIts = (child: Child) => ({ machine: child.on?.id ?? machine.id })
+  const stopLane = (child: Child | undefined) => {
+    if (child?.info && !child.remote?.away && working(child.info)) act('thread.stop', { thread: child.id }, onIts(child))
   }
 
-  const clearable = Boolean(plan) || decisions.some((d) => d.answer) || reports.some((r) => !children.some((c) => c.id === r.id && working(c)))
+  const clearable = Boolean(plan) || decisions.some((d) => d.answer) || reports.some((r) => !children.some((c) => c.key === r.id && c.info && working(c.info)))
   /** Clear everything: the plan, settled reports and answered decisions. */
   const clear = () => { if (clearable) act('lead.clear', { id: thread.id }) }
   /** What Clear landed takes off: lanes landed, done or dropped (a passed gate is landed), drawn or folded. */
@@ -447,8 +560,30 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     })
   }
 
-  const archive = (child: ThreadInfo | undefined) => {
-    if (child && settled(child)) act('thread.archive', { thread: child.id })
+  const archive = (child: Child | undefined) => {
+    if (child?.info && !child.remote?.away && settled(child.info)) act('thread.archive', { thread: child.id }, onIts(child))
+  }
+
+  /** Whether a lane is on another machine, done, with work there to land: Land lands it (lane_land's path). */
+  const landable = (node: Node | undefined, child: Child | undefined) =>
+    Boolean(node?.toLand && child?.remote && !child.remote.away && child.info && settled(child.info))
+  const [landing, setLanding] = useState<string>()
+  const land = (item: Item | undefined) => {
+    const node = nodeOf(item)
+    const child = childFor(node)
+    if (!item || !landable(node, child) || landing) return
+    setLanding(item.key)
+    dispatch('lead.land', { id: thread.id, lane: child!.id, there: child!.remote!.daemon }, on).then((result) => {
+      const landed = result as Landed
+      // Sent back to rebase: said on its row, as the lead is told.
+      setFailed(({ [item.key]: _, ...rest }) => landed.landed ? rest : { ...rest, [item.key]: landed.text })
+    }, (error: Error) => {
+      console.error('lead: landing failed:', error)
+      setFailed((f) => ({ ...f, [item.key]: error.message }))
+    }).finally(() => {
+      setLanding(undefined)
+      setLandedAt(Date.now())
+    })
   }
 
   /** Fold or unfold what folds (a landed wave, the lanes past the last track, Answered); else inspect the lane. */
@@ -491,7 +626,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const next = k === 'n' ? asking.find((o) => items.indexOf(o) > i) ?? asking[0] : asking.findLast((o) => items.indexOf(o) < i) ?? asking.at(-1)
       if (next) setCursor(next.key)
     } else if (k === ' ') toggle(at)
-    else if (k === 'c') { if (child) dropNote(child.id) }
+    else if (k === 'c') { if (child) dropNote(child.key) }
+    else if (k === 'l') land(at)
     else if (k === 's') stopLane(child)
     else if (k === 'X' || (k === 'x' && e.shiftKey)) clear()
     else if (k === 'x') clearLanded()
@@ -510,7 +646,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   // ── Drawing ─────────────────────────────────────────────────────────────────────────────────────────────────────────
   const ref = (aboutRef: string) => {
-    const t = children.find((c) => c.id === aboutRef || same(c.title, aboutRef)) ?? reports.find((r) => r.id === aboutRef || same(r.title, aboutRef))
+    const c = named(aboutRef)
+    if (c) return c.on ? <ThreadRef key={aboutRef} machine={c.on.id} id={c.id} /> : <span key={aboutRef}>{c.title}</span>
+    const t = reports.find((r) => r.id === aboutRef || same(r.title, aboutRef))
     return t ? <ThreadRef key={aboutRef} machine={machine.id} id={t.id} /> : <span key={aboutRef}>{aboutRef}</span>
   }
   const reply = (item: Item) => replying === item.key && (
@@ -548,10 +686,10 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </>
   }
 
-  const heldBadge = (childId: string, note: HeldNote | undefined) => note && (
+  const heldBadge = (lane: string, note: HeldNote | undefined) => note && (
     <span className="lead-board__held" title={note.text}>
       {note.count === 1 ? '1 note held' : `${note.count} notes held`}
-      <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); dropNote(childId) }} title="Drop held note (c)">Drop</button>
+      <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); dropNote(lane) }} title="Drop held note (c)">Drop</button>
     </span>
   )
 
@@ -584,10 +722,16 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const dot = (key: string, track: number, mark: Mark | 'now' | 'more') => (
     <span className="lead-board__dot" data-node={key} data-ring={RING[mark]} style={{ left: col(track) - 7, '--r': `${RING[mark]}px` } as CSSProperties}><NodeMark mark={mark} /></span>
   )
-  const titleOf = (node: Node) => node.thread
-    ? <a href={`thread:${node.thread}`} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (⌘-click: beside, read-only)`}
-        onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, e.metaKey || e.ctrlKey) }}>{node.title}</a>
-    : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
+  /** Its title, a link to its thread (on its machine), and the machine's chip after it for a lane on another. */
+  const titleOf = (node: Node) => {
+    const there = childFor(node)?.remote
+    const href = there ? `thread:${there.label}/${childFor(node)!.id}` : `thread:${node.thread}`
+    const title = node.thread
+      ? <a href={href} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (⌘-click: beside, read-only)`}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, e.metaKey || e.ctrlKey) }}>{node.title}</a>
+      : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
+    return there ? <span className="lead-board__named">{title}<MachineChip there={there} labels={labels} /></span> : title
+  }
   /** The last answered decision about a lane, in a line under it. */
   const decided = (node: Node) => node.decided?.answer && (
     <div className="lead-board__l2 lead-board__decided">
@@ -612,9 +756,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const { node } = row
     const child = childFor(node)
     const asking = askingOf(item)
-    const note = child ? held[child.id] : undefined
-    const changes = (child ? mine?.changes[child.id] : undefined) ?? node.report?.changes
-    const problem = mine?.problems[node.ref]
+    const note = child ? held[child.key] : undefined
+    const changes = (child ? changesOf(child) : undefined) ?? node.report?.changes
+    const problem = mine?.problems[node.ref] ?? (child?.remote ? lanes[child.key]?.remote?.problem : undefined)
     const past = node.state === 'landed' || node.state === 'done' || node.state === 'dropped' || node.state === 'archived'
     const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || (past && node.state !== 'landed')
     const cls = `${asking ? 'is-ask' : node.state === 'working' ? 'is-live' : past ? 'is-past' : quiet ? 'is-plan' : ''}`
@@ -624,7 +768,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const chip = asking.kind === 'question' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
       const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
       return rowOf(item, row, cls, <>
-        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.id ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span>{waveLabel(node.wave)}</div>
+        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span>{waveLabel(node.wave)}</div>
         {question(item, asking, aside && `${aside}.`)}
         {decided(node)}{extra}
         {inspectBlock(item.key, note, changes)}
@@ -640,11 +784,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {changes?.files.length ? <Changed changes={changes} /> : null}
           {waveLabel(node.wave)}
         </div>
-        {child && (
-          <Doing machine={machine} lane={child.id} call={stall?.activity ?? activity[child.id]} prefix={stall ? 'in ' : undefined}
-            otherwise={factsOf<Worktree>(child, 'worktrees')?.branch} className={`lead-board__l2${stall ? ' is-stalled' : ''}`}>
-            {heldBadge(child.id, note)}
-            <span className="lead-board__ago" title="Since its last step">{ago(now - child.activeAt)}</span>
+        {child?.on && child.info && (
+          <Doing machine={child.on} lane={child.id} call={stall?.activity ?? callOf(child)} prefix={stall ? 'in ' : undefined}
+            otherwise={factsOf<Worktree>(child.info, 'worktrees')?.branch} className={`lead-board__l2${stall ? ' is-stalled' : ''}`}>
+            {heldBadge(child.key, note)}
+            <span className="lead-board__ago" title="Since its last step">{ago(now - child.info.activeAt)}</span>
           </Doing>
         )}
         {decided(node)}{extra}
@@ -658,22 +802,38 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
           {waveLabel(node.wave)}
         </div>
-        {(child?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.status.msg ?? node.report?.answer ?? '')}</div>}
+        {(child?.info?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.info?.status.msg ?? node.report?.answer ?? '')}</div>}
         {decided(node)}{extra}
       </>, node.mark)
     }
+    if (node.state === 'away') {
+      const there = child?.remote
+      const since = there?.since ? ` since ${clock(there.since, now)}` : ''
+      return rowOf(item, row, `${cls} is-away`, <>
+        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}{waveLabel(node.wave)}</div>
+        <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · unreachable{since}</span></div>
+        {decided(node)}{extra}
+        {inspectBlock(item.key, note, changes)}
+      </>, node.mark)
+    }
     if (node.state === 'ready') {
-      const said = child ? node.report?.answer ?? lanes[child.id]?.answer ?? undefined : undefined
+      const said = child ? node.report?.answer ?? lanes[child.key]?.answer ?? undefined : undefined
+      const toLand = landable(node, child)
       return rowOf(item, row, cls, <>
         <div className="lead-board__l1">
           {titleOf(node)}
+          {toLand && (
+            <button type="button" className="lead-board__inlinebtn lead-board__land" disabled={landing === item.key} title="Land its branch on main here (l)"
+              onClick={(e) => { e.stopPropagation(); setCursor(item.key); land(item) }}>{landing === item.key ? 'Landing…' : 'Land'}</button>
+          )}
           <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
           {waveLabel(node.wave)}
         </div>
-        {child && <Doing machine={machine} lane={child.id} quiet className="lead-board__l2" />}
+        {child?.on && <Doing machine={child.on} lane={child.id} quiet className="lead-board__l2" />}
         <div className="lead-board__l2">
-          <span>{node.toLand ? 'done, not merged' : 'done'}{child ? ` · ${ago(now - child.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+          <span>{toLand ? 'done, to land' : node.toLand ? 'done, not merged' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
         </div>
+        {sending(item)}
         {said && !opened[item.key] && <div className="lead-board__said superego-selectable"><Markdown text={said} compact lines={1} /></div>}
         {decided(node)}{extra}
         {inspectBlock(item.key, undefined, changes, said)}
@@ -686,7 +846,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {titleOf(node)}
           {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
           {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
-          {child && settled(child) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
+          {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
           {waveLabel(node.wave)}
         </div>
         {(node.state !== 'landed' || report || changes?.files.length) && (
@@ -792,7 +952,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const toLand = nodes.filter((n) => n.toLand).length
   const queuedCount = nodes.filter((n) => n.state === 'queued').length
   const needing = needs.length + stalls.length
-  const watches = children.map((c) => <Watch key={c.id} machine={machine} child={c.id} onChange={onWait} />)
+  const watches = children.map((c) => c.on && c.info && !c.remote?.away && <Watch key={c.key} machine={c.on} child={c.id} lane={c.key} onChange={onWait} />)
   const drawn = Boolean(plan || graph.rows.length > 1 || graph.loose.length || answered.length)
   if (!drawn) return <>{watches}<PaneMessage>No lanes yet.</PaneMessage></>
 
@@ -987,6 +1147,15 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
         .lead-board__title.is-link { color: var(--superego-link); cursor: pointer; }
         .lead-board__title.is-missing { color: var(--superego-faint); }
+        .lead-board__named { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+        .lead-board__named > .lead-board__title { flex: 0 1 auto; }
+        /* A lane's machine: two letters in its colour, as the Projects sidebar's chips. */
+        .lead-board__machine { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 16px; padding: 0 3px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: .02em; color: var(--superego-muted); background: color-mix(in srgb, currentColor 14%, transparent); cursor: default; }
+        .lead-board__row.is-away > * { opacity: .6; }
+        .lead-board__row.is-away .lead-board__title.is-link { color: var(--superego-muted); }
+        .lead-board .lead-board__mark--away { color: var(--superego-faint); }
+        .lead-board__inlinebtn.lead-board__land { color: var(--superego-accent); font-weight: 600; }
+        .lead-board__inlinebtn.lead-board__land:disabled { opacity: .6; cursor: default; }
         .lead-board__row.is-past .lead-board__title:not(.is-link), .lead-board__row.is-plan .lead-board__title:not(.is-link) { color: var(--superego-muted); }
         .lead-board__row.is-live .lead-board__title, .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
         .lead-board__wave { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); width: 36px; flex: none; text-align: right; }
