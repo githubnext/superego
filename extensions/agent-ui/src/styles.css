@@ -11,3 +11,5 @@
 
 /* The `ui` pane: a column that scrolls, the blocks at the pane's width (a whole screen on a phone). */
 .agent-ui-pane { flex: 1; min-height: 0; overflow-y: auto; padding: var(--superego-space-4); }
+/* Answered elsewhere (a lead's board): where, linked, and what. */
+.agent-ui-asked__from { margin-top: var(--superego-space-1); }

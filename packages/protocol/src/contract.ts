@@ -242,11 +242,14 @@ import type { ExtensionAbout } from './app.ts'
  * `machines.git.fetch` fetches into a ref of each fetch's own.
  * 5.68: `choiceKeys(n)` (`superego/ui`): the key that picks the nth of what's offered (⌃n on macOS, Alt+n elsewhere),
  * for `keyLabel`; off macOS an app's own ⌃ shortcut gives way to a `mod` one on the same key.
+ * 5.69: an ask `aside` (`Ask.aside`: its card answers it, the composer stays the thread's), and where an ask was
+ * answered when that was elsewhere (`AnsweredFrom`: `Ask.pick(index, from)`, `Ask.reply.send(text, from)`), for its
+ * thread to say so.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.68.0'
+export const EXTENSION_API = '5.69.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

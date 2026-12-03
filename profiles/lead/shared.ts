@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.66', title: 'Lead',
+  name: 'lead', api: '^5.69', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -60,13 +60,22 @@ export type Option = { label: string; description?: string }
 
 /**
  * A decision the lead put on the board (board_ask) for the user: the question, its options, the lanes it's about (ids
- * or titles), the lead's tool call that asked it (`call`: shown in context, in the lead's thread), and its answer once
- * given: by the user on the board, or by the lead closing it (board_close).
+ * or titles), the lead's tool call that asked it (`call`), and its answer once given: by the user (`on` the board, or
+ * on its card in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close).
  */
 export type Decision = {
   id: string; question: string; options: Option[]; about: string[]; at: number; call?: string
-  answer?: { text: string; at: number; by: 'user' | 'lead' }
+  answer?: { text: string; at: number; by: 'user' | 'lead'; on?: AnsweredOn }
 }
+
+/** Where the user answered a decision: on the board, or on its card in the lead's thread. */
+export type AnsweredOn = 'board' | 'thread'
+
+/**
+ * An open decision as an ask of the lead's thread (`Ask.id`): its card at the end of the thread, beside the
+ * conversation (`aside`), the same decision the board draws.
+ */
+export const decisionAsk = (id: string) => `decision:${id}`
 
 /**
  * What a lane in the plan is: a lane's work (a thread, the default), a gate (it waits on the user's OK: a decision

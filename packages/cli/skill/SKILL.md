@@ -73,7 +73,8 @@ Read only what the task needs: `superego --skill <topic>`, or `<topic>.md` besid
 | `daemon` | a daemon half: actions, methods, live values, shortcuts, blocked status, reaching threads, [watching tool calls](daemon.md#watching-tool-calls) |
 | `services` | using the bundled extensions from yours: [Processes](services.md#processes) (dev servers, long runs), [Worktrees](services.md#worktrees) (a thread's worktree, merged or not) |
 | `ui` | a UI half: panes, slots ([a sidebar mark](ui.md#a-mark-in-the-sidebar)), tool rows, [reading threads](window.md#reading-threads) (a board) |
-| `window` | placing views, spaces, [data-only views](window.md#data-only-views) (blocks, no UI code), [asking the user](window.md#asking-the-user), the pane mat, links, window events |
+| `window` | placing views, spaces, [data-only views](window.md#data-only-views) (blocks, no UI code), the pane mat, links, window events |
+| `asks` | asking the user in a thread (a question, a permission), [another thread's asks](asks.md#another-threads-asks) (a board answering them) |
 | `lifecycle` | teardown, [a thread's hooks](lifecycle.md#a-threads-life) (`starting`, `archived`, …), versions |
 | `machines` | other machines from a daemon half: a thread there for one here (`parentAt`), its activity, git between the checkouts (`machines.git`), testing with two daemons |
 | `profiles` | `profile.ts`: model, prompt, extensions, panes, allowing, `extends`, when changes apply |

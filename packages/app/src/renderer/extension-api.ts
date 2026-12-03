@@ -487,6 +487,9 @@ export type PaneSuggestion = {
  * them (shown on its card) that ⏎ picks. Any can be answered by a click, in a window or on a phone. A failed answer
  * (`pick` or `reply.send` rejecting) is said on its card and the line. Answered, it's gone from `useAsks`: what stays in
  * the transcript is the extension's to draw (a tool call's row, with `Question`), if anything.
+ *
+ * (API ^5.69) One that's `aside` doesn't hold the composer; and one answered from elsewhere (another thread's board, by
+ * `useThreadAsks`) is told where (`AnsweredFrom`), for the thread to say so once it's answered.
  */
 export type Ask = {
   /** Its id, unique among the thread's asks: its card's `data-ask`. */
@@ -495,6 +498,12 @@ export type Ask = {
   at: number
   /** A question (the default) or a permission asked for: the word and glyph its card leads with. */
   kind?: 'question' | 'permission'
+  /**
+   * (API ^5.69) Beside the conversation rather than holding it: something the thread asks the user while it goes on (a
+   * lead's decision on its board). Drawn with the others, its card answered by its options, but the composer stays the
+   * thread's: what's typed there is a message, not its answer, and the line above the composer passes it by.
+   */
+  aside?: boolean
   /** What leads up to it, above the question: Markdown (a string), or drawn (a plan). */
   context?: ReactNode
   /**
@@ -513,15 +522,25 @@ export type Ask = {
    * reach, nearest the box.
    */
   safe?: number
-  /** Answer with `options[index]`: picked on its card, by ⌃1–⌃9 or ↑/↓ ⏎. Rejects with why it couldn't. */
-  pick?(index: number): Promise<unknown>
+  /**
+   * Answer with `options[index]`: picked on its card, by ⌃1–⌃9 or ↑/↓ ⏎; `from`, where, when that's elsewhere (API
+   * ^5.69). Rejects with why it couldn't.
+   */
+  pick?(index: number, from?: AnsweredFrom): Promise<unknown>
   /**
    * An answer in words: what's typed in the composer while it's the one the composer answers, with this placeholder
    * ("Or answer in your own words…", "Or tell the agent what to do instead…"). Rejects with why it couldn't (what's
    * typed stays).
    */
-  reply: { placeholder: string; send(text: string): Promise<unknown> }
+  reply: { placeholder: string; send(text: string, from?: AnsweredFrom): Promise<unknown> }
 }
+
+/**
+ * (API ^5.69) Where an ask was answered, when that wasn't in its own thread (its card, the composer): `where` finishes
+ * "Answered …", in Markdown, with a link back where there's one ("on [the board](thread:<id>)"). Its owner keeps it with
+ * the answer, so the thread shows where it was answered ("Answered on the board: Hold").
+ */
+export type AnsweredFrom = { where: string }
 
 /**
  * An answer an ask offers. `deliberate`: one to pick on purpose only (Always allow …), by its ⌃ key or a click: ↑/↓

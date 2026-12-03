@@ -91,6 +91,12 @@ export class AskBoard {
   /** Every ask waiting, oldest first. */
   get list(): readonly Held[] { return this.sorted }
 
+  /** The ones that hold the composer (not `aside`), oldest first: the first is the one it answers. */
+  get holding(): readonly Held[] { return this.sorted.filter((ask) => !ask.aside) }
+
+  /** The ask the composer answers: the oldest not `aside`. */
+  get answered(): Held | undefined { return this.sorted.find((ask) => !ask.aside) }
+
   setHighlight(key: string, index: number | undefined) {
     if (index === undefined ? this.highlight?.key !== key : this.highlight?.key === key && this.highlight.index === index) return
     this.highlight = index === undefined ? undefined : { key, index }
@@ -174,10 +180,11 @@ export function AskCards({ keys = true }: { keys?: boolean } = {}) {
   const board = useBoard()
   if (!board?.list.length) return null
   const { list } = board
+  const answered = board.answered
   return (
     <div className="asks">
       {list.map((ask, index) => (
-        <AskCard key={ask.key} board={board} ask={ask} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} answers={keys && index === 0} />
+        <AskCard key={ask.key} board={board} ask={ask} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} answers={keys && ask === answered} />
       ))}
     </div>
   )
@@ -268,12 +275,15 @@ function revealAsk(from: Element | null, id: string) {
 }
 
 // ── Above the composer ────────────────────────────────────────────────────────────────────────────────────────────
-/** While anything waits: "Answering: <what>", "1 of 3" when more wait, holding the composer for the oldest. */
+/**
+ * While anything waits: "Answering: <what>", "1 of 3" when more wait, holding the composer for the oldest. An `aside`
+ * ask is passed by: the composer stays the thread's.
+ */
 export function Answering() {
   const board = useBoard()
-  const first = board?.list[0]
+  const first = board?.answered
   if (!board || !first) return null
-  return <AnsweringOne key={first.key} board={board} ask={first} count={board.list.length} />
+  return <AnsweringOne key={first.key} board={board} ask={first} count={board.holding.length} />
 }
 
 function AnsweringOne({ board, ask, count }: { board: AskBoard; ask: Held; count: number }) {

@@ -32,8 +32,8 @@ type Said = { by: string; id: string; how: string }
 const asking = (name: string, said: Said[], fails?: string) => defineUiExtension({
   name,
   setup(superego) {
-    superego.asks(({ machine }) => (useValue<{ id: string; at: number; always?: boolean }[]>(machine, `${name}.asks`) ?? []).map((a): Ask => ({
-      id: a.id, at: a.at, kind: a.always ? 'permission' : 'question',
+    superego.asks(({ machine }) => (useValue<{ id: string; at: number; always?: boolean; aside?: boolean }[]>(machine, `${name}.asks`) ?? []).map((a): Ask => ({
+      id: a.id, at: a.at, kind: a.always ? 'permission' : 'question', ...(a.aside ? { aside: true } : {}),
       context: `Some context for **${a.id}**.`, question: `${a.id}?`,
       ...(a.always ? { detail: createElement('code', null, 'rm -rf build') } : {}),
       options: a.always ? [{ label: 'Allow' }, { label: 'Deny' }, { label: 'Always allow', deliberate: true }] : [{ label: 'red' }, { label: 'green' }, { label: 'blue' }],
@@ -144,6 +144,29 @@ it('sends one typed answer at a time: what is typed meanwhile comes back, saying
   release()
 })
 
+it("leaves the composer the thread's beside an aside ask: its card answers it, the composer the next", async () => {
+  const said: Said[] = []
+  const machine = await shown({ 'one.asks': [{ id: 'decide', at: 1, aside: true }, { id: 'b', at: 2 }] }, [asking('one', said)])
+  await ui!.until(() => cards().length === 2, 'both drawn')
+  // Its card, in its place, without keys; the line and the keys the next one's.
+  expect(cards().map((c) => c.dataset.ask)).toEqual(['decide', 'b'])
+  expect(cards()[0]!.querySelector('.ask-option__key')!.textContent).toBe('')
+  expect(cards()[1]!.querySelector('.ask-option__key')!.textContent).not.toBe('')
+  expect(line()).toBe('Answering:b?')
+  await ui!.type('.composer textarea', 'purple')
+  await ui!.key('enter')
+  await ui!.until(() => said.length === 1, 'said')
+  expect(said).toEqual([{ by: 'one', id: 'b', how: 'said purple' }])
+  // Answered by its card.
+  option('green', cards()[0])!.click()
+  await ui!.until(() => said.length === 2, 'picked')
+  expect(said[1]).toEqual({ by: 'one', id: 'decide', how: 'pick 1' })
+  // Alone, it holds nothing: no line, the box the thread's.
+  machine.setValue('one.asks', [{ id: 'decide', at: 1, aside: true }])
+  await ui!.until(() => cards().length === 1 && !line(), 'alone')
+  expect(box().placeholder).not.toBe('Or tell one…')
+})
+
 it('goes when its extension stops asking', async () => {
   const machine = await shown({ 'one.asks': [{ id: 'x', at: 1 }] })
   await ui!.until(() => cards().length === 1 && line() !== '', 'the ask')
@@ -194,7 +217,7 @@ it("gives another thread's asks to whatever shows them (useThreadAsks), answered
     setup(superego) {
       superego.asks(({ machine, thread }) => (useValue<{ id: string; at: number }[]>(machine, 'quiz.asks', { scope: thread.id }) ?? []).map((a): Ask => ({
         id: a.id, at: a.at, question: `${a.id}?`, options: [{ label: 'Yes' }, { label: 'No' }],
-        pick: async (index) => { said.push(`${a.id}: pick ${index}`) },
+        pick: async (index, from) => { said.push(`${a.id}: pick ${index}${from ? ` ${from.where}` : ''}`) },
         reply: { placeholder: 'Or say…', send: async (text) => { said.push(`${a.id}: ${text}`) } },
       })))
       // A lead's board: the lane's asks, each a button per option.
@@ -203,7 +226,7 @@ it("gives another thread's asks to whatever shows them (useThreadAsks), answered
         component: ({ machine }) => {
           const asks = useThreadAsks(machine.id, lane.id)
           return createElement('ul', { className: 'lanes' }, asks.map((ask) => createElement('li', { key: ask.id, 'data-ask': ask.id },
-            String(ask.question), ...(ask.options ?? []).map((o, i) => createElement('button', { key: i, onClick: () => void ask.pick?.(i) }, o.label)))))
+            String(ask.question), ...(ask.options ?? []).map((o, i) => createElement('button', { key: i, onClick: () => void ask.pick?.(i, { where: 'on the board' }) }, o.label)))))
         },
       })
     },
@@ -216,7 +239,8 @@ it("gives another thread's asks to whatever shows them (useThreadAsks), answered
   expect([...pane.container.querySelectorAll<HTMLElement>('.lanes li')].map((li) => li.dataset.ask)).toEqual(['merge', 'land'])
   await pane.click('.lanes li[data-ask="land"] button:last-child')
   await ui.until(() => said.length === 1, 'answered')
-  expect(said).toEqual(['land: pick 1'])
+  // Where it was answered, given to its own pick.
+  expect(said).toEqual(['land: pick 1 on the board'])
   machine.setValue('quiz.asks', [{ id: 'merge', at: 1 }], lane.id)
   await ui.until(() => pane.container.querySelectorAll('.lanes li').length === 1, 'gone once answered')
   machine.setValue('quiz.asks', [], lane.id)

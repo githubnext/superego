@@ -39,7 +39,8 @@
 # - `lead`: a thread on Superego's Lead profile at work, its lanes, its board (a gate asking, one not asked yet) and its
 #   question, light and dark (the public site's hero); then seven lanes live at once, at 420px (`lead-board-many`); then
 #   a gate asked at length (a long Markdown question, three long options with long descriptions), at 420px, 520px and
-#   maximized, folded and opened, each at 4× too, checked that nothing spills or is clipped (`lead-gate-*`); then
+#   maximized, folded and opened, each at 4× too, checked that nothing spills or is clipped (`lead-gate-*`), and its
+#   card at the end of the lead's thread, the message box left the lead's, answered there (`lead-gate-card`); then
 #   lanes on other machines (made up): their machines' chips, one at its tests, one to land, one away (`lead-board-remote`).
 # - `picker`: Select element in the Browser pane: the page in pick mode, the element picked in its card, its chip in the composer.
 # - `keptpage`: an editor and a Browser pane's page scrolled partly under the thread kept in view (a still of it, under the thread),

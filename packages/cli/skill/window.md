@@ -1,4 +1,4 @@
-# The window: views, asks, links and events
+# The window: views, links and events
 
 ## Views and the layout
 
@@ -315,72 +315,6 @@ nothing when there's nothing to show. Talking to Ego, a section is a chip its ro
 (at the head of the transcript: `{ machine, thread, empty }`, `empty` meaning no conversation yet, undefined while
 loading). `useHomeAsk()`: `{ ask(text), ref(machine, thread) }`, an ask for Ego's composer from a row's `action`.
 
-## Asking the user
-
-(API ^5.30) `superego.asks(useAsks)`: what your extension waits on the user for in a thread (a question, a permission
-asked for), drawn by the window where the agent's questions are. `useAsks` is a hook, drawn for each thread shown (it
-may use any other: `useValue`, `useDispatch`), returning that thread's asks now (`Ask[]`), or none. Every extension's
-show in full at the end of the thread's transcript, oldest by `at` first ("2 of 3" when more wait), in a window or on
-a phone; above the message box one line says which the composer answers (the oldest) and scrolls to it. Meanwhile
-what's typed there answers it (`reply.send`), ⌃1–⌃9 pick its options, and from an empty box ↑/↓ move a highlight
-through them that ⏎ picks. Any is answered by a click on its card.
-
-| `Ask` | |
-|---|---|
-| `id`, `at` | unique among the thread's asks (its card's `data-ask`); when it was asked, in ms |
-| `kind` | `'question'` (the default) or `'permission'`: the word and glyph its card leads with |
-| `context` | what leads up to it, above the question: Markdown (a string) or drawn |
-| `question` | the question, in bold over the options: Markdown, or drawn (`<>{command}</>` for words that aren't Markdown) |
-| `detail` | under the question, what it's about in full: a command, files, an address, a form (`<Blocks>`) |
-| `line` | what the line above the composer says, in plain words; unset, the question's first line |
-| `options` | `{ label, description?, deliberate? }`, a button each. `deliberate`: on purpose only (Always allow …): its ⌃ key or a click, passed by ↑/↓ |
-| `safe` | the option ↑ from an empty box lands on: the safe answer (Allow, once); unset, the last one ↑/↓ reach |
-| `pick(index)` | answer with an option; reject with why it couldn't, said on its card and the line |
-| `reply` | `{ placeholder, send(text) }`: an answer in words, typed in the composer (`"Or tell the agent what to do instead…"`); rejecting keeps what's typed |
-
-Answered, drop it from what `useAsks` returns: nothing of it stays unless you draw it. To keep it where it was asked
-(a tool call's row), draw `<Question context question detail options picked>`, the same card answered: the option
-picked marked, none pressable, `children` under it (the answer in words). Keep the answering itself the user's: an
-action with `consent: true` ([Actions](daemon.md#actions-methods-and-values)) is refused to the agent and to other extensions. Agent UI's
-questions and forms, Claude Agent's approvals and the browser's site and upload asks are asks.
-
-```tsx
-import { defineUiExtension, useDispatch, useValue, type Ask, type MachineEntry, type ThreadInfo } from 'superego/ui'
-
-type Deploy = { id: string; at: number; target: string }
-
-function useDeploys({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Ask[] {
-  const waiting = useValue<Deploy[]>(machine, 'deploys.waiting', { scope: thread.id }) ?? []
-  const dispatch = useDispatch()
-  const answer = (id: string, answer: string, message?: string) =>
-    dispatch('deploys.answer', { id, answer, ...(message ? { message } : {}) }, { machine: machine.id })
-  return waiting.map((d) => ({
-    id: d.id, at: d.at, kind: 'permission', question: <>Deploy to {d.target}?</>, line: `Deploy to ${d.target}?`,
-    options: [{ label: 'Deploy' }, { label: "Don't" }, { label: 'Always deploy here', deliberate: true }], safe: 0,
-    pick: (index) => answer(d.id, ['once', 'no', 'always'][index]!),
-    reply: { placeholder: 'Or tell the agent what to do instead…', send: (text) => answer(d.id, 'no', text) },
-  }))
-}
-
-export default defineUiExtension({ name: 'deploys', api: '^5.30', setup: (superego) => superego.asks(useDeploys) })
-```
-
-### Another thread's asks
-
-(API ^5.43) `useThreadAsks(machine.id, threadId)` gives what another thread waits on the user for: every extension's asks
-there, oldest first, as its transcript shows them; empty while it waits on nothing. A board of lanes shows each and
-answers it with the ask's own `pick(index)` or `reply.send(text)`, saying why when one rejects. Answered, it's gone.
-
-```tsx
-import { useThreadAsks } from 'superego/ui'
-
-function LaneQuestion({ machine, lane }: { machine: string; lane: string }) {
-  const [ask] = useThreadAsks(machine, lane)
-  if (!ask) return null
-  return <div>{ask.line ?? ask.question}{ask.options?.map((o, i) => <button key={i} onClick={() => void ask.pick?.(i).catch(console.error)}>{o.label}</button>)}</div>
-}
-```
-
 ## Reading threads
 
 The window follows every connected machine's threads live. A profile's UI sees them all.
@@ -393,7 +327,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
 | `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
-| `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](#another-threads-asks) |
+| `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |
 
 None list archived or hidden threads.
 

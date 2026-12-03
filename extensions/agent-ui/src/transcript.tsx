@@ -2,11 +2,11 @@
 // transcript's end then, waiting.tsx), then the question with the answer it got, or the form locked on it. show_ui: its
 // blocks, live for good (what's pressed is the user's next message). open_ui and update_ui: a line that opens the pane
 // again.
-import { Blocks, Question, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
+import { Blocks, Markdown, Question, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
 import { partsOf } from './question.ts'
 import { useReplyToThread } from './reply.ts'
-import { about, KIND, UPDATE, WAITING, type AskDetails, type QuestionDetails, type Spec, type Waiting } from './shared.ts'
+import { about, KIND, UPDATE, WAITING, type AskDetails, type From, type QuestionDetails, type Spec, type Waiting } from './shared.ts'
 
 /** A question as the kit draws it: what leads up to it, and the question itself. */
 const partsAsked = (text: string) => {
@@ -32,9 +32,23 @@ export function Asked({ machine, thread, call, result, live }: ToolCallProps) {
   return (
     <section className="agent-ui-asked">
       <Question {...partsAsked(question.question)} options={question.options} picked={picked < 0 ? undefined : picked}>
-        {picked < 0 && <div className="agent-ui-asked__answer">{answer !== undefined ? <>→ {answer}</> : result.isError ? failure(result.text) : 'Not answered'}</div>}
+        {details?.from && answer !== undefined
+          ? <AnsweredThere from={details.from} answer={answer} />
+          : picked < 0 && <div className="agent-ui-asked__answer">{answer !== undefined ? <>→ {answer}</> : result.isError ? failure(result.text) : 'Not answered'}</div>}
       </Question>
     </section>
+  )
+}
+
+/** Words as Markdown shows them, its marks escaped. */
+const plain = (text: string) => text.replace(/[\\`*_[\]<>#|~]/g, (c) => `\\${c}`)
+
+/** Answered elsewhere: where (its link back), and what, "Answered on the board: Hold". */
+function AnsweredThere({ from, answer }: { from: From; answer?: string }) {
+  return (
+    <div className="agent-ui-asked__answer agent-ui-asked__from">
+      <Markdown text={`Answered ${from.where}${answer !== undefined ? `: ${plain(answer)}` : ''}`} compact />
+    </div>
   )
 }
 
@@ -71,6 +85,7 @@ export function AskedUi(props: ToolCallProps) {
       <section className="agent-ui-blocks is-answered">
         {spec.title && <h3 className="agent-ui-blocks__title">{spec.title}</h3>}
         <Blocks machine={machine} thread={thread} blocks={spec.blocks} host={{ by: 'agent' }} answer={details.answer} {...(spec.submit ? { submitLabel: spec.submit } : {})} />
+        {details.from && <AnsweredThere from={details.from} {...(details.answer.text !== undefined ? { answer: details.answer.text } : {})} />}
       </section>
     )
   }

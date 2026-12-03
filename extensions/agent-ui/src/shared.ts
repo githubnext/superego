@@ -38,11 +38,17 @@ export type Question = { question: string; options: Option[] }
 /** Something an agent waits on: a question (ask_user) or blocks (ask_ui). `id` is the tool call's. */
 export type Waiting = { id: string; thread: string; at: number } & (({ tool: typeof ASK_USER } & Question) | ({ tool: typeof ASK } & Spec))
 
-/** ask_user's details: the question while it waits, and the answer once given. */
-export type QuestionDetails = Question & { id: string; answer?: string }
+/**
+ * Where an answer was given, when not in the thread (another thread's board): Markdown finishing "Answered …", a link
+ * back in it (`AnsweredFrom`, from 'superego/ui').
+ */
+export type From = { where: string }
 
-/** ask_ui's details: the UI while it waits, and the answer once given. */
-export type AskDetails = Spec & { id: string; answer?: Reply }
+/** ask_user's details: the question while it waits, and the answer once given (`from`: where, when elsewhere). */
+export type QuestionDetails = Question & { id: string; answer?: string; from?: From }
+
+/** ask_ui's details: the UI while it waits, and the answer once given (`from`: where, when elsewhere). */
+export type AskDetails = Spec & { id: string; answer?: Reply; from?: From }
 
 /** A pane's UI, as the agent last drew it. Its pane is opened with params `{ id }`. */
 export type PaneSpec = { id: string; title: string; blocks: Block[]; at: number }
@@ -52,6 +58,6 @@ export type ThreadPanes = Record<string, PaneSpec>
 
 /** What this extension is, for both halves: optional, so a machine can turn it off and a profile can do without it. */
 export const about = {
-  name: 'agent-ui', version: '1.2.0', api: '^5.30', title: 'Agent UI', group: 'agent', core: true,
+  name: 'agent-ui', version: '1.3.0', api: '^5.30', title: 'Agent UI', group: 'agent', core: true,
   description: 'Let the agent ask you things, and show you UI of its own: in answers, in the thread while it waits on you, and in panes.',
 } satisfies ExtensionAbout

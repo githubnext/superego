@@ -1,7 +1,8 @@
 // Lead at work, for the public site's hero (run by `test/look.sh <dir> lead`): a thread on Superego's own Lead profile
 // with three lanes under it in the sidebar (one working, one done, one waiting on you), its transcript (the request, the
 // lanes started, their reports relayed), the Board beside it with the plan and a decision, and its own question over
-// the composer. Then the board alone and maximized, the window at 1440×900, and a gate asked at length (`lead-gate-*`).
+// the composer. Then the board alone and maximized, the window at 1440×900, and a gate asked at length (`lead-gate-*`),
+// its card in the lead's thread answered there.
 // Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
 // Last, the lead's lanes on other machines (`lead-board-remote`), which are made up on their way to the window (as
@@ -266,7 +267,17 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await gateShots('max')
   await run(`document.querySelector('.panes > .is-maximized .panes__maximize').click()`)
   await until(`!document.querySelector('.panes.has-maximized')`, 'the board restored')
+  // The same gate, a card at the end of the lead's thread, beside the conversation: no "Answering:" line, the message box
+  // the lead's (`lead-gate-card`). Answered on its card, the board shows it decided there, its question gone.
   await t.resize(width, height)
+  const card = `[...document.querySelectorAll('.thread__scroll .ask')].find((c) => c.textContent.includes('How should we announce it?'))`
+  await until(`Boolean(${card})`, "the gate's card in the lead's thread")
+  if (await run(`Boolean(document.querySelector('.dock .answering'))`)) t.fail("the gate's card holds the message box")
+  await run(`${card}.scrollIntoView({ block: 'end', behavior: 'instant' })`)
+  await t.both('lead-gate-card')
+  await run(`[...${card}.querySelectorAll('.ask-option')].find((b) => b.textContent.includes('Announce as-is')).click()`)
+  await until(`Boolean(${gate}?.textContent.includes('You decided Announce as-is & stop in the thread')) && !${gate}.querySelector('.lead-board__options')`, 'the gate decided in the thread, on the board', 30_000)
+  await until(`!(${card})`, 'its card gone')
 
   // Lanes on other machines: the lanes here past the first three put away, workbox's two and mbp's drawn, each its
   // machine's chip after its title in its colour; one at its tests, one to land (Land), mbp's muted, away since 40

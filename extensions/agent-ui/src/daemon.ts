@@ -14,11 +14,14 @@ import { defineAction, defineDaemonExtension } from '@superego/daemon'
 import { BLOCKS_GUIDE, blocksParameter, checkBlocks, RpcError, type BlocksUse, type Reply, type Value } from '@superego/protocol'
 import {
   about, ANSWER, ASK, ASK_USER, GUIDE_SECTION, KIND, OPEN, PANES, SHOW, UPDATE, WAITING,
-  type AskDetails, type Option, type PaneSpec, type QuestionDetails, type Spec, type ThreadPanes, type Waiting,
+  type AskDetails, type From, type Option, type PaneSpec, type QuestionDetails, type Spec, type ThreadPanes, type Waiting,
 } from './shared.ts'
 
 /** The panes' UI a thread keeps: the newest this many, so its state (and the value sent to its windows) stays small. */
 const KEPT = 20
+
+/** What an ask waited for: the reply, and where it was given when that wasn't its thread. */
+type Answer = { reply: Reply; from?: From }
 
 /** The blocks agents draw: their buttons answer, and never run an action. */
 const AGENT: BlocksUse = { by: 'agent' }
@@ -62,13 +65,13 @@ export default defineDaemonExtension({
 
     // ── Waiting on the user: one queue for both asking tools, oldest first ────────────────────────────────────────
     const waiting = superego.scopedValue<Waiting[]>(WAITING, [])
-    const answers = new Map<string, { tool: Waiting['tool']; resolve(reply: Reply): void }>()
+    const answers = new Map<string, { tool: Waiting['tool']; resolve(answer: Answer): void }>()
 
-    /** Publish `entry` as waiting until it's answered (or the call is withdrawn): the answer. */
-    async function wait(entry: Waiting, signal: AbortSignal | undefined): Promise<Reply> {
+    /** Publish `entry` as waiting until it's answered (or the call is withdrawn): the answer, and where when elsewhere. */
+    async function wait(entry: Waiting, signal: AbortSignal | undefined): Promise<Answer> {
       // Stopped before it was asked (while its details were kept): withdrawn at once, never published.
       if (signal?.aborted) throw new Error('The question was withdrawn')
-      const answered = new Promise<Reply>((resolve, reject) => {
+      const answered = new Promise<Answer>((resolve, reject) => {
         answers.set(entry.id, { tool: entry.tool, resolve })
         signal?.addEventListener('abort', () => reject(new Error('The question was withdrawn')), { once: true })
       })
@@ -93,8 +96,9 @@ export default defineDaemonExtension({
 
     superego.action(defineAction({
       id: ANSWER, title: 'Answer what the agent is waiting on', runs: 'machine', expose: ['ui', 'cli'],
-      params: obj({ id: str(), text: opt(str()), values: opt(unknown()), button: opt(str()) }),
-      run({ id, text, values, button }) {
+      // `from`: where it was answered, when not in its thread (a lead's board): kept with the answer, and said there.
+      params: obj({ id: str(), text: opt(str()), values: opt(unknown()), button: opt(str()), from: opt(obj({ where: str({ minLength: 1 }) })) }),
+      run({ id, text, values, button, from }) {
         const waiter = answers.get(id)
         if (!waiter) throw new RpcError('not_found', 'That question is no longer waiting')
         const words = text?.trim()
@@ -103,7 +107,10 @@ export default defineDaemonExtension({
         if (values !== undefined && (typeof values !== 'object' || values === null || Array.isArray(values))) throw new RpcError('invalid', 'values must be an object')
         // Taken now, so a second answer at the same moment (another window) is told it's no longer waiting.
         answers.delete(id)
-        waiter.resolve({ values: (values ?? {}) as Record<string, Value>, ...(button ? { button } : {}), ...(words !== undefined ? { text: words } : {}) })
+        waiter.resolve({
+          reply: { values: (values ?? {}) as Record<string, Value>, ...(button ? { button } : {}), ...(words !== undefined ? { text: words } : {}) },
+          ...(from ? { from: { where: from.where } } : {}),
+        })
         return null
       },
     }))
@@ -134,8 +141,8 @@ export default defineDaemonExtension({
           async execute(args, api, context) {
             const details: QuestionDetails = { id: api.callId, question: args.question, options: (args.options ?? []).map(optionOf) }
             await api.details(details, context)
-            const { text = '' } = await wait({ ...details, tool: ASK_USER, thread: threadOf(api.conversationId), at: api.now() }, context.abortSignal)
-            return { output: [{ type: 'text', text: `The user answered: ${text}` }], details: { ...details, answer: text } }
+            const { reply: { text = '' }, from } = await wait({ ...details, tool: ASK_USER, thread: threadOf(api.conversationId), at: api.now() }, context.abortSignal)
+            return { output: [{ type: 'text', text: `The user answered: ${text}` }], details: { ...details, answer: text, ...(from ? { from } : {}) } }
           },
         }),
         defineTool({
@@ -159,9 +166,9 @@ export default defineDaemonExtension({
           async execute(args, api, context) {
             const details: AskDetails = { id: api.callId, ...specOf(args) }
             await api.details(details, context)
-            const answer = await wait({ ...details, tool: ASK, thread: threadOf(api.conversationId), at: api.now() }, context.abortSignal)
+            const { reply: answer, from } = await wait({ ...details, tool: ASK, thread: threadOf(api.conversationId), at: api.now() }, context.abortSignal)
             const result = answer.text !== undefined ? { text: answer.text } : { values: answer.values, button: answer.button ?? null }
-            return { output: [{ type: 'text', text: JSON.stringify(result) }], details: { ...details, answer } }
+            return { output: [{ type: 'text', text: JSON.stringify(result) }], details: { ...details, answer, ...(from ? { from } : {}) } }
           },
         }),
         defineTool({

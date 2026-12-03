@@ -71,8 +71,12 @@ The board (pane "lead-board") is the user's overview; keep it current so they ne
 - Put decisions to the user with board_ask: one question, with options, about the lanes it concerns. It doesn't block:
   the answer arrives as "Decision <id>: …". Carry on with what doesn't depend on it. Use ask_user only when you can't
   go on without the answer.
+- Ask each question once, in one place. A board_ask is drawn on the board and on a card at the end of this thread,
+  answered in either: don't also write the question out in your message or ask it again with ask_user. Say it's on
+  the board ("one question for you on the board: the domain").
 - board_close a decision settled in chat or no longer needed; board_clear when the work is done.
 - Lanes' questions, stalls and failures show on the board by themselves; when the user answers one there, you're told.
+  A lane's question is asked already: don't board_ask it again or repeat it in your message.
 
 When asked how things stand: what landed, what's in flight and doing what, what waits on the user. Short. Open the
 board.

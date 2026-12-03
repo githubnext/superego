@@ -3,7 +3,9 @@
 // From the top:
 // - The plan (board_plan): its title and where it stands; then a line of what needs the user, each a jump to its row
 //   (one folded past the last track opens them). The counts in the header are the graph's nodes', drawn or folded.
-// - Decisions on no lane of the plan (board_ask), as rows with their options.
+// - What the lead asks itself (its ask_user), then decisions on no lane of the plan (board_ask), as rows with their
+//   options. A decision is one ask: drawn here and as a card at the end of the lead's thread (`useDecisionAsks`, beside
+//   the conversation), answered in either; a lane's question answered here, the lane says so ("Answered on the board").
 // - The graph (graph.ts, its wires metro.ts): what landed on main (a wave all landed folds into one row: space opens
 //   it), the Now line (what the lead itself is at: a check, a push), the lanes at work branching off it each on a track
 //   of its own and merging back into what waits on them, then the plan below on main. A lane's question, a decision
@@ -14,8 +16,8 @@
 // - Answered (folded): answered and closed decisions, until dismissed.
 //
 // Keys: j/k/↑/↓ move, ⏎ open the lane (⌘⏎ beside, read-only, as the app's thread links do), 1–9 answer (z takes it back for 3s), r answer in words,
-// o show the question in its thread (Show context: the lane asking, the lane a decision is about, else where the lead
-// asked it; selected in the window, scrolled there),
+// o show the question in its thread (Show context: the lane asking, the lane a decision is about, else its card in the
+// lead's thread; selected in the window, scrolled there),
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
 // files), c drop a held note, s stop a lane, a archive it, l land a lane on another machine, x dismiss a report or answered decision, X clear the board,
 // ? these keys, esc back to the message box.
@@ -23,12 +25,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
   call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
-  Tooltip, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
-  type Ask, type MachineEntry, type PaneProps, type ThreadInfo, type ToolRow,
+  Question as AskedQuestion, Tooltip, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
+  type AnsweredFrom, type Ask, type MachineEntry, type PaneProps, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
-  about, BOARD, describe, LANES, MENTION, PANE, QUESTIONS, remoteKey, type Board, type Decision, type HeldNote, type Lane, type LaneActivity,
+  about, BOARD, decisionAsk, describe, LANES, MENTION, PANE, QUESTIONS, remoteKey, type Board, type Decision, type HeldNote, type Lane, type LaneActivity,
   type Landed, type Option, type Question,
 } from './shared.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
@@ -80,15 +82,25 @@ type Child = { key: string; id: string; title: string; on?: MachineEntry; info?:
  */
 type There = { daemon: string; label: string; colour?: number; away: boolean; since?: number; archived?: true }
 
-/** What a row asks the user, if it does: a decision (board_ask), or a lane's own question. */
-type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Ask }
+/**
+ * What a row asks the user, if it does: a decision (board_ask), a lane's own question, or the lead's own (an ask of its
+ * thread that isn't a decision: its ask_user).
+ */
+type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Ask } | { kind: 'own'; ask: Ask }
 
 /** One row the cursor stops at, in the order drawn. */
 type Item =
   | { key: string; kind: 'loose'; decision: Decision }
+  | { key: string; kind: 'own'; ask: Ask }
   | { key: string; kind: 'row'; row: Row }
   | { key: 'section:answered'; kind: 'section' }
   | { key: string; kind: 'answered'; decision: Decision }
+
+/** Where the user answered a decision, after its answer: on its card in the lead's thread (the board's, said by nothing). */
+const answeredWhere = (d: Decision) => d.answer?.by === 'user' && d.answer.on === 'thread' ? ' in the thread' : ''
+
+/** The lead's own question answered on its board, as its thread says it ("Answered on the board: …"). */
+const ONBOARD: AnsweredFrom = { where: 'on the board' }
 
 /** What a lane waits on the user for, in a line: its ask's own line, else its question's first line. */
 const lineOf = (ask: Ask) => ask.line ?? (typeof ask.question === 'string' ? firstLine(ask.question) : 'Waiting for your answer')
@@ -257,7 +269,7 @@ const KEYS: [string, string][] = [
   ['z', 'Take back an answer before it’s sent'],
   ['r', 'Answer in words (as Other…, the number after the options)'],
   ['m', 'Mention the question in the message box, to talk it over with the lead'],
-  ['o', 'Show the question in its thread: the lane asking, the lane a decision is about, else where the lead asked it'],
+  ['o', 'Show the question in its thread: the lane asking, the lane a decision is about, else its card in the lead’s thread'],
   ['n N', 'Next and previous open question'],
   ['space', 'Open a landed wave or the lanes folded past the last track; inspect a lane (report, held note, files)'],
   ['c', 'Drop the held follow-up note on the selected lane'],
@@ -373,6 +385,10 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     return [...local.map((t): Child => ({ key: t.id, id: t.id, title: t.title, on: machine, info: t })), ...there.values()]
   }, [local, seen, data, machines, machine, unreachable])
 
+  // What the lead's own thread waits on the user for besides its decisions (their cards are the decisions drawn here).
+  const leadAsks = useThreadAsks(machine.id, thread.id)
+  const own = useMemo(() => leadAsks.filter((a) => !a.id.startsWith(decisionAsk(''))), [leadAsks])
+
   // What each lane waits on, as its Watch says.
   const [waits, setWaits] = useState<Record<string, Ask>>({})
   const onWait = useMemo(() => (lane: string, ask: Ask | undefined) => setWaits((w) => {
@@ -438,6 +454,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const answeredOpen = folded['section:answered'] === false
 
   const items: Item[] = [
+    ...own.map((ask): Item => ({ key: `own:${ask.id}`, kind: 'own', ask })),
     ...graph.loose.map((decision): Item => ({ key: `decision:${decision.id}`, kind: 'loose', decision })),
     ...graph.rows.filter((r) => r.type !== 'now').map((row): Item => ({ key: row.key, kind: 'row', row })),
     ...(answered.length ? [{ key: 'section:answered', kind: 'section' } as const] : []),
@@ -448,6 +465,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   /** What the item asks the user, if anything: its lane's own question first, else the decision drawn on it. */
   const askingOf = (item: Item | undefined): Asking | undefined => {
     if (item?.kind === 'loose') return { kind: 'decision', decision: item.decision }
+    if (item?.kind === 'own') return { kind: 'own', ask: item.ask }
     const node = nodeOf(item)
     const child = childFor(node)
     if (child && waits[child.key]) return { kind: 'question', child, ask: waits[child.key]! }
@@ -510,6 +528,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const named = (name: string) => children.find((c) => c.key === name || same(c.title, name))
   const threadOf = (item: Item | undefined): string | undefined => {
     if (!item) return undefined
+    if (item.kind === 'own') return thread.id
     if (item.kind === 'loose' || item.kind === 'answered') {
       const first = item.decision.about[0]
       return first && (named(first)?.key ?? reports.find((r) => r.id === first || same(r.title, first))?.id)
@@ -522,11 +541,17 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     if (!asking) return
     let send: () => Promise<unknown>
     if (asking.kind === 'decision') {
-      send = () => dispatch('lead.decide', { id: thread.id, decision: asking.decision.id, text }, on)
+      send = () => dispatch('lead.decide', { id: thread.id, decision: asking.decision.id, text, on: 'board' }, on)
+    } else if (asking.kind === 'own') {
+      // The lead's own question: answered here, as on its card, its thread saying so.
+      const { ask } = asking
+      send = () => option !== undefined && ask.pick ? ask.pick(option, ONBOARD) : ask.reply.send(text, ONBOARD)
     } else {
+      // The lane's own ask, answered here: the lane says where (its link back to this board's thread), and the lead's told.
       const { child, ask } = asking
+      const from = { where: `on [the board](thread:${child.remote ? `${machine.machine?.hostname ?? machine.label}/${thread.id}` : thread.id})` }
       send = async () => {
-        await (option !== undefined && ask.pick ? ask.pick(option) : ask.reply.send(text))
+        await (option !== undefined && ask.pick ? ask.pick(option, from) : ask.reply.send(text, from))
         await dispatch('lead.relay', { id: thread.id, lane: child.id, question: lineOf(ask), text, ...(child.remote ? { there: child.remote.daemon } : {}) }, on)
       }
     }
@@ -537,17 +562,20 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   /**
    * Where a question on the board was asked, to show it in context: a lane's own question in that lane; a decision
-   * about a lane that has a thread in that lane; else (a gate, a lane not started, nothing) where the lead asked it.
+   * about a lane that has a thread in that lane; else (a gate, a lane not started, nothing) in the lead's thread, at
+   * its card (the lead's own question, an open decision), or where the lead asked it.
    */
   const contextOf = (item: Item | undefined): { machine: string; thread: string; call?: string; ask?: string } | undefined => {
     const asking = askingOf(item)
     if (!asking) return undefined
     if (asking.kind === 'question') return { machine: asking.child.on?.id ?? machine.id, thread: asking.child.id, ask: asking.ask.id }
+    if (asking.kind === 'own') return { machine: machine.id, thread: thread.id, ask: asking.ask.id }
     const node = nodeOf(item)
     const lane = node ? (node.kind === 'gate' ? undefined : node.thread) : threadOf(item)
     const c = lane ? childOf.get(lane) : undefined
     if (c?.on) return { machine: c.on.id, thread: c.id }
     if (lane && !c) return { machine: machine.id, thread: lane }
+    if (!asking.decision.answer) return { machine: machine.id, thread: thread.id, ask: decisionAsk(asking.decision.id) }
     return { machine: machine.id, thread: thread.id, ...(asking.decision.call ? { call: asking.decision.call } : {}) }
   }
   /**
@@ -556,7 +584,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
    */
   const mention = (item: Item | undefined) => {
     const asking = askingOf(item)
-    if (!asking) return
+    // The lead's own question is its to hear answered: answer it.
+    if (!asking || asking.kind === 'own') return
     // A lane there's by its key (its machine's daemon id and its id): a name may have a slash in it, or be another's too.
     insertInComposer({ machine: machine.id, thread: thread.id }, asking.kind === 'question'
       ? mentionRef(MENTION.laneAsk, asking.child.key)
@@ -720,8 +749,10 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {aside && <span className="lead-board__aside superego-selectable">{aside}</span>}
           <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
             onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
-          <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over with the lead: mention it in the message box (m)"
-            onClick={(e) => { e.stopPropagation(); setCursor(item.key); mention(item) }}>Mention</button>
+          {asking.kind !== 'own' && (
+            <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over with the lead: mention it in the message box (m)"
+              onClick={(e) => { e.stopPropagation(); setCursor(item.key); mention(item) }}>Mention</button>
+          )}
         </Words>
       </div>
       <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)}
@@ -779,7 +810,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   /** The last answered decision about a lane, in a line under it. */
   const decided = (node: Node) => node.decided?.answer && (
     <div className="lead-board__l2 lead-board__decided">
-      <span>✓ {node.decided.answer.by === 'lead' ? 'Settled' : 'You decided'} <b>{node.decided.answer.text}</b> · {ago(now - node.decided.answer.at)}</span>
+      <span>✓ {node.decided.answer.by === 'lead' ? 'Settled' : 'You decided'} <b>{node.decided.answer.text}</b>{answeredWhere(node.decided)} · {ago(now - node.decided.answer.at)}</span>
     </div>
   )
   /** What a planned lane still waits on, by name. */
@@ -809,7 +840,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const extra = problem && <div className="lead-board__failed superego-selectable">{problem}</div>
 
     if (asking) {
-      const chip = asking.kind === 'question' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
+      const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
       const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
       return rowOf(item, row, cls, <>
         <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span>{waveLabel(node.wave)}</div>
@@ -919,6 +950,14 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   }
 
   const renderItem = (item: Item): ReactNode => {
+    if (item.kind === 'own') {
+      return (
+        <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
+          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">the lead asks</span><span className="lead-board__chip is-ask">{ago(now - item.ask.at)}</span></div>
+          {question(item, { kind: 'own', ask: item.ask })}
+        </div>
+      )
+    }
     if (item.kind === 'loose') {
       const d = item.decision
       return (
@@ -943,7 +982,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         <div key={item.key} data-key={item.key} className={`lead-board__row is-answered${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
           <div className="lead-board__l1"><Glyph shape="landed" className="lead-board__answered" /><span className="lead-board__title">{d.question}</span>
             <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); act('lead.dismiss', { id: thread.id, decision: d.id }) }}><XIcon /></IconButton></div>
-          <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ' (closed by the lead)' : ''} · {ago(now - d.answer!.at)}</div>
+          <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ' (closed by the lead)' : answeredWhere(d)} · {ago(now - d.answer!.at)}</div>
         </div>
       )
     }
@@ -988,6 +1027,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const placed = new Set(nodes.flatMap((n) => n.decision ? [n.decision.id] : []))
   type Need = { key: string; node?: Node; decision?: Decision }
   const needs: Need[] = [
+    ...own.map((ask) => ({ key: `own:${ask.id}` })),
     ...graph.loose.filter((d) => !placed.has(d.id)).map((decision) => ({ key: `decision:${decision.id}`, decision })),
     ...nodes.filter((n) => n.mark === 'asks').map((node) => ({ key: node.key, node })),
   ]
@@ -997,7 +1037,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const queuedCount = nodes.filter((n) => n.state === 'queued').length
   const needing = needs.length + stalls.length
   const watches = children.map((c) => c.on && c.info && !c.remote?.away && <Watch key={c.key} machine={c.on} child={c.id} lane={c.key} onChange={onWait} />)
-  const drawn = Boolean(plan || graph.rows.length > 1 || graph.loose.length || answered.length)
+  const drawn = Boolean(plan || graph.rows.length > 1 || graph.loose.length || own.length || answered.length)
   if (!drawn) return <>{watches}<PaneMessage>No lanes yet.</PaneMessage></>
 
   /** What needs the user, in a line: each a jump to its row (opening the lanes folded past the last track for one there). */
@@ -1042,7 +1082,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           </div>
         )}
         {needsLine.length > 0 && <div className="lead-board__needs">{needsLine}{needs.length > 1 && <span className="lead-board__hint">n jumps to the next</span>}</div>}
-        {items.filter((i) => i.kind === 'loose').map(renderItem)}
+        {items.filter((i) => i.kind === 'own' || i.kind === 'loose').map(renderItem)}
         <div className="lead-board__metro" ref={setList} style={{ '--gutter': `${gutterOf(graph)}px` } as CSSProperties}>
           <svg ref={svg} className="lead-board__wires" aria-hidden />
           {graph.rows.map((row) => {
@@ -1070,12 +1110,114 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   )
 }
 
+// ── A decision in the lead's thread ─────────────────────────────────────────────────────────────────────────────────
+/**
+ * A question's parts as an ask's card draws them: what leads up to it, then the question itself, its last paragraph
+ * (unless that's a list or code: then it's all context), as Agent UI's questions are.
+ */
+function partsOf(text: string): { context: string; question: string } {
+  const paragraphs = text.trim().split(/\n[ \t]*\n/)
+  const last = paragraphs.at(-1)!.trim()
+  if (/^([-*+•]\s|\d+[.)]\s|```|>|\|)/.test(last)) return { context: text.trim(), question: '' }
+  return { context: paragraphs.slice(0, -1).join('\n\n').trim(), question: last }
+}
+
+/** Open the lead's board beside its thread: a failure said where it was asked for (`failed`), and logged. */
+function useShowBoard(machine: MachineEntry, thread: ThreadInfo) {
+  const dispatch = useDispatch()
+  const [failed, setFailed] = useState<string>()
+  const show = () => dispatch('pane.open', { thread: thread.id, kind: PANE }, { machine: machine.id }).then(() => setFailed(undefined), (error: Error) => {
+    console.error('lead: opening the board failed:', error)
+    setFailed(error.message)
+  })
+  return { show, failed }
+}
+
+/** "the board", a link that opens it. */
+function BoardLink({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
+  const { show, failed } = useShowBoard(machine, thread)
+  return (
+    <>
+      <a href="#board" className="lead-ask__board" onClick={(e) => { e.preventDefault(); e.stopPropagation(); void show() }}>the board</a>
+      {failed && <span className="lead-ask__failed superego-selectable"> ({failed})</span>}
+    </>
+  )
+}
+
+/**
+ * A lead's open decisions as its thread's asks (`superego.asks`): a card each at the end of its thread, beside the
+ * conversation (`aside`: the message box stays the lead's), saying it's on the board too. The same decision the board
+ * draws: answered on either, it's gone from both, and the lead told once.
+ */
+function useDecisionAsks({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }): Ask[] | undefined {
+  const board = useValue<Board>(machine, BOARD, { scope: thread.id })
+  const dispatch = useDispatch()
+  const decisions = board?.decisions
+  return useMemo(() => (decisions ?? []).filter((d) => !d.answer).map((d): Ask => {
+    // On its card, `on` the thread; from elsewhere (another board, by `useThreadAsks`), the board's.
+    const decide = (text: string, from?: AnsweredFrom) =>
+      dispatch('lead.decide', { id: thread.id, decision: d.id, text, on: from ? 'board' : 'thread' }, { machine: machine.id })
+    const { context, question } = partsOf(d.question)
+    return {
+      id: decisionAsk(d.id), at: d.at, aside: true, line: firstLine(question || d.question),
+      ...(context ? { context } : {}), ...(question ? { question } : {}),
+      detail: <div className="lead-ask__also">On <BoardLink machine={machine} thread={thread} /> too: answered on either.</div>,
+      options: d.options,
+      pick: (index, from) => decide(d.options[index]!.label, from),
+      reply: { placeholder: 'Or answer in your own words…', send: (text, from) => decide(text, from) },
+    }
+  }), [decisions, dispatch, machine, thread])
+}
+
+/** The decision a board_ask call put on the board, as kept: none once it's dismissed or cleared. */
+function useDecisionOf(machine: MachineEntry, thread: ThreadInfo, call: string): Decision | undefined {
+  return useValue<Board>(machine, BOARD, { scope: thread.id })?.decisions.find((d) => d.call === call)
+}
+
+/**
+ * A board_ask call in the lead's thread, never folded away (as the agent's questions aren't): while it's open, a line
+ * saying so (it's asked on the board, and on its card at the thread's end); answered, the decision as it was asked, the
+ * option picked marked, and where: "Answered on the board: Hold" (the board a link), "Answered here", "Closed by the
+ * lead"; off the board (dismissed, cleared), as it was asked.
+ */
+function DecisionAsked({ machine, thread, call, result }: ToolCallProps) {
+  const d = useDecisionOf(machine, thread, call.id)
+  const { question, options } = askedOf(call.arguments)
+  const line = firstLine(partsOf(question).question || question).replace(/\*\*|__|`/g, '')
+  if (!result || result.isError) return <div className="lead-ask__note"><span className="lead-ask__q">? {line}</span> {result ? firstLine(result.text) : 'asking…'}</div>
+  if (d && !d.answer) return <div className="lead-ask__note"><span className="lead-ask__q">? {line}</span> open, on <BoardLink machine={machine} thread={thread} /> and its card below</div>
+  const answer = d?.answer
+  const picked = answer ? options.findIndex((o) => o.label === answer.text) : -1
+  return (
+    <section className="lead-ask">
+      <AskedQuestion {...partsOf(question)} options={options} {...(picked >= 0 ? { picked } : {})}>
+        <div className="lead-ask__answer">
+          {!answer ? 'Off the board'
+            : answer.by === 'lead' ? <>Closed by the lead: {answer.text}</>
+            : answer.on === 'thread' ? <>Answered here: {answer.text}</>
+            : <>Answered on <BoardLink machine={machine} thread={thread} />: {answer.text}</>}
+        </div>
+      </AskedQuestion>
+    </section>
+  )
+}
+
+/** board_ask's arguments, as asked: its question and options. */
+const askedOf = (args: Record<string, unknown>): { question: string; options: Option[] } => ({
+  question: typeof args.question === 'string' ? args.question : '',
+  options: Array.isArray(args.options) ? args.options.flatMap((o): Option[] => typeof o === 'string' ? [{ label: o }]
+    : o && typeof o === 'object' && typeof (o as Option).label === 'string' ? [{ label: (o as Option).label, ...(typeof (o as Option).description === 'string' ? { description: (o as Option).description! } : {}) }]
+    : []) : [],
+})
+
 export function leadBoard(options: BoardOptions = {}) {
   const pane = (props: PaneProps) => <BoardPane {...props} later={options.later ?? later} />
   return defineUiExtension({
     ...about,
     setup(superego) {
       superego.pane(PANE, { title: 'Board', component: pane, menu: true })
+      // Its open decisions, a card each at the end of its thread: the same ones the board draws.
+      superego.asks(useDecisionAsks)
 
       // What the board asks, offered by @ in the lead's message box (the board's Mention puts one there): a decision, or a
       // lane's question, which links to the lane.
@@ -1093,6 +1235,8 @@ export function leadBoard(options: BoardOptions = {}) {
         return id ? <ThreadRef machine={call.machine.id} id={id} /> : undefined
       }
 
+      // A decision asked, where the lead asked it: open, or answered and where. Never folded away.
+      superego.tool('board_ask', DecisionAsked, { fold: false })
       superego.tool('lane_start', {
         icon: ArrowElbowDownRightIcon,
         verbs: ['Started lane', 'Starting lane', 'Start lane failed'],
@@ -1280,7 +1424,17 @@ export function leadBoard(options: BoardOptions = {}) {
           .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__inspect, .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__commits { grid-column: 1 / -1; }
         }
       `
-      superego.style(css)
+      superego.style(css + `
+        /* A decision in the lead's thread: its card's line about the board, and its row opened. */
+        .lead-ask__also { color: var(--superego-muted); font-size: var(--superego-text-sm); }
+        .lead-ask__board { color: var(--superego-link); text-decoration: none; cursor: pointer; }
+        .lead-ask__board:hover { text-decoration: underline; }
+        .lead-ask__failed { color: var(--superego-status-error-text); }
+        .lead-ask { margin: var(--superego-space-2) 0; }
+        .lead-ask__answer { color: var(--superego-muted); margin-top: var(--superego-space-1); }
+        .lead-ask__note { color: var(--superego-muted); margin: var(--superego-space-2) 0; }
+        .lead-ask__q { color: var(--superego-text); }
+      `)
     },
   })
 }

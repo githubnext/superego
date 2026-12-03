@@ -74,7 +74,7 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `space(kind, { title, component, icon?, match?, params?, about?, profile?, agent? })` | a view filling the main area, with a thread docked beside it: an app extension's, a global profile's, or a project's profile's (its project's); not your other profiles' ([window.md](window.md#spaces)) |
 | `view(id, { title, icon?, context, fits, default?, component, order? })` | a view `<name>.<view>` the layout places. A profile's fits `beside`, `pane` (the pane menu; also a pane kind of its id) or `header`. `context: 'thread'`: `component` gets `{ place, machine, thread }`. `default`: a place, several, or none (offered only). The user can move or hide it, so don't assume where it is ([window.md](window.md#views-and-the-layout)) |
 | `slot(slot, component, { order? })` | a component in a [slot](#slots) |
-| `asks(useAsks)` | (API ^5.30) what waits on the user in a thread: [Asking the user](window.md#asking-the-user) |
+| `asks(useAsks)` | (API ^5.30) what waits on the user in a thread: [Asking the user](asks.md#asking-the-user) |
 | `paneSuggestion(useSuggestion, { order? })` | (API ^5.28) a pane to lead with on the mat: [Suggesting a pane](window.md#suggesting-a-pane) |
 | `tool(name, row, { fold? })` | how a tool's calls look: [Tool rows](#tool-rows) |
 | `tool(name, component, { fold? })` | draw a tool's calls yourself: [Tool rows](#tool-rows) |
@@ -151,7 +151,7 @@ Each gets `{ machine, thread }`; the editor's also `path` and `open(path)`.
 | `thread.badge` | after a thread's title in the sidebar: a `<ThreadBadge label>` around a 12px icon, or nothing ([below](#a-mark-in-the-sidebar)) |
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
 | `sidebar.heading` | (API ^5.13; the app's, no thread: `{}`) in the Threads sidebar's heading, before ··· and +: a small `<IconButton>`. The phone's drawer has it too |
-| `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](window.md#asking-the-user)) |
+| `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](asks.md#asking-the-user)) |
 | `draft.below` | (API ^5.55) under the composer of a thread not started yet ([Drafts](window.md#drafts)): `{ machine, draft }`, no thread. `useComposer()` is the draft's: `send` starts the thread with it |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
@@ -385,7 +385,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `ConfirmDialog`, `PromptDialog` | (API ^5.15) asking before doing something, and for a line of text (a name): [Dialogs](#dialogs) |
 | `StatusGlyph`, `StatusWord`, `Glyph` | a status's mark and word ([Reading threads](window.md#reading-threads)) |
 | `Markdown` | an agent's text as the transcript sets it, links followed by the same handlers: `<Markdown text={answer} />`; `compact` (UI size, tighter) and `lines={4}` (cut with an ellipsis) for a preview |
-| `Question` | (API ^5.30) an ask answered, as its card drew it: `<Question context question detail options picked>` ([Asking the user](window.md#asking-the-user)) |
+| `Question` | (API ^5.30) an ask answered, as its card drew it: `<Question context question detail options picked>` ([Asking the user](asks.md#asking-the-user)) |
 | `FileEditor` | the file editor, Markdown in live preview: `<FileEditor machine={machine} thread={thread} path={path} actions={…} />` |
 | `TextEditor` | the same editor for text kept anywhere: `<TextEditor value={text} onChange={save} mode="live" />`. `mode`: one of `TEXT_MODES` (`rendered`, `live`, `source`). A new `value` from outside goes in as the least change, cursor kept, without `onChange`; `revision` takes the same `value` again; `place` keeps cursor and scroll; `links`, where its links are from; `readOnly` |
 | `Diff` | a unified diff, file by file, as the Changes pane draws it (highlighted, tests, lockfiles, generated files and large diffs folded, only what's on screen in the page): `<Diff diff={text} />`. It fills what it's in: give that a height. `parseDiff(text)` for its files and counts. `diffKind(path)`: `core`, `test`, `lockfile` or `generated`; `diffSize(files)` counts by kind, `<DiffSizeStat size />` the core's +N −N, the rest in its tooltip (`describeSize`) |

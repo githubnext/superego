@@ -86,6 +86,8 @@ const onBoard = ({ command, ...call }: ThreadActivity): LaneActivity => {
 }
 const doing = (activity: LaneActivity | undefined) => activity ? `, in ${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}` : ''
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+/** Names in words: "a, b and c". */
+const listedNames = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 /** A lane tool's `machine`: for a lane on another machine whose id a lane here (or on another) has too. */
 const machineParam = () => opt(str({ description: "The lane's machine, for a lane on another machine whose id a lane here has too." }))
@@ -1370,6 +1372,19 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }))
       }
       /**
+       * The lanes of `leadId` named in `names` (ids, keys or titles) that wait on the user's answer to their own question,
+       * here or on another machine, as links (`named`, for one there).
+       */
+      async function lanesAsking(leadId: string, names: readonly string[]): Promise<string[]> {
+        if (!names.length) return []
+        const asks = (t: ThreadInfo) => !t.archived && t.status.state === 'blocked' && t.status.kind !== 'auth'
+        const is = (name: string, ...those: string[]) => those.some((t) => t.trim().toLowerCase() === name.trim().toLowerCase())
+        const here = (await superego.threads.list()).filter((t) => t.parent === leadId && asks(t) && names.some((n) => is(n, t.id, t.title)))
+        const there = (await remoteThreads(leadId)).flatMap(({ label, lanes }) => lanes.flatMap(({ key, r, lane }) =>
+          lane && asks(lane) && names.some((n) => is(n, key, lane.id, lane.title)) ? [named(r, label)] : []))
+        return [...here.map(linkTo), ...there]
+      }
+      /**
        * Its lanes on other machines, as the board draws them: each lane's last answer in a line, its worktree (whether
        * it has work and that's merged: in the mirror of this machine's main there, which lane_land moves), and the tool
        * call it's in; a machine that can't be read, its lanes as last kept (`unread`).
@@ -1504,11 +1519,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         },
       }))
 
-      // The user answers a decision: kept as answered, and the lead told. The window's alone: no thread answers as the user.
+      // The user answers a decision, on the board or on its card in the lead's thread (`on`, the board unless said): kept
+      // as answered, and the lead told. The window's alone: no thread answers as the user.
       superego.action(defineAction({
         id: 'lead.decide', title: 'Answer a decision on the board', expose: ['ui'],
-        params: obj({ id: str(), decision: str(), text: str({ minLength: 1 }) }),
-        async run({ id, decision, text: answer }, context) {
+        params: obj({ id: str(), decision: str(), text: str({ minLength: 1 }), on: opt(union([lit('board'), lit('thread')])) }),
+        async run({ id, decision, text: answer, on = 'board' }, context) {
           byUser(context, "answer the board's decisions for the user")
           await ownLead(id)
           const asked = (await state.get(id))?.decisions?.find((d) => d.id === decision)
@@ -1516,7 +1532,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (asked.answer) throw new RpcError('invalid', 'That decision is already answered')
           const words = answer.trim()
           await keep(id, (s) => ({
-            ...s, decisions: (s.decisions ?? []).map((d) => d.id === decision ? { ...d, answer: { text: words, at: Date.now(), by: 'user' as const } } : d),
+            ...s, decisions: (s.decisions ?? []).map((d) => d.id === decision ? { ...d, answer: { text: words, at: Date.now(), by: 'user' as const, on } } : d),
           }))
           await relay(id, `Decision ${decision}: ${asked.question}\n→ ${words}`)
           return null
@@ -1623,20 +1639,32 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             name: 'board_ask',
             description: 'Put a decision to the user on the board, with options they pick by number (or answer in words). ' +
               "It doesn't wait: their answer comes as a message, \"Decision <id>: <question> → <answer>\". `about`: the lanes " +
-              'it concerns (ids or titles).',
+              'it concerns (ids or titles). This is the one place it\'s asked: the board draws it, and so does a card at the ' +
+              'end of your thread, one question answered in either. Don\'t write the question out again in your message or ' +
+              'ask it again with ask_user: say it\'s on the board. A lane waiting on its own question is asked on the board ' +
+              'already: don\'t ask it again.',
             parameters: obj({
               question: str({ minLength: 1 }),
               options: arr(union([str({ minLength: 1 }), obj({ label: str({ minLength: 1 }), description: opt(str()) })]), { maxItems: OPTIONS }),
               about: opt(arr(str())),
             }),
             async execute({ question, options, about: concerns }, api) {
+              const leadId = leadOf(api.conversationId)
+              // A lane asking the user itself is asked on the board already: one question, answered once.
+              const asking = await lanesAsking(leadId, concerns ?? [])
+              if (asking.length) {
+                throw new Error(`${listedNames(asking)} ${asking.length === 1 ? 'waits' : 'wait'} on the user's answer to ${asking.length === 1 ? 'its own question' : 'their own questions'}, ` +
+                  "on the board already (on its row, and in the lane): that's where it's answered, and you're told how. Don't ask it again. " +
+                  'To pass on what you know, lane_send it; ask about it once its question is answered.')
+              }
               const id = randomUUID().slice(0, 6)
               const decision: Decision = {
                 id, question, about: concerns ?? [], at: Date.now(), call: api.callId,
                 options: options.map((o) => typeof o === 'string' ? { label: o } : { label: o.label, ...(o.description ? { description: o.description } : {}) }),
               }
-              await keep(leadOf(api.conversationId), (s) => ({ ...s, decisions: [...(s.decisions ?? []), decision] }))
-              return text(`Decision ${id} is on the board. The user's answer comes as a message.`)
+              await keep(leadId, (s) => ({ ...s, decisions: [...(s.decisions ?? []), decision] }))
+              return text(`Decision ${id} is on the board, and on its card at the end of this thread. The user's answer comes as a message. ` +
+                "Don't repeat the question in your reply or ask it again: say it's on the board.")
             },
           }),
           defineTool({

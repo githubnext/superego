@@ -30,6 +30,10 @@
 - Fix mentioning a question of a lane on a machine whose name has a slash in it.
 - Fix the board's spinners wobbling around their node as they turn; a spinner anywhere now turns on its own centre.
 - Fix a long question on the lead's board breaking its layout: the question reads as Markdown, a few lines with "more" to read it whole, and each option's description sits under its label at full width.
+- A decision on the lead's board is one question, also a card at the end of the lead's thread: answer it in either and it's answered in both, and where the lead asked it says so ("Answered on the board: Hold").
+- Answer a lane's question on the board and the lane says so ("Answered on the board: Wipe"), linking back to the board.
+- The lead's own question shows on its board too, answered there as in its thread.
+- The lead asks each question once: it no longer repeats a board question in its message or asks it again, and won't put a lane's question on the board a second time.
 - Pick the profile new threads start with in Settings → Profiles, and a project's own by right-clicking its heading in the sidebar (or `superego profile default`). New thread shows which one it'll use.
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
@@ -126,6 +130,7 @@
 - Extensions (API 5.65): threads on other machines for one of yours: `thread.start`'s `parentAt` (a parent on another machine, kept as `ThreadInfo.parentAt`, quiet there while it works for it), the `thread.activity` method, `machines.git.mirror` and `machines.git.fetch` (this machine's main copied into a project's checkout there, a branch fetched back), a worktree started from a ref (`options: { worktrees: { base } }`) and `WorktreeStatus.tip`, and `testDaemon({ reaches })` for two machines in a test.
 - Extensions (API 5.66): follow another machine's threads live (`superego.machines.watchThreads`); `superego.machine.name`, what this machine calls itself; `describeReport` and `reportExcerpt` from 'superego', to word a child's report as Thread reports does; a project setting declared again replaces the one before (its choices as they change), and `projectSetting` returns how to withdraw it.
 - Extensions (API 5.67): `machines.git.mirror` writes `refs/superego/mirrors/<this machine's id>/main` (`ref`), the same whatever the machine is named, and `machines.git.fetch` fetches into a ref of each fetch's own. Thread reports 1.1's `thread-reports.claim` keeps a thread started from another machine its parent's and says which the user took over; Worktrees 1.4's `WorktreeStatus.problem` says when the ref a worktree started from is gone.
+- Extensions (API 5.69): an ask can stand beside the conversation (`Ask.aside`): its card answers it and the composer stays the thread's; an ask answered elsewhere is told where (`pick(index, from)`, `reply.send(text, from)`), and Agent UI's questions and forms say so where they were asked.
 - Extensions know which machine they're on (`superego.machine`: its id and hostname).
 - `project.folder` tells what a folder would be as a project (its root, its remote, the project it's in), and `project.create`'s `apart` keeps a new project separate from others of its remote; extensions and `superego do` both have them.
 - A profile that extends one of Superego's own (`extends: 'app:lead'`) loads in its tests (`testDaemon`), as it does in the app.
