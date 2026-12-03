@@ -357,8 +357,9 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         const leads = (await superego.threads.list({ mine: true })).filter((t) => !t.archived)
         for (const leadThread of leads) {
           if (superego.signal.aborted) return
-          // One lead's trouble doesn't keep the others from their tick.
-          try { await tickLead(leadThread, all) } catch (error) { console.error(`lead: the tick failed for ${leadThread.id}:`, error) }
+          // One lead's trouble doesn't keep the others from their tick. A tick the daemon stopped under (its threads
+          // closed as it shuts down or restarts) failed for that alone: nothing to say.
+          try { await tickLead(leadThread, all) } catch (error) { if (!superego.signal.aborted) console.error(`lead: the tick failed for ${leadThread.id}:`, error) }
         }
         for (const id of board.scopes()) if (!leads.some((l) => l.id === id)) board.delete(id)
       }
@@ -474,7 +475,8 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         ticking = (async () => {
           do {
             again = false
-            await tick().catch((error) => console.error('lead: the tick failed:', error))
+            // As a lead's own tick, one the daemon stopped under has nothing to say.
+            await tick().catch((error) => { if (!superego.signal.aborted) console.error('lead: the tick failed:', error) })
           } while (again && !superego.signal.aborted)
         })().finally(() => { ticking = undefined })
         return ticking
