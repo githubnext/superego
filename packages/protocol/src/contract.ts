@@ -222,11 +222,14 @@ import type { ExtensionAbout } from './app.ts'
  * (Settings, `superego extensions`).
  * 5.61: `ThreadActivity.command`: the call's `command` argument whole (every line), where `subject` is its first line cut
  * short.
+ * 5.62: a window action's context (`WindowContext`): `focusSidebar(id?)` shows and focuses a sidebar by its id,
+ * `sidebars()` lists the window's, `leaveSidebar()` gives the prompt the keyboard back. ⌃T and Esc in a sidebar are the
+ * shell's (`focus.sidebar`): a view that wants Esc handles it and calls `preventDefault`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.61.0'
+export const EXTENSION_API = '5.62.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

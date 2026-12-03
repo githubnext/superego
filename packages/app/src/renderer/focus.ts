@@ -114,11 +114,15 @@ export function focusThread() {
   focusRegion(document.querySelector<HTMLElement>('.app__main [data-column="thread"]') ?? document.querySelector<HTMLElement>('.app__main .thread'))
 }
 
+/** The prompt ⌃I goes to: the New thread dialog's, while it's open, else the thread's. */
+export function promptField(): HTMLElement | null {
+  const prompt = (where: string) => document.querySelector<HTMLElement>(`${where} .composer textarea:not(:disabled)`)
+  return prompt('.new-thread') ?? prompt('.app__main')
+}
+
 /** ⌃I: the prompt; the New thread dialog's, while it's open. */
 export function focusPrompt() {
-  const prompt = (where: string) => document.querySelector<HTMLElement>(`${where} .composer textarea:not(:disabled)`)
-  const shown = prompt('.new-thread') ?? prompt('.app__main')
-  shown?.focus()
+  promptField()?.focus()
 }
 
 /** The focus asked for by `focusColumn` and not yet taken: let go of. */

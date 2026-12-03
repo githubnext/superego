@@ -234,7 +234,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     else bringIntoView(focused)
   }, [focused, ids.join(), rowWidth, kept])
   // Opened with a pane focused, that pane takes the keyboard (the thread's prompt does otherwise, see composer-view.tsx).
-  useEffect(() => { const column = columnOf(focused); if (focused && autoFocusOnOpen(column)) focusRegion(column, { visible: false }) }, [])
+  useEffect(() => {
+    if (!focused) return
+    const column = columnOf(focused)
+    if (autoFocusOnOpen(column)) focusRegion(column, { visible: false })
+  }, [])
 
   const settled = useRef<ReturnType<typeof setTimeout>>(undefined)
 

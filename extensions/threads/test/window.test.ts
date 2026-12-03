@@ -116,6 +116,20 @@ it('puts the keyboard in the list from ⌃T, on the selected row (⌃T or Esc th
   await ui.until(() => document.activeElement === rows()[0], 'the first row focused')
 })
 
+it("on a phone, ⌃T opens the drawer on the selected row, and ⌃T in it closes it and gives the prompt the keyboard", async () => {
+  await daemon.thread(undefined, { title: 'other' })
+  const thread = await daemon.thread(undefined, { title: 'focused' })
+  ui = await mountUi({ window: true, narrow: true, extensions: [threads], machines: [daemon], select: { thread: thread.id } })
+  const prompt = () => $('.app__main .composer textarea')
+  await ui.until(() => Boolean(prompt()), 'the thread shown, its prompt')
+  const drawer = () => $('.app__drawer .app__sidebar')
+  prompt()!.focus()
+  await ui.key('ctrl+t')
+  await ui.until(() => Boolean(drawer()?.contains(document.activeElement)) && Boolean(document.activeElement?.closest('.superego-list-item')), 'the drawer open, a row focused')
+  await ui.key('ctrl+t')
+  await ui.until(() => !drawer() && document.activeElement === prompt(), 'the drawer closed, the prompt focused')
+})
+
 it('keeps the archived at its end, closed; opened, one list across projects', async () => {
   const elsewhere = join(daemon.dataDir, 'elsewhere')
   await mkdir(elsewhere, { recursive: true })

@@ -88,6 +88,7 @@
 - Extensions (API 5.59): `thread.draft` takes the draft's `options`, as `useShell().draftThread` does.
 - Extensions (API 5.60): `superego.problem(message)` tells you something went wrong after setup, under the extension in Settings and in `superego extensions`. Lead uses it when it can't remember a project's lead.
 - Extensions (API 5.61): `threads.activity` gives the call's whole `command` (every line), beside its first-line `subject`.
+- Extensions (API 5.62): ⌃T and Esc in a sidebar view are the window's (`focus.sidebar`, which replaces `threads.focus`): Esc gives the prompt the keyboard back unless your view handles it and calls `preventDefault`. Window actions can focus a sidebar by its id (`focusSidebar(id)`), list them (`sidebars()`) and leave one (`leaveSidebar()`).
 - Extensions know which machine they're on (`superego.machine`: its id and hostname).
 - `project.folder` tells what a folder would be as a project (its root, its remote, the project it's in), and `project.create`'s `apart` keeps a new project separate from others of its remote; extensions and `superego do` both have them.
 - A profile that extends one of Superego's own (`extends: 'app:lead'`) loads in its tests (`testDaemon`), as it does in the app.

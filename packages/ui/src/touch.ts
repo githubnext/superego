@@ -64,6 +64,10 @@ export function useUnderFinger(): boolean {
  * Given the `field` (what opens in the page, not in a dialog: a thread's prompt, a pane), not while a dialog it isn't in
  * holds the focus: what's drawn behind a dialog (a thread shown as ⌘N's dialog opens) doesn't take the keyboard from it.
  * A modal dialog keeps the page behind from being clicked, not from being focused from code.
+ *
+ * It takes any dialog holding the focus as one over what opens: right for today's, which unmount in the same commit as
+ * what they open (New thread's and ⌘L's select the thread as they close). It would wrongly hold the focus back behind a
+ * non-modal `role="dialog"` (a popover) or a dialog kept mounted through an exit animation while a thread opens behind it.
  */
 export function autoFocusOnOpen(field?: Element | null): boolean {
   if (underFinger()) return false

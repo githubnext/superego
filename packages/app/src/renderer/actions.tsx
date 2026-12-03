@@ -74,6 +74,8 @@ export type WindowContext = {
   focusSidebar(id?: string): void
   /** The window's sidebars (its sidebar views' ids), whether shown or not: none, nothing for `focusSidebar` to show. */
   sidebars(): string[]
+  /** The keyboard from the sidebar back to the prompt; on a phone, its drawer closed first (the prompt is behind it). */
+  leaveSidebar(): void
   /** Open or close ⌘L's navigator; `archived`, opened (open still, if it was) with the archived threads listed too. */
   toggleNavigator(options?: { archived?: boolean }): void
   /** The picker of panes to open beside the selected thread (⌘⇧P). */
@@ -264,11 +266,11 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'focus.right', title: 'Focus the region to the right', keys: 'mod+alt+arrowright', run: () => focusBeside(1) }),
   defineWindowAction({ id: 'focus.prompt', title: 'Focus the prompt', keys: 'ctrl+i', run: () => focusPrompt() }),
   // ⌃T: the keyboard in the sidebar shown (Threads, Projects: whichever), on its selected row (shown first, if it was
-  // hidden); pressed there, back to the prompt. Esc there goes back too (Shell.tsx).
+  // hidden); pressed there, back to the prompt (a phone's drawer closed first). Esc there goes back too (Shell.tsx).
   defineWindowAction({
     id: 'focus.sidebar', title: 'Focus the sidebar', keys: 'ctrl+t',
     when: (c) => c.sidebars().length > 0,
-    run: (_p, c) => { if (document.activeElement?.closest('.app__sidebar')) focusPrompt(); else c.focusSidebar() },
+    run: (_p, c) => { if (document.activeElement?.closest('.app__sidebar')) c.leaveSidebar(); else c.focusSidebar() },
   }),
   defineWindowAction({ id: 'focus.thread', title: 'Focus the thread', run: () => focusThread() }),
   // What has the focus (the thread from its prompt) scrolls half a page.

@@ -179,6 +179,13 @@ const useBusy = () => useAppSetting<boolean>('busy.on')[0] ? BUSY : undefined
 export default defineUiExtension({ name: 'busy', setup: (superego) => superego.sidebarFilter(useBusy) })
 ```
 
+### Keys in a sidebar
+
+(API ^5.62) ⌃T and Esc in a sidebar are the window's (the `focus.sidebar` action): ⌃T puts the keyboard on the selected
+row of whichever sidebar shows, and ⌃T or Esc there gives it back to the prompt. A view that wants Esc (to clear a
+selection of its own) handles it and calls `preventDefault`. A window action's context has `focusSidebar(id?)`,
+`sidebars()` and `leaveSidebar()`.
+
 ### Code blocks
 
 (API ^5.14) `superego.codeBlock(languages, component)` draws fenced code blocks tagged with one of `languages` (a tag

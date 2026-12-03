@@ -1,6 +1,7 @@
 // The window context its actions run with (actions.tsx's `WindowContext`), set in one place for every window that
 // draws one: the app's shell, and a test's (`superego/testing`'s `mountUi`).
 import type { WindowContext } from './actions.tsx'
+import { focusPrompt } from './focus.ts'
 import { spaceFor } from './lookups.ts'
 import { useRegistry } from './registry.tsx'
 import { useMachines, useSelection, useSpace } from './state.tsx'
@@ -33,5 +34,5 @@ function useStateContext() {
 export const NO_SHELL: ShellContext = {
   openSettings() {}, newThread() {}, draftThread() {}, newProject() {}, editProject() {}, showSection(id) { throw new Error(`${id} isn't a section in this window`) }, togglePalette() {}, toggleNavigator() {}, togglePanePicker() {}, showLog() {}, toggleInspect() {},
   threadOf: () => undefined, projects: [], sidebar: { pinned: [], projects: [], folded: [] }, steps: undefined, lastThread: {}, fold() {},
-  appSetting: () => undefined, toggleSidebar() {}, focusSidebar(id) { throw new Error(`${id ?? 'No sidebar'} isn't a sidebar in this window`) }, sidebars: () => [], back() {}, forward() {}, railTabs: () => [],
+  appSetting: () => undefined, toggleSidebar() {}, focusSidebar(id) { throw new Error(`${id ?? 'No sidebar'} isn't a sidebar in this window`) }, sidebars: () => [], leaveSidebar: () => focusPrompt(), back() {}, forward() {}, railTabs: () => [],
 }

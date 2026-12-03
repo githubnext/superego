@@ -14,7 +14,7 @@ import { useSettings, watched } from './client.ts'
 import type { SidebarRailProps, SidebarSteps, View, ViewProps } from './extension-api.ts'
 import { scopeOfEntry, useRegistry, whose, type Registry } from './registry.tsx'
 import { shownPanes } from './lookups.ts'
-import { focusPrompt, focusSidebar } from './focus.ts'
+import { focusPrompt, focusSidebar, promptField } from './focus.ts'
 import { paneMenu, PlacedView, PlacedViews, Slot, useLayout, viewsIn } from './placement.tsx'
 import { Contained } from './contained.tsx'
 import { RailButton } from './marks.tsx'
@@ -118,8 +118,9 @@ export function Shell() {
   // the left, a tap beside it, Escape, or a thread picked in it. Drawn into the window's root element, under its styles.
   const [app, setApp] = useState<HTMLDivElement | null>(null)
   const drawerPopup = useRef<HTMLDivElement>(null)
-  // Closed by a thread picked in it, the focus is the thread's to take, not ☰'s again.
+  // Closed by a thread picked in it, the focus is the thread's to take, not ☰'s again; closed by ⌃T in it, the prompt's.
   const picked = useRef(false)
+  const leaving = useRef(false)
   const where = selection && thread && machine ? { machine: machine.id, thread } : undefined
   // The sheet's thread: the one it was opened for, else the selected one.
   const sheetMachine = sheet.at ? machines.find((m) => m.id === sheet.at!.machine) : machine
@@ -200,6 +201,10 @@ export function Shell() {
       focusSidebar(view.id)
     },
     sidebars: () => sidebarViews.map((v) => v.id),
+    leaveSidebar: () => {
+      // The drawer is modal: the prompt behind it takes the keyboard once it's closed (its `finalFocus`).
+      if (narrow && drawer) { leaving.current = true; setDrawer(false) } else focusPrompt()
+    },
     back: history.back, forward: history.forward,
     railTabs: tabsNow,
   })
@@ -335,7 +340,12 @@ export function Shell() {
                       to press, not to drag shut with a mouse: a drag would capture the press, and the click with it. */}
                   <BaseUI.Drawer.Popup ref={drawerPopup} className="app__sidebar" data-sidebar={sidebarView?.id} aria-label={sidebarView?.title}
                     initialFocus={popupFocus(drawerPopup, () => drawerPopup.current?.querySelector<HTMLElement>('.superego-list-item.is-selected[tabindex]'))}
-                    finalFocus={() => { const back = !picked.current; picked.current = false; return back }}
+                    finalFocus={() => {
+                      const back = !picked.current
+                      picked.current = false
+                      if (leaving.current) { leaving.current = false; return promptField() ?? back }
+                      return back
+                    }}
                     onClick={(event) => { if ((event.target as HTMLElement).closest('.superego-list-item')) { picked.current = true; setDrawer(false) } }}>
                     <BaseUI.Drawer.Content className="app__drawer-content">{sidebarBody}</BaseUI.Drawer.Content>
                   </BaseUI.Drawer.Popup>
@@ -459,7 +469,6 @@ function CoversHost({ view, use, onCovers }: { view: string; use: () => readonly
   return null
 }
 
-/** The open sidebar's view: a window's view (a thread's goes in the thread's places: a sidebar is a section's, whatever thread it shows). */
 /**
  * Esc in the sidebar, on a row or a button there: the keyboard back to the prompt, as ⌃T there does. Not from what's
  * typed in, nor from a menu it opened (drawn elsewhere in the page, its Esc closes it).
@@ -472,6 +481,7 @@ function leaveSidebar(event: ReactKeyboardEvent<HTMLElement>) {
   focusPrompt()
 }
 
+/** The open sidebar's view: a window's view (a thread's goes in the thread's places: a sidebar is a section's, whatever thread it shows). */
 function SidebarContent({ view }: { view: Registry['views'][number] }) {
   const Component = view.component as ComponentType<ViewProps>
   return <Inspected info={() => viewInfo(view, 'sidebar')}><Contained name={whose(view)} scope={scopeOfEntry(view)}><Component place="sidebar" /></Contained></Inspected>
