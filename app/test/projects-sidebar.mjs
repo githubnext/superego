@@ -8,9 +8,10 @@
 // a lead of its own at work and a side thread; Tuna's folder there, nothing running (so Tuna reads as on this computer);
 // Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
 // sidebar before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone: every
-// project's threads under it, Superego's a line per machine's lead, workbox's chip after its titles; three threads
-// pinned above the projects), `several`
-// (Superego open), `menu` (a thread's right-click: Pin), `keyboard` (⌃T: the keyboard a row down from the selected one), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
+// project's threads under it, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
+// under it, workbox's chip after its titles; three threads pinned above the projects), `several`
+// (Superego open), `menu` (a thread's right-click: Pin), `keyboard` (⌃T: the keyboard a row down from the selected one,
+// its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
 // `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), and `threads-after-foot` (the foot pressed: Threads, a
 // thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
@@ -132,7 +133,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await run(`document.querySelector('.psb [data-project="${projects.ledger.id}"]').click()`)
   await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(LEAD)}`, 'the lead shown')
   await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should the site live?') && b.includes('Publish with') })()`, 'the board beside, filled in', 60_000)
-  await until(`document.querySelectorAll('.psb-other').length === 2`, "Ledger's other threads under it")
+  await until(`document.querySelectorAll('.psb-other:not(.psb-lane)').length === 2`, "Ledger's other threads under it")
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
@@ -191,11 +192,20 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   t.key('t', ['control'])
   await until(`document.activeElement?.matches('.app__sidebar .psb-lead.is-selected')`, 'the selected row focused')
   t.key('Down', [])
-  await until(`document.activeElement?.matches('.app__sidebar .psb-lead:not(.is-selected)')`, 'a row down')
+  await until(`document.activeElement?.matches('.app__sidebar .psb-lane')`, 'a row down, its first lane')
   await t.settled()
   await t.shot('keyboard', sidebar)
   t.key('Escape', [])
   await until(`!document.activeElement?.closest('.app__sidebar')`, 'back to the prompt')
+  // workbox's lead's lanes folded by its caret: its line alone, its word saying they're at work.
+  const wbLead = `document.querySelector('.psb-lead[data-of="${projects.superego.id}"][data-machine="workbox"]')`
+  await run(`${wbLead}.querySelector('.psb-caret').click()`)
+  await until(`${wbLead}?.getAttribute('aria-expanded') === 'false' && !document.querySelector('.psb-lane[data-thread="workbox/wb-lane1"]')`, "workbox's lanes folded")
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  await t.shot('lead-folded', sidebar)
+  await run(`${wbLead}.querySelector('.psb-caret').click()`)
+  await until(`${wbLead}?.getAttribute('aria-expanded') === 'true'`, "workbox's lanes unfolded")
   // Ledger and Superego folded by their carets: their rows and words alone, Superego's lead (shown) kept in sight.
   for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-row.is-folded').length === 2 && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 1`, 'two projects folded')

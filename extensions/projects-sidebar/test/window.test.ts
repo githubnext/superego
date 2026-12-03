@@ -79,8 +79,13 @@ it('lists projects in a stable order, each saying what its lead does', async () 
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
   expect(line('field')).toBe('new')
   expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('has news')
-  // Lanes are the board's, not the sidebar's.
-  expect($('.psb')?.textContent).not.toContain('lane-a')
+  // Its lead's lanes under it, newest first, before its other threads (set apart); unread and at work as Threads marks them.
+  expect(others()).toEqual(['lane-a', 'lane-b', 'Earlier 5', 'Earlier 4', 'Earlier 3', 'Earlier 2', 'Earlier 1'])
+  expect($$('.psb-lane').map((el) => el.dataset.thread)).toEqual(['local/lane-a', 'local/lane-b'])
+  expect($$('.psb-lane .superego-status')).toHaveLength(2)
+  expect($$('.psb-other.is-after-lanes').map((el) => el.dataset.thread)).toEqual(['local/Earlier 5'])
+  // Not this computer's: no chip.
+  expect($$('.psb-lane .psb-chip')).toHaveLength(0)
   expect($('.psb-foot')?.textContent).toBe('1 thread outside projects')
 
   // A decision open on the board: it needs you.
@@ -149,14 +154,18 @@ it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden;
     await ui!.press(keys)
     await ui!.until(() => title().includes(titled[to] ?? to), `${keys} to ${to}`)
   }
-  // From a thread it doesn't list, the first lead; then down its others, all of them, newest started first; to the next lead.
+  // From a thread it doesn't list, the first lead; then its lanes, then down its others, all of them, newest started
+  // first; to the next lead.
   await step('mod+shift+]', 'site-lead')
+  await step('mod+shift+]', 'lane-a')
+  await step('mod+shift+]', 'lane-b')
   for (const n of [5, 4, 3, 2, 1]) await step('mod+shift+]', `Earlier ${n}`)
   await step('mod+shift+]', 'tuna-lead')
   await step('mod+shift+]', 'site-lead')
   await step('mod+shift+[', 'tuna-lead')
-  // From a lane (the board's), up to its lead, down past it.
+  // From a lane, up to its lead, down to the next.
   await ui!.select({ thread: 'lane-a' })
+  await step('mod+shift+]', 'lane-b')
   await step('mod+shift+]', 'Earlier 5')
   await ui!.select({ thread: 'lane-a' })
   await step('mod+shift+[', 'site-lead')
@@ -166,7 +175,7 @@ it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden;
   await step('mod+shift+[', 'tuna-lead')
   await ui!.press('mod+/')
   await ui!.until(() => shownSidebar() === LIST, 'the sidebar shown')
-  // Threads: its own rows, the lanes under their lead too (Projects goes from Site's lead to Earlier 5).
+  // Threads: its own rows, the lanes under their lead too.
   rail('Threads').click()
   await ui!.until(() => shownSidebar() === 'threads.list', 'Threads')
   await ui!.select({ thread: 'site-lead' })
@@ -179,11 +188,12 @@ it("marks the open project's unread threads as the Threads list does", async () 
   await ui!.until(() => Boolean(row('site')), "Site's row")
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('has news')
   row('site')!.click()
-  await ui!.until(() => others().length === 5, 'its other threads')
+  await ui!.until(() => others().length === 7, 'its lanes and other threads')
   const unreadRows = $$('.psb-other').filter((el) => el.querySelector('.psb-other__title.is-unread'))
   expect(unreadRows.map((el) => el.querySelector('.psb-other__title')?.textContent)).toEqual(['Earlier 2'])
   expect(unreadRows[0]!.querySelector('.superego-status--done')).toBeTruthy()
-  expect($$('.psb-other .superego-status')).toHaveLength(1)
+  // The lanes at work marked too.
+  expect($$('.psb-other .superego-status')).toHaveLength(3)
 })
 
 const stray = (id: string, state: 'done' | 'error' | 'idle', parent?: string) =>
@@ -286,6 +296,9 @@ const twoMachines = () => {
     threads: [
       inside('box-lead', 'site', { title: 'Load tests', profile: lead, status: { state: 'blocked', kind: 'question' } }),
       inside('box-side', 'site', { title: 'Profile the daemon' }),
+      // A lane of workbox's lead (an id this computer has too), and one it started.
+      inside('lane-a', 'site', { title: 'Soak the daemon', parent: 'box-lead', status: { state: 'working' }, createdAt: now - 30_000 }),
+      inside('box-sub', 'site', { title: 'Bench one run', parent: 'lane-a', createdAt: now - 20_000 }),
       inside('notes-lead', 'notes', { title: 'Index the notes', profile: lead }),
       inside('notes-side', 'notes', { title: 'Tag the notes' }),
     ],
@@ -414,6 +427,52 @@ it("folds a project to its row and word by its caret, as Threads does, skips wha
   await ui!.until(() => leadLines('site').length === 0, 'folded again')
 })
 
+it("lists each machine's lanes under that machine's lead, its chip after them, folds them by the lead's caret, and steps through them", async () => {
+  await mountTwo()
+  await ui!.until(() => leadLines('site').length === 2, 'a line per lead')
+  const site = $('.psb-project[data-of="site"]')!
+  const lines = () => [...site.querySelectorAll<HTMLElement>('.psb-other')].map((el) => `${el.dataset.depth} ${el.querySelector('.psb-other__title')?.textContent}${el.querySelector('.psb-chip') ? ` (${el.querySelector('.psb-chip')!.textContent})` : ''}`)
+  // This computer's lead, its lanes a step in; workbox's, its lane and what that started a step further, chipped.
+  expect(lines()).toEqual([
+    '0 Ship the site', '1 lane-a', '1 lane-b', '0 Load tests (wo)', '1 Soak the daemon (wo)', '2 Bench one run (wo)',
+    '0 Profile the daemon (wo)', '0 Older lead', '0 Earlier 5', '0 Earlier 4', '0 Earlier 3', '0 Earlier 2', '0 Earlier 1',
+  ])
+  expect($$('.psb-lane').map((el) => el.dataset.thread)).toEqual(['local/lane-a', 'local/lane-b', 'workbox/lane-a'])
+  // ⌘⇧]: workbox's lead, then its lanes as shown.
+  leadLine('site', 'workbox')!.click()
+  await ui!.until(() => title().includes('Load tests'), "workbox's lead")
+  await ui!.press('mod+shift+]')
+  await ui!.until(() => title().includes('Soak the daemon'), "down to workbox's lane")
+  await ui!.press('mod+shift+]')
+  await ui!.until(() => title().includes('Bench one run'), 'down to what it started')
+
+  // Its caret folds workbox's lanes: its line stays; the thread shown, right under it.
+  const caret = leadLine('site', 'workbox')!.querySelector<HTMLElement>('.psb-caret')!
+  expect(caret.getAttribute('aria-label')).toBe('Collapse Load tests')
+  caret.click()
+  await ui!.until(() => leadLine('site', 'workbox')?.getAttribute('aria-expanded') === 'false', 'its lanes folded')
+  expect(lines().slice(3, 5)).toEqual(['0 Load tests (wo)', '1 Bench one run (wo)'])
+  expect(title()).toContain('Bench one run')
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.folded'))!) ?? '[]')).toEqual(['thread:workbox/box-lead'])
+  // Stepping skips what it hides: from workbox's lead, past its lanes.
+  leadLine('site', 'workbox')!.click()
+  await ui!.until(() => title().includes('Load tests') && lines().length === 11, "workbox's lead, its lanes out of sight")
+  await ui!.press('mod+shift+]')
+  await ui!.until(() => title().includes('Profile the daemon'), 'past the folded lanes')
+  // → on its line unfolds them; ← folds them, then goes up to the project's row.
+  const at = leadLine('site', 'workbox')!
+  at.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await ui!.until(() => lines().length === 13, 'unfolded')
+  leadLine('site', 'workbox')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await ui!.until(() => lines().length === 11, 'folded again')
+  leadLine('site', 'workbox')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await ui!.until(() => document.activeElement === row('site'), "up to the project's row")
+  // A lane's ←: up to its lead's line.
+  const lane = $('.psb-lane[data-thread="local/lane-b"]')!
+  lane.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await ui!.until(() => document.activeElement === leadLine('site', 'local'), "up to its lead's line")
+})
+
 const appSetting = async (key: string) => ((await window.superego.call('app', 'settings.watch', {})) as { value: { values: Record<string, unknown> } }).value.values[key]
 /** The pinned threads' titles, as Pinned lists them. */
 const pinnedTitles = () => $$('.psb-pinned .psb-pin-row .psb-other__title').map((el) => el.textContent)
@@ -461,7 +520,7 @@ it('lists the pinned threads above the projects, pins and unpins from a row, sha
   }
   await ui!.select({ thread: 'loose' })
   await ui!.until(() => title().includes('Loose'), 'from a pinned thread')
-  for (const to of ['Combo mode', 'Ship the site', 'Earlier 5', 'Earlier 4', 'Earlier 2', 'Earlier 1', 'Earlier 3']) await step(to)
+  for (const to of ['Combo mode', 'Ship the site', 'lane-a', 'lane-b', 'Earlier 5', 'Earlier 4', 'Earlier 2', 'Earlier 1', 'Earlier 3']) await step(to)
 
   // Pinned folds by its heading, as a project does: only the thread shown stays; kept as projects' folds are.
   $('.psb-pinned__head')!.click()
@@ -537,7 +596,7 @@ it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the 
   await ui!.key('right')
   await ui!.until(() => row('site')?.getAttribute('aria-expanded') === 'true' && Boolean(otherLine('Earlier 2')), 'unfolded')
   await ui!.key('down')
-  await ui!.until(() => document.activeElement === otherLine('Earlier 5'), 'down, its first thread')
+  await ui!.until(() => document.activeElement === otherLine('lane-a'), 'down, its lead\'s first lane')
   // Esc: back to the prompt; ⌃T there and again: in and out.
   await ui!.key('escape')
   await ui!.until(() => document.activeElement === prompt(), 'Esc: the prompt')

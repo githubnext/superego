@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, under, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
+import { foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -47,6 +47,8 @@ it("makes a row a project, across machines, with each machine's lead, their lane
   expect(site!.lanes.map((l) => l.id)).toEqual(['lane'])
   // Another Lead thread here that the machine doesn't name isn't its lead. Newest first, by when they started.
   expect(site!.others.map((o) => o.thread.id)).toEqual(['newer-lead', 'other'])
+  expect(site!.children.get('local/named')?.map((o) => o.thread.id)).toEqual(['lane'])
+  expect(site!.children.get('local/lane')?.map((o) => o.thread.id)).toEqual(['sub'])
   expect(site!.open).toBe(true)
   // App: no lead here, workbox's is its lead (with its lane); this computer's Lead thread one of its others.
   expect(app!.machines.map((m) => [m.label, m.path, m.lead?.thread.id])).toEqual([['Mac', '/dev/app', undefined], ['workbox', '/home/me/app', 'box-lead']])
@@ -105,7 +107,7 @@ it('keeps what a machine offline last said, marked: a project only there is offl
   expect(projectRows(first, undefined, 'created').rows.find((r) => r.id === 'site')!.lead?.machine).toBe('mac2')
 })
 
-it("steps through each project's lead and all its threads, newest first; a lane stands under its lead", () => {
+it("steps through each project's lead, its lanes and all its threads, newest first", () => {
   const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 2, { 'mac-daemon': 'site-lead' }), project('app', 'App', 1), project('tuna', 'Tuna', 0, { 'mac-daemon': 'tuna-lead' })], threads: [
     t('site-lead', { in: 'site' }), t('lane', { in: 'site', parent: 'site-lead' }),
     // Started in turn; the oldest last active: the order is when they started, not what they did since.
@@ -116,12 +118,12 @@ it("steps through each project's lead and all its threads, newest first; a lane 
   const ids = (steps: { threads: { thread: string }[]; at?: number }) => [steps.threads.map((s) => s.thread), steps.at]
   const on = (thread: string) => ({ machine: 'local', thread })
   const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
-  const all = ['site-lead', 'other1', 'other2', 'other3', 'other4', 'other5', 'app-plain', 'tuna-lead']
+  const all = ['site-lead', 'lane', 'other1', 'other2', 'other3', 'other4', 'other5', 'app-plain', 'tuna-lead']
   // Every project's threads, open or not (App has no lead: its row opens its lead conversation, not a step).
   expect(ids(sidebarSteps(rows(), undefined))).toEqual([all, undefined])
   expect(ids(sidebarSteps(rows(on('other5')), on('other5')))).toEqual([all, undefined])
-  // A lane: under its lead.
-  expect(ids(sidebarSteps(rows(on('lane')), on('lane')))).toEqual([all, 0])
+  // A lane: where it shows, under its lead.
+  expect(ids(sidebarSteps(rows(on('lane')), on('lane')))).toEqual([all, undefined])
 })
 
 it("steps through each machine's lead of a project on several, never a machine's lead conversation", () => {
@@ -140,11 +142,11 @@ it("steps through each machine's lead of a project on several, never a machine's
   }
   // Each machine's lead, this computer's first, whichever was last opened; then its others. Tuna has a folder on
   // workbox but runs only here: its row, its lead.
-  const all = ['local/mac-lead', 'box/box-lead', 'local/side', 'local/tuna-lead']
+  const all = ['local/mac-lead', 'box/box-lead', 'box/box-lane', 'local/side', 'local/tuna-lead']
   expect(steps()).toEqual([all, undefined])
   expect(steps(undefined, { site: { machine: 'box', thread: 'box-lead' } })).toEqual([all, undefined])
-  // A lane of workbox's lead: under that lead.
-  expect(steps({ machine: 'box', thread: 'box-lane' })).toEqual([all, 1])
+  // A lane of workbox's lead: where it shows, under that lead.
+  expect(steps({ machine: 'box', thread: 'box-lane' })).toEqual([all, undefined])
 })
 
 it("skips a machine offline's leads and threads when stepping", () => {
@@ -265,11 +267,11 @@ it('counts a project as on several machines only where it runs on more than one:
   // Threads on both, though no lead anywhere: several.
   const split = row(both([app], [t('near', { in: 'app' })], [t('far', { in: 'app' })]))
   expect([several(split), split.running.map((m) => m.id)]).toEqual([true, ['local', 'box']])
-  expect(under(split, new Set(), undefined).leads).toEqual([])
+  expect(under(split, new Set(), undefined).filter((l) => l.lead)).toEqual([])
   // A lead on one, a thread on the other: several, a line for the lead.
   const led = row(both([project('app', 'App', 1, { 'box-daemon': 'box-lead' })], [t('near', { in: 'app' })], [t('box-lead', { in: 'app' })]))
   expect(several(led)).toBe(true)
-  expect(under(led, new Set(), undefined).leads.map((l) => l.thread.id)).toEqual(['box-lead'])
+  expect(under(led, new Set(), undefined).filter((l) => l.lead).map((l) => l.at.thread.id)).toEqual(['box-lead'])
 })
 
 it('folds a project to its row, keeping the thread shown in sight, and steps past what it hides', () => {
@@ -284,10 +286,10 @@ it('folds a project to its row, keeping the thread shown in sight, and steps pas
   const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
   const [site, tuna, app] = rows()
   expect([foldable(site!), foldable(tuna!), foldable(app!)]).toEqual([true, true, false])
-  expect(under(site!, folded, undefined)).toEqual({ leads: [], others: [] })
+  expect(under(site!, folded, undefined)).toEqual([])
   // Shown, a thread under the fold stays in sight.
   const shown = { machine: 'box', thread: 'box-lead' }
-  expect(under(rows(shown)[0]!, folded, shown).leads.map((l) => l.thread.id)).toEqual(['box-lead'])
+  expect(under(rows(shown)[0]!, folded, shown).map((l) => [l.at.thread.id, l.lead])).toEqual([['box-lead', true]])
   const steps = (selection?: { machine: string; thread: string }, recent = {}) => {
     const { threads, at } = sidebarSteps(projectRows(sources, selection, 'created', recent).rows, selection, folded)
     return [threads.map((s) => `${s.machine}/${s.thread}`), at]
@@ -295,9 +297,9 @@ it('folds a project to its row, keeping the thread shown in sight, and steps pas
   // A folded row is the lead it opens; nothing it hides is a step.
   expect(steps()).toEqual([['local/mac-lead', 'local/tuna-lead'], undefined])
   expect(steps(undefined, { site: shown })).toEqual([['box/box-lead', 'local/tuna-lead'], undefined])
-  // The one shown under a fold is a step where it shows; a lane of a folded row's lead, under it.
+  // The one shown under a fold is a step where it shows, a lane too.
   expect(steps({ machine: 'local', thread: 'side' })).toEqual([['local/mac-lead', 'local/side', 'local/tuna-lead'], undefined])
-  expect(steps({ machine: 'box', thread: 'box-lane' }, { site: shown })).toEqual([['box/box-lead', 'local/tuna-lead'], 0])
+  expect(steps({ machine: 'box', thread: 'box-lane' }, { site: shown })).toEqual([['box/box-lead', 'box/box-lane', 'local/tuna-lead'], undefined])
 })
 
 it('names a machine in two letters: its first two, or a name of words their initials', () => {
@@ -329,14 +331,14 @@ it('lists the pinned in the order they were pinned, each where it is, and steps 
     return [threads.map((s) => s.thread), at]
   }
   // The pinned first (not the one offline), then the projects without them again: a pinned thread keeps its place among the pinned.
-  expect(steps()).toEqual([['tuna-lead', 'loose', 'side', 'site-lead'], undefined])
+  expect(steps()).toEqual([['tuna-lead', 'loose', 'side', 'site-lead', 'lane'], undefined])
   // From a pinned thread selected, nothing is "under" anything.
-  expect(steps({ machine: 'local', thread: 'side' })).toEqual([['tuna-lead', 'loose', 'side', 'site-lead'], undefined])
+  expect(steps({ machine: 'local', thread: 'side' })).toEqual([['tuna-lead', 'loose', 'side', 'site-lead', 'lane'], undefined])
   // A lane: under its lead, past the pinned.
-  expect(steps({ machine: 'local', thread: 'lane' })).toEqual([['tuna-lead', 'loose', 'side', 'site-lead'], 3])
+  expect(steps({ machine: 'local', thread: 'lane' })).toEqual([['tuna-lead', 'loose', 'side', 'site-lead', 'lane'], undefined])
   // Pinned folded: none of them, but the thread shown, if it's one; those then under their projects again.
-  expect(steps(undefined, new Set([PINNED]))).toEqual([['site-lead', 'side', 'tuna-lead'], undefined])
-  expect(steps({ machine: 'local', thread: 'loose' }, new Set([PINNED]))).toEqual([['loose', 'site-lead', 'side', 'tuna-lead'], undefined])
+  expect(steps(undefined, new Set([PINNED]))).toEqual([['site-lead', 'lane', 'side', 'tuna-lead'], undefined])
+  expect(steps({ machine: 'local', thread: 'loose' }, new Set([PINNED]))).toEqual([['loose', 'site-lead', 'lane', 'side', 'tuna-lead'], undefined])
   expect(shownPinned(pinned, new Set([PINNED]), { machine: 'local', thread: 'loose' }).map((p) => p.thread.id)).toEqual(['loose'])
 })
 
@@ -355,4 +357,57 @@ it('puts idle projects (no threads, as last heard) after the rest, in the order 
   // A lead or any thread open is enough: Tuna, with one thread and no lead, isn't idle either.
   expect(sidebarSteps(rows('created'), undefined).threads.map((s) => s.thread)).toEqual(['site-lead', 'tuna-side'])
   expect(sidebarSteps(rows('created', 'connected'), undefined).threads.map((s) => s.thread)).toEqual(['far-lead', 'site-lead', 'tuna-side'])
+})
+
+/** What a row shows under it, as `[thread, depth]` (a lead's line `lead:` before it; folded, `+` after it). */
+const drawn = (lines: Line[]) => lines.map((l) => `${l.lead ? 'lead:' : ''}${l.at.thread.id}${l.folded ? '+' : ''} ${l.depth}`)
+
+it("nests a lead's lanes under it, newest first, and what any thread started under that one, leaving the archived out", () => {
+  const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 1, { 'mac-daemon': 'lead' })], threads: [
+    t('lead', { in: 'site', profile: lead }),
+    t('lane-old', { in: 'site', parent: 'lead', createdAt: 2 }), t('lane-new', { in: 'site', parent: 'lead', createdAt: 4 }),
+    t('sub', { in: 'site', parent: 'lane-old', createdAt: 3 }),
+    t('gone', { in: 'site', parent: 'lead', createdAt: 5, archived: true }),
+    t('side', { in: 'site', createdAt: 6 }), t('side-child', { in: 'site', parent: 'side', createdAt: 7 }),
+    // Started by a thread of another project: on its own here.
+    t('stray', { in: 'site', parent: 'elsewhere', createdAt: 1 }),
+    // A loop of parents, none of them first: on their own.
+    t('loop-a', { in: 'site', parent: 'loop-b', createdAt: 0 }), t('loop-b', { in: 'site', parent: 'loop-a', createdAt: 0 }),
+  ] }]
+  const row = projectRows(sources, undefined, 'created').rows[0]!
+  expect(several(row)).toBe(false)
+  // On one machine the row is its lead: its lanes a step in, before its other threads.
+  expect(drawn(under(row, new Set(), undefined))).toEqual([
+    'lane-new 0', 'lane-old 0', 'sub 1', 'side 0', 'side-child 1', 'stray 0', 'loop-a 0', 'loop-b 1',
+  ])
+  expect(row.threads.some((at) => at.thread.id === 'gone')).toBe(false)
+  // Steps go the same way, after the row's lead.
+  expect(sidebarSteps([row], undefined).threads.map((s) => s.thread)).toEqual(['lead', 'lane-new', 'lane-old', 'sub', 'side', 'side-child', 'stray', 'loop-a', 'loop-b'])
+})
+
+it("nests each machine's lanes under that machine's lead line on several, and folds a lead's lanes, keeping the one shown", () => {
+  const leads = { 'mac-daemon': 'mac-lead', 'box-daemon': 'box-lead' }
+  const sources: Source[] = [
+    { machine: local, projects: [project('site', 'Site', 1, leads)], threads: [
+      t('mac-lead', { in: 'site' }), t('mac-lane', { in: 'site', parent: 'mac-lead' }), t('side', { in: 'site' }),
+    ] },
+    // workbox's ids may be this computer's too: a thread is its machine's.
+    { machine: box, projects: [project('site', 'Site', 1, leads)], threads: [
+      t('box-lead', { in: 'site' }), t('box-lane', { in: 'site', parent: 'box-lead', createdAt: 2 }), t('mac-lane', { in: 'site', parent: 'box-lead', title: 'twin' }),
+    ] },
+  ]
+  const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
+  const [row] = rows()
+  expect(drawn(under(row!, new Set(), undefined))).toEqual(['lead:mac-lead 0', 'mac-lane 1', 'lead:box-lead 0', 'box-lane 1', 'mac-lane 1', 'side 0'])
+  expect(under(row!, new Set(), undefined).map((l) => l.fold)).toEqual([threadFold({ machine: 'local', thread: t('mac-lead') }), undefined, 'thread:box/box-lead', undefined, undefined, undefined])
+  // workbox's lead folded: its line, its lanes out of sight; not stepped through.
+  const folded = new Set(['thread:box/box-lead'])
+  expect(drawn(under(row!, folded, undefined))).toEqual(['lead:mac-lead 0', 'mac-lane 1', 'lead:box-lead+ 0', 'side 0'])
+  expect(sidebarSteps(rows(), undefined, folded).threads.map((s) => `${s.machine}/${s.thread}`)).toEqual(['local/mac-lead', 'local/mac-lane', 'box/box-lead', 'local/side'])
+  // The one shown stays in sight, right under it.
+  const shown = { machine: 'box', thread: 'box-lane' }
+  expect(drawn(under(rows(shown)[0]!, folded, shown))).toEqual(['lead:mac-lead 0', 'mac-lane 1', 'lead:box-lead+ 0', 'box-lane 1', 'side 0'])
+  expect(sidebarSteps(rows(shown), shown, folded).threads.map((s) => `${s.machine}/${s.thread}`)).toEqual(['local/mac-lead', 'local/mac-lane', 'box/box-lead', 'box/box-lane', 'local/side'])
+  // The project folded too: only the one shown, a step in.
+  expect(drawn(under(rows(shown)[0]!, new Set([...folded, 'site']), shown))).toEqual(['box-lane 0'])
 })

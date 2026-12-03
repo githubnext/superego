@@ -16,6 +16,7 @@
 - A project running on several machines (a lead or a thread on each, not just a folder) lists each machine's lead under it, with what each is doing. Clicking the project opens the lead you last opened; its word is the most pressing across them. A project running on one machine reads as one, its machine named only when it isn't this computer.
 - Machines in the Projects sidebar are a two-letter chip in their colour after a project's name or a thread's title, two machines with similar names told apart ("wb" and "ws"); point at it for the full name.
 - Every project lists all its threads under it, newest first by when they started, so they no longer jump around or fold after three.
+- The Projects sidebar lists each lead's lanes under it (on several machines, under that machine's lead), and any thread's own sub-threads under it, as Threads nests them. Fold a lead's lanes by its arrow; ⌘⇧[ / ⌘⇧] go through them as shown.
 - Fold a project in the Projects sidebar by its arrow (or ← and →) to keep just its row and what it's doing; folds are remembered, and ⌘⇧[ / ⌘⇧] skip what's folded away.
 - The Projects sidebar has Pinned at its top, the same pins as Threads: pin or unpin a thread by right-clicking it (a project's row pins its lead). Pinned folds, ⌘⇧[ / ⌘⇧] go through it first, and Show pinned is in its ··· menu.
 - Projects with no threads sit at the bottom, dimmed; they still open as before.

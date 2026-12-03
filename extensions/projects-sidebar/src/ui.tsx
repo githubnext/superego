@@ -9,18 +9,20 @@
 // or a thread on each, not a folder alone) lists a line per machine's lead under it, this computer first, each its
 // machine's chip after its title; on one, the row is that machine's, its chip after the name where it isn't this
 // computer. A chip is two letters in the machine's colour (two machines' told apart), its name the tooltip. A project made in this window's New
-// project lands in its draft too. Nothing starts a lead for you. Lanes aren't listed: they're the board's. Every
-// project's other threads sit under it, a step in, all of them, newest first by when they started (so they don't
-// move), unread ones as the Threads list has them. A project folds by its caret (or ← and →), as Threads' do: the row
-// and its word alone, the thread shown kept in sight; folds are this window's, kept across reloads (`foldStore`).
+// project lands in its draft too. Nothing starts a lead for you. A lead's lanes sit under its line, a step further in
+// (on one machine, the row is the lead: a step in, before its other threads); every project's other threads under it,
+// a step in, all of them, newest first by when they started (so they don't move); a thread another started under that
+// one, a step further, as Threads nests them. Unread ones as the Threads list has them. A project folds by its caret
+// (or ← and →), as Threads' do: the row and its word alone, the thread shown kept in sight; so does a thread with others
+// under it (a lead its lanes); folds are this window's, kept across reloads (`foldStore`).
 // A machine the window doesn't reach keeps what was last heard of it: its lead line muted, "offline"; a project only
 // there, greyed. + is New project; the foot, kept in view, counts the top-level threads outside any project and their
 // unread, and goes to Threads; while this shows, the Threads rail button's dot marks only those (`useCovers`). Pinned,
 // above the projects, lists the pinned threads (the app's pins, Threads' the same, whatever narrows Threads' list; a
 // machine offline's as last heard, muted; none while Show pinned is off), each saying where it is; they stay under their projects too, in their places (a project's threads keep the order they
 // started in), a pin after them. A thread's line pins or unpins from its right-click, a project's row its lead; Pinned
-// folds as a project does. ⌘⇧] and ⌘⇧[ go down and up it as shown: the pinned, then each project's leads, then its
-// threads, each once; never a draft, nor a machine offline's, nor what's folded away. ⌃T (the shell's) puts the keyboard
+// folds as a project does. ⌘⇧] and ⌘⇧[ go down and up it as shown: the pinned, then each project's leads and their
+// lanes, then its threads, each once; never a draft, nor a machine offline's, nor what's folded away. ⌃T (the shell's) puts the keyboard
 // on the selected row: ↑ ↓ go along the rows, ⏎ opens, ← → fold (← on a thread's line goes to its heading), Esc or ⌃T
 // back to the prompt. A Lead thread just started and shown is its machine's lead until Lead names it so. Before any
 // project: what one is, New project, and the folders you've used, each to make a project of. The first project made
@@ -29,12 +31,12 @@
 // Projects with no threads (on any machine, as last heard: not moving as a machine comes and goes) are idle: a group of
 // their own after the rest, dimmed, still opened (their empty lead conversation) and stepped through as any.
 // The spacing is the sidebar's custom properties (styles.css): between projects, a row's padding, the indent, a thread's line.
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   defineUiExtension, Dialog, isPinned, ProjectIcon, ProjectSettingsDialog, SHOW_PINNED, useAllProjects, useAllThreads, useAppSetting, useDispatch, useMachines,
   useProjects, useSelection, useShell, useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
-import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo } from '@superego/protocol'
+import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
   ArrowRightIcon, Button, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, List, ListItem, machineStyle, Menu,
   PlusIcon, PushPinIcon, StatusGlyph, Tooltip, type GlyphShape,
@@ -42,9 +44,9 @@ import {
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LEAD_THREAD, LIST } from './shared.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
-  ago, foldable, footOf, homely, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, under,
-  usedFolders, wordOf, type At, type BoardSays, type Folded, type Picked, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort, type Source,
-  type Tone, type Word,
+  ago, foldable, footOf, homely, initials, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
+  under, usedFolders, wordOf, type At, type BoardSays, type Folded, type Line, type Picked, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
+  type Source, type Tone, type Word,
 } from './model.ts'
 import './styles.css'
 
@@ -57,7 +59,7 @@ const THREADS = 'threads.list'
  */
 let sortStore: Store<Sort>
 let recentStore: Store<Record<string, Picked>>
-/** The projects folded (by id), as this window was left: kept across reloads, each window its own, as Threads' folds are. */
+/** The projects folded (by id), and the threads (`threadFold`), as this window was left: kept across reloads, each window its own, as Threads' folds are. */
 let foldStore: Store<string[]>
 /** What went wrong away from the sidebar (opening a project's lead conversation as New project made it): said in the window. */
 let failure: Store<string | null>
@@ -171,18 +173,19 @@ const useSteps = (): SidebarSteps => useModel().steps
 /** The threads whose unread this marks itself, while it shows: every project's (its row's word), not those outside. */
 const useCovers = () => useModel().covers
 
-/** Fold projects (by id), or unfold them. */
+/** Fold projects (by id) or threads (`threadFold`), or unfold them. */
 const setFold = (ids: readonly string[], on: boolean) => foldStore.set(on
   ? [...foldStore.get(), ...ids.filter((id) => !foldStore.get().includes(id))]
   : foldStore.get().filter((id) => !ids.includes(id)))
 
 function ProjectsSidebar() {
   const { sources, ready, rows, pinned, outside, folded } = useModel()
-  // A fold of a project no longer listed (deleted) goes, once every machine has said what it has.
-  const heard = ready && sources.every((s) => s.projects !== undefined)
+  // A fold of a project no longer listed (deleted), or a thread (archived), goes, once every machine has said what it has.
+  const heard = ready && sources.every((s) => s.projects !== undefined && s.threads !== undefined)
   useEffect(() => {
     if (!heard) return
-    const gone = [...folded].filter((id) => id !== PINNED && !rows.some((row) => row.id === id))
+    const listed = new Set([PINNED, ...rows.flatMap((row) => [row.id, ...row.threads.map(threadFold)])])
+    const gone = [...folded].filter((id) => !listed.has(id))
     if (gone.length) setFold(gone, false)
   }, [heard, rows, folded])
   const sort = sortStore.use()
@@ -199,12 +202,12 @@ function ProjectsSidebar() {
       {!ready ? null : rows.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
           {rows.filter((row) => !row.idle).map((row) => (
-            <Row key={row.id} row={row} folded={folded.has(row.id)} failed={failed} />
+            <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
           ))}
           {rows.some((row) => row.idle) && (
             <div className="psb-idle">
               {rows.filter((row) => row.idle).map((row) => (
-                <Row key={row.id} row={row} folded={folded.has(row.id)} failed={failed} />
+                <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
               ))}
             </div>
           )}
@@ -249,11 +252,11 @@ function Head({ sort, onSort, onProblem }: { sort: Sort; onSort(sort: Sort): voi
   )
 }
 
-type RowProps = { row: ProjectRow; folded: boolean; failed(doing: string): (error: unknown) => void }
+/** `folds`: everything folded (the row's, its threads'); `folded`, the row is. */
+type RowProps = { row: ProjectRow; folds: Folded; folded: boolean; failed(doing: string): (error: unknown) => void }
 
 /** Boards by their lead (`machine/thread`). */
 type Boards = Record<string, BoardSays | null | undefined>
-const keyOf = (at: At) => `${at.machine}/${at.thread.id}`
 
 /**
  * A project's row: its word from its threads' unread and its leads' boards (`wordOf`), the most pressing across them;
@@ -289,6 +292,14 @@ const SHAPE: Partial<Record<Tone, GlyphShape>> = { blocked: 'question', working:
 const MARKED = new Set(['working', 'done', 'question', 'permission', 'error'])
 
 /**
+ * What a thread's line marks before its title (`MARKED`), in a column every line keeps, marked or not (a lead's too),
+ * as Threads keeps its status column: titles one above another line up, a lane's a step in from its lead's.
+ */
+function Mark({ thread }: { thread?: ThreadInfo }) {
+  return thread && MARKED.has(statusShape(thread.status, thread.quiet)) ? <StatusGlyph status={thread.status} quiet={thread.quiet} /> : null
+}
+
+/**
  * A machine, after what's on it: a chip of two letters (told apart from the window's other machines', `initials`) in its
  * colour (the muted text's, without one), its whole name a tooltip; none for this computer (what isn't named is here).
  */
@@ -312,7 +323,7 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
  * The two lines, and under them a line per machine's lead where it runs on several, then its other threads; folded,
  * the row alone (and the thread shown, if it's one of those).
  */
-function ProjectLines({ row: given, folded, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
+function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
   const { selection, select, draft: drafted } = useSelection()
   const { draftThread } = useShell()
   const dispatch = useDispatch()
@@ -342,7 +353,7 @@ function ProjectLines({ row: given, folded, word, boards, failed }: RowProps & {
     const draft = home && draftOn(home)
     if (draft) draftThread(draft)
   }
-  const shown = under(row, new Set(folded ? [row.id] : []), selection)
+  const shown = under(row, folds, selection)
   const canFold = foldable(row)
   // ← and → on the row: fold it, unfold it.
   const foldKeys = (event: KeyboardEvent<HTMLLIElement>) => {
@@ -378,42 +389,79 @@ function ProjectLines({ row: given, folded, word, boards, failed }: RowProps & {
             </span>
           </ListItem>
         </RowMenu>
-        {shown.leads.map((at) => {
-          const seat = machineOf(at.machine)!
+        {shown.map((line) => {
+          // A machine whose projects aren't heard yet has no seat: its thread's line is drawn without one.
+          const seat = machineOf(line.at.machine)
           return (
-            <ThreadMenu key={seat.id} at={at} failed={failed}>
-              <LeadLine project={row.id} seat={seat} lead={at} board={boards[keyOf(at)]} selected={lit(at)}
-                onOpen={() => void openLead(at).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))} />
+            <ThreadMenu key={keyOf(line.at)} at={line.at} failed={failed}>
+              {line.lead && seat
+                ? <LeadLine project={row.id} seat={seat} line={line} board={boards[keyOf(line.at)]} selected={lit(line.at)}
+                    onOpen={() => void openLead(line.at).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))} />
+                : <ThreadLine line={line} seat={seat} chip={lines} selected={lit(line.at)}
+                    lane={row.leads.some((l) => l.machine === line.at.machine && l.thread.id === line.at.thread.parent)}
+                    after={!lines && line.at === row.others[0] && shown[0]?.at !== line.at}
+                    onOpen={() => select({ machine: line.at.machine, thread: line.at.thread.id })} />}
             </ThreadMenu>
           )
         })}
-        {shown.others.map((other) => (
-          <ThreadMenu key={`${other.machine}/${other.thread.id}`} at={other} failed={failed}>
-            <ListItem className={`psb-other ${machineOf(other.machine)?.online === false ? 'is-stale' : ''}`} selected={lit(other)}
-              leading={MARKED.has(statusShape(other.thread.status, other.thread.quiet)) ? <StatusGlyph status={other.thread.status} quiet={other.thread.quiet} /> : undefined}
-              onKeyDown={lineKeys} onClick={() => select({ machine: other.machine, thread: other.thread.id })} trailing={ago(other.thread.activeAt)}>
-              <span className={`psb-other__title ${unread(other.thread) ? 'is-unread' : ''}`}>{other.thread.title}</span>
-              <PinMark at={other} />
-              {lines && <Chip seat={machineOf(other.machine)} />}
-            </ListItem>
-          </ThreadMenu>
-        ))}
       </List>
     </section>
   )
 }
 
-/** A machine's lead, a line of its project's on several: its title, its machine and its word; offline, muted. */
-function LeadLine({ project, seat, lead, board, selected, onOpen }: { project: string; seat: Seat; lead: At; board: BoardSays | null | undefined; selected: boolean; onOpen(): void }) {
+/** A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. */
+const placed = (line: Line) => ({
+  'data-depth': line.depth, ...(line.depth ? { style: { '--depth': line.depth } as CSSProperties } : {}),
+  ...(line.fold ? { 'aria-expanded': !line.folded } : {}),
+})
+
+/** A machine's lead, a line of its project's on several: its title, its machine and its word; offline, muted. Its lanes under it fold by its caret. */
+function LeadLine({ project, seat, line, board, selected, onOpen }: { project: string; seat: Seat; line: Line; board: BoardSays | null | undefined; selected: boolean; onOpen(): void }) {
   const { selection } = useSelection()
+  const lead = line.at
   const word = wordOf({ leads: [lead], threads: seat.family }, [board], selection)
   return (
-    <ListItem data-of={project} data-machine={seat.id} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'}`} selected={selected} onClick={onOpen} onKeyDown={lineKeys}
+    <ListItem data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
+      onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">offline</span>}>
       <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{lead.thread.title}</span>
       <PinMark at={lead} />
       <Chip seat={seat} />
+      <LineCaret line={line} />
     </ListItem>
+  )
+}
+
+/**
+ * A thread's line under its project: a lead's lane, another thread, or one either started, a step in for each it's
+ * under. Marked before its title as the Threads list marks a row (working, or what wants a look), its title semibold
+ * while unread; its machine's chip on a project on several (on one, the row names it). Muted on a machine offline.
+ * `after`: the first of a project's other threads after its lead's lanes, on one machine, set apart from them.
+ */
+function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
+  const { thread } = line.at
+  return (
+    <ListItem className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''}`} selected={selected}
+      data-thread={keyOf(line.at)} {...placed(line)}
+      leading={<Mark thread={thread} />}
+      onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
+      <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
+      <PinMark at={line.at} />
+      {chip && <Chip seat={seat} />}
+      <LineCaret line={line} />
+    </ListItem>
+  )
+}
+
+/** The caret that folds what a thread started, after its title, as a project's: shown on hover, and while folded. */
+function LineCaret({ line }: { line: Line }) {
+  if (!line.fold) return null
+  const fold = line.fold
+  return (
+    <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!line.folded} aria-label={`${line.folded ? 'Expand' : 'Collapse'} ${line.at.thread.title}`}
+      onClick={(event) => { event.stopPropagation(); setFold([fold], !line.folded) }}>
+      <CaretRightIcon size={10} weight="bold" aria-hidden />
+    </button>
   )
 }
 
@@ -480,13 +528,28 @@ function PinMark({ at }: { at: At }) {
   return isPinned(pins, { machine: at.machine, thread: at.thread.id }) ? <PushPinIcon className="psb-pin" size={10} weight="fill" aria-label="Pinned" /> : null
 }
 
-/** ← on a thread's line: to its section's heading (its project's row, or Pinned's), where ← folds it. */
-function lineKeys(event: KeyboardEvent<HTMLLIElement>) {
-  if (event.key !== 'ArrowLeft' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-  const head = event.currentTarget.closest('section')?.querySelector<HTMLElement>('.psb-row, .psb-pinned__head')
-  if (!head) return
+/**
+ * ← and → on a thread's line, as in a tree (Threads' the same): ← folds what it started, or (none, or folded) goes to
+ * the line it's under, else its section's heading (its project's row, or Pinned's), where ← folds that; → unfolds
+ * them, or goes to the first.
+ */
+function lineKeys(event: KeyboardEvent<HTMLLIElement>, line?: Line) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const li = event.currentTarget
+  if (event.key === 'ArrowRight' && line?.fold) {
+    event.preventDefault()
+    if (line.folded) return setFold([line.fold], false)
+    const lines = [...li.closest('section')?.querySelectorAll<HTMLElement>('[data-depth]') ?? []]
+    lines[lines.indexOf(li) + 1]?.focus()
+    return
+  }
+  if (event.key !== 'ArrowLeft') return
   event.preventDefault()
-  head.focus()
+  if (line?.fold && !line.folded) return setFold([line.fold], true)
+  const depth = line?.depth ?? 0
+  const lines = [...li.closest('section')?.querySelectorAll<HTMLElement>('[data-depth]') ?? []]
+  const above = lines.slice(0, lines.indexOf(li)).reverse().find((el) => Number(el.dataset.depth) < depth)
+  ;(above ?? li.closest('section')?.querySelector<HTMLElement>('.psb-row, .psb-pinned__head'))?.focus()
 }
 
 /**
@@ -523,7 +586,7 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
           return (
             <ThreadMenu key={`${at.machine}/${at.thread.id}`} at={at} failed={failed}>
               <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={lit(at)} data-pin={`${at.machine}/${at.thread.id}`}
-                leading={MARKED.has(statusShape(at.thread.status, at.thread.quiet)) ? <StatusGlyph status={at.thread.status} quiet={at.thread.quiet} /> : undefined}
+                leading={<Mark thread={at.thread} />}
                 onKeyDown={lineKeys} onClick={() => select({ machine: at.machine, thread: at.thread.id })} trailing={ago(at.thread.activeAt)}>
                 <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
                 <span className="psb-other__where">{row?.name ?? at.where}</span>
