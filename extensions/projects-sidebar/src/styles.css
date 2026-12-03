@@ -17,7 +17,7 @@
 .psb-list { display: flex; flex-direction: column; }
 .psb-project > .superego-list { display: flex; flex-direction: column; gap: 2px; }
 .psb-project + .psb-project { margin-top: var(--psb-gap); }
-/* Idle projects (no thread in use where the window reaches): after the rest, a gap more, faint until pointed at, focused or open (its empty lead conversation shown);
+/* Idle projects (no threads, as last heard): after the rest, a gap more, faint until pointed at, focused or open (its empty lead conversation shown);
    one only on machines offline no fainter. */
 .psb-idle { margin-top: calc(var(--psb-gap) * 2); }
 .psb-idle .psb-project { opacity: var(--psb-idle); transition: opacity .12s; }

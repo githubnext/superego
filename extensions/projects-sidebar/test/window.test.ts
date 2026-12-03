@@ -11,6 +11,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
+import { defineUiExtension, type SidebarFilter } from '@superego/app/ui'
 import threads from '@superego/threads/ui'
 import sidebar from '../src/ui.tsx'
 import { BOARD, LIST } from '../src/shared.ts'
@@ -357,10 +358,13 @@ it('reads a project with a folder on several machines but running on one as on o
   expect(box.calls.some((c) => c.params?.id === 'thread.start')).toBe(false)
 })
 
-it('keeps a machine offline listed, muted, and a project only there greyed', async () => {
+it('keeps a machine offline listed, muted, and a project only there greyed, in its place', async () => {
   await mountTwo()
   await ui!.until(() => leadLines('site').length === 2, 'a line per lead')
   expect(row('notes')?.classList.contains('is-stale')).toBe(false)
+  const before = names()
+  const idle = $$('.psb-idle .psb-row').map((el) => el.dataset.project)
+  expect(idle).toEqual(['field'])
   await ui!.setMachine('workbox', { state: 'disconnected' })
   await ui!.until(() => leadLine('site', 'workbox')?.classList.contains('is-stale') === true, "workbox's lead muted")
   expect(leadLines('site')[1]).toBe('workbox: Load testswooffline')
@@ -368,9 +372,12 @@ it('keeps a machine offline listed, muted, and a project only there greyed', asy
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
   expect(row('notes')?.classList.contains('is-stale')).toBe(true)
   expect(line('notes')).toBe('Index the notesworkbox · offline')
-  // Its threads out of reach, Notes is idle too: with Field notes, after the rest.
-  expect(names()).toEqual(['Site', 'Tuna', 'Field notes', 'Notes'])
-  expect($$('.psb-idle .psb-row').map((el) => el.dataset.project)).toEqual(['field', 'notes'])
+  // Its threads as last heard, Notes isn't idle: nothing moves as workbox comes and goes.
+  expect(names()).toEqual(before)
+  expect($$('.psb-idle .psb-row').map((el) => el.dataset.project)).toEqual(idle)
+  await ui!.setMachine('workbox', { state: 'connected' })
+  await ui!.until(() => row('notes')?.classList.contains('is-stale') === false, 'workbox back')
+  expect(names()).toEqual(before)
 })
 
 it("folds a project to its row and word by its caret, as Threads does, skips what's folded when stepping, and keeps it", async () => {
@@ -478,6 +485,31 @@ it('lists the pinned threads above the projects, pins and unpins from a row, sha
   menuItem('Show pinned')!.click()
   await ui!.until(() => !$('.psb-pinned'), 'Pinned hidden')
   expect(await appSetting('app.pins.shown')).toBe(false)
+})
+
+/** A narrowing of Threads' list, always on (as Focus's): Threads' Pinned is left out meanwhile. */
+const BUSY: SidebarFilter = { title: 'Busy', shows: (thread) => thread.status.state === 'working' }
+const narrowing = defineUiExtension({ name: 'narrowing', version: '0.0.0', api: '^5.13', setup: (superego) => superego.sidebarFilter(() => BUSY) })
+
+it("keeps Pinned whatever narrows Threads' list, and a pin on a machine offline as last heard, muted", async () => {
+  const { here, box } = twoMachines()
+  ui = await mountUi({ window: true, extensions: [threads, sidebar, narrowing], machines: [here, box], select: { thread: 'loose' } })
+  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
+  rail('Projects').click()
+  await ui.until(() => shownSidebar() === LIST && names().length === 4, 'the Projects sidebar')
+  await ui.dispatch('thread.pin', { machine: 'workbox', thread: 'box-side' })
+  await ui.dispatch('thread.pin', { machine: 'local', thread: 'Earlier 3' })
+  // Threads' list is narrowed (no Pinned there); Projects' Pinned has both, in the order they were pinned.
+  await ui.until(() => pinnedTitles().join() === 'Profile the daemon,Earlier 3', 'Pinned, narrowed or not')
+  // Workbox offline: its pin stays, as last heard, muted; stepping passes it by.
+  await ui.setMachine('workbox', { state: 'disconnected' })
+  const pinRow = (title: string) => $$('.psb-pin-row').find((el) => el.querySelector('.psb-other__title')?.textContent === title)
+  await ui.until(() => pinRow('Profile the daemon')?.classList.contains('is-stale') === true, 'muted, offline')
+  expect(pinnedTitles()).toEqual(['Profile the daemon', 'Earlier 3'])
+  expect(pinRow('Earlier 3')?.classList.contains('is-stale')).toBe(false)
+  // Show pinned off: none.
+  await window.superego.call('app', 'app.settings.set', { key: 'app.pins.shown', value: false })
+  await ui.until(() => !$('.psb-pinned'), 'Pinned hidden')
 })
 
 it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt', async () => {

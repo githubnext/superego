@@ -61,7 +61,10 @@ export type ProjectRow = {
   open: boolean
   /** None of its machines is reachable now: it shows what was last heard, greyed. */
   offline: boolean
-  /** No thread of it in use on any machine the window reaches: it's listed after the rest, dimmed. */
+  /**
+   * No thread of it on any machine, as last heard (whether the window reaches that machine now or not, so it doesn't move
+   * as a machine comes and goes): nothing open there. It's listed after the rest, dimmed.
+   */
   idle: boolean
   createdAt: number
   /** When anything in it last happened. */
@@ -147,7 +150,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       machines, running, leads, ...(lead ? { lead } : {}), lanes, others, threads: mine,
       open: mine.some((at) => isAt(selection, at)),
       offline: !machines.some((m) => m.online),
-      idle: !mine.some((at) => machines.some((m) => m.id === at.machine && m.online)),
+      idle: mine.length === 0,
       createdAt: project.createdAt,
       activeAt: Math.max(project.updatedAt, ...mine.map(({ thread }) => thread.activeAt)),
     }
@@ -155,7 +158,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
   const order = sort === 'name'
     ? (a: ProjectRow, b: ProjectRow) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
     : (a: ProjectRow, b: ProjectRow) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)
-  // The idle (no thread in use where the window reaches) after the rest, each group in the order picked.
+  // The idle (no thread anywhere, as last heard) after the rest, each group in the order picked.
   rows.sort((a, b) => Number(a.idle) - Number(b.idle) || order(a, b))
   const outside = threads.filter(({ thread }) => !thread.project.id && !thread.parent).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
   return { rows, outside }
@@ -184,7 +187,8 @@ export type PinnedAt = At & { online: boolean; where: string }
 
 /**
  * The pinned threads (`pins`, the app's: the same as Threads'), in the order they were pinned, across projects and
- * machines: each where it is. A pin whose thread isn't listed (yet, or any more) is left out.
+ * machines: each where it is, on a machine the window doesn't reach as last heard. A pin whose thread isn't listed (yet,
+ * or any more) is left out.
  */
 export function pinnedRows(sources: readonly Source[], rows: readonly ProjectRow[], pins: readonly Picked[]): PinnedAt[] {
   return pins.flatMap((pin) => {
@@ -249,10 +253,28 @@ export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | un
 /** Whether the thread shown is a pinned one. */
 const isPinnedAt = (pinned: readonly PinnedAt[], selection: Picked | undefined) => pinned.some((p) => isAt(selection, p))
 
-/** A machine's name in two letters, for its chip: a name of words their initials ("old box": "ob"), else its first two. */
-export function initials(label: string): string {
+/** A name in two letters by the plain rule: a name of words their initials ("old box": "ob"), else its first two. */
+function plainInitials(label: string): string {
   const words = label.split(/[\s._-]+/).filter(Boolean)
   return words.length > 1 ? words.slice(0, 2).map((w) => [...w][0]).join('') : [...label.trim()].slice(0, 2).join('')
+}
+
+/**
+ * A machine's name in two letters, for its chip: a name of words their initials ("old box": "ob"), else its first two.
+ * Where that's another of `labels`' too (the window's machines), its first letter and the next one that differs from
+ * theirs, so the chips tell them apart: "workbox" and "workstation" are "wb" and "ws".
+ */
+export function initials(label: string, labels: readonly string[] = []): string {
+  const plain = plainInitials(label)
+  const lower = (s: string) => s.toLocaleLowerCase()
+  const clash = labels.filter((other) => other !== label && lower(plainInitials(other)) === lower(plain))
+  if (!clash.length) return plain
+  const letters = (s: string) => [...lower(s).replace(/[\s._-]+/g, '')]
+  const mine = [...label.replace(/[\s._-]+/g, '')]
+  const own = letters(label)
+  const theirs = clash.map(letters)
+  const at = own.findIndex((c, i) => i > 0 && theirs.every((other) => other[i] !== c))
+  return at < 0 ? plain : mine[0]! + mine[at]!
 }
 
 /** The folders threads outside any project ran in, most recently first: what the empty state offers to make a project of. */

@@ -8,7 +8,7 @@
 // Lead profile, named after the project) whose first message starts it. A project running on several machines (a lead
 // or a thread on each, not a folder alone) lists a line per machine's lead under it, this computer first, each its
 // machine's chip after its title; on one, the row is that machine's, its chip after the name where it isn't this
-// computer. A chip is two letters in the machine's colour, its name the tooltip. A project made in this window's New
+// computer. A chip is two letters in the machine's colour (two machines' told apart), its name the tooltip. A project made in this window's New
 // project lands in its draft too. Nothing starts a lead for you. Lanes aren't listed: they're the board's. Every
 // project's other threads sit under it, a step in, all of them, newest first by when they started (so they don't
 // move), unread ones as the Threads list has them. A project folds by its caret (or ← and →), as Threads' do: the row
@@ -16,8 +16,8 @@
 // A machine the window doesn't reach keeps what was last heard of it: its lead line muted, "offline"; a project only
 // there, greyed. + is New project; the foot, kept in view, counts the top-level threads outside any project and their
 // unread, and goes to Threads; while this shows, the Threads rail button's dot marks only those (`useCovers`). Pinned,
-// above the projects, lists the pinned threads (the app's pins, Threads' the same; none while Show pinned is off), each
-// saying where it is; they stay under their projects too, in their places (a project's threads keep the order they
+// above the projects, lists the pinned threads (the app's pins, Threads' the same, whatever narrows Threads' list; a
+// machine offline's as last heard, muted; none while Show pinned is off), each saying where it is; they stay under their projects too, in their places (a project's threads keep the order they
 // started in), a pin after them. A thread's line pins or unpins from its right-click, a project's row its lead; Pinned
 // folds as a project does. ⌘⇧] and ⌘⇧[ go down and up it as shown: the pinned, then each project's leads, then its
 // threads, each once; never a draft, nor a machine offline's, nor what's folded away. ⌃T (the shell's) puts the keyboard
@@ -26,8 +26,8 @@
 // project: what one is, New project, and the folders you've used, each to make a project of. The first project made
 // brings the sidebar up. A row's right-click: Edit project (its name and icon), and Project settings… where extensions
 // declared some. Opening a project's lead conversation as New project made it, if it fails, says so in the window.
-// Projects with no thread in use on a machine the window reaches are idle: a group of their own after the rest, dimmed,
-// still opened (their empty lead conversation) and stepped through as any.
+// Projects with no threads (on any machine, as last heard: not moving as a machine comes and goes) are idle: a group of
+// their own after the rest, dimmed, still opened (their empty lead conversation) and stepped through as any.
 // The spacing is the sidebar's custom properties (styles.css): between projects, a row's padding, the indent, a thread's line.
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
@@ -146,15 +146,17 @@ function useModel(): Model {
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
-  // The pins as Threads' Pinned has them (the app's, the same everywhere): none while Show pinned is off.
-  const pinned = useProjects().sidebar.pinned
-  const pins = pinned.map(({ project, thread }) => `${project.machine.id}/${thread.id}`).join(' ')
+  // The pins (the app's, Threads' the same), as they were pinned, whatever narrows Threads' list: none while Show pinned is off.
+  const { pins: all } = useProjects()
+  const [showPinned] = useAppSetting<boolean>(SHOW_PINNED)
+  const shownPins = showPinned === false ? [] : all
+  const pins = shownPins.map((pin) => `${pin.machine}/${pin.thread}`).join(' ')
   const picked = selection ? `${selection.machine}/${selection.thread}` : ''
   if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins) return last.model
   const sources = machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] }))
   const { rows, outside } = projectRows(sources, selection, sort, recent)
   const folded: Folded = new Set(folds)
-  const pinnedAt = pinnedRows(sources, rows, pinned.map(({ project, thread }) => ({ machine: project.machine.id, thread: thread.id })))
+  const pinnedAt = pinnedRows(sources, rows, shownPins)
   const model: Model = {
     sources, ready: projects.local !== undefined, rows, pinned: pinnedAt, outside, folded, steps: sidebarSteps(rows, selection, folded, pinnedAt),
     covers: rows.flatMap((row) => row.threads.map(({ machine, thread }) => ({ machine, thread: thread.id }))),
@@ -287,12 +289,15 @@ const SHAPE: Partial<Record<Tone, GlyphShape>> = { blocked: 'question', working:
 const MARKED = new Set(['working', 'done', 'question', 'permission', 'error'])
 
 /**
- * A machine, after what's on it: a chip of two letters in its colour (the muted text's, without one), its whole name a
- * tooltip; none for this computer (what isn't named is here).
+ * A machine, after what's on it: a chip of two letters (told apart from the window's other machines', `initials`) in its
+ * colour (the muted text's, without one), its whole name a tooltip; none for this computer (what isn't named is here).
  */
-const Chip = ({ seat }: { seat: Pick<Seat, 'id' | 'label' | 'colour'> | undefined }) => seat && seat.id !== 'local'
-  ? <Tooltip content={seat.label} side="top"><span className="psb-chip" role="img" aria-label={seat.label} data-machine={seat.id} style={machineStyle(seat.colour)}>{initials(seat.label)}</span></Tooltip>
-  : null
+function Chip({ seat }: { seat: Pick<Seat, 'id' | 'label' | 'colour'> | undefined }) {
+  const labels = useMachines().map((m) => m.label)
+  return seat && seat.id !== 'local'
+    ? <Tooltip content={seat.label} side="top"><span className="psb-chip" role="img" aria-label={seat.label} data-machine={seat.id} style={machineStyle(seat.colour)}>{initials(seat.label, labels)}</span></Tooltip>
+    : null
+}
 
 /** A word as a row says it: its glyph and its text; quiet, how long ago (`at`). */
 function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) {

@@ -301,7 +301,14 @@ it('folds a project to its row, keeping the thread shown in sight, and steps pas
 })
 
 it('names a machine in two letters: its first two, or a name of words their initials', () => {
-  expect(['workbox', 'mbp', 'old box', 'build-server', 'x', 'Æble'].map(initials)).toEqual(['wo', 'mb', 'ob', 'bs', 'x', 'Æb'])
+  expect(['workbox', 'mbp', 'old box', 'build-server', 'x', 'Æble'].map((label) => initials(label))).toEqual(['wo', 'mb', 'ob', 'bs', 'x', 'Æb'])
+})
+
+it("tells two machines' chips apart: the first letter and the next that differs from the other's", () => {
+  const labels = ['Mac', 'workbox', 'workstation', 'Workshop', 'mbp', 'old box', 'old bin', 'work']
+  expect(labels.map((label) => initials(label, labels))).toEqual(['Ma', 'wb', 'wt', 'Wh', 'mb', 'oo', 'oi', 'wo'])
+  // Without a clash, the plain two letters, whatever else there is.
+  expect(initials('workbox', ['Mac', 'workbox'])).toBe('wo')
 })
 
 it('lists the pinned in the order they were pinned, each where it is, and steps through them first, each thread once', () => {
@@ -333,15 +340,19 @@ it('lists the pinned in the order they were pinned, each where it is, and steps 
   expect(shownPinned(pinned, new Set([PINNED]), { machine: 'local', thread: 'loose' }).map((p) => p.thread.id)).toEqual(['loose'])
 })
 
-it('puts idle projects (no thread in use where the window reaches) after the rest, in the order picked, and steps through them after', () => {
-  const sources: Source[] = [
+it('puts idle projects (no threads, as last heard) after the rest, in the order picked, wherever the machines are, and steps through them after', () => {
+  const sources = (state: string): Source[] => [
     { machine: local, projects: [project('new', 'Aardvark', 9), project('site', 'Site', 2, { 'mac-daemon': 'site-lead' }), project('far', 'Far', 5), project('tuna', 'Tuna', 1)], threads: [
       t('site-lead', { in: 'site' }), t('tuna-side', { in: 'tuna' }),
     ] },
-    { machine: { ...box, state: 'disconnected' }, projects: [project('far', 'Far', 5, { 'box-daemon': 'far-lead' })], threads: [t('far-lead', { in: 'far' })] },
+    { machine: { ...box, state }, projects: [project('far', 'Far', 5, { 'box-daemon': 'far-lead' })], threads: [t('far-lead', { in: 'far' })] },
   ]
-  const rows = (sort: 'created' | 'name') => projectRows(sources, undefined, sort).rows
-  expect(rows('created').map((r) => [r.id, r.idle])).toEqual([['site', false], ['tuna', false], ['new', true], ['far', true]])
-  expect(rows('name').map((r) => r.id)).toEqual(['site', 'tuna', 'new', 'far'])
+  const rows = (sort: 'created' | 'name', state = 'disconnected') => projectRows(sources(state), undefined, sort).rows
+  // Far's threads are on workbox, offline: as last heard, it has some, so it isn't idle; it stays put as workbox comes back.
+  expect(rows('created').map((r) => [r.id, r.idle])).toEqual([['far', false], ['site', false], ['tuna', false], ['new', true]])
+  expect(rows('created', 'connected').map((r) => [r.id, r.idle])).toEqual(rows('created').map((r) => [r.id, r.idle]))
+  expect(rows('name').map((r) => r.id)).toEqual(['far', 'site', 'tuna', 'new'])
+  // A lead or any thread open is enough: Tuna, with one thread and no lead, isn't idle either.
   expect(sidebarSteps(rows('created'), undefined).threads.map((s) => s.thread)).toEqual(['site-lead', 'tuna-side'])
+  expect(sidebarSteps(rows('created', 'connected'), undefined).threads.map((s) => s.thread)).toEqual(['far-lead', 'site-lead', 'tuna-side'])
 })
