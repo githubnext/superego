@@ -47,6 +47,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await until(`document.querySelectorAll('.transcript .msg, .transcript .msg-from').length >= 3`, 'the transcript in')
   // What the children's branches changed: the board's tick works it out every 30s.
   await until(`document.querySelectorAll('.lead-board .lead-board__stat').length >= 2`, 'the branches\' changes on the board', 60_000)
+  // What the working lane is at: its tests, a Test badge on its row.
+  await until(`document.querySelector('.lead-board .lead-board__intent')?.textContent === 'Test'`, 'the home page\'s Test badge', 60_000)
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.both('lead', end)

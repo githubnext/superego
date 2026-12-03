@@ -1,8 +1,9 @@
 // What Lead is, for both halves (spread into each), and what they share: the board's value and its shapes.
 import type { ThreadActivity, WorktreeChanges } from 'superego'
+import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.60', title: 'Lead',
+  name: 'lead', api: '^5.61', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work: the plan's waves, what needs the user (decisions from " +
       "board_ask, lanes' questions, stalls, failures), lanes at work with what they're doing and any held note, lanes " +
@@ -54,12 +55,18 @@ export type Plan = { title?: string; summary?: string; waves: { title: string; l
 export type HeldNote = { text: string; at: number; count: number }
 
 /**
+ * The tool call a lane is in, as the board has it: its command left out (it can be long: a heredoc), what it's at
+ * (`intentOf` its command) in its place.
+ */
+export type LaneActivity = Omit<ThreadActivity, 'command'> & { intent?: Intent }
+
+/**
  * One lead's board: what each working lane is doing, stalled lanes, held notes, queued starts, each lane's changes,
  * its reports, the plan and the decisions.
  */
 export type Board = {
-  activity: Record<string, ThreadActivity>
-  stalled: Record<string, { since: number; activity?: ThreadActivity }>
+  activity: Record<string, LaneActivity>
+  stalled: Record<string, { since: number; activity?: LaneActivity }>
   held: Record<string, HeldNote>
   queued: { id: string; title: string; at: number }[]
   changes: Record<string, WorktreeChanges>
@@ -75,4 +82,4 @@ export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued:
 export type Lane = { id: string; answer: string | null; merged: boolean | null }
 
 /** A tool call as a line: `bash · sleep 3`. */
-export const describe = (activity: ThreadActivity) => activity.subject ? `${activity.tool} · ${activity.subject}` : activity.tool
+export const describe = (activity: LaneActivity) => activity.subject ? `${activity.tool} · ${activity.subject}` : activity.tool

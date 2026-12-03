@@ -90,6 +90,12 @@ export function subjectOf(args: unknown): string | undefined {
   return line.length > 120 ? `${line.slice(0, 119)}…` : line
 }
 
+/** A call's `command` argument whole, trimmed, if it has one. */
+export function commandOf(args: unknown): string | undefined {
+  const command = args && typeof args === 'object' ? (args as Record<string, unknown>).command : undefined
+  return typeof command === 'string' && command.trim() ? command.trim() : undefined
+}
+
 /**
  * A new thread as `startThread` takes it: an extension's attachments are inline (it has no connection to upload on).
  * `from`: the thread whose agent asked, through its shell's command line, when that isn't its parent.
@@ -532,7 +538,8 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
         const call = (message.content as { type: string; id?: string; arguments?: unknown }[]).find((b) => b.type === 'toolCall' && b.id === slot.callId)
         if (!call) continue
         const subject = subjectOf(call.arguments)
-        return { tool: slot.name, ...(subject ? { subject } : {}), since }
+        const command = commandOf(call.arguments)
+        return { tool: slot.name, ...(subject ? { subject } : {}), ...(command ? { command } : {}), since }
       }
     }
     return { tool: slot.name, since }

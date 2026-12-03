@@ -27,9 +27,10 @@ export type { AuthFlow, Completion, CompletionRequest, CompletionTier, MachineDr
 
 /**
  * (API ^5.40) The tool call a thread is in now (`threads.activity`). `since`: ms, when this daemon first saw it running:
- * a call still running across a restart counts from the restart.
+ * a call still running across a restart counts from the restart. `command` (API ^5.61): the call's `command` argument
+ * whole, every line of it, when it has one (a shell's, a process's): what `subject` cuts to its first line.
  */
-export type ThreadActivity = { tool: string; subject?: string; since: number }
+export type ThreadActivity = { tool: string; subject?: string; command?: string; since: number }
 
 /** A tool call that ended, as `toolCalls` hears it: its thread, what the agent asked, and how it went. */
 export type ToolCallRecord = {

@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import type { Project, ThreadInfo, Worktree } from 'superego'
+import type { DaemonExtension, Json, Project, ThreadInfo, Worktree } from 'superego'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from 'superego/testing'
 // The bundled extensions Lead works with, as the app sets them up.
 import worktrees from '@superego/worktrees/daemon'
@@ -30,6 +30,7 @@ const profile = (options: LeadOptions) => ({
   'profile.ts': source('profile.ts'),
   'board.tsx': source('board.tsx'),
   'shared.ts': source('shared.ts'),
+  'intent.ts': source('intent.ts'),
   'lead.ts': `import { lead } from ${JSON.stringify(join(here, '..', 'lead.ts'))}\nexport default lead(${JSON.stringify(options)})\n`,
 })
 
@@ -43,8 +44,8 @@ afterEach(async () => {
   window = daemon = undefined
 })
 
-const up = async (options: LeadOptions, model: NonNullable<Parameters<typeof testDaemon>[0]>['model']) =>
-  daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [worktrees, agentUi, threadTools] })
+const up = async (options: LeadOptions, model: NonNullable<Parameters<typeof testDaemon>[0]>['model'], more: NonNullable<Parameters<typeof testDaemon>[0]>['extensions'] = []) =>
+  daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [worktrees, agentUi, threadTools, ...more ?? []] })
 const said = async (thread: string, text: string) => (await daemon!.transcript(thread)).split(text).length - 1
 const lanesOf = async (lead: string) => (await daemon!.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead)
 const showBoard = async (lead: ThreadInfo, options: { window?: boolean } = {}) => {
@@ -86,6 +87,49 @@ it('shows what a working lane is doing, and tells the lead once when it stalls',
   await watched.until((b) => b.reports.length === 1 && !b.stalled[smoke.id] && !b.activity[smoke.id], 'its report')
   expect(watched.value.reports[0]).toMatchObject({ id: smoke.id, title: 'Smoke', outcome: 'done', answer: 'Smoke done.' })
   expect(await said(lead.id, told)).toBe(once)
+}, 20_000)
+
+it("badges what a lane is at: its tool call's command, else a task of its own while it runs", async () => {
+  // Processes' live list of each thread's processes, as the board reads it: set by the test.
+  let processes!: { set(scope: string, value: Json[]): void }
+  const fake: DaemonExtension = { name: 'processes', setup(superego) { processes = superego.scopedValue<Json[]>('processes.list', []) } }
+  await up({ tickMs: 100 }, [
+    // The lane: a check behind a cd and env (the sleep holds it there; the smoke never runs), then done.
+    callTool('bash', { command: 'cd . && sleep 2 || env -u ELECTRON_RUN_AS_NODE pnpm smoke 2>&1 | tail -40' }),
+    say('Smoke started.'),
+  ], [fake])
+  const lead = await daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const lane = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Smoke', prompt: 'Run the smoke' })
+  await watched.until((b) => b.activity[lane.id]?.intent === 'test', "the call's intent on the board")
+  // Its command is read for that, not kept on the board.
+  expect(watched.value.activity[lane.id]).not.toHaveProperty('command')
+
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = () => [...pane.container.querySelectorAll('.lead-board__lane')].find((r) => r.textContent?.includes('Smoke'))
+  const badge = () => row()?.querySelector('.lead-board__intent')
+  await window!.until(() => badge()?.textContent === 'Test', 'Test on its row')
+  expect(badge()!.className).toContain('lead-board__intent--test')
+  // The call itself stays, after the badge.
+  expect(row()!.querySelector('.lead-board__doing')!.textContent).toBe('Testbash · cd . && sleep 2 || env -u ELECTRON_RUN_AS_NODE pnpm smoke 2>&1 | tail -40')
+
+  // Done with its turn, but its build runs on as a task of its own: Build, for as long as it runs.
+  await daemon!.idle(lane.id)
+  await window!.until(() => !badge(), 'no badge once its call is over')
+  const build = { id: 'p_1', command: 'pnpm build', name: 'build', kind: 'task', state: 'running', by: { thread: lane.id }, owner: { thread: lane.id } }
+  // Not a server's (a watcher meant to stay up), nor another thread's.
+  processes.set(lane.id, [
+    { ...build, id: 'p_2', kind: 'server', command: 'pnpm vitest' },
+    { ...build, id: 'p_3', by: { thread: lead.id } },
+  ])
+  await new Promise((r) => setTimeout(r, 300))
+  expect(badge()).toBeFalsy()
+  processes.set(lane.id, [build])
+  await window!.until(() => badge()?.textContent === 'Build', 'Build while its task runs')
+  expect(row()!.querySelector('.lead-board__doing')!.textContent).toBe('Buildbuild running')
+  expect(badge()!.getAttribute('title')).toBe('build: pnpm build')
+  processes.set(lane.id, [{ ...build, state: 'exited' }])
+  await window!.until(() => !badge(), 'gone as the task ends')
 }, 20_000)
 
 it('starts lanes without the thread tools, and never as a Lead: as the folder default otherwise, or the setting', async () => {

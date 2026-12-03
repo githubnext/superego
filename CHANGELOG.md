@@ -10,6 +10,7 @@
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
 - Upgrading keeps every machine's lead of a project, not only the one that took it last.
 - A project removed from one machine no longer lists that machine's lead on the others.
+- Lead's board badges what each lane is at (Deploy, Push, Land, Test, Build, Install) before the command it's running, and keeps it for as long as a test run or build it started runs.
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
 - An empty conversation (a project's lead before it starts) lets you pick its profile, model and thinking beside Attach before your first message. Pick another profile than Lead and it starts as an ordinary thread.
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first. They're asked only of your Quick model or a light one, and use your other machines' leads only if you turn on Settings → General → Prompt suggestions → Use other machines' leads for openers.
@@ -82,6 +83,7 @@
 - Extensions (API 5.58): `superego.complete({ fallback: false })` runs a quick completion only on the Quick model or a light one, never the thread's own.
 - Extensions (API 5.59): `thread.draft` takes the draft's `options`, as `useShell().draftThread` does.
 - Extensions (API 5.60): `superego.problem(message)` tells you something went wrong after setup, under the extension in Settings and in `superego extensions`. Lead uses it when it can't remember a project's lead.
+- Extensions (API 5.61): `threads.activity` gives the call's whole `command` (every line), beside its first-line `subject`.
 - Extensions know which machine they're on (`superego.machine`: its id and hostname).
 - `project.folder` tells what a folder would be as a project (its root, its remote, the project it's in), and `project.create`'s `apart` keeps a new project separate from others of its remote; extensions and `superego do` both have them.
 - A profile that extends one of Superego's own (`extends: 'app:lead'`) loads in its tests (`testDaemon`), as it does in the app.

@@ -12,9 +12,10 @@ import {
   type ThreadActivity, type ThreadInfo, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, LANES, LEAD_THREAD, SETTINGS, type Board, type Decision, type HeldNote, type Lane, type Plan,
-  type Report,
+  about, BOARD, describe, EMPTY_BOARD, LANES, LEAD_THREAD, SETTINGS, type Board, type Decision, type HeldNote, type Lane, type LaneActivity,
+  type Plan, type Report,
 } from './shared.ts'
+import { intentOf } from './intent.ts'
 
 const MINUTE = 60_000
 const ANSWER_CLIP = 6_000
@@ -51,7 +52,12 @@ export type LeadOptions = {
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
 const linkTo = (t: { id: string; title: string }) => `[${t.title.replace(/[[\]]/g, '')}](thread:${t.id})`
 const minutes = (ms: number) => `${Math.max(1, Math.round(ms / MINUTE))} min`
-const doing = (activity: ThreadActivity | undefined) => activity ? `, in ${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}` : ''
+/** A lane's tool call as the board has it: what its command is at, the command itself left out. */
+const onBoard = ({ command, ...call }: ThreadActivity): LaneActivity => {
+  const intent = command ? intentOf(command) : undefined
+  return intent ? { ...call, intent } : call
+}
+const doing = (activity: LaneActivity | undefined) => activity ? `, in ${activity.tool}${activity.subject ? ` (\`${activity.subject}\`)` : ''}` : ''
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
@@ -244,7 +250,8 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         const warned: Record<string, number> = {}
         for (const lane of lanes) {
           if (lane.status.state !== 'working') continue
-          const now = await activityOf(lane.id)
+          const call = await activityOf(lane.id)
+          const now = call && onBoard(call)
           if (now) activity[lane.id] = now
           if (at - lane.activeAt < stall) continue
           stalled[lane.id] = { since: lane.activeAt, ...(now ? { activity: now } : {}) }

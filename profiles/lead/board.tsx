@@ -3,7 +3,8 @@
 // From the top:
 // - The plan (board_plan): its title, where it stands, and a pill a wave, which filters to that wave (again: all).
 // - Needs you: open decisions (board_ask), lanes' own questions (useThreadAsks), stalled lanes, failed lanes.
-// - In flight: working lanes (the tool call each is in, a held note), queued starts, planned lanes not started.
+// - In flight: working lanes (the tool call each is in, after a badge for what it's at: Test, Push, Deploy…; a held
+//   note), queued starts, planned lanes not started.
 // - Ready to land: finished lanes not yet archived (what changed, merged or not, their answer in a line, Archive).
 // - Done (folded while there's work on, open once everything is done): archived lanes' reports, until dismissed.
 // - Answered (folded): answered and closed decisions, until dismissed.
@@ -20,8 +21,10 @@ import {
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
-  about, BOARD, describe, LANES, PANE, type Board, type Decision, type HeldNote, type Lane, type Option, type Report,
+  about, BOARD, describe, LANES, PANE, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Option,
+  type Report,
 } from './shared.ts'
+import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
 const UNDO_MS = 3_000
@@ -70,6 +73,38 @@ function Options({ options, picked, pick }: { options: readonly Option[]; picked
           <kbd>{i + 1}</kbd><span className="lead-board__label">{o.label}</span>{o.description && <span className="lead-board__desc">{o.description}</span>}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** The processes extension's live list of a thread's processes (and its folder's), scoped by the thread. */
+const PROCESSES = 'processes.list'
+type Process = ProcessLike & { by?: { thread?: string } }
+
+/** What a lane is at, as a badge: Deploy, Push, Land, Test, Build, Install. */
+const IntentBadge = ({ at, title }: { at: LaneIntent; title?: string }) => (
+  <span className={`lead-board__intent lead-board__intent--${at.intent}`} title={title}>{INTENT_LABEL[at.intent]}</span>
+)
+
+/**
+ * A lane's live line: a badge for what it's at, then the tool call it's in (else `otherwise`: its branch). What it's at
+ * is its call's (worked out by the daemon from the call's whole command), else a task of its own still running, as
+ * Processes lists them: live, so a long smoke run started as a process shows Test all along, and not a moment after.
+ * `quiet`: drawn only for such a task (a lane that's done but for one).
+ */
+function Doing({ machine, lane, call, otherwise, prefix, className = '', quiet }: {
+  machine: MachineEntry; lane: string; call?: LaneActivity; otherwise?: string; prefix?: string; className?: string; quiet?: boolean
+}) {
+  const processes = useValue<Process[]>(machine, PROCESSES, { scope: lane })
+  const at = laneIntent(call?.intent, (processes ?? []).filter((p) => p.by?.thread === lane))
+  const task = at?.process
+  if (quiet && !task) return null
+  const text = call ? describe(call) : task ? `${task.name ?? task.command} running` : otherwise
+  if (!at && !text) return null
+  return (
+    <div className={`lead-board__doing ${className}`}>
+      {at && <IntentBadge at={at} title={task ? `${task.name ? `${task.name}: ` : ''}${task.command}` : text} />}
+      {text && <span className="lead-board__step" title={text}>{prefix}{text}</span>}
     </div>
   )
 }
@@ -487,7 +522,7 @@ function BoardPane({ machine, thread }: PaneProps) {
           {heldBadge(child.id, note)}
           <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>
         </div>
-        {stall.activity && <div className="lead-board__about is-stalled">in {describe(stall.activity)}</div>}
+        {stall.activity && <Doing machine={machine} lane={child.id} call={stall.activity} prefix="in " className="is-stalled" />}
         {inspectBlock(item.key, note, changes)}
       </>)
     }
@@ -509,7 +544,6 @@ function BoardPane({ machine, thread }: PaneProps) {
       const call = activity[child.id]
       const note = held[child.id]
       const w = waveOfLane(child.id)
-      const subText = call ? describe(call) : tree?.branch
       return row(item, 'lead-board__lane', <>
         <div className="lead-board__line">
           <ThreadRef machine={machine.id} id={child.id} className="lead-board__title" />
@@ -518,7 +552,7 @@ function BoardPane({ machine, thread }: PaneProps) {
           {changes?.files.length ? <Changed changes={changes} /> : null}
           <span className="lead-board__ago" title="Since its last step">{ago(now - child.activeAt)}</span>
         </div>
-        {subText && <div className="lead-board__sub">{subText}</div>}
+        <Doing machine={machine} lane={child.id} call={call} otherwise={tree?.branch} />
         {mine?.problems[child.id] && <div className="lead-board__failed superego-selectable">{mine.problems[child.id]}</div>}
         {inspectBlock(item.key, note, changes)}
       </>)
@@ -538,6 +572,7 @@ function BoardPane({ machine, thread }: PaneProps) {
           <span className="lead-board__ago">{ago(now - child.activeAt)}</span>
           <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(item) }}><ArchiveIcon /></IconButton>
         </div>
+        <Doing machine={machine} lane={child.id} quiet />
         {report ? said(item, report) : d?.answer ? <div className="lead-board__sub">{d.answer}</div> : null}
         {mine?.problems[child.id] && <div className="lead-board__failed superego-selectable">{mine.problems[child.id]}</div>}
         {inspectBlock(item.key, undefined, changes)}
@@ -713,6 +748,16 @@ export default defineUiExtension({
       .lead-board__ago { min-width: 3em; text-align: right; }
       .lead-board__sub { margin-left: 22px; color: var(--superego-muted); font-size: var(--superego-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .lead-board__sub.is-stalled, .lead-board__about.is-stalled { color: var(--superego-status-blocked-text); }
+      .lead-board__doing { margin-left: 22px; display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+      .lead-board__doing.is-stalled .lead-board__step { color: var(--superego-status-blocked-text); }
+      .lead-board__step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      /* What a lane is at: Test, Build, Install and Land calm, Push and Deploy a little louder (Metro's chip: 11px, 17px high). */
+      .lead-board__intent { --intent: var(--superego-muted); flex: none; font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; white-space: nowrap;
+        color: color-mix(in oklab, var(--intent) 85%, var(--superego-text)); background: color-mix(in oklab, var(--intent) 12%, transparent); }
+      .lead-board__intent--test, .lead-board__intent--build, .lead-board__intent--install { background: var(--superego-code-chip); color: var(--superego-muted); }
+      .lead-board__intent--land { --intent: var(--superego-status-success); }
+      .lead-board__intent--push { --intent: var(--superego-link); font-weight: 600; }
+      .lead-board__intent--deploy { --intent: light-dark(#7c3aed, #a78bfa); font-weight: 600; background: color-mix(in oklab, var(--intent) 16%, transparent); }
       .lead-board__said { white-space: normal; }
       .lead-board__said .md { line-height: 1.5; }
       .lead-board .superego-status.lead-board__answered { color: var(--superego-faint); }

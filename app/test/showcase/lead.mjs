@@ -2,7 +2,7 @@
 // a small piece of work through three lanes, in the showcase project (ledger). Every turn names the thread it's for
 // (replay.ts's `thread`: text from that thread's first message), so the lead and its lanes, running at once, each take
 // their own. Tool calls run for real: the lanes write and commit in their worktrees, one waits on a question, one is
-// still at it (a long `sleep`), and the board shows what the lead's board_plan and board_ask put there, naming the lanes
+// still at it (its tests in watch mode), and the board shows what the lead's board_plan and board_ask put there, naming the lanes
 // by id as lane_start's results gave them (`{{thread:…}}`). `node lead.mjs <turns.jsonl>` writes the replay file.
 import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -114,10 +114,11 @@ export const turns = [
     text('Writing the page and its stylesheet.'),
     call('bash', { command: `mkdir -p site && cat > site/index.html <<'EOF'\n${INDEX}EOF\ncat > site/style.css <<'EOF'\n${STYLE}EOF\n${commit('Site: the home page and its stylesheet')}` }),
   ]),
-  // Still working when the window's shot: a long wait (the scene ends it).
+  // Still working when the window's shot: its tests in watch mode, which never end (the scene ends them), a Test on
+  // the board.
   turn(home.key, [
-    text('Checking it at a phone\'s width.'),
-    call('bash', { command: 'sleep 1200' }),
+    text('Keeping the tests running while I check it at a phone\'s width.'),
+    call('bash', { command: 'npm test -- --watch' }),
   ]),
 
   // ── Docs: done ───────────────────────────────────────────────────────────────────────────────────────────────────

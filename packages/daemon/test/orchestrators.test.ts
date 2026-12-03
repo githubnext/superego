@@ -67,7 +67,7 @@ it('says the tool call a thread is in now, what it is on and since when; nothing
     const thread = await peer.call<ThreadInfo>('thread.start', { prompt: 'Build it' })
     await until(async () => (await api.threads.activity(thread.id)) !== undefined)
     const now = await api.threads.activity(thread.id)
-    expect(now).toEqual({ tool: 'build', subject: 'pnpm build', since: expect.any(Number) })
+    expect(now).toEqual({ tool: 'build', subject: 'pnpm build', command: 'pnpm build\n--verbose', since: expect.any(Number) })
     expect(now!.since).toBeGreaterThanOrEqual(before)
     // The same call keeps the time it was first seen.
     expect((await api.threads.activity(thread.id))!.since).toBe(now!.since)
