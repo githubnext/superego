@@ -11,7 +11,8 @@
 // refused, and its live values' `set` and `update` do nothing.
 import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superego/protocol'
-import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, SettingsSnapshot, SettingType, Static, ThreadInfo } from '@superego/protocol'
+import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
+import type { ActionDef, ActionInfo, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, Project, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superego/protocol'
 import type { SectionSpec } from '@superego/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
@@ -26,11 +27,11 @@ import type { PageSession } from './pages.ts'
 export type { AuthFlow, Completion, CompletionRequest, CompletionTier, MachineDraft, MachinePatch, RunRecord }
 
 /**
- * (API ^5.40) The tool call a thread is in now (`threads.activity`). `since`: ms, when this daemon first saw it running:
- * a call still running across a restart counts from the restart. `command` (API ^5.61): the call's `command` argument
- * whole, every line of it, when it has one (a shell's, a process's): what `subject` cuts to its first line.
+ * (API ^5.40) The tool call a thread is in now (`threads.activity`; the protocol's, `thread.activity`, since ^5.65).
+ * `command` (API ^5.61): the call's `command` argument whole.
  */
-export type ThreadActivity = { tool: string; subject?: string; command?: string; since: number }
+export type { ThreadActivity }
+export type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
 
 /** A tool call that ended, as `toolCalls` hears it: its thread, what the agent asked, and how it went. */
 export type ToolCallRecord = {
@@ -198,6 +199,8 @@ export type ThreadDraft = {
   prompt?: string
   /** The thread starting it. */
   parent?: string
+  /** (API ^5.65) The thread starting it from another machine (`NewThread.parentAt`). */
+  parentAt?: ThreadAt
   /** The profile it starts with, as loaded. */
   profile?: { ref: ProfileRef; spec: LoadedSpec }
   /** What extensions were asked for, by name: its profile's `options`, then `NewThread.options` over them. */
@@ -831,6 +834,22 @@ export type DaemonApi = {
     update(id: string, patch: MachinePatch): Promise<MachineEntry>
     /** Take one off the list, by id. */
     remove(id: string): Promise<void>
+    /**
+     * (API ^5.65) git between a project's checkout here and its checkout on `machine` (by id), over that machine's ssh
+     * (its link's login): refused for one reached `via` a command (`unsupported`) and one not connected now. The folder
+     * there is one that machine says is the project's (`project.get` there; `not_found`, with how to add one, when it
+     * has none); `here` and `there` pick among several. A failing git is `git_failed`, with what git said.
+     */
+    git: {
+      /**
+       * This machine's main branch of the project (the branch its checkout here is on: committed work, pushed or not)
+       * copied into the checkout there as `refs/remotes/<this machine's label>/main` (`name`: `mac/main`), forced, so
+       * work there starts from it (a worktree's `base`) and rebases onto it. Nothing there is checked out or moved.
+       */
+      mirror(machine: string, at: GitPlaces): Promise<GitMirror>
+      /** A branch of the checkout there, fetched (forced) into `refs/superego/lanes/<its daemon id>/<branch>` here: to land it. */
+      fetch(machine: string, at: GitPlaces & { branch: string }): Promise<GitFetched>
+    }
   }
   /**
    * (API ^5.26) Ask a model once, outside any turn: `system` and `prompt` in, its answer's text out (`Completion`: the

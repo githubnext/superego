@@ -1,5 +1,7 @@
 // worktrees, daemon half: a thread in a git repository can work in a worktree of its own, on a branch of its own, when
-// it's started with `options: { worktrees: true }` or its profile's `options` say so. As each run ends it counts what's
+// it's started with `options: { worktrees: true }` or its profile's `options` say so, from the checkout's HEAD; or
+// `{ worktrees: { base: '<ref>' } }`, from that ref (`mac/main`: a lead's main mirrored from another machine), whose
+// branch then stands for the main branch in its status (what it's ahead of, what it's merged into). As each run ends it counts what's
 // uncommitted there (`dirty`, for Home's Uncommitted worktrees). Archiving removes the worktree when
 // nothing in it is uncommitted, and its branch too once that's merged into the main branch, or merged elsewhere as
 // another extension says (`worktrees.merged`: a pull request squashed on GitHub) (its tip kept with the thread);
@@ -146,8 +148,14 @@ const tipOf = (root: string, branch: string) => git(root, ['rev-parse', '-q', '-
 const isAncestor = (root: string, commit: string, into: string) =>
   commit === into || git(root, ['merge-base', '--is-ancestor', commit, into]).then(() => true, orNo(false))
 
-/** The repository's main branch: the one its main checkout is on ('' when detached). */
-const mainOf = (root: string) => git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(orNo(''))
+/**
+ * A worktree's main branch: the ref it was started from when one was asked for (`onto`), while that's there; else the
+ * one its repository's main checkout is on ('' when detached).
+ */
+const mainOf = async ({ root, onto }: Pick<Worktree, 'root' | 'onto'>) => {
+  if (onto && await git(root, ['rev-parse', '-q', '--verify', `${onto}^{commit}`]).then(() => true, orNo(false))) return onto
+  return git(root, ['symbolic-ref', '-q', '--short', 'HEAD']).catch(orNo(''))
+}
 
 /** How many files' changes a status lists, the rest counted (`more`). */
 const FILES = 30
@@ -182,26 +190,27 @@ async function changesOf(root: string, base: string, tip: string): Promise<Workt
 /** A worktree as it stands (`worktrees.status`): its branch's tip, or the one kept when archiving deleted it. */
 async function statusOf(tree: Worktree): Promise<WorktreeStatus> {
   const tip = await tipOf(tree.root, tree.branch) ?? tree.commit
-  const main = await mainOf(tree.root)
+  const main = await mainOf(tree)
   const base = tip ? await baseOf(tree, tip, main) : undefined
   const ahead = tip && main ? Number(await git(tree.root, ['rev-list', '--count', `${main}..${tip}`])) || 0 : 0
   return {
-    branch: tree.branch, path: tree.path, removed: Boolean(tree.removed),
+    branch: tree.branch, path: tree.path, removed: Boolean(tree.removed), ...(tip ? { tip } : {}),
     // A branch that never moved has no work of its own to be merged.
-    merged: Boolean(tip && base && tip !== base) && await merged(tree.root, tip!, tree.merged),
+    merged: Boolean(tip && base && tip !== base) && await merged(tree, tip!),
     ahead,
     changes: tip && base ? await changesOf(tree.root, base, tip) : { files: [], added: 0, removed: 0 },
   }
 }
 
 /**
- * Whether `commit` is merged: reachable from the repository's main branch (the branch its main checkout is on), or
- * from that branch's upstream; or it's the commit said merged elsewhere (`elsewhere`, see `MERGED`), or comes before
- * it: a squash or rebase merge leaves no trace of the branch's own commits in the main branch.
+ * Whether `commit` is merged: reachable from the worktree's main branch (the branch its main checkout is on, or the ref
+ * it started from: `mainOf`), or from that branch's upstream; or it's the commit said merged elsewhere (`merged`, see
+ * `MERGED`), or comes before it: a squash or rebase merge leaves no trace of the branch's own commits in the main branch.
  */
-async function merged(root: string, commit: string, elsewhere?: string) {
+async function merged(tree: Pick<Worktree, 'root' | 'onto' | 'merged'>, commit: string) {
+  const { root, merged: elsewhere } = tree
   if (elsewhere && await isAncestor(root, commit, elsewhere)) return true
-  const main = await mainOf(root)
+  const main = await mainOf(tree)
   if (!main) return false
   const upstream = await git(root, ['rev-parse', '-q', '--verify', `${main}@{upstream}`]).catch(orNo(''))
   for (const into of [main, upstream].filter(Boolean)) {
@@ -231,17 +240,26 @@ export default defineDaemonExtension({
     superego.thread({
       // Asked for by the thread, or its profile (both in `options`).
       async starting(draft) {
-        if (!draft.checkout || draft.options.worktrees !== true) return
+        const asked = draft.options.worktrees
+        const onto = typeof asked === 'object' && asked !== null && !Array.isArray(asked) && typeof asked.base === 'string' ? asked.base.trim() : undefined
+        if (!draft.checkout || (asked !== true && !onto)) return
+        // From a ref asked for: one that isn't there is refused, never started from HEAD instead.
+        const from = onto && !onto.startsWith('-') ? await git(draft.checkout.top, ['rev-parse', '-q', '--verify', `${onto}^{commit}`]).catch(orNo('')) : undefined
+        if (onto !== undefined && !from) throw new RpcError('not_found', `No ${onto} in ${draft.checkout.root} to start a worktree from`)
         const name = `${slugOf(draft.title || (draft.prompt ? titleOf(draft.prompt) : ''))}-${randomUUID().slice(0, 6)}`
         const path = join(folder, draft.project?.id ?? basename(draft.checkout.root), name)
         const branch = `${superego.app.id}/${name}`
         await mkdir(dirname(path), { recursive: true })
         // In a repository with no commit to start from, it works in the checkout.
-        const base = await git(draft.checkout.top, ['rev-parse', '-q', '--verify', 'HEAD^{commit}']).catch(() => '')
-        if (!base || !await git(draft.checkout.top, ['worktree', 'add', '-q', '-b', branch, path, base]).then(() => true, () => false)) return
+        const base = from ?? await git(draft.checkout.top, ['rev-parse', '-q', '--verify', 'HEAD^{commit}']).catch(() => '')
+        const added = base && await git(draft.checkout.top, ['worktree', 'add', '-q', '-b', branch, path, base]).then(() => true, (error: Error) => {
+          if (onto) throw new RpcError('invalid', `Couldn't add a worktree from ${onto}: ${error.message}`)
+          return false
+        })
+        if (!added) return
         // git gives real paths; so must the folder be, to find where in the checkout it is.
         const below = relative(draft.checkout.top, await realpath(draft.cwd))
-        return { cwd: below ? join(path, below) : path, state: { path, branch, root: draft.checkout.root, base } }
+        return { cwd: below ? join(path, below) : path, state: { path, branch, root: draft.checkout.root, base, ...(onto ? { onto } : {}) } }
       },
       // Not made after all (a later hook refused): the worktree and its branch go, as if never added.
       async abandoned(draft, made) {
@@ -296,7 +314,7 @@ export default defineDaemonExtension({
         const restore = (error: Error) => { throw new RpcError('invalid', `Couldn't restore its worktree: ${error.message}`) }
         if (tree.commit && !await tipOf(root, tree.branch)) await git(root, ['branch', tree.branch, tree.commit]).catch(restore)
         await git(root, ['worktree', 'add', '-q', tree.path, tree.branch]).catch(restore)
-        await state.set(thread.id, { path: tree.path, branch: tree.branch, root, ...(tree.base ? { base: tree.base } : {}) })
+        await state.set(thread.id, { path: tree.path, branch: tree.branch, root, ...(tree.base ? { base: tree.base } : {}), ...(tree.onto ? { onto: tree.onto } : {}) })
       },
     })
 
@@ -310,7 +328,7 @@ export default defineDaemonExtension({
       // Written only when changed: the sweep comes here for every archived thread with its branch, each start.
       if (JSON.stringify(next) !== JSON.stringify(await state.get(id))) await state.set(id, next)
       if (!tip) return `branch ${tree.branch} already gone`
-      if (!await merged(tree.root, tip, tree.merged)) return `branch ${tree.branch} kept: not merged`
+      if (!await merged(tree, tip)) return `branch ${tree.branch} kept: not merged`
       // git refuses one checked out in another worktree.
       const gone = await git(tree.root, ['branch', '-D', tree.branch]).then(() => true, (error: Error) => {
         console.error(`worktrees: deleting branch ${tree.branch} failed:`, error.message)

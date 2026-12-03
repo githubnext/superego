@@ -4,9 +4,10 @@ import type { ExtensionAbout } from '@superego/protocol'
 /**
  * A thread's worktree: where, on which branch, the main checkout it belongs to, and whether archiving removed it. Once
  * removed, `commit` is its branch's tip then: archiving deletes a merged branch, and unarchiving makes it again there.
- * `merged`: a commit said merged elsewhere (`MERGED`). `base`: the commit it was made at. `dirty`: how many files in it were uncommitted (changed, added or untracked) as its last run ended; none, clean.
+ * `merged`: a commit said merged elsewhere (`MERGED`). `base`: the commit it was made at. `onto`: the ref it was started
+ * from, when one was asked for (`options: { worktrees: { base } }`), its main branch from then on. `dirty`: how many files in it were uncommitted (changed, added or untracked) as its last run ended; none, clean.
  */
-export type Worktree = { path: string; branch: string; root: string; removed?: boolean; commit?: string; dirty?: number; merged?: string; base?: string }
+export type Worktree = { path: string; branch: string; root: string; removed?: boolean; commit?: string; dirty?: number; merged?: string; base?: string; onto?: string }
 
 /** What a branch changed since it left the main branch, committed work only: its files (the first 30, `more` past them) and lines. */
 export type WorktreeChanges = { files: { path: string; added: number; removed: number }[]; added: number; removed: number; more?: number }
@@ -14,9 +15,11 @@ export type WorktreeChanges = { files: { path: string; added: number; removed: n
 /**
  * A thread's worktree as it stands (`worktrees.status`): its branch and folder, whether archiving removed it, whether
  * its work is merged (into the main branch or its upstream, or said merged elsewhere: `MERGED`; a branch with no
- * commits of its own isn't), how many commits it has that the main branch hasn't (`ahead`), and what it changed.
+ * commits of its own isn't), how many commits it has that the main branch hasn't (`ahead`), and what it changed. The
+ * main branch is the ref it started from, when it was asked to (`onto`). `tip`: its branch's newest commit (or the one
+ * kept when archiving deleted it); none in a repository with no commits.
  */
-export type WorktreeStatus = { branch: string; path: string; removed: boolean; merged: boolean; ahead: number; changes: WorktreeChanges }
+export type WorktreeStatus = { branch: string; path: string; removed: boolean; merged: boolean; ahead: number; changes: WorktreeChanges; tip?: string }
 
 /** The method: `{ thread }` → `WorktreeStatus`, or null for a thread with no worktree of its own. */
 export const STATUS = 'worktrees.status'
@@ -30,6 +33,7 @@ export const MERGED = 'worktrees.merged'
 
 /**
  * Required: archiving removes a folder and unarchiving puts it back, so it's never switched off between the two. Its
- * threads are asked for by name, `options: { worktrees: true }`, as they start or in their profile's `options`.
+ * threads are asked for by name, `options: { worktrees: true }` (from HEAD) or `{ worktrees: { base: '<ref>' } }` (from
+ * that ref, 1.3), as they start or in their profile's `options`.
  */
-export const about = { name: 'worktrees', version: '1.2.0', api: '^5.40', title: 'Worktrees', description: 'Give a thread a git worktree of its own.', required: true } satisfies ExtensionAbout
+export const about = { name: 'worktrees', version: '1.3.0', api: '^5.40', title: 'Worktrees', description: 'Give a thread a git worktree of its own.', required: true } satisfies ExtensionAbout

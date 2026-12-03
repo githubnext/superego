@@ -3,8 +3,9 @@
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { connectSocket, listen, openDaemon, type DaemonExtension } from '@superego/daemon'
-import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type Hello, type Json, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { machineHub, MachineStore } from '@superego/client'
+import { connectSocket, listen, openDaemon, type DaemonExtension, type MachineReach } from '@superego/daemon'
+import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type Hello, type Json, type MachineEntry, type MachineInfo, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { APP_PROFILES_DIR } from '@superego/profiles'
 import type { Turn } from './model.ts'
 
@@ -42,6 +43,17 @@ export type TestDaemonOptions = {
    *   testDaemon({ profile, pages: { capture: (thread, { width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) } })
    */
   pages?: { capture(thread: string, request: PageCaptureRequest): PageCapture | Promise<PageCapture> }
+  /**
+   * Other test daemons it reaches, as the Mac's daemon reaches workbox: each a machine in its `machines.json` (named
+   * `label`), linked before `testDaemon` answers, its link id from `reached(label)`. Its extensions' `superego.machines`
+   * call them; git reaches their folders directly (`machines.git`: on this computer, no ssh). Followed across either's
+   * `restart`.
+   *
+   *   const box = await testDaemon({ extensions: [threadReports] })
+   *   const mac = await testDaemon({ extensions: [lead], reaches: [{ label: 'box', daemon: box }] })
+   *   await mac.call('relay.call', { machine: mac.reached('box'), method: 'thread.list', params: {} })
+   */
+  reaches?: { label: string; daemon: TestDaemon }[]
 }
 
 /**
@@ -99,6 +111,8 @@ export type TestDaemon = {
   connect(): Promise<{ peer: RpcPeer; close(): void }>
   /** Call a method, as a client would (`thread.list`, an extension's `<name>.<method>`). */
   call<T = unknown>(method: string, params?: unknown): Promise<T>
+  /** The link id it knows a daemon it reaches by (`reaches`' `label`): for `relay.call`, `superego.machines.call`. */
+  reached(label: string): string
   /**
    * Run an action by id, as the window would. It goes as an `action.run` call (so a `fakeMachine`'s `calls` list it as
    * `{ method: 'action.run', params: { id, params } }`).
@@ -254,6 +268,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     const work = join(dataDir, 'work')
     await mkdir(work, { recursive: true })
     const daemon = await openDaemon({
+      ...(options.reaches?.length ? { reach: await reachFor(dataDir, app, options.reaches) } : {}),
       app, dataDir, defaultCwd: work, agentsDir: join(dataDir, 'agents'), extensions: options.extensions ?? [], secrets: 'file',
       // The app's own profiles, as the app's daemon has them: a profile extending one (`extends: 'app:lead'`) loads.
       appProfiles: APP_PROFILES_DIR,
@@ -274,6 +289,8 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     }
     const socket = join(dataDir, `d${opened}.sock`)
     const server = await listen(daemon, socket)
+    // Where a daemon reaching it finds it now (`reaches`): a restart listens on another socket.
+    await writeFile(join(dataDir, SOCKET_FILE), socket)
     const { peer, socket: connection } = await connectSocket(socket)
     // Heard from before hello answers: what changes right after is told as the answer arrives, and would be missed by a
     // listener added once it's read.
@@ -284,6 +301,8 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       if (ready) ready.hello = { ...ready.hello, ...offered }
     })
     const hello = await peer.call<Hello>('hello', { client: 'superego/testing', version: PROTOCOL_VERSION })
+    // The machines it reaches, linked before anything is asked of them.
+    if (options.reaches?.length) await linked(peer, options.reaches.length)
     const others = new Set<{ destroy(): void }>()
     // The app taking stills: a client of its own, as the app is, offering `page-capture`.
     if (options.pages) {
@@ -376,6 +395,11 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       return { peer: other, close: () => { at.others.delete(connection); connection.destroy() } }
     },
     call: (method, params = {}) => peer().call(method, params),
+    reached(label) {
+      const machine = new MachineStore(dataDir).list().find((m) => m.label === label)
+      if (!machine) throw new Error(`This test daemon reaches no machine ${label}: give testDaemon reaches`)
+      return machine.id
+    },
     dispatch: (id, params = {}) => peer().call('action.run', { id, params }),
     async setSecret(key, value) { await peer().call('action.run', { id: 'secrets.set', params: { key, value } }) },
     async thread(prompt, { cwd, profile, title } = {}) {
@@ -493,6 +517,45 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
   }
   restarted.set(test, tellRestarted)
   return test
+}
+
+/** The file in a test daemon's folder naming the socket it listens on now, for the daemons reaching it. */
+const SOCKET_FILE = 'test-socket'
+
+/**
+ * The other test daemons a daemon reaches (`reaches`): each in its `machines.json`, linked through a command that pipes
+ * stdio to the socket it listens on now, as `ssh <host> superego connect` would. git reaches their folders as they are,
+ * on this computer.
+ */
+async function reachFor(dataDir: string, app: AppConfig, reaches: NonNullable<TestDaemonOptions['reaches']>) {
+  const store = new MachineStore(dataDir)
+  const splice = join(dataDir, 'splice.cjs')
+  await writeFile(splice, [
+      "const { readFileSync } = require('fs')",
+      "const s = require('net').connect(readFileSync(process.argv[2], 'utf8'))",
+      "process.stdin.pipe(s); s.pipe(process.stdout); s.on('close', () => process.exit(0)); s.on('error', () => process.exit(1))",
+    '',
+  ].join('\n'))
+  // Kept in its folder: a restart finds them there already.
+  for (const { label, daemon } of reaches) {
+    if (store.list().some((m) => m.label === label)) continue
+    await store.add({ label, via: [process.execPath, splice, join(daemon.dataDir, SOCKET_FILE)].map((word) => `'${word}'`).join(' ') })
+  }
+  await store.close()
+  return (self: MachineInfo): MachineReach => ({ ...machineHub({ app, dataDir, self }), git: () => ({ url: (path) => path, env: {} }) })
+}
+
+/** Wait until the `count` machines a daemon reaches are linked. */
+async function linked(peer: RpcPeer, count: number) {
+  const end = Date.now() + 15_000
+  for (;;) {
+    const { sub, value } = await peer.call<{ sub: string; value: MachineEntry[] }>('machines.watch', {})
+    await peer.call('unwatch', { sub })
+    const others = value.filter((m) => m.id !== 'local')
+    if (others.length >= count && others.every((m) => m.state === 'connected')) return
+    if (Date.now() > end) throw new Error(`Timed out linking the machines it reaches: ${others.map((m) => `${m.label} ${m.state}${m.error ? ` (${m.error})` : ''}`).join(', ')}`)
+    await new Promise((r) => setTimeout(r, 25))
+  }
 }
 
 /** A transcript entry, as far as `toolCalls` reads it. */

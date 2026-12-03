@@ -231,6 +231,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     ...(m.meta.archived ? { archived: true, ...(m.meta.archivedAt ? { archivedAt: m.meta.archivedAt } : {}) } : {}),
     ...(m.meta.hidden ? { hidden: true, ...(m.meta.owner ? { owner: m.meta.owner } : {}) } : {}),
     ...(m.meta.parent ? { parent: m.meta.parent } : {}),
+    ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
     ...failureOf(m),
     ...(m.meta.lean ? { lean: true as const } : {}),
     ...(m.meta.continues ? { continues: m.meta.continues } : {}), ...(m.meta.continuedIn ? { continuedIn: m.meta.continuedIn } : {}),
@@ -659,6 +660,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     const fresh = await startThread({
       cwd: m.meta.cwd, title: `${old.title.replace(/ \(continued\)$/, '')} (continued)`, ...(m.meta.profile ? { profile: m.meta.profile.name } : {}),
       ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}), ...(m.meta.parent ? { parent: m.meta.parent } : {}),
+      ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
       // Where the old one worked: not a worktree of its own.
       options: { worktrees: false },
     })
@@ -829,7 +831,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
    * may move it (a worktree) and give it state.
    */
-  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, options: asked, without: leaving, hidden, by, exposure, from }: ThreadStart) {
+  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from }: ThreadStart) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
@@ -855,8 +857,13 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     const modelKind = given ? givenKind : ownModel ? await extensions.kindOfModel(ownModel) : undefined
     if (ownModel && !modelKind && !agent.catalog().models.some((m) => m.value === ownModel)) throw new RpcError('invalid', `No model ${ownModel} here; sign in to its provider first`)
     if (modelKind && hidden) throw new RpcError('invalid', `An extension's own thread can't run on ${extensions.kindTitle(modelKind)}`)
-    // A parent that's there (`not_found` otherwise).
+    // A parent that's there (`not_found` otherwise). One on another machine can't be looked at from here: it's kept as
+    // it's said, apart from `parent`, whose id would name a thread of this machine's.
     if (parent) await get(parent)
+    if (parentAt) {
+      if (parent) throw new RpcError('invalid', 'A parent here, or one on another machine (parentAt): not both')
+      if (parentAt.machine === host.machine.id) throw new RpcError('invalid', 'parentAt names this machine: its thread is a parent here (parent)')
+    }
     // The profile named (the project's of that name, else the user's), else the default; checked (and allowed) now.
     // Started on another kind's model with no profile named, the kind's own; that one made first if need be.
     const own = modelKind ? extensions.kindProfile(modelKind) : undefined
@@ -880,7 +887,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
     const project = host.projects.at(root)
     const draft: ThreadDraft = {
       cwd: dir, root, ...(checkout ? { checkout } : {}), ...(project ? { project } : {}), title: title?.trim() ?? '',
-      ...(prompt ? { prompt } : {}), ...(parent ? { parent } : {}), ...(ref && loaded ? { profile: { ref, spec: loaded.spec } } : {}),
+      ...(prompt ? { prompt } : {}), ...(parent ? { parent } : {}), ...(parentAt ? { parentAt: { ...parentAt } } : {}), ...(ref && loaded ? { profile: { ref, spec: loaded.spec } } : {}),
       // Its profile's, then what it was started with.
       options: { ...clone(loaded?.spec.options), ...clone(asked) },
     }
@@ -910,6 +917,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
       id = await createThread({
         title: draft.title, cwd: draft.cwd, createdAt: Date.now(), root: draft.root, ...(Object.keys(ext).length ? { ext } : {}),
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),
+        ...(parentAt ? { parentAt: { machine: parentAt.machine, thread: parentAt.thread } } : {}),
         ...(without.length ? { without } : {}), ...(hidden ? { hidden: true, owner: hidden } : {}),
       })
     } catch (error) {
@@ -1260,7 +1268,7 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
   }
 
   return {
-    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read,
+    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

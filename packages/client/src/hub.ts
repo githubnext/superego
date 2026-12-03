@@ -6,6 +6,7 @@ import { RpcError, type AppConfig, type MachineInfo } from '@superego/protocol'
 import type { MachineReach } from '@superego/daemon'
 import { MachineLinks } from './links.ts'
 import { MachineStore } from './machines.ts'
+import { controlPath, gitOverSsh } from './ssh.ts'
 
 export function machineHub({ app, dataDir, self, store = new MachineStore(dataDir) }: { app: AppConfig; dataDir: string; self: MachineInfo; store?: MachineStore }): MachineReach {
   const listeners = new Set<(machine: string, method: string, params: unknown) => void>()
@@ -46,6 +47,12 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
     },
     onEvent(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     reconnect: (id) => links.restart(id),
+    // Over ssh, on the login its link rides; one reached through a command has none for git.
+    git(id) {
+      const config = store.get(id)
+      if (!config) throw new RpcError('not_found', `No machine ${id}`)
+      return config.via ? undefined : gitOverSsh(config.target, controlPath(dataDir, config.target))
+    },
     close() { unfollow(); links.close(); return store.close() },
   }
 }

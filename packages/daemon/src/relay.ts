@@ -34,9 +34,20 @@ export type MachineReach = {
   /** Their notifications; `$connection` when a link's state changes, `$machines` when the list does. */
   onEvent(listener: (machine: string, method: string, params: unknown) => void): () => void
   reconnect(id: string): void
+  /**
+   * How git here reaches one (`superego.machines.git`): over ssh, riding its link's login (its ControlMaster), or
+   * undefined for one reached `via` a command, which git can't use.
+   */
+  git?(machine: string): GitTransport | undefined
   /** Resolves once what it writes in the data folder (the machines' colours) has landed. */
   close(): Promise<void>
 }
+
+/**
+ * How git here reaches a repository on another machine: its address for a folder there (`url(path)`, as `git push`
+ * and `git fetch` take it), and what git's environment needs for it (`GIT_SSH_COMMAND`).
+ */
+export type GitTransport = { url(path: string): string; env: Record<string, string> }
 
 /** What only the link's own connection may say: its hello, its heartbeat, its channels, who its calls are for. */
 const UNRELAYED = new Set(['hello', 'ping', 'ch.open', 'relay.as'])
@@ -159,6 +170,20 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
         // Gone with its link, or the daemon closing: nothing to unwatch there.
         void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
       }
+    },
+    /**
+     * How git reaches `machine`, connected now (so it's the machine its link checked it is): refused for one reached
+     * through a command (`via`), which has no ssh of its own for git to use.
+     */
+    git(machine: string): GitTransport {
+      linked(machine)
+      const entry = reach!.list().find((m) => m.id === machine)!
+      if (entry.state !== 'connected') throw new RpcError('disconnected', `${entry.label} isn't connected`, { hint: 'Try again once it is (Settings → Machines).' })
+      const transport = reach!.git?.(machine)
+      if (!transport) {
+        throw new RpcError('unsupported', `${entry.label} is reached through a command, not ssh: git can't reach it from here yet`, { hint: 'Reach it with an ssh target (superego machines add <user@host>).' })
+      }
+      return transport
     },
     reconnect(id: string) {
       if (id === 'local') throw new RpcError('invalid', 'This machine has no link to itself')

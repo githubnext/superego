@@ -45,6 +45,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'thread.history': params({ thread, before: num(), limit: opt(num()) }),
   'thread.lastAnswer': params({ thread }),
   'thread.read': params({ thread, wait: opt(bool()) }),
+  'thread.activity': params({ thread }),
   'thread.watch': params({ thread }),
   'threads.watch': params({ hidden: opt(bool()) }),
   'value.watch': params({ key: str(), scope: opt(str()) }),
@@ -149,6 +150,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     'profile.module': ({ from, path, ...ref }: Methods['profile.module']['params']) => profiles.module(ref, from, path),
     'thread.history': ({ thread: id, before, limit }: Methods['thread.history']['params']) => threads.history(id, before, limit),
     'thread.lastAnswer': async ({ thread: id }: Methods['thread.lastAnswer']['params']) => ({ text: (await threads.lastAnswer(id)) ?? null }),
+    'thread.activity': async ({ thread: id }: Methods['thread.activity']['params']) => ({ activity: (await threads.activity(id)) ?? null }),
     // A wait ends with the connection: held as a watch is, so its close stops it.
     async 'thread.read'({ thread: id, wait }: Methods['thread.read']['params']) {
       const waiting = sub()

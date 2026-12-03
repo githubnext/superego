@@ -49,21 +49,22 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life.',
     params: obj({
       cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()), noProfile: opt(bool()),
-      parent: opt(str()), options: opt(obj({}, { open: true })), without: opt(arr(str())),
+      parent: opt(str()), parentAt: opt(obj({ machine: str({ minLength: 1 }), thread: str({ minLength: 1 }) })), options: opt(obj({}, { open: true })), without: opt(arr(str())),
     }),
-    run(params, { exposure, from }) {
+    // An extension's (`machines.call` from another machine, say): its first message is that extension's, not the user's.
+    run(params, { exposure, from, by }) {
       if (exposure === 'outside' && !outsideMayStart()) {
         throw new RpcError('not_allowed', "Outside agents can't start threads on this machine", { hint: 'Turn on Settings → Outside agents → Can start threads.' })
       }
-      return threads.startThread({ ...params as ThreadStart, ...(exposure ? { exposure } : {}), ...(from ? { from } : {}) })
+      return threads.startThread({ ...params as ThreadStart, ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) })
     },
   }))
   router.register(defineAction({
     id: 'thread.send', title: 'Send a message', expose: ['ui', 'cli', 'outside'], ...thread,
     description: 'Send a thread a message. While it works, `whenBusy` says how: `steer` (now) or `followUp` (after this turn).',
     params: obj({ thread: str(), text: str(), attachments: opt(arr(ATTACHMENT)), requestId: opt(str()), whenBusy: opt(union([lit('steer'), lit('followUp')])) }),
-    run: async ({ thread: id, text, attachments, requestId, whenBusy }, { exposure, from }) => ({
-      submission: await threads.submit(id, text, requestId ?? randomUUID(), whenBusy, attachments, { ...(exposure ? { exposure } : {}), ...(from ? { from } : {}) }),
+    run: async ({ thread: id, text, attachments, requestId, whenBusy }, { exposure, from, by }) => ({
+      submission: await threads.submit(id, text, requestId ?? randomUUID(), whenBusy, attachments, { ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) }),
     }),
   }))
   router.register(defineAction({

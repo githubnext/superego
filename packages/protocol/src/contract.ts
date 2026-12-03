@@ -229,11 +229,15 @@ import type { ExtensionAbout } from './app.ts'
  * shown scrolled to it, lit, settling once it's in view.
  * 5.64: `insertInComposer(where, text)` (`superego/ui`): words (a mention) put in a thread's draft where its caret was,
  * its composer given the keyboard.
+ * 5.65: other machines' threads and git, for a lead's lanes there: `NewThread.parentAt`/`ThreadInfo.parentAt` (a parent
+ * on another machine, by its daemon id), `ThreadDraft.parentAt`; `machines.git.mirror` and `machines.git.fetch`; the
+ * protocol's `thread.activity`; a relayed `thread.start`/`thread.send` of an extension's is that extension's message
+ * (`by`); Worktrees 1.3's `options: { worktrees: { base } }` and `WorktreeStatus.tip`; `testDaemon({ reaches })`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.64.0'
+export const EXTENSION_API = '5.65.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

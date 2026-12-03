@@ -113,12 +113,27 @@ export function unsigned(text: string, from: ThreadId): string {
  * with that of the profiles it extends), and `profile.module` takes `from`. `project-icon`: the `project.icon` action, and
  * `image` on `project.create` and `project.update`. `thread-archived`: the `thread.archived` method, and
  * `ThreadInfo.archivedAt`. `project-machine`: each machine's own project settings (`Project.machineSettings`,
- * `project.update`'s `here`), `project.folder`, and `apart` on `project.create`.
+ * `project.update`'s `here`), `project.folder`, and `apart` on `project.create`. `parent-at`: `thread.start`'s `parentAt`
+ * (a parent on another machine), kept as `ThreadInfo.parentAt`. `thread-activity`: the `thread.activity` method.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
+
+/**
+ * A thread on a machine: `machine`, the daemon's own id (its hello's `machine.id`, stable across routes and restarts, as
+ * projects and windows name machines), not a link's id in some `machines.json`.
+ */
+export type ThreadAt = { machine: string; thread: ThreadId }
+
+/**
+ * The tool call a thread is in now (`thread.activity`, an extension's `threads.activity`). `since`: ms, when its daemon
+ * first saw it running: a call still running across a restart counts from the restart. `subject`: what it's on (a
+ * command's first line, a path, a URL…), cut short; `command`: the call's `command` argument whole, every line of it,
+ * when it has one (a shell's, a process's).
+ */
+export type ThreadActivity = { tool: string; subject?: string; command?: string; since: number }
 
 /** A file's version, as the daemon sees it: when it last changed, and its size in bytes. */
 export type FileVersion = { mtimeMs: number; size: number }
@@ -190,6 +205,11 @@ export type ThreadInfo = {
    * nested under that one, where that one is listed. A hidden one's child (Ego's) shows top-level.
    */
   parent?: ThreadId
+  /**
+   * The thread that started it from another machine (`NewThread.parentAt`): a lead's lane there, say. Never in `parent`,
+   * which names a thread of this machine's; it hears from it as that machine pulls (thread-reports keeps it quiet here).
+   */
+  parentAt?: ThreadAt
   /** Put away: listed only with `archived`, readable, and taking no messages until unarchived. */
   archived?: boolean
   /** When it was put away, if it is (and was by a daemon that kept it: `thread-archived`). */
@@ -388,6 +408,11 @@ export type NewThread = {
   noProfile?: boolean
   /** The thread starting it, on the same machine. */
   parent?: string
+  /**
+   * The thread starting it from another machine, by that machine's daemon id (with the `parent-at` feature): kept as
+   * `ThreadInfo.parentAt`, not checked (it isn't here). Not with `parent`, nor naming this machine.
+   */
+  parentAt?: ThreadAt
   /**
    * What extensions are asked for, by name, as their `starting` hooks read it, over its profile's `options`:
    * `{ worktrees: true }`, a git worktree of its own.
@@ -596,6 +621,11 @@ export type Methods = {
    * that closes stops the wait. With the `thread-read` feature.
    */
   'thread.read': { params: { thread: ThreadId; wait?: boolean }; result: { thread: ThreadInfo; answer: string | null } }
+  /**
+   * The tool call a thread is in now, as its transcript shows it running (`ThreadActivity`); null while it isn't running
+   * a tool (thinking, writing, idle). With the `thread-activity` feature.
+   */
+  'thread.activity': { params: { thread: ThreadId }; result: { activity: ThreadActivity | null } }
   /** Snapshot of the conversation view, then `watch.ops` notifications with Chord delta ops against it. Images as `ImageStub`s. */
   'thread.watch': { params: { thread: ThreadId }; result: { sub: string; value: ConversationView } }
   /**

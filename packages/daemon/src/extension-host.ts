@@ -15,6 +15,7 @@ import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
 import type { AgentChoice, AgentKind, AgentKindDescription, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
 import { defineAction } from './extension.ts'
 import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
+import { machineGit } from './machine-git.ts'
 import type { ProfileHost } from './profile-host.ts'
 import { CORE_KEYS, listProfiles, type LoadedProfile, type ProfileRef } from './profiles.ts'
 import type { RunRecord } from './recap.ts'
@@ -89,6 +90,8 @@ function aboutOf(about: ExtensionAbout): ExtensionAbout {
 
 /** The extension host: made before the profile host and the threads, which it reaches as they're needed (`later`). */
 export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages }) {
+  /** git between this machine's checkouts and another's (`machines.git`). */
+  const machineGits = machineGit({ relay: later.relay, projects: host.projects, self: host.machine })
   const { options, settings, router, registry, values, changed } = host
   const partsLimit = options.agentPartsLimit ?? 5_000
   const mentionLimit = options.mentionLimit ?? 2_000
@@ -978,6 +981,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         add: async (machine) => { refuseConsent(machineConsent(machine)); return later.relay().list.add(machine) },
         update: async (id, patch) => { refuseConsent(machineConsent(patch)); return later.relay().list.update(id, patch) },
         remove: (id) => later.relay().list.remove(id),
+        // As this extension: the far machine judges its `project.get` as it would the extension's own call.
+        git: {
+          mirror: (machine, at) => machineGits.mirror(machine, at, { extension: extension.name }),
+          fetch: (machine, at) => machineGits.fetch(machine, at, { extension: extension.name }),
+        },
       },
       complete: (request) => later.threads().complete(request, { signal: life.signal }),
       pages: {

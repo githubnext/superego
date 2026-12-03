@@ -4,7 +4,7 @@
 import { homedir } from 'node:os'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { type Conversation, type createRegistry, defineDoc, type LiveState } from '@earendil-works/pi-durable'
-import type { Exposure, Json, Pane, Router } from '@superego/protocol'
+import type { Exposure, Json, Pane, Router, ThreadAt } from '@superego/protocol'
 import type { SettingsRegistry } from '@superego/settings'
 import type { AgentSettings } from './agent-settings.ts'
 import type { AuthFlows } from './auth-flows.ts'
@@ -68,6 +68,8 @@ export type ThreadMeta = {
   cleared?: number
   /** The thread that started it (by thread_start, or thread.start's `parent`). */
   parent?: string
+  /** The thread that started it from another machine (`NewThread.parentAt`): never in `parent`. */
+  parentAt?: ThreadAt
   /** Sent lean (request-budget.ts's `leaner`): only its newest images, its old tool output cut short. Chosen once it got stuck. */
   lean?: boolean
   /** The thread it continues (`thread.handoff`), and the one that continues it. */

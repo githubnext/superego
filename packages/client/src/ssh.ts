@@ -46,6 +46,15 @@ export const linkArgs = (control?: string) => [
   '-o', 'BatchMode=yes', ...KEEPALIVE,
 ]
 
+/**
+ * How git reaches a repository on `target` (`machines.git`): `target:path`, with ssh as a link runs it (riding the
+ * master at `control` when there is one, no prompts), quoted for the shell that runs `GIT_SSH_COMMAND`.
+ */
+export const gitOverSsh = (target: string, control?: string) => ({
+  url: (path: string) => `${target}:${path}`,
+  env: { GIT_SSH_COMMAND: ['ssh', ...linkArgs(control)].map(shellQuote).join(' ') },
+})
+
 /** The master: ssh in this terminal (so it may ask), then in the background with nothing to run. Put the target after. */
 export const loginArgs = (control: string) => [
   '-M', '-o', controlOption(control), '-o', `ControlPersist=${LOGIN_PERSIST}`, ...KEEPALIVE, '-fN',

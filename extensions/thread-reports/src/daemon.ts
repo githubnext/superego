@@ -25,6 +25,11 @@
 // gets none: they'd only fail with it. Its reports wait, as for a run, until it runs again (retried), or go to the
 // thread that continues it (`thread.handoff`), which its children report to from then on.
 // A workflow that must know a child finished asks it (thread_read), not its report.
+//
+// A thread started from another machine (`parentAt`: a lead's lane there) has no parent here to report to: the
+// machine that started it pulls (it reaches this one; this one may not reach it), reusing `describe` and `excerpt` for
+// its words. Here it only works for that parent, from its start until the user writes to it themselves (an extension's
+// message, the lead's relayed one, doesn't hand it to them), quiet meanwhile, and its agent is told its answer is relayed.
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import { defineDaemonExtension } from '@superego/daemon'
 import { linkTo, stuck, waitingForSignIn, type ThreadInfo } from '@superego/protocol'
@@ -51,12 +56,12 @@ export const BATCHING: Batching = { quietMs: 5_000, maxMs: 30_000 }
 
 const LINES = 6
 const CHARS = 600
-/** The first lines of an answer, saying when there's more. */
-export function excerpt(answer: string) {
+/** The first lines of an answer, saying when there's more (`rest`: where the rest is). */
+export function excerpt(answer: string, rest = '(thread_read has the rest.)') {
   const lines = answer.trim().split('\n')
   let cut = lines.slice(0, LINES).join('\n')
   if (cut.length > CHARS) cut = `${cut.slice(0, CHARS).trimEnd()}…`
-  return cut.length < answer.trim().length ? `${cut}\n\n(thread_read has the rest.)` : cut
+  return cut.length < answer.trim().length ? `${cut}\n\n${rest}` : cut
 }
 
 type Report = { thread: ThreadInfo; text: { alone: string; named: string }; how: How }
@@ -70,28 +75,28 @@ const speaksFor = (parent: ThreadInfo | undefined) => hears(parent) && !parent.h
  * How a report came: the run answered the parent's thread_send (`replied`); it was stopped, withdrawing `withdrawn` of
  * the parent's messages queued for it (`stopped`).
  */
-type How = { replied?: boolean; stopped?: { withdrawn: number } }
+export type How = { replied?: boolean; stopped?: { withdrawn: number } }
 
 /**
  * A thread's run ended, or it waits on a question, as its parent hears it: `alone`, a message from it (sent with
- * `from`, which signs it); `named`, a line among several children's, naming it.
+ * `from`, which signs it); `named`, a line among several children's, naming it (`link`: as a link here, unless given:
+ * a thread on another machine is named in words). `answer`: its last answer, asked for only when it's told.
  */
-async function describe(thread: ThreadInfo, host: ReportsHost, { replied, stopped }: How): Promise<{ alone: string; named: string }> {
-  const link = linkTo(thread)
+export async function describe(thread: ThreadInfo, answer: () => Promise<string | undefined>, { replied, stopped }: How = {}, link = linkTo(thread), rest?: string): Promise<{ alone: string; named: string }> {
   const both = (alone: string, named: string) => ({ alone, named: `${link} ${named}` })
   const { state, msg } = thread.status
   if (state === 'blocked') {
-    const said = msg ? `:\n\n${excerpt(msg)}` : '.'
+    const said = msg ? `:\n\n${excerpt(msg, rest)}` : '.'
     return both(`Waiting on a question${said}`, `is waiting on a question${said}`)
   }
   if (state === 'error') {
     const why = msg ? ` (${msg.split('\n')[0]!.slice(0, 200)})` : ''
     return both(`Errored${why}.`, `errored${why}.`)
   }
-  const answer = await host.answer(thread.id)
+  const said = await answer()
   const withdrew = stopped?.withdrawn ? `, withdrawing ${stopped.withdrawn === 1 ? 'the message' : `the ${stopped.withdrawn} messages`} you'd queued for it` : ''
   const [own, theirs] = stopped ? [`Stopped${withdrew}`, `was stopped${withdrew}`] : replied ? ['Replied', 'replied'] : ['Finished', 'finished']
-  return answer ? both(`${own}.\n\n${excerpt(answer)}`, `${theirs}.\n\n${excerpt(answer)}`) : both(`${own}, with no answer.`, `${theirs}, with no answer.`)
+  return said ? both(`${own}.\n\n${excerpt(said, rest)}`, `${theirs}.\n\n${excerpt(said, rest)}`) : both(`${own}, with no answer.`, `${theirs}, with no answer.`)
 }
 
 /**
@@ -156,7 +161,7 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
       const was = batch.reports.get(thread.id)?.how
       const now: How = { ...(how.replied || was?.replied ? { replied: true } : {}), ...(how.stopped ?? was?.stopped ? { stopped: how.stopped ?? was!.stopped } : {}) }
       // Its answer as it is now, before it moves on.
-      const text = await describe(thread, host, now)
+      const text = await describe(thread, () => host.answer(thread.id), now)
       batch.reports.delete(thread.id)
       batch.reports.set(thread.id, { thread, text, how: now })
       // Due already: it goes with the rest when the parent's run ends.
@@ -214,7 +219,12 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
     s.beforeSend(async ({ thread, by, from }) => {
       const first = fresh.delete(thread.id)
       // Its handoff, from the thread it continues: it works for whom that one did.
-      if (!thread.parent || (thread.continues && from === thread.continues)) return
+      if (thread.continues && from === thread.continues) return
+      // Started from another machine: the user's own message (not its first) hands it to them.
+      if (!thread.parent) {
+        if (thread.parentAt && by === undefined && !first) await working.set(thread.id, false)
+        return
+      }
       if (by === undefined) await working.set(thread.id, false)
       // From its parent: the prompt it was started with, or the parent's thread_send; not another thread's.
       else if (from === thread.parent) {
@@ -226,7 +236,11 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
       if (thread.parent && await working.get(thread.id) === true) await reports.report(thread, how)
     }
     s.thread({
-      started: (thread) => { if (thread.parent) fresh.add(thread.id) },
+      started: async (thread) => {
+        if (thread.parent) fresh.add(thread.id)
+        // Started from another machine, it works for that parent from the start: no message of its here says so.
+        else if (thread.parentAt) { fresh.add(thread.id); await working.set(thread.id, true) }
+      },
       turnStart: async (thread) => {
         running.add(thread.id)
         // What waited for the thread it continues is its now.
@@ -253,11 +267,14 @@ export const threadReports = (batching: Batching = BATCHING) => defineDaemonExte
         const self = await info(String(conversationId))
         if (!self) return undefined
         const parent = self.parent ? await info(self.parent) : undefined
+        const away = !self.parent && self.parentAt && await working.get(self.id) === true
         return [
           !self.without?.includes('thread-tools') && 'Threads you start usually report back on their own: a message from each when it ' +
             'finishes, fails or waits on a question. You needn\'t wait on them with thread_read: carry on, or end your turn.',
           hears(parent) && await working.get(self.id) === true && `When a turn of yours ` +
             `ends, its answer (the first lines) is relayed to ${linkTo(parent)} for you: you needn't thread_send it your result. Put the outcome first.`,
+          away && 'You were started by a thread on another machine, which reads you: when a turn of yours ends, its answer ' +
+            '(the first lines) is relayed to it for you. Put the outcome first.',
         ].filter(Boolean).join('\n') || undefined
       })],
     }))

@@ -51,7 +51,8 @@ await superego.call('processes.wait', { id: dev.id, for: 'ready', timeout: 60 })
 
 ## Worktrees
 
-The bundled Worktrees extension gives a thread a git worktree of its own (`options: { worktrees: true }`), and as the
+The bundled Worktrees extension gives a thread a git worktree of its own (`options: { worktrees: true }`, from the
+checkout's HEAD; Worktrees 1.3, `{ worktrees: { base: '<ref>' } }`, from that ref, refused if it isn't there), and as the
 thread is archived removes it, deleting its branch once that's merged into the main branch. A squash or rebase merge on
 a forge leaves the branch looking unmerged: the extension that knows (GitHub, for a pull request it says is merged)
 tells it with `superego.dispatch('worktrees.merged', { thread, commit })`, the merged head, and archiving then deletes
@@ -65,5 +66,8 @@ archiving does it, is the method `worktrees.status` (`WorktreeStatus`; null for 
 <!-- check: daemon; declare const id: string; type WorktreeStatus = import('superego').WorktreeStatus -->
 ```ts
 const status = await superego.call('worktrees.status', { thread: id }) as WorktreeStatus | null
-// { branch, path, removed, merged, ahead, changes: { files: [{ path, added, removed }], added, removed, more? } }
+// { branch, path, removed, merged, ahead, tip?, changes: { files: [{ path, added, removed }], added, removed, more? } }
 ```
+
+Started from a ref, that ref stands for its main branch: what it's `ahead` of and `merged` into (a lead's main mirrored
+from another machine, `mac/main`: [machines](machines.md#git-between-the-checkouts)). `tip` is its branch's newest commit.

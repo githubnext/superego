@@ -253,6 +253,7 @@ it('queues builds and shows the thread its own', async () => {
 | `model` | the model's turns in order: `say(text)`, `callTool(name, args)`, `callTools(…)`; or `'echo'`, answering every request (side calls too) with the last user message |
 | `dataDir` | run on a folder you made (kept) |
 | `pages` | `{ capture(thread, request) }`: a Superego app that takes stills of pages (`superego.pages.capture`), answering `{ data, mimeType, width, height, url }` for what's asked; without it, there's no app (`no_page`) |
+| `reaches` | `[{ label, daemon }]`: other test daemons it reaches as machines, linked before it answers; `reached(label)` is the link id ([machines](machines.md#testing)) |
 
 | Member | |
 |---|---|

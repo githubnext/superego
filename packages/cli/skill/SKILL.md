@@ -75,6 +75,7 @@ Read only what the task needs: `superego --skill <topic>`, or `<topic>.md` besid
 | `ui` | a UI half: panes, slots ([a sidebar mark](ui.md#a-mark-in-the-sidebar)), tool rows, [reading threads](window.md#reading-threads) (a board) |
 | `window` | placing views, spaces, [data-only views](window.md#data-only-views) (blocks, no UI code), [asking the user](window.md#asking-the-user), the pane mat, links, window events |
 | `lifecycle` | teardown, [a thread's hooks](lifecycle.md#a-threads-life) (`starting`, `archived`, …), versions |
+| `machines` | other machines from a daemon half: a thread there for one here (`parentAt`), its activity, git between the checkouts (`machines.git`), testing with two daemons |
 | `profiles` | `profile.ts`: model, prompt, extensions, panes, allowing, `extends`, when changes apply |
 | `thread-tools` | handing work to other threads; a lead profile |
 | `cli` | the command: threads, actions, `superego mcp` for outside agents, machines, settings, the daemon |

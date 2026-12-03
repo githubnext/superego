@@ -256,12 +256,12 @@ it("says how a thread's worktree stands: its branch, what it changed, ahead, mer
   // Fresh: nothing of its own, so not merged.
   const landed = await start(daemon, { cwd: dir, title: 'Landed', options: { worktrees: true } })
   const tree = treeOf(landed)!
-  expect(await status(landed.id)).toEqual({ branch: tree.branch, path: tree.path, removed: false, merged: false, ahead: 0, changes: none })
+  expect(await status(landed.id)).toEqual({ branch: tree.branch, path: tree.path, removed: false, merged: false, ahead: 0, changes: none, tip: git('rev-parse', 'HEAD') })
   // Its work, committed: ahead, with what it changed; main moving on meanwhile isn't counted.
-  commit(tree.path, 'a.md', 'one\ntwo\n')
+  const work = commit(tree.path, 'a.md', 'one\ntwo\n')
   commit(dir, 'main.md', 'main\n')
   expect(await status(landed.id)).toEqual({
-    branch: tree.branch, path: tree.path, removed: false, merged: false, ahead: 1,
+    branch: tree.branch, path: tree.path, removed: false, merged: false, ahead: 1, tip: work,
     changes: { files: [{ path: 'a.md', added: 2, removed: 0 }], added: 2, removed: 0 },
   })
   // Rebased onto main and fast-forwarded into it: merged, still saying what it changed.
@@ -285,6 +285,44 @@ it("says how a thread's worktree stands: its branch, what it changed, ahead, mer
   renameSync(join(dir, '.git'), join(dir, '.git-away'))
   await expect(status(squashed.id)).rejects.toThrow()
   renameSync(join(dir, '.git-away'), join(dir, '.git'))
+  await daemon.close()
+})
+
+it("starts a worktree from a ref asked for (another machine's main, mirrored), which stands for its main branch; refuses one that isn't there", async () => {
+  const git = repository()
+  const commit = (path: string, file: string) => {
+    writeFileSync(join(path, file), `${file}\n`)
+    execFileSync('git', ['-C', path, 'add', file])
+    execFileSync('git', ['-C', path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', file])
+    return execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  }
+  // The lead's main as a mirror leaves it: a remote-tracking ref a commit ahead of this checkout's own main.
+  const own = git('rev-parse', 'HEAD')
+  git('checkout', '-q', '-b', 'elsewhere')
+  const lead = commit(dir, 'lead.md')
+  git('checkout', '-q', '-')
+  git('update-ref', 'refs/remotes/mac/main', lead)
+  git('branch', '-q', '-D', 'elsewhere')
+  const daemon = await open()
+  const status = (thread: string) => daemon.call<WorktreeStatus>(STATUS, { thread })
+
+  const lane = await start(daemon, { cwd: dir, title: 'Lane', options: { worktrees: { base: 'mac/main' } } })
+  const tree = treeOf(lane)!
+  expect(tree).toMatchObject({ base: lead, onto: 'mac/main' })
+  expect(existsSync(join(tree.path, 'lead.md'))).toBe(true)
+  // Ahead of, and merged into, the ref it started from: not this checkout's main, which it's ahead of by the lead's commit too.
+  expect(await status(lane.id)).toMatchObject({ tip: lead, ahead: 0, merged: false })
+  const done = commit(tree.path, 'lane.md')
+  expect(await status(lane.id)).toMatchObject({ tip: done, ahead: 1, merged: false, changes: { files: [{ path: 'lane.md', added: 1, removed: 0 }] } })
+  // Landed on the lead's machine, and mirrored back: merged.
+  git('update-ref', 'refs/remotes/mac/main', done)
+  expect(await status(lane.id)).toMatchObject({ tip: done, ahead: 0, merged: true })
+  expect(git('rev-parse', 'HEAD')).toBe(own)
+
+  // A ref that isn't there: refused, never started from HEAD instead; nothing left behind.
+  await expect(start(daemon, { cwd: dir, title: 'Nowhere', options: { worktrees: { base: 'nowhere/main' } } })).rejects.toThrow(/No nowhere\/main in/)
+  await expect(start(daemon, { cwd: dir, title: 'Dash', options: { worktrees: { base: '--orphan' } } })).rejects.toThrow(/No --orphan in/)
+  expect((await listed(daemon)).map((t) => t.title)).toEqual(['Lane'])
   await daemon.close()
 })
 

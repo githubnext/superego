@@ -2,9 +2,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { classifySsh, controlPath, linkArgs, loginArgs, loginScript, shellQuote, terminalLaunch } from '../src/ssh.ts'
+import { classifySsh, controlPath, gitOverSsh, linkArgs, loginArgs, loginScript, shellQuote, terminalLaunch } from '../src/ssh.ts'
 import { loginInTerminal } from '../src/login.ts'
 import { openSsh, sshLinkArgs } from '../src/transports.ts'
+import { machineHub } from '../src/hub.ts'
+import { MachineStore } from '../src/machines.ts'
+import { execFileSync } from 'node:child_process'
+import { defineApp, type MachineInfo } from '@superego/protocol'
 
 const kind = (stderr: string) => classifySsh(stderr)?.kind
 const kind2 = (stderr: string, code: number) => classifySsh(stderr, code)?.kind
@@ -188,5 +192,39 @@ describe('ssh failures reach the caller as kinds', () => {
     fakeSsh({ stderr: 'something odd', code: 255 })
     const transport = await openSsh('me@box', 'superego connect --start')
     await expect(transport.peer.call('hello', {})).rejects.toMatchObject({ kind: 'ssh', message: 'ssh: something odd' })
+  })
+})
+
+describe('git over ssh', () => {
+  it("reaches a folder there as target:path, with ssh as a link runs it on its login, quoted for git's shell", () => {
+    const control = "/tmp/it's %h.sock"
+    const git = gitOverSsh('me@box', control)
+    expect(git.url('/home/me/dev/app')).toBe('me@box:/home/me/dev/app')
+    // git runs GIT_SSH_COMMAND through a shell: the words it gets are the link's.
+    const words = execFileSync('sh', ['-c', `printf '%s\\n' ${git.env.GIT_SSH_COMMAND}`], { encoding: 'utf8' }).trimEnd().split('\n')
+    expect(words).toEqual(['ssh', ...linkArgs(control)])
+  })
+
+  it("is the hub's for a machine reached over ssh, on its login; none for one reached through a command", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'superego-hub-git-'))
+    try {
+      const store = new MachineStore(dataDir)
+      const ssh = await store.add({ label: 'box', target: 'me@box' })
+      const via = await store.add({ label: 'piped', via: 'cat' })
+      // Not linked to: nothing here dials out.
+      for (const machine of [ssh, via]) await store.update(machine.id, { enabled: false })
+      await store.close()
+      const self = { id: 'self', hostname: 'here' } as MachineInfo
+      const hub = machineHub({ app: defineApp({ name: 'Hub', id: 'hubgit' }), dataDir, self })
+      try {
+        expect(hub.git!(ssh.id)?.env).toEqual(gitOverSsh('me@box', controlPath(dataDir, 'me@box')).env)
+        expect(hub.git!(via.id)).toBeUndefined()
+        expect(() => hub.git!('nope')).toThrow(/No machine nope/)
+      } finally {
+        await hub.close()
+      }
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true })
+    }
   })
 })
