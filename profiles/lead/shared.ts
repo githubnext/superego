@@ -5,9 +5,9 @@ import type { Intent } from './intent.ts'
 export const about = {
   name: 'lead', api: '^5.61', title: 'Lead',
   panes: {
-    'lead-board': "the user's overview of this thread's work: the plan's waves, what needs the user (decisions from " +
-      "board_ask, lanes' questions, stalls, failures), lanes at work with what they're doing and any held note, lanes " +
-      'ready to land, and what landed; no params',
+    'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
+      "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
+      "(decisions from board_ask, gates, lanes' questions, stalls, failures) drawn on its lane, with its options; no params",
   },
 }
 
@@ -46,10 +46,31 @@ export type Decision = {
 }
 
 /**
- * The work as the lead lays it out (board_plan): a title, a line on where it stands, its waves of lanes. A lane is a
- * thread's id, a queued start's (until it starts, when it becomes its thread's), or a title for one not started yet.
+ * What a lane in the plan is: a lane's work (a thread, the default), a gate (it waits on the user's OK: a decision
+ * board_ask put `about` it, drawn on it), something scheduled (it waits on the world: `when`, its next check from the
+ * lead's schedules), or a step the lead takes itself (a push, release notes).
  */
-export type Plan = { title?: string; summary?: string; waves: { title: string; lanes: string[] }[]; at: number }
+export type LaneKind = 'lane' | 'gate' | 'scheduled' | 'step'
+export const LANE_KINDS: readonly LaneKind[] = ['lane', 'gate', 'scheduled', 'step']
+
+/**
+ * A lane in the plan. `ref`: a thread's id, a queued start's (until it starts, when it becomes its thread's), a
+ * schedule's id (`s_…`, scheduled), or a title for one not started yet. `title`: its name, where the thread's isn't
+ * the right one. `after`: the lanes it waits on (their refs or titles); left out, every lane of the wave before; `[]`,
+ * none. `when`: a scheduled one's condition, in words. `landed`: done before the plan was drawn, or done by the lead
+ * (`sha`: its commit), where nothing else says so.
+ */
+export type PlanLane = { ref: string; title?: string; after?: string[]; kind?: LaneKind; when?: string; landed?: { sha?: string } }
+
+/** The work as the lead lays it out (board_plan): a title, a line on where it stands, its waves of lanes in order. */
+export type Plan = { title?: string; summary?: string; waves: { title?: string; lanes: PlanLane[] }[]; at: number }
+
+/**
+ * What the daemon knows of a lane in the plan that the window can't see, by its ref: its thread's title (archived
+ * ones too; `missing`, an id no thread here has), whether its thread's work is merged, and a scheduled one's next
+ * check (`next`: null while paused; `schedule`: the schedule's label).
+ */
+export type Known = { title?: string; thread?: boolean; archived?: boolean; missing?: boolean; merged?: boolean; next?: number | null; schedule?: string }
 
 /** A follow-up held for a working lane, delivered as one message when it's free (or dropped). */
 export type HeldNote = { text: string; at: number; count: number }
@@ -62,7 +83,7 @@ export type LaneActivity = Omit<ThreadActivity, 'command'> & { intent?: Intent }
 
 /**
  * One lead's board: what each working lane is doing, stalled lanes, held notes, queued starts, each lane's changes,
- * its reports, the plan and the decisions.
+ * its reports, the plan with what's known of its lanes, what the lead itself is doing, and the decisions.
  */
 export type Board = {
   activity: Record<string, LaneActivity>
@@ -74,9 +95,13 @@ export type Board = {
   problems: Record<string, string>
   reports: Report[]
   plan?: Plan
+  /** What the daemon knows of the plan's lanes, by ref. */
+  known: Record<string, Known>
+  /** The lead's own tool call, while it's in one: the board's Now line says what it's at ("full check running"). */
+  own?: LaneActivity
   decisions: Decision[]
 }
-export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], decisions: [] }
+export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
 
 /** `lead.lanes`: a lane's last answer in a line, and whether its branch is merged (null: no branch, or unknown). */
 export type Lane = { id: string; answer: string | null; merged: boolean | null }

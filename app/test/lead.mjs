@@ -1,7 +1,7 @@
 // Lead at work, for the public site's hero (run by `test/look.sh <dir> lead`): a thread on Superego's own Lead profile
 // with three lanes under it in the sidebar (one working, one done, one waiting on you), its transcript (the request, the
 // lanes started, their reports relayed), the Board beside it with the plan and a decision, and its own question over
-// the composer. Then the board alone, and the window at 1440×900. Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
+// the composer. Then the board alone and maximized, and the window at 1440×900. Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
 import { openApp } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, REQUEST } from './showcase/lead.mjs'
@@ -57,6 +57,12 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`lead-board-${theme}`, `document.querySelector('.lead-board').closest('[data-column]')`)
   }
+  // The board maximized: each lane's live line in a second column.
+  await run(`document.querySelector('.lead-board').closest('[data-column]').querySelector('.panes__maximize').click()`)
+  await until(`Boolean(document.querySelector('.panes > .is-maximized .lead-board'))`, 'the board maximized')
+  await t.both('lead-board-max')
+  await run(`document.querySelector('.panes > .is-maximized .panes__maximize').click()`)
+  await until(`!document.querySelector('.panes.has-maximized')`, 'the board restored')
   // The site's hero (../site/shots.sh): the window's buttons drawn in, and the thread holding the focus.
   await t.resize(1440, 900)
   await t.emulateFocus()

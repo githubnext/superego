@@ -106,12 +106,14 @@ it("badges what a lane is at: its tool call's command, else a task of its own wh
   expect(watched.value.activity[lane.id]).not.toHaveProperty('command')
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
-  const row = () => [...pane.container.querySelectorAll('.lead-board__lane')].find((r) => r.textContent?.includes('Smoke'))
+  const row = () => [...pane.container.querySelectorAll('.lead-board__row')].find((r) => r.textContent?.includes('Smoke'))
   const badge = () => row()?.querySelector('.lead-board__intent')
   await window!.until(() => badge()?.textContent === 'Test', 'Test on its row')
   expect(badge()!.className).toContain('lead-board__intent--test')
-  // The call itself stays, after the badge.
-  expect(row()!.querySelector('.lead-board__doing')!.textContent).toBe('Testbash · cd . && sleep 2 || env -u ELECTRON_RUN_AS_NODE pnpm smoke 2>&1 | tail -40')
+  // First on the row's second line, the call itself after it.
+  const line = row()!.querySelector('.lead-board__l2')!
+  expect(line.firstElementChild).toBe(badge())
+  expect(line.querySelector('.lead-board__step')!.textContent).toBe('bash · cd . && sleep 2 || env -u ELECTRON_RUN_AS_NODE pnpm smoke 2>&1 | tail -40')
 
   // Done with its turn, but its build runs on as a task of its own: Build, for as long as it runs.
   await daemon!.idle(lane.id)
@@ -130,6 +132,24 @@ it("badges what a lane is at: its tool call's command, else a task of its own wh
   expect(badge()!.getAttribute('title')).toBe('build: pnpm build')
   processes.set(lane.id, [{ ...build, state: 'exited' }])
   await window!.until(() => !badge(), 'gone as the task ends')
+}, 20_000)
+
+it("says on the Now line what the lead itself is at: a check on main, say; not its other calls", async () => {
+  await up({ tickMs: 100 }, [
+    callTool('board_plan', { waves: [{ lanes: ['Review'] }] }),
+    callTool('bash', { command: 'sleep 2 || pnpm test' }),
+    say('Green.'),
+  ])
+  const lead = await daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  void daemon!.send(lead.id, 'Check main')
+  await watched.until((b) => b.own?.intent === 'test', "the lead's check on the board")
+  const line = () => pane.find('.lead-board__now .lead-board__doing')
+  await window!.until(() => line()?.textContent === 'Testbash · sleep 2 || pnpm test', 'Test on the Now line')
+  await daemon!.idle(lead.id)
+  await watched.until((b) => !b.own, 'gone once it is done')
+  await window!.until(() => !line(), 'the Now line bare')
 }, 20_000)
 
 it('starts lanes without the thread tools, and never as a Lead: as the folder default otherwise, or the setting', async () => {
@@ -288,15 +308,17 @@ it("reports a lane with its worktree's changes and merge, keeps it past the arch
   expect(watched.value.reports).toHaveLength(1)
   expect(await daemon!.call<Lane[]>(LANES, { id: lead.id })).toEqual([{ id: lane.id, answer: null, merged: true }])
 
-  // On the board under Done (open, since nothing else is on); its heading folds and unfolds it.
+  // Landed, on main above Now, with what it changed; space shows what it said.
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
-  await window!.until(() => pane.text().includes('Did the lane.'), 'the report on the board')
-  expect(pane.text()).toContain('Done')
-  expect(pane.text()).toContain('merged')
-  await pane.click('[data-key="section:landed"]')
-  await window!.until(() => !pane.text().includes('Did the lane.'), 'Landed folded')
-  await pane.click('[data-key="section:landed"]')
-  await window!.until(() => pane.text().includes('Did the lane.'), 'Landed unfolded')
+  const row = () => pane.find(`[data-key="lane:${lane.id}"]`)
+  await window!.until(() => row()?.textContent?.includes('landed') ?? false, 'the lane landed on the board')
+  expect(row()!.textContent).toContain('Lane')
+  expect(row()!.textContent).toContain('2 files')
+  expect(row()!.compareDocumentPosition(pane.find('.lead-board__now')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(row()!.querySelector('.lead-board__mark--landed')).toBeTruthy()
+  pane.find('.lead-board')!.focus()
+  await window!.key(' ')
+  await window!.until(() => pane.text().includes('Did the lane.'), 'what it said, opened')
   await pane.click('button[aria-label="Dismiss"]')
   await watched.until((b) => b.reports.length === 0, 'dismissed')
   await window!.until(() => pane.text().includes('No lanes yet.'), 'the board empty')
@@ -323,9 +345,13 @@ it('takes a later report over an earlier one, and dismisses all at once', async 
   expect(watched.value.reports).toEqual([])
 })
 
-it('shows the plan as wave pills, and decisions under Needs you, answered by number (with undo) or in words', async () => {
+it('draws the plan as a graph, a decision on the lane it is about, answered by number (with undo) or in words', async () => {
   await up({ tickMs: 100 }, [
-    callTool('board_plan', { title: 'Colony polish', summary: 'Wave 1 is under way.', waves: [{ title: 'Feel', lanes: ['Ranger feel', 'Sound'] }] }),
+    callTool('board_plan', { title: 'Colony polish', summary: 'Wave 1 is under way.', waves: [
+      { title: 'Groundwork', lanes: [{ ref: 'Save format', landed: { sha: 'a6d7c0f4e5' } }, { ref: 'Tiles', landed: { sha: 'e5ac9b73' } }] },
+      { title: 'Feel', lanes: ['Ranger feel', 'Sound'] },
+      { lanes: [{ ref: 'Ship', kind: 'gate' }] },
+    ] }),
     callTool('board_ask', { question: 'Worth a sprite?', options: ['Own sprite', { label: 'Keep the pill', description: 'as now' }], about: ['Ranger feel'] }),
     callTool('board_ask', { question: 'Ship the lookbook?', options: ['Yes', 'No'] }),
     say('On the board.'),
@@ -339,27 +365,44 @@ it('shows the plan as wave pills, and decisions under Needs you, answered by num
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   await window!.until(() => pane.text().includes('Worth a sprite?'), 'the decision on the board')
   expect(pane.text()).toContain('Colony polish')
-  expect(pane.text()).toContain('W1 · Feel')
-  expect(pane.text()).toContain('Needs you')
   expect(pane.text()).toContain('2 need you')
+  // The landed wave folded into a row on main (space opens it), Now, then the plan: Ranger feel asking, with its
+  // options; Sound; the gate after them, waiting on your OK.
+  const keys = [...pane.container.querySelectorAll('.lead-board__metro > [data-key], .lead-board__now')].map((r) => r.getAttribute('data-key') ?? 'now')
+  expect(keys).toEqual(['wave:0', 'now', 'lane:Ranger feel', 'lane:Sound', 'lane:Ship'])
+  const landed = pane.find('[data-key="wave:0"]')!
+  expect(landed.textContent).toContain('Groundwork · 2 landed')
+  expect(landed.textContent).toContain('a6d7c0f4 e5ac9b73')
+  const ranger = () => pane.find('[data-key="lane:Ranger feel"]')!
+  expect(ranger().className).toContain('is-ask')
+  expect(ranger().textContent).toContain('Keep the pill')
+  expect(pane.find('[data-key="lane:Ship"]')!.textContent).toContain('your OK')
+  expect(pane.find('[data-key="lane:Ship"]')!.textContent).toContain('waits on Ranger feel and Sound')
+  // The one about no lane, above the graph; the wires drawn between them.
+  expect(pane.find('.lead-board__row.is-loose')!.textContent).toContain('Ship the lookbook?')
+  await window!.until(() => pane.container.querySelectorAll('.lead-board__wire').length === 5, 'the wires')
   pane.find('.lead-board')!.focus()
+  await window!.key('j')
+  await window!.key(' ')
+  await window!.until(() => landed.querySelector('.lead-board__commits')?.textContent?.includes('Tiles') ?? false, 'the wave opened')
 
-  // 1 picks, z takes it back: nothing goes.
+  // n goes to the next question; 1 picks, z takes it back: nothing goes.
+  await window!.key('n')
   await window!.key('1')
   expect(pane.text()).toContain('Sending “Own sprite”')
   await window!.key('z')
   expect(pane.text()).not.toContain('Sending')
-  // 2 picks, and it goes once the undo's time is up.
+  // 2 picks, and it goes once the undo's time is up: answered under its lane.
   await window!.key('2')
   await daemon!.until(async () => (await said(lead.id, `Decision ${sprite!.id}: Worth a sprite?\\n→ Keep the pill`)) > 0, 'the lead told')
   expect(await said(lead.id, '→ Own sprite')).toBe(0)
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Keep the pill', 'answered on the board')
   await window!.until(() => pane.text().includes('1 needs you'), 'one left open')
-  expect(pane.find('.lead-board__section--action')!.textContent).not.toContain('Worth a sprite?')
+  expect(ranger().className).not.toContain('is-ask')
+  expect(ranger().textContent).toContain('✓ You decided Keep the pill')
   expect(pane.text()).toContain('Answered')
-  expect(pane.text()).not.toContain('→ Keep the pill')
 
-  // n goes to the next open question; r answers in words.
+  // n goes to the other; r answers in words.
   await window!.key('n')
   await window!.key('r')
   await window!.type('.lead-board__reply', 'Not yet')
@@ -367,7 +410,7 @@ it('shows the plan as wave pills, and decisions under Needs you, answered by num
   await daemon!.until(async () => (await said(lead.id, `Decision ${ship!.id}: Ship the lookbook?\\n→ Not yet`)) > 0, 'the words sent')
 
   // Nothing needs you now; Answered unfolds, x dismisses.
-  await window!.until(() => !pane.find('.lead-board__section--action'), 'nothing open')
+  await window!.until(() => !pane.find('.lead-board__needs'), 'nothing open')
   await expect(daemon!.dispatch('lead.decide', { id: lead.id, decision: sprite!.id, text: 'Own sprite' })).rejects.toThrow('already answered')
   await pane.click('[data-key="section:answered"]')
   await window!.until(() => pane.text().includes('→ Keep the pill') && pane.text().includes('→ Not yet'), 'unfolded')
@@ -398,7 +441,7 @@ it("answers a lane's own question on the board, and tells the lead", async () =>
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   await window!.until(() => pane.text().includes('Keep v2 saves loadable?'), "the lane's question on the board", 10_000)
   // The row's own glyph, and the lane named without one of its own.
-  const asking = () => [...pane.container.querySelectorAll('.lead-board__ask')].find((row) => row.textContent?.includes('Keep v2 saves loadable?'))
+  const asking = () => [...pane.container.querySelectorAll('.lead-board__row.is-ask')].find((row) => row.textContent?.includes('Keep v2 saves loadable?'))
   await window!.until(() => asking()?.textContent?.includes('Save v3') ?? false, 'the lane named')
   expect(asking()!.querySelectorAll('.superego-status')).toHaveLength(1)
   pane.find('.lead-board')!.focus()
@@ -422,7 +465,7 @@ it('takes the focus as the window goes to its pane, so keys work at once', async
   await window!.key('z')
 }, 20_000)
 
-it('names queued starts in the plan, gives their lane the thread once started, and filters by wave', async () => {
+it('names queued starts in the plan, gives their lane the thread once started, drawn on its own track until then', async () => {
   await up({ tickMs: 100, cap: 1 }, [callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('B queued.')])
   const lead = await daemon!.thread(undefined, { title: 'Lead' })
   // A starts with no prompt: idle and not yet going, it holds the one slot, across a restart too.
@@ -442,24 +485,78 @@ it('names queued starts in the plan, gives their lane the thread once started, a
   await watched.until((b) => Boolean(b.plan), 'the plan')
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
-  await window!.until(() => pane.text().includes('W2 · Two'), 'the wave pills')
-  expect(pane.text()).toContain('B')
-  expect(pane.text()).toContain('Sound')
-
-  // W2 shows wave 2 only (the header still says "1 queued": look in the body), and again shows all.
-  const body = () => pane.find('.lead-board__body')!.textContent!
-  await pane.click('button[title="Show only wave 2"]')
-  await window!.until(() => !body().includes('B') && body().includes('Sound'), 'wave 2 only')
-  await pane.click('button[title="Show all waves"]')
-  await window!.until(() => body().includes('B'), 'all waves')
+  const row = (key: string) => pane.find(`[data-key="${key}"]`)
+  await window!.until(() => Boolean(row(`lane:${queued}`) && row('lane:Sound')), 'the plan drawn')
+  expect(row(`lane:${queued}`)!.textContent).toContain('Bqueued')
+  expect(row(`lane:${queued}`)!.textContent).toContain('W1')
+  expect(row('lane:Sound')!.textContent).toContain('W2')
 
   // A archived: B starts, and its lane in the plan is its thread's.
   await daemon.dispatch('thread.archive', { thread: a.id })
   await daemon.until(async () => (await lanesOf(lead.id)).some((c) => c.title === 'B'), 'B started')
   const b = (await lanesOf(lead.id)).find((c) => c.title === 'B')!
-  await watched.until((x) => x.plan?.waves[0]?.lanes[1] === b.id, "B's lane its thread's")
-  expect(watched.value.plan!.waves.map((w) => w.lanes)).toEqual([[a.id, b.id], ['Sound']])
+  await watched.until((x) => x.plan?.waves[0]?.lanes[1]?.ref === b.id, "B's lane its thread's")
+  expect(watched.value.plan!.waves.map((w) => w.lanes.map((l) => l.ref))).toEqual([[a.id, b.id], ['Sound']])
+  await window!.until(() => Boolean(row(`lane:${b.id}`)), "B's row its thread's")
 }, 30_000)
+
+it("knows what the window can't of the plan's lanes: archived threads' titles, a missing id, merged lanes, a scheduled lane's next check", async () => {
+  // Schedules' list, as the board reads it: the lead's one check, a stand-in.
+  let leadId = ''
+  const schedules: DaemonExtension = {
+    name: 'schedules',
+    setup(superego) {
+      const mine: Json[] = [{ id: 's_1', label: 'cross-spawn bump', next: 5_000, paused: false }, { id: 's_0', label: 'old', next: null, paused: false, ended: { at: 1 } }]
+      superego.method('schedules.list', ({ thread }) => thread === leadId ? mine : [])
+    },
+  }
+  const root = repo()
+  await up({ tickMs: 100 }, [say('Fixed.')], [schedules])
+  const lead = await daemon!.thread(undefined, { title: 'Lead', cwd: root })
+  leadId = lead.id
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  // A lane done, merged and archived before the plan names it.
+  const fix = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Archived lanes keep their unread dot', cwd: root, options: { worktrees: true } })
+  const tree = (await daemon!.facts(fix)).worktrees as Worktree
+  writeFileSync(join(tree.path, 'a.txt'), 'one\nTWO\n')
+  git(tree.path, 'commit', '-qam', 'fix')
+  git(root, 'merge', '-q', '--ff-only', tree.branch)
+  await daemon!.send(fix.id, 'Done?')
+  await watched.until((b) => b.reports.length === 1, 'its report')
+  await daemon!.dispatch('lead.dismiss', { id: lead.id, lane: fix.id })
+  await daemon!.dispatch('thread.archive', { thread: fix.id })
+
+  daemon = await daemon!.restart({ model: [
+    callTool('board_plan', { waves: [
+      { lanes: [fix.id, '999999'] },
+      { lanes: [{ ref: 'cross-spawn bump', kind: 'scheduled', when: 'when the mirror has 7.1.2', after: [] }, { ref: 'Push', kind: 'gate', after: ['Archived lanes keep their unread dot'] }] },
+    ] }),
+    callTool('board_plan', { waves: [{ lanes: [{ ref: 'Push', after: ['Nothing'] }] }] }),
+    say('Planned.'),
+  ] })
+  const board = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await daemon!.send(lead.id, 'Plan it')
+  await board.until((b) => Boolean(b.known[fix.id]?.merged && b.known['cross-spawn bump']?.next), "the lanes known")
+  expect(board.value.known).toEqual({
+    [fix.id]: { title: 'Archived lanes keep their unread dot', thread: true, archived: true, merged: true },
+    999999: { missing: true },
+    'cross-spawn bump': { next: 5_000, schedule: 'cross-spawn bump' },
+    Push: {},
+  })
+  // A plan that names a lane it doesn't have is refused, and the last one stays.
+  await daemon!.until(async () => (await daemon!.transcript(lead.id)).includes('Planned.'), 'planned')
+  expect(await daemon!.transcript(lead.id)).toContain(`waits on \\"Nothing\\", which isn't a lane of the plan`)
+  expect(board.value.plan!.waves).toHaveLength(2)
+
+  // On the board: landed by its thread's title above Now, never its id; the missing one says so, muted.
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = (key: string) => pane.find(`[data-key="${key}"]`)
+  await window!.until(() => Boolean(row(`lane:${fix.id}`)?.querySelector('.lead-board__mark--landed')), 'the fix landed')
+  expect(row(`lane:${fix.id}`)!.textContent).toContain('Archived lanes keep their unread dot')
+  expect(row('lane:999999')!.querySelector('.is-missing')!.textContent).toBe('Thread 999999')
+  expect(row('lane:cross-spawn bump')!.textContent).toContain('when the mirror has 7.1.2 · next check')
+  expect(row('lane:Push')!.textContent).toContain('your OK')
+}, 40_000)
 
 it('clears the board once the work is done: settled reports, answered decisions and the plan; not what runs, asks or waits', async () => {
   await up({ tickMs: 100, cap: 0 }, [

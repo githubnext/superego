@@ -1,18 +1,20 @@
-// Lead's board: what needs the user first, each lane once, keyboard-driven.
+// Lead's board, drawn as a git graph (Metro): one row per lane, keyboard-driven.
 //
 // From the top:
-// - The plan (board_plan): its title, where it stands, and a pill a wave, which filters to that wave (again: all).
-// - Needs you: open decisions (board_ask), lanes' own questions (useThreadAsks), stalled lanes, failed lanes.
-// - In flight: working lanes (the tool call each is in, after a badge for what it's at: Test, Push, Deploy…; a held
-//   note), queued starts, planned lanes not started.
-// - Ready to land: finished lanes not yet archived (what changed, merged or not, their answer in a line, Archive).
-// - Done (folded while there's work on, open once everything is done): archived lanes' reports, until dismissed.
+// - The plan (board_plan): its title and where it stands; then a line of what needs the user, each a jump to its row.
+// - Decisions on no lane of the plan (board_ask), as rows with their options.
+// - The graph (graph.ts, its wires metro.ts): what landed on main (a wave all landed folds into one row: space opens
+//   it), the Now line (what the lead itself is at: a check, a push), the lanes at work branching off it each on a track
+//   of its own and merging back into what waits on them, then the plan below on main. A lane's question, a decision
+//   about it or a gate's are drawn on its row with their options; an answered one under it. A lane's live line starts
+//   with a badge for what it's at (Test, Push, Deploy…), then its tool call and any held note.
 // - Answered (folded): answered and closed decisions, until dismissed.
 //
 // Keys: j/k/↑/↓ move, ⏎ open the lane beside (⌘⏎ in its place), 1–9 answer (z takes it back for 3s), r answer in words,
-// n/N next/previous question, space fold a section or open a lane (held note, report, files), c drop a held note,
-// s stop a lane, a archive it, x dismiss a report or answered decision, X clear the board, ? these keys.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+// n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
+// files), c drop a held note, s stop a lane, a archive it, x dismiss a report or answered decision, X clear the board,
+// ? these keys.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
   IconButton, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
@@ -22,9 +24,10 @@ import {
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
   about, BOARD, describe, LANES, PANE, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type Option,
-  type Report,
 } from './shared.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
+import { graphOf, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
+import { MAIN_X, RING, TRACK, wiresOf, type Placed } from './metro.ts'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
 const UNDO_MS = 3_000
@@ -34,21 +37,28 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 const firstLine = (text: string) => text.split('\n').find((l) => l.trim())?.trim() ?? ''
 const working = (t: ThreadInfo) => t.status.state === 'working' || t.status.state === 'blocked'
 const settled = (t: ThreadInfo) => t.status.state === 'idle' || t.status.state === 'done' || t.status.state === 'error'
+const short = (sha: string) => sha.slice(0, 8)
+/** When a scheduled lane is next checked: a time today, else a day and time. */
+const clock = (at: number, now: number) => {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return new Date(now).toDateString() === d.toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`
+}
+/** A list in words: "a, b and c". */
+const listed = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 
-type SectionId = 'action' | 'flight' | 'ready' | 'landed' | 'answered'
+/** A track's centre in the gutter. */
+const col = (track: number) => MAIN_X + track * TRACK
+
+/** What a row asks the user, if it does: a decision (board_ask), or a lane's own question. */
+type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: ThreadInfo; ask: Ask }
 
 /** One row the cursor stops at, in the order drawn. */
 type Item =
-  | { key: string; kind: 'section'; section: SectionId }
-  | { key: string; kind: 'decision'; decision: Decision }
-  | { key: string; kind: 'question'; child: ThreadInfo; ask: Ask }
-  | { key: string; kind: 'stall' | 'failed'; child: ThreadInfo; report?: Report }
-  | { key: string; kind: 'flight'; child: ThreadInfo }
-  | { key: string; kind: 'ready'; child: ThreadInfo; report?: Report }
-  | { key: string; kind: 'landed'; report: Report }
-  | { key: string; kind: 'queued' | 'planned'; title: string; at?: number; wave?: string }
-
-type Section = { id: SectionId; title: string; items: Item[]; collapsible: boolean; defaultFolded: boolean }
+  | { key: string; kind: 'loose'; decision: Decision }
+  | { key: string; kind: 'row'; row: Row }
+  | { key: 'section:answered'; kind: 'section' }
+  | { key: string; kind: 'answered'; decision: Decision }
 
 /** What a lane waits on the user for, in a line: its ask's own line, else its question's first line. */
 const lineOf = (ask: Ask) => ask.line ?? (typeof ask.question === 'string' ? firstLine(ask.question) : 'Waiting for your answer')
@@ -64,10 +74,11 @@ function Watch({ machine, child, onChange }: { machine: MachineEntry; child: str
   return null
 }
 
-/** Numbered options; the one picked, marked while it waits to be sent. */
+/** Numbered options; the one picked, marked while it waits to be sent. `inline`: in a line, where none says more. */
 function Options({ options, picked, pick }: { options: readonly Option[]; picked?: number; pick(i: number): void }) {
+  const inline = options.every((o) => !o.description)
   return (
-    <div className="lead-board__options">
+    <div className={`lead-board__options${inline ? ' is-inline' : ''}`}>
       {options.map((o, i) => (
         <button key={i} type="button" className={picked === i ? 'is-picked' : ''} onClick={(e) => { e.stopPropagation(); pick(i) }}>
           <kbd>{i + 1}</kbd><span className="lead-board__label">{o.label}</span>{o.description && <span className="lead-board__desc">{o.description}</span>}
@@ -87,24 +98,26 @@ const IntentBadge = ({ at, title }: { at: LaneIntent; title?: string }) => (
 )
 
 /**
- * A lane's live line: a badge for what it's at, then the tool call it's in (else `otherwise`: its branch). What it's at
- * is its call's (worked out by the daemon from the call's whole command), else a task of its own still running, as
- * Processes lists them: live, so a long smoke run started as a process shows Test all along, and not a moment after.
- * `quiet`: drawn only for such a task (a lane that's done but for one).
+ * A lane's live line: a badge for what it's at, then the tool call it's in (else `otherwise`: its branch), then
+ * `children` (a held note, how long). What it's at is its call's (worked out by the daemon from the call's whole
+ * command), else a task of its own still running, as Processes lists them: live, so a long smoke run started as a
+ * process shows Test all along, and not a moment after. `quiet`: drawn only for such a task (a lane that's done but for
+ * one, the lead between checks).
  */
-function Doing({ machine, lane, call, otherwise, prefix, className = '', quiet }: {
-  machine: MachineEntry; lane: string; call?: LaneActivity; otherwise?: string; prefix?: string; className?: string; quiet?: boolean
+function Doing({ machine, lane, call, otherwise, prefix, className = '', quiet, children }: {
+  machine: MachineEntry; lane: string; call?: LaneActivity; otherwise?: string; prefix?: string; className?: string; quiet?: boolean; children?: ReactNode
 }) {
   const processes = useValue<Process[]>(machine, PROCESSES, { scope: lane })
   const at = laneIntent(call?.intent, (processes ?? []).filter((p) => p.by?.thread === lane))
   const task = at?.process
   if (quiet && !task) return null
   const text = call ? describe(call) : task ? `${task.name ?? task.command} running` : otherwise
-  if (!at && !text) return null
+  if (!at && !text && !children) return null
   return (
     <div className={`lead-board__doing ${className}`}>
       {at && <IntentBadge at={at} title={task ? `${task.name ? `${task.name}: ` : ''}${task.command}` : text} />}
       {text && <span className="lead-board__step" title={text}>{prefix}{text}</span>}
+      {children}
     </div>
   )
 }
@@ -115,6 +128,21 @@ const Changed = ({ changes }: { changes: WorktreeChanges }) => {
   return <span className="lead-board__stat" title={changes.files.map((f) => `${f.path} +${f.added} −${f.removed}`).join('\n')}><DiffStat added={changes.added} removed={changes.removed} /> · {count} {count === 1 ? 'file' : 'files'}</span>
 }
 
+/** A scheduled lane's mark: a clock (Glyph has none). */
+const ClockMark = () => (
+  <span className="superego-status lead-board__clock" aria-hidden>
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><circle cx="8" cy="8" r="5.4" /><path d="M8 5.2V8l1.9 1.3" /></svg>
+  </span>
+)
+
+/** A node's mark on its rail. */
+function NodeMark({ mark }: { mark: Mark | 'now' | 'more' }) {
+  if (mark === 'scheduled') return <ClockMark />
+  const shape = mark === 'now' ? 'working' : mark === 'asks' || mark === 'gate' ? 'question' : mark === 'ready' ? 'done'
+    : mark === 'failed' ? 'error' : mark === 'dropped' ? 'idle' : mark === 'planned' || mark === 'queued' || mark === 'more' ? 'queued' : mark
+  return <Glyph shape={shape} className={`lead-board__mark--${mark}`} />
+}
+
 const KEYS: [string, string][] = [
   ['j k ↓ ↑', 'Move'],
   ['⏎', 'Open the thread beside (⌘⏎ in its place)'],
@@ -122,7 +150,7 @@ const KEYS: [string, string][] = [
   ['z', 'Take back an answer before it’s sent'],
   ['r', 'Answer in words'],
   ['n N', 'Next and previous open question'],
-  ['space', 'Fold a section, or inspect a lane (report, held note, files)'],
+  ['space', 'Open a landed wave or the lanes folded past the last track; inspect a lane (report, held note, files)'],
   ['c', 'Drop the held follow-up note on the selected lane'],
   ['s', 'Stop a working or stalled lane'],
   ['a', 'Archive a finished lane'],
@@ -130,6 +158,39 @@ const KEYS: [string, string][] = [
   ['X', 'Clear the board: settled reports, answered decisions, the plan'],
   ['? esc', 'These keys'],
 ]
+
+/**
+ * Put every node on whole pixels and draw the wires between them (metro.ts) in `svg`, from the list's own rounded
+ * origin: every coordinate an integer, every 2px rail crisp.
+ */
+function drawWires(list: HTMLElement, svg: SVGSVGElement, edges: Parameters<typeof wiresOf>[0]) {
+  const dots = [...list.querySelectorAll<HTMLElement>('[data-node]')]
+  for (const d of dots) d.style.translate = ''
+  for (const d of dots) {
+    const r = d.getBoundingClientRect()
+    d.style.translate = `${Math.round(r.left) - r.left}px ${Math.round(r.top) - r.top}px`
+  }
+  const R = list.getBoundingClientRect()
+  const ox = Math.round(R.left), oy = Math.round(R.top)
+  svg.style.left = `${ox - R.left}px`
+  svg.style.top = `${oy - R.top}px`
+  svg.setAttribute('width', String(Math.ceil(R.width)))
+  svg.setAttribute('height', String(Math.ceil(list.scrollHeight)))
+  const at = new Map<string, Placed>()
+  for (const d of dots) {
+    const r = d.getBoundingClientRect()
+    at.set(d.dataset.node!, { x: Math.round(r.left + r.width / 2) - ox, y: Math.round(r.top + r.height / 2) - oy, r: Number(d.dataset.ring) })
+  }
+  const NS = 'http://www.w3.org/2000/svg'
+  svg.replaceChildren(...wiresOf(edges, at, Math.round(R.width)).map((w) => {
+    const p = document.createElementNS(NS, 'path')
+    p.setAttribute('d', w.d)
+    p.setAttribute('class', `lead-board__wire is-${w.kind}`)
+    if (w.dash) p.style.strokeDasharray = w.dash
+    if (w.offset !== undefined) p.style.strokeDashoffset = String(w.offset)
+    return p
+  }))
+}
 
 function BoardPane({ machine, thread }: PaneProps) {
   const dispatch = useDispatch()
@@ -142,6 +203,7 @@ function BoardPane({ machine, thread }: PaneProps) {
   const plan = mine?.plan
   const held = mine?.held ?? {}
   const activity = mine?.activity ?? {}
+  const queued = mine?.queued ?? []
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(t) }, [])
   const changed = [...children.map((c) => `${c.id}:${c.activeAt}:${c.status.state}`), ...reports.map((r) => `${r.id}:${r.at}`)].join(',')
@@ -159,7 +221,6 @@ function BoardPane({ machine, thread }: PaneProps) {
     return next
   }), [])
 
-  const [waveFilter, setWaveFilter] = useState<number | null>(null)
   const [cursor, setCursor] = useState<string>()
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [opened, setOpened] = useState<Record<string, boolean>>({})
@@ -169,11 +230,8 @@ function BoardPane({ machine, thread }: PaneProps) {
   const [pending, setPending] = useState<Pending>()
   const [trouble, setTrouble] = useState<string>()
   const root = useRef<HTMLDivElement>(null)
-
-  // Clear wave filter if the plan goes away or shrinks.
-  useEffect(() => {
-    if (waveFilter !== null && (!plan || waveFilter >= plan.waves.length)) setWaveFilter(null)
-  }, [waveFilter, plan?.waves.length])
+  const [list, setList] = useState<HTMLDivElement | null>(null)
+  const svg = useRef<SVGSVGElement>(null)
 
   // A picked answer goes when its moment is up, or at once if the board goes away first.
   const pendingRef = useRef(pending)
@@ -195,101 +253,35 @@ function BoardPane({ machine, thread }: PaneProps) {
   }, [pending])
   useEffect(() => () => flush(pendingRef.current), [])
 
-  // ── Wave metadata & filtering ───────────────────────────────────────────────────────────────────────────────────────
+  // ── The graph ───────────────────────────────────────────────────────────────────────────────────────────────────────
+  const childOf = useMemo(() => new Map(children.map((c) => [c.id, c])), [children])
   const reportOf = useMemo(() => new Map(reports.map((r) => [r.id, r])), [reports])
-  const gone = useMemo(() => reports.filter((r) => !children.some((c) => c.id === r.id)), [reports, children])
-  const queued = mine?.queued ?? []
-  const queueKey = (q: Board['queued'][number]) => `queued:${q.id ?? q.title}`
+  const live: LiveLane[] = children.map((c) => ({
+    id: c.id, title: c.title,
+    state: waits[c.id] ? 'asks' : mine?.stalled[c.id] ? 'stalled' : c.status.state === 'error' ? 'failed' : working(c) ? 'working' : 'ready',
+    merged: lanes[c.id]?.merged ?? reportOf.get(c.id)?.merged ?? null,
+  }))
+  const moreOpen = folded['more'] === false
+  const graph = graphOf({ plan, known: mine?.known ?? {}, live, reports, queued, decisions }, { more: moreOpen })
+  const answered = decisions.filter((d) => d.answer)
+  const answeredOpen = folded['section:answered'] === false
 
-  const waveMeta = useMemo(() => {
-    if (!plan?.waves.length) return []
-    return plan.waves.map((w, index) => {
-      const ids = new Set(w.lanes)
-      let active = 0
-      let landedCount = 0
-      for (const lane of w.lanes) {
-        const c = children.find((x) => x.id === lane)
-        if (c) {
-          if (working(c)) active++
-          else if (settled(c) && reportOf.get(c.id)?.outcome === 'done') landedCount++
-        } else if (gone.some((r) => r.id === lane)) {
-          landedCount++
-        }
-      }
-      const done = w.lanes.length > 0 && landedCount === w.lanes.length
-      return { index, title: w.title, lanes: w.lanes, ids, active, landedCount, done }
-    })
-  }, [plan, children, gone, reportOf])
-
-  const activeWave = waveFilter !== null ? waveMeta[waveFilter] : undefined
-  const inWave = (idOrTitle: string) => !activeWave || activeWave.ids.has(idOrTitle)
-  const waveOfLane = (id: string) => waveMeta.find((w) => w.ids.has(id))
-
-  // ── Build triage buckets (zero duplication: each child belongs to exactly one bucket) ──────────────────────────────
-  const decisionItem = (decision: Decision): Item => ({ key: `decision:${decision.id}`, kind: 'decision', decision })
-
-  const actionItems: Item[] = [
-    ...decisions.filter((d) => !d.answer && (!activeWave || d.about.length === 0 || d.about.some((a) => inWave(a)))).map(decisionItem),
+  const items: Item[] = [
+    ...graph.loose.map((decision): Item => ({ key: `decision:${decision.id}`, kind: 'loose', decision })),
+    ...graph.rows.filter((r) => r.type !== 'now').map((row): Item => ({ key: row.key, kind: 'row', row })),
+    ...(answered.length ? [{ key: 'section:answered', kind: 'section' } as const] : []),
+    ...(answeredOpen ? answered.map((decision): Item => ({ key: `answered:${decision.id}`, kind: 'answered', decision })) : []),
   ]
-  const flightItems: Item[] = []
-  const readyItems: Item[] = []
-
-  for (const child of children) {
-    if (!inWave(child.id)) continue
-    const ask = waits[child.id]
-    if (ask) {
-      actionItems.push({ key: `question:${child.id}`, kind: 'question', child, ask })
-    } else if (mine?.stalled[child.id]) {
-      actionItems.push({ key: `stall:${child.id}`, kind: 'stall', child, report: reportOf.get(child.id) })
-    } else if (child.status.state === 'error') {
-      actionItems.push({ key: `failed:${child.id}`, kind: 'failed', child, report: reportOf.get(child.id) })
-    } else if (working(child)) {
-      flightItems.push({ key: `flight:${child.id}`, kind: 'flight', child })
-    } else {
-      readyItems.push({ key: `ready:${child.id}`, kind: 'ready', child, report: reportOf.get(child.id) })
-    }
+  const nodeOf = (item: Item | undefined) => item?.kind === 'row' && item.row.type === 'node' ? item.row.node : undefined
+  const childFor = (node: Node | undefined) => node?.thread ? childOf.get(node.thread) : undefined
+  /** What the item asks the user, if anything: its lane's own question first, else the decision drawn on it. */
+  const askingOf = (item: Item | undefined): Asking | undefined => {
+    if (item?.kind === 'loose') return { kind: 'decision', decision: item.decision }
+    const node = nodeOf(item)
+    const child = childFor(node)
+    if (child && waits[child.id]) return { kind: 'question', child, ask: waits[child.id]! }
+    return node?.decision ? { kind: 'decision', decision: node.decision } : undefined
   }
-
-  for (const q of queued) {
-    if (activeWave && (!q.id || !activeWave.ids.has(q.id))) continue
-    flightItems.push({ key: queueKey(q), kind: 'queued', title: q.title, at: q.at })
-  }
-
-  // Planned lanes not yet started or queued.
-  if (plan?.waves.length) {
-    const knownIds = new Set([...children.map((c) => c.id), ...gone.map((r) => r.id), ...queued.map((q) => q.id).filter(Boolean) as string[]])
-    const wavesToShow = activeWave ? [activeWave] : waveMeta
-    for (const w of wavesToShow) {
-      for (const lane of w.lanes) {
-        if (knownIds.has(lane)) continue
-        flightItems.push({ key: `planned:${w.index}:${lane}`, kind: 'planned', title: lane, wave: `W${w.index + 1}` })
-      }
-    }
-  }
-
-  const landedItems: Item[] = gone
-    .filter((r) => inWave(r.id))
-    .map((report): Item => ({ key: `landed:${report.id}`, kind: 'landed', report }))
-
-  const answeredItems: Item[] = decisions
-    .filter((d) => Boolean(d.answer))
-    .map(decisionItem)
-
-  const hasActiveWork = actionItems.length > 0 || flightItems.length > 0 || readyItems.length > 0
-
-  const sections: Section[] = [
-    ...(actionItems.length ? [{ id: 'action' as const, title: 'Needs you', items: actionItems, collapsible: false, defaultFolded: false }] : []),
-    ...(flightItems.length ? [{ id: 'flight' as const, title: 'In flight', items: flightItems, collapsible: false, defaultFolded: false }] : []),
-    ...(readyItems.length ? [{ id: 'ready' as const, title: 'Ready to land', items: readyItems, collapsible: false, defaultFolded: false }] : []),
-    ...(landedItems.length ? [{ id: 'landed' as const, title: 'Done', items: landedItems, collapsible: true, defaultFolded: hasActiveWork }] : []),
-    ...(answeredItems.length ? [{ id: 'answered' as const, title: 'Answered', items: answeredItems, collapsible: true, defaultFolded: true }] : []),
-  ]
-
-  const isOpen = (s: Section) => !s.collapsible || !(folded[`section:${s.id}`] ?? s.defaultFolded)
-  const items: Item[] = sections.flatMap((s) => [
-    ...(s.collapsible ? [{ key: `section:${s.id}`, kind: 'section', section: s.id } as Item] : []),
-    ...(isOpen(s) ? s.items : []),
-  ])
 
   const at = items.find((i) => i.key === cursor) ?? items[0]
   useEffect(() => { if (cursor !== undefined && at && at.key !== cursor) setCursor(at.key) }, [cursor, at?.key])
@@ -303,6 +295,21 @@ function BoardPane({ machine, thread }: PaneProps) {
     if (top < box.scrollTop) box.scrollTop = top - 8
     else if (top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + el.offsetHeight - box.clientHeight + 8
   }, [at?.key])
+
+  // The wires: drawn after every render, and as the pane changes size.
+  const edges = useRef(graph.edges)
+  edges.current = graph.edges
+  useLayoutEffect(() => { if (list && svg.current) drawWires(list, svg.current, edges.current) })
+  useEffect(() => {
+    if (!list) return
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => { if (svg.current) drawWires(list, svg.current, edges.current) })
+    })
+    observer.observe(list)
+    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+  }, [list])
 
   // ── Doing things ────────────────────────────────────────────────────────────────────────────────────────────────────
   const on = { machine: machine.id }
@@ -319,74 +326,74 @@ function BoardPane({ machine, thread }: PaneProps) {
 
   const threadOf = (item: Item | undefined): string | undefined => {
     if (!item) return undefined
-    if (item.kind === 'decision') {
-      const aboutFirst = item.decision.about[0]
-      return aboutFirst && (children.find((c) => c.id === aboutFirst || same(c.title, aboutFirst))?.id ?? reports.find((r) => r.id === aboutFirst || same(r.title, aboutFirst))?.id)
+    if (item.kind === 'loose' || item.kind === 'answered') {
+      const first = item.decision.about[0]
+      return first && (children.find((c) => c.id === first || same(c.title, first))?.id ?? reports.find((r) => r.id === first || same(r.title, first))?.id)
     }
-    if ('child' in item) return item.child.id
-    if (item.kind === 'landed') return item.report.id
-    return undefined
+    return nodeOf(item)?.thread
   }
 
   const answer = (item: Item, text: string, option?: number) => {
-    if (item.kind === 'decision') {
-      if (item.decision.answer) return
-      const send = () => dispatch('lead.decide', { id: thread.id, decision: item.decision.id, text }, on)
-      if (pending && pending.key !== item.key) flush(pending)
-      setPending({ key: item.key, text, option, until: Date.now() + UNDO_MS, send })
-    } else if (item.kind === 'question') {
-      const { child, ask } = item
-      const send = async () => {
+    const asking = askingOf(item)
+    if (!asking) return
+    let send: () => Promise<unknown>
+    if (asking.kind === 'decision') {
+      send = () => dispatch('lead.decide', { id: thread.id, decision: asking.decision.id, text }, on)
+    } else {
+      const { child, ask } = asking
+      send = async () => {
         await (option !== undefined && ask.pick ? ask.pick(option) : ask.reply.send(text))
         await dispatch('lead.relay', { id: thread.id, lane: child.id, question: lineOf(ask), text }, on)
       }
-      if (pending && pending.key !== item.key) flush(pending)
-      setPending({ key: item.key, text, option, until: Date.now() + UNDO_MS, send })
     }
+    if (pending && pending.key !== item.key) flush(pending)
+    setPending({ key: item.key, text, option, until: Date.now() + UNDO_MS, send })
     setCursor(item.key)
   }
 
-  const optionsOf = (item: Item | undefined): readonly Option[] =>
-    item?.kind === 'decision' && !item.decision.answer ? item.decision.options : item?.kind === 'question' ? item.ask.options ?? [] : []
+  const optionsOf = (item: Item | undefined): readonly Option[] => {
+    const asking = askingOf(item)
+    return asking?.kind === 'decision' ? asking.decision.options : asking?.ask.options ?? []
+  }
 
   const dismiss = (item: Item | undefined) => {
-    if (item?.kind === 'decision' && item.decision.answer) act('lead.dismiss', { id: thread.id, decision: item.decision.id })
-    else if (item?.kind === 'landed') act('lead.dismiss', { id: thread.id, lane: item.report.id })
-    else if (item?.kind === 'ready' && item.report) act('lead.dismiss', { id: thread.id, lane: item.child.id })
+    const node = nodeOf(item)
+    if (item?.kind === 'answered') act('lead.dismiss', { id: thread.id, decision: item.decision.id })
+    else if (node?.report && !(childFor(node) && working(childFor(node)!))) act('lead.dismiss', { id: thread.id, lane: node.report.id })
   }
 
   const dropNote = (childId: string) => {
     if (held[childId]) act('lead.dropNote', { id: thread.id, lane: childId })
   }
 
-  const stopLane = (child: ThreadInfo) => {
-    if (working(child)) act('thread.stop', { thread: child.id })
+  const stopLane = (child: ThreadInfo | undefined) => {
+    if (child && working(child)) act('thread.stop', { thread: child.id })
   }
 
   const clearable = Boolean(plan) || decisions.some((d) => d.answer) || reports.some((r) => !children.some((c) => c.id === r.id && working(c)))
   const clear = () => { if (clearable) act('lead.clear', { id: thread.id }) }
 
-  const archive = (item: Item | undefined) => {
-    if (item && 'child' in item && settled(item.child)) act('thread.archive', { thread: item.child.id })
+  const archive = (child: ThreadInfo | undefined) => {
+    if (child && settled(child)) act('thread.archive', { thread: child.id })
   }
 
+  /** Fold or unfold what folds (a landed wave, the lanes past the last track, Answered); else inspect the lane. */
   const toggle = (item: Item | undefined) => {
-    if (item?.kind === 'section') {
-      const s = sections.find((x) => x.id === item.section)!
-      setFolded((f) => ({ ...f, [item.key]: isOpen(s) }))
-    } else if (item) {
-      setOpened((o) => ({ ...o, [item.key]: !o[item.key] }))
-    }
+    if (!item) return
+    if (item.kind === 'section' || (item.kind === 'row' && item.row.type === 'more')) setFolded((f) => ({ ...f, [item.key]: !(f[item.key] ?? true) }))
+    else setOpened((o) => ({ ...o, [item.key]: !o[item.key] }))
   }
+  const folds = (item: Item | undefined) => item?.kind === 'section' || (item?.kind === 'row' && (item.row.type === 'more' || item.row.type === 'wave'))
 
-  const asks = (item: Item) => (item.kind === 'decision' && !item.decision.answer) || item.kind === 'question'
+  const asks = (item: Item) => askingOf(item) !== undefined
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
     const k = e.key
+    const child = childFor(nodeOf(at))
     if (k === 'Enter' && !e.altKey && !e.ctrlKey) {
       const id = threadOf(at)
-      if (at?.kind === 'section') toggle(at)
+      if (folds(at)) toggle(at)
       else if (id) open(id, !e.metaKey)
     } else if (e.metaKey || e.ctrlKey || e.altKey) return
     else if (help && (k === 'Escape' || k === '?')) setHelp(false)
@@ -405,16 +412,14 @@ function BoardPane({ machine, thread }: PaneProps) {
       const next = k === 'n' ? asking.find((o) => items.indexOf(o) > i) ?? asking[0] : asking.findLast((o) => items.indexOf(o) < i) ?? asking.at(-1)
       if (next) setCursor(next.key)
     } else if (k === ' ') toggle(at)
-    else if (k === 'c') { if (at && 'child' in at) dropNote(at.child.id) }
-    else if (k === 's') { if (at && 'child' in at) stopLane(at.child) }
+    else if (k === 'c') { if (child) dropNote(child.id) }
+    else if (k === 's') stopLane(child)
     else if (k === 'X' || (k === 'x' && e.shiftKey)) clear()
     else if (k === 'x') dismiss(at)
-    else if (k === 'a') archive(at)
+    else if (k === 'a') archive(child)
     else if (k === '?') setHelp(true)
-    else if (k === 'Escape') {
-      if (waveFilter !== null) setWaveFilter(null)
-      else root.current?.blur()
-    } else return
+    else if (k === 'Escape') root.current?.blur()
+    else return
     e.preventDefault()
   }
 
@@ -423,11 +428,6 @@ function BoardPane({ machine, thread }: PaneProps) {
     const t = children.find((c) => c.id === aboutRef || same(c.title, aboutRef)) ?? reports.find((r) => r.id === aboutRef || same(r.title, aboutRef))
     return t ? <ThreadRef key={aboutRef} machine={machine.id} id={t.id} /> : <span key={aboutRef}>{aboutRef}</span>
   }
-  const row = (item: Item, className: string, inner: ReactNode) => (
-    <div key={item.key} data-key={item.key} className={`lead-board__item ${className}${item === at ? ' is-cursor' : ''}`} onClick={() => { setCursor(item.key); if (item.kind === 'section') toggle(item) }}>
-      {inner}
-    </div>
-  )
   const reply = (item: Item) => replying === item.key && (
     <TextField
       autoFocus className="lead-board__reply" placeholder="Answer in words"
@@ -445,6 +445,16 @@ function BoardPane({ machine, thread }: PaneProps) {
     }
     return failed[item.key] ? <div className="lead-board__failed superego-selectable">{failed[item.key]}</div> : null
   }
+  /** The question an item asks, its options, and what's being sent. */
+  const question = (item: Item, asking: Asking, aside?: ReactNode) => {
+    const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
+    const words = asking.kind === 'decision' ? asking.decision.question : lineOf(asking.ask)
+    return <>
+      <div className="lead-board__q superego-selectable">{words}{aside && <> <span className="lead-board__aside">{aside}</span></>}</div>
+      {options.length > 0 && <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)} />}
+      {sending(item)}{reply(item)}
+    </>
+  }
 
   const heldBadge = (childId: string, note: HeldNote | undefined) => note && (
     <span className="lead-board__held" title={note.text}>
@@ -453,8 +463,9 @@ function BoardPane({ machine, thread }: PaneProps) {
     </span>
   )
 
-  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined) => opened[itemKey] && (note || changes?.files.length) && (
+  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string) => opened[itemKey] && (note || changes?.files.length || said) && (
     <div className="lead-board__inspect superego-selectable">
+      {said && <Markdown text={said} compact />}
       {note && (
         <div>
           <div className="lead-board__heldhead">{note.count === 1 ? 'Held note' : `${note.count} held notes`}, sent when the lane is free</div>
@@ -477,198 +488,259 @@ function BoardPane({ machine, thread }: PaneProps) {
     </div>
   )
 
-  const said = (item: Item, report: Report) => report.answer && (
-    <div className="lead-board__sub lead-board__said superego-selectable"><Markdown text={report.answer} compact {...(opened[item.key] ? {} : { lines: 1 })} /></div>
+  const waveLabel = (wave: number | undefined) => wave !== undefined ? <span className="lead-board__wave" title={plan?.waves[wave]?.title}>W{wave + 1}</span> : <span className="lead-board__wave" />
+  const dot = (key: string, track: number, mark: Mark | 'now' | 'more') => (
+    <span className="lead-board__dot" data-node={key} data-ring={RING[mark]} style={{ left: col(track) - 7, '--r': `${RING[mark]}px` } as CSSProperties}><NodeMark mark={mark} /></span>
+  )
+  const titleOf = (node: Node) => node.thread
+    ? <a href={`thread:${node.thread}`} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (⌘-click: open in its place)`}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, !(e.metaKey || e.ctrlKey)) }}>{node.title}</a>
+    : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
+  /** The last answered decision about a lane, in a line under it. */
+  const decided = (node: Node) => node.decided?.answer && (
+    <div className="lead-board__l2 lead-board__decided">
+      <span>✓ {node.decided.answer.by === 'lead' ? 'Settled' : 'You decided'} <b>{node.decided.answer.text}</b> · {ago(now - node.decided.answer.at)}</span>
+    </div>
+  )
+  /** What a planned lane still waits on, by name. */
+  const waitsOn = (node: Node) => {
+    const names = node.after.map((k) => graph.nodes.get(k)).filter((n): n is Node => n !== undefined && n.state !== 'landed').map((n) => n.title)
+    return names.length ? `waits on ${listed(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}` : undefined
+  }
+
+  const rowOf = (item: Item, row: Row, className: string, inner: ReactNode, mark?: Mark | 'more') => (
+    <div key={item.key} data-key={item.key} className={`lead-board__row ${className}${item === at ? ' is-cursor' : ''}`}
+      onClick={() => { setCursor(item.key); if (folds(item)) toggle(item) }}>
+      {mark && dot(row.key, row.track, mark)}
+      {inner}
+    </div>
   )
 
+  const renderNode = (item: Item, row: Extract<Row, { type: 'node' }>): ReactNode => {
+    const { node } = row
+    const child = childFor(node)
+    const asking = askingOf(item)
+    const note = child ? held[child.id] : undefined
+    const changes = (child ? mine?.changes[child.id] : undefined) ?? node.report?.changes
+    const problem = mine?.problems[node.ref]
+    const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || node.state === 'dropped'
+    const past = node.state === 'landed' || node.state === 'dropped'
+    const cls = `${asking ? 'is-ask' : node.state === 'working' ? 'is-live' : past ? 'is-past' : quiet ? 'is-plan' : ''}`
+    const extra = problem && <div className="lead-board__failed superego-selectable">{problem}</div>
+
+    if (asking) {
+      const chip = asking.kind === 'question' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
+      const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
+      return rowOf(item, row, cls, <>
+        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.id ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span>{waveLabel(node.wave)}</div>
+        {question(item, asking, aside && `${aside}.`)}
+        {decided(node)}{extra}
+        {inspectBlock(item.key, note, changes)}
+      </>, node.mark === 'asks' ? 'asks' : node.mark)
+    }
+    if (node.state === 'working' || node.state === 'stalled') {
+      const stall = mine?.stalled[node.ref]
+      return rowOf(item, row, cls, <>
+        <div className="lead-board__l1">
+          {titleOf(node)}
+          {stall && <span className="lead-board__chip is-ask">stalled {ago(now - stall.since)}</span>}
+          {stall && <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>}
+          {changes?.files.length ? <Changed changes={changes} /> : null}
+          {waveLabel(node.wave)}
+        </div>
+        {child && (
+          <Doing machine={machine} lane={child.id} call={stall?.activity ?? activity[child.id]} prefix={stall ? 'in ' : undefined}
+            otherwise={factsOf<Worktree>(child, 'worktrees')?.branch} className={`lead-board__l2${stall ? ' is-stalled' : ''}`}>
+            {heldBadge(child.id, note)}
+            <span className="lead-board__ago" title="Since its last step">{ago(now - child.activeAt)}</span>
+          </Doing>
+        )}
+        {decided(node)}{extra}
+        {inspectBlock(item.key, note, changes)}
+      </>, node.mark)
+    }
+    if (node.state === 'failed') {
+      return rowOf(item, row, cls, <>
+        <div className="lead-board__l1">
+          {titleOf(node)}<span className="lead-board__chip is-error">failed</span>
+          <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
+          {waveLabel(node.wave)}
+        </div>
+        {(child?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.status.msg ?? node.report?.answer ?? '')}</div>}
+        {decided(node)}{extra}
+      </>, node.mark)
+    }
+    if (node.state === 'ready') {
+      const merged = child ? lanes[child.id]?.merged ?? node.report?.merged : undefined
+      const said = child ? node.report?.answer ?? lanes[child.id]?.answer ?? undefined : undefined
+      return rowOf(item, row, cls, <>
+        <div className="lead-board__l1">
+          {titleOf(node)}
+          <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
+          {waveLabel(node.wave)}
+        </div>
+        {child && <Doing machine={machine} lane={child.id} quiet className="lead-board__l2" />}
+        <div className="lead-board__l2">
+          <span>{merged === false ? 'done, not merged' : 'done'}{child ? ` · ${ago(now - child.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+        </div>
+        {said && !opened[item.key] && <div className="lead-board__said superego-selectable"><Markdown text={said} compact lines={1} /></div>}
+        {decided(node)}{extra}
+        {inspectBlock(item.key, undefined, changes, said)}
+      </>, node.mark)
+    }
+    if (past) {
+      const report = node.report
+      return rowOf(item, row, cls, <>
+        <div className="lead-board__l1">
+          {titleOf(node)}
+          {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
+          {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
+          {child && settled(child) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
+          {waveLabel(node.wave)}
+        </div>
+        {(node.state === 'dropped' || report || changes?.files.length) && (
+          <div className="lead-board__l2">
+            <span>{node.state === 'dropped' ? 'archived, not merged' : `landed${report ? ` ${ago(now - report.at)} ago` : ''}`}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+          </div>
+        )}
+        {decided(node)}{extra}
+        {inspectBlock(item.key, undefined, changes, report?.answer)}
+      </>, node.mark)
+    }
+    // Planned, queued or scheduled.
+    const waiting = waitsOn(node)
+    return rowOf(item, row, cls, <>
+      <div className="lead-board__l1">
+        {titleOf(node)}
+        {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
+        {node.kind === 'gate' && <span className="lead-board__chip is-ask">your OK</span>}
+        {waveLabel(node.wave)}
+      </div>
+      {node.state === 'scheduled' ? (
+        <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
+      ) : waiting ? <div className="lead-board__l2"><span>{waiting}</span></div> : null}
+      {decided(node)}{extra}
+    </>, node.mark)
+  }
+
   const renderItem = (item: Item): ReactNode => {
-    if (item.kind === 'decision') {
-      const { decision: d } = item
-      if (d.answer) {
-        return row(item, 'lead-board__ask is-answered', <>
-          <div className="lead-board__line"><Glyph shape="landed" className="lead-board__answered" /><span className="lead-board__q">{d.question}</span>
-            <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton></div>
-          <div className="lead-board__about">→ {d.answer.text}{d.answer.by === 'lead' ? ' (closed by the lead)' : ''} · {ago(now - d.answer.at)}</div>
-        </>)
-      }
-      return row(item, 'lead-board__ask', <>
-        <div className="lead-board__line"><Glyph shape="question" /><span className="lead-board__q">{d.question}</span></div>
-        <div className="lead-board__about">{d.about.length ? <>the lead, about {d.about.map((a, i) => <span key={a}>{i ? ', ' : ''}{ref(a)}</span>)}</> : 'the lead'} · {ago(now - d.at)}</div>
-        <Options options={d.options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, d.options[i]!.label, i)} />
-        {sending(item)}{reply(item)}
-      </>)
-    }
-    if (item.kind === 'question') {
-      const { child, ask } = item
-      const note = held[child.id]
-      const options = ask.options ?? []
-      return row(item, 'lead-board__ask', <>
-        <div className="lead-board__line"><Glyph shape="question" /><span className="lead-board__q">{lineOf(ask)}</span>{heldBadge(child.id, note)}</div>
-        <div className="lead-board__about"><ThreadRef machine={machine.id} id={child.id} glyph={false} /> asks · {ago(now - ask.at)}</div>
-        {options.length > 0 && <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)} />}
-        {sending(item)}{reply(item)}
-        {inspectBlock(item.key, note, mine?.changes[child.id])}
-      </>)
-    }
-    if (item.kind === 'stall') {
-      const { child } = item
-      const stall = mine!.stalled[child.id]!
-      const note = held[child.id]
-      const changes = mine?.changes[child.id]
-      return row(item, 'lead-board__ask', <>
-        <div className="lead-board__line">
-          <Glyph shape="stalled" />
-          <span className="lead-board__q"><ThreadRef machine={machine.id} id={child.id} glyph={false} /> stalled {ago(now - stall.since)}</span>
-          {heldBadge(child.id, note)}
-          <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>
+    if (item.kind === 'loose') {
+      const d = item.decision
+      return (
+        <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
+          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{d.about.length ? <>the lead, about {d.about.map((a, i) => <span key={a}>{i ? ', ' : ''}{ref(a)}</span>)}</> : 'the lead asks'}</span><span className="lead-board__chip is-ask">{ago(now - d.at)}</span></div>
+          {question(item, { kind: 'decision', decision: d })}
         </div>
-        {stall.activity && <Doing machine={machine} lane={child.id} call={stall.activity} prefix="in " className="is-stalled" />}
-        {inspectBlock(item.key, note, changes)}
-      </>)
+      )
     }
-    if (item.kind === 'failed') {
-      const { child, report } = item
-      return row(item, 'lead-board__ask', <>
-        <div className="lead-board__line">
-          <span className="lead-board__q"><ThreadRef machine={machine.id} id={child.id} /> failed</span>
-          <span className="lead-board__ago">{ago(now - child.activeAt)}</span>
-          <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(item) }}><ArchiveIcon /></IconButton>
+    if (item.kind === 'section') {
+      return (
+        <div key={item.key} data-key={item.key} className={`lead-board__row lead-board__sechead${item === at ? ' is-cursor' : ''}`} onClick={() => { setCursor(item.key); toggle(item) }}>
+          <span className={`lead-board__chev${answeredOpen ? ' is-open' : ''}`}>▸</span>
+          <span className="lead-board__sectitle">Answered</span>
+          <span className="lead-board__meta">{answered.length}</span>
         </div>
-        {(child.status.msg || report?.answer) && <div className="lead-board__about">{firstLine(child.status.msg ?? report?.answer ?? '')}</div>}
-      </>)
+      )
     }
-    if (item.kind === 'flight') {
-      const { child } = item
-      const tree = factsOf<Worktree>(child, 'worktrees')
-      const changes = mine?.changes[child.id]
-      const call = activity[child.id]
-      const note = held[child.id]
-      const w = waveOfLane(child.id)
-      return row(item, 'lead-board__lane', <>
-        <div className="lead-board__line">
-          <ThreadRef machine={machine.id} id={child.id} className="lead-board__title" />
-          {w && !activeWave && <span className="lead-board__wavepill">W{w.index + 1}</span>}
-          {heldBadge(child.id, note)}
-          {changes?.files.length ? <Changed changes={changes} /> : null}
-          <span className="lead-board__ago" title="Since its last step">{ago(now - child.activeAt)}</span>
+    if (item.kind === 'answered') {
+      const d = item.decision
+      return (
+        <div key={item.key} data-key={item.key} className={`lead-board__row is-answered${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
+          <div className="lead-board__l1"><Glyph shape="landed" className="lead-board__answered" /><span className="lead-board__title">{d.question}</span>
+            <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); act('lead.dismiss', { id: thread.id, decision: d.id }) }}><XIcon /></IconButton></div>
+          <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ' (closed by the lead)' : ''} · {ago(now - d.answer!.at)}</div>
         </div>
-        <Doing machine={machine} lane={child.id} call={call} otherwise={tree?.branch} />
-        {mine?.problems[child.id] && <div className="lead-board__failed superego-selectable">{mine.problems[child.id]}</div>}
-        {inspectBlock(item.key, note, changes)}
-      </>)
+      )
     }
-    if (item.kind === 'ready') {
-      const { child, report } = item
-      const d = lanes[child.id]
-      const changes = mine?.changes[child.id] ?? report?.changes
-      const merged = d?.merged ?? report?.merged
-      const w = waveOfLane(child.id)
-      return row(item, 'lead-board__lane', <>
-        <div className="lead-board__line">
-          <ThreadRef machine={machine.id} id={child.id} className="lead-board__title" />
-          {w && !activeWave && <span className="lead-board__wavepill">W{w.index + 1}</span>}
-          {changes?.files.length ? <Changed changes={changes} /> : null}
-          {merged !== null && merged !== undefined && <span className="lead-board__meta">{merged ? 'merged' : 'not merged'}</span>}
-          <span className="lead-board__ago">{ago(now - child.activeAt)}</span>
-          <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(item) }}><ArchiveIcon /></IconButton>
+    const { row } = item
+    if (row.type === 'node') return renderNode(item, row)
+    if (row.type === 'wave') {
+      const shas = row.nodes.map((n) => n.sha).filter((s): s is string => Boolean(s))
+      const open = opened[item.key]
+      return rowOf(item, row, 'is-past', <>
+        <div className="lead-board__l1">
+          <span className="lead-board__title">{row.title ?? `Wave ${row.wave + 1}`} · {row.nodes.length} landed</span>
+          {shas.length > 0 && <span className="lead-board__sha">{shas.map(short).join(' ')}</span>}
+          {waveLabel(row.wave)}
         </div>
-        <Doing machine={machine} lane={child.id} quiet />
-        {report ? said(item, report) : d?.answer ? <div className="lead-board__sub">{d.answer}</div> : null}
-        {mine?.problems[child.id] && <div className="lead-board__failed superego-selectable">{mine.problems[child.id]}</div>}
-        {inspectBlock(item.key, undefined, changes)}
-      </>)
+        {open && (
+          <div className="lead-board__commits">
+            {row.nodes.map((n) => (
+              <div key={n.key}><Glyph shape="landed" className="lead-board__mark--landed" /><span className="lead-board__title">{n.title}</span>{n.sha && <span className="lead-board__sha">{short(n.sha)}</span>}{n.report?.changes && <Changed changes={n.report.changes} />}</div>
+            ))}
+          </div>
+        )}
+      </>, 'landed')
     }
-    if (item.kind === 'landed') {
-      const { report } = item
-      const merged = lanes[report.id]?.merged ?? report.merged
-      return row(item, 'lead-board__lane', <>
-        <div className="lead-board__line">
-          <ThreadRef machine={machine.id} id={report.id} className="lead-board__title">{report.title}</ThreadRef>
-          {report.changes?.files.length ? <Changed changes={report.changes} /> : null}
-          {merged !== null && merged !== undefined && <span className="lead-board__meta">{merged ? 'merged' : 'not merged'}</span>}
-          <span className="lead-board__ago">{ago(now - report.at)}</span>
-          <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>
+    if (row.type === 'more') {
+      return rowOf(item, row, 'is-plan', <>
+        <div className="lead-board__l1">
+          <span className="lead-board__title">{moreOpen ? `${row.nodes.length} more` : `+${row.nodes.length} more`}{row.wave !== undefined ? ` in wave ${row.wave + 1}` : ''}</span>
+          <span className="lead-board__meta">{moreOpen ? 'space folds them' : 'space shows them'}</span>
+          {waveLabel(row.wave)}
         </div>
-        {said(item, report)}
-        {inspectBlock(item.key, undefined, report.changes)}
-      </>)
-    }
-    if (item.kind === 'queued' || item.kind === 'planned') {
-      return row(item, 'lead-board__lane is-quiet', <>
-        <div className="lead-board__line">
-          <Glyph shape={item.kind === 'queued' ? 'queued' : 'idle'} />
-          <span className="lead-board__title">{item.title}</span>
-          {item.wave && !activeWave && <span className="lead-board__wavepill">{item.wave}</span>}
-          <span className="lead-board__meta">{item.kind}</span>
-          {item.at && <span className="lead-board__ago">{ago(now - item.at)}</span>}
-        </div>
-      </>)
+      </>, 'more')
     }
     return null
   }
 
-  const drawn = Boolean(items.length || plan)
-
   const runningCount = children.filter(working).length
-  const needingCount = actionItems.length
+  const needs = items.filter(asks)
+  const stalls = graph.rows.filter((r) => r.type === 'node' && (r.node.state === 'stalled' || r.node.state === 'failed'))
+  const toLand = graph.rows.filter((r) => r.type === 'node' && r.node.state === 'ready').length
+  const needing = needs.length + stalls.length
   const watches = children.map((c) => <Watch key={c.id} machine={machine} child={c.id} onChange={onWait} />)
+  const drawn = Boolean(plan || graph.rows.length > 1 || graph.loose.length || answered.length)
   if (!drawn) return <>{watches}<PaneMessage>No lanes yet.</PaneMessage></>
 
+  /** What needs the user, in a line: each a jump to its row. */
+  const needsLine = [...needs, ...stalls.map((r) => items.find((i) => i.key === r.key)!).filter(Boolean)].map((item) => {
+    const node = nodeOf(item)
+    const asking = askingOf(item)
+    const words = !node ? 'The lead asks'
+      : asking ? `${node.title}${node.kind === 'gate' ? ': your OK' : ' asks'}`
+      : `${node.title} ${node.state === 'failed' ? 'failed' : 'stalled'}`
+    return <button key={item.key} type="button" onClick={() => { setCursor(item.key); root.current?.focus() }}><NodeMark mark={node && !asking ? node.mark : 'asks'} /><span>{words}</span></button>
+  })
+
+  const nowRow = graph.rows.find((r) => r.type === 'now')!
   return (
     <div className="lead-board" ref={root} tabIndex={0} data-focus onKeyDown={onKeyDown}>
       {watches}
       <PaneHeader>
-        <PaneNote>{needingCount ? `${needingCount} need${needingCount === 1 ? 's' : ''} you · ` : ''}{runningCount} running{queued.length ? ` · ${queued.length} queued` : ''}</PaneNote>
+        <PaneNote>
+          {needing ? <span className="lead-board__needing">{needing} need{needing === 1 ? 's' : ''} you</span> : null}
+          {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queued.length ? ` · ${queued.length} queued` : ''}
+        </PaneNote>
         <PaneButton onClick={clear} disabled={!clearable} title="Settled reports, answered decisions and the plan (X)">Clear board</PaneButton>
       </PaneHeader>
       <div className="lead-board__body">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
-        {plan && (plan.title || plan.summary || waveMeta.length > 0) && (
+        {plan && (plan.title || plan.summary) && (
           <div className="lead-board__plan">
             {plan.title && <div className="lead-board__programme">{plan.title}</div>}
-            {plan.summary && <div className="lead-board__summary">{plan.summary}</div>}
-            {waveMeta.length > 0 && (
-              <div className="lead-board__waves">
-                {waveMeta.map((w) => {
-                  const selected = waveFilter === w.index
-                  return (
-                    <button
-                      key={w.index}
-                      type="button"
-                      className={`lead-board__wavechip${selected ? ' is-selected' : ''}${w.done ? ' is-done' : ''}`}
-                      onClick={() => setWaveFilter(selected ? null : w.index)}
-                      title={selected ? 'Show all waves' : `Show only wave ${w.index + 1}`}
-                    >
-                      <Glyph shape={w.done ? 'landed' : w.active > 0 ? 'working' : 'idle'} />
-                      <span>W{w.index + 1} · {w.title}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+            {plan.summary && <div className="lead-board__summary superego-selectable">{plan.summary}</div>}
           </div>
         )}
-        {sections.map((s) => {
-          const openSection = isOpen(s)
-          const headerItem = s.collapsible ? items.find((i) => i.key === `section:${s.id}`) : undefined
-          return (
-            <section key={s.id} className={`lead-board__section lead-board__section--${s.id}`}>
-              {s.collapsible && headerItem ? (
-                row(headerItem, 'lead-board__sechead', <>
-                  <span className={`lead-board__chev${openSection ? ' is-open' : ''}`}>▸</span>
-                  <span className="lead-board__sectitle">{s.title}</span>
-                  <span className="lead-board__meta">{s.items.length}</span>
-                </>)
-              ) : (
-                <div className="lead-board__heading">
-                  <span>{s.title}</span>
-                  <span className="lead-board__meta">{s.items.length}</span>
+        {needsLine.length > 0 && <div className="lead-board__needs">{needsLine}{needs.length > 1 && <span className="lead-board__hint">n jumps to the next</span>}</div>}
+        {items.filter((i) => i.kind === 'loose').map(renderItem)}
+        <div className="lead-board__metro" ref={setList}>
+          <svg ref={svg} className="lead-board__wires" aria-hidden />
+          {graph.rows.map((row) => {
+            if (row.type === 'now') {
+              return (
+                <div key="now" className="lead-board__now">
+                  {dot('now', nowRow.track, 'now')}
+                  <span className="lead-board__chip is-now">Now</span>
+                  <Doing machine={machine} lane={thread.id} call={mine?.own} className="lead-board__nowline" />
                 </div>
-              )}
-              {openSection && s.items.map(renderItem)}
-            </section>
-          )
-        })}
+              )
+            }
+            const item = items.find((i) => i.key === row.key)
+            return item ? renderItem(item) : null
+          })}
+        </div>
+        {items.filter((i) => i.kind === 'section' || i.kind === 'answered').map(renderItem)}
       </div>
       {help && (
         <div className="lead-board__help" onClick={() => setHelp(false)}>
@@ -735,22 +807,82 @@ export default defineUiExtension({
       weight: 1,
     })
 
+    // Metro's measurements are b2's: rows padded 78px for a gutter of five tracks 13px apart, nodes 14px on their
+    // track's centre 7px into a row, every rail 2px. A node knocks the rails out only as far as its glyph's ring (`--r`),
+    // in its row's wash, so a rail meets the ring itself with no halo.
     const css = `
-      .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; }
-      .lead-board__body { flex: 1; min-height: 0; overflow: auto; padding: var(--superego-space-2) var(--superego-space-3) var(--superego-space-6); line-height: 1.45; }
-      .lead-board kbd { font: var(--superego-text-sm) var(--superego-mono); min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 4px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
-      .lead-board__item { border-radius: var(--superego-radius); padding: 5px var(--superego-space-3); margin: 0 calc(-1 * var(--superego-space-3)); }
-      .lead-board__item.is-cursor { background: var(--superego-hover); }
-      .lead-board:focus-within .lead-board__item.is-cursor { background: var(--superego-selected); }
-      .lead-board__line { display: flex; align-items: center; gap: 8px; min-height: 22px; min-width: 0; }
-      .lead-board__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; --ask-wash: light-dark(#e4780012, #ff923014); }
+      .lead-board__body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 22px; line-height: 1.4; container-type: inline-size; }
+      .lead-board kbd { font: 11px var(--superego-mono); min-width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0 3px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
+      .lead-board__needing { color: var(--superego-status-blocked-text); }
+      .lead-board__plan { margin-bottom: 2px; }
+      .lead-board__programme { font-weight: 600; font-size: 13.5px; }
+      .lead-board__summary { color: var(--superego-muted); margin-top: 2px; }
+      .lead-board__needs { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 2px; font-size: var(--superego-text-sm); }
+      .lead-board__needs button { all: unset; display: inline-flex; gap: 5px; align-items: center; color: var(--superego-status-blocked-text); cursor: pointer; }
+      .lead-board__needs button:hover span { text-decoration: underline; }
+      .lead-board__hint { color: var(--superego-status-blocked-text); }
+
+      .lead-board__metro { position: relative; margin-top: 12px; }
+      .lead-board__wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
+      .lead-board__wire { fill: none; stroke-width: 2; stroke-linecap: butt; stroke-linejoin: round; }
+      .lead-board__wire.is-past { stroke: var(--superego-faint); opacity: .45; stroke-linecap: round; }
+      .lead-board__wire.is-live { stroke: var(--superego-status-working); stroke-linecap: round; }
+      .lead-board__wire.is-ask { stroke: var(--superego-status-blocked); stroke-linecap: round; }
+      .lead-board__wire.is-next { stroke: var(--superego-faint); opacity: .55; }
+      .lead-board__wire.is-soft { stroke: var(--superego-faint); opacity: .55; stroke-linecap: round; }
+      .lead-board__wire.is-rule { stroke: var(--superego-accent); stroke-width: 1; opacity: .7; }
+
+      .lead-board__row { position: relative; padding: 5px 0 6px 78px; min-height: 30px; border-radius: 6px; }
+      .lead-board__row.is-loose { padding-left: 8px; margin-bottom: 4px; }
+      .lead-board__row.is-ask { background: var(--ask-wash); }
+      .lead-board__row.is-cursor { background: var(--superego-hover); }
+      .lead-board:focus-within .lead-board__row.is-cursor { background: var(--superego-selected); }
+      .lead-board__row.is-ask.is-cursor { background: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
+      .lead-board__row > *:not(.lead-board__dot), .lead-board__now > *:not(.lead-board__dot) { position: relative; z-index: 2; }
+      .lead-board__dot { position: absolute; top: 7px; width: 14px; height: 14px; font-size: 14px; display: grid; place-items: center; z-index: 3; --wash: transparent;
+        background: radial-gradient(circle, var(--wash) var(--r), transparent calc(var(--r) + .01px)), radial-gradient(circle, var(--superego-bg) var(--r), transparent calc(var(--r) + .01px)); }
+      .lead-board__dot > .superego-status { display: block; }
+      .lead-board__row.is-ask .lead-board__dot { --wash: var(--ask-wash); }
+      .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-hover); }
+      .lead-board:focus-within .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-selected); }
+      .lead-board__row.is-ask.is-cursor .lead-board__dot { --wash: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
+      .lead-board .lead-board__mark--landed { color: var(--superego-status-success); }
+      .lead-board .lead-board__mark--ready { color: var(--superego-accent); }
+      .lead-board .lead-board__mark--planned, .lead-board .lead-board__mark--more, .lead-board .lead-board__mark--dropped { color: var(--superego-faint); }
+      .lead-board .lead-board__mark--gate { color: var(--superego-faint); }
+      .lead-board__clock { color: var(--superego-muted); }
+
+      .lead-board__l1 { display: flex; gap: 8px; align-items: center; min-width: 0; min-height: 20px; }
+      .lead-board__l2 { font-size: var(--superego-text-sm); color: var(--superego-muted); display: flex; gap: 8px; align-items: center; min-width: 0; margin-top: 1px; }
+      .lead-board__l2 > span:not(.lead-board__intent) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lead-board__l2 .lead-board__clock { font-size: 14px; }
+      .lead-board__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+      .lead-board__title.is-link { color: var(--superego-link); cursor: pointer; }
+      .lead-board__title.is-missing { color: var(--superego-faint); }
+      .lead-board__row.is-past .lead-board__title:not(.is-link), .lead-board__row.is-plan .lead-board__title:not(.is-link) { color: var(--superego-muted); }
+      .lead-board__row.is-live .lead-board__title, .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
+      .lead-board__wave { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); width: 36px; flex: none; text-align: right; }
+      .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
+      .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }
+      .lead-board__chip.is-error { color: var(--superego-status-error-text); }
+      .lead-board__chip.is-now { background: var(--superego-accent); color: var(--superego-accent-text, #fff); font-weight: 600; padding: 0 7px; }
+      .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
       .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
-      .lead-board__ago { min-width: 3em; text-align: right; }
-      .lead-board__sub { margin-left: 22px; color: var(--superego-muted); font-size: var(--superego-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .lead-board__sub.is-stalled, .lead-board__about.is-stalled { color: var(--superego-status-blocked-text); }
-      .lead-board__doing { margin-left: 22px; display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+      .lead-board__l1 .lead-board__stat { flex: none; }
+      .lead-board__decided { color: var(--superego-faint); }
+      .lead-board__decided b { color: var(--superego-muted); font-weight: 500; }
+      .lead-board__said { margin-top: 1px; font-size: var(--superego-text-sm); color: var(--superego-faint); min-width: 0; }
+      .lead-board__said .md { line-height: 1.45; }
+      .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
+      .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }
+      .lead-board__now { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding-left: 78px; margin: 2px 0; }
+      .lead-board__now .lead-board__dot { top: 8px; }
+      .lead-board__nowline { margin: 0; padding-right: 6px; background: var(--superego-bg); }
+
+      .lead-board__doing { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
       .lead-board__doing.is-stalled .lead-board__step { color: var(--superego-status-blocked-text); }
-      .lead-board__step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lead-board__step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--superego-mono); font-size: 11.5px; }
       /* What a lane is at: Test, Build, Install and Land calm, Push and Deploy a little louder (Metro's chip: 11px, 17px high). */
       .lead-board__intent { --intent: var(--superego-muted); flex: none; font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; white-space: nowrap;
         color: color-mix(in oklab, var(--intent) 85%, var(--superego-text)); background: color-mix(in oklab, var(--intent) 12%, transparent); }
@@ -758,49 +890,44 @@ export default defineUiExtension({
       .lead-board__intent--land { --intent: var(--superego-status-success); }
       .lead-board__intent--push { --intent: var(--superego-link); font-weight: 600; }
       .lead-board__intent--deploy { --intent: light-dark(#7c3aed, #a78bfa); font-weight: 600; background: color-mix(in oklab, var(--intent) 16%, transparent); }
-      .lead-board__said { white-space: normal; }
-      .lead-board__said .md { line-height: 1.5; }
-      .lead-board .superego-status.lead-board__answered { color: var(--superego-faint); }
-      .lead-board__heading { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; font-weight: 600; color: var(--superego-muted); }
-      .lead-board__sechead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
-      .lead-board__sectitle { flex: 1; font-weight: 600; color: var(--superego-muted); }
-      .lead-board__chev { width: 12px; color: var(--superego-faint); font-size: var(--superego-text-sm); transition: transform .15s ease; }
-      .lead-board__chev.is-open { transform: rotate(90deg); }
-      .lead-board__ask { padding-top: 7px; padding-bottom: 7px; }
-      .lead-board__ask.is-answered { opacity: .6; }
-      .lead-board__q { flex: 1; min-width: 0; }
-      .lead-board__about { margin-left: 22px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
-      .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin: 6px 0 0 14px; }
-      .lead-board__options button { all: unset; display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; border-radius: var(--superego-radius); cursor: default; }
+
+      .lead-board__q { margin-top: 2px; }
+      .lead-board__aside { color: var(--superego-faint); }
+      .lead-board__about { flex: 1; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+      .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; }
+      .lead-board__options.is-inline { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+      .lead-board__options button { all: unset; display: flex; align-items: baseline; gap: 7px; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; cursor: default; }
       .lead-board__options button:hover { background: var(--superego-hover); }
       .lead-board__options button.is-picked { background: color-mix(in oklab, var(--superego-accent) 14%, transparent); }
       .lead-board__options button.is-picked kbd { background: var(--superego-accent); color: var(--superego-accent-text); }
-      .lead-board__desc { color: var(--superego-muted); font-size: var(--superego-text-sm); }
-      .lead-board__sending { margin: 6px 0 0 22px; font-size: var(--superego-text-sm); color: var(--superego-accent); display: flex; gap: 6px; align-items: center; }
-      .lead-board__failed { margin: 6px 0 0 22px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
-      .lead-board__reply { margin: 6px 0 0 22px; width: calc(100% - 22px); }
-      .lead-board__plan { padding: var(--superego-space-2) 0; }
-      .lead-board__programme { font-weight: 600; }
-      .lead-board__summary { color: var(--superego-muted); margin-top: 2px; }
-      .lead-board__waves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--superego-space-2); }
-      .lead-board__wavechip { all: unset; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: var(--superego-text-sm); color: var(--superego-muted); background: var(--superego-hover); cursor: pointer; }
-      .lead-board__wavechip:hover { color: var(--superego-text); }
-      .lead-board__wavechip.is-selected { background: color-mix(in oklab, var(--superego-accent) 18%, transparent); color: var(--superego-accent); }
-      .lead-board__wavechip.is-done { opacity: .75; }
-      .lead-board__wavepill { font-size: var(--superego-text-sm); padding: 0 5px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-faint); white-space: nowrap; }
-      .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-accent); white-space: nowrap; }
-      .lead-board__inlinebtn { all: unset; font-size: var(--superego-text-sm); padding: 1px 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
+      .lead-board__label { flex: none; white-space: nowrap; }
+      .lead-board__desc { min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+      .lead-board__sending { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-accent); display: flex; gap: 6px; align-items: center; }
+      .lead-board__failed { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
+      .lead-board__reply { margin-top: 6px; width: 100%; }
+      .lead-board__row.is-answered { padding-left: 8px; opacity: .6; }
+      .lead-board .superego-status.lead-board__answered { color: var(--superego-faint); }
+      .lead-board__sechead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding-left: 8px; margin-top: var(--superego-space-4); }
+      .lead-board__sectitle { flex: 1; font-weight: 600; color: var(--superego-muted); }
+      .lead-board__chev { width: 12px; color: var(--superego-faint); font-size: var(--superego-text-sm); transition: transform .15s ease; }
+      .lead-board__chev.is-open { transform: rotate(90deg); }
+      .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-link); white-space: nowrap; flex: none; }
+      .lead-board__inlinebtn { all: unset; flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
       .lead-board__inlinebtn:hover { background: var(--superego-hover); color: var(--superego-text); }
-      .lead-board__inspect { margin: 6px 0 2px 22px; padding: 6px 8px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-sm); display: flex; flex-direction: column; gap: 6px; }
+      .lead-board__inspect { margin: 6px 0 2px; padding: 6px 8px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-sm); display: flex; flex-direction: column; gap: 6px; }
       .lead-board__heldhead { font-weight: 600; color: var(--superego-accent); margin-bottom: 2px; }
       .lead-board__files { display: flex; flex-direction: column; gap: 2px; }
       .lead-board__file { display: flex; justify-content: space-between; gap: 12px; color: var(--superego-muted); font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
-      .lead-board__section { margin-top: var(--superego-space-4); }
-      .lead-board__body > :first-child { margin-top: 0; }
-      .lead-board__lane.is-quiet .lead-board__title { color: var(--superego-muted); }
-      .lead-board__help { position: absolute; inset: 0; z-index: 1; background: color-mix(in oklab, var(--superego-bg) 92%, transparent); backdrop-filter: blur(6px); padding: var(--superego-space-6); }
+      .lead-board__help { position: absolute; inset: 0; z-index: 4; background: color-mix(in oklab, var(--superego-bg) 92%, transparent); backdrop-filter: blur(6px); padding: var(--superego-space-6); }
       .lead-board__help td { padding: 4px 18px 4px 0; vertical-align: top; }
       .lead-board__help td:first-child { white-space: nowrap; display: flex; gap: 4px; }
+      /* Maximized: a lane's live line beside its title, in a second column. */
+      @container (min-width: 820px) {
+        .lead-board__metro > .lead-board__row:not(.is-ask) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-content: start; }
+        .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__l1 { grid-column: 1; }
+        .lead-board__metro > .lead-board__row:not(.is-ask) > :not(.lead-board__l1):not(.lead-board__dot) { grid-column: 2; margin-top: 0; min-height: 20px; }
+        .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__inspect, .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__commits { grid-column: 1 / -1; }
+      }
     `
     superego.style(css)
   },

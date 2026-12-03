@@ -86,8 +86,13 @@ export const turns = [
   turn(lead, [
     call('board_plan', {
       title: 'Public site',
-      summary: 'Wave 1 is building the home page, the docs and publishing; a review pass once they land.',
-      waves: [{ title: 'Build', lanes: [home, docs, deploy].map((c) => `{{thread:${c.title}}}`) }, { title: 'Review', lanes: ['Review pass: links, copy, phones'] }],
+      summary: 'Wave 1 is building the home page, the docs and publishing; a review pass once they land, then it goes live once you say where.',
+      waves: [
+        { title: 'Groundwork', lanes: [{ ref: 'Importer: dates and --dry-run', landed: { sha: '4e1c0a97' } }] },
+        { title: 'Build', lanes: [home, docs, deploy].map((c) => `{{thread:${c.title}}}`) },
+        { title: 'Review', lanes: ['Review pass: links, copy, phones'] },
+        { title: 'Ship', lanes: [{ ref: 'Go live', kind: 'gate' }] },
+      ],
     }),
     call('board_ask', {
       question: 'Where should the site live?',
@@ -95,7 +100,7 @@ export const turns = [
         { label: 'ledger.dev', description: 'Our own domain: a DNS record to add' },
         { label: 'The GitHub Pages address', description: 'Nothing to set up; can move later' },
       ],
-      about: [`{{thread:${deploy.title}}}`],
+      about: ['Go live'],
     }),
     call('pane_open', { kind: 'lead-board' }),
   ]),

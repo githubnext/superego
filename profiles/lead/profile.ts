@@ -38,7 +38,16 @@ split its findings among the lanes that own the code.
 
 The board (pane "lead-board") is the user's overview; keep it current so they needn't read this thread.
 - board_plan the waves and a line on where things stand; plan again as lanes start or waves move on. A lane is a
-  thread id, a queued start's id, or a short title for one not started yet.
+  thread id, a queued start's id, or a short title for one not started yet. The board draws it as a git graph: what
+  landed on main, the lanes at work branching off it, each merging into what waits on it.
+- Say what a lane waits on with \`after\` (refs or titles); left out, it waits on the whole wave before, and \`after: []\`
+  on nothing. Put each piece of work in the wave where it happens and name what it waits on; never a catch-all wave.
+- A push, a release or anything else that needs the user's OK is a \`gate\`: plan it, then board_ask about it (\`about:
+  [its ref]\`), and the question is drawn on it. Work you do yourself is a \`step\`.
+- Something that waits on the world (a dependency bump once the mirror has it) is \`scheduled\`, with \`when\` in words;
+  schedule its check yourself, labelled with its title, and the board shows the next one.
+- A lane's work shows as landed once its branch is merged or it reports done; for work done outside a lane, give
+  \`landed: { sha }\`.
 - Put decisions to the user with board_ask: one question, with options, about the lanes it concerns. It doesn't block:
   the answer arrives as "Decision <id>: …". Carry on with what doesn't depend on it. Use ask_user only when you can't
   go on without the answer.

@@ -115,9 +115,11 @@ export default defineProfile({ extends: 'app:lead', prompt: 'Merge with a rebase
 ### Lead
 
 `lead` runs your work through lanes: child threads it starts (in a worktree of their own when they edit code), briefs,
-follows and lands, a few at once. Its **Board** pane (`lead-board`) shows the plan in waves, the decisions it puts to
-you (answered with a number key there), the lanes' own questions, stalls and failures, what each lane is doing, and
-their reports until you dismiss them. Lanes go without the thread tools, so they can't message each other, and land
+follows and lands, a few at once. Its **Board** pane (`lead-board`) draws the plan as a git graph: what landed on main
+above a Now line, the lanes at work branching off it and merging into what waits on them (`board_plan`'s `after`), the
+plan below, with gates (your OK) and scheduled lanes. The decisions it puts to you (answered with a number key there),
+the lanes' own questions, stalls and failures sit on their lane, with what each lane is doing and its report until you
+dismiss it. Lanes go without the thread tools, so they can't message each other, and land
 their work the way the project's AGENTS.md says.
 
 Each machine with a folder of a project may have its own lead, and the project remembers each: a Lead thread at a
