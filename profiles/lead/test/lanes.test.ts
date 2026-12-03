@@ -1,0 +1,316 @@
+// Lead's lanes, in a real daemon (./harness.ts):
+// - the watchdog and what each lane (and the lead itself) is doing;
+// - lane_start: lanes without the thread tools, never as a Lead; beyond the cap, queued and started as one finishes;
+// - lane_send: one held note per working lane, delivered when it's free, or dropped on the board;
+// - reports with the lane's worktree changes and merge, kept past the archive until dismissed or cleared.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import type { DaemonExtension, Json, ThreadInfo, Worktree } from 'superego'
+import { callTool, say } from 'superego/testing'
+import { BOARD, LANES, PANE, SETTINGS, type Board, type Lane } from '../shared.ts'
+import { git, leadTest, ticks } from './harness.ts'
+
+const t = leadTest()
+const { up, said, lanesOf, showBoard, repo } = t
+
+it('shows what a working lane is doing, and tells the lead once when it stalls', async () => {
+  // The lane sits in a bash call until let go: on the board at once, stalled after 300ms.
+  const smokeRun = t.hold('smoke')
+  await up({ tickMs: 100, stallMs: 300 }, [callTool('bash', { command: smokeRun.command }), say('Noted.'), say('Smoke done.')])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const smoke = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Smoke', prompt: 'Run the smoke' })
+  await watched.until((b) => b.activity[smoke.id]?.subject === smokeRun.command, 'what it is doing, on the board')
+  expect(watched.value.activity[smoke.id]).toMatchObject({ tool: 'bash' })
+  await watched.until((b) => Boolean(b.stalled[smoke.id]), 'the stall on the board')
+  expect(watched.value.stalled[smoke.id]).toMatchObject({ activity: { tool: 'bash', subject: smokeRun.command } })
+  const told = `[Smoke](thread:${smoke.id}) has made no progress for 1 min, in bash (\`${smokeRun.command}\`).`
+  await t.daemon!.until(async () => (await said(lead.id, told)) > 0, 'the lead told')
+  // Told as a notice that woke it: it answered.
+  await t.daemon!.until(async () => (await said(lead.id, 'Noted.')) > 0, 'the lead woken')
+  const once = await said(lead.id, told)
+  // Still stalled for a few ticks more (its turn's end one of them), not told again.
+  await t.daemon!.idle(lead.id)
+  await ticks(3)
+  expect(watched.value.stalled[smoke.id]).toBeTruthy()
+
+  // Done: off the stalled and activity lists, reported, and not told again.
+  smokeRun.release()
+  await t.daemon!.idle(smoke.id)
+  await watched.until((b) => b.reports.length === 1 && !b.stalled[smoke.id] && !b.activity[smoke.id], 'its report')
+  expect(watched.value.reports[0]).toMatchObject({ id: smoke.id, title: 'Smoke', outcome: 'done', answer: 'Smoke done.' })
+  expect(await said(lead.id, told)).toBe(once)
+}, 20_000)
+
+it("badges what a lane is at: its tool call's command, else a task of its own while it runs", async () => {
+  // Processes' live list of each thread's processes, as the board reads it: set by the test.
+  let processes!: { set(scope: string, value: Json[]): void }
+  const fake: DaemonExtension = { name: 'processes', setup(superego) { processes = superego.scopedValue<Json[]>('processes.list', []) } }
+  // The lane: a check behind a cd and env (the hold keeps it there until let go; the smoke never runs), then done.
+  const checking = t.hold('check')
+  const check = `cd . && ${checking.command} || env -u ELECTRON_RUN_AS_NODE pnpm smoke 2>&1 | tail -40`
+  await up({ tickMs: 100 }, [
+    callTool('bash', { command: check }),
+    say('Smoke started.'),
+  ], [fake])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Smoke', prompt: 'Run the smoke' })
+  await watched.until((b) => b.activity[lane.id]?.intent === 'test', "the call's intent on the board")
+  // Its command is read for that, not kept on the board.
+  expect(watched.value.activity[lane.id]).not.toHaveProperty('command')
+
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = () => [...pane.container.querySelectorAll('.lead-board__row')].find((r) => r.textContent?.includes('Smoke'))
+  const badge = () => row()?.querySelector('.lead-board__intent')
+  await t.window!.until(() => badge()?.textContent === 'Test', 'Test on its row')
+  expect(badge()!.className).toContain('lead-board__intent--test')
+  // First on the row's second line, the call itself after it.
+  const line = row()!.querySelector('.lead-board__l2')!
+  expect(line.firstElementChild).toBe(badge())
+  expect(line.querySelector('.lead-board__step')!.textContent).toBe(`bash · ${check}`)
+
+  // Done with its turn, but its build runs on as a task of its own: Build, for as long as it runs.
+  checking.release()
+  await t.daemon!.idle(lane.id)
+  await t.window!.until(() => !badge(), 'no badge once its call is over')
+  const build = { id: 'p_1', command: 'pnpm build', name: 'build', kind: 'task', state: 'running', by: { thread: lane.id }, owner: { thread: lane.id } }
+  // Not a server's (a watcher meant to stay up), nor another thread's: each a test, which would outweigh the build.
+  processes.set(lane.id, [
+    { ...build, id: 'p_2', kind: 'server', command: 'pnpm vitest' },
+    { ...build, id: 'p_3', command: 'pnpm test', by: { thread: lead.id } },
+    build,
+  ])
+  await t.window!.until(() => Boolean(badge()), 'a badge while its task runs')
+  expect(badge()!.textContent).toBe('Build')
+  expect(row()!.querySelector('.lead-board__doing')!.textContent).toBe('Buildbuild running')
+  expect(badge()!.getAttribute('title')).toBe('build: pnpm build')
+  processes.set(lane.id, [{ ...build, state: 'exited' }])
+  await t.window!.until(() => !badge(), 'gone as the task ends')
+}, 20_000)
+
+it("says on the Now line what the lead itself is at: a check on main, say; not its other calls", async () => {
+  const checking = t.hold('check')
+  const check = `${checking.command} || pnpm test`
+  await up({ tickMs: 100 }, [
+    callTool('board_plan', { waves: [{ lanes: ['Review'] }] }),
+    callTool('bash', { command: check }),
+    say('Green.'),
+  ])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  // Its run, waited out below: a wait left running would outlive the daemon.
+  const run = t.daemon!.send(lead.id, 'Check main')
+  await watched.until((b) => b.own?.intent === 'test', "the lead's check on the board")
+  const line = () => pane.find('.lead-board__now .lead-board__doing')
+  await t.window!.until(() => line()?.textContent === `Testbash · ${check}`, 'Test on the Now line')
+  checking.release()
+  await run
+  await watched.until((b) => !b.own, 'gone once it is done')
+  await t.window!.until(() => !line(), 'the Now line bare')
+}, 20_000)
+
+it('starts lanes without the thread tools, and never as a Lead: as the folder default otherwise, or the setting', async () => {
+  await up({ tickMs: 100 }, [
+    callTool('lane_start', { prompt: 'Do A', title: 'A' }), say('Started.'), say('A done.'),
+    callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('Started.'), say('B done.'),
+    callTool('lane_start', { prompt: 'Do C', title: 'C', profile: 'lead' }), say('Refused.'),
+    callTool('lane_start', { prompt: 'Do D', title: 'D' }), say('Refused again.'),
+  ])
+  // Lead is the user's default, and there's another profile of theirs.
+  mkdirSync(join(t.daemon!.dataDir, 'profiles', 'plain'), { recursive: true })
+  writeFileSync(join(t.daemon!.dataDir, 'profiles', 'plain', 'profile.ts'), "export default { description: 'Plain' }\n")
+  await t.daemon!.dispatch('settings.set', { key: 'profile.default', value: 'lead' })
+  const lead = await t.daemon!.thread('Start A', { title: 'Lead' })
+  expect(lead.profile?.name).toBe('lead')
+  expect(await t.daemon!.transcript(lead.id)).toContain('1 of 4 lanes at work.')
+  await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 1, 'A started')
+  const [a] = await lanesOf(lead.id)
+  expect(a!.profile).toBeUndefined()
+  expect(a!.without).toContain('thread-tools')
+
+  await t.daemon!.dispatch('settings.set', { key: SETTINGS.profile, value: 'plain' })
+  await t.daemon!.send(lead.id, 'Start B')
+  await t.daemon!.until(async () => (await lanesOf(lead.id)).length === 2, 'B started')
+  const b = (await lanesOf(lead.id)).find((t) => t.title === 'B')!
+  expect(b.profile?.name).toBe('plain')
+  expect(b.without).toContain('thread-tools')
+
+  // Never as a Lead, named or picked in the setting.
+  await t.daemon!.send(lead.id, 'Start C as a Lead')
+  await t.daemon!.until(async () => (await said(lead.id, 'Refused.')) > 0, 'C refused')
+  expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead is one")
+  await t.daemon!.dispatch('settings.set', { key: SETTINGS.profile, value: 'lead' })
+  await t.daemon!.send(lead.id, 'Start D')
+  await t.daemon!.until(async () => (await said(lead.id, 'Refused again.')) > 0, 'D refused')
+  expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead (Settings → Lead → Lanes run as) is one")
+  expect((await lanesOf(lead.id)).map((t) => t.title).sort()).toEqual(['A', 'B'])
+}, 20_000)
+
+it('queues lane_start beyond the cap, and starts the queued as a lane finishes', async () => {
+  const busy = t.hold('a')
+  await up({ tickMs: 100, cap: 1 }, [
+    callTool('lane_start', { prompt: 'Do A', title: 'A' }),
+    // A's first turn holds the slot while B is asked for.
+    callTool('bash', { command: busy.command }),
+    callTool('lane_start', { prompt: 'Do B', title: 'B' }),
+    say('One started, one queued.'),
+    say('A done.'),
+    // B's first turn and the lead's on the queue's notice, in either order.
+    say('Ok.'), say('Ok.'),
+  ])
+  const lead = await t.daemon!.thread('Start A and B', { title: 'Lead' })
+  const transcript = await t.daemon!.transcript(lead.id)
+  expect(transcript).toContain('Started [A]')
+  expect(transcript).toMatch(/Queued as queued-\w+: 1 of 1 lanes at work\. It starts when one finishes, and you'll be told\./)
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.queued.map((q) => q.title).join() === 'B', 'B queued on the board')
+
+  // A finishes and is archived: B starts, in the lead's folder, as its lane; the lead is told.
+  const [a] = await lanesOf(lead.id)
+  busy.release()
+  await t.daemon!.idle(a!.id)
+  await t.daemon!.dispatch('thread.archive', { thread: a!.id })
+  await t.daemon!.until(async () => (await said(lead.id, 'from the queue.')) > 0, 'the lead told of B')
+  const [b] = await lanesOf(lead.id)
+  expect(b).toMatchObject({ title: 'B', cwd: lead.cwd })
+  expect(b!.without).toContain('thread-tools')
+  expect(await t.daemon!.transcript(lead.id)).toContain(`Started [B](thread:${b!.id}) (id ${b!.id}) from the queue.`)
+  await watched.until((x) => x.queued.length === 0, 'the queue empty')
+}, 20_000)
+
+it('holds lane_sends to a working lane as one note, and delivers it once the lane is free', async () => {
+  const work = t.hold('work')
+  await up({ tickMs: 100 }, [
+    // The lane: in bash until let go.
+    callTool('bash', { command: work.command }),
+    // The lead: two sends while it works.
+    callTool('lane_send', { thread: '10', text: 'First note' }),
+    callTool('lane_send', { thread: '10', text: 'Second note' }),
+    say('Sent both.'),
+    // The lane: its first turn done, then the note.
+    say('First pass done.'),
+    say('Handled both at once.'),
+  ])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Ziplines', prompt: 'Start work' })
+  expect(lane.id).toBe('10')
+  await watched.until((b) => b.activity[lane.id]?.subject === work.command, 'the lane in bash')
+
+  await t.daemon!.send(lead.id, 'Nudge twice')
+  await watched.until((b) => b.held[lane.id]?.count === 2, 'two notes in one held note')
+  expect(watched.value.held[lane.id]!.text).toContain('First note')
+  expect(watched.value.held[lane.id]!.text).toContain('Second note')
+  expect(await t.daemon!.transcript(lead.id)).toContain('Added to the held note (2 in it)')
+  // Held for as long as the lane works.
+  await ticks(2)
+  expect(watched.value.held[lane.id]?.count).toBe(2)
+
+  work.release()
+  await watched.until((b) => !b.held[lane.id], 'the note delivered')
+  await t.daemon!.until(async () => (await t.daemon!.transcript(lane.id)).includes('Handled both at once.'), 'the lane answered it', 10_000)
+  expect(await said(lane.id, 'From [Lead]')).toBe(1)
+  expect(await t.daemon!.transcript(lane.id)).toContain('First note')
+  expect(await t.daemon!.transcript(lane.id)).toContain('Second note')
+}, 25_000)
+
+it('drops a held note from the board before it is delivered', async () => {
+  const work = t.hold('work')
+  await up({ tickMs: 100 }, [
+    callTool('bash', { command: work.command }),
+    callTool('lane_send', { thread: '10', text: 'Stale reminder' }),
+    say('Held.'),
+    say('Finished clean.'),
+  ])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Ziplines', prompt: 'Start slow' })
+  await watched.until((b) => Boolean(b.activity[lane.id]), 'the lane working')
+
+  await t.daemon!.send(lead.id, 'Queue note')
+  await watched.until((b) => b.held[lane.id]?.count === 1, 'the note held')
+
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  await t.window!.until(() => pane.text().includes('1 note held'), 'the held note on the board')
+  await pane.click('button[title="Drop held note (c)"]')
+  await watched.until((b) => !b.held[lane.id], 'the note dropped')
+
+  // Free, and reported on the tick that would have delivered it, after its held notes.
+  work.release()
+  await t.daemon!.idle(lane.id)
+  await watched.until((b) => b.reports.some((r) => r.id === lane.id), 'its report')
+  expect(await said(lane.id, 'Stale reminder')).toBe(0)
+}, 25_000)
+
+it("reports a lane with its worktree's changes and merge, keeps it past the archive, and drops it when dismissed", async () => {
+  const root = repo()
+  await up({ tickMs: 100 }, [say('Did the lane.\nAll green.')])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead', cwd: root })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Lane', cwd: root, options: { worktrees: true } })
+  const tree = (await t.daemon!.facts(lane)).worktrees as Worktree
+  writeFileSync(join(tree.path, 'a.txt'), 'one\nTWO\nthree\n')
+  writeFileSync(join(tree.path, 'b.txt'), 'b\n')
+  git(tree.path, 'add', '.')
+  git(tree.path, 'commit', '-qm', 'lane')
+
+  await watched.until((b) => b.changes[lane.id]?.added === 3, 'its changes')
+  expect(watched.value.changes[lane.id]).toMatchObject({ added: 3, removed: 1 })
+  expect(watched.value.reports).toEqual([])
+
+  writeFileSync(join(root, 'c.txt'), 'c\n')
+  git(root, 'add', '.')
+  git(root, 'commit', '-qm', 'c')
+  git(tree.path, 'rebase', '-q', 'main')
+  git(root, 'merge', '-q', '--ff-only', tree.branch)
+  await t.daemon!.send(lane.id, 'Finish it')
+  await watched.until((b) => b.reports.length === 1, 'its report')
+  expect(watched.value.reports[0]).toMatchObject({
+    id: lane.id, title: 'Lane', outcome: 'done', answer: 'Did the lane.\nAll green.', branch: tree.branch, work: true, merged: true,
+    changes: { added: 3, removed: 1, files: [{ path: 'a.txt', added: 2, removed: 1 }, { path: 'b.txt', added: 1, removed: 0 }] },
+  })
+
+  await t.daemon!.dispatch('thread.archive', { thread: lane.id })
+  await watched.until((b) => !b.changes[lane.id], 'its changes gone with it')
+  expect(watched.value.reports).toHaveLength(1)
+  expect(await t.daemon!.call<Lane[]>(LANES, { id: lead.id })).toEqual([{ id: lane.id, answer: null, work: true, merged: true }])
+
+  // Landed, on main above Now, with what it changed; space shows what it said.
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = () => pane.find(`[data-key="lane:${lane.id}"]`)
+  await t.window!.until(() => row()?.textContent?.includes('landed') ?? false, 'the lane landed on the board')
+  expect(row()!.textContent).toContain('Lane')
+  expect(row()!.textContent).toContain('2 files')
+  expect(row()!.compareDocumentPosition(pane.find('.lead-board__now')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(row()!.querySelector('.lead-board__mark--landed')).toBeTruthy()
+  pane.find('.lead-board')!.focus()
+  await t.window!.key(' ')
+  await t.window!.until(() => pane.text().includes('Did the lane.'), 'what it said, opened')
+  await pane.click('button[aria-label="Dismiss"]')
+  await watched.until((b) => b.reports.length === 0, 'dismissed')
+  await t.window!.until(() => pane.text().includes('No lanes yet.'), 'the board empty')
+  await ticks(3)
+  expect(watched.value.reports).toEqual([])
+}, 30_000)
+
+it('takes a later report over an earlier one, and dismisses all at once', async () => {
+  await up({ tickMs: 100 }, 'echo')
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const one = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'One', prompt: 'First from one' })
+  await t.daemon!.idle(one.id)
+  const two = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Two', prompt: 'From two' })
+  await t.daemon!.idle(two.id)
+  await watched.until((b) => b.reports.length === 2, 'both reported')
+  expect(watched.value.reports.map((r) => [r.title, r.answer]).sort()).toEqual([['One', 'echo: First from one'], ['Two', 'echo: From two']])
+  await t.daemon!.send(one.id, 'Then from one')
+  await watched.until((b) => b.reports[0]?.answer === 'echo: Then from one', 'the later report')
+  expect(watched.value.reports.map((r) => [r.title, r.answer])).toEqual([['One', 'echo: Then from one'], ['Two', 'echo: From two']])
+  await t.daemon!.dispatch('lead.dismiss', { id: lead.id })
+  await watched.until((b) => b.reports.length === 0, 'all dismissed')
+  await ticks(3)
+  expect(watched.value.reports).toEqual([])
+})

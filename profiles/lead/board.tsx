@@ -35,6 +35,14 @@ import { MAIN_X, RING, TRACK, wiresOf, type Placed } from './metro.ts'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
 const UNDO_MS = 3_000
+/** Runs `send` once `ms` are up, unless the function it answers is called first (the answer taken back, or sent sooner). */
+export type Later = (send: () => void, ms: number) => () => void
+const later: Later = (send, ms) => {
+  const t = setTimeout(send, ms)
+  return () => clearTimeout(t)
+}
+/** The board's own: when a picked answer goes (`later`: a test's, to say when its time is up). */
+export type BoardOptions = { later?: Later }
 
 const ago = (ms: number) => ms < 60_000 ? 'now' : ms < 3_600_000 ? `${Math.floor(ms / 60_000)}m` : `${Math.floor(ms / 3_600_000)}h ${Math.floor((ms % 3_600_000) / 60_000)}m`
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -210,7 +218,7 @@ function drawWires(list: HTMLElement, svg: SVGSVGElement, edges: Parameters<type
   }))
 }
 
-function BoardPane({ machine, thread }: PaneProps) {
+function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const dispatch = useDispatch()
   const { select } = useSelection()
   const all = useThreads(machine.id)
@@ -269,8 +277,10 @@ function BoardPane({ machine, thread }: PaneProps) {
   const [, tick] = useState(0)
   useEffect(() => {
     if (!pending) return
-    const t = setInterval(() => { if (Date.now() >= pending.until) flush(pending); else tick((n) => n + 1) }, 200)
-    return () => clearInterval(t)
+    const cancel = later(() => flush(pending), pending.until - Date.now())
+    // Its countdown, kept current.
+    const t = setInterval(() => tick((n) => n + 1), 200)
+    return () => { cancel(); clearInterval(t) }
   }, [pending])
   useEffect(() => () => flush(pendingRef.current), [])
 
@@ -855,198 +865,203 @@ function BoardPane({ machine, thread }: PaneProps) {
   )
 }
 
-export default defineUiExtension({
-  ...about,
-  setup(superego) {
-    superego.pane(PANE, { title: 'Board', component: BoardPane, menu: true })
+export function leadBoard(options: BoardOptions = {}) {
+  const pane = (props: PaneProps) => <BoardPane {...props} later={options.later ?? later} />
+  return defineUiExtension({
+    ...about,
+    setup(superego) {
+      superego.pane(PANE, { title: 'Board', component: pane, menu: true })
 
-    // What the board asks, offered by @ in the lead's message box (the board's Mention puts one there): a decision, or a
-    // lane's question, which links to the lane.
-    const questions = async ({ machine, thread }: { machine: MachineEntry; thread?: ThreadInfo }, kind: Question['kind']) =>
-      thread && has(machine, 'ext:lead')
-        ? (await call<Question[]>(machine.id, QUESTIONS, { id: thread.id })).filter((q) => q.kind === kind).map(({ id, label, detail }) => ({ id, label, ...(detail ? { detail } : {}) }))
-        : []
-    superego.composer.mention({ kind: MENTION.decision, title: 'Decisions on the board', list: (where) => questions(where, MENTION.decision), href: false })
-    superego.composer.mention({ kind: MENTION.laneAsk, title: "Lanes' questions", list: (where) => questions(where, MENTION.laneAsk), href: (id) => `thread:${id}` })
+      // What the board asks, offered by @ in the lead's message box (the board's Mention puts one there): a decision, or a
+      // lane's question, which links to the lane.
+      const questions = async ({ machine, thread }: { machine: MachineEntry; thread?: ThreadInfo }, kind: Question['kind']) =>
+        thread && has(machine, 'ext:lead')
+          ? (await call<Question[]>(machine.id, QUESTIONS, { id: thread.id })).filter((q) => q.kind === kind).map(({ id, label, detail }) => ({ id, label, ...(detail ? { detail } : {}) }))
+          : []
+      superego.composer.mention({ kind: MENTION.decision, title: 'Decisions on the board', list: (where) => questions(where, MENTION.decision), href: false })
+      superego.composer.mention({ kind: MENTION.laneAsk, title: "Lanes' questions", list: (where) => questions(where, MENTION.laneAsk), href: (id) => `thread:${id}` })
 
-    const threadArg = (args: Record<string, unknown>) => typeof args.thread === 'string' ? args.thread : undefined
-    const titleArg = (args: Record<string, unknown>) => typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined
-    const refSubject = (call: Parameters<NonNullable<ToolRow['subject']>>[0]) => {
-      const id = threadArg(call.call.arguments)
-      return id ? <ThreadRef machine={call.machine.id} id={id} /> : undefined
-    }
-
-    superego.tool('lane_start', {
-      icon: ArrowElbowDownRightIcon,
-      verbs: ['Started lane', 'Starting lane', 'Start lane failed'],
-      verb: (c) => c.result?.text.startsWith('Queued as ') ? 'Queued lane' : undefined,
-      subject: (c) => titleArg(c.call.arguments) ?? 'lane',
-      phrase: (n) => `started ${n} ${n === 1 ? 'lane' : 'lanes'}`,
-      weight: 2,
-    })
-    superego.tool('lane_send', {
-      icon: ChatTextIcon,
-      verbs: ['Sent to lane', 'Sending to lane', 'Send to lane failed'],
-      verb: (c) => /(Held your note|Added to the held note|Replaced the held note)/.test(c.result?.text ?? '') ? 'Held note for' : undefined,
-      subject: refSubject,
-      phrase: (n) => `messaged ${n} ${n === 1 ? 'lane' : 'lanes'}`,
-      weight: 2,
-    })
-    superego.tool('lane_drop_note', {
-      icon: XIcon,
-      verbs: ['Dropped note for', 'Dropping note for', 'Drop note failed'],
-      subject: refSubject,
-      phrase: (n) => `dropped ${n} ${n === 1 ? 'note' : 'notes'}`,
-    })
-    superego.tool('lane_read', {
-      icon: ChatsIcon,
-      verbs: ['Read lane', 'Reading lane', 'Read lane failed'],
-      subject: refSubject,
-      phrase: (n) => `read ${n} ${n === 1 ? 'lane' : 'lanes'}`,
-      weight: 1,
-    })
-    superego.tool('lane_list', {
-      icon: ChatsIcon,
-      verbs: ['Listed lanes', 'Listing lanes', 'List lanes failed'],
-      subject: () => null,
-      phrase: () => 'checked lanes',
-      weight: 1,
-    })
-    superego.tool('lane_archive', {
-      icon: ArchiveIcon,
-      verbs: ['Archived lane', 'Archiving lane', 'Archive lane failed'],
-      subject: refSubject,
-      phrase: (n) => `archived ${n} ${n === 1 ? 'lane' : 'lanes'}`,
-      weight: 1,
-    })
-
-    // Metro's measurements are b2's: rows padded 78px for a gutter of five tracks 13px apart (wider for more, `--gutter`), nodes 14px on their
-    // track's centre 7px into a row, every rail 2px. A node knocks the rails out only as far as its glyph's ring (`--r`),
-    // in its row's wash, so a rail meets the ring itself with no halo.
-    const css = `
-      .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; --ask-wash: light-dark(#e4780012, #ff923014); }
-      .lead-board__body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 22px; line-height: 1.4; container-type: inline-size; }
-      .lead-board kbd { font: 11px var(--superego-mono); min-width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0 3px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
-      .lead-board__needing { color: var(--superego-status-blocked-text); }
-      .lead-board__plan { margin-bottom: 2px; }
-      .lead-board__programme { font-weight: 600; font-size: 13.5px; }
-      .lead-board__summary { color: var(--superego-muted); margin-top: 2px; }
-      .lead-board__needs { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 2px; font-size: var(--superego-text-sm); }
-      .lead-board__needs button { all: unset; display: inline-flex; gap: 5px; align-items: center; color: var(--superego-status-blocked-text); cursor: pointer; }
-      .lead-board__needs button:hover span { text-decoration: underline; }
-      .lead-board__hint { color: var(--superego-status-blocked-text); }
-
-      .lead-board__metro { position: relative; margin-top: 12px; }
-      .lead-board__wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
-      .lead-board__wire { fill: none; stroke-width: 2; stroke-linecap: butt; stroke-linejoin: round; }
-      .lead-board__wire.is-past { stroke: var(--superego-faint); opacity: .45; stroke-linecap: round; }
-      .lead-board__wire.is-live { stroke: var(--superego-status-working); stroke-linecap: round; }
-      .lead-board__wire.is-ask { stroke: var(--superego-status-blocked); stroke-linecap: round; }
-      .lead-board__wire.is-next { stroke: var(--superego-faint); opacity: .55; }
-      .lead-board__wire.is-soft { stroke: var(--superego-faint); opacity: .55; stroke-linecap: round; }
-      .lead-board__wire.is-rule { stroke: var(--superego-accent); stroke-width: 1; opacity: .7; }
-
-      .lead-board__row { position: relative; padding: 5px 0 6px var(--gutter, 78px); min-height: 30px; border-radius: 6px; }
-      .lead-board__row.is-loose { padding-left: 8px; margin-bottom: 4px; }
-      .lead-board__row.is-ask { background: var(--ask-wash); }
-      .lead-board__row.is-cursor { background: var(--superego-hover); }
-      .lead-board:focus-within .lead-board__row.is-cursor { background: var(--superego-selected); }
-      .lead-board__row.is-ask.is-cursor { background: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
-      .lead-board__row > *:not(.lead-board__dot), .lead-board__now > *:not(.lead-board__dot) { position: relative; z-index: 2; }
-      .lead-board__dot { position: absolute; top: 7px; width: 14px; height: 14px; font-size: 14px; display: grid; place-items: center; z-index: 3; --wash: transparent;
-        background: radial-gradient(circle, var(--wash) var(--r), transparent calc(var(--r) + .01px)), radial-gradient(circle, var(--superego-bg) var(--r), transparent calc(var(--r) + .01px)); }
-      .lead-board__dot > .superego-status { display: block; }
-      .lead-board__row.is-ask .lead-board__dot { --wash: var(--ask-wash); }
-      .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-hover); }
-      .lead-board:focus-within .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-selected); }
-      .lead-board__row.is-ask.is-cursor .lead-board__dot { --wash: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
-      .lead-board .lead-board__mark--landed { color: var(--superego-status-success); }
-      .lead-board .lead-board__mark--ready { color: var(--superego-accent); }
-      .lead-board .lead-board__mark--planned, .lead-board .lead-board__mark--more, .lead-board .lead-board__mark--dropped { color: var(--superego-faint); }
-      .lead-board .lead-board__mark--gate, .lead-board .lead-board__mark--archived { color: var(--superego-faint); }
-      .lead-board .lead-board__mark--done { color: var(--superego-muted); }
-      .lead-board .lead-board__mark--decided { color: var(--superego-muted); }
-      .lead-board__clock { color: var(--superego-muted); }
-
-      .lead-board__l1 { display: flex; gap: 8px; align-items: center; min-width: 0; min-height: 20px; }
-      .lead-board__l2 { font-size: var(--superego-text-sm); color: var(--superego-muted); display: flex; gap: 8px; align-items: center; min-width: 0; margin-top: 1px; }
-      .lead-board__l2 > span:not(.lead-board__intent) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .lead-board__l2 .lead-board__clock { font-size: 14px; }
-      .lead-board__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
-      .lead-board__title.is-link { color: var(--superego-link); cursor: pointer; }
-      .lead-board__title.is-missing { color: var(--superego-faint); }
-      .lead-board__row.is-past .lead-board__title:not(.is-link), .lead-board__row.is-plan .lead-board__title:not(.is-link) { color: var(--superego-muted); }
-      .lead-board__row.is-live .lead-board__title, .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
-      .lead-board__wave { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); width: 36px; flex: none; text-align: right; }
-      .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
-      .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }
-      .lead-board__chip.is-error { color: var(--superego-status-error-text); }
-      .lead-board__chip.is-now { background: var(--superego-accent); color: var(--superego-accent-text, #fff); font-weight: 600; padding: 0 7px; }
-      .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-      .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
-      .lead-board__l1 .lead-board__stat { flex: none; }
-      .lead-board__decided { color: var(--superego-faint); }
-      .lead-board__decided b { color: var(--superego-muted); font-weight: 500; }
-      .lead-board__said { margin-top: 1px; font-size: var(--superego-text-sm); color: var(--superego-faint); min-width: 0; }
-      .lead-board__said .md { line-height: 1.45; }
-      .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
-      .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }
-      .lead-board__now { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding-left: var(--gutter, 78px); margin: 2px 0; }
-      .lead-board__now .lead-board__dot { top: 8px; }
-      .lead-board__nowline { margin: 0; padding-right: 6px; background: var(--superego-bg); }
-
-      .lead-board__doing { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
-      .lead-board__doing.is-stalled .lead-board__step { color: var(--superego-status-blocked-text); }
-      .lead-board__step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--superego-mono); font-size: 11.5px; }
-      /* What a lane is at: Test, Build, Install and Land calm, Push and Deploy a little louder (Metro's chip: 11px, 17px high). */
-      .lead-board__intent { --intent: var(--superego-muted); flex: none; font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; white-space: nowrap;
-        color: color-mix(in oklab, var(--intent) 85%, var(--superego-text)); background: color-mix(in oklab, var(--intent) 12%, transparent); }
-      .lead-board__intent--test, .lead-board__intent--build, .lead-board__intent--install { background: var(--superego-code-chip); color: var(--superego-muted); }
-      .lead-board__intent--land { --intent: var(--superego-status-success); }
-      .lead-board__intent--push { --intent: var(--superego-link); font-weight: 600; }
-      .lead-board__intent--deploy { --intent: light-dark(#7c3aed, #a78bfa); font-weight: 600; background: color-mix(in oklab, var(--intent) 16%, transparent); }
-
-      .lead-board__q { margin-top: 2px; }
-      .lead-board__context { margin-left: 8px; vertical-align: 1px; user-select: none; }
-      .lead-board__mention { margin-left: 4px; vertical-align: 1px; user-select: none; }
-      .lead-board__options button.lead-board__other .lead-board__label { color: var(--superego-muted); }
-      .lead-board__aside { color: var(--superego-faint); }
-      .lead-board__about { flex: 1; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
-      .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; }
-      .lead-board__options.is-inline { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
-      .lead-board__options button { all: unset; display: flex; align-items: baseline; gap: 7px; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; cursor: default; }
-      .lead-board__options button:hover { background: var(--superego-hover); }
-      .lead-board__options button.is-picked { background: color-mix(in oklab, var(--superego-accent) 14%, transparent); }
-      .lead-board__options button.is-picked kbd { background: var(--superego-accent); color: var(--superego-accent-text); }
-      .lead-board__label { flex: none; white-space: nowrap; }
-      .lead-board__desc { min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
-      .lead-board__sending { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-accent); display: flex; gap: 6px; align-items: center; }
-      .lead-board__failed { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
-      .lead-board__reply { margin-top: 6px; width: 100%; }
-      .lead-board__row.is-answered { padding-left: 8px; opacity: .6; }
-      .lead-board .superego-status.lead-board__answered { color: var(--superego-faint); }
-      .lead-board__sechead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding-left: 8px; margin-top: var(--superego-space-4); }
-      .lead-board__sectitle { flex: 1; font-weight: 600; color: var(--superego-muted); }
-      .lead-board__chev { width: 12px; color: var(--superego-faint); font-size: var(--superego-text-sm); transition: transform .15s ease; }
-      .lead-board__chev.is-open { transform: rotate(90deg); }
-      .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-link); white-space: nowrap; flex: none; }
-      .lead-board__inlinebtn { all: unset; flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
-      .lead-board__inlinebtn:hover { background: var(--superego-hover); color: var(--superego-text); }
-      .lead-board__inspect { margin: 6px 0 2px; padding: 6px 8px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-sm); display: flex; flex-direction: column; gap: 6px; }
-      .lead-board__heldhead { font-weight: 600; color: var(--superego-accent); margin-bottom: 2px; }
-      .lead-board__files { display: flex; flex-direction: column; gap: 2px; }
-      .lead-board__file { display: flex; justify-content: space-between; gap: 12px; color: var(--superego-muted); font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
-      .lead-board__help { position: absolute; inset: 0; z-index: 4; background: color-mix(in oklab, var(--superego-bg) 92%, transparent); backdrop-filter: blur(6px); padding: var(--superego-space-6); }
-      .lead-board__help td { padding: 4px 18px 4px 0; vertical-align: top; }
-      .lead-board__help td:first-child { white-space: nowrap; display: flex; gap: 4px; }
-      /* Maximized: a lane's live line beside its title, in a second column. */
-      @container (min-width: 820px) {
-        .lead-board__metro > .lead-board__row:not(.is-ask) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-content: start; }
-        .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__l1 { grid-column: 1; }
-        .lead-board__metro > .lead-board__row:not(.is-ask) > :not(.lead-board__l1):not(.lead-board__dot) { grid-column: 2; margin-top: 0; min-height: 20px; }
-        .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__inspect, .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__commits { grid-column: 1 / -1; }
+      const threadArg = (args: Record<string, unknown>) => typeof args.thread === 'string' ? args.thread : undefined
+      const titleArg = (args: Record<string, unknown>) => typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined
+      const refSubject = (call: Parameters<NonNullable<ToolRow['subject']>>[0]) => {
+        const id = threadArg(call.call.arguments)
+        return id ? <ThreadRef machine={call.machine.id} id={id} /> : undefined
       }
-    `
-    superego.style(css)
-  },
-})
+
+      superego.tool('lane_start', {
+        icon: ArrowElbowDownRightIcon,
+        verbs: ['Started lane', 'Starting lane', 'Start lane failed'],
+        verb: (c) => c.result?.text.startsWith('Queued as ') ? 'Queued lane' : undefined,
+        subject: (c) => titleArg(c.call.arguments) ?? 'lane',
+        phrase: (n) => `started ${n} ${n === 1 ? 'lane' : 'lanes'}`,
+        weight: 2,
+      })
+      superego.tool('lane_send', {
+        icon: ChatTextIcon,
+        verbs: ['Sent to lane', 'Sending to lane', 'Send to lane failed'],
+        verb: (c) => /(Held your note|Added to the held note|Replaced the held note)/.test(c.result?.text ?? '') ? 'Held note for' : undefined,
+        subject: refSubject,
+        phrase: (n) => `messaged ${n} ${n === 1 ? 'lane' : 'lanes'}`,
+        weight: 2,
+      })
+      superego.tool('lane_drop_note', {
+        icon: XIcon,
+        verbs: ['Dropped note for', 'Dropping note for', 'Drop note failed'],
+        subject: refSubject,
+        phrase: (n) => `dropped ${n} ${n === 1 ? 'note' : 'notes'}`,
+      })
+      superego.tool('lane_read', {
+        icon: ChatsIcon,
+        verbs: ['Read lane', 'Reading lane', 'Read lane failed'],
+        subject: refSubject,
+        phrase: (n) => `read ${n} ${n === 1 ? 'lane' : 'lanes'}`,
+        weight: 1,
+      })
+      superego.tool('lane_list', {
+        icon: ChatsIcon,
+        verbs: ['Listed lanes', 'Listing lanes', 'List lanes failed'],
+        subject: () => null,
+        phrase: () => 'checked lanes',
+        weight: 1,
+      })
+      superego.tool('lane_archive', {
+        icon: ArchiveIcon,
+        verbs: ['Archived lane', 'Archiving lane', 'Archive lane failed'],
+        subject: refSubject,
+        phrase: (n) => `archived ${n} ${n === 1 ? 'lane' : 'lanes'}`,
+        weight: 1,
+      })
+
+      // Metro's measurements are b2's: rows padded 78px for a gutter of five tracks 13px apart (wider for more, `--gutter`), nodes 14px on their
+      // track's centre 7px into a row, every rail 2px. A node knocks the rails out only as far as its glyph's ring (`--r`),
+      // in its row's wash, so a rail meets the ring itself with no halo.
+      const css = `
+        .lead-board { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; outline: none; --ask-wash: light-dark(#e4780012, #ff923014); }
+        .lead-board__body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 22px; line-height: 1.4; container-type: inline-size; }
+        .lead-board kbd { font: 11px var(--superego-mono); min-width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0 3px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); }
+        .lead-board__needing { color: var(--superego-status-blocked-text); }
+        .lead-board__plan { margin-bottom: 2px; }
+        .lead-board__programme { font-weight: 600; font-size: 13.5px; }
+        .lead-board__summary { color: var(--superego-muted); margin-top: 2px; }
+        .lead-board__needs { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 2px; font-size: var(--superego-text-sm); }
+        .lead-board__needs button { all: unset; display: inline-flex; gap: 5px; align-items: center; color: var(--superego-status-blocked-text); cursor: pointer; }
+        .lead-board__needs button:hover span { text-decoration: underline; }
+        .lead-board__hint { color: var(--superego-status-blocked-text); }
+
+        .lead-board__metro { position: relative; margin-top: 12px; }
+        .lead-board__wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
+        .lead-board__wire { fill: none; stroke-width: 2; stroke-linecap: butt; stroke-linejoin: round; }
+        .lead-board__wire.is-past { stroke: var(--superego-faint); opacity: .45; stroke-linecap: round; }
+        .lead-board__wire.is-live { stroke: var(--superego-status-working); stroke-linecap: round; }
+        .lead-board__wire.is-ask { stroke: var(--superego-status-blocked); stroke-linecap: round; }
+        .lead-board__wire.is-next { stroke: var(--superego-faint); opacity: .55; }
+        .lead-board__wire.is-soft { stroke: var(--superego-faint); opacity: .55; stroke-linecap: round; }
+        .lead-board__wire.is-rule { stroke: var(--superego-accent); stroke-width: 1; opacity: .7; }
+
+        .lead-board__row { position: relative; padding: 5px 0 6px var(--gutter, 78px); min-height: 30px; border-radius: 6px; }
+        .lead-board__row.is-loose { padding-left: 8px; margin-bottom: 4px; }
+        .lead-board__row.is-ask { background: var(--ask-wash); }
+        .lead-board__row.is-cursor { background: var(--superego-hover); }
+        .lead-board:focus-within .lead-board__row.is-cursor { background: var(--superego-selected); }
+        .lead-board__row.is-ask.is-cursor { background: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
+        .lead-board__row > *:not(.lead-board__dot), .lead-board__now > *:not(.lead-board__dot) { position: relative; z-index: 2; }
+        .lead-board__dot { position: absolute; top: 7px; width: 14px; height: 14px; font-size: 14px; display: grid; place-items: center; z-index: 3; --wash: transparent;
+          background: radial-gradient(circle, var(--wash) var(--r), transparent calc(var(--r) + .01px)), radial-gradient(circle, var(--superego-bg) var(--r), transparent calc(var(--r) + .01px)); }
+        .lead-board__dot > .superego-status { display: block; }
+        .lead-board__row.is-ask .lead-board__dot { --wash: var(--ask-wash); }
+        .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-hover); }
+        .lead-board:focus-within .lead-board__row.is-cursor .lead-board__dot { --wash: var(--superego-selected); }
+        .lead-board__row.is-ask.is-cursor .lead-board__dot { --wash: color-mix(in srgb, var(--ask-wash), var(--superego-selected)); }
+        .lead-board .lead-board__mark--landed { color: var(--superego-status-success); }
+        .lead-board .lead-board__mark--ready { color: var(--superego-accent); }
+        .lead-board .lead-board__mark--planned, .lead-board .lead-board__mark--more, .lead-board .lead-board__mark--dropped { color: var(--superego-faint); }
+        .lead-board .lead-board__mark--gate, .lead-board .lead-board__mark--archived { color: var(--superego-faint); }
+        .lead-board .lead-board__mark--done { color: var(--superego-muted); }
+        .lead-board .lead-board__mark--decided { color: var(--superego-muted); }
+        .lead-board__clock { color: var(--superego-muted); }
+
+        .lead-board__l1 { display: flex; gap: 8px; align-items: center; min-width: 0; min-height: 20px; }
+        .lead-board__l2 { font-size: var(--superego-text-sm); color: var(--superego-muted); display: flex; gap: 8px; align-items: center; min-width: 0; margin-top: 1px; }
+        .lead-board__l2 > span:not(.lead-board__intent) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lead-board__l2 .lead-board__clock { font-size: 14px; }
+        .lead-board__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+        .lead-board__title.is-link { color: var(--superego-link); cursor: pointer; }
+        .lead-board__title.is-missing { color: var(--superego-faint); }
+        .lead-board__row.is-past .lead-board__title:not(.is-link), .lead-board__row.is-plan .lead-board__title:not(.is-link) { color: var(--superego-muted); }
+        .lead-board__row.is-live .lead-board__title, .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
+        .lead-board__wave { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); width: 36px; flex: none; text-align: right; }
+        .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
+        .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }
+        .lead-board__chip.is-error { color: var(--superego-status-error-text); }
+        .lead-board__chip.is-now { background: var(--superego-accent); color: var(--superego-accent-text, #fff); font-weight: 600; padding: 0 7px; }
+        .lead-board__sha { flex: none; font-family: var(--superego-mono); font-size: 11px; color: var(--superego-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        .lead-board__meta, .lead-board__ago, .lead-board__stat { color: var(--superego-faint); font-size: var(--superego-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .lead-board__l1 .lead-board__stat { flex: none; }
+        .lead-board__decided { color: var(--superego-faint); }
+        .lead-board__decided b { color: var(--superego-muted); font-weight: 500; }
+        .lead-board__said { margin-top: 1px; font-size: var(--superego-text-sm); color: var(--superego-faint); min-width: 0; }
+        .lead-board__said .md { line-height: 1.45; }
+        .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
+        .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }
+        .lead-board__now { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding-left: var(--gutter, 78px); margin: 2px 0; }
+        .lead-board__now .lead-board__dot { top: 8px; }
+        .lead-board__nowline { margin: 0; padding-right: 6px; background: var(--superego-bg); }
+
+        .lead-board__doing { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+        .lead-board__doing.is-stalled .lead-board__step { color: var(--superego-status-blocked-text); }
+        .lead-board__step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--superego-mono); font-size: 11.5px; }
+        /* What a lane is at: Test, Build, Install and Land calm, Push and Deploy a little louder (Metro's chip: 11px, 17px high). */
+        .lead-board__intent { --intent: var(--superego-muted); flex: none; font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; white-space: nowrap;
+          color: color-mix(in oklab, var(--intent) 85%, var(--superego-text)); background: color-mix(in oklab, var(--intent) 12%, transparent); }
+        .lead-board__intent--test, .lead-board__intent--build, .lead-board__intent--install { background: var(--superego-code-chip); color: var(--superego-muted); }
+        .lead-board__intent--land { --intent: var(--superego-status-success); }
+        .lead-board__intent--push { --intent: var(--superego-link); font-weight: 600; }
+        .lead-board__intent--deploy { --intent: light-dark(#7c3aed, #a78bfa); font-weight: 600; background: color-mix(in oklab, var(--intent) 16%, transparent); }
+
+        .lead-board__q { margin-top: 2px; }
+        .lead-board__context { margin-left: 8px; vertical-align: 1px; user-select: none; }
+        .lead-board__mention { margin-left: 4px; vertical-align: 1px; user-select: none; }
+        .lead-board__options button.lead-board__other .lead-board__label { color: var(--superego-muted); }
+        .lead-board__aside { color: var(--superego-faint); }
+        .lead-board__about { flex: 1; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+        .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; }
+        .lead-board__options.is-inline { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+        .lead-board__options button { all: unset; display: flex; align-items: baseline; gap: 7px; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; cursor: default; }
+        .lead-board__options button:hover { background: var(--superego-hover); }
+        .lead-board__options button.is-picked { background: color-mix(in oklab, var(--superego-accent) 14%, transparent); }
+        .lead-board__options button.is-picked kbd { background: var(--superego-accent); color: var(--superego-accent-text); }
+        .lead-board__label { flex: none; white-space: nowrap; }
+        .lead-board__desc { min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+        .lead-board__sending { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-accent); display: flex; gap: 6px; align-items: center; }
+        .lead-board__failed { margin-top: 6px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
+        .lead-board__reply { margin-top: 6px; width: 100%; }
+        .lead-board__row.is-answered { padding-left: 8px; opacity: .6; }
+        .lead-board .superego-status.lead-board__answered { color: var(--superego-faint); }
+        .lead-board__sechead { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding-left: 8px; margin-top: var(--superego-space-4); }
+        .lead-board__sectitle { flex: 1; font-weight: 600; color: var(--superego-muted); }
+        .lead-board__chev { width: 12px; color: var(--superego-faint); font-size: var(--superego-text-sm); transition: transform .15s ease; }
+        .lead-board__chev.is-open { transform: rotate(90deg); }
+        .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-link); white-space: nowrap; flex: none; }
+        .lead-board__inlinebtn { all: unset; flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
+        .lead-board__inlinebtn:hover { background: var(--superego-hover); color: var(--superego-text); }
+        .lead-board__inspect { margin: 6px 0 2px; padding: 6px 8px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-sm); display: flex; flex-direction: column; gap: 6px; }
+        .lead-board__heldhead { font-weight: 600; color: var(--superego-accent); margin-bottom: 2px; }
+        .lead-board__files { display: flex; flex-direction: column; gap: 2px; }
+        .lead-board__file { display: flex; justify-content: space-between; gap: 12px; color: var(--superego-muted); font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
+        .lead-board__help { position: absolute; inset: 0; z-index: 4; background: color-mix(in oklab, var(--superego-bg) 92%, transparent); backdrop-filter: blur(6px); padding: var(--superego-space-6); }
+        .lead-board__help td { padding: 4px 18px 4px 0; vertical-align: top; }
+        .lead-board__help td:first-child { white-space: nowrap; display: flex; gap: 4px; }
+        /* Maximized: a lane's live line beside its title, in a second column. */
+        @container (min-width: 820px) {
+          .lead-board__metro > .lead-board__row:not(.is-ask) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-content: start; }
+          .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__l1 { grid-column: 1; }
+          .lead-board__metro > .lead-board__row:not(.is-ask) > :not(.lead-board__l1):not(.lead-board__dot) { grid-column: 2; margin-top: 0; min-height: 20px; }
+          .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__inspect, .lead-board__metro > .lead-board__row:not(.is-ask) > .lead-board__commits { grid-column: 1 / -1; }
+        }
+      `
+      superego.style(css)
+    },
+  })
+}
+
+export default leadBoard()

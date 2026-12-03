@@ -1,0 +1,136 @@
+// Lead in a real daemon (superego/testing's), on short timers, with the bundled worktrees, agent-ui and thread-tools,
+// and its board in a window: what the lead's test files share. Nothing here waits in real time: a lane holds its bash
+// call until the test lets it go (`hold`), and a picked answer goes when the test says the undo's time is up (`undo`).
+// The bundled extensions come from this repository's workspace (profiles/package.json): a copy of this folder elsewhere
+// runs the profile, but not these tests.
+import { execFileSync } from 'node:child_process'
+import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect } from 'vitest'
+import type { ThreadInfo } from 'superego'
+import { mountUi, testDaemon, type TestDaemon, type TestWindow } from 'superego/testing'
+// The bundled extensions Lead works with, as the app sets them up.
+import worktrees from '@superego/worktrees/daemon'
+import agentUi from '@superego/agent-ui/daemon'
+import agentUiWindow from '@superego/agent-ui/ui'
+import threadTools from '@superego/thread-tools/daemon'
+import { leadBoard, type Later } from '../board.tsx'
+import type { LeadOptions } from '../lead.ts'
+
+const here = new URL('.', import.meta.url).pathname
+const source = (file: string) => readFileSync(join(here, '..', file), 'utf8')
+/** Lead's daemon half, for a test's own profile to import. */
+export const LEAD_MODULE = join(here, '..', 'lead.ts')
+
+/** The profile as it ships, its daemon half on the test's timers. */
+export const profile = (options: LeadOptions) => ({
+  'profile.ts': source('profile.ts'),
+  'board.tsx': source('board.tsx'),
+  'shared.ts': source('shared.ts'),
+  'intent.ts': source('intent.ts'),
+  'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}\nexport default lead(${JSON.stringify(options)})\n`,
+})
+/** The bundled daemon extensions Lead works with. */
+export const bundled = [worktrees, agentUi, threadTools]
+
+type DaemonOptions = NonNullable<Parameters<typeof testDaemon>[0]>
+
+/** A bash command that runs until the test lets it go: `release()`. A lane in it is working, for as long as the test says. */
+export type Hold = { command: string; release(): void }
+
+/** The board's undo as the test runs it: each picked answer waits until `due()`, which sends what's waiting. */
+export type Undo = { later: Later; waiting(): number; due(): void }
+
+function undoClock(): Undo {
+  const waiting = new Set<{ send: () => void; ms: number }>()
+  return {
+    later(send, ms) {
+      const entry = { send, ms }
+      waiting.add(entry)
+      return () => waiting.delete(entry)
+    },
+    waiting: () => waiting.size,
+    due() {
+      const now = [...waiting]
+      expect(now.length, 'an answer waiting on its undo').toBeGreaterThan(0)
+      // The undo's time: the board's 3s, less the moment it took to get here.
+      for (const { ms } of now) expect(ms).toBeGreaterThan(2_000)
+      waiting.clear()
+      for (const { send } of now) send()
+    },
+  }
+}
+
+/**
+ * A test file's Lead: the daemon and window of its running test (closed after each), and how to start them. `daemon`
+ * and `window` are the running test's.
+ */
+export function leadTest() {
+  const cleanups: (() => unknown)[] = []
+  /** Each hold's pipe, closed before the daemon is: a command still holding reads its end and finishes. */
+  const holds: (() => void)[] = []
+  const t = {
+    daemon: undefined as TestDaemon | undefined,
+    window: undefined as TestWindow | undefined,
+    undo: undoClock(),
+    cleanups,
+    /** Lead's daemon, its profile on `options`' timers, with the model's script and more extensions. */
+    up: async (options: LeadOptions, model: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) =>
+      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [...bundled, ...more] }),
+    /** How many times `text` is in a thread's transcript. */
+    said: async (thread: string, text: string) => (await t.daemon!.transcript(thread)).split(text).length - 1,
+    lanesOf: async (lead: string) => (await t.daemon!.call<ThreadInfo[]>('thread.list', {})).filter((c) => c.parent === lead),
+    /** A window on the lead, its board's undo the test's. */
+    showBoard: async (lead: ThreadInfo, options: { window?: boolean } = {}) => {
+      t.window = await mountUi({
+        machines: [t.daemon!], extensions: [agentUiWindow], profile: { ref: lead.profile!, extensions: [leadBoard({ later: t.undo.later })] },
+        select: { thread: lead.id }, ...options,
+      })
+      return t.window
+    },
+    /** A folder of the test's own, removed after it. */
+    dir: (prefix: string) => {
+      const dir = mkdtempSync(join(tmpdir(), prefix))
+      cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+      return dir
+    },
+    /** A git repository with a commit on main, removed after the test. */
+    repo: () => {
+      const root = join(t.dir('lead-repo-'), 'main')
+      execFileSync('git', ['init', '-q', '-b', 'main', root])
+      writeFileSync(join(root, 'a.txt'), 'one\ntwo\n')
+      git(root, 'add', '.')
+      git(root, 'commit', '-qm', 'a')
+      return root
+    },
+    /**
+     * A command that reads a line from a pipe of the test's: it runs until `release()` writes one. The test keeps the
+     * pipe open both ways from the start, so neither end waits on the other, and a line written before the command
+     * reads it waits in the pipe. Closed after the test, which lets a command still holding go.
+     */
+    hold: (name: string): Hold => {
+      const fifo = join(t.dir('lead-hold-'), name)
+      execFileSync('mkfifo', [fifo])
+      // Opened to read first, without waiting for a writer, so opening it to write doesn't wait for a reader either.
+      const read = openSync(fifo, constants.O_RDONLY | constants.O_NONBLOCK)
+      const write = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK)
+      holds.push(() => { closeSync(write); closeSync(read) })
+      return { command: `head -n 1 ${fifo}`, release: () => { writeSync(write, '\n') } }
+    },
+  }
+  afterEach(async () => {
+    await t.window?.unmount()
+    for (const close of holds.splice(0)) close()
+    await t.daemon?.close()
+    for (const cleanup of cleanups.splice(0)) await cleanup()
+    t.window = t.daemon = undefined
+    t.undo = undoClock()
+  })
+  return t
+}
+
+/** As long as `n` of the tests' ticks (`tickMs: 100`), for what mustn't happen on them. */
+export const ticks = (n: number) => new Promise((r) => setTimeout(r, n * 100))
+
+export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
