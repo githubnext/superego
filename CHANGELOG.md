@@ -13,8 +13,11 @@
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
 - An empty conversation (a project's lead before it starts) lets you pick its profile, model and thinking beside Attach before your first message. Pick another profile than Lead and it starts as an ordinary thread.
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first. They're asked only of your Quick model or a light one, and use your other machines' leads only if you turn on Settings → General → Prompt suggestions → Use other machines' leads for openers.
-- A project on several machines lists each machine's lead under it, with what each is doing, and a "Lead" line to start one on a machine that has none. Clicking the project opens the lead you last opened; its word is the most pressing across them.
+- A project running on several machines (a lead or a thread on each, not just a folder) lists each machine's lead under it, with what each is doing. Clicking the project opens the lead you last opened; its word is the most pressing across them. A project running on one machine reads as one, its machine named only when it isn't this computer.
+- Machines in the Projects sidebar are a two-letter chip in their colour after a project's name or a thread's title; point at it for the full name.
 - Every project lists all its threads under it, newest first by when they started, so they no longer jump around or fold after three.
+- Fold a project in the Projects sidebar by its arrow (or ← and →) to keep just its row and what it's doing; folds are remembered, and ⌘⇧[ / ⌘⇧] skip what's folded away.
+- More room between projects in the Projects sidebar.
 - A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline", after a reload or restart too.
 - A project with no lead yet says "new"; one whose leads are all on machines that are offline says "workbox · offline".
 - New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project (pick which, when it's several), or to make a separate one that stays apart from all of them.

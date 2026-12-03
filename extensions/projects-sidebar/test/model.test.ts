@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { footOf, outsideWords, projectRows, rowWord, sidebarSteps, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
+import { foldable, footOf, initials, outsideWords, projectRows, rowWord, seatOf, several, sidebarSteps, under, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -138,8 +138,8 @@ it("steps through each machine's lead of a project on several, never a machine's
     const { threads, at } = sidebarSteps(projectRows(sources, selection, 'created', recent).rows, selection)
     return [threads.map((s) => `${s.machine}/${s.thread}`), at]
   }
-  // Each machine's lead, this computer's first, whichever was last opened; then its others. Tuna has no lead on
-  // workbox: no step for its line.
+  // Each machine's lead, this computer's first, whichever was last opened; then its others. Tuna has a folder on
+  // workbox but runs only here: its row, its lead.
   const all = ['local/mac-lead', 'box/box-lead', 'local/side', 'local/tuna-lead']
   expect(steps()).toEqual([all, undefined])
   expect(steps(undefined, { site: { machine: 'box', thread: 'box-lead' } })).toEqual([all, undefined])
@@ -248,4 +248,58 @@ it('counts the threads outside projects and their unread, marked as the most pre
   // Waiting for sign-in isn't unread.
   expect([outsideWords(1), outsideWords(8)]).toEqual(['1 thread outside projects', '8 outside projects'])
   expect(footOf([at(t('s', { status: { state: 'blocked', kind: 'auth' } }))])).toEqual({ count: 1, unread: 0 })
+})
+
+it('counts a project as on several machines only where it runs on more than one: a lead or a thread on each, not a folder', () => {
+  const both = (projects: ReturnType<typeof project>[], here: ThreadInfo[], there: ThreadInfo[]): Source[] => [
+    { machine: local, projects, threads: here }, { machine: box, projects, threads: there },
+  ]
+  const app = project('app', 'App', 1)
+  const row = (sources: Source[]) => projectRows(sources, undefined, 'created').rows[0]!
+  // Folders on both, nothing running: one, this computer's.
+  expect(several(row(both([app], [], [])))).toBe(false)
+  expect(seatOf(row(both([app], [], [])))?.id).toBe('local')
+  // A thread only on workbox: workbox's, named by its chip.
+  const remote = row(both([app], [], [t('far', { in: 'app' })]))
+  expect([several(remote), remote.running.map((m) => m.id), seatOf(remote)?.id]).toEqual([false, ['box'], 'box'])
+  // Threads on both, though no lead anywhere: several.
+  const split = row(both([app], [t('near', { in: 'app' })], [t('far', { in: 'app' })]))
+  expect([several(split), split.running.map((m) => m.id)]).toEqual([true, ['local', 'box']])
+  expect(under(split, new Set(), undefined).leads).toEqual([])
+  // A lead on one, a thread on the other: several, a line for the lead.
+  const led = row(both([project('app', 'App', 1, { 'box-daemon': 'box-lead' })], [t('near', { in: 'app' })], [t('box-lead', { in: 'app' })]))
+  expect(several(led)).toBe(true)
+  expect(under(led, new Set(), undefined).leads.map((l) => l.thread.id)).toEqual(['box-lead'])
+})
+
+it('folds a project to its row, keeping the thread shown in sight, and steps past what it hides', () => {
+  const leads = { 'mac-daemon': 'mac-lead', 'box-daemon': 'box-lead' }
+  const sources: Source[] = [
+    { machine: local, projects: [project('site', 'Site', 2, leads), project('tuna', 'Tuna', 1, { 'mac-daemon': 'tuna-lead' }), project('app', 'App', 0)], threads: [
+      t('mac-lead', { in: 'site' }), t('side', { in: 'site' }), t('tuna-lead', { in: 'tuna' }), t('tuna-side', { in: 'tuna' }),
+    ] },
+    { machine: box, projects: [project('site', 'Site', 2, leads)], threads: [t('box-lead', { in: 'site' }), t('box-lane', { in: 'site', parent: 'box-lead' })] },
+  ]
+  const folded = new Set(['site', 'tuna'])
+  const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
+  const [site, tuna, app] = rows()
+  expect([foldable(site!), foldable(tuna!), foldable(app!)]).toEqual([true, true, false])
+  expect(under(site!, folded, undefined)).toEqual({ leads: [], others: [] })
+  // Shown, a thread under the fold stays in sight.
+  const shown = { machine: 'box', thread: 'box-lead' }
+  expect(under(rows(shown)[0]!, folded, shown).leads.map((l) => l.thread.id)).toEqual(['box-lead'])
+  const steps = (selection?: { machine: string; thread: string }, recent = {}) => {
+    const { threads, at } = sidebarSteps(projectRows(sources, selection, 'created', recent).rows, selection, folded)
+    return [threads.map((s) => `${s.machine}/${s.thread}`), at]
+  }
+  // A folded row is the lead it opens; nothing it hides is a step.
+  expect(steps()).toEqual([['local/mac-lead', 'local/tuna-lead'], undefined])
+  expect(steps(undefined, { site: shown })).toEqual([['box/box-lead', 'local/tuna-lead'], undefined])
+  // The one shown under a fold is a step where it shows; a lane of a folded row's lead, under it.
+  expect(steps({ machine: 'local', thread: 'side' })).toEqual([['local/mac-lead', 'local/side', 'local/tuna-lead'], undefined])
+  expect(steps({ machine: 'box', thread: 'box-lane' }, { site: shown })).toEqual([['box/box-lead', 'local/tuna-lead'], 0])
+})
+
+it('names a machine in two letters: its first two, or a name of words their initials', () => {
+  expect(['workbox', 'mbp', 'old box', 'build-server', 'x', 'Æble'].map(initials)).toEqual(['wo', 'mb', 'ob', 'bs', 'x', 'Æb'])
 })

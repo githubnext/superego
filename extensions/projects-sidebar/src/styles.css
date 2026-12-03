@@ -1,6 +1,11 @@
 /* The Projects sidebar, in the flat Threads sidebar's look: its heading, its rows on the window's colour, the status
-   column where a project's icon goes. A project is a row of two lines. */
-.psb { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 100%; min-width: 0; }
+   column where a project's icon goes. A project is a row of two lines, its threads under it.
+   Its spacing, to tune: the room between projects (`--psb-gap`), a line between them (`--psb-divider`, its width in px,
+   0 for none; `--psb-divider-strength`, how much of the text's colour it has), a project row's padding above and below
+   (`--psb-row-pad`), how far in its threads sit (`--psb-indent`) and how tall each is (`--psb-line`). */
+.psb {
+  --psb-gap: 10px; --psb-divider: 0px; --psb-divider-strength: 10%; --psb-row-pad: 5px; --psb-indent: 26px; --psb-line: 26px;
+  flex: 1 0 auto; display: flex; flex-direction: column; min-height: 100%; min-width: 0; }
 .psb .superego-list-item { min-width: 0; color: var(--superego-text); }
 .psb__head { display: flex; justify-content: space-between; align-items: center; height: 34px; padding: 0 0 0 5px; margin-bottom: 2px; font-size: var(--superego-text-ui); font-weight: 600; color: var(--superego-text); }
 .psb__actions { display: flex; align-items: center; gap: 0; padding: 2px; border-radius: 9px; background: var(--superego-fill); }
@@ -9,15 +14,27 @@
 .psb__problem { margin: 2px 0 6px; padding: 6px 8px; border-radius: 7px; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); background: var(--superego-fill); }
 
 /* A project: its icon in the status column, by the first line; its name, then what its lead is doing and its word. */
-.psb-list { display: flex; flex-direction: column; gap: 2px; }
-.psb-row { height: auto; min-height: 44px; padding: 5px 8px 5px 5px; align-items: flex-start; gap: 8px; }
+.psb-list { display: flex; flex-direction: column; }
+.psb-project > .superego-list { display: flex; flex-direction: column; gap: 2px; }
+.psb-project + .psb-project { margin-top: calc(var(--psb-gap) / 2); padding-top: calc(var(--psb-gap) / 2);
+  border-top: var(--psb-divider) solid color-mix(in srgb, var(--superego-text) var(--psb-divider-strength), transparent); }
+.psb-row { height: auto; min-height: 44px; padding: var(--psb-row-pad) 8px var(--psb-row-pad) 5px; align-items: flex-start; gap: 8px; }
 .psb-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; height: 19px; color: var(--superego-muted); }
 .psb-row .superego-list-item__body { display: grid; gap: 1px; min-width: 0; }
 .psb-row__name { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--superego-text-ui); }
 .psb-row__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .psb-row.is-open .psb-row__title { font-weight: 600; }
-/* A machine named on a line, a chip in its colour (the muted text's, without one). */
-.psb-chip { flex: none; display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; font-weight: 500; line-height: 16px; vertical-align: 1px; background: color-mix(in srgb, currentColor 13%, transparent); }
+/* A machine, after a name or a title: two letters in its colour (the muted text's, without one) on a tint of it. */
+.psb-chip { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 16px; padding: 0 3px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: .02em; color: var(--superego-muted); background: color-mix(in srgb, currentColor 14%, transparent); cursor: default; align-self: center; }
+.psb-row.is-open .psb-chip, .psb .is-unread + .psb-chip { font-weight: 600; }
+/* Folding, as Threads: a caret after the name, shown on hover and while folded (pointing right). */
+.psb-caret { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -2px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--superego-faint); cursor: default; opacity: 0; transition: opacity .1s; align-self: center; }
+.psb-caret svg { transform: rotate(90deg); transition: transform .12s; }
+.psb-caret:hover { color: var(--superego-text); background: var(--superego-hover); }
+.psb-row.is-folded .psb-caret { opacity: 1; }
+.psb-row.is-folded .psb-caret svg { transform: none; }
+@media (hover: hover) { .psb-row:hover .psb-caret, .psb-row:focus-visible .psb-caret { opacity: 1; } }
+@media (hover: none) { .psb-caret { opacity: 1; } }
 /* A project only on machines the window doesn't reach, as last heard: greyed, as Threads has a machine offline. */
 .psb .psb-row.is-stale { opacity: .55; }
 .psb-row__line { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; }
@@ -34,18 +51,17 @@
 
 /* The open project's other threads: a step in (at its name), muted, one line each; unread, as the Threads list has
    them: the title semibold and in the text's colour, marked before it (as is one at work). */
-.psb-other { height: 26px; margin-left: 26px; padding: 0 8px; gap: 6px; font-size: var(--superego-text-sm); }
+.psb-other { height: var(--psb-line); margin-left: var(--psb-indent); padding: 0 8px; gap: 6px; font-size: var(--superego-text-sm); }
+.psb-other .superego-list-item__body { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .psb .psb-other { color: var(--superego-muted); }
 .psb .psb-other.is-selected { color: var(--superego-text); }
 .psb-other .superego-list-item__leading { display: grid; place-items: center; font-size: 11px; }
-.psb-other__title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.psb-other__title { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .psb-other__title.is-unread { font-weight: 600; color: var(--superego-text); }
 .psb-other .superego-list-item__trailing { font-size: var(--superego-text-xs); color: var(--superego-faint); }
-.psb-other + .psb-row { margin-top: 4px; }
-/* An open project's line per machine: its lead, in the text's colour, its word at the end; a machine without one, a
-   muted "Lead" that starts it; a machine offline, muted, saying so. */
+/* A project's line per machine it runs on: its lead, in the text's colour, its word at the end; a machine offline,
+   muted, saying so. */
 .psb .psb-lead { color: var(--superego-text); }
-.psb .psb-lead.is-none { color: var(--superego-faint); }
 .psb-lead .superego-list-item__trailing :is(.psb-word, .psb-row__ago) { font-size: var(--superego-text-xs); }
 .psb .psb-lead.is-stale, .psb .psb-other.is-stale { opacity: .55; }
 .psb-lead.is-stale .superego-list-item__trailing { color: var(--superego-faint); }

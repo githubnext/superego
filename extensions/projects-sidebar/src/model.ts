@@ -42,6 +42,11 @@ export type ProjectRow = {
   icon?: string
   /** The machines with a folder of it, this computer first. */
   machines: Seat[]
+  /**
+   * The machines it runs on: those with a lead or a thread of it (a folder alone isn't running there), in the machines'
+   * order. On more than one, the row lists a line per machine's lead (`several`).
+   */
+  running: Seat[]
   /** Its leads, a machine's each, in the machines' order. */
   leads: At[]
   /** The lead the row opens (and, on one machine, is): the one last opened (`recent`), else the first reachable; none: no lead anywhere. */
@@ -129,6 +134,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       }
     })
     const leads = machines.flatMap((m) => m.lead ? [m.lead] : [])
+    const running = machines.filter((m) => m.lead || mine.some((at) => at.machine === m.id))
     const last = recent[project.id]
     const lead = leads.find((l) => isAt(last, l)) ?? leads.find((l) => machines.find((m) => m.id === l.machine)?.online) ?? leads[0]
     const under = new Set(machines.flatMap((m) => m.family))
@@ -136,7 +142,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     const others = mine.filter((at) => !under.has(at)).sort((a, b) => b.thread.createdAt - a.thread.createdAt || a.thread.id.localeCompare(b.thread.id))
     return {
       id: project.id, name: project.name, ...(project.icon ? { icon: project.icon } : {}),
-      machines, leads, ...(lead ? { lead } : {}), lanes, others, threads: mine,
+      machines, running, leads, ...(lead ? { lead } : {}), lanes, others, threads: mine,
       open: mine.some((at) => isAt(selection, at)),
       offline: !machines.some((m) => m.online),
       createdAt: project.createdAt,
@@ -150,35 +156,62 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
   return { rows, outside }
 }
 
-/** Whether a row lists a line per machine under it (it's on more than one): else the row is its lead, as on one machine. */
-export const several = (row: ProjectRow) => row.machines.length > 1
+/**
+ * Whether a row lists a line per machine's lead under it: it runs on more than one (a lead or a thread on each). Else
+ * the row reads as a project on one machine (`seatOf`), and is its lead.
+ */
+export const several = (row: ProjectRow) => row.running.length > 1
 
 /**
- * The leads a row lists as threads to go to: on several machines, each machine's (a machine without one has a line
- * that opens its empty lead conversation, which isn't a thread); else its lead, which the row is.
+ * The machine a row on one machine reads as (its chip, where it isn't this computer, and where its empty lead
+ * conversation opens): the one it runs on, else the first the window reaches (this computer, with a folder of it here).
  */
-export const shownLeads = (row: ProjectRow): At[] => several(row) ? row.leads : row.lead ? [row.lead] : []
+export const seatOf = (row: ProjectRow): Seat | undefined => row.running[0] ?? row.machines.find((m) => m.online) ?? row.machines[0]
+
+/** What folds, by project id: a folded project shows its row (and its word) alone. */
+export type Folded = ReadonlySet<string>
 
 /**
- * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's leads (a row
- * or line without one opens its empty lead conversation, which a step never does), then its other threads, every
- * project's listed; not a machine's offline. A lane, drawn as part of its lead's line, stands under its lead (`at`).
+ * What a row shows under it: on several machines, a line per machine's lead, then its other threads. Folded, only the
+ * thread shown (`selection`), if it's one of those, as Threads keeps the selected thread in sight under a fold.
  */
-export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined): { threads: Picked[]; at?: number } {
+export function under(row: ProjectRow, folded: Folded, selection: Picked | undefined): { leads: At[]; others: At[] } {
+  const leads = several(row) ? row.leads : []
+  if (!folded.has(row.id)) return { leads, others: row.others }
+  return { leads: leads.filter((at) => isAt(selection, at)), others: row.others.filter((at) => isAt(selection, at)) }
+}
+
+/** Whether a row has anything under it to fold. */
+export const foldable = (row: ProjectRow) => under(row, new Set(), undefined).leads.length + row.others.length > 0
+
+/**
+ * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's row where
+ * it's a lead (on one machine, or folded: the lead it opens), then the lines under it (`under`: its machines' leads,
+ * its other threads), every project's; a row without a lead opens its empty lead conversation, which a step never does;
+ * not a machine's offline, nor what a fold hides. A lane, drawn as part of its lead's line, stands under its lead (`at`).
+ */
+export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined, folded: Folded = new Set()): { threads: Picked[]; at?: number } {
   const threads: Picked[] = []
   let at: number | undefined
   for (const row of rows) {
     // A machine offline's threads aren't there to go to: stepping skips them.
     const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
-    const leads = shownLeads(row).filter(online)
-    const others = row.others.filter(online)
-    if (row.open && leads.length && !leads.some((lead) => isAt(selection, lead)) && !others.some((other) => isAt(selection, other))) {
-      const above = leads.findIndex((lead) => row.machines.some((m) => m.lead === lead && m.family.some((f) => isAt(selection, f))))
+    const shown = under(row, folded, selection)
+    const own = row.lead && (!several(row) || folded.has(row.id)) ? [row.lead] : []
+    const steps = [...own, ...shown.leads.filter((l) => !own.includes(l)), ...shown.others].filter(online)
+    if (row.open && steps.length && !steps.some((s) => isAt(selection, s))) {
+      const above = steps.findIndex((s) => row.machines.some((m) => m.lead === s && m.family.some((f) => isAt(selection, f))))
       at = threads.length + Math.max(0, above)
     }
-    for (const s of [...leads, ...others]) threads.push({ machine: s.machine, thread: s.thread.id })
+    for (const s of steps) threads.push({ machine: s.machine, thread: s.thread.id })
   }
   return at === undefined ? { threads } : { threads, at }
+}
+
+/** A machine's name in two letters, for its chip: a name of words their initials ("old box": "ob"), else its first two. */
+export function initials(label: string): string {
+  const words = label.split(/[\s._-]+/).filter(Boolean)
+  return words.length > 1 ? words.slice(0, 2).map((w) => [...w][0]).join('') : [...label.trim()].slice(0, 2).join('')
 }
 
 /** The folders threads outside any project ran in, most recently first: what the empty state offers to make a project of. */

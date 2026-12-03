@@ -5,11 +5,13 @@
 // working, Garden planner's asking, brnbw.com's having answered, Tuna's quiet. Ledger has two earlier threads, and
 // three threads run outside any project, one answered and unread (the foot says so). The first project made brings the sidebar up from Threads.
 // A second machine, workbox, made up on its way to the window (as states.mjs makes up its own): Superego there too, with
-// a lead of its own at work and a side thread; Tuna there without a lead; Notebook only there. Shots, light and dark,
-// into $SUPEREGO_SHOWCASE_OUT: `empty` (the sidebar before any project), `open` (the window, Ledger's lead and board),
-// `sidebar` (the sidebar alone: every project's threads under it, Superego's and Tuna's a line per machine),
-// `several` (Superego open), `nolead` (Tuna open: workbox's line offering its lead, shown), `offline` (workbox gone:
-// its lead muted, Notebook greyed), and `threads-after-foot` (the foot pressed: Threads, a thread outside any project opened there).
+// a lead of its own at work and a side thread; Tuna's folder there, nothing running (so Tuna reads as on this computer);
+// Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
+// sidebar before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone: every
+// project's threads under it, Superego's a line per machine's lead, workbox's chip after its titles), `several`
+// (Superego open), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
+// `offline` (workbox gone: its lead muted, Notebook greyed), and `threads-after-foot` (the foot pressed: Threads, a
+// thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
@@ -170,18 +172,18 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`several-${theme}`, sidebar)
   }
-  // Tuna's workbox line pressed: its lead conversation there, the line selected.
-  await run(`document.querySelector('.psb-lead.is-none[data-of="${projects.tuna.id}"]').click()`)
-  await until(`Boolean(document.querySelector('.psb-lead.is-none.is-selected'))`, "workbox's lead conversation")
+  // Ledger and Superego folded by their carets: their rows and words alone, Superego's lead (shown) kept in sight.
+  for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
+  await until(`document.querySelectorAll('.psb-row.is-folded').length === 2 && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 1`, 'two projects folded')
   await run(`document.activeElement?.blur()`)
   await t.settled()
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
-    await t.shot(`nolead-${theme}`, sidebar)
+    await t.shot(`folded-${theme}`, sidebar)
   }
+  for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
+  await until(`document.querySelectorAll('.psb-row.is-folded').length === 0`, 'unfolded')
   // workbox gone: Superego's lead there muted, Notebook greyed.
-  await run(`document.querySelector('.psb [data-project="${projects.superego.id}"]').click()`)
-  await until(`Boolean(document.querySelector('.psb-lead[data-of="${projects.superego.id}"].is-selected'))`, "Superego's lead again")
   workbox.state = 'disconnected'
   await machines()
   await until(`document.querySelector('.psb [data-project="notebook"]')?.classList.contains('is-stale') && document.querySelector('.psb-lead[data-machine="workbox"]')?.textContent.includes('offline')`, 'workbox offline')
