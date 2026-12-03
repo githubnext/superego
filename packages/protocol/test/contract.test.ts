@@ -33,7 +33,7 @@ describe("an extension's declaration", () => {
     expect(contractProblem({ name: 'x', version: '1.0.0', api: '^5' })).toBeUndefined()
     expect(contractProblem({ name: 'x' })).toBeUndefined()
     expect(contractProblem({ name: 'x', api: '^6' })).toBe('Extension x needs extension API ^6, and this Superego has 5.65.0: update Superego')
-    expect(contractProblem({ name: 'x', api: '^5.65' })).toMatch(/update Superego$/)
+    expect(contractProblem({ name: 'x', api: '^5.66' })).toMatch(/update Superego$/)
     expect(contractProblem({ name: 'x', api: '^2' })).toBe('Extension x needs extension API ^2, and this Superego has 5.65.0: update the extension')
     expect(contractProblem({ name: 'x', version: '1.0' })).toMatch(/version "1.0" isn't major.minor.patch/)
     expect(contractProblem({ name: 'x', api: 'latest' })).toMatch(/isn't a version range/)
