@@ -41,7 +41,10 @@ it('goes from setup when Ego is switched off there', async () => {
   ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi] })
   await ui.registry.router.dispatch('app.setup')
   await ui.until(() => Boolean($('.ego__welcome')), 'the welcome')
-  $$('.setup__extensions .setup__link').find((b) => b.textContent?.startsWith('Show all'))!.click()
+  // The extensions' list comes after the welcome, once their settings are listed: wait for its link, not the welcome.
+  const showAll = () => $$('.setup__extensions .setup__link').find((b) => b.textContent?.startsWith('Show all'))
+  await ui.until(() => Boolean(showAll()), 'Show all')
+  showAll()!.click()
   await ui.until(() => Boolean($('[data-extension="ego"] [role="switch"]')), 'the switches')
   $('[data-extension="ego"] [role="switch"]')!.click()
   await ui.until(() => !$('.ego__welcome'), 'the welcome gone')
