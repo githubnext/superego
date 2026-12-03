@@ -41,7 +41,8 @@ export type BehaviourSlot =
   | 'composer.above'
   /**
    * (API ^5.55) Under the composer of a thread not started yet (a draft, `useShell().draftThread`): what it might open
-   * with. `useComposer()` there is the draft's: `send` starts the thread with it, `fill` puts it in the box.
+   * with. `useComposer()` there is the draft's: `send` starts the thread with it, `fill` puts it in the box. Its
+   * `draft` (API ^5.57): as it's to start, with the profile, model and thinking picked beside Attach.
    */
   | 'draft.below'
   /**

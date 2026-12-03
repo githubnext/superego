@@ -799,6 +799,19 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .thread-draft__below:empty { display: none; }
 .thread-draft__error { width: min(620px, 100%); color: var(--superego-status-error); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
 .thread-draft__error p { margin: 0; }
+.thread-draft__problem { width: min(620px, 100%); margin: 0; color: var(--superego-status-error); font-size: var(--superego-text-sm); }
+/* How it starts (start-how.tsx), beside Attach: quiet as Attach is, a caret saying each opens a menu. */
+.start-chip { max-width: 200px; }
+.start-chip > svg:last-child { flex: none; opacity: .7; }
+.start-chip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.start-chip[data-popup-open] { color: var(--superego-text); background: var(--superego-hover); }
+/* What to run a thread as (profile-pick.tsx's menu): each with what it's for under its name, none apart, last. */
+.profile-menu { width: 280px; }
+.profile-menu .superego-menu__text { display: flex; flex-direction: column; }
+.profile-menu__about { font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.superego-menu__item[data-highlighted] .profile-menu__about { color: inherit; opacity: .8; }
+.profile-menu__none { color: var(--superego-muted); }
+.superego-menu__item[data-highlighted] .profile-menu__none { color: inherit; }
 .new-thread__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--superego-space-2); padding: var(--superego-space-3) var(--superego-space-4); border-top: 1px solid var(--superego-border); background: var(--superego-sidebar-bg); }
 .new-thread__foot kbd { font: var(--superego-text-xs) var(--superego-mono); opacity: .75; }
 /* The folder field's list of recent folders, under it: each by its name, the folder it's in beside. */
@@ -1087,7 +1100,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app.is-narrow .composer__send { width: 32px; height: 32px; min-height: 32px; }
 .app.is-narrow .composer__send:disabled { background: none; color: var(--superego-faint); }
 .app.is-narrow .composer__steer, .app.is-narrow .composer__unarchive { height: 32px; min-height: 32px; }
-.dock__row ~ .dock__footer:has(> .dock__footer-end:empty) { display: none; }
+.dock__row ~ .dock__footer:has(> .dock__footer-end:empty):not(:has(> .start-chip)) { display: none; }
 /* On a phone: the status bar's actions and the queued rows' buttons get room for a finger. */
 @media (pointer: coarse) {
   .app.is-narrow .dock__footer { margin-top: 2px; }

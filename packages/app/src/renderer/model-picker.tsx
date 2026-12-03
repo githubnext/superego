@@ -6,7 +6,7 @@
 // place until it's opened again, so a star clicked by mistake is undone where it was.
 import { useMemo, useRef, useState } from 'react'
 import type { ModelCatalog } from '@superego/protocol'
-import { BaseUI, popupFocus, StarIcon, usePortalAttributes } from '@superego/ui'
+import { BaseUI, CaretDownIcon, popupFocus, StarIcon, usePortalAttributes } from '@superego/ui'
 import { keyLabel } from '../shared/shortcuts.ts'
 
 const { Combobox } = BaseUI
@@ -63,7 +63,7 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, p
  * other kinds of agent's models too (`ModelCatalog.agents`, never starred), each kind's group said to run `where`
  * ("on this Mac"): all of them (`all`), or one kind's alone, without the providers' (a profile of that kind's picked).
  */
-export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where }: {
+export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown }: {
   catalog: ModelCatalog | undefined
   value: string | null
   onChange(value: string | null): void
@@ -74,7 +74,11 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   /** What the button says with no model to show (none chosen and no `nullLabel`, or no catalog yet): "Loading…". */
   placeholder?: string
   agents?: 'all' | { only: string }
-  where?: string
+  where?: string | undefined
+  /** Its button a quiet chip, as the composer's own controls are (under a draft's composer), not a field. */
+  chip?: boolean
+  /** What the button says for `nullLabel`'s pick, where that's shorter (the default model's name alone). */
+  nullShown?: string | undefined
 }) {
   const marked = usePortalAttributes()
   const popup = useRef<HTMLDivElement>(null)
@@ -103,7 +107,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   const current = groups.flatMap((g) => g.items).find((row) => row.value === value)
   // Another kind's model says whose it is: "Claude Agent · Opus".
   const currentLabel = current && (current.kind ? `${current.group} · ${current.label}` : current.label)
-  const shownLabel = (catalog && (currentLabel ?? value ?? nullLabel)) ?? placeholder ?? ''
+  const shownLabel = (catalog && (value === null && nullShown !== undefined ? nullShown : currentLabel ?? value ?? nullLabel)) ?? placeholder ?? ''
   return (
     <Combobox.Root<Row> items={groups} filteredItems={shown} autoHighlight
       value={current ?? null} onValueChange={(row) => { if (row && !row.unavailable) onChange(row.value) }}
@@ -111,7 +115,9 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
       itemToStringLabel={(row) => row.label} itemToStringValue={(row) => row.value ?? ''}
       inputValue={query} onInputValueChange={setQuery} onOpenChange={(open) => { if (!open) setQuery(''); setPlaced(open ? favourites : undefined) }}
       onItemHighlighted={(row) => { highlighted.current = row }} disabled={disabled || !catalog}>
-      <Combobox.Trigger className="superego-field superego-select model-picker__button" aria-label={label}>{shownLabel}</Combobox.Trigger>
+      <Combobox.Trigger className={chip ? 'superego-button superego-button--ghost dock__action start-chip model-picker__chip' : 'superego-field superego-select model-picker__button'} aria-label={label}>
+        {chip ? <><span className="start-chip__text">{shownLabel}</span><CaretDownIcon size={9} aria-hidden /></> : shownLabel}
+      </Combobox.Trigger>
       <Combobox.Portal>
         <Combobox.Positioner {...marked} className="superego-layer" side="bottom" align="start" sideOffset={6}>
           <Combobox.Popup ref={popup} className="superego-popover model-picker__popover" initialFocus={popupFocus(popup)}>

@@ -563,8 +563,11 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
 
 ## Drafts
 
-(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, title?, heading?, note? })`
-(`thread.draft`) shows an empty conversation in the main area. Its first message starts it as Home does (`title` its
-title), shown in its place once listed; what's typed is kept till then. Its screen says `heading` (else `title`; "on
-<machine>" off this computer) and `note` (API ^5.55). `useSelection().draft` is the draft shown. Under it, the
+(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, model?, thinking?, title?, heading?, note? })`
+(`thread.draft`; its `model` and `thinking` API ^5.57) shows an empty conversation in the main area. Its first message
+starts it as Home does (`title` its title), shown in its place once listed; what's typed is kept till then. Beside
+Attach, the user picks its profile, model and thinking, starting from the draft's own; what's picked is kept with the
+draft as what's typed is, and it starts with that. Its screen says `heading` (else `title`; "on <machine>" off this
+computer) and `note` (API ^5.55), unless it's picked to run as another profile than its own: a thread like any other
+then, headed with its title. `useSelection().draft` is the draft shown. Under it, the
 `draft.below` slot ([ui.md](ui.md#slots)).

@@ -2,7 +2,7 @@
 // dialog's prompt. What's typed (the caller keeps it), files to go with it (picked, dropped on it or pasted into it; dropped
 // with ⌥ held, their paths typed instead: dropped-paths.ts),
 // completions extensions offer for the word at the caret (`$co` → a skill, see composer.ts), and one button at its end.
-// Under it, Attach at the left and what the caller adds at the right. On a phone, as Messages has it: Attach a + at the
+// Under it, Attach at the left, then what the caller adds beside it, and at the right. On a phone, as Messages has it: Attach a + at the
 // box's leading edge instead, the box a capsule.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment } from '@superego/protocol'
@@ -49,8 +49,8 @@ export type ComposerBoxProps = {
   inputRef: Ref<HTMLTextAreaElement>
   /** At the box's end: Send, say. */
   action?: ReactNode
-  /** Under the box: Attach, and this at the right; none, no footer. */
-  footer?: { end?: ReactNode } | false
+  /** Under the box: Attach, `start` beside it and `end` at the right; none, no footer. */
+  footer?: { start?: ReactNode; end?: ReactNode } | false
   /** Above the box, inside what files are dropped on. */
   children?: ReactNode
   'aria-label'?: string
@@ -198,6 +198,7 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
               <PaperclipIcon size={13} aria-hidden />Attach
             </Button>
           )}
+          {footer.start}
           <span className="dock__footer-end">{footer.end}</span>
         </div>
       )}

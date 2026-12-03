@@ -1,9 +1,9 @@
-// Picking a profile: for a new thread (NewThread.tsx), or for a thread whose own is gone from under it (ProfileSwitch,
-// in the composer's error).
+// Picking a profile: for a new thread (NewThread.tsx's select, a draft's menu under its composer), or for a thread whose
+// own is gone from under it (ProfileSwitch, in the composer's error).
 import { useEffect, useState } from 'react'
 import type { ProfileDefault, ProfileInfo, ThreadInfo } from '@superego/protocol'
 import { shipsWithApp } from '@superego/protocol'
-import { Button, Select } from '@superego/ui'
+import { Button, CaretDownIcon, IdentificationBadgeIcon, Menu, Select } from '@superego/ui'
 import { useApp, useRegistry } from './registry.tsx'
 import { has } from './client.ts'
 import { useMachines } from './state.tsx'
@@ -36,6 +36,40 @@ export function ProfileSelect({ profiles, fallback, value, onChange }: {
         ...named ? [{ value: NO_PROFILE, label: 'None' }] : [],
       ]}
       nullLabel={!fallback ? 'Default' : named ? `Default · ${of ? label(of) : named}` : 'None'} onChange={onChange} />
+  )
+}
+
+/**
+ * Which of `profiles` a thread runs as, as a menu from a quiet chip (under a draft's composer): each with what it's for,
+ * the default marked, and none last. `value` as `ProfileSelect`'s; the default's shown as the profile it is.
+ */
+export function ProfileMenu({ profiles, fallback, value, onChange, disabled }: {
+  profiles: ProfileInfo[]; fallback: ProfileDefault | null | undefined; value: string | null; onChange(value: string | null): void; disabled?: boolean | undefined
+}) {
+  const app = useApp().name
+  const runs = profileOf(value, fallback)
+  const about = (p: ProfileInfo) => p.description?.trim() || (shipsWithApp(p) ? `${app}'s own` : undefined)
+  return (
+    <Menu.Root>
+      <Menu.Trigger className="superego-button superego-button--ghost dock__action start-chip" aria-label="Profile" disabled={disabled}>
+        <IdentificationBadgeIcon size={13} aria-hidden />{runs ?? 'No profile'}<CaretDownIcon size={9} aria-hidden />
+      </Menu.Trigger>
+      <Menu.Popup className="profile-menu">
+        <Menu.Group>
+          <Menu.GroupLabel>Run this thread as</Menu.GroupLabel>
+          <Menu.RadioGroup value={runs ?? NO_PROFILE} onValueChange={(name: string) => onChange(name)}>
+            {profiles.map((p) => (
+              <Menu.RadioItem key={p.name} value={p.name} closeOnClick hint={p.name === fallback?.profile ? 'default' : undefined}>
+                <span className="profile-menu__name">{p.name}</span>
+                {about(p) && <span className="profile-menu__about">{about(p)}</span>}
+              </Menu.RadioItem>
+            ))}
+            <Menu.Separator />
+            <Menu.RadioItem value={NO_PROFILE} closeOnClick><span className="profile-menu__none">No profile</span></Menu.RadioItem>
+          </Menu.RadioGroup>
+        </Menu.Group>
+      </Menu.Popup>
+    </Menu.Root>
   )
 }
 

@@ -9,6 +9,7 @@
 - A project's lead always runs on Lead (your own `lead` profile if you have one) and is named after the project.
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
+- An empty conversation (a project's lead before it starts) lets you pick its profile, model and thinking beside Attach before your first message. Pick another profile than Lead and it starts as an ordinary thread.
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first.
 - A project on several machines lists each machine's lead under it, with what each is doing, and a "Lead" line to start one on a machine that has none. Clicking the project opens the lead you last opened; its word is the most pressing across them.
 - Every project lists all its threads under it, newest first by when they started, so they no longer jump around or fold after three.

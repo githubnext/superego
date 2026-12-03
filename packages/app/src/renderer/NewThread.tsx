@@ -7,18 +7,19 @@
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
 // offers that kind's models alone: a thread runs on one kind for its whole life.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { PROJECTS, type Attachment, type Json, type ModelCatalog, type ProfileDefault, type ProfileInfo, type ThreadInfo } from '@superego/protocol'
+import type { Attachment, Json, ThreadInfo } from '@superego/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, Dialog, Select } from '@superego/ui'
-import { has, machine as client, useValue } from './client.ts'
-import { NO_PROFILE, profileOf, profileParams, ProfileSelect } from './profile-pick.tsx'
+import { has, machine as client } from './client.ts'
+import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
 import { useLocalState } from './local-state.ts'
 import { useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
 import { APP } from '../shared/app-settings.ts'
 import { ctrlDigit, keyLabel } from './keys.ts'
 import { ComposerBox } from './composer-box.tsx'
-import { ModelPicker, withFavourites } from './model-picker.tsx'
+import { ModelPicker } from './model-picker.tsx'
+import { NO_PICKS, useStartHow, type StartHow } from './start-how.tsx'
 import { FolderField, recentFolders, type FolderFieldHandle } from './folder-field.tsx'
 import { NoModel } from './Setup.tsx'
 import { useNarrow } from './media.ts'
@@ -113,15 +114,9 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   const [cwd, setCwd] = useState(start.machine === machineId && start.cwd ? start.cwd : foldersOn(machineId)[0] ?? '')
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
   const [files, setFiles] = useState<Attachment[]>([])
-  const [model, setModel] = useState<string | null>(null)
-  const [thinking, setThinking] = useState<string | null>(null)
-  const [catalog, setCatalog] = useState<ModelCatalog | Failure>()
   const [error, setError] = useState<Failure>()
-  const [profiles, setProfiles] = useState<ProfileInfo[] | Failure>()
-  /** What it starts with unless another's picked (profile.default): null where the machine can't say. */
-  const [fallback, setFallback] = useState<ProfileDefault | null>()
-  /** The profile picked: by name, none (`NO_PROFILE`), or null for the default. */
-  const [profile, setProfile] = useState<string | null>(null)
+  /** The profile, model and thinking picked (start-how.tsx). */
+  const [picks, setPicks] = useState<StartHow>(NO_PICKS)
   const [busy, setBusy] = useState(false)
   const narrow = useNarrow()
   /** What extensions' fields are set to, by extension. */
@@ -140,109 +135,34 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   // takes it (no keyboard over the dialog).
   const [first] = useState<FieldName | null>(() => !autoFocusOnOpen() ? null : start.cwd ? 'prompt' : machines.length > 1 ? 'machine' : 'folder')
 
-  // Each machine has its own models and default; what was picked on another doesn't carry over.
-  useEffect(() => {
-    setCatalog(undefined); setModel(null); setThinking(null)
-    if (!machine) return
-    let live = true
-    client(machine.id).call('agent.models', {}).then((c) => {
-      if (!live) return
-      setCatalog(c)
-      // On the machine it started on, the model and thinking it started with, where that machine has them.
-      const from = machine.id === start.machine && [...c.models, ...(c.agents ?? []).flatMap((a) => a.models)].find((m) => m.value === start.model)
-      if (from) { setModel(from.value); if (start.thinking && from.thinking.includes(start.thinking)) setThinking(start.thinking) }
-    }, (e: Error) => {
-      console.error(`Listing ${machine.id}'s models failed`, e)
-      if (live) setCatalog({ message: e.message })
-    })
-    return () => { live = false }
-  }, [machine?.id])
-
-  // The profiles a thread in this folder could start with, and the one it starts with unless another's picked: at once,
-  // then as the folder is typed (a moment after the last key), and as a project's default is picked anywhere.
-  const profilesAsked = useRef(false)
   /** The machine and folder the profile was last set for. */
   const pickedIn = useRef<string | undefined>(undefined)
-  const projects = useValue<Json>(machine, PROJECTS)
-  useEffect(() => {
-    if (!machine) return
-    let live = true
-    const wait = profilesAsked.current ? 250 : 0
-    profilesAsked.current = true
-    const at = cwd.trim() ? { cwd: cwd.trim() } : {}
-    const timer = setTimeout(() => {
-      const says = has(machine, 'default-profile')
-        ? dispatch('profile.default', at, { machine: machine.id, source: 'new thread' }).then((d) => d as ProfileDefault, (e: Error) => {
-          console.error(`Asking for the default profile in ${cwd || 'the home folder'} failed`, e)
-          return null
-        })
-        : Promise.resolve(null)
-      Promise.all([dispatch('profile.list', at, { machine: machine.id, source: 'new thread' }), says])
-        .then(([list, said]) => {
-          if (!live) return
-          const found = list as ProfileInfo[]
-          setProfiles(found)
-          setFallback(said)
-          // Once per folder (not as a default's picked meanwhile): the profile it started with, while the folder is the
-          // one it started in (any, when it named none); as the default, when that's the one.
-          const where = `${machine.id}\n${cwd.trim()}`
-          if (pickedIn.current === where) return
-          pickedIn.current = where
-          const keep = start.profile && start.profile !== said?.profile && (start.cwd === undefined || cwd.trim() === start.cwd) && found.some((p) => p.name === start.profile)
-          // Else what's picked already, while there's one of that name here (another kind's, made as it starts).
-          setProfile((now) => keep ? start.profile!
-            : now === null || now === NO_PROFILE || found.some((p) => p.name === now) || agentProfiles.current.includes(now) ? now : null)
-        }, (e: Error) => {
-          console.error(`Listing the profiles for ${cwd || 'the home folder'} failed`, e)
-          if (live) setProfiles({ message: e.message })
-        })
-    }, wait)
-    return () => { live = false; clearTimeout(timer) }
-  }, [machine?.id, cwd, JSON.stringify(projects ?? null)])
-  const models = catalog && 'models' in catalog ? catalog : undefined
-  /** The profiles other kinds' models start with (Claude Agent's `claude`), for the effect above. */
-  const agentProfiles = useRef<string[]>([])
-  agentProfiles.current = models?.agents?.map((a) => a.profile) ?? []
-  const modelsFailed = catalog && !('models' in catalog) ? catalog : undefined
-  /** The kind of agent a model is another's (Claude Agent's), with its group. */
-  const agentOf = (value: string | null) => value ? models?.agents?.find((a) => a.models.some((m) => m.value === value)) : undefined
-  // The machine's default may be another kind's model (Claude Code, picked in setup): with neither a model nor a profile
-  // picked, the thread starts on it, with that kind's profile.
-  const defaultKind = agentOf(models?.default.model ?? null)
-  // The profile it runs: picked, or the default's (none: unknown, on a machine that can't say, as no profile).
-  const runs = profileOf(profile, fallback)
-  const agentModel = agentOf(model) ?? (model === null && !runs ? defaultKind : undefined)
-  const found = Array.isArray(profiles) ? profiles : undefined
-  // The profile another kind's model starts with, listed before it's made (starting makes it).
-  const profileList = found && agentModel && !found.some((p) => p.name === agentModel.profile)
-    ? [...found, { name: agentModel.profile, scope: 'user' as const, dir: '', allowed: true, agent: agentModel.kind }]
-    : found
-  const profilesFailed = profiles && !Array.isArray(profiles) ? profiles : undefined
-  const shownProfile = !runs && agentModel ? agentModel.profile : profile
-  const picked = profileList?.find((p) => p.name === profileOf(shownProfile, fallback))
-  /** The kind of agent the profile picked runs on, when it's another's: its models alone are offered. */
-  const pickedKind = picked?.agent
-
-  const chosen = agentModel ? agentModel.models.find((m) => m.value === (model ?? models?.default.model)) : pickedKind ? undefined : models?.models.find((m) => m.value === (model ?? models.default.model))
-  const levels = chosen?.thinking ?? []
-  const defaultModel = models && [...models.models, ...defaultKind?.models ?? []].find((m) => m.value === models.default.model)
-  const defaultLabel = defaultModel && (pickedKind ? defaultKind?.kind === pickedKind : !defaultKind) ? `Default · ${defaultModel.label}` : 'Default'
-  /** Pick a model; another kind's picks a profile of that kind, unless one is picked. */
-  const pickModel = (value: string | null) => {
-    setModel(value)
-    setThinking(null)
-    const kind = agentOf(value)
-    if (kind && pickedKind !== kind.kind) setProfile(kind.profile)
-  }
-  /** Pick a profile; one on another kind than the model's leaves the model to it. */
-  const pickProfile = (name: string | null) => {
-    setProfile(name)
-    const kind = profileList?.find((p) => p.name === profileOf(name, fallback))?.agent
-    if (model && agentOf(model)?.kind !== kind) { setModel(null); setThinking(null) }
-  }
+  const how = useStartHow({
+    machine, cwd, how: picks, setHow: setPicks, source: 'new thread', onError: (message) => setError({ message }),
+    // On the machine it started on, the model and thinking it started with, where that machine has them.
+    onModels(c, id) {
+      const from = id === start.machine && [...c.models, ...(c.agents ?? []).flatMap((a) => a.models)].find((m) => m.value === start.model)
+      if (from) setPicks((was) => ({ ...was, model: from.value, ...start.thinking && from.thinking.includes(start.thinking) ? { thinking: start.thinking } : {} }))
+    },
+    onProfiles(found, said, agentProfiles) {
+      if (!machine) return
+      // Once per folder (not as a default's picked meanwhile): the profile it started with, while the folder is the
+      // one it started in (any, when it named none); as the default, when that's the one.
+      const where = `${machine.id}\n${cwd.trim()}`
+      if (pickedIn.current === where) return
+      pickedIn.current = where
+      const keep = start.profile && start.profile !== said?.profile && (start.cwd === undefined || cwd.trim() === start.cwd) && found.some((p) => p.name === start.profile)
+      // Else what's picked already, while there's one of that name here (another kind's, made as it starts).
+      setPicks((was) => ({ ...was, profile: keep ? start.profile!
+        : was.profile === null || was.profile === NO_PROFILE || found.some((p) => p.name === was.profile) || agentProfiles.includes(was.profile) ? was.profile : null }))
+    },
+  })
+  const { models, modelsFailed, profiles: profileList, profilesFailed, fallback, shownProfile, picked, pickedKind, levels, defaultLabel } = how
 
   const pickMachine = (id: string) => {
     setMachineId(id)
+    // Each machine has its own models; what was picked on another doesn't carry over.
+    setPicks((was) => ({ ...was, model: null, thinking: null }))
     setCwd(foldersOn(id)[0] ?? '')
   }
 
@@ -255,9 +175,9 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
     try {
       if (allow && picked) await dispatch('profile.allow', { ...(cwd.trim() ? { cwd: cwd.trim() } : {}), name: picked.name }, { machine: machine.id, source: 'new thread' })
       const created = await dispatch('thread.start', {
-        ...profileParams(profile),
+        ...how.params,
         ...startParams({
-          ...(cwd.trim() ? { cwd: cwd.trim() } : {}), ...(model ? { model } : {}), ...(thinking && levels.length ? { thinking } : {}),
+          ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
           ...(start.title && machine.id === start.machine ? { title: start.title } : {}), options: fieldOptions,
         }, { prompt: text, attachments: files }),
       }, { machine: machine.id, source: 'new thread' }) as ThreadInfo
@@ -330,23 +250,17 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
           <div className="new-thread__how">
             <Field name="profile" label="Profile">
               {profileList
-                ? <ProfileSelect profiles={profileList} fallback={fallback} value={shownProfile} onChange={pickProfile} />
-                : <Select aria-label="Profile" options={[]} value={null} nullLabel={profiles ? 'Unavailable' : 'Loading…'} disabled onChange={() => {}} />}
+                ? <ProfileSelect profiles={profileList} fallback={fallback} value={shownProfile} onChange={how.pickProfile} />
+                : <Select aria-label="Profile" options={[]} value={null} nullLabel={how.profilesAsked ? 'Unavailable' : 'Loading…'} disabled onChange={() => {}} />}
             </Field>
             <Field name="model" label="Model">
-              <ModelPicker label="Model" catalog={models} value={model} nullLabel={defaultLabel} placeholder={catalog ? 'Unavailable' : 'Loading…'}
-                agents={pickedKind ? { only: pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={pickModel}
-                onStar={(next) => {
-                  if (!machine || !models) return
-                  setCatalog(withFavourites(models, next))
-                  void dispatch('settings.set', { key: 'agent.favourites', value: next }, { machine: machine.id, source: 'new thread' })
-                    .then(() => client(machine.id).call('agent.models', {}))
-                    .then(setCatalog, (e: Error) => { console.error('Starring a model failed', e); setCatalog(models); setError({ message: `Couldn't star it: ${e.message}` }) })
-                }} />
+              <ModelPicker label="Model" catalog={models} value={picks.model} nullLabel={defaultLabel} placeholder={how.modelsAsked ? 'Unavailable' : 'Loading…'}
+                agents={pickedKind ? { only: pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={how.pickModel}
+                onStar={how.star} />
             </Field>
             <Field name="thinking" label="Thinking">
-              <Select aria-label="Thinking" options={levels.map((l) => ({ value: l, label: l }))} value={thinking} disabled={!levels.length}
-                nullLabel={!models ? (catalog ? 'Unavailable' : 'Loading…') : !levels.length ? 'Not offered' : models.default.thinking && !agentModel ? `Default · ${models.default.thinking}` : 'Default'} onChange={setThinking} />
+              <Select aria-label="Thinking" options={levels.map((l) => ({ value: l, label: l }))} value={picks.thinking} disabled={!levels.length}
+                nullLabel={how.thinkingLabel} onChange={how.pickThinking} />
             </Field>
           </div>
 
