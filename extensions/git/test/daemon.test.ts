@@ -303,19 +303,25 @@ it('answers other calls while git lists slowly, and lists a folder one at a time
   }
 })
 
-/** A repository with `files` small files changed and a 20,000-line file each of whose lines changed, uncommitted. */
+/**
+ * A repository with `files` small files changed and a 20,000-line file each of whose lines changed, uncommitted. Its
+ * commit is made by `git fast-import`, in one pack, and the files written once, changed: as many files written and git
+ * objects made one by one took a minute on a Mac whose file scanning looks at each.
+ */
 async function hugeRepo(repo: string, files: number) {
   const at = performance.now()
   await mkdir(join(repo, 'src'), { recursive: true })
-  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { maxBuffer: 256 * 1024 * 1024 })
-  run('init', '-q', '-b', 'main')
-  const write = (round: number) => Promise.all([
-    ...Array.from({ length: files }, (_, i) => writeFile(join(repo, 'src', `f${String(i).padStart(5, '0')}.ts`), `export const f${i} = ${round}\n`)),
-    writeFile(join(repo, 'src', 'huge.ts'), Array.from({ length: 20_000 }, (_, i) => `export const value${i} = ${round ? `'${i}'` : i}`).join('\n') + '\n'),
-  ])
-  await write(0)
-  run('add', '.'); run('commit', '-qm', 'start')
-  await write(1)
+  const run = (args: string[], input?: string) => execFileSync('git', ['-C', repo, ...args], { maxBuffer: 256 * 1024 * 1024, ...(input === undefined ? {} : { input }) })
+  run(['init', '-q', '-b', 'main'])
+  const contents = (round: number) => [
+    ...Array.from({ length: files }, (_, i) => [join('src', `f${String(i).padStart(5, '0')}.ts`), `export const f${i} = ${round}\n`] as const),
+    [join('src', 'huge.ts'), Array.from({ length: 20_000 }, (_, i) => `export const value${i} = ${round ? `'${i}'` : i}`).join('\n') + '\n'] as const,
+  ]
+  const commit = ['commit refs/heads/main\ncommitter t <t@t> 0 +0000\ndata 5\nstart\n']
+  for (const [path, text] of contents(0)) commit.push(`M 100644 inline ${path}\ndata ${Buffer.byteLength(text)}\n${text}\n`)
+  run(['fast-import', '--quiet'], commit.join(''))
+  run(['read-tree', 'HEAD'])
+  await Promise.all(contents(1).map(([path, text]) => writeFile(join(repo, path), text)))
   return { files, ms: performance.now() - at }
 }
 
