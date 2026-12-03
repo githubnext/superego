@@ -10,13 +10,14 @@
 // sidebar before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone: every
 // project's threads under it, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
 // under it, workbox's chip after its titles, and a lane this computer's lead started on workbox under this computer's
-// lead, chipped; three threads pinned above the projects), `several` (Superego open), `remote-lane` (that lane shown: the
+// lead, chipped, one of its lanes working in a folder of no project and one of workbox's lanes with a lane of its own,
+// a step further; three threads pinned above the projects), `several` (Superego open), `remote-lane` (that lane shown: the
 // title bar names its lead, on this computer), `thread-menu` (a thread's right-click: Pin), `menu` (Tuna's right-click, New lead on ▸ open: this computer
 // with its lead, workbox with a folder), `keyboard` (⌃T: the keyboard a row down from the selected one,
 // its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `focused-threads` (Threads narrowed to it too), `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
-// `phone-end` (on a phone, paired by Web access: the drawer on Projects, Superego's lead open, then scrolled to its end;
+// `phone-end` (on a phone, paired by Web access, workbox there too: the drawer on Projects, Superego's lead open, its leads' lanes under them, then scrolled to its end;
 // each thread's line checked to be one line, 44 high), and `threads-after-foot` (the foot pressed: Threads, a
 // thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
@@ -117,9 +118,11 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   ]) projects[key] = await make(path, name, icon)
   const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, here: { leadThread: thread.id } } })
 
-  // Superego: a Lead (it remembers itself) with three lanes at work.
+  // Superego: a Lead (it remembers itself) with three lanes at work, and one in a folder of no project (its profiles'
+  // checkout): its lead's all the same.
   const superego = await start({ cwd: folder('superego'), title: 'Projects in the core', profile: 'lead' })
   for (const [title, prompt] of LANES) await start({ cwd: folder('superego'), parent: superego.id, title, prompt, noProfile: true })
+  await start({ cwd: folder('../superego-profiles'), parent: superego.id, title: 'Lead profile: lanes elsewhere', noProfile: true })
   // Garden planner: its lead asking. brnbw.com: its lead answered, not yet read. Tuna: quiet.
   const garden = await start({ cwd: folder('garden'), title: 'Photo journal', prompt: GARDEN, noProfile: true })
   await remember(projects.garden, garden)
@@ -168,6 +171,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     wbThread('wb-far', 'Run the e2e suite', sup.root, 30_000, { parentAt: { machine: here, thread: superego.id }, quiet: true, status: { state: 'working' }, project: sup.project }),
     wbThread('wb-lane1', 'Soak the sync daemon', sup.root, 60_000, { parent: 'wb-lead', quiet: true, status: { state: 'working' }, project: sup.project }),
     wbThread('wb-lane2', 'Bench the watcher', sup.root, 60_000, { parent: 'wb-lead', quiet: true, status: { state: 'working' }, project: sup.project }),
+    // A lane's own lane, a step further in.
+    wbThread('wb-sub', 'Trace the slow fsync', sup.root, 45_000, { parent: 'wb-lane1', quiet: true, status: { state: 'working' }, project: sup.project }),
     wbThread('wb-side', 'Profile the daemon', sup.root, 3 * 3_600_000, { project: sup.project }),
     wbThread('nb-lead', 'Index the notes', '/home/me/notebook', 5 * 3_600_000, { project: { id: 'notebook' } }),
   ]
@@ -175,6 +180,12 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const machines = async () => t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
   await machines()
   await until(`document.querySelector('.psb [data-project="notebook"]') && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 2`, "workbox's projects")
+  // Each lead's lanes under it, however deep: this computer's lane in a folder of no project, workbox's lane's lane.
+  const nested = `(() => {
+    const at = (title) => [...document.querySelectorAll('.psb-project[data-of="${projects.superego.id}"] .psb-other')].find((li) => li.textContent.includes(title))?.dataset.depth
+    return at('Lead profile: lanes elsewhere') === '1' && at('Soak the sync daemon') === '1' && at('Trace the slow fsync') === '2'
+  })()`
+  await until(nested, "Superego's leads' lanes, and a lane's, nested")
   // Pinned (the app's pins, Threads' the same): Garden planner's lead, a thread outside any project, workbox's side thread.
   const friday = await run(byTitle('Draft the Friday update'))
   const pins = [{ machine: 'local', thread: garden.id }, { machine: 'local', thread: friday.id }, { machine: 'workbox', thread: 'wb-side' }]
@@ -301,10 +312,41 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   }
   await t.theme('light')
 
-  // On a phone (the web build, paired by Web access: this computer's projects alone, workbox being the window's make-believe):
-  // the drawer on Projects, Superego's lead open (tapped there, the drawer opened again), then scrolled to its end. Each
-  // thread's line one line, its time at its end after its title, 44 high.
-  const { p, phone, both } = await openPhone(t)
+  // On a phone (the web build, paired by Web access; workbox made up in its page too): the drawer on Projects,
+  // Superego's lead here open (tapped there, the drawer opened again: a line per machine's lead, each with its lanes
+  // under it), then scrolled to its end. Each thread's line one line, its time at its end after its title, 44 high.
+  // workbox there too, made up in the page as the window makes it up: its entry in the machines this computer's daemon
+  // lists, and what's asked of it there (relayed) answered in the page.
+  const { p, phone, both } = await openPhone(t, { script: `(() => {
+    const WORKBOX = ${JSON.stringify({ ...workbox, state: 'connected' })}, PROJECTS = ${JSON.stringify(WORKBOX.projects)}, THREADS = ${JSON.stringify(WORKBOX.threads)}
+    const watching = new Set()
+    const listed = (value) => Array.isArray(value) && value.some((m) => m?.id === 'local') ? [...value.filter((m) => m.id !== 'workbox'), WORKBOX] : value
+    const Native = WebSocket
+    window.WebSocket = class extends Native {
+      send(line) {
+        const call = (() => { try { return JSON.parse(line) } catch { return undefined } })()
+        if (call?.method === 'machines.watch') watching.add(call.id)
+        if (call?.method !== 'relay.call' || call.params?.machine !== 'workbox') return super.send(line)
+        const { method, params } = call.params
+        const value = method === 'threads.watch' ? (params?.hidden ? [] : THREADS)
+          : method === 'value.watch' && params?.key === 'projects' && params.scope === undefined ? PROJECTS : null
+        const result = method.endsWith('.watch') ? { sub: 'workbox-' + call.id, value } : null
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ jsonrpc: '2.0', id: call.id, result }) })))
+      }
+      set onmessage(listen) {
+        super.onmessage = (message) => {
+          let data = message.data
+          try {
+            const said = JSON.parse(data)
+            if (watching.has(said.id) && said.result) { watching.delete(said.id); said.result.value = listed(said.result.value) }
+            if (said.method === 'machines.changed') said.params.value = listed(said.params.value)
+            data = JSON.stringify(said)
+          } catch { /* not JSON: passed on as it came */ }
+          listen({ data })
+        }
+      }
+    }
+  })()` })
   await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, "the phone's bar")
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
   await p.until(`Boolean(document.querySelector('.app__drawer-bar [aria-label="Projects"]'))`, 'the drawer')
@@ -313,7 +355,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await p.run(`document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]').click()`)
   await p.until(`!document.querySelector('.app__drawer') && document.querySelector('.app__mobiletitle')?.textContent.includes(${JSON.stringify(superego.title)})`, "Superego's lead on the phone")
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`Boolean(document.querySelector('.app__drawer .psb .psb-row.is-selected'))`, 'the drawer again, the lead selected')
+  await p.until(`Boolean(document.querySelector('.app__drawer .psb :is(.psb-row, .psb-lead).is-selected'))`, 'the drawer again, the lead selected')
   await p.until(`document.querySelectorAll('.app__drawer .psb-other').length >= 8`, "the projects' threads")
   await both('phone')
   await both('phone-end', `document.querySelector('.app__drawer > .app__sidebar').scrollTop = 1e6`)

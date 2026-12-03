@@ -96,10 +96,10 @@
 #   New project from a folder's Make it a project: an icon named, a name Phosphor lacks, an emoji; light and dark.
 # - `projects-sidebar`: the Projects sidebar before any project (the folders used), then six projects and their leads
 #   (needs you, lanes working, has news, quiet, none): the window with Ledger's lead and board open, the sidebar alone
-#   (three threads pinned above the projects, Field notes idle at the bottom, dimmed; leads' lanes under them, one on workbox under this computer's lead), a project on two machines open (`several`), that lane shown, its title bar naming its lead (`remote-lane`), a thread's right-click
+#   (three threads pinned above the projects, Field notes idle at the bottom, dimmed; leads' lanes under them, however deep, one on workbox under this computer's lead, one in a folder of no project), a project on two machines open (`several`), that lane shown, its title bar naming its lead (`remote-lane`), a thread's right-click
 #   (`thread-menu`), a project's with New lead on ▸ open (`menu`), the keyboard in it from ⌃T (`keyboard`), a lead's lanes folded (`lead-folded`), two folded (`folded`), a project pinned (`pinned-project`), focused on one
 #   (`focused`, and Threads narrowed to it: `focused-threads`), workbox gone (its lead muted, a project only
-#   there greyed in its place, its pinned thread muted: `offline`), on a phone (`phone`, `phone-end`), and its foot pressed (Threads); light and dark (projects-sidebar.mjs).
+#   there greyed in its place, its pinned thread muted: `offline`), on a phone, workbox there too (`phone`, `phone-end`), and its foot pressed (Threads); light and dark (projects-sidebar.mjs).
 # - `draft`: a project's empty lead conversation, its machine, profile, model and thinking beside Attach and its openers
 #   under the composer (`suggestions.opening` stubbed), the machine's menu (workbox has a folder of it too), the profile's
 #   and the model's open; light and dark (draft.mjs).

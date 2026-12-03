@@ -11,7 +11,7 @@
 // computer. A chip is two letters in the machine's colour (two machines' told apart), its name the tooltip. A project made in this window's New
 // project lands in its draft too. Nothing starts a lead for you. A lead's lanes sit under its line, a step further in
 // (on one machine, the row is the lead: a step in, before its other threads), those it started on another machine too
-// (`parentAt`), that machine's chip after their titles, and not among that machine's own; every project's other threads under it,
+// (`parentAt`) or in a folder of no project or another's, that machine's chip after their titles, and not among that machine's own; every project's other threads under it,
 // a step in, all of them, newest first by when they started (so they don't move); a thread another started under that
 // one, a step further, as Threads nests them. Unread ones as the Threads list has them. A project folds by its caret
 // (or ← and →), as Threads' do: the row and its word alone, the thread shown kept in sight; so does a thread with others

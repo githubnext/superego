@@ -1,6 +1,8 @@
 // The Projects sidebar's rows, worked out from what the machines say: each project (by id, across the machines that
 // have a folder of it, this computer first), each machine's lead of it, the one the row shows (the one last used), the
-// leads' lanes and the project's other threads, each thread with those it started under it; the top-level threads outside any project, for the foot; and the
+// leads' lanes and the project's other threads, each thread with those it started under it (in the project of the one
+// that started it, wherever it works: a lane in a folder of no project, or another's, is its lead's); the top-level
+// threads outside any project, for the foot; and the
 // folders those ran in, for the empty state. A machine not connected keeps what the window last heard of it, marked
 // offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and its boards, else
 // what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in test/model.test.ts).
@@ -120,6 +122,28 @@ function placed(sources: readonly Source[]): At[] {
   }))
 }
 
+/**
+ * The project each thread is listed in, by its key: the one of the thread its line of parents starts from (a lead's
+ * lane is its lead's, wherever it works: in another folder, in no project, in another project), else its own. A
+ * thread whose parent isn't listed (archived, on a machine the window doesn't know) or that's in a loop of parents
+ * stands where it is.
+ */
+function projectsOf(threads: readonly At[]): Map<string, string | undefined> {
+  const byKey = new Map(threads.map((at) => [keyOf(at), at]))
+  const found = new Map<string, string | undefined>()
+  const of = (at: At, seen: Set<string>): string | undefined => {
+    const key = keyOf(at)
+    if (found.has(key)) return found.get(key)
+    const parent = parentOf(at)
+    const up = parent && !seen.has(parent) ? byKey.get(parent) : undefined
+    const project = up ? of(up, seen.add(key)) : at.thread.project.id
+    found.set(key, project)
+    return project
+  }
+  for (const at of threads) of(at, new Set())
+  return found
+}
+
 /** `root` and every thread under it (started by it, or by one of those), on any machine. */
 function family(threads: readonly At[], root: At): At[] {
   const keys = new Set([keyOf(root)])
@@ -199,8 +223,9 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     }
   }
   const threads = placed(sources)
+  const projectOf = projectsOf(threads)
   const rows = [...records.values()].map(({ project, on }): ProjectRow => {
-    const mine = threads.filter(({ thread }) => thread.project.id === project.id)
+    const mine = threads.filter((at) => projectOf.get(keyOf(at)) === project.id)
     on.sort((a, b) => Number(b.machine.id === 'local') - Number(a.machine.id === 'local'))
     // Each machine's lead, as that machine's own record of the project names it.
     const machines = on.map(({ project, machine }): Seat => {
@@ -235,7 +260,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
   // The pinned first, as they were pinned (idle or not); then the idle after the rest.
   const rank = (row: ProjectRow) => row.pinned ? 0 : row.idle ? 2 : 1
   rows.sort((a, b) => rank(a) - rank(b) || (a.pinned && b.pinned ? pins.indexOf(a.id) - pins.indexOf(b.id) : 0) || order(a, b))
-  const outside = threads.filter(({ thread }) => !thread.project.id && !thread.parent).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
+  const outside = threads.filter((at) => !projectOf.get(keyOf(at)) && !parentOf(at)).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
   return { rows, outside }
 }
 

@@ -475,6 +475,52 @@ it("nests a lead's lanes on another machine (parentAt) under it, that machine's 
   expect(drawn(under(rows(shown)[0]!, folded, shown))).toEqual(['lead:mac-lead+ 0', 'far-lane 1', 'lead:box-lead 0', 'mac-lead 1', 'stranger 0'])
 })
 
+it("nests every lead's lanes and theirs under it on several machines, however deep, a lane in a folder of no project or another's too", () => {
+  const leads = { 'mac-daemon': 'mac-lead', 'box-daemon': 'box-lead' }
+  const sources: Source[] = [
+    { machine: local, projects: [project('site', 'Site', 2, leads), project('docs', 'Docs', 1)], threads: [
+      t('mac-lead', { in: 'site', profile: lead }),
+      t('mac-lane', { in: 'site', parent: 'mac-lead', createdAt: 2 }),
+      t('mac-sub', { in: 'site', parent: 'mac-lane', createdAt: 3 }),
+      t('mac-subsub', { in: 'site', parent: 'mac-sub', createdAt: 4 }),
+      // Working in a folder of no project (as a lane on the profiles' checkout), and in another project's.
+      t('mac-away', { parent: 'mac-lead', createdAt: 5, cwd: '/dev/profiles', project: { root: '/dev/profiles', name: 'profiles' } }),
+      t('away-sub', { parent: 'mac-away', createdAt: 6 }),
+      t('mac-docs', { in: 'docs', parent: 'mac-lead', createdAt: 7 }),
+      t('docs-own', { in: 'docs' }),
+    ] },
+    { machine: box, projects: [project('site', 'Site', 2, leads)], threads: [
+      t('box-lead', { in: 'site', profile: lead }),
+      t('box-lane', { in: 'site', parent: 'box-lead', createdAt: 2 }),
+      t('box-sub', { in: 'site', parent: 'box-lane', createdAt: 3 }),
+      t('box-away', { parent: 'box-lead', createdAt: 4 }),
+    ] },
+  ]
+  const { rows, outside } = projectRows(sources, undefined, 'created')
+  const [site, docs] = rows
+  expect(several(site!)).toBe(true)
+  expect(drawn(under(site!, new Set(), undefined))).toEqual([
+    'lead:mac-lead 0', 'mac-docs 1', 'mac-away 1', 'away-sub 2', 'mac-lane 1', 'mac-sub 2', 'mac-subsub 3',
+    'lead:box-lead 0', 'box-away 1', 'box-lane 1', 'box-sub 2',
+  ])
+  // Each with a fold where it started others; a lane's fold hides what's under it, not its lead's other lanes.
+  expect(under(site!, new Set(), undefined).filter((l) => l.fold).map((l) => l.at.thread.id)).toEqual(['mac-lead', 'mac-away', 'mac-lane', 'mac-sub', 'box-lead', 'box-lane'])
+  expect(drawn(under(site!, new Set(['thread:local/mac-lane']), undefined))).toEqual([
+    'lead:mac-lead 0', 'mac-docs 1', 'mac-away 1', 'away-sub 2', 'mac-lane+ 1', 'lead:box-lead 0', 'box-away 1', 'box-lane 1', 'box-sub 2',
+  ])
+  // Its lead's, not Docs' nor outside any project; stepped through as shown.
+  expect(docs!.threads.map(keyOfAt)).toEqual(['local/docs-own'])
+  expect(outside).toEqual([])
+  expect(site!.machines[0]!.family).toHaveLength(7)
+  expect(sidebarSteps([site!], undefined).threads.map((s) => s.thread)).toEqual([
+    'mac-lead', 'mac-docs', 'mac-away', 'away-sub', 'mac-lane', 'mac-sub', 'mac-subsub', 'box-lead', 'box-away', 'box-lane', 'box-sub',
+  ])
+  // Its lead archived (no longer listed): a lane in another folder stands where it is.
+  const gone = projectRows([{ ...sources[0]!, threads: sources[0]!.threads!.filter((x) => x.id !== 'mac-lead') }, sources[1]!], undefined, 'created')
+  expect(gone.rows.find((r) => r.id === 'docs')!.threads.map(keyOfAt).sort()).toEqual(['local/docs-own', 'local/mac-docs'])
+  expect(gone.outside).toEqual([])
+})
+
 it("keeps a project led here on one machine though its lead's lanes run on another", () => {
   const only = { 'mac-daemon': 'mac-lead' }
   const sources: Source[] = [
