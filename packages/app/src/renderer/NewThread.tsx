@@ -12,6 +12,7 @@ import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, Dialog, Select } from '@superego/ui'
 import { has, machine as client } from './client.ts'
+import { startMachines } from './machine-pick.tsx'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
 import { useLocalState } from './local-state.ts'
 import { useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
@@ -75,7 +76,7 @@ function Field({ name, label, children, className = '' }: { name: FieldName; lab
 type Failure = { kind?: string; message: string }
 
 export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadStart; onClose(): void }) {
-  const machines = useMachines().filter((m) => m.state === 'connected')
+  const machines = startMachines(useMachines())
   const threads = useAllThreads()
   const { select, selection, thread: shown } = useSelection()
   const registry = useRegistry()

@@ -12,6 +12,7 @@
 - A project removed from one machine no longer lists that machine's lead on the others.
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
 - An empty conversation (a project's lead before it starts) lets you pick its profile, model and thinking beside Attach before your first message. Pick another profile than Lead and it starts as an ordinary thread.
+- Pick the machine an empty conversation starts on, beside Attach: a project's lead offers each machine with a folder of the project (offline ones greyed) and moves to its folder there, keeping what you typed and attached.
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first. They're asked only of your Quick model or a light one, and use your other machines' leads only if you turn on Settings → General → Prompt suggestions → Use other machines' leads for openers.
 - A project running on several machines (a lead or a thread on each, not just a folder) lists each machine's lead under it, with what each is doing. Clicking the project opens the lead you last opened; its word is the most pressing across them. A project running on one machine reads as one, its machine named only when it isn't this computer.
 - Machines in the Projects sidebar are a two-letter chip in their colour after a project's name or a thread's title, two machines with similar names told apart ("wb" and "ws"); point at it for the full name.

@@ -114,6 +114,8 @@ type ShellState = {
   openDraft(draft: ThreadDraft): void
   /** The draft shown started its thread: show that, in the draft's place (back doesn't go to the draft again). */
   draftStarted(selection: Selection): void
+  /** The draft shown is `draft` now (moved to another machine): shown in its place (back doesn't go to the one it was). */
+  draftMoved(draft: ThreadDraft): void
   /** The thread docked to each space, by `spaceKey`. */
   docked: Record<string, Selection>
   dock(space: SpaceAt, thread: Selection | undefined): void
@@ -494,6 +496,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSettingsOpen(false)
       setSections((state) => show(state, { thread: next }, sectionList))
     },
+    draftMoved: (next) => {
+      replacing.current = true
+      setSettingsOpen(false)
+      setSections((state) => show(state, { draft: next }, sectionList))
+    },
     dock: (at, thread) => setDocked((all) => {
       const { [spaceKey(at)]: _, ...rest } = all
       return thread ? { ...rest, [spaceKey(at)]: thread } : rest
@@ -615,10 +622,13 @@ function MachineThreads({ machine, onThreads, onHidden, onRejections, onProjects
   return null
 }
 
-/** For the shell: the draft shown (a thread not started yet), and saying it started its thread (`selection`). */
+/**
+ * For the shell: the draft shown (a thread not started yet), saying it started its thread (`selection`), and moving it
+ * (another machine: it's another draft, in its place).
+ */
 export function useDraft() {
-  const { draft, draftStarted } = useShellState()
-  return { draft, started: draftStarted }
+  const { draft, draftStarted, draftMoved } = useShellState()
+  return { draft, started: draftStarted, moved: draftMoved }
 }
 
 /** For the shell: whether the New thread dialog is open, where it starts, and closing it. */

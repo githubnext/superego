@@ -98,8 +98,9 @@
 #   (three threads pinned above the projects, Field notes idle at the bottom, dimmed; leads' lanes under them), a project on two machines open (`several`), a thread's right-click
 #   (`menu`), the keyboard in it from ⌃T (`keyboard`), a lead's lanes folded (`lead-folded`), two folded (`folded`), workbox gone (its lead muted, a project only
 #   there greyed in its place, its pinned thread muted: `offline`), and its foot pressed (Threads); light and dark (projects-sidebar.mjs).
-# - `draft`: a project's empty lead conversation, its profile, model and thinking beside Attach and its openers under
-#   the composer (`suggestions.opening` stubbed), the profile's menu and the model's open; light and dark (draft.mjs).
+# - `draft`: a project's empty lead conversation, its machine, profile, model and thinking beside Attach and its openers
+#   under the composer (`suggestions.opening` stubbed), the machine's menu (workbox has a folder of it too), the profile's
+#   and the model's open; light and dark (draft.mjs).
 # - `join`: New project on a folder whose repository is a project already (Add to …, or a separate project), then one
 #   whose repository is two projects, picked between; light and dark (join.mjs).
 # - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page

@@ -2,12 +2,13 @@
 // A draft (a thread not started yet) drawn whole over a real daemon: the profile, model and thinking it starts with,
 // as chips beside Attach, starting from the draft's own; picked anew, kept with the draft as what's typed is, and sent
 // as it starts. A lead draft overtaken by a lead offers it instead; one whose thread isn't listed yet stays, starting;
-// its files are kept with it.
+// its files are kept with it. Its machine, first beside Attach: in a project, those with a folder of it (out of reach
+// greyed); picked, it moves there, into the project's folder, with what's typed and attached.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { afterEach, expect, it } from 'vitest'
-import { FEATURES, type ActionLogEntry, type ModelCatalog } from '@superego/protocol'
+import { afterEach, expect, it, vi } from 'vitest'
+import { FEATURES, type ActionLogEntry, type ModelCatalog, type Project, type ThreadInfo } from '@superego/protocol'
 import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
@@ -128,4 +129,125 @@ it('keeps the draft starting while its thread is not listed, and keeps its files
   await new Promise((r) => setTimeout(r, 2500))
   expect($('.thread-draft')).not.toBeNull()
   expect($('.app__main .app__empty')).toBeNull()
+})
+
+/** Site on a machine, in `root` there, its lead there named or not; the machine's own model and profile. */
+function siteOn(id: string, root: string, { lead, model = `${id}-model` }: { lead?: string; model?: string } = {}) {
+  const project: Project = { id: 'site', name: 'Site', settings: {}, paths: [root], createdAt: 1, updatedAt: 1, ...(lead ? { machineSettings: { [`${id}-daemon`]: { leadThread: lead } } } : {}) }
+  const threads: ThreadInfo[] = lead ? [testThread({ id: lead, title: 'Lead Site', cwd: root, project: { root, name: 'Site', id: 'site' }, profile: null })] : []
+  const catalog: ModelCatalog = { models: [{ value: `mock/${model}`, label: model, group: 'Mock', thinking: [] }], default: { model: `mock/${model}`, thinking: null } }
+  return fakeMachine({
+    id, threads, features: [...FEATURES], values: { projects: [project] as never },
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [{ name: 'lead', scope: 'app', dir: '', allowed: true }, { name: `${id}-own`, scope: 'user', dir: '', allowed: true }],
+      'profile.default': ({ cwd }: { cwd?: string }) => ({ root: cwd ?? '', from: 'none', fallback: { from: 'none' } }),
+      'thread.start': () => testThread({ id: `${id}-started`, cwd: root }),
+    },
+  })
+}
+/** The machine menu's rows: each machine, "offline" where it's out of reach, ✓ where the draft is. */
+const machineRows = () => $$('.machine-menu [role="menuitemradio"]').map((row) =>
+  `${row.querySelector('.superego-menu__text')!.textContent}${row.hasAttribute('data-disabled') ? ' (offline)' : ''}${row.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`)
+
+it("lists the machines with a folder of the draft's project, and moves it to another with what's typed and attached", async () => {
+  localStorage.clear()
+  // gone: a machine with a folder of Site too, heard before this window loaded, out of reach now.
+  const gone = siteOn('gone', '/gone/site')
+  const heard = { gone: { machine: { id: 'gone-daemon', hostname: 'gone' }, projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/gone/site'], createdAt: 1, updatedAt: 1 }], threads: [] } }
+  const spy = vi.spyOn(localStorage, 'clear').mockImplementation(() => {
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key)
+    localStorage.setItem('superego.machines.heard', JSON.stringify(heard))
+  })
+  try {
+    ui = await mountUi({ window: true, machines: [siteOn('local', '/dev/site'), siteOn('box', '/box/site'), fakeMachine({ id: 'elsewhere', features: [...FEATURES] }), { ...gone, entry: { ...gone.entry, state: 'disconnected' } }] })
+  } finally {
+    spy.mockRestore()
+  }
+  await ui.registry.router.dispatch('thread.draft', { ...leadDraft, heading: 'Lead Site', note: "box's lead: “Old”" })
+  await ui.until(() => chip('Model') === 'local-model' && chip('Machine') === 'local', "local's")
+  expect($('.thread-draft__title')?.textContent).toBe('Lead Site')
+  // First beside Attach, before the profile, model and thinking.
+  expect($$('.thread-draft .dock__footer > button').map((el) => el.getAttribute('aria-label') ?? el.textContent)).toEqual(['Attach', 'Machine', 'Profile', 'Model'])
+
+  // Those with a folder of Site, gone greyed; not elsewhere, which has none.
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await ui.until(() => Boolean($('.machine-menu')), 'the machines')
+  expect($('.machine-menu .superego-menu__label')?.textContent).toBe('Start on')
+  expect(machineRows()).toEqual(['local ✓', 'box', 'gone (offline)'])
+
+  // Typed and attached, then moved to box.
+  await ui.key('escape')
+  await ui.until(() => !$('.machine-menu'), 'the menu shut')
+  const picker = $<HTMLInputElement>('.thread-draft input[type=file]')!
+  const view = picker.ownerDocument.defaultView as unknown as typeof globalThis
+  Object.defineProperty(picker, 'files', { configurable: true, value: [new view.File(['a note'], 'note.txt', { type: 'text/plain' })] })
+  picker.dispatchEvent(new view.Event('change', { bubbles: true }))
+  await ui.until(() => $('.thread-draft .attachment__name')?.textContent === 'note.txt', 'the file attached')
+  await ui.type('.thread-draft textarea', 'Plan the release')
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await pick('box')
+
+  // On box, in Site's folder there, with box's models and profiles; the note, of where it was, gone.
+  await ui.until(() => chip('Machine') === 'box' && chip('Model') === 'box-model', "box's")
+  expect($('.thread-draft__title')?.textContent).toBe('Lead Site on box')
+  expect($('.thread-draft__where')?.textContent).toBe('/box/site')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe('Plan the release')
+  expect($('.thread-draft .attachment__name')?.textContent).toBe('note.txt')
+  await ui.window!.click('.thread-draft [aria-label="Profile"]')
+  await ui.until(() => Boolean($('.profile-menu')), 'the profiles')
+  expect($$('.profile-menu [role="menuitemradio"] .profile-menu__name').map((el) => el.textContent)).toEqual(['lead', 'box-own'])
+  await ui.key('escape')
+  await ui.until(() => !$('.profile-menu'), 'the menu shut')
+
+  // Back on local, what's typed comes along.
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await pick('local')
+  await ui.until(() => chip('Machine') === 'local' && chip('Model') === 'local-model', 'local again')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.value).toBe('Plan the release')
+
+  // Started on box, there.
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await pick('box')
+  await ui.until(() => chip('Machine') === 'box', 'box again')
+  ;(ui.machines.find((m) => m.id === 'box') as ReturnType<typeof fakeMachine>).calls.length = 0
+  await ui.key('enter')
+  const box = ui.machines.find((m) => m.id === 'box') as ReturnType<typeof fakeMachine>
+  await ui.until(() => box.calls.some((c) => c.method === 'action.run' && c.params.id === 'thread.start'), 'started on box')
+  expect(box.calls.find((c) => c.params?.id === 'thread.start')!.params.params).toMatchObject({ cwd: '/box/site', profile: 'lead', prompt: 'Plan the release' })
+})
+
+it('says a lead draft moved to a machine with a lead has one there, and moves back', async () => {
+  localStorage.clear()
+  ui = await mountUi({ window: true, machines: [siteOn('local', '/dev/site'), siteOn('box', '/box/site', { lead: 'box-lead' })] })
+  await ui.registry.router.dispatch('thread.draft', leadDraft)
+  await ui.until(() => chip('Machine') === 'local', 'the draft')
+  await ui.type('.thread-draft textarea', 'Plan the release')
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await pick('box')
+  await ui.until(() => $('.thread-draft__since')?.textContent === 'Site has a lead on box', "box's lead")
+  expect($('.thread-draft textarea')).toBeNull()
+  // Its machine there too, to move back: what was typed comes along.
+  await ui.window!.click('.thread-draft--since [aria-label="Machine"]')
+  await pick('local')
+  await ui.until(() => $<HTMLTextAreaElement>('.thread-draft textarea')?.value === 'Plan the release', 'back on local, as it was')
+  // Or Open: box's lead.
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await pick('box')
+  await ui.until(() => Boolean($('.thread-draft__since')), "box's lead again")
+  await ui.window!.click('Open')
+  await ui.until(() => !$('.thread-draft') && $('.app__titlebar .titlebar__title')?.textContent?.includes('Lead Site') === true, 'the lead')
+})
+
+it('offers every machine a thread can start on for a draft outside any project', async () => {
+  ui = await mountUi({ window: true, machines: [siteOn('local', '/dev/site'), siteOn('box', '/box/site'), fakeMachine({ id: 'off', state: 'disconnected' })] })
+  await ui.registry.router.dispatch('thread.draft', { machine: 'local', cwd: '/tmp/scratch', title: 'Scratch' })
+  await ui.until(() => chip('Machine') === 'local', 'the draft')
+  await ui.window!.click('.thread-draft [aria-label="Machine"]')
+  await ui.until(() => Boolean($('.machine-menu')), 'the machines')
+  expect(machineRows()).toEqual(['local ✓', 'box'])
+  await pick('box')
+  // On box, in no folder: one of this computer's isn't box's.
+  await ui.until(() => chip('Machine') === 'box', 'on box')
+  expect($('.thread-draft__where')).toBeNull()
 })

@@ -801,6 +801,10 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .thread-draft__unlisted { width: min(620px, 100%); color: var(--superego-muted); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
 .thread-draft__unlisted p { margin: 0; }
 .thread-draft__since { margin: 0; font-size: var(--superego-text-ui); }
+.thread-draft__since-actions { display: flex; align-items: center; gap: var(--superego-space-2); }
+/* Its machine out of reach: said so, with the machine to move it to. */
+.thread-draft--away { display: flex; flex-direction: column; align-items: center; gap: var(--superego-space-2); }
+.thread-draft--away p { margin: 0; }
 .thread-draft__error { width: min(620px, 100%); color: var(--superego-status-error); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
 .thread-draft__error p { margin: 0; }
 .thread-draft__problem { width: min(620px, 100%); margin: 0; color: var(--superego-status-error); font-size: var(--superego-text-sm); }

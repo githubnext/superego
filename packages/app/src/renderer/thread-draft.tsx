@@ -7,7 +7,10 @@
 // draft's own to begin with, picked anew, kept with it as what's typed is (under the same key: a draft is still the one
 // it was opened as, whatever's picked), and sent as it starts. Picked to run as another profile, it's a thread like any
 // other: headed with its title, not what its opener said of it. Under the composer, `draft.below`: what it might open
-// with, sent by the draft's composer.
+// with, sent by the draft's composer. First beside Attach, the machine (machine-pick.tsx): in a project, any with a folder
+// of it; picked, the draft moves there, into the project's folder on it, as another draft (its key's the machine's too),
+// in its place, with what's typed, attached and the profile picked carried over (the model and thinking are that
+// machine's to say), and without its opener's note, which spoke of where it was.
 import { useEffect, useRef, useState } from 'react'
 import type { Attachment, Project, ThreadInfo } from '@superego/protocol'
 import { Button } from '@superego/ui'
@@ -23,7 +26,8 @@ import { StartChips, useStartHow, type StartHow } from './start-how.tsx'
 import { useRegistry } from './registry.tsx'
 import { NoModel } from './Setup.tsx'
 import { shortPath } from './short-path.ts'
-import { useAllProjects, useAllThreads, useDraft } from './state.tsx'
+import { draftMachines, MachineMenu, type MachineChoice } from './machine-pick.tsx'
+import { useAllProjects, useAllThreads, useDraft, useMachines } from './state.tsx'
 
 type Failure = { kind?: string; message: string }
 
@@ -44,17 +48,47 @@ const draftKey = (draft: ThreadDraft) => draftId(draft)
  * they fit (a large file may not: then they last until the window reloads).
  */
 const keptFiles = new Map<string, Attachment[]>()
+function keepFiles(key: string, files: Attachment[]) {
+  const stored = `draft.files.${key}`
+  if (files.length) keptFiles.set(stored, files)
+  else keptFiles.delete(stored)
+  setLocalState(stored, files, [], { shared: true })
+}
 function useDraftFiles(key: string): [Attachment[], (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => void] {
   const stored = `draft.files.${key}`
   const [files, setFiles] = useState<Attachment[]>(() => keptFiles.get(stored) ?? readLocalState<Attachment[]>(stored, [], { shared: true }))
   const set = (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => setFiles((was) => {
     const value = typeof next === 'function' ? next(was) : next
-    if (value.length) keptFiles.set(stored, value)
-    else keptFiles.delete(stored)
-    setLocalState(stored, value, [], { shared: true })
+    keepFiles(key, value)
     return value
   })
   return [files, set]
+}
+
+/**
+ * `draft` on another machine (`to`): in its folder there, else none (a folder of one machine isn't another's); without
+ * its opener's note, which spoke of where it was.
+ */
+export function movedDraft(draft: ThreadDraft, to: MachineChoice): ThreadDraft {
+  const { note: _note, cwd: _cwd, ...rest } = draft
+  return { ...rest, machine: to.machine.id, ...(to.cwd ? { cwd: to.cwd } : {}) }
+}
+
+/**
+ * What's kept with `from` (typed, attached, picked) moves to `to`, another draft's key, over what that had; the model
+ * and thinking go back to the machine's. `from` keeps nothing: back there, it's carried back.
+ */
+function carry(from: ThreadDraft, to: ThreadDraft, { text, files, picks }: { text: string; files: Attachment[]; picks: StartHow }) {
+  const was = draftKey(from)
+  const now = draftKey(to)
+  if (was === now) return
+  const shared = { shared: true }
+  setLocalState(`draft.new.${now}`, text, '', shared)
+  setLocalState(`draft.new.${was}`, '', '', shared)
+  setLocalState(`draft.how.${now}`, { profile: picks.profile, model: null, thinking: null }, draftHow(to), shared)
+  setLocalState(`draft.how.${was}`, draftHow(from), draftHow(from), shared)
+  keepFiles(now, files)
+  keepFiles(was, [])
 }
 
 /** The profile a project's lead runs on, and the project setting naming each machine's lead (the Lead profile's). */
@@ -83,7 +117,7 @@ export const draftTitle = (draft: ThreadDraft) => draft.title?.trim() || 'New th
 /** The draft in the main area: what it is and where, and the composer whose first message starts it. */
 export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | undefined; draft: ThreadDraft }) {
   const dispatch = useRegistry().router.dispatch
-  const { started } = useDraft()
+  const { started, moved } = useDraft()
   const [text, setText] = useLocalState(`draft.new.${draftKey(draft)}`, '', { shared: true })
   const [picks, setPicks] = useLocalState(`draft.how.${draftKey(draft)}`, draftHow(draft), { shared: true })
   const [files, setFiles] = useDraftFiles(draftKey(draft))
@@ -95,6 +129,19 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const [unlisted, setUnlisted] = useState(false)
   const threads = useAllThreads()
   const projects = useAllProjects()
+  // Where it could start instead: in a project, the machines with a folder of it (those out of reach as last heard).
+  const machines = useMachines()
+  const choices = draftMachines(draft.machine, draft.cwd, machines, useAllProjects({ offline: true }))
+  /** Move it to another machine: another draft, in its place, with what's typed, attached and picked. */
+  const move = (to: MachineChoice) => {
+    const next = movedDraft(draft, to)
+    carry(draft, next, { text: input.current?.value ?? text, files, picks })
+    moved(next)
+  }
+  // The machine beside Attach (and wherever it can't start here): where there's another to pick.
+  const where = (value: MachineEntry) => choices.some((c) => c.machine.id !== value.id)
+    ? <MachineMenu choices={choices} value={value} onChange={move} disabled={busy} />
+    : null
   const listed = Boolean(made && machine && threads[machine.id]?.some((t) => t.id === made))
   useEffect(() => {
     if (!made || !machine) return
@@ -109,20 +156,28 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const since = made || !machine ? undefined : leadSince(draft, machine.machine?.id, projects[machine.id], threads[machine.id])
   const how = useStartHow({ machine: machine?.state === 'connected' ? machine : undefined, cwd: draft.cwd ?? '', how: picks, setHow: setPicks, source: 'draft', onError: (message) => setError({ message }) })
   if (!machine || machine.state !== 'connected') {
-    return <div className="app__empty">{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</div>
+    return (
+      <div className="app__empty thread-draft--away">
+        <p>{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</p>
+        {machine && where(machine)}
+      </div>
+    )
   }
   if (since) {
     return (
       <div className="thread-draft thread-draft--since">
         <p className="thread-draft__since">{since.project.name} has a lead on {machine.label}</p>
-        <Button variant="primary" onClick={() => started({ machine: machine.id, thread: since.thread.id })}>Open</Button>
+        <div className="thread-draft__since-actions">
+          <Button variant="primary" onClick={() => started({ machine: machine.id, thread: since.thread.id })}>Open</Button>
+          {where(machine)}
+        </div>
       </div>
     )
   }
   // Run as another profile than its own, it's a thread like any other: what its opener said of it doesn't hold.
   const own = picks.profile === (draft.profile ?? null)
   const heading = `${(own && draft.heading?.trim()) || draftTitle(draft)}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
-  const where = [draft.cwd && shortPath(draft.cwd), own && draft.note?.trim()].filter(Boolean).join(' · ')
+  const at = [draft.cwd && shortPath(draft.cwd), own && draft.note?.trim()].filter(Boolean).join(' · ')
   /** The profile it runs as: picked, else the folder's default (none while that isn't known). */
   const runs = profileOf(how.shownProfile, how.fallback)
   // The draft without its own picks; and as it's to start, with what's picked (for what's under it).
@@ -166,11 +221,11 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     <div className="thread-draft">
       <header className="thread-draft__head">
         <h1 className="thread-draft__title">{heading}</h1>
-        {where && <p className="thread-draft__where superego-selectable">{where}</p>}
+        {at && <p className="thread-draft__where superego-selectable">{at}</p>}
       </header>
       <ComposerBox className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={runs ? `Message ${runs}…` : 'What should it work on?'} disabled={busy}
-        footer={{ start: <StartChips machine={machine} start={how} disabled={busy} /> }}
+        footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} /></> }}
         onError={(message) => setError({ message })}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing) {
