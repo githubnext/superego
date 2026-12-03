@@ -13,9 +13,14 @@
 - An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first. They're asked only of your Quick model or a light one, and use your other machines' leads only if you turn on Settings → General → Prompt suggestions → Use other machines' leads for openers.
 - A project on several machines lists each machine's lead under it, with what each is doing, and a "Lead" line to start one on a machine that has none. Clicking the project opens the lead you last opened; its word is the most pressing across them.
 - Every project lists all its threads under it, newest first by when they started, so they no longer jump around or fold after three.
-- A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline".
+- A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline", after a reload or restart too.
 - A project with no lead yet says "new"; one whose leads are all on machines that are offline says "workbox · offline".
-- New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project, or to make a separate one.
+- New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project (pick which, when it's several), or to make a separate one that stays apart from all of them.
+- New project says so when it can't tell whether the folder's repository is a project already.
+- Sending an empty conversation's first message shows "Starting…" until the thread is there, instead of a blank screen.
+- An empty lead conversation you come back to after its machine got a lead offers to open that lead, instead of starting a second one.
+- Files attached in an empty conversation stay with it when you go elsewhere, as its text does.
+- Fix a project's icon briefly showing its old image after you changed it.
 - Mentioning a thread with @ shows its profile beside its title, so a project's lead and another thread of the same name are told apart.
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
 - A project is one project on all your machines: a checkout elsewhere joins it by its committed `.superego/project.json`, or by the same git remote (not a fork's), and a rename, icon or setting reaches every machine. Undo a join from its heading's right-click or `superego project unjoin`.
@@ -60,12 +65,13 @@
 - A sidebar extension says which threads it marks unread itself (`useCovers`), and other sidebars' rail buttons leave those out of their marks (`covered`).
 - A sidebar extension says what ⌘⇧] and ⌘⇧[ step through in it (`useSteps`), and `useAllProjects()` reads every machine's projects.
 - Extensions can open Edit project (`useShell().editProject()`, the `project.edit` action).
-- `useAllProjects({ offline: true })` keeps a machine's projects, as last heard, while it's offline.
+- `useAllProjects({ offline: true })` keeps a machine's projects, as last heard, while it's offline, across reloads too.
 - Extensions can keep a project setting per machine (`projectSetting({ machine: true })`), open an empty conversation whose first message starts a thread (`useShell().draftThread`), and hear a project made in New project (`project.made`).
 - `superego extension test` runs a profile folder you're in that no source lists (a worktree of your profiles), and a profile's dialogs and menus open in its tests.
 - Extensions (API 5.51): `ThreadInfo.archivedAt` says when a thread was archived, `thread.archived` lists the most recently archived (`limit`, with the `total`), and the `app.navigator` action's `archived` opens ⌘L with archived threads listed.
 - Extensions (API 5.55): a draft's `heading` and `note` say what its screen shows, and the `draft.below` slot draws under its composer, whose `useComposer()` sends the first message.
 - Extensions (API 5.58): `superego.complete({ fallback: false })` runs a quick completion only on the Quick model or a light one, never the thread's own.
+- Extensions (API 5.59): `thread.draft` takes the draft's `options`, as `useShell().draftThread` does.
 
 ## 0.8.0
 

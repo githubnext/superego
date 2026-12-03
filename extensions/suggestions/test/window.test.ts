@@ -74,7 +74,8 @@ it('offers how it might open, asked once with its peers, and a click starts the 
   document.querySelectorAll<HTMLElement>('.thread-draft .suggestions__item')[1]!.click()
   await ui.until(() => local.calls.some((c) => c.params?.id === 'thread.start'), 'the thread started')
   expect(local.calls.find((c) => c.params?.id === 'thread.start')?.params.params).toEqual({ cwd: '/dev/tuna', profile: 'lead', title: 'Tuna', prompt: 'Profile the indexer' })
-  await ui.until(() => !$('.thread-draft'), 'the draft gone')
+  // Starting until it's listed (this machine never lists it).
+  await ui.until(() => $('.thread-draft__starting')?.textContent === 'Starting…', 'starting')
 })
 
 it("leaves out other machines' conversations unless the user lets them go, and asks nothing of a machine from before openers", async () => {

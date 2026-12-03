@@ -797,6 +797,10 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .thread-draft__composer { width: min(620px, 100%); }
 .thread-draft__below { width: min(620px, 100%); display: flex; justify-content: center; }
 .thread-draft__below:empty { display: none; }
+.thread-draft__starting { margin: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.thread-draft__unlisted { width: min(620px, 100%); color: var(--superego-muted); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
+.thread-draft__unlisted p { margin: 0; }
+.thread-draft__since { margin: 0; font-size: var(--superego-text-ui); }
 .thread-draft__error { width: min(620px, 100%); color: var(--superego-status-error); display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-3); }
 .thread-draft__error p { margin: 0; }
 .thread-draft__problem { width: min(620px, 100%); margin: 0; color: var(--superego-status-error); font-size: var(--superego-text-sm); }
@@ -832,6 +836,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-project__known { padding: var(--superego-space-2) var(--superego-space-3); border-radius: var(--superego-radius-lg); background: color-mix(in srgb, var(--superego-accent) 8%, transparent); font-size: var(--superego-text-ui); }
 .new-project__known b { font-weight: 600; }
 .new-project__known-detail { color: var(--superego-muted); font-size: var(--superego-text-sm); margin-top: 2px; }
+.new-project__known-pick { display: block; width: 100%; margin-top: var(--superego-space-1); }
 
 .folder-field { position: relative; }
 .folder-field .superego-field { width: 100%; }

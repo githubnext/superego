@@ -374,9 +374,9 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   // A thread not started yet, in the main area: its first message starts it (thread-draft.tsx).
   defineWindowAction({
     id: 'thread.draft', title: 'Start a thread from an empty conversation',
-    description: '`machine`: where; `cwd`: the folder there; `profile`, `model`, `thinking`, `title`: what it starts with (the user may pick another profile, model and thinking); `heading`, `note`: what its screen says of it (its heading, a line under it). Nothing is made until its first message.',
-    params: obj({ machine: str(), cwd: opt(str()), profile: opt(str()), model: opt(str()), thinking: opt(str()), title: opt(str()), heading: opt(str()), note: opt(str()) }),
-    run: (draft, c) => c.draftThread(draft),
+    description: '`machine`: where; `cwd`: the folder there; `profile`, `model`, `thinking`, `title`, `options` (for the profile): what it starts with (the user may pick another profile, model and thinking); `heading`, `note`: what its screen says of it (its heading, a line under it). Nothing is made until its first message.',
+    params: obj({ machine: str(), cwd: opt(str()), profile: opt(str()), model: opt(str()), thinking: opt(str()), title: opt(str()), options: opt(obj({}, { open: true })), heading: opt(str()), note: opt(str()) }),
+    run: (draft, c) => c.draftThread(draft as ThreadDraft),
   }),
   // New project: a folder on a machine, its name and icon (NewProject.tsx); asked for one, it starts there.
   defineWindowAction({

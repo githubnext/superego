@@ -9,29 +9,70 @@
 // other: headed with its title, not what its opener said of it. Under the composer, `draft.below`: what it might open
 // with, sent by the draft's composer.
 import { useEffect, useRef, useState } from 'react'
-import type { Attachment, ThreadInfo } from '@superego/protocol'
+import type { Attachment, Project, ThreadInfo } from '@superego/protocol'
 import { Button } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ComposerBox } from './composer-box.tsx'
 import { ComposerProvider, type Composer } from './composer-view.tsx'
 import { Slot } from './placement.tsx'
-import type { ThreadDraft } from './history.ts'
-import { useLocalState } from './local-state.ts'
+import { draftId, type ThreadDraft } from './history.ts'
+import { readLocalState, setLocalState, useLocalState } from './local-state.ts'
 import { startParams } from './NewThread.tsx'
 import { NO_PROFILE, profileOf } from './profile-pick.tsx'
 import { StartChips, useStartHow, type StartHow } from './start-how.tsx'
 import { useRegistry } from './registry.tsx'
 import { NoModel } from './Setup.tsx'
 import { shortPath } from './short-path.ts'
-import { useAllThreads, useDraft } from './state.tsx'
+import { useAllProjects, useAllThreads, useDraft } from './state.tsx'
 
 type Failure = { kind?: string; message: string }
 
-/** How long a started thread may take to be listed before it's shown all the same (it's shown as soon as it is). */
-const LISTED_WITHIN = 2000
+/**
+ * How long a started thread may take to be listed before the draft says so, with a way to open it all the same. Until
+ * then it stays on screen, starting: the window never shows a thread it doesn't list (an empty main area).
+ */
+const LISTED_WITHIN = 8000
 
-/** A draft's own key: what's typed in it (`draft.new.…`) and what's picked (`draft.how.…`) are kept under it. */
-const draftKey = (draft: ThreadDraft) => JSON.stringify([draft.machine, draft.cwd ?? '', draft.profile ?? '', draft.title ?? ''])
+/**
+ * A draft's own key: what's typed in it (`draft.new.…`), what's picked (`draft.how.…`) and the files attached
+ * (`draft.files.…`) are kept under it. Which draft it is (`draftId`), not what's picked in it since.
+ */
+const draftKey = (draft: ThreadDraft) => draftId(draft)
+
+/**
+ * The files attached to a draft, kept with it as what's typed is: in this window's memory, and in its storage where
+ * they fit (a large file may not: then they last until the window reloads).
+ */
+const keptFiles = new Map<string, Attachment[]>()
+function useDraftFiles(key: string): [Attachment[], (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => void] {
+  const stored = `draft.files.${key}`
+  const [files, setFiles] = useState<Attachment[]>(() => keptFiles.get(stored) ?? readLocalState<Attachment[]>(stored, [], { shared: true }))
+  const set = (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => setFiles((was) => {
+    const value = typeof next === 'function' ? next(was) : next
+    if (value.length) keptFiles.set(stored, value)
+    else keptFiles.delete(stored)
+    setLocalState(stored, value, [], { shared: true })
+    return value
+  })
+  return [files, set]
+}
+
+/** The profile a project's lead runs on, and the project setting naming each machine's lead (the Lead profile's). */
+const LEAD_PROFILE = 'lead'
+const LEAD_THREAD = 'leadThread'
+
+/**
+ * The live lead a lead draft has been overtaken by: its machine's project of the draft's folder names a lead there that
+ * the window lists (started from another window, the CLI, or this draft left before its thread was listed). Starting
+ * the draft then would start a second lead.
+ */
+export function leadSince(draft: ThreadDraft, daemon: string | undefined, projects: readonly Project[] | undefined, threads: readonly ThreadInfo[] | undefined): { project: Project; thread: ThreadInfo } | undefined {
+  if (draft.profile !== LEAD_PROFILE || !draft.cwd || !daemon) return undefined
+  const project = projects?.find((p) => p.paths.includes(draft.cwd!))
+  const named = project?.machineSettings?.[daemon]?.[LEAD_THREAD]
+  const thread = typeof named === 'string' ? threads?.find((t) => t.id === named) : undefined
+  return project && thread ? { project, thread } : undefined
+}
 
 /** What a draft starts with until another's picked: its own. */
 export const draftHow = (draft: ThreadDraft): StartHow => ({ profile: draft.profile ?? null, model: draft.model ?? null, thinking: draft.thinking ?? null })
@@ -45,23 +86,38 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const { started } = useDraft()
   const [text, setText] = useLocalState(`draft.new.${draftKey(draft)}`, '', { shared: true })
   const [picks, setPicks] = useLocalState(`draft.how.${draftKey(draft)}`, draftHow(draft), { shared: true })
-  const [files, setFiles] = useState<Attachment[]>([])
+  const [files, setFiles] = useDraftFiles(draftKey(draft))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Failure>()
   const input = useRef<HTMLTextAreaElement>(null)
-  // The thread started, shown in the draft's place once the window lists it (or after a moment, whatever).
+  // The thread started, shown in the draft's place once the window lists it; not listed a while on, said so here.
   const [made, setMade] = useState<string>()
+  const [unlisted, setUnlisted] = useState(false)
   const threads = useAllThreads()
+  const projects = useAllProjects()
   const listed = Boolean(made && machine && threads[machine.id]?.some((t) => t.id === made))
   useEffect(() => {
     if (!made || !machine) return
     if (listed) return started({ machine: machine.id, thread: made })
-    const timer = setTimeout(() => started({ machine: machine.id, thread: made }), LISTED_WITHIN)
+    const timer = setTimeout(() => {
+      console.warn(`${draftTitle(draft)} started on ${machine.label} (${made}), but it isn't listed after ${LISTED_WITHIN / 1000} s`)
+      setUnlisted(true)
+    }, LISTED_WITHIN)
     return () => clearTimeout(timer)
   }, [made, listed])
+  // A lead draft whose machine has a lead now (not the one this draft started): open that instead.
+  const since = made || !machine ? undefined : leadSince(draft, machine.machine?.id, projects[machine.id], threads[machine.id])
   const how = useStartHow({ machine: machine?.state === 'connected' ? machine : undefined, cwd: draft.cwd ?? '', how: picks, setHow: setPicks, source: 'draft', onError: (message) => setError({ message }) })
   if (!machine || machine.state !== 'connected') {
     return <div className="app__empty">{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</div>
+  }
+  if (since) {
+    return (
+      <div className="thread-draft thread-draft--since">
+        <p className="thread-draft__since">{since.project.name} has a lead on {machine.label}</p>
+        <Button variant="primary" onClick={() => started({ machine: machine.id, thread: since.thread.id })}>Open</Button>
+      </div>
+    )
   }
   // Run as another profile than its own, it's a thread like any other: what its opener said of it doesn't hold.
   const own = picks.profile === (draft.profile ?? null)
@@ -86,6 +142,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       if (allow && runs) await dispatch('profile.allow', { ...(draft.cwd ? { cwd: draft.cwd } : {}), name: runs }, { machine: machine.id, source: 'draft' })
       const created = await dispatch('thread.start', { ...how.params, ...startParams(unpicked, { prompt, attachments: files }) }, { machine: machine.id, source: 'draft' }) as ThreadInfo
       setText('')
+      setFiles([])
       setPicks(draftHow(draft))
       setMade(created.id)
     } catch (failure) {
@@ -126,6 +183,12 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
           <Slot name="draft.below" props={{ machine, draft: starting }} />
         </ComposerProvider>
       </div>
+      {made && (unlisted
+        ? <div className="thread-draft__unlisted" role="status">
+            <p className="superego-selectable">Started, but not listed yet: {made}</p>
+            <Button onClick={() => started({ machine: machine.id, thread: made })}>Open</Button>
+          </div>
+        : <p className="thread-draft__starting" role="status">Starting…</p>)}
       {how.profilesFailed && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't list the profiles here: {how.profilesFailed.message}</p>}
       {how.modelsFailed && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't list {machine.label}'s models: {how.modelsFailed.message}</p>}
       {error && (

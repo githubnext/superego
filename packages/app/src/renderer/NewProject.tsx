@@ -3,8 +3,8 @@
 // name, or an image, sent whole to the machine. It makes the project with `project.create`; Make it a project (the
 // Threads sidebar's heading) opens it on that folder. Opened with `useShell().newProject(start)` or `project.new`.
 // A folder whose repository is a project already, on any machine the window has (the same remote), is offered to that
-// project instead (Add to …: the folder joins it on this machine), or made a project apart from it. Either way the
-// window hears it (`project.made`).
+// project instead (Add to …: the folder joins it on this machine; one picked, where the remote is several projects), or
+// made a project apart from every one of them. Either way the window hears it (`project.made`).
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superego/protocol'
 import { Button, Dialog, Select } from '@superego/ui'
@@ -62,20 +62,32 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
   // What the folder is, as the machine says (its remote), a moment after it's typed: a project of that remote on any
   // machine is offered to add it to.
   const [folder, setFolder] = useState<ProjectFolder & { path: string }>()
+  // Why the folder couldn't be read for its remote, but that it isn't one (yet).
+  const [folderProblem, setFolderProblem] = useState<string>()
   useEffect(() => {
     const asked = path.trim()
+    setFolderProblem(undefined)
     if (!machine || !asked || !has(machine, 'project-machine')) return setFolder(undefined)
     let live = true
     const timer = setTimeout(() => {
       dispatch('project.folder', { path: asked }, { machine: machine.id, source: 'new project' }).then(
         (said) => { if (live) setFolder({ ...said as ProjectFolder, path: asked }) },
-        // Not a folder (yet: it's being typed), say: nothing to offer, and Create says what's wrong.
-        (error: Error) => { if (live) { console.debug(`Reading ${asked} on ${machine.id} for its remote: ${error.message}`); setFolder(undefined) } })
+        (error: Error & { kind?: string }) => {
+          if (!live) return
+          setFolder(undefined)
+          // Not a folder (yet: it's being typed), say: nothing to offer, and Create says what's wrong.
+          if (error.kind === 'not_found' || error.kind === 'invalid') return
+          console.error(`Reading ${asked} on ${machine.id} for its remote failed`, error)
+          setFolderProblem(`Couldn't tell whether it's a project already: ${error.message}`)
+        })
     }, 250)
     return () => { live = false; clearTimeout(timer) }
   }, [machine?.id, path])
   const label = (id: string) => machines.find((m) => m.id === id)?.label ?? id
-  const known = folder?.path === path.trim() && !folder.project ? sameRepo(folder.remote, allProjects, label)[0] : undefined
+  // The projects of the folder's repository, and the one it's offered to (the oldest, unless another's picked).
+  const same = folder?.path === path.trim() && !folder.project ? sameRepo(folder.remote, allProjects, label) : []
+  const [target, setTarget] = useState<string>()
+  const known = same.find((s) => s.project.id === target) ?? same[0]
   const madeIt = (made: Project, joined: boolean) => {
     if (machine) registry.emit('project.made', { machine: machine.id, project: made, joined })
     onClose()
@@ -99,8 +111,8 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
       const made = await dispatch('project.create', {
         path: path.trim(), ...(name.trim() ? { name: name.trim() } : {}),
         ...(image ? { image: { name: image.name, data: image.data } } : icon.trim() ? { icon: icon.trim() } : {}),
-        // Made apart from the project of the same repository it was offered to: never joined to it by its remote.
-        ...(known ? { apart: [known.project.id] } : {}),
+        // Made apart from every project of the same repository: never joined to one by its remote.
+        ...(same.length ? { apart: same.map((s) => s.project.id) } : {}),
       }, { machine: machine.id, source: 'new project' }) as Project
       madeIt(made, false)
     } catch (e) {
@@ -159,11 +171,16 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
               <FolderField value={path} onChange={(next) => { setPath(next); setError(undefined) }} folders={folders} autoFocus={!start.path} />
               {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
             </div>
+            {folderProblem && <span className="new-project__problem superego-selectable" role="alert">{folderProblem}</span>}
           </label>
           {known && (
             <div className="new-project__known" role="status">
-              <b>{known.project.name}</b> is already a project on {known.machines.map((m) => m.label).join(', ')}
-              <div className="new-project__known-detail superego-selectable">Same repository ({known.project.remote}).</div>
+              {same.length > 1 ? <>
+                This repository is already {same.length} projects
+                <Select className="new-project__known-pick" aria-label="Project to add to" value={known.project.id} onChange={(value) => { if (value) setTarget(value) }}
+                  options={same.map((s) => ({ value: s.project.id, label: `${s.project.name} (${s.machines.map((m) => m.label).join(', ')})` }))} />
+              </> : <><b>{known.project.name}</b> is already a project on {known.machines.map((m) => m.label).join(', ')}</>}
+              <div className="new-project__known-detail superego-selectable">Same repository ({known.project.remote}). Added to {known.project.name}, the folder takes its name and icon.</div>
             </div>
           )}
           <ProjectFields machine={machine} name={name} onName={setName} namePlaceholder={folderName(path) || 'The folder’s name'} autoFocusName={Boolean(start.path)}

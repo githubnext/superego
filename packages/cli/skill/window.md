@@ -383,17 +383,16 @@ function LaneQuestion({ machine, lane }: { machine: string; lane: string }) {
 
 ## Reading threads
 
-The window follows every connected machine's threads live, one subscription per machine. A profile's UI sees them
-all, not only its profile's.
+The window follows every connected machine's threads live. A profile's UI sees them all.
 
 | Hook | Gives |
 |---|---|
 | `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
-| `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too |
-| `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: the project its folder is a path of) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
-| `useSelection()` | `{ selection, select, machine, thread }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)` |
-| `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …) |
+| `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too (^5.59: across reloads, their leads in `useAllThreads()`) |
+| `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
+| `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
+| `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
 | `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](#another-threads-asks) |
 
 None list archived or hidden threads.
@@ -543,16 +542,15 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
 (API ^5.50); a thread's is `thread.project`.
 
 - **Its icon:** `<ProjectIcon machine={machine.id} project={project} size={14} />` draws any of the three kinds: an
-  emoji, one of [Phosphor's](https://phosphoricons.com) icons by its name (`rocket-launch`: the whole set, each loaded as
-  it's first drawn), or an image, which the window gets from the project's machine (the `project.icon` action: up to
-  1 MB, kept once read; a repository's only from its `.superego/`). None, or one that can't be drawn: a folder.
+  emoji, one of [Phosphor's](https://phosphoricons.com) icons by name (`rocket-launch`), or an image from the project's
+  machine (`project.icon`: up to 1 MB, kept once read). None, or one that can't be drawn: a folder.
   `project` is anything with `id` and `icon`: a `ProjectInfo`, `thread.project`, a `useProjects()` entry.
 - **New project:** `useShell().newProject({ machine?, path?, name?, icon? })`, or the window action `project.new`,
   opens the dialog: a folder on a machine, its name (the folder's unless given) and its icon (an emoji, a name, or an
   image file, sent whole: `project.create`'s `image`, `{ name, data }` in base64). The Threads sidebar's Make it a
   project opens it on the heading's folder. A folder whose repository (its remote) is a project already on any
   connected machine is offered to it: Add to … (the folder joins that project here), or Make a separate project (kept
-  apart from it). Either way the window hears `project.made` (API ^5.54, `{ machine, project, joined }`), in that
+  apart from all of them). Either way the window hears `project.made` (API ^5.54, `{ machine, project, joined }`), in that
   window only.
 - **Edit project:** (API ^5.53) `useShell().editProject({ machine, id })`, or the window action `project.edit`, opens
   a dialog for a project's name and icon (the same fields, an image it has kept unless removed), saved with
@@ -563,11 +561,9 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
 
 ## Drafts
 
-(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, model?, thinking?, title?, heading?, note? })`
-(`thread.draft`; its `model` and `thinking` API ^5.57) shows an empty conversation in the main area. Its first message
-starts it as Home does (`title` its title), shown in its place once listed; what's typed is kept till then. Beside
-Attach, the user picks its profile, model and thinking, starting from the draft's own; what's picked is kept with the
-draft as what's typed is, and it starts with that. Its screen says `heading` (else `title`; "on <machine>" off this
-computer) and `note` (API ^5.55), unless it's picked to run as another profile than its own: a thread like any other
-then, headed with its title. `useSelection().draft` is the draft shown. Under it, the
-`draft.below` slot ([ui.md](ui.md#slots)).
+(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, model?, thinking?, title?, options?, heading?, note? })`
+(`thread.draft`; `model`, `thinking` ^5.57, `options` ^5.59) shows an empty conversation in the main area. Its first
+message starts it (`title` its title), shown in its place once listed; what's typed, attached and picked (profile,
+model, thinking, beside Attach, from the draft's own) is kept with it till then. Its screen says `heading` (else
+`title`; "on <machine>" off this computer) and `note` (API ^5.55), unless picked to run as another profile: then it's
+headed with its title. `useSelection().draft` is the draft shown. Under it, `draft.below` ([ui.md](ui.md#slots)).

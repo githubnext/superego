@@ -113,8 +113,8 @@ it("opens a project's lead with the board beside, its other threads under it; an
   await ui!.key('enter')
   await ui!.until(() => m.calls.some((c) => c.params?.id === 'thread.start'), 'its thread started')
   expect(m.calls.find((c) => c.params?.id === 'thread.start')?.params.params).toEqual({ cwd: '/dev/field', profile: 'lead', title: 'Field notes', prompt: 'Index the notes' })
-  // The thread shown in its place.
-  await ui!.until(() => !$('.thread-draft'), 'the draft gone')
+  // Starting until it's listed (this machine never lists it), never an empty main area.
+  await ui!.until(() => $('.thread-draft__starting')?.textContent === 'Starting…', 'starting')
 })
 
 it("ignores another machine's lead and a lead from before leads were each machine's", async () => {

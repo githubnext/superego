@@ -1,7 +1,8 @@
 // A project's icon, as the window draws it wherever a project is named (the Threads sidebar's headings, New project,
 // an extension's rows): an emoji, one of Phosphor's icons by name, or an image, which its machine sends
 // (`project.icon`: the window can't read a machine's files), each kept once read. None, or one that can't be drawn: a
-// folder.
+// folder. Its icon and when it last changed are taken together, from one place: what's given when it says when (a
+// `Project`), else the machine's record of it (PROJECTS): a thread's `project` can still name the icon before last.
 import { useEffect, useState, type ReactElement } from 'react'
 import { PROJECTS, projectIconKind, type Project as ProjectInfo } from '@superego/protocol'
 import { FolderSimpleIcon, NamedIcon } from '@superego/ui'
@@ -38,7 +39,8 @@ export function projectImage(machine: string, id: string, icon: string, updatedA
   return image
 }
 
-export function ProjectIcon({ machine, project, size = 14, className = '' }: ProjectIconProps) {
+export function ProjectIcon({ machine, project: given, size = 14, className = '' }: ProjectIconProps) {
+  const project = useCurrent(machine, given)
   const icon = project?.icon?.trim()
   const kind = icon ? projectIconKind(icon) : undefined
   const classes = `project-icon ${className}`.trim()
@@ -51,12 +53,23 @@ export function ProjectIcon({ machine, project, size = 14, className = '' }: Pro
   return <ProjectImage machine={machine} project={project!} icon={icon} size={size} className={classes} folder={folder} />
 }
 
+/**
+ * The project as its icon is to be drawn: as given when that says when it last changed; else as its machine's record
+ * has it (icon and when, together), once heard; else as given.
+ */
+function useCurrent(machine: string, project: ProjectIconOf | undefined): ProjectIconOf | undefined {
+  const entry = useMachines().find((m) => m.id === machine)
+  const ask = Boolean(project?.id) && project?.updatedAt === undefined && has(entry, 'projects') && entry?.state === 'connected'
+  const records = useValue<ProjectInfo[]>(ask ? entry : undefined, PROJECTS)
+  const record = ask && Array.isArray(records) ? records.find((p) => p.id === project!.id) : undefined
+  return record ? { id: record.id, ...(record.icon ? { icon: record.icon } : {}), updatedAt: record.updatedAt } : project
+}
+
 function ProjectImage({ machine, project, icon, size, className, folder }: { machine: string; project: ProjectIconOf; icon: string; size: number; className: string; folder: ReactElement }) {
   const entry = useMachines().find((m) => m.id === machine)
   const can = Boolean(project.id) && has(entry, 'project-icon') && entry?.state === 'connected'
-  // When it last changed, if it isn't said: an image replaced by another of its kind has the same path.
-  const records = useValue<ProjectInfo[]>(can && project.updatedAt === undefined ? entry : undefined, PROJECTS)
-  const updatedAt = project.updatedAt ?? (Array.isArray(records) ? records.find((p) => p.id === project.id)?.updatedAt : undefined)
+  // An image replaced by another of its kind has the same path: when the project last changed tells them apart.
+  const updatedAt = project.updatedAt
   const [shown, setShown] = useState<{ key: string; src?: string; problem?: string }>()
   const key = `${machine}\u0000${project.id}\u0000${icon}\u0000${updatedAt ?? 0}`
   useEffect(() => {

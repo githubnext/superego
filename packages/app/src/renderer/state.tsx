@@ -27,6 +27,7 @@ import { sidebarIsHidden, showSidebar, type SidebarMode } from './sidebar-mode.t
 import { TIGHT, useMedia } from './media.ts'
 import { GENERAL } from './settings/tabs.ts'
 import { pruneWebViews } from './kept-web-views.ts'
+import { asHeard, heardNow, readHeard, rememberHeard, type Heard } from './heard.ts'
 
 /** The thread the window shows: its machine's id and its own. */
 export type Selection = { machine: string; thread: string }
@@ -74,6 +75,8 @@ type ShellState = {
   projects: Project[]
   /** Each machine's projects (PROJECTS), by machine id: undefined, not heard (yet). */
   projectLists: Record<string, ProjectInfo[] | undefined>
+  /** What each machine said when the window last heard it, before it loaded (heard.ts): for one offline since. */
+  heard: Record<string, Heard>
   /** What the sidebar lists: the pinned threads, then the projects with the rest. */
   sidebar: Sidebar
   /** The threads pinned, in their order, as the app setting has them (listed or not). */
@@ -139,18 +142,27 @@ function useShellState(): ShellState {
 export const useMachines = () => useShellState().machines
 /** A machine's threads, newest first; undefined until known (or while it is unreachable and never was). */
 export const useThreads = (machine: string) => useShellState().threads[machine]
-/** Every machine's threads, by machine id. */
-export const useAllThreads = () => useShellState().threads
+/**
+ * Every machine's threads, by machine id. A machine not connected and not heard since the window loaded: the threads
+ * its projects named as its own when it last was (a project's lead there; heard.ts).
+ */
+export function useAllThreads(): Record<string, ThreadInfo[] | undefined> {
+  const { machines, threads, heard } = useShellState()
+  return useMemo(() => {
+    const remembered = machines.filter((m) => m.state !== 'connected' && !threads[m.id] && heard[m.id])
+    return remembered.length ? { ...threads, ...Object.fromEntries(remembered.map((m) => [m.id, heard[m.id]!.threads])) } : threads
+  }, [machines, threads, heard])
+}
 /**
  * (API ^5.50) Every connected machine's projects (the `projects` value), by machine id: undefined until heard; none on
  * a machine from before projects. (API ^5.56) `offline`: a machine not connected too (but one switched off), with the
  * last list this window heard from it (undefined if it never did), as `useAllThreads` keeps its threads: for a list
- * that keeps showing it, greyed (its machine's `state` says which).
+ * that keeps showing it, greyed (its machine's `state` says which). Kept across reloads (heard.ts).
  */
 export function useAllProjects({ offline = false }: { offline?: boolean } = {}): Record<string, readonly ProjectInfo[] | undefined> {
-  const { machines, projectLists } = useShellState()
+  const { machines, projectLists, heard } = useShellState()
   return useMemo(() => Object.fromEntries(machines.filter((m) => offline ? m.state !== 'disabled' : m.state === 'connected')
-    .map((m) => [m.id, has(m, 'projects') ? projectLists[m.id] : m.state === 'connected' ? [] : undefined])), [machines, projectLists, offline])
+    .map((m) => [m.id, m.state === 'connected' ? (has(m, 'projects') ? projectLists[m.id] : []) : projectLists[m.id] ?? heard[m.id]?.projects])), [machines, projectLists, heard, offline])
 }
 /** A machine's threads that no list shows (extensions' own, like Ego's). */
 export const useHidden = (machine: string) => useShellState().hiddenAll[machine]
@@ -270,7 +282,10 @@ export function useShell() {
 }
 
 export function ShellStateProvider({ children }: { children: ReactNode }) {
-  const machines = useMachineList()
+  // What each machine said when the window last heard it (heard.ts): who it is, for one offline since it loaded.
+  const [heard] = useState(readHeard)
+  const listed = useMachineList()
+  const machines = useMemo(() => listed.map((m) => asHeard(m, heard[m.id])), [listed])
   const [threads, setThreads] = useState<Record<string, ThreadInfo[] | undefined>>({})
   // The section shown and what each holds (the selected thread, the space open), and whether Settings is open: as the
   // window was left, after a reload too.
@@ -315,6 +330,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const onProjects = useCallback((machine: string, list: ProjectInfo[] | undefined) => {
     setProjectLists((all) => all[machine] === list ? all : { ...all, [machine]: list })
   }, [])
+  // What each machine said, kept for the next load: its projects and the threads they name as its own, once both are heard.
+  const kept = useRef(heard)
+  useEffect(() => {
+    if (machines.length) kept.current = rememberHeard(kept.current, heardNow(machines, projectLists, threads), machines.map((m) => m.id))
+  }, [machines, projectLists, threads])
   useImageRechecks(threads)
   // One order for the sidebar and everything that walks it (⌘⇧[ ⌘⇧], the navigator): held, a thread started doesn't
   // move what's under the pointer, nor out from under the next press. A sort or grouping chosen (from the list's own
@@ -437,7 +457,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const exists = (p: Place) => 'settings' in p || ('draft' in p ? machines.some((m) => m.id === p.draft.machine) : 'space' in p ? Boolean(spaceFor(registry, p.space))
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
-    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
+    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, heard, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
     section, sections: sectionList, lastSidebar: sectionState.sidebar && sectionList.some((s) => s.id === sectionState.sidebar) ? sectionState.sidebar : sectionList[0]?.id,
     showSection: (id) => { setSettingsOpen(false); setNewThread(undefined); setSections((state) => toSection(state, id, sectionList)) },
     canBack: Boolean(step(history, -1, place, exists)),
