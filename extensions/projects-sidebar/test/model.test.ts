@@ -332,3 +332,16 @@ it('lists the pinned in the order they were pinned, each where it is, and steps 
   expect(steps({ machine: 'local', thread: 'loose' }, new Set([PINNED]))).toEqual([['loose', 'site-lead', 'side', 'tuna-lead'], undefined])
   expect(shownPinned(pinned, new Set([PINNED]), { machine: 'local', thread: 'loose' }).map((p) => p.thread.id)).toEqual(['loose'])
 })
+
+it('puts idle projects (no thread in use where the window reaches) after the rest, in the order picked, and steps through them after', () => {
+  const sources: Source[] = [
+    { machine: local, projects: [project('new', 'Aardvark', 9), project('site', 'Site', 2, { 'mac-daemon': 'site-lead' }), project('far', 'Far', 5), project('tuna', 'Tuna', 1)], threads: [
+      t('site-lead', { in: 'site' }), t('tuna-side', { in: 'tuna' }),
+    ] },
+    { machine: { ...box, state: 'disconnected' }, projects: [project('far', 'Far', 5, { 'box-daemon': 'far-lead' })], threads: [t('far-lead', { in: 'far' })] },
+  ]
+  const rows = (sort: 'created' | 'name') => projectRows(sources, undefined, sort).rows
+  expect(rows('created').map((r) => [r.id, r.idle])).toEqual([['site', false], ['tuna', false], ['new', true], ['far', true]])
+  expect(rows('name').map((r) => r.id)).toEqual(['site', 'tuna', 'new', 'far'])
+  expect(sidebarSteps(rows('created'), undefined).threads.map((s) => s.thread)).toEqual(['site-lead', 'tuna-side'])
+})

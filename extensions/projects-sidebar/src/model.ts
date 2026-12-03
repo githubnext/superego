@@ -61,6 +61,8 @@ export type ProjectRow = {
   open: boolean
   /** None of its machines is reachable now: it shows what was last heard, greyed. */
   offline: boolean
+  /** No thread of it in use on any machine the window reaches: it's listed after the rest, dimmed. */
+  idle: boolean
   createdAt: number
   /** When anything in it last happened. */
   activeAt: number
@@ -107,7 +109,7 @@ function starting(at: Source['machine'], threads: readonly At[], selection: Pick
 }
 
 /**
- * The rows, in a stable order (newest project first, or by name), and the top-level threads outside any project (a
+ * The rows, in a stable order (newest project first, or by name; the idle after the rest), and the top-level threads outside any project (a
  * thread started by another is counted with it), most recently active first. `recent`: the lead last opened in each
  * project, which its row opens while there's more than one.
  */
@@ -145,13 +147,16 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       machines, running, leads, ...(lead ? { lead } : {}), lanes, others, threads: mine,
       open: mine.some((at) => isAt(selection, at)),
       offline: !machines.some((m) => m.online),
+      idle: !mine.some((at) => machines.some((m) => m.id === at.machine && m.online)),
       createdAt: project.createdAt,
       activeAt: Math.max(project.updatedAt, ...mine.map(({ thread }) => thread.activeAt)),
     }
   })
-  rows.sort(sort === 'name'
-    ? (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
-    : (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+  const order = sort === 'name'
+    ? (a: ProjectRow, b: ProjectRow) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
+    : (a: ProjectRow, b: ProjectRow) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)
+  // The idle (no thread in use where the window reaches) after the rest, each group in the order picked.
+  rows.sort((a, b) => Number(a.idle) - Number(b.idle) || order(a, b))
   const outside = threads.filter(({ thread }) => !thread.project.id && !thread.parent).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
   return { rows, outside }
 }

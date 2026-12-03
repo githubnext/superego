@@ -18,6 +18,7 @@
 - Every project lists all its threads under it, newest first by when they started, so they no longer jump around or fold after three.
 - Fold a project in the Projects sidebar by its arrow (or ← and →) to keep just its row and what it's doing; folds are remembered, and ⌘⇧[ / ⌘⇧] skip what's folded away.
 - The Projects sidebar has Pinned at its top, the same pins as Threads: pin or unpin a thread by right-clicking it (a project's row pins its lead). Pinned folds, ⌘⇧[ / ⌘⇧] go through it first, and Show pinned is in its ··· menu.
+- Projects with no threads going sit at the bottom of the Projects sidebar, dimmed; they still open as before.
 - ⌃T puts the keyboard in whichever sidebar is shown, Threads or Projects, on the selected row: ↑ ↓ move, ⏎ opens, ← → fold. ⌃T again or Esc goes back to the message box.
 - A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline", after a reload or restart too.
 - A project with no lead yet says "new"; one whose leads are all on machines that are offline says "workbox · offline".

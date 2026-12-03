@@ -71,7 +71,9 @@ const mount = async (m = machine(PROJECTS)) => {
 it('lists projects in a stable order, each saying what its lead does', async () => {
   const m = await mount()
   await ui!.until(() => names().length === 3, 'the projects')
-  expect(names()).toEqual(['Site', 'Field notes', 'Tuna'])
+  // Field notes has no thread: idle, after the rest, in a group of its own, dimmed.
+  expect(names()).toEqual(['Site', 'Tuna', 'Field notes'])
+  expect($$('.psb-idle .psb-row').map((el) => el.dataset.project)).toEqual(['field'])
   expect(row('site')?.querySelector('.psb-row__work')?.textContent).toBe('Ship the site')
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
   expect(line('field')).toBe('new')
@@ -88,7 +90,7 @@ it('lists projects in a stable order, each saying what its lead does', async () 
   $('.psb [aria-label="Projects options"]')!.click()
   await ui!.until(() => Boolean(menuItem('Alphabetical')), 'the sort menu')
   menuItem('Alphabetical')!.click()
-  await ui!.until(() => names().join() === 'Field notes,Site,Tuna', 'by name')
+  await ui!.until(() => names().join() === 'Site,Tuna,Field notes', 'by name, the idle still after the rest')
 })
 
 it("opens a project's lead with the board beside, its other threads under it; an empty lead conversation where there's none", async () => {
@@ -366,7 +368,9 @@ it('keeps a machine offline listed, muted, and a project only there greyed', asy
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
   expect(row('notes')?.classList.contains('is-stale')).toBe(true)
   expect(line('notes')).toBe('Index the notesworkbox · offline')
-  expect(names()).toEqual(['Site', 'Field notes', 'Tuna', 'Notes'])
+  // Its threads out of reach, Notes is idle too: with Field notes, after the rest.
+  expect(names()).toEqual(['Site', 'Tuna', 'Field notes', 'Notes'])
+  expect($$('.psb-idle .psb-row').map((el) => el.dataset.project)).toEqual(['field', 'notes'])
 })
 
 it("folds a project to its row and word by its caret, as Threads does, skips what's folded when stepping, and keeps it", async () => {

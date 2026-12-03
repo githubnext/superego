@@ -1,9 +1,10 @@
 /* The Projects sidebar, in the flat Threads sidebar's look: its heading, its rows on the window's colour, the status
    column where a project's icon goes. A project is a row of two lines, its threads under it.
    Its spacing: the room between projects (`--psb-gap`), a project row's padding above and below (`--psb-row-pad`), how
-   far in its threads sit (`--psb-indent`) and how tall each is (`--psb-line`). */
+   far in its threads sit (`--psb-indent`) and how tall each is (`--psb-line`); how faint idle projects are (`--psb-idle`, an
+   opacity). */
 .psb {
-  --psb-gap: 12px; --psb-row-pad: 4px; --psb-indent: 24px; --psb-line: 24px;
+  --psb-gap: 12px; --psb-row-pad: 4px; --psb-indent: 24px; --psb-line: 24px; --psb-idle: .5;
   flex: 1 0 auto; display: flex; flex-direction: column; min-height: 100%; min-width: 0; }
 .psb .superego-list-item { min-width: 0; color: var(--superego-text); }
 .psb__head { display: flex; justify-content: space-between; align-items: center; height: 34px; padding: 0 0 0 5px; margin-bottom: 2px; font-size: var(--superego-text-ui); font-weight: 600; color: var(--superego-text); }
@@ -16,6 +17,13 @@
 .psb-list { display: flex; flex-direction: column; }
 .psb-project > .superego-list { display: flex; flex-direction: column; gap: 2px; }
 .psb-project + .psb-project { margin-top: var(--psb-gap); }
+/* Idle projects (no thread in use where the window reaches): after the rest, a gap more, faint until pointed at, focused or open (its empty lead conversation shown);
+   one only on machines offline no fainter. */
+.psb-idle { margin-top: calc(var(--psb-gap) * 2); }
+.psb-idle .psb-project { opacity: var(--psb-idle); transition: opacity .12s; }
+.psb-idle .psb-project:is(:hover, :focus-within, .is-open) { opacity: 1; }
+.psb-list > .psb-idle:first-child { margin-top: 0; }
+.psb .psb-idle .psb-row.is-stale { opacity: 1; }
 .psb-row { height: auto; min-height: 0; padding: var(--psb-row-pad) 8px var(--psb-row-pad) 5px; align-items: flex-start; gap: 8px; }
 .psb-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; height: 19px; color: var(--superego-muted); }
 .psb-row .superego-list-item__body { display: grid; gap: 1px; min-width: 0; }
