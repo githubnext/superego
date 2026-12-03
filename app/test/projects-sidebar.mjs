@@ -9,8 +9,9 @@
 // Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
 // sidebar before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone: every
 // project's threads under it, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
-// under it, workbox's chip after its titles; three threads pinned above the projects), `several`
-// (Superego open), `thread-menu` (a thread's right-click: Pin), `menu` (Tuna's right-click, New lead on ▸ open: this computer
+// under it, workbox's chip after its titles, and a lane this computer's lead started on workbox under this computer's
+// lead, chipped; three threads pinned above the projects), `several` (Superego open), `remote-lane` (that lane shown: the
+// title bar names its lead, on this computer), `thread-menu` (a thread's right-click: Pin), `menu` (Tuna's right-click, New lead on ▸ open: this computer
 // with its lead, workbox with a folder), `keyboard` (⌃T: the keyboard a row down from the selected one,
 // its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
@@ -40,6 +41,13 @@ ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machine
   : channel === 'superego:call'
     ? async (event, machine, method, params) => {
       if (machine !== 'workbox') return run(event, machine, method, params)
+      // A thread there shown: an empty conversation, shaped as this computer's daemon makes one.
+      if (method === 'thread.watch') {
+        const shape = await run(event, 'local', 'thread.list', {})
+        const real = await run(event, 'local', 'thread.watch', { thread: shape.result[0].id })
+        void run(event, 'local', 'unwatch', { sub: real.result.sub })
+        return { ok: true, result: { sub: `workbox-thread-${params.thread}`, value: { conversation: real.result.value.conversation, entries: [], docs: {} } } }
+      }
       const value = method === 'threads.watch' ? (params?.hidden ? [] : WORKBOX.threads)
         : method === 'value.watch' && params?.key === 'projects' && params.scope === undefined ? WORKBOX.projects : null
       return { ok: true, result: method.endsWith('.watch') ? { sub: `workbox-${method}-${params?.key ?? ''}-${params?.scope ?? ''}`, value } : null }
@@ -150,8 +158,11 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     at(projects.tuna, '/home/me/tuna'),
     { id: 'notebook', name: 'Notebook', icon: '📔', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/home/me/notebook'], machineSettings: { 'workbox-id': { leadThread: 'nb-lead' } } },
   ]
+  // A lane this computer's Superego lead started on workbox (`parentAt`): under that lead, workbox's chip after it.
+  const here = await run(`window.superego.machines().then((l) => l.find((m) => m.id === 'local').machine.id)`)
   WORKBOX.threads = [
     wbThread('wb-lead', 'Load tests', sup.root, 2 * 60_000, { project: sup.project }),
+    wbThread('wb-far', 'Run the e2e suite', sup.root, 30_000, { parentAt: { machine: here, thread: superego.id }, quiet: true, status: { state: 'working' }, project: sup.project }),
     wbThread('wb-lane1', 'Soak the sync daemon', sup.root, 60_000, { parent: 'wb-lead', quiet: true, status: { state: 'working' }, project: sup.project }),
     wbThread('wb-lane2', 'Bench the watcher', sup.root, 60_000, { parent: 'wb-lead', quiet: true, status: { state: 'working' }, project: sup.project }),
     wbThread('wb-side', 'Profile the daemon', sup.root, 3 * 3_600_000, { project: sup.project }),
@@ -181,8 +192,16 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`several-${theme}`, sidebar)
   }
-  // A thread's right-click: Pin (or Unpin).
+  // The lane on workbox shown: the title bar names its lead, on this computer.
   await t.theme('light')
+  await run(`document.querySelector('.psb-lane[data-thread="workbox/wb-far"]').click()`)
+  await until(`document.querySelector('.thread__parent')?.textContent === ${JSON.stringify(`from ${superego.title} on `)} + document.querySelector('.thread__parent .superego-machine')?.textContent`, "the far lane's lead named")
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  await t.shot('remote-lane', `({ getBoundingClientRect: () => { const a = ${sidebar}.getBoundingClientRect(), b = document.querySelector('.app__titlebar').getBoundingClientRect(); return { x: a.left, y: b.top, width: b.right - a.left, height: a.bottom - b.top } } })`)
+  await run(`document.querySelector('.psb-lead[data-of="${projects.superego.id}"][data-machine="local"]').click()`)
+  await until(`Boolean(document.querySelector('.psb-lead[data-of="${projects.superego.id}"].is-selected'))`, "Superego's lead here again")
+  // A thread's right-click: Pin (or Unpin).
   await t.mouse(`.psb-project[data-of="${projects.superego.id}"] .psb-other:not(.psb-lead)`, { button: 'right' })
   await until(`Boolean(document.querySelector('.psb-thread-menu'))`, "a thread's menu")
   await t.settled()

@@ -18,8 +18,12 @@ export type Source = {
   threads: readonly ThreadInfo[] | undefined
 }
 
-/** A thread where it is. */
-export type At = { machine: string; thread: ThreadInfo }
+/**
+ * A thread where it is. `parent`: the key (`machine/thread`, as `keyOf`) of the thread that started it, wherever that
+ * is: on its machine (`thread.parent`), or on another the window reaches (`thread.parentAt`, a lead's lane there).
+ * Worked out by `projectRows`; absent, `parentOf` reads `thread.parent` alone.
+ */
+export type At = { machine: string; thread: ThreadInfo; parent?: string }
 
 /** A selection: a thread on a machine. */
 export type Picked = { machine: string; thread: string }
@@ -32,7 +36,7 @@ export type Seat = {
   path: string
   online: boolean
   lead?: At
-  /** The lead and every thread under it (its lanes and theirs). */
+  /** The lead and every thread under it (its lanes and theirs, on any machine: a lane it started on another, too). */
   family: At[]
 }
 
@@ -43,18 +47,19 @@ export type ProjectRow = {
   /** The machines with a folder of it, this computer first. */
   machines: Seat[]
   /**
-   * The machines it runs on: those with a lead or a thread of it (a folder alone isn't running there), in the machines'
-   * order. On more than one, the row lists a line per machine's lead (`several`).
+   * The machines it runs on: those with a lead or a thread of it on top (a folder alone isn't running there, nor a lane
+   * another machine's lead started there: that runs for the lead), in the machines' order. On more than one, the row
+   * lists a line per machine's lead (`several`).
    */
   running: Seat[]
   /** Its leads, a machine's each, in the machines' order. */
   leads: At[]
   /** The lead the row opens (and, on one machine, is): the one last opened (`recent`), else the first reachable; none: no lead anywhere. */
   lead?: At
-  /** Its leads' lanes: the threads they started. */
+  /** Its leads' lanes: the threads they started, on their machines or another (`parentAt`). */
   lanes: ThreadInfo[]
   /**
-   * Its other threads (not a lead, nor started by another of its threads), newest first: in the order they were
+   * Its other threads (not a lead, nor started by another of its threads, on any machine), newest first: in the order they were
    * started, so they don't move.
    */
   others: At[]
@@ -95,26 +100,44 @@ export function leadOf(project: Project, at: Source['machine'], threads: readonl
   return threads.find(({ machine, thread }) => machine === at.id && thread.id === named)
 }
 
-/** `root` and every thread under it (started by it, or by one of those), on its machine. */
-function family(threads: readonly At[], root: At): At[] {
-  const ids = new Set([root.thread.id])
-  for (let grew = true; grew;) {
-    grew = false
-    for (const { machine, thread } of threads) {
-      if (machine === root.machine && thread.parent && ids.has(thread.parent) && !ids.has(thread.id)) { ids.add(thread.id); grew = true }
-    }
-  }
-  return threads.filter(({ machine, thread }) => machine === root.machine && ids.has(thread.id))
-}
-
 /** A thread's key: its machine and id. */
 export const keyOf = (at: At) => `${at.machine}/${at.thread.id}`
+
+/** The key of the thread that started this one (`At.parent`, else its own machine's `thread.parent`), if one did. */
+export const parentOf = (at: At): string | undefined => at.parent ?? (at.thread.parent ? `${at.machine}/${at.thread.parent}` : undefined)
+
+/**
+ * Each thread where it is, with its parent's key (`At.parent`): its own machine's `parent`, else the window's machine
+ * whose daemon `parentAt` names. A machine the window doesn't know: none, it stands on its own where it is.
+ */
+function placed(sources: readonly Source[]): At[] {
+  const byDaemon = new Map(sources.flatMap(({ machine }) => machine.machine ? [[machine.machine.id, machine.id] as const] : []))
+  // An archived thread isn't the machine's to list; one that comes anyway (the selected one) isn't the sidebar's.
+  return sources.flatMap(({ machine, threads }) => (threads ?? []).filter((thread) => !thread.archived).map((thread): At => {
+    const far = thread.parentAt && byDaemon.get(thread.parentAt.machine)
+    const parent = thread.parent ? `${machine.id}/${thread.parent}` : far ? `${far}/${thread.parentAt!.thread}` : undefined
+    return { machine: machine.id, thread, ...(parent ? { parent } : {}) }
+  }))
+}
+
+/** `root` and every thread under it (started by it, or by one of those), on any machine. */
+function family(threads: readonly At[], root: At): At[] {
+  const keys = new Set([keyOf(root)])
+  for (let grew = true; grew;) {
+    grew = false
+    for (const at of threads) {
+      const parent = parentOf(at)
+      if (parent && keys.has(parent) && !keys.has(keyOf(at))) { keys.add(keyOf(at)); grew = true }
+    }
+  }
+  return threads.filter((at) => keys.has(keyOf(at)))
+}
 
 const newestFirst = (a: At, b: At) => b.thread.createdAt - a.thread.createdAt || a.thread.id.localeCompare(b.thread.id)
 
 /**
  * A project's threads as a tree: what each started (`children`, by its key), and the threads on top that aren't its
- * leads (`others`): those no thread of it on their machine started, and any in a loop of parents (none of them first).
+ * leads (`others`): those no thread of it started (here or on another machine), and any in a loop of parents (none of them first).
  * Each list newest first.
  */
 function tree(threads: readonly At[], leads: readonly At[]): { others: At[]; children: Map<string, At[]> } {
@@ -122,7 +145,8 @@ function tree(threads: readonly At[], leads: readonly At[]): { others: At[]; chi
   const children = new Map<string, At[]>()
   const top: At[] = []
   for (const at of [...threads].sort(newestFirst)) {
-    const parent = at.thread.parent ? byKey.get(`${at.machine}/${at.thread.parent}`) : undefined
+    const key = parentOf(at)
+    const parent = key ? byKey.get(key) : undefined
     if (parent) children.set(keyOf(parent), [...children.get(keyOf(parent)) ?? [], at])
     else if (!leads.includes(at)) top.push(at)
   }
@@ -133,8 +157,8 @@ function tree(threads: readonly At[], leads: readonly At[]): { others: At[]; chi
   for (const at of threads) {
     if (reached.has(keyOf(at))) continue
     // On top, it's no longer under its parent: the loop is broken there.
-    const parent = `${at.machine}/${at.thread.parent}`
-    children.set(parent, (children.get(parent) ?? []).filter((c) => c !== at))
+    const parent = parentOf(at)
+    if (parent) children.set(parent, (children.get(parent) ?? []).filter((c) => c !== at))
     top.push(at)
     reach(at)
   }
@@ -143,13 +167,19 @@ function tree(threads: readonly At[], leads: readonly At[]): { others: At[]; chi
 
 const isAt = (selection: Picked | undefined, at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
 
+/** Whether a thread is one of these leads' lanes: started by one of them, on its machine or another. */
+export const isLane = (at: At, leads: readonly At[]) => {
+  const parent = parentOf(at)
+  return Boolean(parent && leads.some((lead) => keyOf(lead) === parent))
+}
+
 /**
  * A machine's lead as it starts: the thread shown, top-level on the Lead profile in the project there, while that
  * machine names no lead yet. Lead's claim names it a moment after it starts; meanwhile it's no other thread.
  */
 function starting(at: Source['machine'], threads: readonly At[], selection: Picked | undefined): At | undefined {
   if (selection?.machine !== at.id) return undefined
-  return threads.find((t) => isAt(selection, t) && !t.thread.parent && t.thread.profile?.name === LEAD_PROFILE)
+  return threads.find((t) => isAt(selection, t) && !t.thread.parent && !t.thread.parentAt && t.thread.profile?.name === LEAD_PROFILE)
 }
 
 /**
@@ -168,8 +198,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       else records.set(project.id, { project, on: [{ project, machine }] })
     }
   }
-  // An archived thread isn't the machine's to list; one that comes anyway (the selected one) isn't the sidebar's.
-  const threads: At[] = sources.flatMap(({ machine, threads }) => (threads ?? []).filter((thread) => !thread.archived).map((thread) => ({ machine: machine.id, thread })))
+  const threads = placed(sources)
   const rows = [...records.values()].map(({ project, on }): ProjectRow => {
     const mine = threads.filter(({ thread }) => thread.project.id === project.id)
     on.sort((a, b) => Number(b.machine.id === 'local') - Number(a.machine.id === 'local'))
@@ -182,11 +211,12 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       }
     })
     const leads = machines.flatMap((m) => m.lead ? [m.lead] : [])
-    const running = machines.filter((m) => m.lead || mine.some((at) => at.machine === m.id))
+    const { others, children } = tree(mine, leads)
+    // A lane another machine's lead started there runs for that lead: it doesn't make the project run there.
+    const running = machines.filter((m) => m.lead || others.some((at) => at.machine === m.id))
     const last = recent[project.id]
     const lead = leads.find((l) => isAt(last, l)) ?? leads.find((l) => machines.find((m) => m.id === l.machine)?.online) ?? leads[0]
-    const lanes = mine.filter(({ machine, thread }) => leads.some((l) => l.machine === machine && l.thread.id === thread.parent)).map(({ thread }) => thread)
-    const { others, children } = tree(mine, leads)
+    const lanes = mine.filter((at) => isLane(at, leads)).map(({ thread }) => thread)
     return {
       id: project.id, name: project.name, ...(project.icon ? { icon: project.icon } : {}),
       machines, running, leads, ...(lead ? { lead } : {}), lanes, others, children, threads: mine,
@@ -403,7 +433,7 @@ export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }
   if (unread.length) return { tone: 'done', text: 'has news' }
   const { leads } = project
   if (!leads.length) return { tone: 'none', text: 'new' }
-  const lanes = project.threads.filter(({ machine, thread }) => thread.status.state === 'working' && leads.some((lead) => lead.machine === machine && lead.thread.id === thread.parent)).length
+  const lanes = project.threads.filter((at) => at.thread.status.state === 'working' && isLane(at, leads)).length
   if (lanes) return { tone: 'working', text: `${plural(lanes, 'lane')} working` }
   if (leads.some(({ thread }) => thread.status.state === 'working')) return { tone: 'working', text: 'working' }
   return { tone: 'idle', text: '' }

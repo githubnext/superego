@@ -8,7 +8,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
 import { ViewContextPopup, withContextMenu } from './view-menu.tsx'
-import { ThreadRef } from './thread-ref.tsx'
+import { hasParent, ParentRef } from './thread-ref.tsx'
 import { ArchiveButton, PinButton, UnarchiveButton } from './thread-actions.tsx'
 import { ProfileBadge } from './profile-card.tsx'
 import { startRename, stopRename, useRenaming } from './rename.ts'
@@ -108,7 +108,8 @@ export function TitleField({ machine, thread, className = 'titlebar__field', sou
 }
 
 /**
- * What the title bar says about the thread, at its right: where it runs (the thread that started it, extensions' chips
+ * What the title bar says about the thread, at its right: where it runs (the thread that started it, here or on another
+ * machine, extensions' chips
  * like its worktree's branch), what extensions add to the header, and panes to open. (On a phone, the thread's sheet
  * lists the same as rows: thread-sheet.tsx.)
  */
@@ -118,9 +119,9 @@ export function ThreadTools({ machine, thread }: { machine: MachineEntry; thread
   return (
     <span className="thread__tools">
       <span className="thread__chips">
-        {thread.parent && (
-          <OverflowBox id="parent" priority={PRIORITY.parent} row={<OverflowRow icon={ArrowElbowDownRightIcon}><ShownText id="parent" title="From" of="a, button" /></OverflowRow>}>
-            <span className="header__chip thread__parent">from <ThreadRef machine={machine.id} id={thread.parent} /></span>
+        {hasParent(thread) && (
+          <OverflowBox id="parent" priority={PRIORITY.parent} row={<OverflowRow icon={ArrowElbowDownRightIcon}><ShownText id="parent" title="From" of=".parent-ref" /></OverflowRow>}>
+            <span className="header__chip thread__parent">from <ParentRef machine={machine.id} thread={thread} /></span>
           </OverflowBox>
         )}
         <Slot name="header.chips" props={{ machine, thread }} frame={(key, drawn) => (

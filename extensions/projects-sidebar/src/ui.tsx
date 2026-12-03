@@ -10,7 +10,8 @@
 // machine's chip after its title; on one, the row is that machine's, its chip after the name where it isn't this
 // computer. A chip is two letters in the machine's colour (two machines' told apart), its name the tooltip. A project made in this window's New
 // project lands in its draft too. Nothing starts a lead for you. A lead's lanes sit under its line, a step further in
-// (on one machine, the row is the lead: a step in, before its other threads); every project's other threads under it,
+// (on one machine, the row is the lead: a step in, before its other threads), those it started on another machine too
+// (`parentAt`), that machine's chip after their titles, and not among that machine's own; every project's other threads under it,
 // a step in, all of them, newest first by when they started (so they don't move); a thread another started under that
 // one, a step further, as Threads nests them. Unread ones as the Threads list has them. A project folds by its caret
 // (or ← and →), as Threads' do: the row and its word alone, the thread shown kept in sight; so does a thread with others
@@ -49,7 +50,7 @@ import {
 import { about, BOARD, BOARD_PANE, FOCUS, LEAD_PROFILE, LEAD_THREAD, LIST, PROJECT_PINS } from './shared.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
-  ago, focusOn, foldable, footOf, homely, initials, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
+  ago, focusOn, foldable, footOf, homely, initials, isLane, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
   under, usedFolders, wordOf, type At, type BoardSays, type Folded, type Line, type Picked, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type Word,
 } from './model.ts'
@@ -107,7 +108,7 @@ export default defineUiExtension({
     // Lead thread its machine doesn't name as the project's lead is kept too, but the row only shows one that is.
     superego.on('select', ({ selection }) => {
       const thread = superego.window.thread
-      if (!selection || thread?.id !== selection.thread || !thread.project.id || thread.parent || thread.profile?.name !== LEAD_PROFILE) return
+      if (!selection || thread?.id !== selection.thread || !thread.project.id || thread.parent || thread.parentAt || thread.profile?.name !== LEAD_PROFILE) return
       const project = thread.project.id
       const recent = recentStore.get()
       if (recent[project]?.machine === selection.machine && recent[project]?.thread === selection.thread) return
@@ -493,13 +494,14 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
         {shown.map((line) => {
           // A machine whose projects aren't heard yet has no seat: its thread's line is drawn without one.
           const seat = machineOf(line.at.machine)
+          // On one machine the row names it; a lane its lead started on another says where it runs.
           return (
             <ThreadMenu key={keyOf(line.at)} at={line.at} failed={failed}>
               {line.lead && seat
                 ? <LeadLine project={row.id} seat={seat} line={line} board={boards[keyOf(line.at)]} selected={lit(line.at)}
                     onOpen={() => void openLead(line.at).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))} />
-                : <ThreadLine line={line} seat={seat} chip={lines} selected={lit(line.at)}
-                    lane={row.leads.some((l) => l.machine === line.at.machine && l.thread.id === line.at.thread.parent)}
+                : <ThreadLine line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
+                    lane={isLane(line.at, row.leads)}
                     after={!lines && line.at === row.others[0] && shown[0]?.at !== line.at}
                     onOpen={() => select({ machine: line.at.machine, thread: line.at.thread.id })} />}
             </ThreadMenu>
@@ -536,11 +538,15 @@ function LeadLine({ project, seat, line, board, selected, onOpen }: { project: s
 /**
  * A thread's line under its project: a lead's lane, another thread, or one either started, a step in for each it's
  * under. Marked before its title as the Threads list marks a row (working, or what wants a look), its title semibold
- * while unread; its machine's chip on a project on several (on one, the row names it). Muted on a machine offline.
+ * while unread; its machine's chip on a project on several (on one, the row names it, but for a lane its lead started on
+ * another machine). Muted on a machine offline.
  * `after`: the first of a project's other threads after its lead's lanes, on one machine, set apart from them.
  */
 function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
   const { thread } = line.at
+  // Its machine's chip even where the project has no folder there the window has heard of.
+  const machine = useMachines().find((m) => m.id === line.at.machine)
+  const named = seat ?? (machine && { id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) })
   return (
     <ListItem className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''}`} selected={selected}
       data-thread={keyOf(line.at)} {...placed(line)}
@@ -548,7 +554,7 @@ function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line:
       onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
       <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
       <PinMark at={line.at} />
-      {chip && <Chip seat={seat} />}
+      {chip && <Chip seat={named} />}
       <LineCaret line={line} />
     </ListItem>
   )

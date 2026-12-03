@@ -433,3 +433,66 @@ it('lists pinned projects first, in the order pinned, idle or not; focused on on
   expect(focusOn(rows(), pins, null).rows).toHaveLength(4)
   expect(focusOn(rows(), pins, 'gone')).toEqual({ rows: [], pinned: [] })
 })
+
+it("nests a lead's lanes on another machine (parentAt) under it, that machine's lanes no longer its own, stepped, folded and counted as lanes", () => {
+  const leads = { 'mac-daemon': 'mac-lead', 'box-daemon': 'box-lead' }
+  const far = { machine: 'mac-daemon', thread: 'mac-lead' }
+  const sources = (boxLeads = leads): Source[] => [
+    { machine: local, projects: [project('site', 'Site', 1, boxLeads)], threads: [
+      t('mac-lead', { in: 'site', profile: lead }), t('mac-lane', { in: 'site', parent: 'mac-lead', createdAt: 2 }),
+    ] },
+    { machine: box, projects: [project('site', 'Site', 1, boxLeads)], threads: [
+      t('box-lead', { in: 'site', profile: lead }),
+      // Started there for this computer's lead; one of its own under it; and one for a thread of a machine the window doesn't know.
+      t('far-lane', { in: 'site', parentAt: far, createdAt: 3, quiet: true, status: status('working') }),
+      t('far-sub', { in: 'site', parent: 'far-lane', createdAt: 4 }),
+      t('stranger', { in: 'site', parentAt: { machine: 'elsewhere', thread: 'mac-lead' }, createdAt: 5 }),
+      // A thread of this computer's lead's id, there: workbox's lead's lane, not this computer's lead.
+      t('mac-lead', { in: 'site', parent: 'box-lead', title: 'twin' }),
+    ] },
+  ]
+  const rows = (selection?: { machine: string; thread: string }, s = sources()) => projectRows(s, selection, 'created').rows
+  const [row] = rows()
+  expect(row!.children.get('local/mac-lead')?.map(keyOfAt)).toEqual(['box/far-lane', 'local/mac-lane'])
+  expect(row!.children.get('box/far-lane')?.map(keyOfAt)).toEqual(['box/far-sub'])
+  expect(row!.lanes.map((l) => l.id)).toEqual(['mac-lane', 'far-lane', 'mac-lead'])
+  // Not workbox's lead's, nor among workbox's others; a parent on a machine not known stands on its own where it is.
+  expect(row!.machines[1]!.family.map(keyOfAt)).toEqual(['box/box-lead', 'box/mac-lead'])
+  expect(row!.machines[0]!.family.map(keyOfAt).sort()).toEqual(['box/far-lane', 'box/far-sub', 'local/mac-lane', 'local/mac-lead'])
+  expect(row!.others.map(keyOfAt)).toEqual(['box/stranger'])
+  // Ids are each machine's: workbox's own "mac-lead" is under workbox's lead.
+  expect(row!.children.get('box/box-lead')?.map(keyOfAt)).toEqual(['box/mac-lead'])
+  expect(drawn(under(row!, new Set(), undefined))).toEqual(['lead:mac-lead 0', 'far-lane 1', 'far-sub 2', 'mac-lane 1', 'lead:box-lead 0', 'mac-lead 1', 'stranger 0'])
+  // Its lanes working count for its lead, on its line and the row.
+  expect(rowWord(row!, () => undefined)).toEqual({ tone: 'working', text: '1 lane working' })
+  // Stepped through where they show; folded under the lead, out of sight but the one shown.
+  const steps = (selection?: { machine: string; thread: string }, folded: ReadonlySet<string> = new Set()) =>
+    sidebarSteps(rows(selection), selection, folded).threads.map((s) => `${s.machine}/${s.thread}`)
+  expect(steps()).toEqual(['local/mac-lead', 'box/far-lane', 'box/far-sub', 'local/mac-lane', 'box/box-lead', 'box/mac-lead', 'box/stranger'])
+  const folded = new Set(['thread:local/mac-lead'])
+  expect(steps(undefined, folded)).toEqual(['local/mac-lead', 'box/box-lead', 'box/mac-lead', 'box/stranger'])
+  const shown = { machine: 'box', thread: 'far-lane' }
+  expect(drawn(under(rows(shown)[0]!, folded, shown))).toEqual(['lead:mac-lead+ 0', 'far-lane 1', 'lead:box-lead 0', 'mac-lead 1', 'stranger 0'])
+})
+
+it("keeps a project led here on one machine though its lead's lanes run on another", () => {
+  const only = { 'mac-daemon': 'mac-lead' }
+  const sources: Source[] = [
+    { machine: local, projects: [project('site', 'Site', 1, only)], threads: [t('mac-lead', { in: 'site', profile: lead })] },
+    { machine: box, projects: [project('site', 'Site', 1, only)], threads: [
+      t('far-lane', { in: 'site', parentAt: { machine: 'mac-daemon', thread: 'mac-lead' }, quiet: true, status: { state: 'blocked', kind: 'question' } }),
+    ] },
+  ]
+  const row = projectRows(sources, undefined, 'created').rows[0]!
+  expect([several(row), row.running.map((m) => m.id), seatOf(row)?.id]).toEqual([false, ['local'], 'local'])
+  expect(drawn(under(row, new Set(), undefined))).toEqual(['far-lane 0'])
+  // Its question is the row's: needs you. Seen (shown), it isn't.
+  expect(rowWord(row, () => undefined).text).toBe('needs you')
+  expect(rowWord(row, () => undefined, { machine: 'box', thread: 'far-lane' }).text).toBe('')
+  // workbox offline: its lane kept under the lead as last heard, not a step.
+  const away = projectRows([sources[0]!, { ...sources[1]!, machine: { ...box, state: 'disconnected' } }], undefined, 'created').rows[0]!
+  expect(drawn(under(away, new Set(), undefined))).toEqual(['far-lane 0'])
+  expect(sidebarSteps([away], undefined).threads.map((s) => s.thread)).toEqual(['mac-lead'])
+})
+
+const keyOfAt = (at: At) => `${at.machine}/${at.thread.id}`

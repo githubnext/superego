@@ -3,7 +3,7 @@
 // or as `open` says, given one (a link handler's, to open it beside the thread the link is in).
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { threadPaneParams, type ThreadInfo } from '@superego/protocol'
-import { StatusGlyph } from '@superego/ui'
+import { MachineName, StatusGlyph } from '@superego/ui'
 import { useRegistry } from './registry.tsx'
 import { useHidden, useMachines, useSelection, useThreads } from './state.tsx'
 
@@ -62,3 +62,24 @@ export function ThreadRef({ machine, id, children, className = '', open: follow,
     </a>
   )
 }
+
+/**
+ * Where a thread was started from, as a link to that thread: its own machine's (`parent`), or one on another machine
+ * (`parentAt`, a lead's lane there), named by that machine ("on Mac"), which opens it there. A machine the window doesn't
+ * reach, plain words. None: it wasn't started by a thread.
+ */
+export function ParentRef({ machine, thread }: { machine: string; thread: Pick<ThreadInfo, 'parent' | 'parentAt'> }) {
+  const machines = useMachines()
+  const there = thread.parentAt && machines.find((m) => m.machine?.id === thread.parentAt!.machine)
+  return (
+    <span className="parent-ref">
+      {thread.parent ? <ThreadRef machine={machine} id={thread.parent} />
+        : !thread.parentAt ? null
+        : !there ? 'a thread on another machine'
+        : <><ThreadRef machine={there.id} id={thread.parentAt.thread} /> on <MachineName machine={there} /></>}
+    </span>
+  )
+}
+
+/** Whether a thread was started by another, here or on another machine: it has a `ParentRef`. */
+export const hasParent = (thread: Pick<ThreadInfo, 'parent' | 'parentAt'>) => Boolean(thread.parent || thread.parentAt)

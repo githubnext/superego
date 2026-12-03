@@ -284,7 +284,7 @@ it('comes up the first time a project is made, and only then', async () => {
  * Two machines: Site led on both (workbox's asking), with a side thread on workbox; Tuna with a folder on both but
  * running only here; Notes only on workbox.
  */
-const twoMachines = () => {
+const twoMachines = (more: ThreadInfo[] = []) => {
   const leads = { 'local-daemon': { leadThread: 'site-lead' }, 'workbox-daemon': { leadThread: 'box-lead' } }
   const site = { ...project('site', 'Site', 3), machineSettings: leads }
   const tuna = project('tuna', 'Tuna', 1, 'tuna-lead')
@@ -301,14 +301,15 @@ const twoMachines = () => {
       inside('box-sub', 'site', { title: 'Bench one run', parent: 'lane-a', createdAt: now - 20_000 }),
       inside('notes-lead', 'notes', { title: 'Index the notes', profile: lead }),
       inside('notes-side', 'notes', { title: 'Tag the notes' }),
+      ...more,
     ],
     values: { projects: [{ ...site, paths: ['/home/site'] }, { ...tuna, paths: ['/home/tuna'] }, { ...project('notes', 'Notes', 0), paths: ['/home/notes'], machineSettings: { 'workbox-daemon': { leadThread: 'notes-lead' } } }] as never, [BOARD]: {} },
     methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
   return { here, box }
 }
-const mountTwo = async () => {
-  const { here, box } = twoMachines()
+const mountTwo = async (more: ThreadInfo[] = []) => {
+  const { here, box } = twoMachines(more)
   ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [here, box], select: { thread: 'loose' } })
   await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
   rail('Projects').click()
@@ -723,4 +724,29 @@ it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the 
   await ui!.until(() => !shownSidebar(), 'hidden')
   await ui!.key('ctrl+t')
   await ui!.until(() => shownSidebar() === LIST && inList(), 'shown, and in it')
+})
+
+it("nests a lead's lanes on another machine under it, that machine's chip after them, not among that machine's threads", async () => {
+  const far = (thread: string) => ({ machine: 'local-daemon', thread })
+  await mountTwo([
+    inside('far-tuna', 'tuna', { title: 'Build on workbox', parentAt: far('tuna-lead'), quiet: true, status: { state: 'working' }, createdAt: now - 10_000 }),
+    inside('far-site', 'site', { title: 'Soak far away', parentAt: far('site-lead'), quiet: true, status: { state: 'working' }, createdAt: now - 10_000 }),
+  ])
+  await ui!.until(() => leadLines('site').length === 2 && Boolean(otherLine('Build on workbox')), 'the lanes')
+  const lines = (project: string) => [...$(`.psb-project[data-of="${project}"]`)!.querySelectorAll<HTMLElement>('.psb-other')]
+    .map((el) => `${el.dataset.depth} ${el.querySelector('.psb-other__title')?.textContent}${el.querySelector('.psb-chip') ? ` (${el.querySelector('.psb-chip')!.textContent})` : ''}`)
+  // Tuna still runs here alone: the row is its lead, its lane on workbox a step in, named by its chip; a lane.
+  expect(leadLines('tuna')).toEqual([])
+  expect(lines('tuna')).toEqual(['0 Build on workbox (wo)'])
+  expect(otherLine('Build on workbox')!.classList.contains('psb-lane')).toBe(true)
+  // Site: under this computer's lead, not workbox's, nor among its other threads.
+  expect(lines('site').slice(0, 7)).toEqual(['0 Ship the site', '1 Soak far away (wo)', '1 lane-a', '1 lane-b', '0 Load tests (wo)', '1 Soak the daemon (wo)', '2 Bench one run (wo)'])
+  expect(lines('site').filter((l) => l.includes('Soak far away'))).toHaveLength(1)
+  // Counted as its lead's lanes, and not as workbox's.
+  expect(leadLines('site')).toEqual(['local: Ship the site3 lanes', 'workbox: Load testswoneeds you'])
+  // Opened, it's workbox's thread; ⌘⇧[ goes up to its lead, here.
+  otherLine('Build on workbox')!.click()
+  await ui!.until(() => title().includes('Build on workbox'), 'the lane shown')
+  await ui!.press('mod+shift+[')
+  await ui!.until(() => title().includes('Combo mode'), "up to its lead, on this computer")
 })

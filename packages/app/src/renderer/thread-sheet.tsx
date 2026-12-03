@@ -13,7 +13,7 @@ import { withMenuButton } from './view-menu.tsx'
 import { Contained } from './contained.tsx'
 import { controlOf } from './overflow.tsx'
 import { ProfileBadge } from './profile-card.tsx'
-import { ThreadRef } from './thread-ref.tsx'
+import { hasParent, ParentRef } from './thread-ref.tsx'
 import { isPinned } from './pins.ts'
 import { useProjects, useSelection } from './state.tsx'
 import { startRename, useRenaming } from './rename.ts'
@@ -77,9 +77,9 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                     <ProfileBadge machine={machine} thread={{ ...thread, profile: thread.profile }} />
                   </HostedItem>
                 )}
-                {thread.parent && (
-                  <HostedItem id="parent" icon={ArrowElbowDownRightIcon} title="From" of=".thread-ref__title" onDone={close}>
-                    <ThreadRef machine={machine.id} id={thread.parent} />
+                {hasParent(thread) && (
+                  <HostedItem id="parent" icon={ArrowElbowDownRightIcon} title="From" of=".parent-ref" onDone={close}>
+                    <ParentRef machine={machine.id} thread={thread} />
                   </HostedItem>
                 )}
                 <Slot name="header.chips" props={{ machine, thread }} frame={(key, drawn) => (
