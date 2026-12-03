@@ -21,7 +21,7 @@
 // project: what one is, New project, and the folders you've used, each to make a project of. The first project made
 // brings the sidebar up. A row's right-click: Edit project (its name and icon), and Project settings… where extensions
 // declared some. Opening a project's lead conversation as New project made it, if it fails, says so in the window.
-// The spacing is the sidebar's custom properties (styles.css): between projects, a divider, a row's padding, the indent.
+// The spacing is the sidebar's custom properties (styles.css): between projects, a row's padding, the indent, a thread's line.
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   defineUiExtension, Dialog, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
