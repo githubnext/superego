@@ -40,6 +40,12 @@ export const CHILDREN = {
   },
 }
 
+/**
+ * More lanes at work, started by the scene after its shots (not by the lead): seven live at once, past the board's five
+ * tracks, each in a long check. Their titles, and the phrase their turns are found by.
+ */
+export const MORE = ['Importer: Danske Bank CSVs', 'Importer: Nordea CSVs', 'Monthly report: categories', 'Monthly report: charts', 'Budget alerts'].map((title) => ({ title, prompt: `Work on ${title}; run the checks as you go.` }))
+
 const lead = REQUEST.slice(0, 40)
 const { home, docs, deploy } = CHILDREN
 const commit = (message) => `git add -A && git -c user.name=Ledger -c user.email=dev@ledger.invalid commit -qm ${JSON.stringify(message)} && git log --oneline -1`
@@ -143,6 +149,9 @@ Out of date in the README: the install line says \`npm i ledger-cli\`; the packa
       options: [{ label: 'Actions workflow', description: 'Live minutes after a merge' }, { label: 'gh-pages branch', description: 'Only when we release' }],
     }),
   ]),
+
+  // ── More lanes at work: each in a check that outlasts the scene ──────────────────────────────────────────────────────
+  ...MORE.map(({ prompt }) => turn(prompt.slice(0, 30), [call('bash', { command: 'sleep 600' })])),
 ]
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

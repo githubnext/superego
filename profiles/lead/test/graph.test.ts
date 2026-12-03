@@ -222,21 +222,32 @@ describe('the graph', () => {
     ])
   })
 
-  it(`keeps ${TRACKS} tracks at most: the least urgent lanes fold into a row on the last, opened in place`, () => {
+  it(`keeps live lanes on tracks of their own past ${TRACKS}: only lanes at rest or queued fold, into a row on the last, opened in place`, () => {
     const live: LiveLane[] = ['working', 'ready', 'asks', 'working', 'ready', 'stalled'].map((state, i) => ({ id: `${50 + i}`, title: `L${i}`, state: state as LiveLane['state'] }))
-    const folded = graphOf(input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live }))
+    const at = input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live })
+    const folded = graphOf(at)
     const tracks = (g: typeof folded) => g.rows.filter((r) => r.track > 0).map((r) => [r.key, r.track])
-    // What needs the user and what works keep their tracks; the two at rest fold.
-    expect(tracks(folded)).toEqual([['lane:52', 1], ['lane:55', 2], ['lane:50', 3], ['more', 4]])
-    expect(folded.rows.find((r) => r.type === 'more')).toMatchObject({ wave: 0, nodes: [{ ref: '51' }, { ref: '53' }, { ref: '54' }] })
-    const opened = graphOf(input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live }), { more: true })
-    expect(tracks(opened)).toEqual([['lane:52', 1], ['lane:55', 2], ['lane:50', 3], ['more', 4], ['lane:51', 4], ['lane:53', 4], ['lane:54', 4]])
+    // What needs the user and what works keep their tracks, past five; the two at rest fold.
+    expect(tracks(folded)).toEqual([['lane:52', 1], ['lane:55', 2], ['lane:50', 3], ['lane:53', 4], ['more', 5]])
+    expect(folded.rows.find((r) => r.type === 'more')).toMatchObject({ wave: 0, nodes: [{ ref: '51' }, { ref: '54' }] })
+    const opened = graphOf(at, { more: true })
+    expect(tracks(opened)).toEqual([['lane:52', 1], ['lane:55', 2], ['lane:50', 3], ['lane:53', 4], ['more', 5], ['lane:51', 5], ['lane:54', 5]])
     expect(opened.edges.filter((e) => e.shape === 'rail' || e.from === 'lane:54')).toEqual([
       { from: 'more', to: 'lane:51', kind: 'past', shape: 'rail' },
-      { from: 'lane:51', to: 'lane:53', kind: 'live', shape: 'rail' },
-      { from: 'lane:53', to: 'lane:54', kind: 'past', shape: 'rail' },
+      { from: 'lane:51', to: 'lane:54', kind: 'past', shape: 'rail' },
       { from: 'lane:54', to: 'lane:Review', kind: 'next', shape: 'merge' },
     ])
+  })
+
+  it('never folds a lane at work, however many: eight working, eight tracks', () => {
+    const live: LiveLane[] = Array.from({ length: 8 }, (_, i) => ({ id: `${70 + i}`, title: `L${i}`, state: i % 3 ? 'working' : i % 2 ? 'failed' : 'stalled' }))
+    const g = graphOf(input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live, queued: [{ id: 'q1', title: 'Q1', at: 1 }, { id: 'q2', title: 'Q2', at: 2 }] }))
+    expect(g.rows.filter((r) => r.type === 'node' && r.track > 0)).toHaveLength(8)
+    expect(g.rows.find((r) => r.type === 'more')).toMatchObject({ track: 9, nodes: [{ ref: 'q1' }, { ref: 'q2' }] })
+    // One lane past the room: drawn, rather than a "+1 more" in its place.
+    const one = graphOf(input({ live: [...live.slice(0, 4), { id: '79', title: 'At rest', state: 'ready' }] }))
+    expect(one.rows.some((r) => r.type === 'more')).toBe(false)
+    expect(one.rows.filter((r) => r.type === 'node' && r.track > 0)).toHaveLength(5)
   })
 })
 
@@ -251,22 +262,21 @@ describe('nothing asking is out of sight', () => {
     expect(g.loose).toEqual([])
   })
 
-  it('ranks lanes for the tracks by their mark, and draws a decision on a lane folded away above the graph', () => {
-    // Three asking, three working, the lead's decision on the last working one.
+  it('keeps every lane asking or with a decision on its track; a decision on a lane at rest folded away is drawn above the graph', () => {
+    // Three asking, three working, the lead's decision on the last working one: none folds.
     const live: LiveLane[] = ['asks', 'asks', 'asks', 'working', 'working', 'working'].map((state, i) => ({ id: `${60 + i}`, title: `L${i}`, state: state as LiveLane['state'] }))
     const at = input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live, decisions: [decision('six', ['65'])] })
     const g = graphOf(at)
     expect(g.nodes.get('lane:65')).toMatchObject({ mark: 'asks' })
-    // It asks: it ranks with the asking ones, before the working ones; the last of the four to ask folds…
-    expect(g.rows.find((r) => r.type === 'more')).toMatchObject({ nodes: [{ ref: '63' }, { ref: '64' }, { ref: '65' }] })
-    expect(g.rows.filter((r) => r.track > 0 && r.type === 'node').map((r) => r.key)).toEqual(['lane:60', 'lane:61', 'lane:62'])
-    // …and its decision is drawn above the graph until the folded lanes open.
-    expect(g.loose.map((d) => d.id)).toEqual(['six'])
-    expect(graphOf(at, { more: true }).loose).toEqual([])
-    // A decision on a lane that fits takes its track ahead of the lanes only working.
-    const fits = graphOf({ ...at, live: live.map((l, i) => i === 1 ? { ...l, state: 'working' } : l) })
-    expect(fits.rows.filter((r) => r.track > 0 && r.type === 'node').map((r) => r.key)).toEqual(['lane:60', 'lane:62', 'lane:65'])
-    expect(fits.loose).toEqual([])
+    expect(g.rows.some((r) => r.type === 'more')).toBe(false)
+    expect(g.rows.filter((r) => r.track > 0).map((r) => r.key)).toEqual(['lane:60', 'lane:61', 'lane:62', 'lane:65', 'lane:63', 'lane:64'])
+    expect(g.loose).toEqual([])
+    // A lane at rest asks nothing of its own: a decision about it is drawn on it once it shows, above the graph till then.
+    const resting: LiveLane[] = ['working', 'working', 'working', 'working', 'ready', 'ready'].map((state, i) => ({ id: `${80 + i}`, title: `R${i}`, state: state as LiveLane['state'] }))
+    const rest = input({ plan: plan([{ lanes: resting.map((l) => l.id) }]), live: resting, decisions: [decision('land', ['85'], undefined)] })
+    // It has a decision on it, so it's no longer only at rest: it keeps a track.
+    expect(graphOf(rest).nodes.get('lane:85')).toMatchObject({ mark: 'asks' })
+    expect(graphOf(rest).loose).toEqual([])
   })
 
   it('merges a lane at work that another at work waits on where that one merges, beside it', () => {

@@ -417,7 +417,7 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   await pane.click('[data-key="section:answered"]')
   await window!.until(() => pane.text().includes('→ Keep the pill') && pane.text().includes('→ Not yet'), 'unfolded')
   await window!.key('j')
-  await window!.key('x')
+  await window!.key('d')
   await watched.until((b) => b.decisions.length === 1, 'dismissed')
   expect(watched.value.decisions[0]!.id).toBe(ship!.id)
 }, 30_000)
@@ -512,6 +512,17 @@ it('shows each question in its thread: where the lead asked it, the lane asking,
   expect(title()).toBe('Lead')
   row('Worth a sprite?')!.querySelector<HTMLElement>('.lead-board__context')!.click()
   await window!.until(() => title() === 'Save v3', 'the lane it is about')
+
+  // A lane's title links as the app's do: ⌘-click, read-only in a pane beside; a click, in full.
+  await window!.select({ thread: lead.id })
+  await window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
+  const link = () => [...document.querySelectorAll<HTMLElement>('.lead-board__title.is-link')].find((a) => a.textContent === 'Save v3')
+  await window!.until(() => Boolean(link()), 'the lane linked')
+  link()!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))
+  await window!.until(() => Boolean($('.thread-pane__open')), 'the lane beside, read-only')
+  expect(title()).toBe('Lead')
+  link()!.click()
+  await window!.until(() => title() === 'Save v3', 'the lane in full')
 }, 30_000)
 
 it("reads a plan an older Lead stored (lanes as bare strings) and draws it; one that won't read is none, never a crash", async () => {
@@ -771,17 +782,18 @@ it('clears the board once the work is done: settled reports, answered decisions 
   const again = daemon!.send(busy.id, 'Again')
   await daemon!.until(async () => (await lanesOf(lead.id)).find((c) => c.id === busy.id)?.status.state === 'working', 'Busy at work')
 
-  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
-  await window!.until(() => pane.text().includes('Polish'), 'the board')
-  expect((pane.find('button[title^="Settled reports"]') as HTMLButtonElement).disabled).toBe(false)
-  pane.find('.lead-board')!.focus()
+  await showBoard(lead, { window: true })
+  await window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
+  const board = () => document.querySelector<HTMLElement>('.lead-board')
+  await window!.until(() => board()?.textContent?.includes('Polish') ?? false, 'the board')
+  // Clear everything: X, or the ··· menu's, its tooltip saying what goes.
+  board()!.focus()
   await window!.key('shift+x')
   await watched.until((b) => !b.plan && b.decisions.length === 1 && b.reports.length === 1, 'cleared')
   expect(watched.value.reports[0]!.id).toBe(busy.id)
   expect(watched.value.decisions[0]!.id).toBe(open!.id)
   expect(watched.value.queued).toHaveLength(1)
-  await window!.until(() => !pane.text().includes('Polish'), 'the plan gone from the board')
-  expect((pane.find('button[title^="Settled reports"]') as HTMLButtonElement).disabled).toBe(true)
+  await window!.until(() => !board()?.textContent?.includes('Polish'), 'the plan gone from the board')
 
   await again
   await watched.until((b) => b.reports[0]?.answer === 'Second pass.', "Busy's new report")
@@ -793,6 +805,40 @@ it('clears the board once the work is done: settled reports, answered decisions 
   expect(watched.value.queued).toHaveLength(1)
 }, 40_000)
 
+it("clears what's landed off the board: those lanes off the plan with their reports and answered decisions, the rest kept, the lead told", async () => {
+  await up({ tickMs: 100 }, [
+    callTool('board_plan', { title: 'Polish', waves: [
+      { lanes: [{ ref: 'Shipped', landed: { sha: 'a6d7c0f4' } }, 'Fix'] },
+      { lanes: [{ ref: 'Review', after: ['Shipped', 'Fix'] }, { ref: 'Pushed', kind: 'gate', landed: true, after: [] }] },
+    ] }),
+    callTool('board_ask', { question: 'Tag Shipped?', options: ['Yes', 'No'], about: ['Shipped'] }),
+    callTool('board_ask', { question: 'Review now?', options: ['Yes', 'No'], about: ['Review'] }),
+    callTool('board_ask', { question: 'Still open?', options: ['Yes', 'No'], about: ['Shipped'] }),
+    say('Planned.'), say('Noted.'), say('Noted.'), say('Leaving them out.'),
+  ])
+  const lead = await daemon!.thread('Plan it', { title: 'Lead' })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.decisions.length === 3 && Boolean(b.plan), 'the plan and decisions')
+  const [tag, review, open] = watched.value.decisions
+  await daemon!.dispatch('lead.decide', { id: lead.id, decision: tag!.id, text: 'Yes' })
+  await daemon!.dispatch('lead.decide', { id: lead.id, decision: review!.id, text: 'Yes' })
+
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const button = () => [...pane.container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Clear landed')!
+  await window!.until(() => Boolean(button()) && !button().disabled, 'Clear landed offered')
+  pane.find('.lead-board')!.focus()
+  await window!.key('x')
+  await watched.until((b) => b.plan?.waves.flatMap((w) => w.lanes).length === 2, 'what landed cleared')
+  // Fix and Review stay, Review no longer waiting on what's gone; the passed gate and Shipped are gone, with the
+  // decision answered about Shipped; the open one, and the one answered about Review, stay.
+  expect(watched.value.plan!.waves).toEqual([{ lanes: [{ ref: 'Fix' }] }, { lanes: [{ ref: 'Review', after: ['Fix'] }] }])
+  expect(watched.value.decisions.map((d) => d.id)).toEqual([review!.id, open!.id])
+  await daemon!.until(async () => (await daemon!.transcript(lead.id)).includes(`On the board, the user cleared what's landed: \\"Shipped\\", \\"Pushed\\"`), 'the lead told')
+  await window!.until(() => button().disabled, 'nothing landed left')
+  expect(pane.find('[data-key="lane:Shipped"]')).toBeNull()
+  expect(pane.find('[data-key="lane:Fix"]')).toBeTruthy()
+}, 30_000)
+
 it("reaches only its own leads' boards, and answers decisions for the user only from the window", async () => {
   await up({ tickMs: 100 }, [callTool('board_ask', { question: 'Worth a sprite?', options: ['Yes', 'No'] }), say('Asked.')])
   const lead = await daemon!.thread('Ask', { title: 'Lead' })
@@ -800,7 +846,7 @@ it("reaches only its own leads' boards, and answers decisions for the user only 
   await watched.until((b) => b.decisions.length === 1, 'the decision')
   const other = await daemon!.call<ThreadInfo>('thread.start', { noProfile: true, title: 'Other' })
   await expect(daemon!.call(LANES, { id: other.id })).rejects.toMatchObject({ kind: 'not_found' })
-  for (const [action, params] of [['lead.dismiss', {}], ['lead.clear', {}], ['lead.dropNote', { lane: 'x' }], ['lead.relay', { lane: 'x', question: 'q', text: 'a' }]] as const) {
+  for (const [action, params] of [['lead.dismiss', {}], ['lead.clear', {}], ['lead.clearLanded', { lanes: [{ title: 'x' }] }], ['lead.dropNote', { lane: 'x' }], ['lead.relay', { lane: 'x', question: 'q', text: 'a' }]] as const) {
     await expect(daemon!.dispatch(action, { id: other.id, ...params })).rejects.toMatchObject({ kind: 'not_found' })
   }
   const decision = watched.value.decisions[0]!.id

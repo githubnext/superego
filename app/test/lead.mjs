@@ -4,7 +4,7 @@
 // the composer. Then the board alone and maximized, and the window at 1440×900. Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
 import { openApp } from './harness.mjs'
-import { CHILDREN, EARLIER, LEAD, REQUEST } from './showcase/lead.mjs'
+import { CHILDREN, EARLIER, LEAD, MORE, REQUEST } from './showcase/lead.mjs'
 
 await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   const { run, until } = t
@@ -63,6 +63,17 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await t.both('lead-board-max')
   await run(`document.querySelector('.panes > .is-maximized .panes__maximize').click()`)
   await until(`!document.querySelector('.panes.has-maximized')`, 'the board restored')
+  // Seven lanes live at once, past the board's five tracks: none folded away, the gutter wider for them.
+  for (const { title, prompt } of MORE) await t.call('thread.start', { cwd: project, parent: lead.id, title, prompt })
+  for (const { title } of MORE) await until(`${state(title)}.then((s) => s === 'working')`, `${title} working`, 60_000)
+  await until(`(() => { const b = document.querySelector('.lead-board'); return ${JSON.stringify(MORE.map((m) => m.title))}.every((t) => b?.textContent.includes(t)) && !b.querySelector('[data-key="more"]') })()`, 'every live lane on the board', 30_000)
+  // At 420px.
+  await run(`(() => { const col = document.querySelector('.lead-board').closest('[data-column]'); col.style.flex = '0 0 420px'; col.style.width = '420px' })()`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-board-many-${theme}`, `document.querySelector('.lead-board').closest('[data-column]')`)
+  }
+  await run(`(() => { const col = document.querySelector('.lead-board').closest('[data-column]'); col.style.flex = ''; col.style.width = '' })()`)
   // The site's hero (../site/shots.sh): the window's buttons drawn in, and the thread holding the focus.
   await t.resize(1440, 900)
   await t.emulateFocus()

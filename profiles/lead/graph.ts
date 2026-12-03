@@ -5,12 +5,15 @@
 // From the top: what's past, on main (a wave all landed or done folds into one row, unless something on it asks), then
 // the Now line, then the lanes at work, each on a track of its own that branches off Now and merges back into the first
 // planned lane that waits on it (`after`: directly, or through another lane at work), then the plan, on main, in order.
-// Five tracks at most, main's included: past that, the least pressing lanes (by their mark) fold into a "+N more" row on
-// the last. Nothing asking is ever out of sight: an open decision whose lane isn't drawn is drawn above the graph.
+// Five tracks, main's included, unless more lanes are live: a lane working, asking, stalled or failed (or with an open
+// decision on it) always has a track of its own, and the gutter grows for them. Past five, only what's queued, scheduled
+// or at rest folds into a "+N more" row on the last. An open decision whose lane isn't drawn is drawn above the graph.
 import type { Decision, Known, LaneKind, Plan, PlanLane, Report } from './shared.ts'
 
-/** Columns in the gutter, main's included. */
+/** Columns in the gutter, main's included, unless more lanes are live (they never fold). */
 export const TRACKS = 5
+/** What may fold into "+N more": a side lane that isn't live (queued, scheduled, at rest), nothing open on it. */
+const foldable = (n: Node) => n.mark === 'queued' || n.mark === 'scheduled' || n.mark === 'ready'
 
 /** How a live lane stands, as the window sees it. */
 export type LiveState = 'working' | 'asks' | 'stalled' | 'failed' | 'ready'
@@ -35,6 +38,8 @@ export type Mark = NodeState | 'gate' | 'decided'
 export type Node = {
   key: string
   ref: string
+  /** The plan's own ref for it, where the plan names it (a title, before its thread started under it). */
+  planned?: string
   title: string
   /** Its ref is a thread's id no thread here has: drawn "Thread <id>", muted. */
   missing?: boolean
@@ -247,6 +252,7 @@ export function nodesOf(input: GraphInput): Node[] {
       : 'planned'
     const node: Node = {
       key: keyOf(ref), ref, title, kind, state, mark: state, after: [],
+      ...(wave !== undefined ? { planned: lane.ref } : {}),
       ...(known.missing && !lane.title ? { missing: true } : {}),
       ...(state === 'ready' && merged === false && child?.work ? { toLand: true } : {}),
       ...(wave !== undefined ? { wave } : {}),
@@ -342,8 +348,12 @@ export function graphOf(input: GraphInput, { more = false }: { more?: boolean } 
     return t ? main.indexOf(t) : Infinity
   }
   const urgency = (a: Node, b: Node) => URGENCY[a.mark] - URGENCY[b.mark] || index.get(a.key)! - index.get(b.key)!
+  // Every live lane keeps a track; what may fold, past the room left, does (keeping one track for "+N more"), unless
+  // that's one lane: "+1 more" would take the track it would, so it's drawn instead.
+  const live = side.filter((n) => !foldable(n))
   const room = TRACKS - 1
-  const shown = side.length > room ? [...side].sort(urgency).slice(0, room - 1) : side
+  const kept = side.length > room ? [...live, ...side.filter(foldable).sort(urgency).slice(0, Math.max(0, room - 1 - live.length))] : side
+  const shown = side.length - kept.length > 1 ? kept : side
   const hidden = side.filter((n) => !shown.includes(n))
   const ordered = [...shown].sort((a, b) => rank(a) - rank(b) || urgency(a, b))
   for (const [i, n] of ordered.entries()) {

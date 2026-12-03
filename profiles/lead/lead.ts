@@ -730,6 +730,39 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
         },
       }))
 
+      // What's landed off the board, as the window draws it: those lanes out of the plan (and out of what waits on them),
+      // their reports and the answered decisions only about them; what's open or planned stays. The lead is told, as
+      // the board's answers reach it, so it plans without them.
+      superego.action(defineAction({
+        id: 'lead.clearLanded', title: "Clear what's landed off the board", expose: ['ui'],
+        params: obj({ id: str(), lanes: arr(obj({ ref: opt(str()), thread: opt(str()), title: str() }), { minItems: 1 }) }),
+        async run({ id, lanes }, context) {
+          if (context.from) throw new RpcError('forbidden', "A thread can't clear the board for the user")
+          await ownLead(id)
+          const refs = lanes.flatMap((l) => l.ref ? [l.ref] : [])
+          const threads = lanes.flatMap((l) => l.thread ? [l.thread] : [])
+          const names = [...refs, ...threads, ...lanes.map((l) => l.title)]
+          const named = (name: string) => names.some((n) => same(n, name))
+          await keep(id, (s) => {
+            const plan = s.plan && {
+              ...s.plan,
+              waves: s.plan.waves
+                .map((w) => ({ ...w, lanes: w.lanes.filter((l) => !refs.includes(l.ref) && !threads.includes(l.ref)).map((l) => l.after ? { ...l, after: l.after.filter((a) => !named(a)) } : l) }))
+                .filter((w) => w.lanes.length),
+            }
+            return {
+              ...s,
+              ...(plan ? { plan } : {}),
+              reports: (s.reports ?? []).filter((r) => !threads.includes(r.id)),
+              decisions: (s.decisions ?? []).filter((d) => !d.answer || !d.about.length || !d.about.every(named)),
+            }
+          })
+          await relay(id, `On the board, the user cleared what's landed: ${lanes.map((l) => l.thread ? linkTo({ id: l.thread, title: l.title }) : `"${l.title}"`).join(', ')}. ` +
+            "They're off the plan now; leave them out when you plan again.")
+          return null
+        },
+      }))
+
       superego.action(defineAction({
         id: 'lead.clear', title: 'Clear the board: settled reports, answered decisions and the plan', expose: ['ui'],
         params: obj({ id: str() }),

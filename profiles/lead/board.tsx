@@ -11,7 +11,7 @@
 //   with a badge for what it's at (Test, Push, Deploy…), then its tool call and any held note.
 // - Answered (folded): answered and closed decisions, until dismissed.
 //
-// Keys: j/k/↑/↓ move, ⏎ open the lane beside (⌘⏎ in its place), 1–9 answer (z takes it back for 3s), r answer in words,
+// Keys: j/k/↑/↓ move, ⏎ open the lane (⌘⏎ beside, read-only, as the app's thread links do), 1–9 answer (z takes it back for 3s), r answer in words,
 // o show the question in its thread (Show context: the lane asking, the lane a decision is about, else where the lead
 // asked it; selected in the window, scrolled there),
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
@@ -20,7 +20,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
-  IconButton, Markdown, PaneButton, PaneHeader, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
+  DotsThreeIcon, IconButton, Markdown, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
   useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type Ask, type MachineEntry, type PaneProps, type ThreadInfo, type ToolRow,
 } from 'superego/ui'
@@ -54,6 +54,8 @@ const listed = (names: string[]) => names.length < 2 ? names.join('') : `${names
 
 /** A track's centre in the gutter. */
 const col = (track: number) => MAIN_X + track * TRACK
+/** The gutter's width: b2's 78px for five tracks, a track's more for each past them (live lanes never fold away). */
+const gutterOf = (graph: { rows: readonly Row[] }) => Math.max(78, col(Math.max(0, ...graph.rows.map((r) => r.track))) + 12)
 
 /** What a row asks the user, if it does: a decision (board_ask), or a lane's own question. */
 type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: ThreadInfo; ask: Ask }
@@ -152,7 +154,7 @@ function NodeMark({ mark }: { mark: Mark | 'now' | 'more' }) {
 
 const KEYS: [string, string][] = [
   ['j k ↓ ↑', 'Move'],
-  ['⏎', 'Open the thread beside (⌘⏎ in its place)'],
+  ['⏎', 'Open the thread (⌘⏎ beside, read-only)'],
   ['1–9', 'Answer the decision or question under the cursor'],
   ['z', 'Take back an answer before it’s sent'],
   ['r', 'Answer in words'],
@@ -162,8 +164,9 @@ const KEYS: [string, string][] = [
   ['c', 'Drop the held follow-up note on the selected lane'],
   ['s', 'Stop a working or stalled lane'],
   ['a', 'Archive a finished lane'],
-  ['x', 'Dismiss an answered decision or a landed report'],
-  ['X', 'Clear the board: settled reports, answered decisions, the plan'],
+  ['d', 'Dismiss an answered decision or a landed report'],
+  ['x', 'Clear landed: what landed, is done or was dropped, off the plan with its reports'],
+  ['X', 'Clear everything: the plan, reports and answered decisions'],
   ['?', 'These keys'],
   ['esc', 'Back to the message box'],
 ]
@@ -334,7 +337,8 @@ function BoardPane({ machine, thread }: PaneProps) {
       setTrouble(error.message)
     })
   }
-  const open = (id: string, beside = true) => beside
+  /** Open a thread in full, as a thread link does; `beside`: read-only in a pane, as a ⌘-click on one does. */
+  const open = (id: string, beside = false) => beside
     ? act('pane.open', { thread: thread.id, kind: 'thread', params: { thread: id } })
     : select({ machine: machine.id, thread: id })
 
@@ -404,7 +408,17 @@ function BoardPane({ machine, thread }: PaneProps) {
   }
 
   const clearable = Boolean(plan) || decisions.some((d) => d.answer) || reports.some((r) => !children.some((c) => c.id === r.id && working(c)))
+  /** Clear everything: the plan, settled reports and answered decisions. */
   const clear = () => { if (clearable) act('lead.clear', { id: thread.id }) }
+  /** What Clear landed takes off: lanes landed, done or dropped (a passed gate is landed), drawn or folded. */
+  const landedNodes = [...graph.nodes.values()].filter((n) => n.state === 'landed' || n.state === 'done' || n.state === 'dropped')
+  const clearLanded = () => {
+    if (!landedNodes.length) return
+    act('lead.clearLanded', {
+      id: thread.id,
+      lanes: landedNodes.map((n) => ({ title: n.title, ...(n.planned ? { ref: n.planned } : {}), ...(n.thread ? { thread: n.thread } : {}) })),
+    })
+  }
 
   const archive = (child: ThreadInfo | undefined) => {
     if (child && settled(child)) act('thread.archive', { thread: child.id })
@@ -427,7 +441,7 @@ function BoardPane({ machine, thread }: PaneProps) {
     if (k === 'Enter' && !e.altKey && !e.ctrlKey) {
       const id = threadOf(at)
       if (folds(at)) toggle(at)
-      else if (id) open(id, !e.metaKey)
+      else if (id) open(id, e.metaKey)
     } else if (e.metaKey || e.ctrlKey || e.altKey) return
     else if (help && (k === 'Escape' || k === '?')) setHelp(false)
     else if (k === 'j' || k === 'ArrowDown' || k === 'k' || k === 'ArrowUp') {
@@ -449,7 +463,8 @@ function BoardPane({ machine, thread }: PaneProps) {
     else if (k === 'c') { if (child) dropNote(child.id) }
     else if (k === 's') stopLane(child)
     else if (k === 'X' || (k === 'x' && e.shiftKey)) clear()
-    else if (k === 'x') dismiss(at)
+    else if (k === 'x') clearLanded()
+    else if (k === 'd') dismiss(at)
     else if (k === 'a') archive(child)
     else if (k === '?') setHelp(true)
     else if (k === 'Escape') {
@@ -536,8 +551,8 @@ function BoardPane({ machine, thread }: PaneProps) {
     <span className="lead-board__dot" data-node={key} data-ring={RING[mark]} style={{ left: col(track) - 7, '--r': `${RING[mark]}px` } as CSSProperties}><NodeMark mark={mark} /></span>
   )
   const titleOf = (node: Node) => node.thread
-    ? <a href={`thread:${node.thread}`} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (⌘-click: open in its place)`}
-        onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, !(e.metaKey || e.ctrlKey)) }}>{node.title}</a>
+    ? <a href={`thread:${node.thread}`} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (⌘-click: beside, read-only)`}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, e.metaKey || e.ctrlKey) }}>{node.title}</a>
     : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
   /** The last answered decision about a lane, in a line under it. */
   const decided = (node: Node) => node.decided?.answer && (
@@ -769,7 +784,15 @@ function BoardPane({ machine, thread }: PaneProps) {
           {needing ? <span className="lead-board__needing">{needing} need{needing === 1 ? 's' : ''} you</span> : null}
           {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queuedCount ? ` · ${queuedCount} queued` : ''}
         </PaneNote>
-        <PaneButton onClick={clear} disabled={!clearable} title="Settled reports, answered decisions and the plan (X)">Clear board</PaneButton>
+        <PaneButton onClick={clearLanded} disabled={!landedNodes.length} title="What landed, is done or was dropped, off the plan with its reports (x)">Clear landed</PaneButton>
+        <PaneItem label="More" icon={DotsThreeIcon} menu={<Menu.Item disabled={!clearable} onClick={clear}>Clear everything</Menu.Item>}>
+          <Menu.Root>
+            <Menu.Trigger render={<IconButton label="More" className="lead-board__more" />}><DotsThreeIcon size={16} weight="bold" aria-hidden /></Menu.Trigger>
+            <Menu.Popup>
+              <Menu.Item disabled={!clearable} onClick={clear} title="The plan, reports and answered decisions (X)">Clear everything</Menu.Item>
+            </Menu.Popup>
+          </Menu.Root>
+        </PaneItem>
       </PaneHeader>
       <div className="lead-board__body">
         {trouble && <div className="lead-board__failed superego-selectable">{trouble}</div>}
@@ -781,7 +804,7 @@ function BoardPane({ machine, thread }: PaneProps) {
         )}
         {needsLine.length > 0 && <div className="lead-board__needs">{needsLine}{needs.length > 1 && <span className="lead-board__hint">n jumps to the next</span>}</div>}
         {items.filter((i) => i.kind === 'loose').map(renderItem)}
-        <div className="lead-board__metro" ref={setList}>
+        <div className="lead-board__metro" ref={setList} style={{ '--gutter': `${gutterOf(graph)}px` } as CSSProperties}>
           <svg ref={svg} className="lead-board__wires" aria-hidden />
           {graph.rows.map((row) => {
             if (row.type === 'now') {
@@ -864,7 +887,7 @@ export default defineUiExtension({
       weight: 1,
     })
 
-    // Metro's measurements are b2's: rows padded 78px for a gutter of five tracks 13px apart, nodes 14px on their
+    // Metro's measurements are b2's: rows padded 78px for a gutter of five tracks 13px apart (wider for more, `--gutter`), nodes 14px on their
     // track's centre 7px into a row, every rail 2px. A node knocks the rails out only as far as its glyph's ring (`--r`),
     // in its row's wash, so a rail meets the ring itself with no halo.
     const css = `
@@ -890,7 +913,7 @@ export default defineUiExtension({
       .lead-board__wire.is-soft { stroke: var(--superego-faint); opacity: .55; stroke-linecap: round; }
       .lead-board__wire.is-rule { stroke: var(--superego-accent); stroke-width: 1; opacity: .7; }
 
-      .lead-board__row { position: relative; padding: 5px 0 6px 78px; min-height: 30px; border-radius: 6px; }
+      .lead-board__row { position: relative; padding: 5px 0 6px var(--gutter, 78px); min-height: 30px; border-radius: 6px; }
       .lead-board__row.is-loose { padding-left: 8px; margin-bottom: 4px; }
       .lead-board__row.is-ask { background: var(--ask-wash); }
       .lead-board__row.is-cursor { background: var(--superego-hover); }
@@ -935,7 +958,7 @@ export default defineUiExtension({
       .lead-board__said .md { line-height: 1.45; }
       .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
       .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }
-      .lead-board__now { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding-left: 78px; margin: 2px 0; }
+      .lead-board__now { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding-left: var(--gutter, 78px); margin: 2px 0; }
       .lead-board__now .lead-board__dot { top: 8px; }
       .lead-board__nowline { margin: 0; padding-right: 6px; background: var(--superego-bg); }
 
