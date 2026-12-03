@@ -5,7 +5,8 @@
 // projects.ts). Its views:
 // - the list (`threads.list`), a sidebar: sorted recently active, newest first, needs you first or alphabetically (an app
 //   setting); with the sidebar hidden, a rail of status glyphs; the key to go anywhere (⌘L) beside its heading, while
-//   pointed at; ⌃T puts the keyboard in it, on the selected thread's row (and again, back in the prompt). A row's title is followed by other extensions' marks (the `thread.badge` slot: a worktree's branch,
+//   pointed at; ⌃T puts the keyboard in it, on the selected thread's row (and again, or Esc, back in the prompt: the
+//   shell's `focus.sidebar`, for whichever sidebar shows). A row's title is followed by other extensions' marks (the `thread.badge` slot: a worktree's branch,
 //   say); a right-click on it pins or unpins it, does what extensions add (`thread.menu`), or archives it; on a phone, a swipe pins or archives (swipe.tsx).
 //   A right-click on a project's heading picks the profile its new threads start with (its project's setting), edits
 //   the settings extensions declared for projects, or undoes a join by remote; on a folder in no project, Make it a project.
@@ -34,9 +35,8 @@ import { registerLinks, registerRows } from './rows.tsx'
 import { about } from './shared.ts'
 import { useCoarse, useRowSwipe } from './swipe.tsx'
 
-/** The list, the Threads sidebar; and the action that puts the keyboard in it. */
+/** The list, the Threads sidebar. */
 const LIST = 'threads.list'
-const LIST_FOCUS = 'threads.focus'
 /** The details view, and the action that puts it beside the thread or takes it away. */
 const DETAILS = 'threads.details'
 /** The shell's action that hides the sidebar, and shows it again: hidden, the list is dots in the rail. */
@@ -63,11 +63,6 @@ export default defineUiExtension({
     // ⌘⌥↓ and ⌘⌥↑ too: the same step as thread.next and thread.previous, down the rows the sidebar shows.
     action('threads.next', 'Next thread', (c) => void c.dispatch('thread.next', {}, { source: 'threads' }), 'mod+alt+arrowdown')
     action('threads.previous', 'Previous thread', (c) => void c.dispatch('thread.previous', {}, { source: 'threads' }), 'mod+alt+arrowup')
-    // ⌃T: the keyboard in the list, on the selected thread's row (the sidebar shown first); pressed there, back to the prompt.
-    action(LIST_FOCUS, 'Focus threads list', (c) => {
-      if (document.activeElement?.closest('.threads')) void c.dispatch('focus.prompt', {}, { source: 'threads' })
-      else c.focusSidebar(LIST)
-    }, 'ctrl+t')
     action('threads.collapse', 'Collapse all threads', (c) => c.fold([...c.sidebar.pinned.length ? [fold.pinned] : [], ...c.sidebar.projects.map(fold.project)], true))
     action('threads.expand', 'Expand all threads', (c) => c.fold(c.sidebar.folded, false))
   },

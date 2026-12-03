@@ -17,7 +17,8 @@
 - Machines in the Projects sidebar are a two-letter chip in their colour after a project's name or a thread's title; point at it for the full name.
 - Every project lists all its threads under it, newest first by when they started, so they no longer jump around or fold after three.
 - Fold a project in the Projects sidebar by its arrow (or ← and →) to keep just its row and what it's doing; folds are remembered, and ⌘⇧[ / ⌘⇧] skip what's folded away.
-- More room between projects in the Projects sidebar.
+- The Projects sidebar has Pinned at its top, the same pins as Threads: pin or unpin a thread by right-clicking it (a project's row pins its lead). Pinned folds, ⌘⇧[ / ⌘⇧] go through it first, and Show pinned is in its ··· menu.
+- ⌃T puts the keyboard in whichever sidebar is shown, Threads or Projects, on the selected row: ↑ ↓ move, ⏎ opens, ← → fold. ⌃T again or Esc goes back to the message box.
 - A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline", after a reload or restart too.
 - A project with no lead yet says "new"; one whose leads are all on machines that are offline says "workbox · offline".
 - New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project (pick which, when it's several), or to make a separate one that stays apart from all of them.

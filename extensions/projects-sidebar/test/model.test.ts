@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { foldable, footOf, initials, outsideWords, projectRows, rowWord, seatOf, several, sidebarSteps, under, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
+import { foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, under, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -302,4 +302,33 @@ it('folds a project to its row, keeping the thread shown in sight, and steps pas
 
 it('names a machine in two letters: its first two, or a name of words their initials', () => {
   expect(['workbox', 'mbp', 'old box', 'build-server', 'x', 'Æble'].map(initials)).toEqual(['wo', 'mb', 'ob', 'bs', 'x', 'Æb'])
+})
+
+it('lists the pinned in the order they were pinned, each where it is, and steps through them first, each thread once', () => {
+  const sources: Source[] = [
+    { machine: local, projects: [project('site', 'Site', 2, { 'mac-daemon': 'site-lead' }), project('tuna', 'Tuna', 1, { 'mac-daemon': 'tuna-lead' })], threads: [
+      t('site-lead', { in: 'site' }), t('lane', { in: 'site', parent: 'site-lead' }), t('side', { in: 'site' }), t('tuna-lead', { in: 'tuna' }), t('loose'),
+    ] },
+    { machine: { ...box, state: 'disconnected' }, projects: [], threads: [t('far', { in: 'site' })] },
+  ]
+  const pins = [{ machine: 'local', thread: 'tuna-lead' }, { machine: 'local', thread: 'gone' }, { machine: 'local', thread: 'loose' }, { machine: 'box', thread: 'far' }, { machine: 'local', thread: 'side' }]
+  const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
+  const pinned = pinnedRows(sources, rows(), pins)
+  // A pin whose thread isn't listed is left out; each says where it is (a project's name, else its folder's), and
+  // whether the window reaches it.
+  expect(pinned.map((p) => [p.thread.id, p.where, p.online])).toEqual([['tuna-lead', 'Tuna', true], ['loose', 'tmp', true], ['far', 'Site', false], ['side', 'Site', true]])
+  const steps = (selection?: { machine: string; thread: string }, folded: ReadonlySet<string> = new Set()) => {
+    const { threads, at } = sidebarSteps(rows(selection), selection, folded, pinned)
+    return [threads.map((s) => s.thread), at]
+  }
+  // The pinned first (not the one offline), then the projects without them again: a pinned thread keeps its place among the pinned.
+  expect(steps()).toEqual([['tuna-lead', 'loose', 'side', 'site-lead'], undefined])
+  // From a pinned thread selected, nothing is "under" anything.
+  expect(steps({ machine: 'local', thread: 'side' })).toEqual([['tuna-lead', 'loose', 'side', 'site-lead'], undefined])
+  // A lane: under its lead, past the pinned.
+  expect(steps({ machine: 'local', thread: 'lane' })).toEqual([['tuna-lead', 'loose', 'side', 'site-lead'], 3])
+  // Pinned folded: none of them, but the thread shown, if it's one; those then under their projects again.
+  expect(steps(undefined, new Set([PINNED]))).toEqual([['site-lead', 'side', 'tuna-lead'], undefined])
+  expect(steps({ machine: 'local', thread: 'loose' }, new Set([PINNED]))).toEqual([['loose', 'site-lead', 'side', 'tuna-lead'], undefined])
+  expect(shownPinned(pinned, new Set([PINNED]), { machine: 'local', thread: 'loose' }).map((p) => p.thread.id)).toEqual(['loose'])
 })

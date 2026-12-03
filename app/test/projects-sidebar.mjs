@@ -8,8 +8,9 @@
 // a lead of its own at work and a side thread; Tuna's folder there, nothing running (so Tuna reads as on this computer);
 // Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
 // sidebar before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone: every
-// project's threads under it, Superego's a line per machine's lead, workbox's chip after its titles), `several`
-// (Superego open), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
+// project's threads under it, Superego's a line per machine's lead, workbox's chip after its titles; three threads
+// pinned above the projects), `several`
+// (Superego open), `menu` (a thread's right-click: Pin), `keyboard` (⌃T: the keyboard a row down from the selected one), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
 // `offline` (workbox gone: its lead muted, Notebook greyed), and `threads-after-foot` (the foot pressed: Threads, a
 // thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
@@ -157,6 +158,11 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const machines = async () => t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
   await machines()
   await until(`document.querySelector('.psb [data-project="notebook"]') && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 2`, "workbox's projects")
+  // Pinned (the app's pins, Threads' the same): Garden planner's lead, a thread outside any project, workbox's side thread.
+  const friday = await run(byTitle('Draft the Friday update'))
+  const pins = [{ machine: 'local', thread: garden.id }, { machine: 'local', thread: friday.id }, { machine: 'workbox', thread: 'wb-side' }]
+  await run(`window.superego.call('app', 'app.settings.set', { key: 'app.pins', value: ${JSON.stringify(pins)} })`)
+  await until(`document.querySelectorAll('.psb-pinned .psb-pin-row').length === 3`, 'the pinned, above the projects')
   await run(`document.activeElement?.blur()`)
   await t.settled()
   for (const theme of ['light', 'dark']) {
@@ -172,6 +178,24 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`several-${theme}`, sidebar)
   }
+  // A thread's right-click: Pin (or Unpin).
+  await t.theme('light')
+  await t.mouse(`.psb-project[data-of="${projects.superego.id}"] .psb-other:not(.psb-lead)`, { button: 'right' })
+  await until(`Boolean(document.querySelector('.psb-thread-menu'))`, "a thread's menu")
+  await t.settled()
+  await t.shot('menu', sidebar)
+  t.key('Escape', [])
+  await until(`!document.querySelector('.psb-thread-menu')`, 'the menu closed')
+  // ⌃T: the keyboard on the selected row, then a row down.
+  await run(`document.querySelector('.composer textarea')?.focus()`)
+  t.key('t', ['control'])
+  await until(`document.activeElement?.matches('.app__sidebar .psb-lead.is-selected')`, 'the selected row focused')
+  t.key('Down', [])
+  await until(`document.activeElement?.matches('.app__sidebar .psb-lead:not(.is-selected)')`, 'a row down')
+  await t.settled()
+  await t.shot('keyboard', sidebar)
+  t.key('Escape', [])
+  await until(`!document.activeElement?.closest('.app__sidebar')`, 'back to the prompt')
   // Ledger and Superego folded by their carets: their rows and words alone, Superego's lead (shown) kept in sight.
   for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-row.is-folded').length === 2 && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 1`, 'two projects folded')

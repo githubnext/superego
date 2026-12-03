@@ -402,3 +402,116 @@ it("folds a project to its row and word by its caret, as Threads does, skips wha
   row('site')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
   await ui!.until(() => leadLines('site').length === 0, 'folded again')
 })
+
+const appSetting = async (key: string) => ((await window.superego.call('app', 'settings.watch', {})) as { value: { values: Record<string, unknown> } }).value.values[key]
+/** The pinned threads' titles, as Pinned lists them. */
+const pinnedTitles = () => $$('.psb-pinned .psb-pin-row .psb-other__title').map((el) => el.textContent)
+/** A thread's line under its project, by its title. */
+const otherLine = (title: string) => $$('.psb-project .psb-other').find((el) => el.querySelector('.psb-other__title')?.textContent === title)
+const rightClick = (el: Element) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+const exactItem = (text: string) => $$('.superego-menu .superego-menu__item').find((i) => i.textContent?.trim() === text)
+
+it('lists the pinned threads above the projects, pins and unpins from a row, shares them with Threads, and steps through them first', async () => {
+  await mount()
+  await ui!.until(() => names().length === 3 && Boolean(otherLine('Earlier 3')), 'the projects')
+  expect($('.psb-pinned')).toBeNull()
+
+  // A thread's line: Pin, from its right-click.
+  rightClick(otherLine('Earlier 3')!)
+  await ui!.until(() => Boolean(exactItem('Pin')), 'its menu')
+  exactItem('Pin')!.click()
+  await ui!.until(() => pinnedTitles().join() === 'Earlier 3', 'pinned, in Pinned')
+  expect(await appSetting('app.pins')).toEqual([{ machine: 'local', thread: 'Earlier 3' }])
+  // Still under its project, in its place, a pin after it.
+  expect($$('.psb-project .psb-other__title').map((el) => el.textContent).filter((o) => o?.startsWith('Earlier'))).toEqual(['Earlier 5', 'Earlier 4', 'Earlier 3', 'Earlier 2', 'Earlier 1'])
+  expect(otherLine('Earlier 3')!.querySelector('.psb-pin')).not.toBeNull()
+  expect(otherLine('Earlier 2')!.querySelector('.psb-pin')).toBeNull()
+  // Pinned elsewhere (the title bar, the palette: the app's pins), a thread outside any project too, saying where it is.
+  await ui!.dispatch('thread.pin', { machine: 'local', thread: 'loose' })
+  await ui!.until(() => pinnedTitles().join() === 'Earlier 3,Loose', 'pinned from elsewhere, last')
+  expect($$('.psb-pin-row .psb-other__where').map((el) => el.textContent)).toEqual(['Site', 'scratch'])
+  // A project's row on one machine is its lead: Pin lead.
+  rightClick(row('tuna')!)
+  await ui!.until(() => Boolean(exactItem('Pin lead')), "the row's menu")
+  exactItem('Pin lead')!.click()
+  await ui!.until(() => pinnedTitles().join() === 'Earlier 3,Loose,Combo mode', 'its lead pinned')
+  expect(row('tuna')!.querySelector('.psb-pin')).not.toBeNull()
+
+  // Threads' Pinned: the same.
+  rail('Threads').click()
+  await ui!.until(() => shownSidebar() === 'threads.list' && $$('.threads-pinned .threads__title').map((el) => el.textContent).join() === 'Earlier 3,Loose,Combo mode', "Threads' Pinned the same")
+  rail('Projects').click()
+  await ui!.until(() => shownSidebar() === LIST && pinnedTitles().length === 3, 'back')
+
+  // Stepping: the pinned first, then the projects', a pinned one not again.
+  const step = async (to: string) => {
+    await ui!.press('mod+shift+]')
+    await ui!.until(() => title().includes(to), `on to ${to}`)
+  }
+  await ui!.select({ thread: 'loose' })
+  await ui!.until(() => title().includes('Loose'), 'from a pinned thread')
+  for (const to of ['Combo mode', 'Ship the site', 'Earlier 5', 'Earlier 4', 'Earlier 2', 'Earlier 1', 'Earlier 3']) await step(to)
+
+  // Pinned folds by its heading, as a project does: only the thread shown stays; kept as projects' folds are.
+  $('.psb-pinned__head')!.click()
+  await ui!.until(() => $('.psb-pinned__head')?.getAttribute('aria-expanded') === 'false' && pinnedTitles().join() === 'Earlier 3', 'folded, the one shown in sight')
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.folded'))!) ?? '[]')).toEqual(['pinned'])
+  await step('Ship the site')
+  await ui!.until(() => pinnedTitles().length === 0, 'none in sight, folded')
+  $('.psb-pinned__head')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await ui!.until(() => pinnedTitles().length === 3, 'unfolded by →')
+
+  // Unpinned from Pinned's line: gone from both, the pin under its project too.
+  rightClick($$('.psb-pin-row').find((el) => el.textContent?.includes('Earlier 3'))!)
+  await ui!.until(() => Boolean(exactItem('Unpin')), 'its menu')
+  exactItem('Unpin')!.click()
+  await ui!.until(() => pinnedTitles().join() === 'Loose,Combo mode' && !otherLine('Earlier 3')!.querySelector('.psb-pin'), 'unpinned')
+  expect(await appSetting('app.pins')).toEqual([{ machine: 'local', thread: 'loose' }, { machine: 'local', thread: 'tuna-lead' }])
+
+  // Show pinned, from the ··· menu: the app's, Threads' too.
+  $('.psb__actions [aria-label="Projects options"]')!.click()
+  await ui!.until(() => Boolean(menuItem('Show pinned')), 'the ··· menu')
+  menuItem('Show pinned')!.click()
+  await ui!.until(() => !$('.psb-pinned'), 'Pinned hidden')
+  expect(await appSetting('app.pins.shown')).toBe(false)
+})
+
+it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt', async () => {
+  await mount()
+  await ui!.until(() => Boolean(otherLine('Earlier 2')), 'the projects')
+  await ui!.select({ thread: 'Earlier 2' })
+  await ui!.until(() => title().includes('Earlier 2') && Boolean($('.app__main .composer textarea')), 'the thread shown, its prompt')
+  const prompt = () => $('.app__main .composer textarea')
+  const inList = () => document.activeElement?.closest('.app__sidebar')?.getAttribute('data-sidebar') === LIST
+  prompt()!.focus()
+  await ui!.key('ctrl+t')
+  await ui!.until(() => inList() && document.activeElement === otherLine('Earlier 2'), 'the selected row focused, in Projects')
+  await ui!.key('down')
+  await ui!.until(() => document.activeElement === otherLine('Earlier 1'), 'down a row')
+  await ui!.key('enter')
+  // Opened, as a click opens it: the prompt has the keyboard; ⌃T, back on its row.
+  await ui!.until(() => title().includes('Earlier 1') && document.activeElement === prompt(), 'opened')
+  await ui!.key('ctrl+t')
+  await ui!.until(() => document.activeElement === otherLine('Earlier 1'), 'back on its row')
+  // ← on a thread's line: its project's row; there, ← folds it and → unfolds it.
+  await ui!.key('left')
+  await ui!.until(() => document.activeElement === row('site'), "its project's row")
+  await ui!.key('left')
+  await ui!.until(() => row('site')?.getAttribute('aria-expanded') === 'false' && !otherLine('Earlier 2'), 'folded')
+  await ui!.key('right')
+  await ui!.until(() => row('site')?.getAttribute('aria-expanded') === 'true' && Boolean(otherLine('Earlier 2')), 'unfolded')
+  await ui!.key('down')
+  await ui!.until(() => document.activeElement === otherLine('Earlier 5'), 'down, its first thread')
+  // Esc: back to the prompt; ⌃T there and again: in and out.
+  await ui!.key('escape')
+  await ui!.until(() => document.activeElement === prompt(), 'Esc: the prompt')
+  await ui!.key('ctrl+t')
+  await ui!.until(() => inList() && document.activeElement === otherLine('Earlier 1'), 'in again')
+  await ui!.key('ctrl+t')
+  await ui!.until(() => document.activeElement === prompt(), '⌃T: back to the prompt')
+  // Hidden, shown first: Projects, the sidebar the window shows, not Threads.
+  await ui!.key('mod+/')
+  await ui!.until(() => !shownSidebar(), 'hidden')
+  await ui!.key('ctrl+t')
+  await ui!.until(() => shownSidebar() === LIST && inList(), 'shown, and in it')
+})

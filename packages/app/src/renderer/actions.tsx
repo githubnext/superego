@@ -67,10 +67,13 @@ export type WindowContext = {
   fold(keys: readonly string[], folded: boolean): void
   toggleSidebar(): void
   /**
-   * Show the sidebar `id` (shown if it was hidden; on a phone, its drawer opened) and focus what's
-   * used there: its selected row, else its first. Throws when `id` isn't one of the window's sidebars.
+   * Show the sidebar `id` (none: the one the window shows, or last showed; shown if it was hidden; on a phone, its
+   * drawer opened) and focus what's used there: its selected row, else its first. Throws when `id` isn't one of the
+   * window's sidebars, or it has none.
    */
-  focusSidebar(id: string): void
+  focusSidebar(id?: string): void
+  /** The window's sidebars (its sidebar views' ids), whether shown or not: none, nothing for `focusSidebar` to show. */
+  sidebars(): string[]
   /** Open or close ⌘L's navigator; `archived`, opened (open still, if it was) with the archived threads listed too. */
   toggleNavigator(options?: { archived?: boolean }): void
   /** The picker of panes to open beside the selected thread (⌘⇧P). */
@@ -260,6 +263,13 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'focus.left', title: 'Focus the region to the left', keys: 'mod+alt+arrowleft', run: () => focusBeside(-1) }),
   defineWindowAction({ id: 'focus.right', title: 'Focus the region to the right', keys: 'mod+alt+arrowright', run: () => focusBeside(1) }),
   defineWindowAction({ id: 'focus.prompt', title: 'Focus the prompt', keys: 'ctrl+i', run: () => focusPrompt() }),
+  // ⌃T: the keyboard in the sidebar shown (Threads, Projects: whichever), on its selected row (shown first, if it was
+  // hidden); pressed there, back to the prompt. Esc there goes back too (Shell.tsx).
+  defineWindowAction({
+    id: 'focus.sidebar', title: 'Focus the sidebar', keys: 'ctrl+t',
+    when: (c) => c.sidebars().length > 0,
+    run: (_p, c) => { if (document.activeElement?.closest('.app__sidebar')) focusPrompt(); else c.focusSidebar() },
+  }),
   defineWindowAction({ id: 'focus.thread', title: 'Focus the thread', run: () => focusThread() }),
   // What has the focus (the thread from its prompt) scrolls half a page.
   defineWindowAction({ id: 'scroll.down', title: 'Scroll down half a page', keys: 'ctrl+d', run: () => scrollHalfPage(1) }),

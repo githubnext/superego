@@ -137,6 +137,7 @@ Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine 
 | `⌘⇧\` | Panes side by side or stacked |
 | `⌘⇧↩` | Maximize the focused column, or restore it |
 | `⌃I` | Focus the message box (`Esc` leaves it, to read and scroll) |
+| `⌃T` | Focus the sidebar's list, on the selected row (`↑` `↓` move, `⏎` opens, `←` `→` fold; `⌃T` or `Esc` back to the message box) |
 | `⌃D` `⌃U` | Scroll half a page down / up |
 | `⌃O` | The links in the thread |
 | `⌘I` | Thread details |

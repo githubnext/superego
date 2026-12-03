@@ -168,8 +168,32 @@ export const several = (row: ProjectRow) => row.running.length > 1
  */
 export const seatOf = (row: ProjectRow): Seat | undefined => row.running[0] ?? row.machines.find((m) => m.online) ?? row.machines[0]
 
-/** What folds, by project id: a folded project shows its row (and its word) alone. */
+/** What folds, by project id (and `PINNED`, the Pinned section): a folded project shows its row (and its word) alone. */
 export type Folded = ReadonlySet<string>
+
+/** The Pinned section's fold, among the projects' ids. */
+export const PINNED = 'pinned'
+
+/** A pinned thread where it is: whether the window reaches its machine, and the project it's in (else its folder's name). */
+export type PinnedAt = At & { online: boolean; where: string }
+
+/**
+ * The pinned threads (`pins`, the app's: the same as Threads'), in the order they were pinned, across projects and
+ * machines: each where it is. A pin whose thread isn't listed (yet, or any more) is left out.
+ */
+export function pinnedRows(sources: readonly Source[], rows: readonly ProjectRow[], pins: readonly Picked[]): PinnedAt[] {
+  return pins.flatMap((pin) => {
+    const source = sources.find((s) => s.machine.id === pin.machine)
+    const thread = source?.threads?.find((t) => t.id === pin.thread)
+    if (!source || !thread) return []
+    const where = rows.find((row) => row.id === thread.project.id)?.name ?? thread.project.name
+    return [{ machine: pin.machine, thread, online: reachable(source.machine), where }]
+  })
+}
+
+/** The pinned threads the Pinned section shows: folded, only the thread shown, if it's one of them. */
+export const shownPinned = (pinned: readonly PinnedAt[], folded: Folded, selection: Picked | undefined) =>
+  folded.has(PINNED) ? pinned.filter((at) => isAt(selection, at)) : [...pinned]
 
 /**
  * What a row shows under it: on several machines, a line per machine's lead, then its other threads. Folded, only the
@@ -185,28 +209,40 @@ export function under(row: ProjectRow, folded: Folded, selection: Picked | undef
 export const foldable = (row: ProjectRow) => under(row, new Set(), undefined).leads.length + row.others.length > 0
 
 /**
- * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's row where
- * it's a lead (on one machine, or folded: the lead it opens), then the lines under it (`under`: its machines' leads,
- * its other threads), every project's; a row without a lead opens its empty lead conversation, which a step never does;
- * not a machine's offline, nor what a fold hides. A lane, drawn as part of its lead's line, stands under its lead (`at`).
+ * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): the pinned threads first
+ * (`shownPinned`), then each project's row where it's a lead (on one machine, or folded: the lead it opens), then the
+ * lines under it (`under`: its machines' leads, its other threads), every project's; each thread once, a pinned one
+ * keeping its place among the pinned, as Threads has it. A row without a lead opens its empty lead conversation, which
+ * a step never does; not a machine's offline, nor what a fold hides. A lane, drawn as part of its lead's line, stands
+ * under its lead (`at`).
  */
-export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined, folded: Folded = new Set()): { threads: Picked[]; at?: number } {
+export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined, folded: Folded = new Set(), pinned: readonly PinnedAt[] = []): { threads: Picked[]; at?: number } {
   const threads: Picked[] = []
+  const seen = new Set<string>()
+  const key = (at: At) => `${at.machine}/${at.thread.id}`
   let at: number | undefined
+  for (const p of shownPinned(pinned, folded, selection)) {
+    if (!p.online || seen.has(key(p))) continue
+    seen.add(key(p))
+    threads.push({ machine: p.machine, thread: p.thread.id })
+  }
   for (const row of rows) {
     // A machine offline's threads aren't there to go to: stepping skips them.
     const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
     const shown = under(row, folded, selection)
     const own = row.lead && (!several(row) || folded.has(row.id)) ? [row.lead] : []
-    const steps = [...own, ...shown.leads.filter((l) => !own.includes(l)), ...shown.others].filter(online)
-    if (row.open && steps.length && !steps.some((s) => isAt(selection, s))) {
+    const steps = [...own, ...shown.leads.filter((l) => !own.includes(l)), ...shown.others].filter(online).filter((s) => !seen.has(key(s)))
+    if (row.open && !isPinnedAt(pinned, selection) && steps.length && !steps.some((s) => isAt(selection, s))) {
       const above = steps.findIndex((s) => row.machines.some((m) => m.lead === s && m.family.some((f) => isAt(selection, f))))
       at = threads.length + Math.max(0, above)
     }
-    for (const s of steps) threads.push({ machine: s.machine, thread: s.thread.id })
+    for (const s of steps) { seen.add(key(s)); threads.push({ machine: s.machine, thread: s.thread.id }) }
   }
   return at === undefined ? { threads } : { threads, at }
 }
+
+/** Whether the thread shown is a pinned one. */
+const isPinnedAt = (pinned: readonly PinnedAt[], selection: Picked | undefined) => pinned.some((p) => isAt(selection, p))
 
 /** A machine's name in two letters, for its chip: a name of words their initials ("old box": "ob"), else its first two. */
 export function initials(label: string): string {

@@ -3,7 +3,7 @@
    Its spacing: the room between projects (`--psb-gap`), a project row's padding above and below (`--psb-row-pad`), how
    far in its threads sit (`--psb-indent`) and how tall each is (`--psb-line`). */
 .psb {
-  --psb-gap: 20px; --psb-row-pad: 5px; --psb-indent: 26px; --psb-line: 26px;
+  --psb-gap: 12px; --psb-row-pad: 4px; --psb-indent: 24px; --psb-line: 24px;
   flex: 1 0 auto; display: flex; flex-direction: column; min-height: 100%; min-width: 0; }
 .psb .superego-list-item { min-width: 0; color: var(--superego-text); }
 .psb__head { display: flex; justify-content: space-between; align-items: center; height: 34px; padding: 0 0 0 5px; margin-bottom: 2px; font-size: var(--superego-text-ui); font-weight: 600; color: var(--superego-text); }
@@ -16,7 +16,7 @@
 .psb-list { display: flex; flex-direction: column; }
 .psb-project > .superego-list { display: flex; flex-direction: column; gap: 2px; }
 .psb-project + .psb-project { margin-top: var(--psb-gap); }
-.psb-row { height: auto; min-height: 44px; padding: var(--psb-row-pad) 8px var(--psb-row-pad) 5px; align-items: flex-start; gap: 8px; }
+.psb-row { height: auto; min-height: 0; padding: var(--psb-row-pad) 8px var(--psb-row-pad) 5px; align-items: flex-start; gap: 8px; }
 .psb-row .superego-list-item__leading { display: grid; place-items: center; width: 18px; height: 19px; color: var(--superego-muted); }
 .psb-row .superego-list-item__body { display: grid; gap: 1px; min-width: 0; }
 .psb-row__name { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--superego-text-ui); }
@@ -29,9 +29,9 @@
 .psb-caret { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -2px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--superego-faint); cursor: default; opacity: 0; transition: opacity .1s; align-self: center; }
 .psb-caret svg { transform: rotate(90deg); transition: transform .12s; }
 .psb-caret:hover { color: var(--superego-text); background: var(--superego-hover); }
-.psb-row.is-folded .psb-caret { opacity: 1; }
-.psb-row.is-folded .psb-caret svg { transform: none; }
-@media (hover: hover) { .psb-row:hover .psb-caret, .psb-row:focus-visible .psb-caret { opacity: 1; } }
+:is(.psb-row, .psb-pinned__head).is-folded .psb-caret { opacity: 1; }
+:is(.psb-row, .psb-pinned__head).is-folded .psb-caret svg { transform: none; }
+@media (hover: hover) { :is(.psb-row, .psb-pinned__head):is(:hover, :focus-visible) .psb-caret { opacity: 1; } }
 @media (hover: none) { .psb-caret { opacity: 1; } }
 /* A project only on machines the window doesn't reach, as last heard: greyed, as Threads has a machine offline. */
 .psb .psb-row.is-stale { opacity: .55; }
@@ -63,6 +63,19 @@
 .psb-lead .superego-list-item__trailing :is(.psb-word, .psb-row__ago) { font-size: var(--superego-text-xs); }
 .psb .psb-lead.is-stale, .psb .psb-other.is-stale { opacity: .55; }
 .psb-lead.is-stale .superego-list-item__trailing { color: var(--superego-faint); }
+
+/* A pinned thread, under its project: a pin after its title. */
+.psb-pin { flex: none; color: var(--superego-faint); }
+
+/* Pinned, above the projects: a heading of a line (a pin where a project's icon goes, its caret after it), then the
+   pinned threads a step in, as a project's are, each saying where it is (its project, its machine's chip). */
+.psb-pinned { margin-bottom: var(--psb-gap); }
+.psb-pinned > .superego-list { display: flex; flex-direction: column; gap: 2px; }
+.psb-pinned__head { height: var(--psb-line); padding: 0 8px 0 5px; gap: 8px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
+.psb .psb-pinned__head { color: var(--superego-muted); }
+.psb-pinned__head .superego-list-item__leading { display: grid; place-items: center; width: 18px; color: var(--superego-faint); }
+.psb-pinned__head .superego-list-item__body { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.psb-other__where { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 
 /* Before any project: a line on what one is, New project, and the folders threads ran in. */
 .psb-empty { padding: 6px 5px 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }

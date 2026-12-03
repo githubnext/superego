@@ -15,28 +15,34 @@
 // and its word alone, the thread shown kept in sight; folds are this window's, kept across reloads (`foldStore`).
 // A machine the window doesn't reach keeps what was last heard of it: its lead line muted, "offline"; a project only
 // there, greyed. + is New project; the foot, kept in view, counts the top-level threads outside any project and their
-// unread, and goes to Threads; while this shows, the Threads rail button's dot marks only those (`useCovers`). ⌘⇧] and
-// ⌘⇧[ go down and up it as shown: each project's leads, then its threads; never a draft, nor a machine offline's, nor
-// what's folded away. A Lead thread just started and shown is its machine's lead until Lead names it so. Before any
+// unread, and goes to Threads; while this shows, the Threads rail button's dot marks only those (`useCovers`). Pinned,
+// above the projects, lists the pinned threads (the app's pins, Threads' the same; none while Show pinned is off), each
+// saying where it is; they stay under their projects too, in their places (a project's threads keep the order they
+// started in), a pin after them. A thread's line pins or unpins from its right-click, a project's row its lead; Pinned
+// folds as a project does. ⌘⇧] and ⌘⇧[ go down and up it as shown: the pinned, then each project's leads, then its
+// threads, each once; never a draft, nor a machine offline's, nor what's folded away. ⌃T (the shell's) puts the keyboard
+// on the selected row: ↑ ↓ go along the rows, ⏎ opens, ← → fold (← on a thread's line goes to its heading), Esc or ⌃T
+// back to the prompt. A Lead thread just started and shown is its machine's lead until Lead names it so. Before any
 // project: what one is, New project, and the folders you've used, each to make a project of. The first project made
 // brings the sidebar up. A row's right-click: Edit project (its name and icon), and Project settings… where extensions
 // declared some. Opening a project's lead conversation as New project made it, if it fails, says so in the window.
 // The spacing is the sidebar's custom properties (styles.css): between projects, a row's padding, the indent, a thread's line.
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  defineUiExtension, Dialog, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
-  useValue, type SidebarSteps, type Store,
+  defineUiExtension, Dialog, isPinned, ProjectIcon, ProjectSettingsDialog, SHOW_PINNED, useAllProjects, useAllThreads, useAppSetting, useDispatch, useMachines,
+  useProjects, useSelection, useShell, useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
 import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo } from '@superego/protocol'
 import {
   ArrowRightIcon, Button, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, List, ListItem, machineStyle, Menu,
-  PlusIcon, StatusGlyph, Tooltip, type GlyphShape,
+  PlusIcon, PushPinIcon, StatusGlyph, Tooltip, type GlyphShape,
 } from '@superego/ui'
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LEAD_THREAD, LIST } from './shared.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
-  ago, foldable, footOf, homely, initials, outsideWords, projectRows, rowWord, seatOf, several, sidebarSteps, under, usedFolders, wordOf,
-  type At, type BoardSays, type Folded, type Picked, type ProjectRow, type Recent, type Seat, type Sort, type Source, type Tone, type Word,
+  ago, foldable, footOf, homely, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, under,
+  usedFolders, wordOf, type At, type BoardSays, type Folded, type Picked, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort, type Source,
+  type Tone, type Word,
 } from './model.ts'
 import './styles.css'
 
@@ -114,7 +120,7 @@ function useOtherLeads() {
   }
 }
 
-type Model = { sources: Source[]; ready: boolean; rows: ProjectRow[]; outside: At[]; folded: Folded; steps: SidebarSteps; covers: Picked[] }
+type Model = { sources: Source[]; ready: boolean; rows: ProjectRow[]; pinned: PinnedAt[]; outside: At[]; folded: Folded; steps: SidebarSteps; covers: Picked[] }
 
 /** Whether two records hold the same values, by identity (each machine's list, as the window keeps it). */
 const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>) => {
@@ -123,7 +129,7 @@ const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 }
 
 /** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
-let last: { machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; sort: Sort; recent: Recent; folds: readonly string[]; model: Model } | undefined
+let last: { machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string; model: Model } | undefined
 
 /**
  * The sidebar's model, one for every part of it (the list drawn, what ⌘⇧[ and ⌘⇧] step through, the threads it
@@ -138,20 +144,24 @@ function useModel(): Model {
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
+  // The pins as Threads' Pinned has them (the app's, the same everywhere): none while Show pinned is off.
+  const pinned = useProjects().sidebar.pinned
+  const pins = pinned.map(({ project, thread }) => `${project.machine.id}/${thread.id}`).join(' ')
   const picked = selection ? `${selection.machine}/${selection.thread}` : ''
-  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds) return last.model
+  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins) return last.model
   const sources = machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] }))
   const { rows, outside } = projectRows(sources, selection, sort, recent)
   const folded: Folded = new Set(folds)
+  const pinnedAt = pinnedRows(sources, rows, pinned.map(({ project, thread }) => ({ machine: project.machine.id, thread: thread.id })))
   const model: Model = {
-    sources, ready: projects.local !== undefined, rows, outside, folded, steps: sidebarSteps(rows, selection, folded),
+    sources, ready: projects.local !== undefined, rows, pinned: pinnedAt, outside, folded, steps: sidebarSteps(rows, selection, folded, pinnedAt),
     covers: rows.flatMap((row) => row.threads.map(({ machine, thread }) => ({ machine, thread: thread.id }))),
   }
-  last = { machines, projects, threads, selection: picked, sort, recent, folds, model }
+  last = { machines, projects, threads, selection: picked, sort, recent, folds, pins, model }
   return model
 }
 
-/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: each project's leads and threads. */
+/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: the pinned, then each project's leads and threads. */
 const useSteps = (): SidebarSteps => useModel().steps
 
 /** The threads whose unread this marks itself, while it shows: every project's (its row's word), not those outside. */
@@ -163,12 +173,12 @@ const setFold = (ids: readonly string[], on: boolean) => foldStore.set(on
   : foldStore.get().filter((id) => !ids.includes(id)))
 
 function ProjectsSidebar() {
-  const { sources, ready, rows, outside, folded } = useModel()
+  const { sources, ready, rows, pinned, outside, folded } = useModel()
   // A fold of a project no longer listed (deleted) goes, once every machine has said what it has.
   const heard = ready && sources.every((s) => s.projects !== undefined)
   useEffect(() => {
     if (!heard) return
-    const gone = [...folded].filter((id) => !rows.some((row) => row.id === id))
+    const gone = [...folded].filter((id) => id !== PINNED && !rows.some((row) => row.id === id))
     if (gone.length) setFold(gone, false)
   }, [heard, rows, folded])
   const sort = sortStore.use()
@@ -179,8 +189,9 @@ function ProjectsSidebar() {
   }
   return (
     <div className="psb" data-focus-scope>
-      <Head sort={sort} onSort={(next) => sortStore.set(next)} />
+      <Head sort={sort} onSort={(next) => sortStore.set(next)} onProblem={setProblem} />
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
+      {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={rows} folded={folded.has(PINNED)} />}
       {!ready ? null : rows.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
           {rows.map((row) => (
@@ -193,9 +204,11 @@ function ProjectsSidebar() {
   )
 }
 
-/** "Projects", the ··· menu (the order) and + (New project). */
-function Head({ sort, onSort }: { sort: Sort; onSort(sort: Sort): void }) {
+/** "Projects", the ··· menu (the order, Show pinned) and + (New project). */
+function Head({ sort, onSort, onProblem }: { sort: Sort; onSort(sort: Sort): void; onProblem(problem: string): void }) {
   const { newProject } = useShell()
+  // Show pinned: the app's setting, as Threads' menu has it (the same, both ways).
+  const [showPinned, setShowPinned] = useAppSetting<boolean>(SHOW_PINNED)
   return (
     <div className="psb__head">
       <span>Projects</span>
@@ -210,6 +223,11 @@ function Head({ sort, onSort }: { sort: Sort; onSort(sort: Sort): void }) {
                 <Menu.RadioItem value="name">Alphabetical</Menu.RadioItem>
               </Menu.RadioGroup>
             </Menu.Group>
+            <Menu.Separator />
+            <Menu.CheckboxItem checked={showPinned !== false} onCheckedChange={(checked) => void setShowPinned(checked).catch((error: unknown) => {
+              console.error('projects-sidebar: turning Show pinned', checked ? 'on' : 'off', 'failed', error)
+              onProblem(`Couldn’t ${checked ? 'show' : 'hide'} the pinned: ${error instanceof Error ? error.message : String(error)}`)
+            })}>Show pinned</Menu.CheckboxItem>
           </Menu.Popup>
         </Menu.Root>
         <IconButton label="New project…" className="psb__new" onClick={() => newProject()}>
@@ -321,7 +339,7 @@ function ProjectLines({ row: given, folded, word, boards, failed }: RowProps & {
   return (
     <section className={`psb-project ${folded ? 'is-folded' : ''}`} data-of={row.id}>
       <List>
-        <RowMenu row={row}>
+        <RowMenu row={row} failed={failed}>
           <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
@@ -329,6 +347,7 @@ function ProjectLines({ row: given, folded, word, boards, failed }: RowProps & {
             onClick={() => void open().catch(failed(`Opening ${row.name}`))}>
             <span className="psb-row__name">
               <span className="psb-row__title">{row.name}</span>
+              {!lines && lead && <PinMark at={lead} />}
               {!lines && <Chip seat={seat} />}
               {canFold && (
                 <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${row.name}`}
@@ -348,17 +367,22 @@ function ProjectLines({ row: given, folded, word, boards, failed }: RowProps & {
         {shown.leads.map((at) => {
           const seat = machineOf(at.machine)!
           return (
-            <LeadLine key={seat.id} project={row.id} seat={seat} lead={at} board={boards[keyOf(at)]} selected={lit(at)}
-              onOpen={() => void openLead(at).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))} />
+            <ThreadMenu key={seat.id} at={at} failed={failed}>
+              <LeadLine project={row.id} seat={seat} lead={at} board={boards[keyOf(at)]} selected={lit(at)}
+                onOpen={() => void openLead(at).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))} />
+            </ThreadMenu>
           )
         })}
         {shown.others.map((other) => (
-          <ListItem key={`${other.machine}/${other.thread.id}`} className={`psb-other ${machineOf(other.machine)?.online === false ? 'is-stale' : ''}`} selected={lit(other)}
-            leading={MARKED.has(statusShape(other.thread.status, other.thread.quiet)) ? <StatusGlyph status={other.thread.status} quiet={other.thread.quiet} /> : undefined}
-            onClick={() => select({ machine: other.machine, thread: other.thread.id })} trailing={ago(other.thread.activeAt)}>
-            <span className={`psb-other__title ${unread(other.thread) ? 'is-unread' : ''}`}>{other.thread.title}</span>
-            {lines && <Chip seat={machineOf(other.machine)} />}
-          </ListItem>
+          <ThreadMenu key={`${other.machine}/${other.thread.id}`} at={other} failed={failed}>
+            <ListItem className={`psb-other ${machineOf(other.machine)?.online === false ? 'is-stale' : ''}`} selected={lit(other)}
+              leading={MARKED.has(statusShape(other.thread.status, other.thread.quiet)) ? <StatusGlyph status={other.thread.status} quiet={other.thread.quiet} /> : undefined}
+              onKeyDown={lineKeys} onClick={() => select({ machine: other.machine, thread: other.thread.id })} trailing={ago(other.thread.activeAt)}>
+              <span className={`psb-other__title ${unread(other.thread) ? 'is-unread' : ''}`}>{other.thread.title}</span>
+              <PinMark at={other} />
+              {lines && <Chip seat={machineOf(other.machine)} />}
+            </ListItem>
+          </ThreadMenu>
         ))}
       </List>
     </section>
@@ -370,9 +394,10 @@ function LeadLine({ project, seat, lead, board, selected, onOpen }: { project: s
   const { selection } = useSelection()
   const word = wordOf({ leads: [lead], threads: seat.family }, [board], selection)
   return (
-    <ListItem data-of={project} data-machine={seat.id} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'}`} selected={selected} onClick={onOpen}
+    <ListItem data-of={project} data-machine={seat.id} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'}`} selected={selected} onClick={onOpen} onKeyDown={lineKeys}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">offline</span>}>
       <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{lead.thread.title}</span>
+      <PinMark at={lead} />
       <Chip seat={seat} />
     </ListItem>
   )
@@ -381,27 +406,121 @@ function LeadLine({ project, seat, lead, board, selected, onOpen }: { project: s
 /**
  * A row's right-click (a long press): Edit project (its name and icon) and, where extensions declared some, Project
  * settings…, on its first machine the window reaches (this computer, if it's here); machines keep the project in step
- * from there. Only on machines offline: none.
+ * from there. On one machine, the row is its lead: Pin lead (or Unpin), as its line's would on several.
  */
-function RowMenu({ row, children }: { row: ProjectRow; children: ReactNode }) {
+function RowMenu({ row, failed, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
   const { editProject } = useShell()
   const home = row.machines.find((m) => m.online)
   const machine = useMachines().find((m) => m.id === home?.id)
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
   const declared = useValue<ProjectSettingInfo[]>(machine, PROJECT_SETTINGS)
   const [settings, setSettings] = useState(false)
-  if (!home) return <>{children}</>
+  const lead = several(row) ? undefined : row.lead
+  const pin = usePin(lead, failed)
+  if (!home && !lead) return <>{children}</>
   return (
     <>
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="psb-row-menu">
-          <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>
-          {Array.isArray(declared) && declared.length > 0 && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
+          {home && <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>}
+          {home && Array.isArray(declared) && declared.length > 0 && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
+          {home && lead && <Menu.Separator />}
+          {lead && <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin lead' : 'Pin lead'}</Menu.Item>}
         </ContextMenu.Popup>
       </ContextMenu.Root>
       {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}
     </>
+  )
+}
+
+/** Whether a thread is pinned (the app's pins, the same as Threads'), and the way to pin or unpin it. */
+function usePin(at: At | undefined, failed: (doing: string) => (error: unknown) => void) {
+  const { pins } = useProjects()
+  const dispatch = useDispatch()
+  const pick = at && { machine: at.machine, thread: at.thread.id }
+  const on = Boolean(pick && isPinned(pins, pick))
+  const toggle = () => {
+    if (!pick) return
+    void dispatch(on ? 'thread.unpin' : 'thread.pin', pick, { source: 'projects-sidebar' }).catch(failed(`${on ? 'Unpinning' : 'Pinning'} ${at.thread.title}`))
+  }
+  return { on, toggle }
+}
+
+/** A thread line's right-click (a long press): Pin, or Unpin. */
+function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
+  const pin = usePin(at, failed)
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+      <ContextMenu.Popup className="psb-thread-menu">
+        <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin' : 'Pin'}</Menu.Item>
+      </ContextMenu.Popup>
+    </ContextMenu.Root>
+  )
+}
+
+/** A pin after a pinned thread's title, where it's listed under its project (it's in Pinned too). */
+function PinMark({ at }: { at: At }) {
+  const { pins } = useProjects()
+  return isPinned(pins, { machine: at.machine, thread: at.thread.id }) ? <PushPinIcon className="psb-pin" size={10} weight="fill" aria-label="Pinned" /> : null
+}
+
+/** ← on a thread's line: to its section's heading (its project's row, or Pinned's), where ← folds it. */
+function lineKeys(event: KeyboardEvent<HTMLLIElement>) {
+  if (event.key !== 'ArrowLeft' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const head = event.currentTarget.closest('section')?.querySelector<HTMLElement>('.psb-row, .psb-pinned__head')
+  if (!head) return
+  event.preventDefault()
+  head.focus()
+}
+
+/**
+ * The pinned threads, from every project and machine, in the order they were pinned (the app's pins: Threads' Pinned
+ * the same), each saying where it is; they stay listed under their projects too, in their places, a pin after them.
+ * Pinned folds as a project does, by its caret, a click on its heading, or ← and →: folded, only the thread shown.
+ */
+function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: readonly ProjectRow[]; folded: boolean }) {
+  const { selection, select } = useSelection()
+  const [problem, setProblem] = useState<string>()
+  const failed = (doing: string) => (error: unknown) => {
+    console.error(`projects-sidebar: ${doing}`, error)
+    setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const shown = shownPinned(pinned, new Set(folded ? [PINNED] : []), selection)
+  const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
+  const machines = useMachines()
+  const foldKeys = (event: KeyboardEvent<HTMLLIElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    event.preventDefault()
+    setFold([PINNED], event.key === 'ArrowLeft')
+  }
+  return (
+    <section className={`psb-pinned ${folded ? 'is-folded' : ''}`}>
+      <List>
+        <ListItem className={`psb-pinned__head ${folded ? 'is-folded' : ''}`} aria-expanded={!folded} onKeyDown={foldKeys}
+          leading={<PushPinIcon size={13} aria-hidden />} onClick={() => setFold([PINNED], !folded)}>
+          <span className="psb-pinned__name">Pinned</span>
+          <span className="psb-caret" aria-hidden><CaretRightIcon size={10} weight="bold" /></span>
+        </ListItem>
+        {shown.map((at) => {
+          const machine = machines.find((m) => m.id === at.machine)
+          const row = rows.find((r) => r.id === at.thread.project.id)
+          return (
+            <ThreadMenu key={`${at.machine}/${at.thread.id}`} at={at} failed={failed}>
+              <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={lit(at)} data-pin={`${at.machine}/${at.thread.id}`}
+                leading={MARKED.has(statusShape(at.thread.status, at.thread.quiet)) ? <StatusGlyph status={at.thread.status} quiet={at.thread.quiet} /> : undefined}
+                onKeyDown={lineKeys} onClick={() => select({ machine: at.machine, thread: at.thread.id })} trailing={ago(at.thread.activeAt)}>
+                <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
+                <span className="psb-other__where">{row?.name ?? at.where}</span>
+                {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
+              </ListItem>
+            </ThreadMenu>
+          )
+        })}
+      </List>
+      {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
+    </section>
   )
 }
 

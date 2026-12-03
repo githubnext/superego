@@ -94,8 +94,9 @@
 # - `projects`: the sidebar's headings with each kind of project icon (an image, an emoji, a named icon, a folder's), and
 #   New project from a folder's Make it a project: an icon named, a name Phosphor lacks, an emoji; light and dark.
 # - `projects-sidebar`: the Projects sidebar before any project (the folders used), then six projects and their leads
-#   (needs you, lanes working, has news, quiet, none): the window with Ledger's lead and board open, the sidebar alone,
-#   a project on two machines open (`several`), two folded (`folded`), workbox gone (its lead muted, a project only
+#   (needs you, lanes working, has news, quiet, none): the window with Ledger's lead and board open, the sidebar alone
+#   (three threads pinned above the projects), a project on two machines open (`several`), a thread's right-click
+#   (`menu`), the keyboard in it from ⌃T (`keyboard`), two folded (`folded`), workbox gone (its lead muted, a project only
 #   there greyed: `offline`), and its foot pressed (Threads); light and dark (projects-sidebar.mjs).
 # - `draft`: a project's empty lead conversation, its profile, model and thinking beside Attach and its openers under
 #   the composer (`suggestions.opening` stubbed), the profile's menu and the model's open; light and dark (draft.mjs).

@@ -75,7 +75,7 @@ it('shows the details beside the thread from ⌘I and from the model button, the
   await ui.until(() => !$('.threads-details') && !$('.threads-model')?.classList.contains('is-on'), 'and off')
 })
 
-it('puts the keyboard in the list from ⌃T, on the selected row: from the prompt, from a pane, with the sidebar hidden', async () => {
+it('puts the keyboard in the list from ⌃T, on the selected row (⌃T or Esc there, back to the prompt): from the prompt, from a pane, with the sidebar hidden', async () => {
   const other = await daemon.thread(undefined, { title: 'other' })
   const thread = await daemon.thread(undefined, { title: 'focused' })
   ui = await mountUi({ window: true, extensions: [threads], machines: [daemon], select: { thread: thread.id } })
@@ -92,6 +92,10 @@ it('puts the keyboard in the list from ⌃T, on the selected row: from the promp
   await ui.until(() => document.activeElement === rowOf('other'), 'its arrows go on down the rows')
   await ui.key('ctrl+t')
   await ui.until(() => document.activeElement === prompt(), 'pressed in the list, back to the prompt')
+  await ui.key('ctrl+t')
+  await ui.until(listFocused, 'in again')
+  await ui.key('escape')
+  await ui.until(() => document.activeElement === prompt(), 'Esc there: back to the prompt')
 
   // From a pane beside the thread.
   await ui.dispatch('pane.open', { thread: thread.id, kind: 'thread', params: { thread: other.id } })

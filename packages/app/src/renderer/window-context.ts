@@ -33,5 +33,5 @@ function useStateContext() {
 export const NO_SHELL: ShellContext = {
   openSettings() {}, newThread() {}, draftThread() {}, newProject() {}, editProject() {}, showSection(id) { throw new Error(`${id} isn't a section in this window`) }, togglePalette() {}, toggleNavigator() {}, togglePanePicker() {}, showLog() {}, toggleInspect() {},
   threadOf: () => undefined, projects: [], sidebar: { pinned: [], projects: [], folded: [] }, steps: undefined, lastThread: {}, fold() {},
-  appSetting: () => undefined, toggleSidebar() {}, focusSidebar(id) { throw new Error(`${id} isn't a sidebar in this window`) }, back() {}, forward() {}, railTabs: () => [],
+  appSetting: () => undefined, toggleSidebar() {}, focusSidebar(id) { throw new Error(`${id ?? 'No sidebar'} isn't a sidebar in this window`) }, sidebars: () => [], back() {}, forward() {}, railTabs: () => [],
 }

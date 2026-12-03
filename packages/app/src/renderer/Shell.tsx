@@ -3,7 +3,7 @@
 // thread, the notices (restart required, a provider rejecting the credentials), Settings, and the app-wide reactions
 // (fonts, ⌘, , threads shown from the command line or a notification). It knows no extension: what's where is the
 // layout's (see shared/layout.ts).
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { SettingsSnapshot, ThreadInfo } from '@superego/protocol'
 import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, CommandIcon, GearSixIcon, IconButton, ListIcon, NotePencilIcon, popupFocus, Select, StatusGlyph } from '@superego/ui'
@@ -14,7 +14,7 @@ import { useSettings, watched } from './client.ts'
 import type { SidebarRailProps, SidebarSteps, View, ViewProps } from './extension-api.ts'
 import { scopeOfEntry, useRegistry, whose, type Registry } from './registry.tsx'
 import { shownPanes } from './lookups.ts'
-import { focusSidebar } from './focus.ts'
+import { focusPrompt, focusSidebar } from './focus.ts'
 import { paneMenu, PlacedView, PlacedViews, Slot, useLayout, viewsIn } from './placement.tsx'
 import { Contained } from './contained.tsx'
 import { RailButton } from './marks.tsx'
@@ -194,11 +194,12 @@ export function Shell() {
     projects, sidebar: rows, steps, lastThread, fold, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
     toggleSidebar: () => narrow ? setDrawer((open) => !open) : sidebar.show(),
     focusSidebar: (id) => {
-      const view = sidebarViews.find((v) => v.id === id)
-      if (!view) throw new Error(`${id} isn't a sidebar in this window`)
-      if (narrow) { if (id !== sections.section) sections.show(id); setDrawer(true) } else showSidebarView(view)
-      focusSidebar(id)
+      const view = id === undefined ? sidebarView : sidebarViews.find((v) => v.id === id)
+      if (!view) throw new Error(id === undefined ? 'This window has no sidebar' : `${id} isn't a sidebar in this window`)
+      if (narrow) { if (view.id !== sections.section) sections.show(view.id); setDrawer(true) } else showSidebarView(view)
+      focusSidebar(view.id)
     },
+    sidebars: () => sidebarViews.map((v) => v.id),
     back: history.back, forward: history.forward,
     railTabs: tabsNow,
   })
@@ -296,7 +297,7 @@ export function Shell() {
           </nav>
         )}
         {tab === 'settings' && <main className="app__main" ref={setSettingsPlace} />}
-        {!narrow && tab !== 'settings' && sideOpen && <aside className="app__sidebar" data-sidebar={sidebarView?.id}>{sidebarBody}</aside>}
+        {!narrow && tab !== 'settings' && sideOpen && <aside className="app__sidebar" data-sidebar={sidebarView?.id} onKeyDown={leaveSidebar}>{sidebarBody}</aside>}
         {!narrow && tab === 'sidebar' && sidebarViews.length > 0 && sidebarEdge.edge}
         {tab !== 'settings' && <main className="app__main">
           {narrow && (
@@ -459,6 +460,18 @@ function CoversHost({ view, use, onCovers }: { view: string; use: () => readonly
 }
 
 /** The open sidebar's view: a window's view (a thread's goes in the thread's places: a sidebar is a section's, whatever thread it shows). */
+/**
+ * Esc in the sidebar, on a row or a button there: the keyboard back to the prompt, as ⌃T there does. Not from what's
+ * typed in, nor from a menu it opened (drawn elsewhere in the page, its Esc closes it).
+ */
+function leaveSidebar(event: ReactKeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const target = event.target as HTMLElement
+  if (!event.currentTarget.contains(target) || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
+  event.preventDefault()
+  focusPrompt()
+}
+
 function SidebarContent({ view }: { view: Registry['views'][number] }) {
   const Component = view.component as ComponentType<ViewProps>
   return <Inspected info={() => viewInfo(view, 'sidebar')}><Contained name={whose(view)} scope={scopeOfEntry(view)}><Component place="sidebar" /></Contained></Inspected>
