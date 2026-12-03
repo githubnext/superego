@@ -1,21 +1,22 @@
 // A thread not started yet (`useShell().draftThread`, the `thread.draft` window action): an empty conversation in the
 // main area, on a machine, in a folder, with what it's to start with (a profile, a title). What's typed is kept with
 // the draft (by what the draft is) until it's sent; sending starts the thread as New thread does (`thread.start`), with
-// it as its first message, and the thread takes the draft's place once the window lists it: no empty frame between. Its
-// screen says what it is (its heading, else its title, and the machine where that isn't this computer) and where (the
-// folder, and the note whoever opened it gave). Beside Attach, the profile, model and thinking it starts with: the
-// draft's own to begin with, picked anew, kept with it as what's typed is (under the same key: a draft is still the one
-// it was opened as, whatever's picked), and sent as it starts. Picked to run as another profile, it's a thread like any
-// other: headed with its title, not what its opener said of it. Under the composer, `draft.below`: what it might open
-// with, sent by the draft's composer. First beside Attach, the machine (machine-pick.tsx): in a project, any with a folder
-// of it; picked, the draft moves there, into the project's folder on it, as another draft (its key's the machine's too),
-// in its place, with what's typed, attached and the profile picked carried over (the model and thinking are that
-// machine's to say), and without its opener's note, which spoke of where it was.
+// it as its first message (⏎, or Send at the box's end as a thread's composer has it), and the thread takes the draft's
+// place once the window lists it: no empty frame between. Its screen says what it is (its heading, else its title, and
+// the machine where that isn't this computer) and where (the folder, and the note whoever opened it gave). Beside
+// Attach, the profile, model and thinking it starts with: the draft's own to begin with, picked anew, kept with it as
+// what's typed is (under the same key: a draft is still the one it was opened as, whatever's picked), and sent as it
+// starts. Picked to run as another profile, it's a thread like any other: headed with its title, not what its opener
+// said of it. Under the composer, `draft.below`: what it might open with, sent by the draft's composer. First beside
+// Attach, the machine (machine-pick.tsx): in a project, any with a folder of it; picked, the draft moves there, into
+// the project's folder on it, as another draft (its key's the machine's too), in its place, with what's typed, attached
+// and the profile picked carried over (the model and thinking are that machine's to say), and without its opener's
+// note, which spoke of where it was.
 import { useEffect, useRef, useState } from 'react'
 import type { Attachment, Project, ThreadInfo } from '@superego/protocol'
 import { Button } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { ComposerBox } from './composer-box.tsx'
+import { ComposerBox, SendButton } from './composer-box.tsx'
 import { ComposerProvider, type Composer } from './composer-view.tsx'
 import { Slot } from './placement.tsx'
 import { draftId, type ThreadDraft } from './history.ts'
@@ -208,6 +209,8 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       setBusy(false)
     }
   }
+  // Send, at the box's end as a thread's composer has it: lit once there's something to start it with.
+  const sendable = Boolean(text.trim()) || files.length > 0
   // The composer to what's under it (`draft.below`): sending starts the thread. It offers nothing in its placeholder
   // (`suggest`): what's under it shows its own.
   const composer: Composer = {
@@ -225,6 +228,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       </header>
       <ComposerBox className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={runs ? `Message ${runs}…` : 'What should it work on?'} disabled={busy}
+        action={<SendButton disabled={busy || !sendable} onClick={() => void send()} />}
         footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} /></> }}
         onError={(message) => setError({ message })}
         onKeyDown={(event) => {

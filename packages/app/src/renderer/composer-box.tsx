@@ -6,7 +6,7 @@
 // box's leading edge instead, the box a capsule.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment } from '@superego/protocol'
-import { Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, TextArea } from '@superego/ui'
+import { ArrowUpIcon, Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, TextArea } from '@superego/ui'
 import type { HeldItem } from './composer-items.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import { completionsIn } from './lookups.ts'
@@ -203,6 +203,18 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Send, at the box's end (`action`): an arrow in a round button, filled in once there's something to send; ⏎ does the
+ * same. A thread's composer (Send, or Answer) and a draft's (starting it) both.
+ */
+export function SendButton({ label = 'Send', disabled, onClick }: { label?: string; disabled?: boolean; onClick(): void }) {
+  return (
+    <IconButton label={label} keys="⏎" side="top" className="composer__send" disabled={disabled} onClick={onClick}>
+      <ArrowUpIcon size={15} weight="bold" aria-hidden />
+    </IconButton>
   )
 }
 

@@ -9,6 +9,7 @@
 - Fix the Projects sidebar leaving out a lead's lane that works in a folder outside the project: it's listed under its lead, as its other lanes are.
 - A lead's lanes on other machines sit under it in the Projects sidebar, that machine's chip after them, and no longer among that machine's own threads. A lane's title bar names its lead and its machine ("from Superego on Mac"); click it to go there.
 - A lead hears from its lanes on other machines the moment they finish, fail or ask, rather than up to 30 seconds later, and is told once when an unreachable machine is back.
+- An empty conversation not started yet (a project's lead, say) has a Send button, as a thread's message box does.
 - Name the machine a project's lanes run on in its Project settings (Lead's lanes run on): the lead starts them there unless told otherwise.
 - Name this machine in Settings → This machine: it's what a lead calls it to its lanes on other machines, instead of a hostname that may mean nothing. Renaming it doesn't disturb lanes at work.
 - Write to a lead's lane on its own machine and it's yours: the lead is told once and stops hearing from it.

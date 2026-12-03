@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { InboxState } from '@earendil-works/pi-durable'
 import type { Attachment, ThreadInfo } from '@superego/protocol'
-import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, ArrowUpIcon, Button, IconButton, ListIcon, useUnderFinger, XIcon } from '@superego/ui'
+import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, IconButton, ListIcon, useUnderFinger, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
 import { sentWithIn, shownPanes } from './lookups.ts'
@@ -15,7 +15,7 @@ import { ctrlDigit } from '../shared/shortcuts.ts'
 import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
-import { ComposerBox } from './composer-box.tsx'
+import { ComposerBox, SendButton } from './composer-box.tsx'
 import { composerItems, focusTaken, insertWords, takeInserted, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
 import type { ComposerCommand } from './composer.ts'
@@ -352,9 +352,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
             </Button>
           )
           : (
-            <IconButton label={claim ? 'Answer' : 'Send'} keys="⏎" side="top" className="composer__send" disabled={disabled || !sendable} onClick={() => void send()}>
-              <ArrowUpIcon size={15} weight="bold" aria-hidden />
-            </IconButton>
+            <SendButton label={claim ? 'Answer' : 'Send'} disabled={disabled || !sendable} onClick={() => void send()} />
           )}
       // Under the box, quietly: attach at the left; while the agent works, Queue and Stop at the right.
       footer={!archived && {

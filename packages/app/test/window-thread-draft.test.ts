@@ -131,6 +131,23 @@ it('keeps the draft starting while its thread is not listed, and keeps its files
   expect($('.app__main .app__empty')).toBeNull()
 })
 
+it('starts with Send, as with ⏎: off while there is nothing to send and while it starts', async () => {
+  localStorage.clear()
+  ui = await mountUi({ window: true, machines: [site()] })
+  await ui.registry.router.dispatch('thread.draft', leadDraft)
+  await ui.until(() => Boolean($('.thread-draft textarea')), 'the composer')
+  const send = () => $<HTMLButtonElement>('.thread-draft .composer .composer__send')
+  expect(send()?.getAttribute('aria-label')).toBe('Send')
+  expect(send()!.disabled).toBe(true)
+  await ui.type('.thread-draft textarea', '   ')
+  expect(send()!.disabled).toBe(true)
+  await ui.type('.thread-draft textarea', 'Go')
+  await ui.until(() => !send()!.disabled, 'Send lit')
+  await ui.window!.click('.thread-draft .composer__send')
+  await ui.until(() => $('.thread-draft__starting')?.textContent === 'Starting…', 'starting')
+  expect(send()!.disabled).toBe(true)
+})
+
 /** Site on a machine, in `root` there, its lead there named or not; the machine's own model and profile. */
 function siteOn(id: string, root: string, { lead, model = `${id}-model` }: { lead?: string; model?: string } = {}) {
   const project: Project = { id: 'site', name: 'Site', settings: {}, paths: [root], createdAt: 1, updatedAt: 1, ...(lead ? { machineSettings: { [`${id}-daemon`]: { leadThread: lead } } } : {}) }
