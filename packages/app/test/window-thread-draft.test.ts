@@ -39,8 +39,8 @@ it("starts from the draft's own profile, model and thinking, keeps what's picked
   await mkdir(site)
   daemon = await testDaemon({ model: 'echo', profile: { 'profile.ts': 'export default {}' }, profileName: 'mine' })
   // Another of the user's profiles; and a model that thinks.
-  await mkdir(join(dirname(daemon.profileDir), 'reviewer'))
-  await writeFile(join(dirname(daemon.profileDir), 'reviewer', 'profile.ts'), 'export default {}')
+  await mkdir(join(dirname(daemon.profileDir!), 'reviewer'))
+  await writeFile(join(dirname(daemon.profileDir!), 'reviewer', 'profile.ts'), 'export default {}')
   await writeFile(join(daemon.dataDir, 'models.json'), JSON.stringify({ providers: { mock: { name: 'Mock', baseUrl: 'http://127.0.0.1:9/v1', models: [{ id: 'plain' }, { id: 'deep', name: 'Deep', reasoning: true }] } } }))
   const until = async (check: () => Promise<boolean>) => { for (let i = 0; i < 200 && !await check(); i++) await new Promise((r) => setTimeout(r, 25)) }
   await until(async () => (await daemon!.call<ModelCatalog>('agent.models', {})).models.some((m) => m.value === 'mock/deep'))
