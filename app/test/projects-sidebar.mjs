@@ -11,7 +11,7 @@
 // project's threads under it, Superego's a line per machine's lead, workbox's chip after its titles; three threads
 // pinned above the projects), `several`
 // (Superego open), `menu` (a thread's right-click: Pin), `keyboard` (⌃T: the keyboard a row down from the selected one), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
-// `offline` (workbox gone: its lead muted, Notebook greyed), and `threads-after-foot` (the foot pressed: Threads, a
+// `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), and `threads-after-foot` (the foot pressed: Threads, a
 // thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -207,10 +207,11 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   }
   for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-row.is-folded').length === 0`, 'unfolded')
-  // workbox gone: Superego's lead there muted, Notebook greyed.
+  // workbox gone: Superego's lead there muted, Notebook greyed (in its place: not idle, its thread as last heard), the
+  // pinned thread there kept, muted.
   workbox.state = 'disconnected'
   await machines()
-  await until(`document.querySelector('.psb [data-project="notebook"]')?.classList.contains('is-stale') && document.querySelector('.psb-lead[data-machine="workbox"]')?.textContent.includes('offline')`, 'workbox offline')
+  await until(`document.querySelector('.psb [data-project="notebook"]')?.classList.contains('is-stale') && document.querySelector('.psb-lead[data-machine="workbox"]')?.textContent.includes('offline') && document.querySelector('.psb-pin-row[data-pin="workbox/wb-side"]')?.classList.contains('is-stale') && !document.querySelector('.psb-idle [data-project="notebook"]')`, 'workbox offline')
   await run(`document.activeElement?.blur()`)
   await t.settled()
   for (const theme of ['light', 'dark']) {
