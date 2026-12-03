@@ -5,7 +5,7 @@
 // offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and its boards, else
 // what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in test/model.test.ts).
 import { rollup, statusShape, unreadThreads, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
-import { LEAD_THREAD } from './shared.ts'
+import { LEAD_PROFILE, LEAD_THREAD } from './shared.ts'
 
 /**
  * A machine's say: its id, label and colour (and its daemon's id, `machine.id`, as projects name machines), whether
@@ -93,6 +93,15 @@ function family(threads: readonly At[], root: At): At[] {
 const isAt = (selection: Picked | undefined, at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
 
 /**
+ * A machine's lead as it starts: the thread shown, top-level on the Lead profile in the project there, while that
+ * machine names no lead yet. Lead's claim names it a moment after it starts; meanwhile it's no other thread.
+ */
+function starting(at: Source['machine'], threads: readonly At[], selection: Picked | undefined): At | undefined {
+  if (selection?.machine !== at.id) return undefined
+  return threads.find((t) => isAt(selection, t) && !t.thread.parent && t.thread.profile?.name === LEAD_PROFILE)
+}
+
+/**
  * The rows, in a stable order (newest project first, or by name), and the top-level threads outside any project (a
  * thread started by another is counted with it), most recently active first. `recent`: the lead last opened in each
  * project, which its row opens while there's more than one.
@@ -113,7 +122,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     on.sort((a, b) => Number(b.machine.id === 'local') - Number(a.machine.id === 'local'))
     // Each machine's lead, as that machine's own record of the project names it.
     const machines = on.map(({ project, machine }): Seat => {
-      const lead = leadOf(project, machine, mine)
+      const lead = leadOf(project, machine, mine) ?? starting(machine, mine, selection)
       return {
         id: machine.id, label: machine.label, ...(machine.colour ? { colour: machine.colour } : {}), path: project.paths[0] ?? '',
         online: reachable(machine), ...(lead ? { lead } : {}), family: lead ? family(mine, lead) : [],
@@ -153,18 +162,21 @@ export const shownLeads = (row: ProjectRow): At[] => several(row) ? row.leads : 
 /**
  * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's leads (a row
  * or line without one opens its empty lead conversation, which a step never does), then its other threads, every
- * project's listed. A lane, drawn as part of its lead's line, stands under its lead (`at`).
+ * project's listed; not a machine's offline. A lane, drawn as part of its lead's line, stands under its lead (`at`).
  */
 export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined): { threads: Picked[]; at?: number } {
   const threads: Picked[] = []
   let at: number | undefined
   for (const row of rows) {
-    const leads = shownLeads(row)
-    if (row.open && leads.length && !leads.some((lead) => isAt(selection, lead)) && !row.others.some((other) => isAt(selection, other))) {
+    // A machine offline's threads aren't there to go to: stepping skips them.
+    const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
+    const leads = shownLeads(row).filter(online)
+    const others = row.others.filter(online)
+    if (row.open && leads.length && !leads.some((lead) => isAt(selection, lead)) && !others.some((other) => isAt(selection, other))) {
       const above = leads.findIndex((lead) => row.machines.some((m) => m.lead === lead && m.family.some((f) => isAt(selection, f))))
       at = threads.length + Math.max(0, above)
     }
-    for (const s of [...leads, ...row.others]) threads.push({ machine: s.machine, thread: s.thread.id })
+    for (const s of [...leads, ...others]) threads.push({ machine: s.machine, thread: s.thread.id })
   }
   return at === undefined ? { threads } : { threads, at }
 }
@@ -215,6 +227,18 @@ export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }
   if (lanes) return { tone: 'working', text: `${plural(lanes, 'lane')} working` }
   if (leads.some(({ thread }) => thread.status.state === 'working')) return { tone: 'working', text: 'working' }
   return { tone: 'idle', text: '' }
+}
+
+/**
+ * A row's word: its project's (`wordOf`) over what the machines the window reaches say, the most pressing across its
+ * leads. Leads only on machines offline say so, "workbox · offline", as a project only there does: not "new".
+ */
+export function rowWord(row: ProjectRow, boards: (lead: At) => BoardSays | null | undefined, shown?: Picked): Word {
+  const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
+  const leads = row.leads.filter(online)
+  const away = row.offline ? row.machines : leads.length ? [] : row.machines.filter((m) => m.lead && !m.online)
+  if (away.length) return { tone: 'none', text: `${away.map((m) => m.label).join(', ')} · offline` }
+  return wordOf({ leads, threads: row.threads.filter(online) }, leads.map(boards), shown)
 }
 
 /**

@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { footOf, outsideWords, projectRows, sidebarSteps, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
+import { footOf, outsideWords, projectRows, rowWord, sidebarSteps, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -145,6 +145,43 @@ it("steps through each machine's lead of a project on several, never a machine's
   expect(steps(undefined, { site: { machine: 'box', thread: 'box-lead' } })).toEqual([all, undefined])
   // A lane of workbox's lead: under that lead.
   expect(steps({ machine: 'box', thread: 'box-lane' })).toEqual([all, 1])
+})
+
+it("skips a machine offline's leads and threads when stepping", () => {
+  const leads = { 'mac-daemon': 'mac-lead', 'box-daemon': 'box-lead' }
+  const sources: Source[] = [
+    { machine: local, projects: [project('site', 'Site', 2, leads)], threads: [t('mac-lead', { in: 'site' }), t('side', { in: 'site' })] },
+    { machine: { ...box, state: 'disconnected' }, projects: [project('site', 'Site', 2, leads)], threads: [t('box-lead', { in: 'site' }), t('box-side', { in: 'site' })] },
+  ]
+  const { threads } = sidebarSteps(projectRows(sources, undefined, 'created').rows, undefined)
+  expect(threads.map((s) => `${s.machine}/${s.thread}`)).toEqual(['local/mac-lead', 'local/side'])
+})
+
+it("takes a Lead thread just started, shown, for its machine's lead until the machine names it", () => {
+  const sources = (named: Record<string, string>): Source[] => [{ machine: local, projects: [project('site', 'Site', 1, named)], threads: [
+    t('started', { in: 'site', profile: lead }), t('older', { in: 'site', profile: lead }),
+  ] }]
+  const shown = { machine: 'local', thread: 'started' }
+  const [row] = projectRows(sources({}), shown, 'created').rows
+  expect(row!.lead?.thread.id).toBe('started')
+  expect(row!.others.map((o) => o.thread.id)).toEqual(['older'])
+  // Not shown: no lead yet. Named another: that one.
+  expect(projectRows(sources({}), undefined, 'created').rows[0]!.lead).toBeUndefined()
+  expect(projectRows(sources({ 'mac-daemon': 'older' }), shown, 'created').rows[0]!.lead?.thread.id).toBe('older')
+})
+
+it("says a project whose leads are all on machines offline is there, not new", () => {
+  const sources: Source[] = [
+    { machine: local, projects: [project('site', 'Site', 1, { 'box-daemon': 'box-lead' })], threads: [] },
+    { machine: { ...box, state: 'disconnected' }, projects: [project('site', 'Site', 1, { 'box-daemon': 'box-lead' }, '/home/site')], threads: [t('box-lead', { in: 'site', profile: lead })] },
+  ]
+  const [row] = projectRows(sources, undefined, 'created').rows
+  expect(row!.offline).toBe(false)
+  expect(rowWord(row!, () => undefined)).toEqual({ tone: 'none', text: 'workbox · offline' })
+  // Back online: its lead's word; no lead anywhere: new.
+  const back = projectRows([sources[0]!, { ...sources[1]!, machine: box }], undefined, 'created').rows[0]!
+  expect(rowWord(back, () => undefined)).toEqual({ tone: 'idle', text: '' })
+  expect(rowWord(projectRows([{ ...sources[0]!, projects: [project('site', 'Site', 1)] }], undefined, 'created').rows[0]!, () => undefined)).toEqual({ tone: 'none', text: 'new' })
 })
 
 it('offers the folders threads outside any project ran in, newest first, once each', () => {

@@ -16,11 +16,8 @@
 .psb-row__name { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--superego-text-ui); }
 .psb-row__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .psb-row.is-open .psb-row__title { font-weight: 600; }
-.psb-row__where { flex: none; display: inline-flex; align-items: center; gap: 2px; align-self: center; font-style: normal; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 /* A machine named on a line, a chip in its colour (the muted text's, without one). */
 .psb-chip { flex: none; display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; font-weight: 500; line-height: 16px; vertical-align: 1px; background: color-mix(in srgb, currentColor 13%, transparent); }
-.psb-row__where .psb-chip { margin: 0 0 0 2px; }
-.psb-row__work .psb-chip { margin-right: 5px; }
 /* A project only on machines the window doesn't reach, as last heard: greyed, as Threads has a machine offline. */
 .psb .psb-row.is-stale { opacity: .55; }
 .psb-row__line { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; }

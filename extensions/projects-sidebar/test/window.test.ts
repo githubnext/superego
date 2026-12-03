@@ -304,12 +304,13 @@ it("lists each machine's lead under a project on several, opens the one last ope
   // A line per machine's lead, this computer's first, each with its own word; workbox's asks, so the project needs you.
   await ui!.until(() => leadLines('site').length === 2, 'a line per lead')
   expect(leadLines('site')).toEqual(['local: Ship the site2 lanes', 'workbox: workboxLoad testsneeds you'])
-  expect(line('site')).toBe('2 leadsneeds you')
+  // The row doesn't name a lead the lines under it do: how many machines, and its word.
+  expect(line('site')).toBe('2 machinesneeds you')
   // Its other threads, workbox's named; listed though another project's thread is shown.
   expect(others()).toContain('workboxProfile the daemon')
   // Tuna is on both, led only here: its lead and a line offering one on workbox.
   expect(leadLines('tuna')).toEqual([expect.stringMatching(/^local: Combo mode/), 'workbox: workboxLead'])
-  expect(line('tuna')).toMatch(/^Combo mode/)
+  expect(line('tuna')).toMatch(/^2 machines/)
 
   // The row opens this computer's lead, until workbox's is opened (here, or anywhere): then that.
   row('site')!.click()

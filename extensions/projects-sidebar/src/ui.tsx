@@ -1,7 +1,8 @@
 // projects-sidebar, UI half: a sidebar of projects, a section beside Threads (a rail button of its own). You don't think
 // in threads here: a project a row, in a stable order (newest first, or by name: the ··· menu). Its first line is its
-// icon and name; its second, what its lead is doing and the project's word, from its unread and its leads' boards:
-// needs you, has news, 3 lanes working, new (no lead anywhere yet), or, quiet, when it was last active. Each machine
+// icon and name; its second, its lead's title (on several machines, how many: the lines under it name the leads) and
+// the project's word, from its unread and its leads' boards: needs you, has news, 3 lanes working, new (no lead anywhere
+// yet), "workbox · offline" (its leads only on machines the window doesn't reach), or, quiet, when it was last active. Each machine
 // with a folder of a project may have a lead of it. A row opens the lead you last opened of the project (`recentStore`),
 // else this computer's, with Lead's board beside it; where there's none, an empty lead conversation (a draft on the
 // Lead profile, named after the project) whose first message starts it. A project on several machines lists a line per
@@ -12,13 +13,14 @@
 // A machine the window doesn't reach keeps what was last heard of it: its lead line muted, "offline"; a project only
 // there, greyed, its machine named. + is New project; the foot, kept in view, counts the top-level threads outside any
 // project and their unread, and goes to Threads; while this shows, the Threads rail button's dot marks only those
-// (`useCovers`). ⌘⇧] and ⌘⇧[ go down and up it as shown: each project's leads, then its threads; never a draft. Before
+// (`useCovers`). ⌘⇧] and ⌘⇧[ go down and up it as shown: each project's leads, then its threads; never a draft, nor a
+// machine offline's. A Lead thread just started and shown is its machine's lead until Lead names it so. Before
 // any project: what one is, New project, and the folders you've used, each to make a project of. The first project made
 // brings the sidebar up. A row's right-click: Edit project (its name and icon), and Project settings… where extensions
-// declared some.
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+// declared some. Opening a project's lead conversation as New project made it, if it fails, says so in the window.
+import { useEffect, useState, type ReactNode } from 'react'
 import {
-  defineUiExtension, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
+  defineUiExtension, Dialog, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
   useValue, type SidebarSteps, type Store,
 } from '@superego/app/ui'
 import { PROJECT_SETTINGS, statusShape, unread, type ProjectSettingInfo } from '@superego/protocol'
@@ -29,7 +31,7 @@ import {
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LEAD_THREAD, LIST } from './shared.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
-  ago, footOf, homely, outsideWords, projectRows, several, sidebarSteps, usedFolders, wordOf, type At, type BoardSays,
+  ago, footOf, homely, outsideWords, projectRows, rowWord, several, sidebarSteps, usedFolders, wordOf, type At, type BoardSays,
   type Picked, type ProjectRow, type Recent, type Seat, type Sort, type Source, type Tone, type Word,
 } from './model.ts'
 import './styles.css'
@@ -43,12 +45,15 @@ const THREADS = 'threads.list'
  */
 let sortStore: Store<Sort>
 let recentStore: Store<Record<string, Picked>>
+/** What went wrong away from the sidebar (opening a project's lead conversation as New project made it): said in the window. */
+let failure: Store<string | null>
 
 export default defineUiExtension({
   ...about,
   setup(superego) {
     sortStore = superego.store<Sort>('sort', 'created', { persist: true, shared: true })
     recentStore = superego.store<Record<string, Picked>>('recent', {}, { persist: true, shared: true })
+    failure = superego.store<string | null>('failure', null)
     superego.view(LIST, {
       title: 'Projects', icon: FolderSimpleIcon, context: 'window', fits: ['sidebar'], default: 'sidebar',
       component: ProjectsSidebar, useSteps, useCovers,
@@ -73,10 +78,23 @@ export default defineUiExtension({
       const daemon = superego.window.machines.find((m) => m.id === machine)?.machine?.id
       if (daemon && project.machineSettings?.[daemon]?.[LEAD_THREAD]) return
       const draft = leadDraft(machine, project, otherLeads(project, machine, superego.window.machines, superego.window.threads))
-      if (draft) void superego.dispatch('thread.draft', draft).catch((error) => console.error(`projects-sidebar: opening ${project.name}'s lead conversation failed`, error))
+      if (!draft) return
+      void superego.dispatch('thread.draft', draft).catch((error: unknown) => {
+        console.error(`projects-sidebar: opening ${project.name}'s lead conversation failed`, error)
+        failure.set(`Couldn’t open ${project.name}’s lead conversation: ${error instanceof Error ? error.message : String(error)}`)
+      })
     })
+    superego.slot('overlay', Failure)
   },
 })
+
+/** A failure away from the sidebar, said in the window until it's dismissed. */
+function Failure() {
+  const said = failure.use()
+  const close = () => failure.set(null)
+  if (!said) return null
+  return <Dialog title="Projects" size="small" onClose={close} footer={<Button variant="primary" onClick={close}>OK</Button>}><span className="superego-selectable">{said}</span></Dialog>
+}
 
 /** The leads a project has on machines other than one, for its lead conversation's line (`otherLeads`). */
 function useOtherLeads() {
@@ -89,45 +107,49 @@ function useOtherLeads() {
   }
 }
 
+type Model = { sources: Source[]; ready: boolean; rows: ProjectRow[]; outside: At[]; steps: SidebarSteps; covers: Picked[] }
+
+/** Whether two records hold the same values, by identity (each machine's list, as the window keeps it). */
+const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>) => {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k])
+}
+
+/** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
+let last: { machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; sort: Sort; recent: Recent; model: Model } | undefined
+
 /**
- * What every part of the sidebar reads: the machines' projects and threads, as sources for the model; a machine the
- * window doesn't reach now with what it last heard of it.
+ * The sidebar's model, one for every part of it (the list drawn, what ⌘⇧[ and ⌘⇧] step through, the threads it
+ * covers): the machines' projects and threads as sources, a machine the window doesn't reach with what it last heard;
+ * the rows; the steps; the covers. Worked out once per change, whichever part asks first.
  */
-function useSources() {
+function useModel(): Model {
   const machines = useMachines()
   const projects = useAllProjects({ offline: true })
   const threads = useAllThreads()
-  const sources = useMemo(() => machines.filter((m) => m.state !== 'disabled')
-    .map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] })), [machines, projects, threads])
-  const ready = projects.local !== undefined
-  return { sources, ready }
-}
-
-/** The rows as the sidebar shows them: one source for the list drawn and for what ⌘⇧[ and ⌘⇧] step through. */
-function useRows() {
-  const { sources, ready } = useSources()
   const { selection } = useSelection()
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
-  const { rows, outside } = useMemo(() => projectRows(sources, selection, sort, recent), [sources, selection?.machine, selection?.thread, sort, recent])
-  return { sources, ready, rows, outside }
+  const picked = selection ? `${selection.machine}/${selection.thread}` : ''
+  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent) return last.model
+  const sources = machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] }))
+  const { rows, outside } = projectRows(sources, selection, sort, recent)
+  const model: Model = {
+    sources, ready: projects.local !== undefined, rows, outside, steps: sidebarSteps(rows, selection),
+    covers: rows.flatMap((row) => row.threads.map(({ machine, thread }) => ({ machine, thread: thread.id }))),
+  }
+  last = { machines, projects, threads, selection: picked, sort, recent, model }
+  return model
 }
 
 /** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: each project's leads and threads. */
-function useSteps(): SidebarSteps {
-  const { rows } = useRows()
-  const { selection } = useSelection()
-  return useMemo(() => sidebarSteps(rows, selection), [rows, selection?.machine, selection?.thread])
-}
+const useSteps = (): SidebarSteps => useModel().steps
 
 /** The threads whose unread this marks itself, while it shows: every project's (its row's word), not those outside. */
-function useCovers() {
-  const { rows } = useRows()
-  return useMemo(() => rows.flatMap((row) => row.threads.map(({ machine, thread }) => ({ machine, thread: thread.id }))), [rows])
-}
+const useCovers = () => useModel().covers
 
 function ProjectsSidebar() {
-  const { sources, ready, rows, outside } = useRows()
+  const { sources, ready, rows, outside } = useModel()
   const sort = sortStore.use()
   const [problem, setProblem] = useState<string>()
   const failed = (doing: string) => (error: unknown) => {
@@ -192,11 +214,7 @@ function Row(props: RowProps) {
   const [boards, setBoards] = useState<Boards>({})
   const { selection } = useSelection()
   // A machine offline's threads say what they did when last heard: not what the project's doing now.
-  const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
-  const leads = row.leads.filter(online)
-  const word: Word = row.offline
-    ? { tone: 'none', text: `${row.machines.map((m) => m.label).join(', ')} · offline` }
-    : wordOf({ leads, threads: row.threads.filter(online) }, leads.map((lead) => boards[keyOf(lead)]), selection)
+  const word = rowWord(row, (lead) => boards[keyOf(lead)], selection)
   return (
     <>
       {row.leads.map((lead) => (
@@ -276,9 +294,9 @@ function ProjectLines({ row: given, word, boards, failed }: RowProps & { word: W
           <span className="psb-row__title">{row.name}</span>
         </span>
         <span className="psb-row__line">
-          {row.leads.length > 1
-            ? <span className="psb-row__work">{row.leads.length} leads</span>
-            : lead && <span className="psb-row__work">{several(row) && <Chip seat={seatOf(lead.machine)} />}{lead.thread.title}</span>}
+          {lines
+            ? <span className="psb-row__work">{row.machines.length} machines</span>
+            : lead && <span className="psb-row__work">{lead.thread.title}</span>}
           <Said word={word} at={row.activeAt} />
         </span>
       </ListItem>
