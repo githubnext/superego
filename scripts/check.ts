@@ -13,21 +13,43 @@
 // Nothing a run starts outlives it: when it ends, what's left of its process group is stopped, and so are the daemons
 // it started (detached into sessions of their own): this checkout's processes writing a daemon.log in the temp folder,
 // where tests keep their homes. Unless another check of this checkout is running, whose they might be.
+//
+// `--inputs <kind>` (tests, smoke: see INPUTS) remembers a pass: by a hash of what that kind of check reads (the files
+// as they are now, committed or not, the installed packages, Node, the command and its arguments). Run again on the
+// same inputs, in any worktree, it says it passed already and exits 0 without waiting for a slot. `--force` (anywhere
+// in the arguments) or SUPEREGO_CHECK_FORCE=1 runs it all the same.
 import { spawnSync, spawn } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { constants, homedir, tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, relative } from 'node:path'
+
+/**
+ * What each kind of check reads, as git pathspecs from the checkout's root. Leave out only what it can't: the docs, the
+ * public site, the evals and the Markdown at the top (no test or build reads them); for smoke, the unit tests and
+ * their config too (it runs the built app and its own scripts in app/test).
+ */
+const NOT_READ = [':(exclude)docs', ':(exclude)site', ':(exclude)evals', ':(top,exclude,glob)*.md', ':(top,exclude)LICENSE', ':(top,exclude,glob)Dockerfile.site*']
+const INPUTS: Record<string, string[]> = {
+  tests: ['.', ...NOT_READ],
+  smoke: ['.', ...NOT_READ, ':(exclude,glob)packages/*/test/**', ':(exclude,glob)extensions/*/test/**', ':(exclude,glob)profiles/*/test/**', ':(top,exclude)vitest.config.ts'],
+}
 
 let argv = process.argv.slice(2)
 let [limitVar, limitDefault] = ['SUPEREGO_CHECK_TIMEOUT', '1200']
-if (argv[0] === '--timeout') {
-  [limitVar, limitDefault] = argv[1]!.split('=') as [string, string]
+let inputs: string | undefined
+for (;;) {
+  if (argv[0] === '--timeout') [limitVar, limitDefault] = argv[1]!.split('=') as [string, string]
+  else if (argv[0] === '--inputs') inputs = argv[1]
+  else break
   argv = argv.slice(2)
 }
+const force = argv.includes('--force') || process.env.SUPEREGO_CHECK_FORCE === '1'
+if (inputs) argv = argv.filter((arg) => arg !== '--force')
 const limit = Number(process.env[limitVar] || limitDefault)
 const [command, ...args] = argv
-if (!command || !(limit > 0)) {
-  console.error('usage: node scripts/check.ts [--timeout <VAR>=<seconds>] <command> [args…]')
+if (!command || !(limit > 0) || (inputs !== undefined && !INPUTS[inputs])) {
+  console.error(`usage: node scripts/check.ts [--timeout <VAR>=<seconds>] [--inputs ${Object.keys(INPUTS).join('|')}] <command> [args…] [--force]`)
   process.exit(2)
 }
 const slots = Number(process.env.SUPEREGO_CHECK_SLOTS ?? 2)
@@ -37,6 +59,17 @@ const STALE = 60_000
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const checkout = join(import.meta.dirname, '..')
 const nested = Boolean(process.env.SUPEREGO_CHECK_SLOT)
+const passes = join(homedir(), '.superego', 'check-passes')
+const label = [command, ...args].join(' ')
+
+const key = inputs ? inputsKey(inputs) : undefined
+if (key && !force) {
+  const passed = readPass(key)
+  if (passed) {
+    console.error(`${label}: passed already at ${passed.commit} (${ago(passed.at)}, same ${inputs} inputs); --force to run it again`)
+    process.exit(0)
+  }
+}
 
 let ticket: string | undefined
 if (!nested) await takeSlot()
@@ -121,7 +154,9 @@ function run() {
     // What's left of its group: SIGKILL if it shrugged off SIGTERM on timing out.
     group(timedOut ? 'SIGKILL' : 'SIGTERM')
     if (!nested) await sweep()
-    process.exit(timedOut ? 124 : signal ? 128 + constants.signals[signal] : code ?? 1)
+    const status = timedOut ? 124 : signal ? 128 + constants.signals[signal] : code ?? 1
+    if (status === 0 && key) remember(key)
+    process.exit(status)
   })
 }
 
@@ -153,6 +188,74 @@ async function sweep() {
     left = left.filter((pid) => { try { process.kill(pid, 0); return true } catch { return false } })
   }
   for (const pid of left) try { process.kill(pid, 'SIGKILL') } catch {}
+}
+
+/**
+ * The key of a check of `kind` here: a hash of its inputs' files as they are now (the index's blobs, and the content of
+ * what's changed or new beside them), what's installed, Node, where it runs and the command.
+ */
+function inputsKey(kind: string): string {
+  const specs = INPUTS[kind]!
+  const files = new Map<string, string>()
+  for (const entry of git('ls-files', '-s', '-z', '--', ...specs).split('\0')) {
+    const match = /^\d+ ([0-9a-f]+) \d+\t(.+)$/s.exec(entry)
+    if (match) files.set(match[2]!, match[1]!)
+  }
+  // What differs from the index in the work tree, and what's new: read as it is. A rename's line names the old path next.
+  const status = git('--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...specs).split('\0')
+  for (let i = 0; i < status.length; i++) {
+    const [x, y, path] = [status[i]![0], status[i]![1], status[i]!.slice(3)]
+    if (x === 'R' || x === 'C') i++
+    if (!path || (y === ' ' && x !== '?')) continue
+    const file = join(checkout, path)
+    files.set(path, existsSync(file) && statSync(file).isFile() ? createHash('sha256').update(readFileSync(file)).digest('hex') : 'gone')
+  }
+  const hash = createHash('sha256')
+  const installed = join(checkout, 'node_modules/.pnpm/lock.yaml')
+  hash.update(JSON.stringify([kind, label, relative(checkout, process.cwd()), process.version, process.platform, process.arch,
+    existsSync(installed) ? createHash('sha256').update(readFileSync(installed)).digest('hex') : '']))
+  for (const path of [...files.keys()].sort()) hash.update(`${path}\0${files.get(path)}\0`)
+  return hash.digest('hex')
+}
+
+type Pass = { command: string; commit: string; at: number; cwd: string }
+
+function readPass(key: string): Pass | undefined {
+  try {
+    return JSON.parse(readFileSync(join(passes, key), 'utf8')) as Pass
+  } catch (error) {
+    // None yet; an unreadable one (cut short as it was written) counts as none, and is written again on the next pass.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
+    return undefined
+  }
+}
+
+/** Remember a pass, unless its inputs changed while it ran (then what passed isn't what's there now). */
+function remember(key: string) {
+  if (inputsKey(inputs!) !== key) {
+    console.error(`${label}: passed, but its inputs changed while it ran, so the pass isn't remembered`)
+    return
+  }
+  const head = git('rev-parse', '--short', 'HEAD').trim()
+  const dirty = git('--no-optional-locks', 'status', '--porcelain', '--', ...INPUTS[inputs!]!).trim() !== ''
+  mkdirSync(passes, { recursive: true })
+  writeFileSync(join(passes, key), JSON.stringify({ command: label, commit: dirty ? `${head} with uncommitted changes` : head, at: Date.now(), cwd: process.cwd() } satisfies Pass))
+  // Passes older than two weeks are of trees long gone.
+  for (const name of readdirSync(passes)) {
+    // Gone already: another run pruned it.
+    try { if (Date.now() - statSync(join(passes, name)).mtimeMs > 14 * 86_400_000) rmSync(join(passes, name), { force: true }) } catch {}
+  }
+}
+
+function git(...args: string[]): string {
+  const result = spawnSync('git', args, { cwd: checkout, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`)
+  return result.stdout
+}
+
+function ago(at: number) {
+  const m = Math.round((Date.now() - at) / 60_000)
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`
 }
 
 function minutes(seconds: number) {

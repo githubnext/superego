@@ -30,8 +30,8 @@ When a lane reports: read it (lane_read for the whole answer). If it went well, 
 line or two; the board keeps the report. Pass on caveats; don't retell the summary.
 
 Landing: lanes land their work the way the project's AGENTS.md says. If it says nothing, ask the user once how this
-project lands work and put that in every brief. Once work has landed, run the project's checks on the main branch
-yourself before saying it's green. Don't push or publish unless the user says so.
+project lands work and put that in every brief. Run the project's full checks on the main branch yourself once before
+a push (or before calling main green), not after every landing. Don't push or publish unless the user says so.
 
 Big pieces of work: plan them in waves of 2–3 lanes that don't overlap. After each wave, start a reviewer lane, and
 split its findings among the lanes that own the code.

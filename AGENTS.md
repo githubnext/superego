@@ -39,24 +39,27 @@ text matters (output, logs, code, descriptions, paths, errors), with `superego-s
 
 ## Checks
 
-- **While working:** `pnpm typecheck` (incremental: quick after the first run) and only the tests related to what you
-  changed: `pnpm vitest related --run <files>`, or a package's own (`pnpm test packages/cli`).
-- **Before merging:** `pnpm typecheck` and the tests related to what you changed (`pnpm vitest related --run <files>`,
-  or the packages you touched). Add `pnpm smoke` when you changed `app/`, `packages/app` or the protocol
-  (`packages/protocol`). The full `pnpm test` runs on main once per batch of merges (the lead's check), not
-  before every merge; run it yourself only for a change that reaches across many packages (a rename, an API change).
-  Run checks with `ELECTRON_RUN_AS_NODE` and `ELECTRON_RENDERER_URL` unset
-  (`env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm smoke`): agents started from the dev app inherit them,
-  and they make Electron run as plain Node or load the dev server's page instead of the build.
-- **After a rebase:** `pnpm install` if `pnpm-lock.yaml` changed; then `pnpm typecheck` and the related tests again.
-  Run smoke again only if the rebase brought in changes under `app/` or `packages/app`, or to the protocol
-  (`packages/protocol`).
-- **Checking main itself:** never in the main checkout. Every merge fast-forwards it and rewrites files under a
-  running check. Use a detached worktree of its own: `git worktree add --detach <dir> main`, then `pnpm install`.
+Every lane's checks share this machine. Run each once, and only what your change can break.
 
-`pnpm test`, `pnpm typecheck`, smoke, showcase and `app/test/look.sh` share a few slots across the whole machine
-(`scripts/check.ts`; `SUPEREGO_CHECK_SLOTS`, default 2), so "waiting for a check slot…" and a short wait are normal.
-Each is stopped if it runs too long: smoke, showcase and look after 8 minutes (`SUPEREGO_SMOKE_TIMEOUT`,
+- **While working:** `pnpm typecheck` (incremental) and your package's own tests: `pnpm test packages/cli`.
+- **Before merging:** `pnpm typecheck` and `pnpm test:related <the files you changed>`. Add `pnpm smoke` only when you
+  changed `app/`, `packages/app` or the protocol (`packages/protocol`).
+- **After a rebase:** `pnpm install` if `pnpm-lock.yaml` changed, then the same commands again. Each remembers its
+  last pass by what it reads, so one the rebase didn't touch says "passed already" and is done (smoke doesn't read docs
+  or unit tests). `--force` runs one anyway.
+- **The full suite** (`pnpm test` with no path) is the lead's: on main, once before a push. Not a lane's, unless its
+  change reaches across many packages (a rename, an API change).
+- **A failure:** read it before running anything again. Rerun only once you know why, and say so in your report.
+
+Tests go through `pnpm test` and `pnpm test:related`, not `pnpm vitest`: those wait for a check slot. Run checks with
+`ELECTRON_RUN_AS_NODE` and `ELECTRON_RENDERER_URL` unset (`env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm
+smoke`): agents started from the dev app inherit them, and they make Electron run as plain Node or load the dev server's
+page instead of the build. Never check main in the main checkout, where every merge rewrites files under a running
+check: use a detached worktree (`git worktree add --detach <dir> main`, then `pnpm install`).
+
+`pnpm test`, `pnpm test:related`, `pnpm typecheck`, smoke, showcase and `app/test/look.sh` share a few slots across the
+whole machine (`scripts/check.ts`; `SUPEREGO_CHECK_SLOTS`, default 2), so "waiting for a check slot…" and a short wait
+are normal. Each is stopped if it runs too long: smoke, showcase and look after 8 minutes (`SUPEREGO_SMOKE_TIMEOUT`,
 `SUPEREGO_SHOWCASE_TIMEOUT`, in seconds), the rest after 20 (`SUPEREGO_CHECK_TIMEOUT`). Smoke, showcase and look build
 the app first only when its sources changed. A new package or extension also goes in the root `tsconfig.json`'s
 references, or `pnpm typecheck` skips it.

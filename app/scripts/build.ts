@@ -7,7 +7,9 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { devApp } from '@superego/cli'
 import { writeCommit } from '@superego/daemon/client'
+import config from '../superego.config.ts'
 
 const app = new URL('..', import.meta.url).pathname
 const root = join(app, '..')
@@ -37,6 +39,10 @@ if (built === inputs && wrote === outputs() && existsSync(join(out, 'main/build.
   if (build.status !== 0) process.exit(build.status ?? 1)
   writeFileSync(STAMP, `${inputs}\n${outputs()}\n`)
 }
+// The development bundle a built checkout's daemons run on (`superego connect --start` from here: smoke's second
+// machine), made now if it isn't there. Left to the first `connect --start`, it was made inside the 30s a link waits
+// for hello: on a busy machine that wasn't enough, and each retry killed it and began again.
+devApp(app, config)
 
 /** What the build wrote: every file in out/ with its size and time. */
 function outputs(): string {

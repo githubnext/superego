@@ -4,8 +4,9 @@
 set -e
 cd "$(dirname "$0")/.."
 # A heavy check: it waits for a slot (../scripts/check.ts), is stopped after 8 minutes (SUPEREGO_SMOKE_TIMEOUT, in
-# seconds), and builds the app first if its sources changed.
-[ "$SUPEREGO_CHECK_COMMAND" = test/smoke.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SMOKE_TIMEOUT=480 test/smoke.sh "$@"
+# seconds), and builds the app first if its sources changed. A pass is remembered: on the same inputs (the app and what
+# it's built from, not docs or unit tests) it isn't run again, unless with --force.
+[ "$SUPEREGO_CHECK_COMMAND" = test/smoke.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SMOKE_TIMEOUT=480 --inputs smoke test/smoke.sh "$@"
 node scripts/build.ts
 # `superego extension new` and `test` with only what the build carries, out of the repo's reach.
 bash test/author-test.sh

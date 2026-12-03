@@ -6,7 +6,8 @@
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "typecheck": "node scripts/check.ts tsc -b",
-    "test": "node scripts/check.ts vitest run",
+    "test": "node scripts/check.ts --inputs tests vitest run",
+    "test:related": "node scripts/check.ts --inputs tests vitest related --run",
     "dev": "pnpm --filter superego dev",
     "build": "pnpm --filter superego build",
     "link:cli": "ln -sf \"$PWD/app/bin/superego.ts\" \"$HOME/.local/bin/superego\" && echo \"Linked $HOME/.local/bin/superego\"",
