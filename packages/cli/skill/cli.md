@@ -182,7 +182,7 @@ Each takes `-P <profile>` (default: `default`) and `--user`. What `new` makes pa
 ## Machines
 
 ```sh
-superego machines                              # each, whether it answers, and whether it runs another version
+superego machines [--timeout s]                # each, whether it answers (in 15s), and whether it runs another version
 superego machines add <ssh-target> [--name N] [--command C]
 superego machines add --via '<command>' [--name N]   # any command piping stdio to the far side
 superego machines login <machine>              # ssh in this terminal (password, code); links then use that connection

@@ -274,12 +274,15 @@ async function unreadCommand(machineName: string | undefined, countOnly: boolean
   })
 }
 
-async function listMachines() {
+/** Each machine, and whether it answers within `seconds` (PROBE's, unless given). */
+async function listMachines(seconds?: string) {
+  const deadline = seconds === undefined ? PROBE : Number(seconds) * 1000
+  if (!(deadline > 0)) throw new RpcError('usage', '--timeout is in seconds: a number above 0')
   const all: Machine[] = [{ id: 'local', label: 'This computer' }, ...machines.list().map((config) => ({ id: config.id, label: config.label, config }))]
   const rows = await Promise.all(all.map(async (machine) => {
     if (machine.config && !machine.config.enabled) return { ...machine, state: 'disabled' }
     try {
-      const { transport, hello } = await connect(machine, undefined, { deadline: PROBE })
+      const { transport, hello } = await connect(machine, undefined, { deadline })
       transport.close()
       return { ...machine, state: 'answers', hostname: hello.machine.hostname, features: hello.features, version: versionOf(hello), keepsRunning: hello.machine.keepsRunning }
     } catch (error) {
@@ -328,8 +331,8 @@ async function loginCommand(machine: Machine) {
   }
 }
 
-async function machinesCommand(sub: string | undefined, rest: string[], options: { name?: string; command?: string; via?: string; now?: boolean }) {
-  if (!sub) return listMachines()
+async function machinesCommand(sub: string | undefined, rest: string[], options: { name?: string; command?: string; via?: string; now?: boolean; timeout?: string }) {
+  if (!sub) return listMachines(options.timeout)
   if (sub === 'add') {
     // One reached by a command runs it here: the user's to add, not an agent's.
     const consent = machineConsent(options)

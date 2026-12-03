@@ -108,7 +108,7 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
       },
     ],
     [
-      { use: 'machines', does: 'List machines and whether they answer' },
+      { use: 'machines [--timeout s]', does: 'List machines and whether they answer', options: [['    --timeout <seconds>', 'How long each has to answer (default: 15)']] },
       { use: 'machines add <ssh-target> [--name N] [--command C]', does: 'Add a machine reached with ssh', options: [['    --name <name>', 'What to call it'], ['    --command <cmd>', `How to run ${id} there`]] },
       { use: "machines add --via '<cmd>' [--name N]", does: 'Add a machine reached by any command piping stdio to it' },
       { use: 'machines login <machine>', does: 'Log in with ssh in this terminal (a password, a code), so connections can ride it' },

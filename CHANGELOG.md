@@ -38,6 +38,7 @@
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
 - A project is one project on all your machines: a checkout elsewhere joins it by its committed `.superego/project.json`, or by the same git remote (not a fork's), and a rename, icon or setting reaches every machine. Undo a join from its heading's right-click or `superego project unjoin`.
 - Add a folder on another machine to a project: `superego project path add <dir> -m <machine>`.
+- `superego machines --timeout <seconds>` lists your machines without waiting the full 15 seconds for one that doesn't answer.
 - **New project** (⌘K): pick a folder, name it and give it an icon: an emoji, any Phosphor icon by name, or an image. Make it a project on a folder's heading opens it too.
 - Projects show their icons in the sidebar.
 - A project's row in the Projects sidebar says "needs you" or "has news" from what's unread in it: its lead, a lane's question, any other thread of it, and the lead's open decisions. It no longer sticks on "needs you" after a lane failed that its lead has dealt with, and it clears wherever you've seen it.
