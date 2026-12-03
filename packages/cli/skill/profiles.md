@@ -68,11 +68,11 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | `extensions` | paths from the profile's folder. Each default-exports an **agent part**, `defineExtension({ name, tools, sections })` ([tools](tools.md)), or a **daemon half**, `defineDaemonExtension({ name, setup(superego) { … } })` ([daemon](daemon.md)) |
 | `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads unless it's global. With `extends`, the other's come too, each loaded from its own folder |
 | `panes` | each pane kind its UI registers, with its params, so the agent can open one |
-| `without` | optional extensions (Settings → Extensions, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out |
+| `without` | optional extensions (Settings → Extensions, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out. With `extends`, its own list replaces the other's: `without: []` brings back what that one left out. A thread's agent is told what it goes without and why, so it can tell the user |
 | `options` | what its threads ask extensions for, as `thread.start`'s `options` (a thread's own win): `{ worktrees: true }` gives each a git worktree. Not for threads they start ([thread-tools.md](thread-tools.md#what-a-child-gets)) |
 | `model`, `thinking` | apply where a thread hasn't chosen its own |
 | `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life; see [Claude Agent](#claude-agent) |
-| `extends` | `'user:<name>'`: start from your profile of that name; `'app:<name>'`: from Superego's. Its extensions, prompt, UI and panes come along; a project's profile may extend either |
+| `extends` | `'user:<name>'`: start from your profile of that name; `'app:<name>'`: from Superego's. Its extensions, prompt, UI and panes come along, and its `without` unless this one says its own; a project's profile may extend either |
 | `global` | yours only: see [Global profiles](#global-profiles) |
 
 **Extensions' keys.** A bundled extension can add a key (`superego.profileKey`, [daemon.md](daemon.md));
@@ -145,7 +145,7 @@ the shared one goes.
 Its settings are in Settings → Lead: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
 before the lead is told), **Lanes run as** (one of your profiles; unpicked, the folder's default, unless that's a Lead). Extended,
 it keeps the board and its tools; your profile adds to them (a prompt line on how you land work, your MCP servers, your
-extensions). It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
+extensions), and `without: []` gives its threads the thread tools back. It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
 it in (it moves with each update), and in Superego's repository it's `profiles/lead/`.
 
 Under an empty lead conversation, Prompt suggestions (the `suggestions` extension) offers up to three ways to start. It

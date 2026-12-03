@@ -26,13 +26,27 @@ export function shrunkNote({ provider, bytes, limit }: ShrunkRequest) {
   return `${provider} refused a request of ${mb(bytes)} as too large. Asked it again with older images and tool output left out: requests to it are kept within ${mb(limit)} from now on.`
 }
 
-export function coreExtensions({ agentsDir, where, panesOf, openPane, images, note, lean }: {
+/**
+ * What a thread's agent is told of the extensions it doesn't have, and why, so it can tell the user who asks for what
+ * one brings rather than only that it can't. Nothing when it has them all.
+ */
+export function leftOutPrompt(left: readonly { extension: string; why: string }[]) {
+  if (!left.length) return undefined
+  return [
+    "Extensions this thread doesn't have, and why. If the user wants what one brings, tell them, and how to get it: switch it on in Settings → Extensions, drop it from the profile's without (a profile extending another can set its own, `without: []` for none), or start a thread with a profile that has it.",
+    ...left.map(({ extension, why }) => `- ${extension}: ${why}`),
+  ].join('\n')
+}
+
+export function coreExtensions({ agentsDir, where, panesOf, leftOut, openPane, images, note, lean }: {
   /** The folder agents share: standing instructions in its AGENTS.md (see agents-md.ts). */
   agentsDir: string
   /** Where the agent runs, when the user's window is on another computer (see where.ts); nothing on one computer. */
   where(): string | undefined
   /** The pane kinds a thread's agent is told of, and what each shows. */
   panesOf(thread: string): { kind: string; about: string }[]
+  /** The extensions here a thread doesn't have, and why. */
+  leftOut(thread: string): { extension: string; why: string }[]
   openPane(thread: string, pane: Omit<Pane, 'id'>): Promise<Pane>
   /** What fits the images `read` gives the model. */
   images: ImageProcessor
@@ -94,6 +108,11 @@ export function coreExtensions({ agentsDir, where, panesOf, openPane, images, no
       // Which computer the agent is on, next to the user's, is a fact of its world, not something to turn off.
       name: 'where', version: '1.0.0', api: '^5', title: 'Where it runs', description: 'Know when the user\'s window is on another computer than the agent.', required: true,
       setup: (s) => s.agent(defineExtension({ name: 'where', sections: [section('where', () => where())] })),
+    },
+    {
+      // What the agent can't do here, and why, is a fact of its world too: it's how the user finds out.
+      name: 'left-out', version: '1.0.0', api: '^5', title: 'Left out', description: "Know which extensions a thread doesn't have, and why.", required: true,
+      setup: (s) => s.agent(defineExtension({ name: 'left-out', sections: [section('left_out', ({ conversationId }) => leftOutPrompt(leftOut(String(conversationId))))] })),
     },
     {
       name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',

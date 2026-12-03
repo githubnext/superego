@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Upgrade:** a profile that extends another now keeps that one's `without` only until it says its own: its own list replaces the other's, so `without: []` brings back what the other left out. If yours adds to the list, repeat what the other leaves out.
+- An agent knows which extensions its thread doesn't have and why (switched off on this machine, left out by a profile, another profile's), and can tell you how to get one when you ask for what it brings.
 - **Upgrade:** a default profile you picked for a folder (right-click its heading) is now its project's setting, the same on every machine: pick it again, after Make it a project.
 - **Projects sidebar.** Pick a project and talk to its lead; the Threads sidebar is a click away. It comes up the first time you make a project. Nothing starts a lead for you: a project with no lead on this machine (a new one too) opens an empty conversation with Lead, and your first message starts it.
 - **Studio.** A canvas beside any thread (pane menu → Studio): the agent puts directions on it as pictures of its pages, and you move, resize, circle, draw on and pin notes to them, then send your notes back as one message with a picture of them. Prompt from the bar at the bottom to make images, with the frames you select as what they're made from; each new image sits beside its inputs, joined by a line. Images are made by OpenAI: set a key in Settings → Studio, or export OPENAI_API_KEY in your shell.

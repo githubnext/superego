@@ -38,7 +38,7 @@ it('reports what each extension is, has registered and has watched; and what a t
   expect(report.extensions.find((e) => e.name === 'coding-tools')).toMatchObject({ source: 'core' })
   expect(report.profiles).toEqual([expect.objectContaining({ name: 'default', scope: 'user', state: 'loaded' })])
   expect(report.thread).toMatchObject({ id: thread.id, profile: 'user:default' })
-  expect(report.thread!.without).toContainEqual({ extension: 'bundled-extra', why: 'its profile default goes without it (without)' })
+  expect(report.thread!.without).toContainEqual({ extension: 'bundled-extra', why: 'left out by the profile user:default (its without)' })
   await watch.stop()
 })
 

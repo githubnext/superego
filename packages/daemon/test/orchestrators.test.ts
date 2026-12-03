@@ -103,7 +103,7 @@ it('starts a thread without optional extensions for its life, and refuses a requ
   expect(lane.without).toContain('extra')
   expect(lane.facts).toBeUndefined()
   const report = await peer.call<ExtensionsReport>('extension.inspect', { thread: lane.id })
-  expect(report.thread!.without).toContainEqual({ extension: 'extra', why: 'it was started without it (without)' })
+  expect(report.thread!.without).toContainEqual({ extension: 'extra', why: 'left out as this thread started' })
   await expect(peer.call('thread.start', { without: ['needed'] })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('required') })
   await expect(peer.call('thread.start', { without: ['nope'] })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining("isn't an extension") })
   await close()

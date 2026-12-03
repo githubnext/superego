@@ -81,7 +81,10 @@ export type ProfileSpec = {
    * read by their `starting` hooks (`{ worktrees: true }`: a git worktree of its own).
    */
   options?: Record<string, Json>
-  /** Built-in extensions this profile does without: 'coding-tools', 'agent-ui', … */
+  /**
+   * Built-in extensions this profile does without: 'coding-tools', 'agent-ui', … With `extends`, its own list replaces
+   * the other's (as `model` does): `without: []` brings back what the one it extends left out.
+   */
   without?: string[]
   /**
    * Start from another profile and add to it: 'user:<name>' (one of yours), or 'app:<name>' (one that ships with the
@@ -164,6 +167,8 @@ export type LoadedProfile = ProfileRef & {
   hash: string
   /** What it's made of: its own folder, what it extends, and files it lists from outside them. A change in any means loading it again. */
   versions: Record<string, string>
+  /** The profile whose `without` it has (`<scope>:<name>`): its own, or the nearest it extends that says one. */
+  withoutFrom?: string
 }
 
 /**
@@ -566,7 +571,8 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   const merged: LoadedSpec = {
     ...base?.spec, ...spec, ...theirs,
     prompt: [base?.spec.prompt, spec.prompt].filter(Boolean).join('\n\n') || undefined,
-    without: [...new Set([...(base?.spec.without ?? []), ...(spec.without ?? [])])],
+    // Its own list, else the one it extends': a profile can take back what another left out.
+    without: spec.without ?? base?.spec.without ?? [],
     options: { ...base?.spec.options, ...spec.options },
     // Its own UI paths, relative to its folder; with what it extends', as served, in `ui`.
     ui: spec.ui,
@@ -574,7 +580,11 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     global: ref.scope === 'user' && spec.global === true ? true : undefined,
   }
   if (spec.global && ref.scope !== 'user') problems.push("global: only one of your own profiles may be global, not a project's")
-  return { ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, hash, versions }
+  const withoutFrom = spec.without ? `${ref.scope}:${ref.name}` : base?.withoutFrom
+  return {
+    ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, hash, versions,
+    ...(withoutFrom ? { withoutFrom } : {}),
+  }
 }
 
 /**

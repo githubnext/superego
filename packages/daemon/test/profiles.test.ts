@@ -3,10 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DATA_VIEWS, GLOBAL_PROFILES, PROFILES_ALLOWED, defineApp, MESSAGE_ENTRY, PROTOCOL_VERSION, type Hello, type DataViewInfo, type ProfileInfo, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { DATA_VIEWS, GLOBAL_PROFILES, PROFILES_ALLOWED, defineApp, MESSAGE_ENTRY, PROTOCOL_VERSION, type Hello, type DataViewInfo, type ExtensionsReport, type ProfileInfo, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { until } from './until.ts'
 import { hashProfile, loadProfile, Allowances, type ProfileRef } from '../src/profiles.ts'
+import { leftOutPrompt } from '../src/core-extensions.ts'
 
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
 
@@ -683,6 +684,32 @@ it("tells clients what a profile's threads go without, and its agent goes withou
   expect(agent.extensions).not.toContain('agents-md')
   expect(agent.extensions).toContain('coding-tools')
   await close()
+})
+
+it("takes the without of the nearest profile that says one: a profile extending another can bring back what it left out", async () => {
+  const profileTs = (spec: string) => `import { defineProfile } from 'superego'\nexport default defineProfile(${spec})\n`
+  write(join(home, 'profiles', 'base'), { 'profile.ts': profileTs(`{ without: ['panes'] }`) })
+  write(join(home, 'profiles', 'same'), { 'profile.ts': profileTs(`{ extends: 'user:base' }`) })
+  write(join(home, 'profiles', 'back'), { 'profile.ts': profileTs(`{ extends: 'user:base', without: [] }`) })
+  write(join(home, 'profiles', 'other'), { 'profile.ts': profileTs(`{ extends: 'user:base', without: ['agents-md'] }`) })
+  const { peer, close } = await open()
+  const without = async (profile: string) => {
+    const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile, prompt: 'hi' })
+    await done(peer, thread.id)
+    const report = await peer.call<ExtensionsReport>('extension.inspect', { thread: thread.id })
+    return report.thread!.without
+  }
+  expect(await without('same')).toEqual([{ extension: 'panes', why: 'left out by the profile user:base (its without)' }])
+  expect(await without('back')).toEqual([])
+  expect(await without('other')).toEqual([{ extension: 'agents-md', why: 'left out by the profile user:other (its without)' }])
+  await close()
+})
+
+it("tells a thread's agent which extensions it doesn't have, and why", () => {
+  expect(leftOutPrompt([])).toBeUndefined()
+  const prompt = leftOutPrompt([{ extension: 'terminal', why: 'switched off on this machine (Settings → Extensions)' }])!
+  expect(prompt).toMatch(/^Extensions this thread doesn't have, and why\./)
+  expect(prompt.split('\n').at(-1)).toBe('- terminal: switched off on this machine (Settings → Extensions)')
 })
 
 /** A daemon half `vault` whose action answers `answer`, and an agent part `notes` of its own. */
