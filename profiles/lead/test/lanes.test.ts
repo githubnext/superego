@@ -317,3 +317,35 @@ it('takes a later report over an earlier one, and dismisses all at once', async 
   await ticks(3)
   expect(watched.value.reports).toEqual([])
 })
+
+it("lands a lane here by fast-forwarding main onto its branch, or sends it back to rebase once main moved past it", async () => {
+  await up({ tickMs: 100 }, [
+    callTool('lane_land', { thread: '{{thread:Fix}}' }), say('Landed.'),
+    callTool('lane_land', { thread: '{{thread:More}}' }), say('Sent back.'),
+  ])
+  const root = repo()
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const start = (title: string) => t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title, options: { worktrees: true } })
+  const commit = (cwd: string, file: string) => {
+    writeFileSync(join(cwd, file), `${file}\n`)
+    git(cwd, 'add', file)
+    git(cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', file)
+    return git(cwd, 'rev-parse', 'HEAD').trim()
+  }
+  const answered = async () => (await t.daemon!.toolCalls(lead.id)).at(-1)?.result?.text
+  const fix = await start('Fix')
+  const fixTree = fix.facts!.worktrees as Worktree
+  const tip = commit(fixTree.path, 'fix.md')
+  await t.daemon!.send(lead.id, `Land [Fix](thread:${fix.id})`)
+  expect(await answered()).toMatch(new RegExp(`^Landed \\[Fix\\]\\(thread:${fix.id}\\): main \\w{8} → ${tip.slice(0, 8)}, 1 commit from ${fixTree.branch}\\.`))
+  expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
+
+  const more = await start('More')
+  const moreTree = more.facts!.worktrees as Worktree
+  commit(moreTree.path, 'more.md')
+  const moved = commit(root, 'moved.md')
+  await t.daemon!.send(lead.id, `Land [More](thread:${more.id})`)
+  expect(await answered()).toMatch(/^Not landed: main \(\w{8}\) has moved past where \[More\]/)
+  expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(moved)
+  expect(await said(more.id, `Rebase ${moreTree.branch} onto \`main\`, run the checks again`)).toBeGreaterThan(0)
+}, 20_000)

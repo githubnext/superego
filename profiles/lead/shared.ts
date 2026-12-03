@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.61', title: 'Lead',
+  name: 'lead', api: '^5.65', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -33,8 +33,11 @@ export type Question = { kind: (typeof MENTION)[keyof typeof MENTION]; id: strin
  */
 export const LEAD_THREAD = 'leadThread'
 
-/** Settings, a section "Lead" (`superego.settings`): lanes at once, minutes until a lane counts as stalled, the profile lanes run as. */
-export const SETTINGS = { cap: 'lead.cap', stalled: 'lead.stalledAfter', profile: 'lead.laneProfile' } as const
+/**
+ * Settings, a section "Lead" (`superego.settings`): lanes at once (on each machine), minutes until a lane counts as
+ * stalled, the profile lanes run as, and the other machines lanes may run on.
+ */
+export const SETTINGS = { cap: 'lead.cap', stalled: 'lead.stalledAfter', profile: 'lead.laneProfile', machines: 'lead.laneMachines' } as const
 
 /**
  * A lane's report as the board keeps it until dismissed: how it ended, what it said, and for a lane with a worktree,

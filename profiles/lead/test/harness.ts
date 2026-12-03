@@ -72,12 +72,23 @@ export function leadTest() {
   const holds: (() => void)[] = []
   const t = {
     daemon: undefined as TestDaemon | undefined,
+    /** The other machine the lead's daemon reaches (`upWithBox`), named "box". */
+    box: undefined as TestDaemon | undefined,
     window: undefined as TestWindow | undefined,
     undo: undoClock(),
     cleanups,
     /** Lead's daemon, its profile on `options`' timers, with the model's script and more extensions. */
     up: async (options: LeadOptions, model: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) =>
       t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: [...bundled, ...more] }),
+    /**
+     * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too):
+     * as the Mac's reaches workbox.
+     */
+    upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model']) => {
+      t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools] })
+      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: bundled, reaches: [{ label: 'box', daemon: t.box }] })
+      return { mac: t.daemon, box: t.box }
+    },
     /** How many times `text` is in a thread's transcript. */
     said: async (thread: string, text: string) => (await t.daemon!.transcript(thread)).split(text).length - 1,
     lanesOf: async (lead: string) => (await t.daemon!.call<ThreadInfo[]>('thread.list', {})).filter((c) => c.parent === lead),
@@ -123,8 +134,9 @@ export function leadTest() {
     await t.window?.unmount()
     for (const close of holds.splice(0)) close()
     await t.daemon?.close()
+    await t.box?.close()
     for (const cleanup of cleanups.splice(0)) await cleanup()
-    t.window = t.daemon = undefined
+    t.window = t.daemon = t.box = undefined
     t.undo = undoClock()
   })
   return t

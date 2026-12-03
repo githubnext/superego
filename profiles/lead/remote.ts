@@ -1,0 +1,111 @@
+// Lanes on other machines, as Lead's daemon half reaches them: which machine a name means and whether lanes may run
+// there, what the lead keeps of each lane there (`Remote`), the brief's landing footer, the words a lane there is named
+// and reported in (it can't be linked: a link names a thread of the reader's machine), and git here.
+import { execFile } from 'node:child_process'
+import type { MachineEntry, ThreadInfo } from 'superego'
+
+/**
+ * A lane on another machine, as its lead keeps it (`State.remote`, by `remoteKey`): the machine by its daemon id (stable
+ * across links), its thread there, its title and project, when it started, and the activity (`activeAt`) its last
+ * report and its last stall were of, so each is told once, restarts too.
+ */
+export type Remote = { machine: string; thread: string; title: string; project: string; at: number; reported?: number; warned?: number }
+
+export const remoteKey = (machine: string, thread: string) => `${machine}/${thread}`
+/** A key of `held` (or the like) naming a remote lane rather than a thread here. */
+export const isRemoteKey = (key: string) => key.includes('/')
+
+/** What a lane there needs of its daemon: threads started for a thread here, and what they're doing. */
+const FEATURES = ['parent-at', 'thread-activity']
+
+/** A machine this one reaches, by its link id, daemon id, label or hostname. */
+export function machineNamed(machines: readonly MachineEntry[], name: string): MachineEntry | undefined {
+  const wanted = name.trim().toLowerCase()
+  return machines.find((m) => m.id === name || m.machine?.id === name) ??
+    machines.find((m) => m.label.toLowerCase() === wanted || m.machine?.hostname.toLowerCase() === wanted)
+}
+
+/**
+ * Whether the "Lanes may run on" setting allows `machine`: empty, every machine this one reaches; `none`, none; else
+ * the machines it names, comma-separated (labels, hostnames or ids).
+ */
+export function mayRunOn(setting: string | null | undefined, machine: MachineEntry) {
+  const names = (setting ?? '').split(',').map((n) => n.trim()).filter(Boolean)
+  if (!names.length) return true
+  if (names.length === 1 && names[0]!.toLowerCase() === 'none') return false
+  return names.some((n) => machineNamed([machine], n))
+}
+
+/** The machine a lane may start on now, by name: refused, saying why, unless it's reached, allowed, connected and new enough. */
+export function laneMachine(machines: readonly MachineEntry[], name: string, setting: string | null | undefined): MachineEntry & { machine: { id: string; hostname: string } } {
+  const found = machineNamed(machines, name)
+  if (!found) throw new Error(`No machine ${name} here${machines.length ? `: ${machines.map((m) => m.label).join(', ')}` : '; this machine reaches no others'}`)
+  if (!mayRunOn(setting, found)) throw new Error(`Lanes may not run on ${found.label} (Settings → Lead → Lanes may run on)`)
+  if (found.state !== 'connected' || !found.machine) throw new Error(`${found.label} is ${found.state}${found.error ? ` (${found.error})` : ''}: lanes can't start there now`)
+  const missing = FEATURES.filter((f) => !found.features?.includes(f))
+  if (missing.length) throw new Error(`${found.label} runs a Superego too old for lanes (it lacks ${missing.join(', ')}): update it there`)
+  return found as MachineEntry & { machine: { id: string; hostname: string } }
+}
+
+/** An error from a machine or its git, as the lead reads it: its message, its hint, and a `via` machine's refusal in words. */
+export function machineError(error: unknown, label: string) {
+  // An RpcError's, read by shape: this file takes only types from 'superego', so tests import it as it is.
+  const { kind, hint } = (error ?? {}) as { kind?: unknown; hint?: unknown }
+  if (kind === 'unsupported') {
+    return new Error(`Lanes can't run on ${label}: it's reached through a command, not ssh, so git can't reach its checkout. Only machines reached over ssh take lanes for now`)
+  }
+  if (error instanceof Error && typeof hint === 'string' && hint) return new Error(`${error.message} (${hint})`)
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+/** A lane there, named in words: `"Fix dates" (thread 7 on workbox)`. */
+export const named = (lane: { title: string; thread?: string; id?: string }, label: string) =>
+  `"${lane.title.replace(/"/g, "'")}" (thread ${lane.thread ?? lane.id} on ${label})`
+
+/**
+ * What a remote lane's brief ends with when it works in a worktree: how its work lands. It never merges or pushes;
+ * the lead lands it (`lane_land`).
+ */
+export const landingFooter = (mirror: string, here: string) => [
+  '---',
+  `You run on another machine than your lead's (on ${here}). Its main branch is mirrored here as \`${mirror}\`, kept current as it moves, and your worktree starts from it.`,
+  `To land your work: rebase onto \`${mirror}\`, run the project's before-merging checks here, commit, and report. Never merge into main and never push: your lead lands it from your branch.`,
+].join('\n')
+
+const LINES = 6
+const CHARS = 600
+/** An answer's first lines, saying when there's more (as Thread reports cuts a child's answer). */
+export function excerpt(answer: string, rest = '(lane_read has the rest.)') {
+  const lines = answer.trim().split('\n')
+  let cut = lines.slice(0, LINES).join('\n')
+  if (cut.length > CHARS) cut = `${cut.slice(0, CHARS).trimEnd()}…`
+  return cut.length < answer.trim().length ? `${cut}\n\n${rest}` : cut
+}
+
+/** A remote lane's report, as its lead is woken with it: it finished (and said what), failed, or asks something. */
+export function remoteReport(lane: ThreadInfo, name: string, answer: string | undefined) {
+  const { state, msg } = lane.status
+  if (state === 'blocked') return `${name} is waiting on a question${msg ? `:\n\n${excerpt(msg)}` : '.'}`
+  if (state === 'error') return `${name} errored${msg ? ` (${msg.split('\n')[0]!.slice(0, 200)})` : ''}.`
+  return answer?.trim() ? `${name} finished.\n\n${excerpt(answer)}` : `${name} finished, with no answer.`
+}
+
+/** git in `cwd`, its output trimmed; a failure rejects with what git said. */
+export function git(cwd: string, ...args: string[]) {
+  return new Promise<string>((resolve, reject) => {
+    execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
+      if (error) reject(new Error(stderr.trim() || error.message))
+      else resolve(stdout.trim())
+    })
+  })
+}
+/** Whether commit `a` is `b` or comes before it; a failing git (a commit it doesn't have) rejects. */
+export function isAncestor(cwd: string, a: string, b: string) {
+  return new Promise<boolean>((resolve, reject) => {
+    execFile('git', ['-C', cwd, 'merge-base', '--is-ancestor', a, b], { encoding: 'utf8' }, (error, _, stderr) => {
+      if (!error) resolve(true)
+      else if (error.code === 1) resolve(false)
+      else reject(new Error(stderr.trim() || error.message))
+    })
+  })
+}
