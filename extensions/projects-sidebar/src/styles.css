@@ -131,3 +131,8 @@
 .psb-foot__arrow { position: absolute; right: 8px; opacity: 0; transition: opacity .12s, transform .12s; }
 .psb-foot__button:is(:hover, :focus-visible) .psb-foot__text { padding-right: 16px; }
 .psb-foot__button:is(:hover, :focus-visible) .psb-foot__arrow { opacity: 1; transform: translateX(2px); }
+
+/* A row's New lead on ▸: each machine a dot in its colour (the muted text's, without one) before its name. */
+.psb-lead-menu .superego-menu__text { display: inline-flex; align-items: center; gap: 7px; }
+.psb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; color: var(--superego-muted); background: currentColor; }
+.psb-lead-menu [data-disabled] .psb-dot { opacity: .5; }

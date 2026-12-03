@@ -26,7 +26,8 @@
 // on the selected row: ↑ ↓ go along the rows, ⏎ opens, ← → fold (← on a thread's line goes to its heading), Esc or ⌃T
 // back to the prompt. A Lead thread just started and shown is its machine's lead until Lead names it so. Before any
 // project: what one is, New project, and the folders you've used, each to make a project of. The first project made
-// brings the sidebar up. A row's right-click: Edit project (its name and icon), and Project settings… where extensions
+// brings the sidebar up. A row's right-click: New lead on ▸ a machine with a folder of it (its lead there, where it has
+// one: on one machine, New lead or Open lead), Edit project (its name and icon), and Project settings… where extensions
 // declared some. Opening a project's lead conversation as New project made it, if it fails, says so in the window.
 // Projects with no threads (on any machine, as last heard: not moving as a machine comes and goes) are idle: a group of
 // their own after the rest, dimmed, still opened (their empty lead conversation) and stepped through as any.
@@ -445,6 +446,13 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
     const draft = home && draftOn(home)
     if (draft) draftThread(draft)
   }
+  // New lead on a machine (the row's menu): its lead there, if it has one; else its empty lead conversation there.
+  const leadOn = async (seat: Seat) => {
+    if (seat.lead) return openLead(seat.lead)
+    const draft = draftOn(seat)
+    if (!draft) throw new Error(`${row.name} has no folder on ${seat.label}`)
+    draftThread(draft)
+  }
   const shown = under(row, folds, selection)
   const canFold = foldable(row)
   // ← and → on the row: fold it, unfold it.
@@ -456,7 +464,7 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
   return (
     <section className={`psb-project ${folded ? 'is-folded' : ''} ${row.open ? 'is-open' : ''}`} data-of={row.id}>
       <List>
-        <RowMenu row={row} failed={failed}>
+        <RowMenu row={row} failed={failed} onLead={(seat) => void leadOn(seat).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))}>
           <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
@@ -559,12 +567,14 @@ function LineCaret({ line }: { line: Line }) {
 }
 
 /**
- * A row's right-click (a long press): Pin project (or Unpin: yours, every window's, `PROJECT_PINS`), Focus on project
+ * A row's right-click (a long press): New lead on ▸, each machine with a folder of the project (as a draft's machine chip
+ * lists them), in its colour, those out of reach not to be picked; one that has a lead says so, and opens it (`onLead`).
+ * On one machine, the one item: New lead, or Open lead. Then Pin project (or Unpin: yours, every window's, `PROJECT_PINS`), Focus on project
  * (or Show all projects: this window's); on one machine, the row is its lead: Pin lead (or Unpin), as its line's would on
  * several. Then Edit project (its name and icon) and, where extensions declared some, Project settings…, on its first
  * machine the window reaches (this computer, if it's here); machines keep the project in step from there.
  */
-function RowMenu({ row, failed, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
+function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; onLead(seat: Seat): void; children: ReactNode }) {
   const { editProject } = useShell()
   const home = row.machines.find((m) => m.online)
   const machine = useMachines().find((m) => m.id === home?.id)
@@ -585,6 +595,8 @@ function RowMenu({ row, failed, children }: { row: ProjectRow; failed(doing: str
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="psb-row-menu">
+          <NewLead seats={row.machines} onLead={onLead} />
+          {row.machines.length > 0 && <Menu.Separator />}
           <Menu.Item onClick={togglePin}>{row.pinned ? 'Unpin project' : 'Pin project'}</Menu.Item>
           <Menu.Item onClick={() => setFocus(focused ? null : row.id)}>{focused ? 'Show all projects' : 'Focus on project'}</Menu.Item>
           {lead && <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin lead' : 'Pin lead'}</Menu.Item>}
@@ -595,6 +607,28 @@ function RowMenu({ row, failed, children }: { row: ProjectRow; failed(doing: str
       </ContextMenu.Root>
       {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}
     </>
+  )
+}
+
+/** The row menu's New lead: on several machines a submenu of them (`RowMenu`); on one, its item alone. */
+function NewLead({ seats, onLead }: { seats: readonly Seat[]; onLead(seat: Seat): void }) {
+  const [only] = seats
+  if (!only) return null
+  if (seats.length === 1) {
+    return <Menu.Item disabled={!only.online} hint={only.online ? undefined : 'offline'} onClick={() => onLead(only)}>{only.lead ? 'Open lead' : 'New lead'}</Menu.Item>
+  }
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger>New lead on</Menu.SubmenuTrigger>
+      <Menu.SubmenuPopup className="psb-lead-menu">
+        {seats.map((seat) => (
+          <Menu.Item key={seat.id} data-machine={seat.id} disabled={!seat.online} onClick={() => onLead(seat)}
+            hint={!seat.online ? 'offline' : seat.lead ? <>has a lead<span className="superego-menu__check" aria-hidden>✓</span></> : undefined}>
+            <span className="psb-dot" style={machineStyle(seat.colour)} aria-hidden />{seat.label}
+          </Menu.Item>
+        ))}
+      </Menu.SubmenuPopup>
+    </Menu.SubmenuRoot>
   )
 }
 

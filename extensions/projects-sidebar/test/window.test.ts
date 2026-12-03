@@ -371,6 +371,56 @@ it('reads a project with a folder on several machines but running on one as on o
   expect(box.calls.some((c) => c.params?.id === 'thread.start')).toBe(false)
 })
 
+/** The row's New lead on ▸, opened from its right-click: its items, each `machine: text` (disabled, marked so). */
+const newLeadOn = async (project: string) => {
+  rightClick(row(project)!)
+  await ui!.until(() => Boolean(exactItem('New lead on')), `${project}'s menu`)
+  exactItem('New lead on')!.click()
+  await ui!.until(() => $$('.psb-lead-menu .superego-menu__item').length > 0, 'the machines')
+  return $$('.psb-lead-menu .superego-menu__item').map((el) => `${el.dataset.machine}: ${el.textContent}${el.hasAttribute('data-disabled') ? ' (disabled)' : ''}`)
+}
+const leadOnItem = (machine: string) => $(`.psb-lead-menu .superego-menu__item[data-machine="${machine}"]`)!
+
+it("starts a lead on a machine from a project's right-click (New lead on ▸), or opens the one there", async () => {
+  await mountTwo()
+  await ui!.until(() => Boolean(row('tuna')?.querySelector('.psb-row__work')), "Tuna's row")
+  // Tuna: a folder here (its lead) and on workbox (none), each in its colour, the one with a lead saying so.
+  expect(await newLeadOn('tuna')).toEqual(['local: localhas a lead✓', 'workbox: workbox'])
+  expect(leadOnItem('workbox').querySelector<HTMLElement>('.psb-dot')!.style.color).toBe('var(--superego-machine-4)')
+  // workbox: its empty lead conversation there, in its folder, naming this computer's lead.
+  leadOnItem('workbox').click()
+  await ui!.until(() => Boolean($('.thread-draft')), "Tuna's lead conversation on workbox")
+  expect($('.thread-draft')?.textContent).toContain('Lead Tuna on workbox')
+  expect($('.thread-draft')?.textContent).toContain("local's lead: “Combo mode”")
+  expect($('.thread-draft .start-chip')?.textContent).toBe('workbox')
+  // This computer has one: that lead, not another.
+  await newLeadOn('tuna')
+  leadOnItem('local').click()
+  await ui!.until(() => title().includes('Combo mode'), "this computer's lead")
+  // Site has a lead on both: each opens its own.
+  expect(await newLeadOn('site')).toEqual(['local: localhas a lead✓', 'workbox: workboxhas a lead✓'])
+  leadOnItem('workbox').click()
+  await ui!.until(() => title().includes('Load tests'), "workbox's lead")
+  // workbox out of reach: listed, not to be picked.
+  await ui!.setMachine('workbox', { state: 'disconnected' })
+  await ui!.until(() => leadLine('site', 'workbox')?.classList.contains('is-stale') === true, 'workbox offline')
+  expect(await newLeadOn('tuna')).toEqual(['local: localhas a lead✓', 'workbox: workboxoffline (disabled)'])
+})
+
+it("has one New lead (or Open lead) in a project's right-click where it's on one machine", async () => {
+  await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  rightClick(row('field')!)
+  await ui!.until(() => Boolean(exactItem('New lead')), "Field notes' menu")
+  expect(exactItem('New lead on')).toBeUndefined()
+  exactItem('New lead')!.click()
+  await ui!.until(() => $('.thread-draft__title')?.textContent === 'Lead Field notes', 'its lead conversation')
+  rightClick(row('tuna')!)
+  await ui!.until(() => Boolean(exactItem('Open lead')), "Tuna's menu")
+  exactItem('Open lead')!.click()
+  await ui!.until(() => title().includes('Combo mode'), 'its lead')
+})
+
 it('keeps a machine offline listed, muted, and a project only there greyed, in its place', async () => {
   await mountTwo()
   await ui!.until(() => leadLines('site').length === 2, 'a line per lead')

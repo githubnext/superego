@@ -10,7 +10,8 @@
 // sidebar before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone: every
 // project's threads under it, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
 // under it, workbox's chip after its titles; three threads pinned above the projects), `several`
-// (Superego open), `menu` (a thread's right-click: Pin), `keyboard` (⌃T: the keyboard a row down from the selected one,
+// (Superego open), `thread-menu` (a thread's right-click: Pin), `menu` (Tuna's right-click, New lead on ▸ open: this computer
+// with its lead, workbox with a folder), `keyboard` (⌃T: the keyboard a row down from the selected one,
 // its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `focused-threads` (Threads narrowed to it too), `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), and `threads-after-foot` (the foot pressed: Threads, a
@@ -185,9 +186,29 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await t.mouse(`.psb-project[data-of="${projects.superego.id}"] .psb-other:not(.psb-lead)`, { button: 'right' })
   await until(`Boolean(document.querySelector('.psb-thread-menu'))`, "a thread's menu")
   await t.settled()
-  await t.shot('menu', sidebar)
+  await t.shot('thread-menu', sidebar)
   t.key('Escape', [])
   await until(`!document.querySelector('.psb-thread-menu')`, 'the menu closed')
+  // Tuna's right-click, New lead on ▸: this computer (its lead there) and workbox (a folder, no lead yet), in their colours.
+  await run(`document.querySelector('.psb [data-project="${projects.tuna.id}"]').scrollIntoView({ block: 'center' })`)
+  await t.mouse(`.psb [data-project="${projects.tuna.id}"]`, { button: 'right' })
+  await until(`Boolean(document.querySelector('.psb-row-menu'))`, "Tuna's menu")
+  await t.mouse(`.psb-row-menu [aria-haspopup="menu"]`)
+  await until(`document.querySelector('.psb-row-menu [aria-haspopup="menu"]')?.hasAttribute('data-highlighted')`, 'New lead on ▸ highlighted')
+  if (!await run(`Boolean(document.querySelector('.psb-lead-menu'))`)) t.key('Right', [])
+  await until(`document.querySelectorAll('.psb-lead-menu .superego-menu__item').length === 2`, 'New lead on ▸, its machines')
+  await t.settled()
+  // The sidebar and the menus beside it.
+  const withMenus = `({ getBoundingClientRect: () => { const boxes = [${sidebar}, document.querySelector('.psb-row-menu'), document.querySelector('.psb-lead-menu')].map((el) => el.getBoundingClientRect()); const x = Math.min(...boxes.map((b) => b.left)), y = Math.min(...boxes.map((b) => b.top)); return { x, y, width: Math.max(...boxes.map((b) => b.right)) - x, height: Math.max(...boxes.map((b) => b.bottom)) - y } } })`
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`menu-${theme}`, withMenus)
+  }
+  await t.theme('light')
+  t.key('Escape', [])
+  t.key('Escape', [])
+  await until(`!document.querySelector('.psb-row-menu')`, 'the menus closed')
+  await run(`${sidebar}.querySelector('.psb').parentElement.scrollTop = 0`)
   // ⌃T: the keyboard on the selected row, then a row down.
   await run(`document.querySelector('.composer textarea')?.focus()`)
   t.key('t', ['control'])

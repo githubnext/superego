@@ -22,6 +22,7 @@
 - The Projects sidebar has Pinned at its top, the same pins as Threads: pin or unpin a thread by right-clicking it (a project's row pins its lead). Pinned folds, ⌘⇧[ / ⌘⇧] go through it first, and Show pinned is in its ··· menu.
 - Projects with no threads sit at the bottom, dimmed; they still open as before.
 - Pin a project from its right-click in the Projects sidebar: pinned projects sit at the top, in the order you pinned them.
+- Start a project's lead on any of its machines from its right-click in the Projects sidebar: New lead on ▸ lists each machine with a folder of it, in its colour; one that already has a lead says so and opens it. On one machine it's just New lead, or Open lead.
 - Focus on a project from its right-click: the Projects sidebar shows only that project and its pinned threads, Threads narrows to it too, and ⌘⇧[ / ⌘⇧] stay inside it. × on the Focused bar, or Esc in the sidebar, shows every project again.
 - ⌃T puts the keyboard in whichever sidebar is shown, Threads or Projects, on the selected row: ↑ ↓ move, ⏎ opens, ← → fold. ⌃T again or Esc goes back to the message box.
 - A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline", after a reload or restart too.
