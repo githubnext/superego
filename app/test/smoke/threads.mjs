@@ -34,6 +34,35 @@ async function dropFiles(t) {
   await t.type('.composer textarea', '')
 }
 
+/**
+ * A thread link: ⌘-click shows it in a pane beside, read-only (its question there, answerable; no composer; a bar
+ * saying so); Open thread there shows it in full, a step back/forward goes over; a plain click shows it in full.
+ * Left as it was found: `asking` shown, `from` with no pane.
+ */
+async function besideReadOnly(t, from, asking) {
+  // Answered by the scripted model, not the recorded one: its turns are the asking thread's.
+  await t.call('settings.set', { key: 'agent.model', value: 'faux/faux-1' })
+  await openRow(t, 'hello from smoke')
+  await t.call('thread.send', { thread: from, text: `See [the asking one](thread:${asking})` })
+  await t.until(`document.querySelector('[data-column="thread"] .transcript')?.textContent.includes('echo: See')`, 'the link sent, answered')
+  await t.call('settings.set', { key: 'agent.model', value: 'replay/replay' })
+  const link = `document.querySelector('[data-column="thread"] .transcript a.thread-ref[href="thread:${asking}"]')`
+  await t.until(`Boolean(${link})`, 'a link to the asking thread')
+  await t.run(`${link}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`)
+  const pane = `document.querySelector('.thread-pane')`
+  await t.until(`${pane}?.querySelector('.ask')?.textContent.includes('Which colour?') && ${pane}.querySelector('.thread-pane__bar')?.textContent.includes('Shown here, read-only')`, '⌘-click: the thread beside, read-only, its question there')
+  await t.check(`!${pane}.querySelector('.dock, .composer') && ${pane}.querySelectorAll('.ask-option:not(:disabled)').length === 2 && !${pane}.querySelector('.ask-option__key')?.textContent`, 'the pane has a composer, or its options no buttons (or ⌃ keys)')
+  await t.check(`!document.querySelector('[data-column="thread"] .dock .answering')`, '⌘-click showed the thread itself')
+  await t.click('.thread-pane__open', 'Open thread')
+  await t.until(`document.querySelector('.dock .answering')?.textContent.includes('Which colour?') && !${pane}`, 'Open thread: shown in full, its composer answering')
+  t.key('[')
+  await t.until(`!document.querySelector('.dock .answering') && Boolean(${pane})`, 'back: the thread it was beside, the pane still there')
+  await t.run(`${link}.click()`)
+  await t.until(`Boolean(document.querySelector('.dock .answering')) && !${pane}`, 'a plain click: shown in full')
+  const panes = (await t.call('thread.list')).find((x) => x.id === from).panes ?? []
+  for (const p of panes.filter((p) => p.kind === 'thread')) await t.call('pane.close', { thread: from, pane: p.id })
+}
+
 export default async function threads(t, s) {
   // A model works (the scripted one): first-run setup (setup.test.ts) doesn't show, and counts as done for good (see
   // the reopen).
@@ -103,6 +132,7 @@ export default async function threads(t, s) {
   await openRow(t, 'pick a colour')
   await t.until(`document.querySelector('.thread .ask')?.textContent.includes('Which colour?') && document.querySelector('.dock .answering')?.textContent.includes('Which colour?')`, 'question in the transcript, a line above the composer')
   await t.until(`Boolean(${row('pick a colour')}?.querySelector('.superego-status--question'))`, 'thread marked as asking')
+  await besideReadOnly(t, s.hello, asking)
   // Sent while it's busy, a follow-up shows at once as waiting over the composer, and goes in when the agent is done;
   // one taken back with its × never does.
   const queued = (text) => `[...document.querySelectorAll('.queued-row')].find((r) => r.textContent.includes(${JSON.stringify(text)}))`

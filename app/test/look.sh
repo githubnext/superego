@@ -17,7 +17,7 @@
 # - `composer`: the composer and what's around it;
 # - `questions`: what the agent waits on, in the thread: a question with a long context at the end of the transcript and
 #   the line above the composer, scrolled up to read it, an option highlighted, then answered; three at once (a form
-#   among them); a form alone; on a phone too; light and dark.
+#   among them), and shown read-only in a pane beside another thread; a form alone; on a phone too; light and dark.
 # - `bubbles`: the user's own bubbles: a long thread mention with a skill's chip under it and without, a long URL and a
 #   long word; checked that each holds what it draws, wide and on a phone; light and dark.
 # - `images`: an agent's images in a thread, the lightbox, a message's own images, on a phone too;

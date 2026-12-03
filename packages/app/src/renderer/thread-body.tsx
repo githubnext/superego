@@ -1,5 +1,5 @@
-// A thread's transcript and composer, as the thread's column (and a "thread" pane) draws them: scrolled back a page at a
-// time, kept at its end as things come in, and its links followed beside it.
+// A thread's transcript and composer, as the thread's column draws them (a "thread" pane, read-only: no composer):
+// scrolled back a page at a time, kept at its end as things come in, and its links followed beside it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import type { ThreadInfo } from '@superego/protocol'
@@ -17,8 +17,11 @@ const PINNED = 80
 /** Far enough up from the end to be offered the way back down. */
 const isAway = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight > 200
 
-/** A thread's transcript and composer. Also what a "thread" pane draws. */
-export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
+/**
+ * A thread's transcript and composer. `readOnly`: without the composer, as a "thread" pane shows another thread; what
+ * it asks still shows, its options and forms answerable there, but nothing's typed to it.
+ */
+export function ThreadBody({ machine, thread, readOnly = false }: { machine: MachineEntry; thread: ThreadInfo; readOnly?: boolean }) {
   const connected = machine.state === 'connected'
   const watched = useThreadView(machine.id, connected, thread.id)
   // Kept watched after it's put away, as one of the threads shown lately: going back to it draws it at once.
@@ -87,20 +90,21 @@ export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread:
   useLayoutEffect(() => {
     const el = scroller.current
     const column = el?.querySelector<HTMLElement>('.thread__column')
+    // None, read-only: nothing floats over its end.
     const dock = el?.parentElement?.querySelector<HTMLElement>(':scope > .dock')
-    if (!el || !column || !dock) return
+    if (!el || !column) return
     const observer = new ResizeObserver(() => {
-      el.parentElement!.style.setProperty('--dock', `${Math.ceil(el.getBoundingClientRect().bottom - dock.getBoundingClientRect().top)}px`)
+      el.parentElement!.style.setProperty('--dock', dock ? `${Math.ceil(el.getBoundingClientRect().bottom - dock.getBoundingClientRect().top)}px` : '0px')
       if (pinned.current) { el.scrollTop = el.scrollHeight; end.current = el.scrollTop }
       // Its end can move away without a scroll (a reply coming in below where it was left): offer the way back then too.
       setAway(isAway(el))
     })
     observer.observe(column)
-    observer.observe(dock)
+    if (dock) observer.observe(dock)
     // The thread's own height: the keyboard coming up moves the composer without resizing it.
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [readOnly])
 
   // Where its Markdown's links are; the transcript's are kept for ⌃O's list.
   const links = useLinkPlace(machine, thread, { source: 'thread' })
@@ -113,7 +117,7 @@ export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread:
     <LinkPlace.Provider value={links}>
     <Images.Provider value={images}>
     <AskBoardContext.Provider value={asks}>
-    <div className="thread">
+    <div className={`thread ${readOnly ? 'thread--read-only' : ''}`}>
       {/* The thread itself can hold the focus, to read and scroll from the keyboard; typing there goes on to the prompt (space pages down). */}
       <div className="thread__scroll" ref={scroller} tabIndex={-1}
         onKeyDown={(e) => {
@@ -136,11 +140,11 @@ export function ThreadBody({ machine, thread }: { machine: MachineEntry; thread:
             {view ? <Transcript machine={machine} thread={thread} view={view} live={live} /> : <div className="transcript__more">Loading…</div>}
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
             <AskHosts board={asks} machine={machine} thread={thread} />
-            <AskCards />
+            <AskCards keys={!readOnly} />
           </LinkPlace.Provider>
         </div>
       </div>
-      <ComposerView machine={machine} thread={thread} busy={Boolean(live?.run)} inbox={watched?.docs['pi.inbox'] as InboxState | undefined} onJump={away ? jumpToEnd : undefined} />
+      {!readOnly && <ComposerView machine={machine} thread={thread} busy={Boolean(live?.run)} inbox={watched?.docs['pi.inbox'] as InboxState | undefined} onJump={away ? jumpToEnd : undefined} />}
     </div>
     </AskBoardContext.Provider>
     </Images.Provider>

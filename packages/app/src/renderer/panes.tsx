@@ -21,7 +21,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { mentionRef, type Pane, type ThreadInfo } from '@superego/protocol'
-import { ArrowRightIcon, AtIcon, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, Tooltip, XIcon, type SegmentedOption } from '@superego/ui'
+import { ArrowRightIcon, ArrowSquareOutIcon, AtIcon, Button, autoFocusOnOpen, CardsIcon, ChatTextIcon, ColumnsPlusRightIcon, CornersInIcon, CornersOutIcon, FileTextIcon, IconButton, Menu, Popover, PushPinIcon, SegmentedControl, Tooltip, XIcon, type SegmentedOption } from '@superego/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, PANE_MAT, type PaneLayout } from '../shared/app-settings.ts'
 import { has, useAppSetting } from './client.ts'
 import type { PaneKind, PaneProps, UiApi } from './extension-api.ts'
@@ -36,7 +36,7 @@ import { useAllThreads, useMachines } from './state.tsx'
 import { ThreadBody } from './thread-body.tsx'
 import { PaneMoveTo } from './view-menu.tsx'
 import { FileEditor } from './file-editor.tsx'
-import { HeaderSlot, PANE_PRIORITY, PaneItem } from './pane-header.tsx'
+import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
@@ -1168,6 +1168,8 @@ function EditorPane({ machine, thread, pane }: PaneProps) {
 /**
  * Another thread, beside this one: on this thread's machine, or on the one `machine` names. That's the machine's own
  * id (as its hello says it), not this window's name for it: the pane is kept with the thread, for every window to show.
+ * Read-only, and saying so: its conversation and what it asks (answerable by its options), no composer, and none of its
+ * own panes (they're the selected thread's to show). Open thread shows it in full, a step in back/forward as any.
  */
 function ThreadPane({ machine: here, pane }: PaneProps) {
   const { thread: id, machine: named } = params<{ thread?: string; machine?: string }>(pane)
@@ -1178,6 +1180,30 @@ function ThreadPane({ machine: here, pane }: PaneProps) {
   usePaneMention(thread ? { kind: 'thread', id: machine.id === here.id ? thread.id : `${threadMachineName(machine)}/${thread.id}`, title: thread.title } : undefined)
   if (!machine) return <div className="pane-empty">Not connected to the machine thread {id ?? ''} is on.</div>
   if (!thread) return <div className="pane-empty">No thread {id ?? ''} on {machine.label}.</div>
-  return <div className="thread-pane"><ThreadBody machine={machine} thread={thread} /></div>
+  return (
+    <div className="thread-pane">
+      {/* Which thread, in its header: the kind's title says only "Thread". */}
+      <PaneHeader><PaneNote title={thread.title}>{thread.title}</PaneNote></PaneHeader>
+      <ThreadPaneBar machine={machine.id} thread={thread} />
+      <ThreadBody machine={machine} thread={thread} readOnly />
+    </div>
+  )
+}
+
+/** "Shown here, read-only", what opening it brings (its panes), and Open thread. */
+export function ThreadPaneBar({ machine, thread }: { machine: string; thread: ThreadInfo }) {
+  const dispatch = useRegistry().router.dispatch
+  const panes = thread.panes?.length ?? 0
+  const open = () => void dispatch('thread.select', { machine, thread: thread.id }, { source: 'thread pane' })
+    .catch((error) => console.error(`Opening thread ${thread.id}:`, error))
+  return (
+    <div className="pane-bar thread-pane__bar">
+      <span className="thread-pane__about">
+        <span>Shown here, read-only</span>
+        {panes > 0 && <span className="thread-pane__panes">{panes === 1 ? 'Its pane shows when opened' : `Its ${panes} panes show when opened`}</span>}
+      </span>
+      <Button className="thread-pane__open" onClick={open}><ArrowSquareOutIcon aria-hidden />Open thread</Button>
+    </div>
+  )
 }
 

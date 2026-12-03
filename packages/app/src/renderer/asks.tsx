@@ -168,15 +168,18 @@ function AskHost({ board, entry, machine, thread }: { board: AskBoard; entry: Ow
 }
 
 // ── At the end of the transcript ──────────────────────────────────────────────────────────────────────────────────
-/** Each ask waiting, in full, in the order asked: "Question" (and "2 of 3" when more wait), then what it asks. */
-export function AskCards() {
+/**
+ * Each ask waiting, in full, in the order asked: "Question" (and "2 of 3" when more wait), then what it asks.
+ * `keys={false}`: with no composer to answer from (a thread shown read-only), the oldest's options show no ⌃1–⌃9.
+ */
+export function AskCards({ keys = true }: { keys?: boolean } = {}) {
   const board = useBoard()
   if (!board?.list.length) return null
   const { list } = board
   return (
     <div className="asks">
       {list.map((ask, index) => (
-        <AskCard key={ask.key} board={board} ask={ask} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} answers={index === 0} />
+        <AskCard key={ask.key} board={board} ask={ask} place={list.length > 1 ? `${index + 1} of ${list.length}` : undefined} answers={keys && index === 0} />
       ))}
     </div>
   )

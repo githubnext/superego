@@ -1551,6 +1551,13 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .cm-lp-front { font-family: var(--superego-mono); font-size: 0.8em; color: var(--superego-muted); background: color-mix(in srgb, var(--superego-text) 4%, transparent); padding: 0 12px !important; }
 .cm-lp-front--first { border-top-left-radius: 6px; border-top-right-radius: 6px; }
 .thread-pane > .thread { flex: 1; }
+/* Another thread shown in a pane: read-only, said quietly at its top, with the way to open it in full. */
+.thread-pane__about { display: flex; flex-direction: column; }
+.thread-pane__about > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-pane__panes { color: var(--superego-faint); font-size: var(--superego-text-xs); }
+.thread-pane__open svg { width: 14px; height: 14px; }
+/* Nothing floats over its end: no fade into a composer. */
+.thread--read-only::after { display: none; }
 
 /* Files a thread names, opened beside it. */
 .md a.md__file { color: var(--superego-link); text-decoration: none; cursor: pointer; }

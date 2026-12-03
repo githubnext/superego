@@ -1,6 +1,6 @@
 // Screenshots of what the agent waits on, in the thread (run by `test/look.sh <dir> questions`): a question with a long
 // context at the end of the transcript and the line above the composer about it, scrolled up to read it, then answered;
-// three waiting at once (a form among them); a form alone; and on a phone. Light and dark. Into $SUPEREGO_SHOWCASE_OUT.
+// three waiting at once (a form among them), and shown read-only beside another thread; a form alone; and on a phone. Light and dark. Into $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
 import { writeFileSync } from 'node:fs'
 
@@ -99,6 +99,14 @@ await openApp({ name: 'questions', timeout: 180_000 }, async (t) => {
   await both('question-three')
   await both('question-three-first', () => run(`document.querySelector('.answering__line').click()`).then(() => new Promise((r) => setTimeout(r, 600))))
   await phone('question-three-phone')
+  // Shown read-only in a pane beside another thread (as a ⌘-clicked link shows it): the questions answerable there,
+  // no composer; the bar says so, with its own pane (shown when it's opened) and Open thread.
+  await run(`window.superego.call('local', 'pane.open', { thread: '${three}', kind: 'editor', params: { path: 'README.md' } })`)
+  await open('Dates land a day early')
+  const beside = await run(`window.superego.call('local', 'pane.open', { thread: '${long}', kind: 'thread', params: { thread: '${three}' } }).then((p) => p.id)`)
+  await until(`document.querySelectorAll('.thread-pane .ask').length === 3 && document.querySelector('.thread-pane__panes')?.textContent.includes('Its pane shows')`, 'three waiting, beside, read-only')
+  await both('question-beside')
+  await run(`window.superego.call('local', 'pane.close', { thread: '${long}', pane: '${beside}' })`)
 
   // A form alone.
   const form = await create('Deploy it')
