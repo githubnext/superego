@@ -225,11 +225,13 @@ import type { ExtensionAbout } from './app.ts'
  * 5.62: a window action's context (`WindowContext`): `focusSidebar(id?)` shows and focuses a sidebar by its id,
  * `sidebars()` lists the window's, `leaveSidebar()` gives the prompt the keyboard back. ⌃T and Esc in a sidebar are the
  * shell's (`focus.sidebar`): a view that wants Esc handles it and calls `preventDefault`.
+ * 5.63: the window action `thread.select` takes `call` (a tool call's id) or `ask` (a question's id): the thread is
+ * shown scrolled to it, lit, settling once it's in view.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.62.0'
+export const EXTENSION_API = '5.63.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

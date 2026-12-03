@@ -20,6 +20,7 @@ import { plainLine } from './asks.tsx'
 import { ThreadRef } from './thread-ref.tsx'
 import { ImageFrame, type ImageItem } from './images.tsx'
 import { Lightbox } from './lightbox.tsx'
+import { RevealCall } from './reveal.ts'
 
 /** A message in the conversation, as the model sees it. */
 export type Message = { role: string; content: string | Block[]; toolCallId?: string; isError?: boolean; details?: unknown; timestamp?: number }
@@ -569,6 +570,9 @@ const Work = memo(function Work({ blocks: all, results, running, active }: { blo
   const [open, setOpen] = useState<boolean>()
   const { rowOf, stats: sum } = useRows()
   const { blocks, shown } = useUnfolded(all, results, running)
+  // Asked to show a call in it: open, and left open.
+  const revealing = useRevealed(blocks)
+  useEffect(() => { if (revealing) setOpen(true) }, [revealing])
   if (!blocks.length) return shown
   // One step, or only what the agent said beside what it shows: as itself.
   if ((blocks.length === 1 && blocks[0]!.type !== 'text') || (shown && blocks.every((b) => b.type === 'text'))) return <><div className="steps">{steps(blocks, results, running)}</div>{shown}</>
@@ -577,8 +581,8 @@ const Work = memo(function Work({ blocks: all, results, running, active }: { blo
   const stats = sum(calls, results)
   const main = mainKind(blocks, rowOf)
   const said = describeRun(blocks, rowOf)
-  // Folded, while it works too; opened only by hand.
-  const folded = open ?? false
+  // Folded, while it works too; opened only by hand (or to show a call in it).
+  const folded = open ?? revealing
   return (
     <>
       <details className="steps steps--run" open={folded} onToggle={(e) => { const next = e.currentTarget.open; if (next !== folded) setOpen(next) }}>
@@ -640,7 +644,7 @@ function CallGroup({ group, blocks, results, running }: { group: ToolGroup; bloc
   const calls = blocks.map((block) => { const { state: _state, ...call } = callOf(here, block, results.get(block.id!), running.get(block.id!)); return call })
   const owner = toolOwner(registry, blocks[0]!.name ?? '', where)
   const Group = group.component
-  return <Contained name={owner?.extension ?? blocks[0]!.name ?? 'tools'} scope={owner?.profile}><Group machine={here.machine} thread={here.thread} calls={calls} /></Contained>
+  return <><RevealMark ids={blocks.map((b) => b.id)} /><Contained name={owner?.extension ?? blocks[0]!.name ?? 'tools'} scope={owner?.profile}><Group machine={here.machine} thread={here.thread} calls={calls} /></Contained></>
 }
 
 /**
@@ -648,10 +652,13 @@ function CallGroup({ group, blocks, results, running }: { group: ToolGroup; bloc
  * folded; its steps under that, opened by hand (and drawn only then).
  */
 function Task({ part, results, running }: { part: WorkPart; results: Results; running: Slots }) {
-  const [open, setOpen] = useState(false)
+  const [opened, setOpen] = useState(false)
   const status = part.status ?? 'success'
   const { stats: sum } = useRows()
   const { blocks, shown } = useUnfolded(part.blocks, results, running)
+  const revealing = useRevealed(blocks)
+  useEffect(() => { if (revealing) setOpen(true) }, [revealing])
+  const open = opened || revealing
   const calls = blocks.filter((b) => b.type === 'toolCall')
   const stats = sum(calls, results)
   const summary = (
@@ -704,8 +711,24 @@ function ToolCall({ block, result, slot }: { block: Block; result: ToolResult | 
   // Its row's parts are the extension's code too: drawn apart, whole or described.
   const owner = toolOwner(registry, call.call.name, where)
   const name = owner?.extension ?? call.call.name
-  if (Custom) { const { state: _state, ...props } = call; return <Contained name={name} scope={owner?.profile}><Custom {...props} /></Contained> }
-  return <Contained name={name} scope={owner?.profile}><DescribedCall row={toolRow(registry, call.call.name, where)} call={call} /></Contained>
+  const mark = <RevealMark ids={[block.id]} />
+  if (Custom) { const { state: _state, ...props } = call; return <>{mark}<Contained name={name} scope={owner?.profile}><Custom {...props} /></Contained></> }
+  return <>{mark}<Contained name={name} scope={owner?.profile}><DescribedCall row={toolRow(registry, call.call.name, where)} call={call} /></Contained></>
+}
+
+/** Whether the call the transcript is asked to show (`RevealCall`) is one of `blocks`. */
+function useRevealed(blocks: Block[]) {
+  const call = useContext(RevealCall)
+  return call !== undefined && blocks.some((b) => b.type === 'toolCall' && b.id === call)
+}
+
+/**
+ * Where the call asked to be shown is, if it's one of `ids`: an empty mark of no height just before its row, for the
+ * thread to scroll to (and light what follows it). Nothing for any other call.
+ */
+function RevealMark({ ids }: { ids: (string | undefined)[] }) {
+  const call = useContext(RevealCall)
+  return call !== undefined && ids.includes(call) ? <span className="reveal-mark" data-call={call} aria-hidden /> : null
 }
 
 /** A call, its result and how it runs, as tool rows (and an extension's view of the call) see them. */

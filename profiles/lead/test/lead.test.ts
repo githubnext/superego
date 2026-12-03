@@ -470,6 +470,50 @@ it('takes the focus as the window goes to its pane, so keys work at once', async
   await window!.until(() => document.activeElement?.matches('.composer textarea') ?? false, 'the message box focused')
 }, 20_000)
 
+it('shows each question in its thread: where the lead asked it, the lane asking, the lane a decision is about', async () => {
+  await up({ tickMs: 100 }, [
+    callTool('board_ask', { question: 'Ship the lookbook?', options: ['Yes', 'No'] }),
+    callTool('board_ask', { question: 'Worth a sprite?', options: ['Yes', 'No'], about: ['Save v3'] }),
+    say('Asked.'),
+    callTool('ask_user', { question: 'Keep v2 saves loadable?', options: ['Migrate', 'Wipe'] }),
+    say('Ok.'), say('Ok.'), say('Ok.'),
+  ])
+  const lead = await daemon!.thread('Ask', { title: 'Lead' })
+  const watched = await daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.decisions.length === 2, 'the decisions')
+  const [ship] = watched.value.decisions
+  const asked = (await daemon!.toolCalls(lead)).find((c) => c.name === 'board_ask')!
+  expect(ship!.call).toBe(asked.id)
+  const save = await daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Save v3', prompt: 'Do the save format' })
+
+  await showBoard(lead, { window: true })
+  await window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
+  const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+  const row = (text: string) => [...document.querySelectorAll<HTMLElement>('.lead-board__row')].find((r) => r.textContent?.includes(text))
+  const title = () => $('.thread__title')?.textContent
+  await window!.until(() => Boolean(row('Keep v2 saves loadable?') && row('Worth a sprite?')), 'the questions on the board', 10_000)
+
+  // The one about nothing: o shows where the lead asked it, in the lead's own thread, lit.
+  await window!.until(() => document.activeElement?.classList.contains('lead-board') ?? false, 'the board focused')
+  expect(document.querySelector('.lead-board__row.is-cursor')?.textContent).toContain('Ship the lookbook?')
+  await window!.key('o')
+  await window!.until(() => Boolean($('.thread__scroll .is-revealed')), "the lead's call lit")
+  expect(title()).toBe('Lead')
+
+  // The lane's own question, by its button: the lane, at its question.
+  row('Keep v2 saves loadable?')!.querySelector<HTMLElement>('.lead-board__context')!.click()
+  await window!.until(() => title() === 'Save v3', 'the lane shown')
+  await window!.until(() => Boolean($('.thread__scroll [data-ask].is-revealed')), 'its question lit')
+
+  // A decision about the lane (drawn above the graph, the lane asking its own): the lane.
+  await window!.select({ thread: lead.id })
+  await window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
+  await window!.until(() => Boolean(row('Worth a sprite?')), 'the board again')
+  expect(title()).toBe('Lead')
+  row('Worth a sprite?')!.querySelector<HTMLElement>('.lead-board__context')!.click()
+  await window!.until(() => title() === 'Save v3', 'the lane it is about')
+}, 30_000)
+
 it('names queued starts in the plan, gives their lane the thread once started, drawn on its own track until then', async () => {
   await up({ tickMs: 100, cap: 1 }, [callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('B queued.')])
   const lead = await daemon!.thread(undefined, { title: 'Lead' })

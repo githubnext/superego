@@ -833,7 +833,7 @@ export function lead({ tickMs = 30_000, stallMs, cap }: LeadOptions = {}) {
             async execute({ question, options, about: concerns }, api) {
               const id = randomUUID().slice(0, 6)
               const decision: Decision = {
-                id, question, about: concerns ?? [], at: Date.now(),
+                id, question, about: concerns ?? [], at: Date.now(), call: api.callId,
                 options: options.map((o) => typeof o === 'string' ? { label: o } : { label: o.label, ...(o.description ? { description: o.description } : {}) }),
               }
               await keep(leadOf(api.conversationId), (s) => ({ ...s, decisions: [...(s.decisions ?? []), decision] }))

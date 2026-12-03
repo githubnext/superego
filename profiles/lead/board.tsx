@@ -12,6 +12,8 @@
 // - Answered (folded): answered and closed decisions, until dismissed.
 //
 // Keys: j/k/↑/↓ move, ⏎ open the lane beside (⌘⏎ in its place), 1–9 answer (z takes it back for 3s), r answer in words,
+// o show the question in its thread (Show context: the lane asking, the lane a decision is about, else where the lead
+// asked it; selected in the window, scrolled there),
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
 // files), c drop a held note, s stop a lane, a archive it, x dismiss a report or answered decision, X clear the board,
 // ? these keys, esc back to the message box.
@@ -154,6 +156,7 @@ const KEYS: [string, string][] = [
   ['1–9', 'Answer the decision or question under the cursor'],
   ['z', 'Take back an answer before it’s sent'],
   ['r', 'Answer in words'],
+  ['o', 'Show the question in its thread: the lane asking, the lane a decision is about, else where the lead asked it'],
   ['n N', 'Next and previous open question'],
   ['space', 'Open a landed wave or the lanes folded past the last track; inspect a lane (report, held note, files)'],
   ['c', 'Drop the held follow-up note on the selected lane'],
@@ -359,6 +362,25 @@ function BoardPane({ machine, thread }: PaneProps) {
     setCursor(item.key)
   }
 
+  /**
+   * Where a question on the board was asked, to show it in context: a lane's own question in that lane; a decision
+   * about a lane that has a thread in that lane; else (a gate, a lane not started, nothing) where the lead asked it.
+   */
+  const contextOf = (item: Item | undefined): { thread: string; call?: string; ask?: string } | undefined => {
+    const asking = askingOf(item)
+    if (!asking) return undefined
+    if (asking.kind === 'question') return { thread: asking.child.id, ask: asking.ask.id }
+    const node = nodeOf(item)
+    const lane = node ? (node.kind === 'gate' ? undefined : node.thread) : threadOf(item)
+    if (lane) return { thread: lane }
+    return { thread: thread.id, ...(asking.decision.call ? { call: asking.decision.call } : {}) }
+  }
+  /** Show a question in its thread, selected in the window, scrolled to it. */
+  const showContext = (item: Item | undefined) => {
+    const at = contextOf(item)
+    if (at) act('thread.select', { machine: machine.id, ...at })
+  }
+
   const optionsOf = (item: Item | undefined): readonly Option[] => {
     const asking = askingOf(item)
     return asking?.kind === 'decision' ? asking.decision.options : asking?.ask.options ?? []
@@ -414,6 +436,7 @@ function BoardPane({ machine, thread }: PaneProps) {
       if (option && at) answer(at, option.label, Number(k) - 1)
     } else if (k === 'z') { if (pending) setPending(undefined) }
     else if (k === 'r') { if (at && asks(at)) setReplying(at.key) }
+    else if (k === 'o') showContext(at)
     else if (k === 'n' || k === 'N') {
       const asking = items.filter(asks)
       const i = items.indexOf(at!)
@@ -463,7 +486,11 @@ function BoardPane({ machine, thread }: PaneProps) {
     const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
     const words = asking.kind === 'decision' ? asking.decision.question : lineOf(asking.ask)
     return <>
-      <div className="lead-board__q superego-selectable">{words}{aside && <> <span className="lead-board__aside">{aside}</span></>}</div>
+      <div className="lead-board__q superego-selectable">
+        {words}{aside && <> <span className="lead-board__aside">{aside}</span></>}
+        <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
+          onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
+      </div>
       {options.length > 0 && <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => answer(item, options[i]!.label, i)} />}
       {sending(item)}{reply(item)}
     </>
@@ -921,6 +948,7 @@ export default defineUiExtension({
       .lead-board__intent--deploy { --intent: light-dark(#7c3aed, #a78bfa); font-weight: 600; background: color-mix(in oklab, var(--intent) 16%, transparent); }
 
       .lead-board__q { margin-top: 2px; }
+      .lead-board__context { margin-left: 8px; vertical-align: 1px; user-select: none; }
       .lead-board__aside { color: var(--superego-faint); }
       .lead-board__about { flex: 1; min-width: 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
       .lead-board__options { display: flex; flex-direction: column; gap: 1px; margin-top: 5px; }

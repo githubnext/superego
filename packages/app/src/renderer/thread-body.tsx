@@ -1,5 +1,6 @@
 // A thread's transcript and composer, as the thread's column draws them (a "thread" pane, read-only: no composer):
-// scrolled back a page at a time, kept at its end as things come in, and its links followed beside it.
+// scrolled back a page at a time, kept at its end as things come in, and its links followed beside it; shown at a call
+// or a question when asked (reveal.ts).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import type { ThreadInfo } from '@superego/protocol'
@@ -11,9 +12,12 @@ import { Transcript } from './transcript.tsx'
 import { ComposerView } from './composer-view.tsx'
 import { AskBoard, AskBoardContext, AskCards, AskHosts } from './asks.tsx'
 import { Slot } from './placement.tsx'
+import { RevealCall, useReveal } from './reveal.ts'
 
 /** How far from its end a transcript still counts as at its end, and follows what comes in. */
 const PINNED = 80
+/** How long a place shown on asking (a call, a question) stays lit. */
+const LIT_MS = 1_600
 /** Far enough up from the end to be offered the way back down. */
 const isAway = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight > 200
 
@@ -113,6 +117,38 @@ export function ThreadBody({ machine, thread, readOnly = false }: { machine: Mac
   // What the thread waits on the user for, every extension's: at the transcript's end, and what the composer answers.
   const asks = useMemo(() => new AskBoard(), [machine.id, thread.id])
 
+  // Asked to show a place in it (`thread.select`'s `call` or `ask`): once drawn, scrolled into view and lit. A call not
+  // drawn yet is in earlier messages, loaded until it's found (not there once the thread's start is: said as a
+  // failure); a question is drawn as its extension has it, looked for until reveal.ts gives up.
+  const revealing = useReveal(machine.id, thread.id)
+  const call = revealing && 'call' in revealing.target ? revealing.target.call : undefined
+  useEffect(() => {
+    const el = scroller.current
+    if (!revealing || !el || !view) return
+    const { target } = revealing
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const attempt = () => {
+      const found = 'call' in target
+        ? el.querySelector<HTMLElement>(`.reveal-mark[data-call="${CSS.escape(target.call)}"]`)?.nextElementSibling
+        : el.querySelector<HTMLElement>(`[data-ask="${CSS.escape(target.ask)}"]`)
+      // Its row may be an element of no box of its own (a profile's scope): the first inside it that has one.
+      let box: Element | null | undefined = found
+      while (box && !box.getClientRects().length && box.firstElementChild) box = box.firstElementChild
+      if (box) {
+        pinned.current = false
+        box.scrollIntoView({ block: 'center' })
+        box.classList.add('is-revealed')
+        const lit = box
+        setTimeout(() => lit.classList.remove('is-revealed'), LIT_MS)
+        revealing.done()
+      } else if ('ask' in target) retry = setTimeout(attempt, 100)
+      else if (!atStart) { if (!older.loading) loadOlder() }
+      else revealing.fail(new Error(`That call isn't in ${thread.title} any more`))
+    }
+    attempt()
+    return () => clearTimeout(retry)
+  }, [revealing, view, atStart, older.loading])
+
   return (
     <LinkPlace.Provider value={links}>
     <Images.Provider value={images}>
@@ -137,7 +173,9 @@ export function ThreadBody({ machine, thread, readOnly = false }: { machine: Mac
         <div className="thread__column">
           <Slot name="thread.lead" props={{ machine, thread, empty: view ? view.entries.length === 0 : undefined }} />
           <LinkPlace.Provider value={transcriptLinks}>
-            {view ? <Transcript machine={machine} thread={thread} view={view} live={live} /> : <div className="transcript__more">Loading…</div>}
+            <RevealCall.Provider value={call}>
+              {view ? <Transcript machine={machine} thread={thread} view={view} live={live} /> : <div className="transcript__more">Loading…</div>}
+            </RevealCall.Provider>
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
             <AskHosts board={asks} machine={machine} thread={thread} />
             <AskCards keys={!readOnly} />

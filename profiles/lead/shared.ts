@@ -41,10 +41,11 @@ export type Option = { label: string; description?: string }
 
 /**
  * A decision the lead put on the board (board_ask) for the user: the question, its options, the lanes it's about (ids
- * or titles), and its answer once given: by the user on the board, or by the lead closing it (board_close).
+ * or titles), the lead's tool call that asked it (`call`: shown in context, in the lead's thread), and its answer once
+ * given: by the user on the board, or by the lead closing it (board_close).
  */
 export type Decision = {
-  id: string; question: string; options: Option[]; about: string[]; at: number
+  id: string; question: string; options: Option[]; about: string[]; at: number; call?: string
   answer?: { text: string; at: number; by: 'user' | 'lead' }
 }
 

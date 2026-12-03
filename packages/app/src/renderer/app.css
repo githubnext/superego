@@ -326,6 +326,10 @@
  * hover or while open. What a row opens to sits under its icon; inside a run, rows sit under the run's label.
  */
 .steps { display: flex; flex-direction: column; }
+/* A place in the thread shown on asking (reveal.ts): its mark takes no room; the place is lit a moment, then fades. */
+.reveal-mark { display: block; height: 0; }
+.is-revealed { animation: superego-revealed 1.6s ease-out; border-radius: 8px; scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }
+@keyframes superego-revealed { from { background: color-mix(in oklab, var(--superego-accent) 18%, transparent); } to { background: transparent; } }
 .msg__text--narration + .steps { margin-top: -8px; }
 .steps + .msg__text { margin-top: 0; }
 .row { position: relative; display: flex; gap: var(--superego-space-2); align-items: center; height: 26px; min-width: 0; cursor: default; list-style: none; border-radius: 6px; padding: 0 6px 0 27px; margin: 0 -6px 0 -27px; font-size: var(--superego-text-ui); color: var(--superego-muted); }

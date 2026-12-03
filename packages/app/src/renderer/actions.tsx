@@ -24,6 +24,7 @@ import { openSetup } from './Setup.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { NARROW } from './media.ts'
 import { RAIL_TABS, tabAction, type RailTab } from './rail-tabs.ts'
+import { reveal } from './reveal.ts'
 
 /** What a window action gets besides its parameters. */
 export type WindowContext = {
@@ -411,10 +412,18 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     params: obj({ id: str() }),
     run: ({ id }, c) => c.showSection(id),
   }),
+  // A thread, at a place in it if asked: a tool call (`call`, its id) or a question it asks (`ask`, its id), scrolled
+  // into view and lit once drawn. Settles once it's shown; fails saying why it can't be.
   defineWindowAction({
-    id: 'thread.select', title: 'Show a thread', 
-    params: obj({ machine: str(), thread: str() }),
-    run: ({ machine, thread }, c) => c.select({ machine, thread }),
+    id: 'thread.select', title: 'Show a thread',
+    description: '`call`: a tool call of its to show, by its id; `ask`: a question it asks, by its id',
+    params: obj({ machine: str(), thread: str(), call: opt(str()), ask: opt(str()) }),
+    run: async ({ machine, thread, call, ask }, c) => {
+      if (call !== undefined && ask !== undefined) throw new Error('Show a call or a question, not both')
+      const shown = call !== undefined ? reveal(machine, thread, { call }) : ask !== undefined ? reveal(machine, thread, { ask }) : undefined
+      c.select({ machine, thread })
+      await shown
+    },
   }),
   // A space in the main area (extensions', global profiles' and projects' `superego.space`): `kind` with `params`, on
   // `machine` (this computer unless given); a project's, in `project` (its root).
