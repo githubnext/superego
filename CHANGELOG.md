@@ -10,11 +10,11 @@
 - Each machine can have its own lead of a project, and two machines' leads no longer take the project from each other.
 - An empty lead conversation says which machine it's on and names the project's lead on another machine.
 - An empty conversation (a project's lead before it starts) lets you pick its profile, model and thinking beside Attach before your first message. Pick another profile than Lead and it starts as an ordinary thread.
-- An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first.
+- An empty lead conversation suggests up to three ways to start, from the folder's recent work, its open tickets and the project's other leads. Click one to send it, or right-click to edit it first. They're asked only of your Quick model or a light one, and use your other machines' leads only if you turn on Settings → General → Prompt suggestions → Use other machines' leads for openers.
 - A project on several machines lists each machine's lead under it, with what each is doing, and a "Lead" line to start one on a machine that has none. Clicking the project opens the lead you last opened; its word is the most pressing across them.
 - Every project lists all its threads under it, newest first by when they started, so they no longer jump around or fold after three.
 - A machine going offline no longer takes its leads and projects out of the Projects sidebar: they stay, muted, saying "offline".
-- A project with no lead yet says "new".
+- A project with no lead yet says "new"; one whose leads are all on machines that are offline says "workbox · offline".
 - New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project, or to make a separate one.
 - Mentioning a thread with @ shows its profile beside its title, so a project's lead and another thread of the same name are told apart.
 - Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
@@ -29,6 +29,31 @@
 - Right-click a project's heading in the sidebar to edit the settings extensions add (Project settings…).
 - Rename a project or change its icon with Edit project…: right-click it in the Projects sidebar or its heading in Threads.
 - Fix two repositories with the same folder name sharing a worktrees folder: a project's worktrees go under its own.
+- A thread started where the projects list or a repository's `.superego/project.json` can't be read starts anyway, and says why in the thread.
+- An extension's error after setup (a failed new-project hook) shows under it in Settings and in `superego extensions`.
+- Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
+- A profile that extends another keeps the other's panes and tool rows: no more symlinking its files.
+- Hold ⌥ while dropping files on the message box to type their paths instead of attaching them.
+- The sidebar's Archived lists the 50 most recently archived threads, then a link to search them all in ⌘L.
+- Clicking a suggestion sends it right away; right-click one to edit it before sending.
+- Archive a thread from the message box with `/archive`.
+- The pane map in the title bar shows what's in view: drag it to scroll the panes, or click a bar to jump to that pane.
+- Suggestions are sharper: none while the agent is still on it or waiting on something it handles, short answers to what it asked, `$ship` or `$commit` when work isn't landed, and Archive or a scheduled check when those fit. Archive is never offered while a thread has uncommitted or unpushed work.
+- Fix an empty gap between a thread's last message and the message box.
+- Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
+- Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.
+- Fix typing in the thread's prompt scrolling its panes back to the start while the thread is kept in view.
+- Messages from another thread or an extension fold into one line saying whose they are. Click to read the whole message.
+- Fix profiles whose `extends` come back round to one another: the profile is refused, naming the chain.
+- Extensions (API 5.40): orchestrate threads: a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
+- Extensions (API 5.41): projects: `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
+- Extensions (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
+- Extensions (API 5.43): `useThreadAsks` gives another thread's questions and permission requests, to show and answer in a pane.
+- Extensions (API 5.44): `useComposer().send(text)` sends a message through the composer.
+- Extensions (API 5.45): a `profile` setting picks one of the machine's profiles, or none; a daemon half's settings declared as data (`settings`) show in Settings before a thread loads its profile; `<ThreadRef glyph={false}>` leaves out the status glyph.
+- Extensions (API 5.46): projects across machines: `Project.joined`, and a project's default profile is its `profile` setting (`ProfileDefault.project` says which project).
+- Extensions (API 5.47): `threads.list({ mine })` finds a profile's threads before it loads, archived ones too; `profiles.find(cwd, name)` says whether a profile has your half; `threads.send(…, { from })` signs the message for the agent, so send bare words.
+- Extensions (API 5.48): `ProjectIcon` draws a project's icon; `useShell()` is stable, with `showSection(id)` to show another sidebar and `newProject()`; the `project.created` window event (`first` once), and the `section.show` and `project.new` window actions.
 - Extensions can take a still of a web page as the thread's agent may see it (`superego.pages.capture`), a profile's too: off-screen, in the app, under the same site rules.
 - Extensions can send a message with files (`threads.send`'s `attachments`), and what they tell the agent alone (`context`) no longer shows in the message.
 - An action's files are logged by name and size, not their contents.
@@ -38,38 +63,9 @@
 - `useAllProjects({ offline: true })` keeps a machine's projects, as last heard, while it's offline.
 - Extensions can keep a project setting per machine (`projectSetting({ machine: true })`), open an empty conversation whose first message starts a thread (`useShell().draftThread`), and hear a project made in New project (`project.made`).
 - `superego extension test` runs a profile folder you're in that no source lists (a worktree of your profiles), and a profile's dialogs and menus open in its tests.
-- A thread started where the projects list or a repository's `.superego/project.json` can't be read starts anyway, and says why in the thread.
-- An extension's error after setup (a failed new-project hook) shows under it in Settings and in `superego extensions`.
-- Profiles that ship with Superego show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
-- A profile that extends another keeps the other's panes and tool rows: no more symlinking its files.
-- Hold ⌥ while dropping files on the message box to type their paths instead of attaching them.
-- The sidebar's Archived lists the 50 most recently archived threads, then a link to search them all in ⌘L.
-- Clicking a suggestion sends it right away; right-click one to edit it before sending.
-- A profile that extends another keeps the other's panes and tool rows.
-- Messages from another thread or an extension fold into one line saying whose they are.
-- Archive a thread from the message box with `/archive`.
-- The pane map in the title bar shows what's in view: drag it to scroll the panes, or click a bar to jump to that pane.
-- Suggestions are sharper: none while the agent is still on it or waiting on something it handles, short answers to what it asked, `$ship` or `$commit` when work isn't landed, and Archive or a scheduled check when those fit. Archive is never offered while a thread has uncommitted or unpushed work.
-- Fix an empty gap between a thread's last message and the message box.
-- Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
-- Fix a hard line cutting through a thread's text under the phone's top bar: it fades out smoothly as it scrolls under.
-- Fix typing in the thread's prompt scrolling its panes back to the start while the thread is kept in view.
-- Messages from another thread or an extension fold into one line saying whose they are. Click to read the whole message.
-- Extensions can orchestrate threads (API 5.40): a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
-- Make a project of a folder with `superego project add`, and rename it, give it an icon or more folders (`superego project`). A repository with a committed `.superego/project.json` is one wherever it's checked out.
-- Extensions: projects (API 5.41): `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
-- **API note** (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
-- Extensions: `useThreadAsks` (API 5.43) gives another thread's questions and permission requests, to show and answer in a pane.
-- Extensions: `useComposer().send(text)` (API 5.44) sends a message through the composer.
-- Fix profiles whose `extends` come back round to one another: the profile is refused, naming the chain.
-- Extensions (API 5.40): orchestrate threads: a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
-- Extensions (API 5.41): projects: `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
-- Extensions (API 5.42): a profile's `scope` may be `app`, one of Superego's own.
-- Extensions (API 5.43): `useThreadAsks` gives another thread's questions and permission requests, to show and answer in a pane.
-- Extensions (API 5.45): a `profile` setting picks one of the machine's profiles, or none; a daemon half's settings declared as data (`settings`) show in Settings before a thread loads its profile; `<ThreadRef glyph={false}>` leaves out the status glyph.
-- Extensions (API 5.46): projects across machines: `Project.joined`, and a project's default profile is its `profile` setting (`ProfileDefault.project` says which project).
-- Extensions (API 5.47): `threads.list({ mine })` finds a profile's threads before it loads, archived ones too; `profiles.find(cwd, name)` says whether a profile has your half; `threads.send(…, { from })` signs the message for the agent, so send bare words.
-- Extensions (API 5.48): `ProjectIcon` draws a project's icon; `useShell()` is stable, with `showSection(id)` to show another sidebar and `newProject()`; the `project.created` window event (`first` once), and the `section.show` and `project.new` window actions.
+- Extensions (API 5.51): `ThreadInfo.archivedAt` says when a thread was archived, `thread.archived` lists the most recently archived (`limit`, with the `total`), and the `app.navigator` action's `archived` opens ⌘L with archived threads listed.
+- Extensions (API 5.55): a draft's `heading` and `note` say what its screen shows, and the `draft.below` slot draws under its composer, whose `useComposer()` sends the first message.
+- Extensions (API 5.58): `superego.complete({ fallback: false })` runs a quick completion only on the Quick model or a light one, never the thread's own.
 
 ## 0.8.0
 

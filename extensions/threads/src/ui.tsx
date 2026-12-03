@@ -507,7 +507,15 @@ function Archived({ machines, live }: { machines: MachineEntry[]; live: Project[
     })
     return () => { alive = false }
   }, [open, inUse, asked])
-  const searchAll = () => void dispatch('app.navigator', { archived: true }, { source: 'threads' }).catch((error) => console.error(error))
+  // Searching them all failing: said in the list's error line, and logged.
+  const [searchFailed, setSearchFailed] = useState<string>()
+  const searchAll = () => {
+    setSearchFailed(undefined)
+    void dispatch('app.navigator', { archived: true }, { source: 'threads' }).catch((error: unknown) => {
+      console.error('threads: searching the archived threads in the navigator failed', error)
+      setSearchFailed(error instanceof Error ? error.message : String(error))
+    })
+  }
   return (
     <section className={`threads-archived ${open ? 'is-open' : ''}`}>
       <button className="threads-archived__head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -518,6 +526,7 @@ function Archived({ machines, live }: { machines: MachineEntry[]; live: Project[
       {open && failed.map(({ machine, error }) => (
         <div key={machine.id} className="threads__empty threads-archived__error" role="alert">Couldn’t list {machine.label}’s archived threads: {error}</div>
       ))}
+      {open && searchFailed && <div className="threads__empty threads-archived__error" role="alert">Couldn’t search the archived threads: {searchFailed}</div>}
       {open && (archived?.threads.length === 0
         ? !failed.length && <div className="threads__empty">Nothing archived.</div>
         : (
