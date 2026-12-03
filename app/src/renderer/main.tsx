@@ -8,6 +8,7 @@ import files from '@superego/files/ui'
 import git from '@superego/git/ui'
 import github from '@superego/github/ui'
 import images from '@superego/images/ui'
+import studio from '@superego/studio/ui'
 import links from '@superego/links/ui'
 import mermaid from '@superego/mermaid/ui'
 import processes from '@superego/processes/ui'
@@ -26,4 +27,4 @@ import browser from '@superego/browser/ui'
 import worktrees from '@superego/worktrees/ui'
 import app from '../../superego.config.ts'
 
-mountApp(app, { extensions: [threads, projectsSidebar, worktrees, agentUi, claudeAgent, ego, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, suggestions, tasks, terminal, unread, focus, browser] })
+mountApp(app, { extensions: [threads, projectsSidebar, worktrees, agentUi, claudeAgent, ego, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, studio, suggestions, tasks, terminal, unread, focus, browser] })

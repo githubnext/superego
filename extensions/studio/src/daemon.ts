@@ -1,0 +1,538 @@
+// studio, daemon half: a thread's canvas. The canvas (rounds, the agent's cards, frames, the user's marks) is kept with
+// the thread (`superego.state`) and published, scoped by the thread, for the pane to draw. A frame is a picture: a page
+// captured (`superego.pages.capture`, at 2× so it stays sharp zoomed in) or an image generated from a prompt and the
+// frames it's made from (OpenAI's Images API, with the user's key). The agent adds pages (`studio_add`), makes images
+// (`studio_generate`), reads the canvas (`studio_read`) and resolves the user's marks (`studio_resolve`); the pane
+// moves things, marks frames, prompts, and sends the marks to the thread (`threads.send`): the words, a picture with the
+// marks drawn on, and the payload for the agent alone.
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
+import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
+import { defineAction, defineDaemonExtension, type DaemonApi } from '@superego/daemon'
+import { RpcError, type Json } from '@superego/protocol'
+import { addPrompt, arrange, placeItems, removeFrames, spotFor } from './model.ts'
+import {
+  about, CANVAS, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, outbox, PANE,
+  payloadBlock, pending, pictureName, type Canvas, type Frame, type Mark, type Pos, type Quality, type Round, type Scheme, type Shape,
+} from './shared.ts'
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+/** What an image generator is asked: a prompt, the pictures it's made from (PNGs), how many, their size and quality. */
+export type GenerateRequest = { prompt: string; inputs: Buffer[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; key: string }
+/** What it gives back: each image, a PNG. */
+export type Generator = (request: GenerateRequest, signal: AbortSignal) => Promise<Buffer[]>
+
+/** OpenAI's Images API: `generations` from a prompt alone, `edits` with the inputs as its images. */
+export const openai: Generator = async ({ prompt, inputs, n, size, quality, model, key }, signal) => {
+  const sized = `${size.width}x${size.height}`
+  let res: Response
+  if (inputs.length) {
+    const form = new FormData()
+    for (const [k, v] of Object.entries({ model, prompt, n: String(n), size: sized, quality })) form.set(k, v)
+    inputs.forEach((png, i) => form.append('image[]', new Blob([new Uint8Array(png)], { type: 'image/png' }), `input-${i + 1}.png`))
+    res = await fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal })
+  } else {
+    res = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST', signal,
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model, prompt, n, size: sized, quality }),
+    })
+  }
+  const out = await res.json().catch(() => ({})) as { data?: { b64_json?: string }[]; error?: { message?: string } }
+  if (!res.ok || !out.data) throw new Error(out.error?.message ?? `OpenAI answered ${res.status}.`)
+  return out.data.flatMap((d) => d.b64_json ? [Buffer.from(d.b64_json, 'base64')] : [])
+}
+
+/** A PNG's size, from its header. */
+const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
+
+export type StudioOptions = { generate?: Generator }
+
+export function studioExtension(options: StudioOptions = {}) {
+  const generator = options.generate ?? openai
+  return defineDaemonExtension({
+    ...about,
+    settings: [{
+      id: 'studio', title: 'Studio', description: 'Images made on the Studio canvas, by OpenAI.',
+      settings: [
+        { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, OPENAI_API_KEY from your login shell.', type: { type: 'secret' } },
+        { key: MODEL_SETTING, title: 'Image model', type: { type: 'string' }, default: DEFAULT_MODEL },
+      ],
+    }],
+    setup: (superego) => setup(superego, generator),
+  })
+}
+
+export default studioExtension()
+
+function setup(superego: DaemonApi, generator: Generator) {
+  const canvases = superego.state<Canvas>({ publish: { key: CANVAS, empty: EMPTY } })
+  const read = async (thread: string): Promise<Canvas> => (await canvases.get(thread)) ?? EMPTY
+  const edit = (thread: string, change: (canvas: Canvas) => Canvas) => canvases.update(thread, (c) => change(c ?? EMPTY))
+
+  const snapshots = join(superego.dir, 'snapshots')
+  const fileOf = (thread: string, name: string) => join(snapshots, thread, name)
+  const save = async (thread: string, name: string, data: Buffer) => {
+    await mkdir(join(snapshots, thread), { recursive: true })
+    await writeFile(fileOf(thread, name), data)
+  }
+  // A file that's gone already is what removing it wanted.
+  const drop = (thread: string, name: string) => rm(fileOf(thread, name), { force: true })
+
+  const setFrame = (thread: string, id: string, change: (frame: Frame) => Frame) => edit(thread, (canvas) => ({
+    ...canvas, rounds: canvas.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => f.id === id ? change(f) : f) })),
+  }))
+  const settle = ({ capturing: _, ...rest }: Frame): Frame => rest
+
+  // ── Capturing ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Capture a page frame into its snapshot; its error, if it couldn't. */
+  async function captureFrame(thread: string, frame: Frame): Promise<string | undefined> {
+    await setFrame(thread, frame.id, (f) => ({ ...f, capturing: true, error: undefined }))
+    const at = Date.now()
+    const name = `${frame.id}-${at}.png`
+    try {
+      const still = await superego.pages.capture(thread, { url: frame.url, ...frame.viewport, scheme: frame.scheme, scale: 2 })
+      await save(thread, name, Buffer.from(still.data, 'base64'))
+      const before = frameOf(await read(thread), frame.id)?.frame.snapshot
+      await setFrame(thread, frame.id, (f) => ({ ...settle(f), snapshot: name, captured: at, error: undefined }))
+      if (before && before !== name) await drop(thread, before)
+      return undefined
+    } catch (error) {
+      const message = (error as Error).message
+      if (!superego.signal.aborted) await setFrame(thread, frame.id, (f) => ({ ...settle(f), error: message }))
+      return message
+    }
+  }
+
+  // ── Generating ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+  async function keyOf(): Promise<string> {
+    const set = await superego.secrets.get(KEY_SETTING)
+    if (set) return set
+    const login = await superego.loginEnv()
+    const found = ('env' in login ? login.env.OPENAI_API_KEY : undefined) ?? process.env.OPENAI_API_KEY
+    if (found) return found
+    throw new RpcError('failed', 'Studio needs an OpenAI API key to make images: set one in Settings → Studio, or export OPENAI_API_KEY in your shell.')
+  }
+
+  type GenerateSpec = { prompt: string; from: string[]; n: number; size: { width: number; height: number }; quality: Quality; centre?: { x: number; y: number } }
+
+  /** A prompt's round, its images waiting; made in the background. Its round, and a promise of what came of it. */
+  async function generate(thread: string, spec: GenerateSpec): Promise<{ round: Round; done: Promise<string[]> }> {
+    const key = await keyOf()
+    const model = superego.settings.get<string | null>(MODEL_SETTING) || DEFAULT_MODEL
+    let round: Round | undefined
+    let inputs: Buffer[] = []
+    await edit(thread, (canvas) => {
+      for (const id of spec.from) {
+        const found = frameOf(canvas, id)
+        if (!found) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
+        if (!found.frame.snapshot) throw new RpcError('failed', `${id} has no picture yet to make an image from.`)
+      }
+      const a = arrange(canvas)
+      // Without a place asked for: under everything there is.
+      const fallback = spec.centre ?? (a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 })
+      const at = spotFor(a, spec.from, spec.n, spec.size, fallback)
+      const made = addPrompt(canvas, { prompt: spec.prompt, inputs: spec.from, n: spec.n, size: spec.size, model, at })
+      round = made.round
+      return { ...made.canvas, title: canvas.title || 'images' }
+    })
+    const canvas = await read(thread)
+    inputs = await Promise.all(spec.from.map((id) => readFile(fileOf(thread, frameOf(canvas, id)!.frame.snapshot!))))
+    const made = round!
+    const done = (async () => {
+      try {
+        const images = await generator({ prompt: spec.prompt, inputs, n: spec.n, size: spec.size, quality: spec.quality, model, key }, superego.signal)
+        const at = Date.now()
+        await Promise.all(images.slice(0, made.frames.length).map((png, i) => save(thread, `${made.frames[i]!.id}-${at}.png`, png)))
+        await edit(thread, (c) => ({
+          ...c,
+          rounds: c.rounds.map((r) => r.id !== made.id ? r : {
+            ...r,
+            frames: r.frames.map((f, i) => {
+              const png = images[i]
+              return png ? { ...settle(f), snapshot: `${f.id}-${at}.png`, captured: at, viewport: pngSize(png) } : { ...settle(f), error: 'Fewer images came back than were asked for.' }
+            }),
+          }),
+        }))
+        return images.length < made.frames.length ? [`${made.frames.length - images.length} of ${made.frames.length} didn't come back`] : []
+      } catch (error) {
+        const message = (error as Error).message
+        if (!superego.signal.aborted) {
+          console.error(`studio: generating in thread ${thread}: ${message}`)
+          await edit(thread, (c) => ({ ...c, rounds: c.rounds.map((r) => r.id !== made.id ? r : { ...r, frames: r.frames.map((f) => ({ ...settle(f), error: message })) }) }))
+        }
+        return [message]
+      }
+    })()
+    return { round: made, done }
+  }
+
+  // ── Adding pages ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+  type FrameSpec = { url: string; label?: string; width?: number; height?: number; scheme?: Scheme }
+  type AddSpec = {
+    title?: string
+    brief?: { ask: string; read?: string }
+    round?: { kind: string; card?: string; from?: string[] }
+    card?: string
+    frames?: FrameSpec[]
+    pick?: { frame: string; as: 'chosen' | 'dropped' | 'none' }[]
+  }
+
+  /** Add what's asked; the frames made, to capture, and what was done, in words. */
+  async function add(thread: string, spec: AddSpec): Promise<{ frames: Frame[]; done: string[] }> {
+    const done: string[] = []
+    let made: Frame[] = []
+    let problem: string | undefined
+    await edit(thread, (canvas) => {
+      const next = { ...canvas, rounds: [...canvas.rounds] }
+      const ids = new Set(next.rounds.flatMap((r) => r.frames.map((f) => f.id)))
+      for (const f of spec.round?.from ?? []) if (!ids.has(f)) { problem = `No frame ${f} to build on (frames: ${[...ids].join(', ') || 'none'}).`; return canvas }
+      for (const p of spec.pick ?? []) if (!ids.has(p.frame)) { problem = `No frame ${p.frame} to pick.`; return canvas }
+      if (spec.title) { next.title = spec.title; done.push(`titled it “${spec.title}”`) }
+      if (spec.brief) {
+        const old = next.rounds.find((r) => r.n === 0)
+        const brief: Round = {
+          id: 'brief', n: 0, kind: 'The ask', at: old?.at ?? Date.now(), ask: spec.brief.ask,
+          cards: spec.brief.read ? [{ id: 'brief-1', text: spec.brief.read }] : old?.cards ?? [], frames: old?.frames ?? [],
+          ...(old?.askPos ? { askPos: old.askPos } : {}),
+        }
+        next.rounds = [brief, ...next.rounds.filter((r) => r.n !== 0)]
+        done.push(old ? 'changed the brief' : 'added the brief')
+      }
+      if (spec.round) {
+        const n = lastRound(next) + 1
+        next.rounds.push({
+          id: `r${n}`, n, kind: spec.round.kind, at: Date.now(), cards: [], frames: [],
+          ...(spec.round.from?.length ? { from: spec.round.from } : {}),
+        })
+        done.push(`added round ${n} (${spec.round.kind})`)
+      }
+      const card = spec.round?.card ?? spec.card
+      const target = next.rounds.at(-1)
+      if ((card || spec.frames?.length) && !target) { problem = 'Start with a brief or a round.'; return canvas }
+      if (target && card) {
+        const i = next.rounds.length - 1
+        next.rounds[i] = { ...target, cards: [...target.cards, { id: `${target.id}-${target.cards.length + 1}`, text: card }] }
+        done.push(`added a card to ${target.n ? `round ${target.n}` : 'the brief'}`)
+      }
+      if (target && spec.frames?.length) {
+        const i = next.rounds.length - 1
+        const round = next.rounds[i]!
+        made = spec.frames.map((f, k): Frame => {
+          const letter = LETTERS[(round.frames.length + k) % LETTERS.length]!
+          return {
+            id: `${round.id === 'brief' ? 'b' : round.id}${letter.toLowerCase()}`, letter, label: f.label ?? '', url: f.url,
+            viewport: { width: f.width ?? DEFAULT_VIEWPORT.width, height: f.height ?? DEFAULT_VIEWPORT.height },
+            scheme: f.scheme ?? 'light', capturing: true,
+          }
+        })
+        next.rounds[i] = { ...round, frames: [...round.frames, ...made] }
+        done.push(`added ${made.length} frame${made.length === 1 ? '' : 's'} to ${round.n ? `round ${round.n}` : 'the brief'}: ${made.map((f) => f.id).join(', ')}`)
+      }
+      if (spec.pick?.length) {
+        const picks = new Map(spec.pick.map((p) => [p.frame, p.as]))
+        next.rounds = next.rounds.map((r) => ({
+          ...r,
+          frames: r.frames.map((f) => {
+            const as = picks.get(f.id)
+            if (!as) return f
+            const { pick: _, ...rest } = f
+            return as === 'none' ? rest : { ...rest, pick: as }
+          }),
+        }))
+        done.push(spec.pick.map((p) => `${p.frame} ${p.as === 'none' ? 'unpicked' : p.as}`).join(', '))
+      }
+      return next
+    })
+    if (problem) throw new Error(problem)
+    return { frames: made, done }
+  }
+
+  /** Open the thread's canvas beside it, unless it's open already. */
+  async function show(thread: string) {
+    const info = await superego.threads.get(thread)
+    if (info.panes?.some((p) => p.kind === PANE)) return
+    await superego.dispatch('pane.open', { thread, kind: PANE }).catch((error: Error) => console.error(`studio: opening the canvas: ${error.message}`))
+  }
+
+  // ── Sending marks ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Send the pending marks: the words, the picture the pane drew (if it could), and the payload for the agent alone. */
+  async function send(thread: string, picture: { name: string; mimeType: string; data: string } | undefined) {
+    const canvas = await read(thread)
+    const box = outbox(canvas, { picture: Boolean(picture) })
+    if (!box) throw new RpcError('invalid_params', 'Nothing to send: mark a frame first.')
+    const round = lastRound(canvas)
+    await superego.threads.send(thread, box.text, {
+      context: payloadBlock(box),
+      ...(picture ? { attachments: [{ ...picture, name: pictureName(round) }] } : {}),
+    })
+    const sent = new Set(box.marks)
+    await edit(thread, (c) => ({ ...c, marks: c.marks.map((m) => sent.has(m.id) && m.status === 'pending' ? { ...m, status: 'sent', sentIn: round } : m) }))
+    return { sent: box.marks.length }
+  }
+
+  // ── The pane's reads and actions ─────────────────────────────────────────────────────────────────────────────────
+
+  const thread = str({ minLength: 1 })
+  const shape = union([
+    obj({ kind: lit('ellipse'), x: num(), y: num(), w: num(), h: num() }),
+    obj({ kind: lit('pen'), points: arr(arr(num(), { minItems: 2, maxItems: 2 }), { minItems: 1, maxItems: 2000 }) }),
+    obj({ kind: lit('note'), x: num(), y: num() }),
+  ])
+  const quality = oneOf(['low', 'medium', 'high'] as const)
+
+  superego.method('studio.snapshot', async ({ thread, frame }: { thread: string; frame: string }) => {
+    const found = frameOf(await read(thread), frame)
+    if (!found?.frame.snapshot) throw new RpcError('not_found', `No picture of ${frame} yet.`)
+    const data = await readFile(fileOf(thread, found.frame.snapshot)).catch(() => undefined)
+    if (!data) throw new RpcError('not_found', `${frame}'s picture is gone: capture or make it again.`)
+    return { data: data.toString('base64'), mimeType: 'image/png' }
+  }, { params: obj({ thread, frame: str() }) })
+
+  superego.method('studio.outbox', async ({ thread, picture }: { thread: string; picture?: boolean }) => {
+    const box = outbox(await read(thread), { picture: picture ?? true })
+    return (box ?? null) as Json
+  }, { params: obj({ thread, picture: opt(union([lit(true), lit(false)])) }) })
+
+  superego.action(defineAction({
+    id: 'studio.mark', title: 'Mark a frame', expose: ['ui', 'cli'], params: obj({ thread, frame: str(), shape, text: opt(str()) }),
+    async run({ thread, frame, shape, text }) {
+      let id = ''
+      await edit(thread, (canvas) => {
+        if (!frameOf(canvas, frame)) throw new RpcError('not_found', `No frame ${frame}.`)
+        id = `m${canvas.seq + 1}`
+        const mark: Mark = { id, frame, shape: shape as Shape, status: 'pending', at: Date.now(), ...(text?.trim() ? { text: text.trim() } : {}) }
+        return { ...canvas, seq: canvas.seq + 1, marks: [...canvas.marks, mark] }
+      })
+      return { id }
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.editMark', title: 'Change a mark', expose: ['ui', 'cli'], params: obj({ thread, mark: str(), text: opt(str()), shape: opt(shape) }),
+    async run({ thread, mark, text, shape }) {
+      await edit(thread, (canvas) => ({
+        ...canvas,
+        marks: canvas.marks.map((m) => {
+          if (m.id !== mark) return m
+          const { text: _, ...rest } = m
+          const said = text === undefined ? m.text : text.trim()
+          return { ...rest, ...(shape ? { shape: shape as Shape } : {}), ...(said ? { text: said } : {}) }
+        }),
+      }))
+      return null
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.unmark', title: 'Remove a mark', expose: ['ui', 'cli'], params: obj({ thread, mark: str() }),
+    async run({ thread, mark }) {
+      await edit(thread, (canvas) => ({ ...canvas, marks: canvas.marks.filter((m) => m.id !== mark || m.status !== 'pending') }))
+      return null
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.place', title: 'Move things on the canvas', expose: ['ui', 'cli'],
+    params: obj({ thread, items: arr(obj({ key: str(), x: num(), y: num(), w: num({ exclusiveMinimum: 0 }) }), { minItems: 1, maxItems: 500 }) }),
+    async run({ thread, items }) {
+      await edit(thread, (canvas) => placeItems(canvas, new Map(items.map((i) => [i.key, { x: i.x, y: i.y, w: i.w } satisfies Pos]))))
+      return null
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.remove', title: 'Take frames off the canvas', expose: ['ui', 'cli'], params: obj({ thread, frames: arr(str(), { minItems: 1 }) }),
+    async run({ thread, frames }) {
+      let files: string[] = []
+      await edit(thread, (canvas) => {
+        files = frames.flatMap((id) => frameOf(canvas, id)?.frame.snapshot ?? [])
+        return removeFrames(canvas, frames)
+      })
+      await Promise.all(files.map((f) => drop(thread, f)))
+      return null
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.generate', title: 'Make images from a prompt', expose: ['ui', 'cli'],
+    params: obj({
+      thread, prompt: str({ minLength: 1 }), from: opt(arr(str())), n: opt(int({ minimum: 1, maximum: 4 })),
+      width: opt(int()), height: opt(int()), quality: opt(quality), centre: opt(obj({ x: num(), y: num() })),
+    }),
+    async run({ thread, prompt, from, n, width, height, quality, centre }) {
+      const { round } = await generate(thread, {
+        prompt, from: from ?? [], n: n ?? 1, quality: quality ?? 'low',
+        size: { width: width ?? IMAGE_SIZES[0].width, height: height ?? IMAGE_SIZES[0].height }, ...(centre ? { centre } : {}),
+      })
+      return { round: round.id, frames: round.frames.map((f) => f.id) }
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.send', title: 'Send notes to the thread', description: "Send the canvas's pending notes to its thread, as one message.", expose: ['ui', 'cli'],
+    // The picture: the marked frames with their marks drawn on, as the pane drew it (a PNG).
+    params: obj({ thread, attachments: opt(arr(obj({ name: str(), mimeType: lit('image/png'), data: str({ minLength: 1 }) }), { maxItems: 1 })) }),
+    run: ({ thread, attachments }) => send(thread, attachments?.[0]),
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.recapture', title: 'Capture a frame again', expose: ['ui', 'cli'], params: obj({ thread, frame: str() }),
+    async run({ thread, frame }) {
+      const found = frameOf(await read(thread), frame)
+      if (!found) throw new RpcError('not_found', `No frame ${frame}.`)
+      if (found.frame.kind === 'image') throw new RpcError('invalid_params', `${frame} is a generated image, not a page.`)
+      const error = await captureFrame(thread, found.frame)
+      if (error) throw new RpcError('failed', error)
+      return null
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'studio.open', title: 'Show the Studio canvas', expose: ['ui', 'cli'], thread: true, params: obj({ thread: opt(str()) }),
+    async run({ thread }) {
+      if (!thread) throw new RpcError('invalid_params', 'Say which thread (--thread).')
+      await show(thread)
+      return null
+    },
+  }))
+
+  // ── The agent ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  const threadOf = (api: { conversationId: number }) => superego.threads.of(api.conversationId as never)!
+  const text = (value: string, details?: Json) => ({ output: [{ type: 'text' as const, text: value }], ...(details ? { details } : {}) })
+
+  superego.agent(defineExtension({
+    name: 'studio',
+    tools: [
+      defineTool({
+        name: 'studio_add',
+        description: "Add to this thread's Studio canvas (opened beside the thread if it isn't): the brief, a new round, the agent's card, frames of web pages, and which frames go on. Each frame is a page (a dev server's URL with a variant in it, say), captured now into a picture at its viewport; it answers once they're captured, with each frame's id (r2a: round 2's A). Without `round`, a card and frames go on the latest round.",
+        parameters: obj({
+          title: opt(str({ description: 'what the canvas is about, a word or two: "deck-proofs"' })),
+          brief: opt(obj({
+            ask: str({ description: "the user's ask, in their words, short: it's drawn as a sticky note" }),
+            read: opt(str({ description: 'your read of it, Markdown: "**My read:** …" and what you will try' })),
+          })),
+          round: opt(obj({
+            kind: str({ description: 'what the round does, a few words: "Directions", "Merge A and B", "In a lane", "Answering marks"' }),
+            card: opt(str({ description: 'your card for it, Markdown: "**My read:** …", "**Questions**" and a list, "**Done:** …"' })),
+            from: opt(arr(str(), { description: "the frames it builds on, by id; default: the round before's chosen frames" })),
+          })),
+          card: opt(str({ description: 'a card for the latest round, Markdown, when not starting one' })),
+          frames: opt(arr(obj({
+            url: str({ description: 'the page: http://localhost:5173/deck?v=r1a' }),
+            label: opt(str({ description: 'what this direction is, a few words: "Dense rows"' })),
+            width: opt(int({ minimum: 200, maximum: 3000, description: 'viewport width (1280)' })),
+            height: opt(int({ minimum: 200, maximum: 3000, description: 'viewport height (800)' })),
+            scheme: opt(union([lit('light'), lit('dark')])),
+          }), { maxItems: 8 })),
+          pick: opt(arr(obj({
+            frame: str({ description: 'a frame id' }),
+            as: union([lit('chosen'), lit('dropped'), lit('none')], { description: 'chosen: carried on; dropped: let go; none: neither' }),
+          }))),
+        }),
+        async execute(args, api) {
+          const id = threadOf(api)
+          const { frames, done } = await add(id, args)
+          void show(id)
+          if (frames.length) api.output(`capturing ${frames.map((f) => f.url).join(', ')}…\n`)
+          const errors = await Promise.all(frames.map((f) => captureFrame(id, f)))
+          const failed = frames.map((f, i) => errors[i] ? `${f.id} (${f.url}): ${errors[i]}` : undefined).filter(Boolean)
+          const lines = [
+            done.length ? `Done: ${done.join('; ')}.` : 'Nothing to add.',
+            ...(frames.length ? [`Captured ${frames.length - failed.length} of ${frames.length}.`] : []),
+            ...(failed.length ? ['Not captured:', ...failed.map((f) => `- ${f}`)] : []),
+          ]
+          return text(lines.join('\n'), { frames: frames.map((f) => f.id), failed: failed.length })
+        },
+      }),
+      defineTool({
+        name: 'studio_generate',
+        description: "Make images on this thread's Studio canvas from a prompt, and from frames already on it (pages or images, by id) as the pictures to work from: a new round of its own, its images beside what they're made from. It answers once they're made, with their ids.",
+        parameters: obj({
+          prompt: str({ description: 'what to make, or what to change about the frames it starts from' }),
+          from: opt(arr(str(), { description: 'frames to make it from, by id: r2a' })),
+          n: opt(int({ minimum: 1, maximum: 4, description: 'how many images (1)' })),
+          shape: opt(oneOf(['square', 'landscape', 'portrait'] as const, { description: 'square (1024²), landscape (1536×1024) or portrait (1024×1536)' })),
+          quality: opt(quality),
+        }),
+        async execute({ prompt, from, n, shape, quality }, api) {
+          const id = threadOf(api)
+          const size = IMAGE_SIZES[shape === 'landscape' ? 1 : shape === 'portrait' ? 2 : 0]
+          const { round, done } = await generate(id, { prompt, from: from ?? [], n: n ?? 1, size, quality: quality ?? 'medium' })
+          void show(id)
+          api.output(`making ${round.frames.length} image${round.frames.length === 1 ? '' : 's'}…\n`)
+          const problems = await done
+          const ids = round.frames.map((f) => f.id).join(', ')
+          if (problems.length && problems.length >= round.frames.length) throw new Error(`Couldn't make them: ${problems.join('; ')}`)
+          return text([`Made round ${round.n}: ${ids}.`, ...problems.map((p) => `Problem: ${p}`)].join('\n'), { round: round.id, frames: round.frames.map((f) => f.id) })
+        },
+      }),
+      defineTool({
+        name: 'studio_resolve',
+        description: "Resolve one of the user's marks on the canvas, with a short note shown with it: \"Round 5 takes this on.\", \"Kept as is: …\". Resolve each mark they sent once you've answered it.",
+        parameters: obj({
+          mark: str({ description: 'its id: m3' }),
+          note: str({ description: 'a line, what became of it' }),
+        }),
+        async execute({ mark, note }, api) {
+          const id = threadOf(api)
+          let found: Mark | undefined
+          await edit(id, (canvas) => {
+            found = canvas.marks.find((m) => m.id === mark)
+            if (!found) return canvas
+            return { ...canvas, marks: canvas.marks.map((m) => m.id === mark ? { ...m, status: 'resolved', note: note.trim() } : m) }
+          })
+          if (!found) throw new Error(`No mark ${mark}. studio_read lists them.`)
+          return text(`Resolved ${mark}.`)
+        },
+      }),
+      defineTool({
+        name: 'studio_read',
+        description: "This thread's Studio canvas as it stands: each round, its cards and frames (a page's id, label, URL and capture; an image's prompt and what it was made from), and the user's marks (id, where, what they say, sent or resolved).",
+        parameters: obj({}),
+        async execute(_args, api) {
+          return text(describeCanvas(await read(threadOf(api))))
+        },
+      }),
+    ],
+    sections: [section('studio', () => [
+      'Studio is a canvas beside the thread (pane kind "studio"): the brief, then rounds of frames, each a picture: a live page captured, or an image made from a prompt. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
+      'When you explore visual directions on a running page (a dev server), put each round on it with studio_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. To make or change images, use studio_generate, from frames on the canvas where it builds on them. Answer sent marks in a new round, and studio_resolve each mark.',
+    ].join(' '))],
+  }))
+}
+
+/** The canvas in words, for the agent. */
+export function describeCanvas(canvas: Canvas): string {
+  if (!canvas.rounds.length) return 'The canvas is empty. Start it with studio_add (a brief, then a round with frames of pages) or studio_generate (images from a prompt).'
+  const out: string[] = [`Canvas: ${canvas.title || '(untitled)'}`]
+  for (const round of canvas.rounds) {
+    out.push('', round.n ? `Round ${round.n}: ${round.kind}` : 'Brief')
+    if (round.ask) out.push(`Ask: ${round.ask}`)
+    if (round.from?.length) out.push(`Builds on: ${round.from.join(', ')}`)
+    for (const card of round.cards) out.push(`Card: ${card.text.replace(/\n+/g, ' / ')}`)
+    for (const f of round.frames) {
+      const making = f.kind === 'image' ? 'making' : 'capturing'
+      const state = f.capturing ? making : f.error ? `${f.kind === 'image' ? 'not made' : 'not captured'}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'
+      const what = f.kind === 'image'
+        ? `image ${JSON.stringify(f.prompt ?? '')}${f.inputs?.length ? ` from ${f.inputs.join(', ')}` : ''} ${f.viewport.width}x${f.viewport.height}`
+        : `${JSON.stringify(f.label)} ${f.url} ${f.viewport.width}x${f.viewport.height} ${f.scheme}`
+      out.push(`- ${f.id} ${f.letter} ${what}, ${state}${f.pick ? `, ${f.pick}` : ''}`)
+    }
+  }
+  if (canvas.marks.length) {
+    out.push('', 'Marks:')
+    for (const m of canvas.marks) out.push(`- ${m.id} [${m.status}] ${describeMark(canvas, m)}${m.note ? ` → ${m.note}` : ''}`)
+  }
+  const waiting = pending(canvas).length
+  if (waiting) out.push('', `${waiting} not sent yet.`)
+  return out.join('\n')
+}

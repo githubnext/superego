@@ -1,0 +1,252 @@
+// What Studio is, for both halves (spread into each), the canvas's shape, and the words the agent reads: the text of a
+// send and its payload are made here, so the dialog's preview and the message sent are the same.
+import type { ExtensionAbout } from '@superego/protocol'
+
+/** A thread's canvas, kept with the thread (`superego.state`) and published as a live value scoped by its id. */
+export const CANVAS = 'studio.canvas'
+/** The pane: the thread's iteration canvas. */
+export const PANE = 'studio'
+
+export const about = {
+  name: 'studio', version: '1.0.0', api: '^5', title: 'Studio', group: 'beside',
+  description: 'A canvas beside the thread: frames of pages and generated images to mark up, prompt from and send to the agent.',
+  panes: { [PANE]: "the thread's Studio canvas: the brief, the agent's rounds of frames (captured pages and generated images), and the user's notes on them; no params" },
+} satisfies ExtensionAbout
+
+/** Its settings: the image model, and the OpenAI key it's asked with (else OPENAI_API_KEY from the user's login shell). */
+export const KEY_SETTING = 'studio.openai-key'
+export const MODEL_SETTING = 'studio.image-model'
+export const DEFAULT_MODEL = 'gpt-image-2'
+
+/** The shapes a prompt's images come in, as OpenAI's Images API takes them. */
+export const IMAGE_SIZES = [
+  { label: 'Square', width: 1024, height: 1024 },
+  { label: 'Landscape', width: 1536, height: 1024 },
+  { label: 'Portrait', width: 1024, height: 1536 },
+] as const
+export type Quality = 'low' | 'medium' | 'high'
+
+/** Where a frame's page is laid out when it's captured, and its colour scheme. */
+export type Viewport = { width: number; height: number }
+export type Scheme = 'light' | 'dark'
+
+/** Where something was put by hand on the canvas, in world units: its top left and width (a frame keeps its aspect). */
+export type Pos = { x: number; y: number; w: number }
+
+export type Frame = {
+  /** `r1a`: its round's number and its letter. */
+  id: string
+  letter: string
+  label: string
+  /** A page's address, captured into its snapshot; '' for a generated image. */
+  url: string
+  /** A page's viewport; a generated image's size in pixels. */
+  viewport: Viewport
+  /** 'image': generated from `prompt` (and `inputs`), not captured. Default 'page'. */
+  kind?: 'page' | 'image'
+  /** A generated image's prompt, the frames it was made from (ids), and the model that made it. */
+  prompt?: string
+  inputs?: string[]
+  model?: string
+  /** Where it was put by hand; without one, the round's row places it. */
+  pos?: Pos
+  scheme: Scheme
+  /** The snapshot's file (in the extension's folder), once captured. */
+  snapshot?: string
+  /** When it was captured (ms). */
+  captured?: number
+  /** Capturing now. */
+  capturing?: boolean
+  /** Why it couldn't be captured. */
+  error?: string
+  /** The round after picked it to go on with, or dropped it. */
+  pick?: 'chosen' | 'dropped'
+}
+
+/** The agent's card in a round: "My read: …", "Questions", "Done: …", as Markdown. */
+export type Card = { id: string; text: string; pos?: Pos }
+
+export type Round = {
+  /** `brief`, or `r1`, `r2`… */
+  id: string
+  /** 0 for the brief. */
+  n: number
+  /** "Directions", "Merge A and B", "In a lane"; the brief's is "The ask". */
+  kind: string
+  at: number
+  /** The brief's: what the user asked, as a sticky note. */
+  ask?: string
+  cards: Card[]
+  frames: Frame[]
+  /** The frames it builds on (ids); none: the round before's chosen frames, else its card. */
+  from?: string[]
+  /** Where the brief's sticky note was put by hand. */
+  askPos?: Pos
+}
+
+/** Where a mark is: in fractions of its frame (0–1 inside it; a note beside a frame goes past). */
+export type Ellipse = { kind: 'ellipse'; x: number; y: number; w: number; h: number }
+export type Pen = { kind: 'pen'; points: [number, number][] }
+export type Note = { kind: 'note'; x: number; y: number }
+export type Shape = Ellipse | Pen | Note
+
+export type Mark = {
+  id: string
+  frame: string
+  shape: Shape
+  text?: string
+  /** pending until sent; sent until the agent resolves it. */
+  status: 'pending' | 'sent' | 'resolved'
+  at: number
+  /** The round the canvas was at when it was sent. */
+  sentIn?: number
+  /** The agent's note as it resolved it: "Round 5 takes this on." */
+  note?: string
+}
+
+export type Canvas = {
+  /** What the canvas is about, in a word or two: "deck-proofs". */
+  title: string
+  rounds: Round[]
+  marks: Mark[]
+  /** For mark ids. */
+  seq: number
+}
+
+export const EMPTY: Canvas = { title: '', rounds: [], marks: [], seq: 0 }
+
+export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 }
+
+// ── Finding things ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export function frameOf(canvas: Canvas, id: string): { round: Round; frame: Frame } | undefined {
+  for (const round of canvas.rounds) {
+    const frame = round.frames.find((f) => f.id === id)
+    if (frame) return { round, frame }
+  }
+  return undefined
+}
+
+export const lastRound = (canvas: Canvas) => canvas.rounds.reduce((n, r) => Math.max(n, r.n), 0)
+export const pending = (canvas: Canvas) => canvas.marks.filter((m) => m.status === 'pending')
+
+/** A frame named for people: its label, else its letter and round. */
+export const frameName = (round: Round, frame: Frame) =>
+  frame.label || (frame.prompt ? short(frame.prompt) : `${frame.letter} of round ${round.n}`)
+const short = (text: string, most = 60) => text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text
+
+// ── What a send says ────────────────────────────────────────────────────────────────────────────────────────────────
+
+const pct = (f: number) => `${Math.round(f * 100)}%`
+const quote = (text: string) => `“${text.trim()}”`
+const inside = (x: number, y: number) => x >= 0 && x <= 1 && y >= 0 && y <= 1
+
+/** The middle of what a mark covers, in its frame's fractions. */
+export function centreOf(shape: Shape): [number, number] {
+  if (shape.kind === 'note') return [shape.x, shape.y]
+  if (shape.kind === 'ellipse') return [shape.x + shape.w / 2, shape.y + shape.h / 2]
+  const xs = shape.points.map((p) => p[0])
+  const ys = shape.points.map((p) => p[1])
+  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+}
+
+/** One mark as a line: where it is and what it says. */
+export function describeMark(canvas: Canvas, mark: Mark): string {
+  const found = frameOf(canvas, mark.frame)
+  const name = found ? `“${frameName(found.round, found.frame)}”` : mark.frame
+  const where = found ? ` (round ${found.round.n})` : ''
+  const { shape } = mark
+  const said = mark.text?.trim() ? `: ${quote(mark.text)}` : ''
+  if (shape.kind === 'note') {
+    return inside(shape.x, shape.y)
+      ? `On ${name}${where}, ${pct(shape.x)} across and ${pct(shape.y)} down${said}`
+      : `Note near ${name}${where}${said}`
+  }
+  if (shape.kind === 'ellipse') {
+    const span = (a: number, b: number) => `${pct(Math.max(0, a))}–${pct(Math.min(1, b))}`
+    return `Circled on ${name}${where}, ${span(shape.x, shape.x + shape.w)} across and ${span(shape.y, shape.y + shape.h)} down${said}`
+  }
+  const [x, y] = centreOf(shape)
+  return `Drew on ${name}${where}, around ${pct(x)} across and ${pct(y)} down${said}`
+}
+
+/** The picture a send attaches: its file name. */
+export const pictureName = (round: number) => `marks-round-${round}.png`
+
+export type Outbox = {
+  /** The marks it sends, in order. */
+  marks: string[]
+  /** The message, as the agent reads it (without the payload). */
+  text: string
+  payload: Payload
+}
+
+/** Where a frame's picture came from: a page captured, or an image made from a prompt (and the frames it was made from). */
+export type Source =
+  | { url: string; viewport: string; scheme: Scheme; captured?: string }
+  | { image: { prompt: string; inputs: string[]; size: string; model?: string } }
+
+export const sourceOf = (frame: Frame): Source => frame.kind === 'image'
+  ? { image: { prompt: frame.prompt ?? '', inputs: frame.inputs ?? [], size: `${frame.viewport.width}x${frame.viewport.height}`, ...(frame.model ? { model: frame.model } : {}) } }
+  : {
+    url: frame.url, viewport: `${frame.viewport.width}x${frame.viewport.height}`, scheme: frame.scheme,
+    ...(frame.captured ? { captured: new Date(frame.captured).toISOString() } : {}),
+  }
+
+export type Payload = {
+  canvas: string
+  round: number
+  marks: {
+    id: string
+    kind: Shape['kind']
+    on: { id: string; name: string; round: number; source: Source } | { id: string }
+    at: { x: number; y: number }
+    shape: Shape
+    text?: string
+  }[]
+}
+
+/** What sending the pending marks says, or undefined when there are none. `picture`: whether one goes with it. */
+export function outbox(canvas: Canvas, { picture }: { picture: boolean }): Outbox | undefined {
+  const marks = pending(canvas)
+  if (!marks.length) return undefined
+  const round = lastRound(canvas)
+  const title = canvas.title || 'the canvas'
+  const lines = marks.map((m, i) => `${i + 1}. ${describeMark(canvas, m)}`)
+  const text = [
+    `${marks.length} new mark${marks.length === 1 ? '' : 's'} on ${title}, round ${round}:`,
+    '',
+    ...lines,
+    '',
+    'Where each marked frame came from (a page\'s URL and viewport, or an image\'s prompt and inputs) is in the payload.',
+    ...(picture ? [`Attached: ${pictureName(round)}: each marked frame with its marks drawn on.`] : []),
+    'Answer in a new round (studio_add for pages, studio_generate for images), and resolve each mark with studio_resolve.',
+  ].join('\n')
+  const payload: Payload = {
+    canvas: title,
+    round,
+    marks: marks.map((m) => {
+      const found = frameOf(canvas, m.frame)
+      const [x, y] = centreOf(m.shape)
+      return {
+        id: m.id,
+        kind: m.shape.kind,
+        on: found
+          ? {
+            id: found.frame.id, name: frameName(found.round, found.frame), round: found.round.n,
+            source: sourceOf(found.frame),
+          }
+          : { id: m.frame },
+        at: { x: round2(x), y: round2(y) },
+        shape: m.shape,
+        ...(m.text?.trim() ? { text: m.text.trim() } : {}),
+      }
+    }),
+  }
+  return { marks: marks.map((m) => m.id), text, payload }
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** The payload as the agent alone is told it, after the words (`threads.send`'s `context`). */
+export const payloadBlock = (box: Outbox) => `Payload:\n\`\`\`json studio-payload\n${JSON.stringify(box.payload, null, 2)}\n\`\`\``

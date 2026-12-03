@@ -22,6 +22,7 @@
     "@superego/git": "workspace:*",
     "@superego/github": "workspace:*",
     "@superego/images": "workspace:*",
+    "@superego/studio": "workspace:*",
     "@superego/links": "workspace:*",
     "@superego/mcp-servers": "workspace:*",
     "@superego/mentions": "workspace:*",

@@ -1,0 +1,42 @@
+// Where things go on the canvas: rows for what wasn't put by hand, positions kept for what was, a prompt's images beside
+// what they're made from and past anything in their way, and the lines between: one curve, or a trunk into a junction
+// with an elbow down into each.
+import { expect, it } from 'vitest'
+import { addPrompt, arrange, edgesOf, keyOf, placeItems, removeFrames, spotFor } from '../src/model.ts'
+import { EMPTY, type Canvas, type Frame } from '../src/shared.ts'
+
+const page = (id: string): Frame => ({ id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1280, height: 800 }, scheme: 'light' })
+const canvas: Canvas = {
+  ...EMPTY, title: 't',
+  rounds: [{ id: 'r1', n: 1, kind: 'Directions', at: 0, cards: [{ id: 'r1-1', text: 'Read' }], frames: [page('r1a'), page('r1b')] }],
+}
+
+it('lays out a round in a row, and keeps what was put by hand', () => {
+  const a = arrange(canvas)
+  const [card, r1a, r1b] = a.items
+  expect(card).toMatchObject({ kind: 'card', rect: { x: 0, w: 300 } })
+  expect(r1a!.rect).toEqual({ x: 356, y: 66, w: 400, h: 250 })
+  expect(r1b!.rect.x).toBe(r1a!.rect.x + 400 + 56)
+  expect(a.heads.map((h) => h.round.id)).toEqual(['r1'])
+
+  const moved = arrange(placeItems(canvas, new Map([[keyOf.frame('r1b'), { x: 2000, y: 10, w: 200 }]])))
+  expect(moved.byKey.get('f:r1b')!.rect).toEqual({ x: 2000, y: 10, w: 200, h: 125 })
+})
+
+it("puts a prompt's images right of what they're made from, past what's in the way, and joins them with a junction", () => {
+  const a = arrange(canvas)
+  const at = spotFor(a, ['r1a'], 2, { width: 1024, height: 1024 }, { x: 0, y: 0 })
+  // Right of r1a would land on r1b: past it.
+  expect(at.x).toBe(a.byKey.get('f:r1b')!.rect.x + 400 + 56)
+  const { canvas: next, round } = addPrompt(canvas, { prompt: 'Sketch', inputs: ['r1a'], n: 2, size: { width: 1024, height: 1024 }, model: 'm', at })
+  expect(round).toMatchObject({ id: 'r2', kind: 'Prompt', from: ['r1a'], frames: [{ id: 'r2a', capturing: true, pos: { w: 360 } }, { id: 'r2b' }] })
+  const b = arrange(next)
+  const edges = edgesOf(next, (id) => b.byKey.get(keyOf.frame(id))?.rect)
+  // A trunk from r1a, the junction's dot, and an elbow into each image.
+  expect(edges).toHaveLength(4)
+  expect(edges.filter((e) => e.dot)).toHaveLength(1)
+  expect(edges.every((e) => e.ids.join() === 'r1a,r2a,r2b')).toBe(true)
+
+  const gone = removeFrames(next, ['r2a', 'r2b'])
+  expect(gone.rounds.map((r) => r.id)).toEqual(['r1'])
+})
