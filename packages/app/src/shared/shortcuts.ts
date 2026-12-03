@@ -87,6 +87,16 @@ export function yields(keys: string, taken: ReadonlySet<string>): boolean {
 }
 
 /**
+ * A view's own keys in a field of its (the picker's ⌃N, the navigator's ⌃J), by shortcut: what each does, for those bound
+ * here. Off macOS, a ⌃ one on a key the window's shortcuts claim (`taken`, `claimed`) isn't (`yields`: mod wins), so
+ * the window's runs; its hint goes with it. One that's bound is the field's alone: the window leaves a key press its
+ * focus took (preventDefault) be.
+ */
+export function fieldKeys<T>(keys: Readonly<Record<string, T>>, taken: ReadonlySet<string>): Map<string, T> {
+  return new Map(Object.entries(keys).filter(([k]) => !yields(k, taken)).map(([k, does]) => [normalize(k), does]))
+}
+
+/**
  * Every action's shortcut, by its id: the user's, else its own (none for an action without one). An action's own ⌃
  * shortcut that lands, off macOS, on another's `mod` one (`ctrl+i` and `mod+i`) gives way to it (`yields`); one the user
  * chose never does (a clash, `conflicts`).

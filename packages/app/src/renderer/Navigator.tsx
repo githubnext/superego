@@ -1,6 +1,7 @@
 // The navigator (⌘L), after Fut's: every project, its threads, and their panes, as one tree to go anywhere from
 // anywhere; pinned threads first, as the sidebar lists them. Typing searches the whole path ("superego login diff"); without a query the tree is browsable: ← to the parent,
-// → to the first child. ⌃P, ⌃T and ⌃G show only projects, threads or panes (again: everything). Enter goes there.
+// → to the first child; ⌃J ⌃K ⌃D ⌃U move as ↓ ↑ page down and up do. ⌃P, ⌃T and ⌃G show only projects, threads or
+// panes (again: everything). Enter goes there. Off macOS, one the window's shortcuts have (Ctrl+K) is theirs (NAVIGATOR_KEYS).
 // ⌥A adds the archived threads, after the rest (asked of each machine the first time, for as long as it's open); each
 // opening starts without them, as getting about is the live work, unless it's opened for them (`app.navigator`'s
 // `archived`: the sidebar's link to search all the archived).
@@ -14,7 +15,7 @@ import { useMachines, useSelection, useProjects } from './state.tsx'
 import { showProject } from './actions.tsx'
 import type { Project } from './projects.ts'
 import { focusColumn } from './focus.ts'
-import { keyLabel, useClaimedKeys, yields } from './keys.ts'
+import { fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
 
 type Kind = 'project' | 'thread' | 'pane'
 type Row = {
@@ -44,32 +45,43 @@ type Row = {
   go(): void
 }
 
-/** A kind the navigator can list alone: its chip, and its ⌃ key (`ctrl+p`) where it has one. */
+/**
+ * What one of the navigator's own keys does: moves the lit row `by` (as ↓↑ and page down and up do), lists one kind
+ * (`only`; again: all), all of them again, or the archived threads too.
+ */
+export type NavigatorKey = { by: number } | { only: Kind } | 'all' | 'archived'
+
+/**
+ * The navigator's own ⌃ keys in its field: ⌃J/⌃K and ⌃D/⌃U move one and ten, a filter's one kind, ⌃A all. Bound where
+ * the window's shortcuts leave them (`fieldKeys`: off macOS, Ctrl+K is the palette's).
+ */
+export const NAVIGATOR_KEYS: Readonly<Record<string, NavigatorKey>> = {
+  'ctrl+j': { by: 1 }, 'ctrl+k': { by: -1 }, 'ctrl+d': { by: 10 }, 'ctrl+u': { by: -10 },
+  'ctrl+p': { only: 'project' }, 'ctrl+t': { only: 'thread' }, 'ctrl+g': { only: 'pane' }, 'ctrl+a': 'all',
+}
+
+/** A kind the navigator can list alone: its chip, and its key (`NAVIGATOR_KEYS`) where it has one. */
 export type Filter = { kind: Kind; label: string; keys?: string }
-const FILTERS: { kind: Kind; label: string; keys: string }[] = [
-  { kind: 'project', label: 'Projects', keys: 'ctrl+p' }, { kind: 'thread', label: 'Threads', keys: 'ctrl+t' }, { kind: 'pane', label: 'Panes', keys: 'ctrl+g' },
-]
+const FILTERS: Filter[] = [{ kind: 'project', label: 'Projects' }, { kind: 'thread', label: 'Threads' }, { kind: 'pane', label: 'Panes' }]
+
+/** The navigator's filters, each with its key where it's bound (`taken`, as `navigatorKey`); its chip stays. */
+export function navigatorFilters(taken: ReadonlySet<string>): Filter[] {
+  const bound = [...fieldKeys(NAVIGATOR_KEYS, taken)]
+  return FILTERS.map((filter) => {
+    const keys = bound.find(([, does]) => typeof does === 'object' && 'only' in does && does.only === filter.kind)?.[0]
+    return keys ? { ...filter, keys } : filter
+  })
+}
 
 /**
- * The navigator's filters, each with its ⌃ key: off macOS, one the window's shortcuts claim (`taken`, `claimed`) has none
- * (`yields`: mod wins). Its chip stays.
+ * What a key in the navigator's field does beyond ↑↓, page up and down: one of its own (`NAVIGATOR_KEYS`), unless the
+ * window's shortcuts claim it (`taken`, `claimed`: mod wins), or ⌥A, the archived threads too.
  */
-export const navigatorFilters = (taken: ReadonlySet<string>): Filter[] =>
-  FILTERS.map(({ keys, ...filter }) => yields(keys, taken) ? filter : { ...filter, keys })
-
-/**
- * What a key in the navigator's field does to which rows it lists: a filter's ⌃ key one kind (again: all; `filters`, its
- * own), ⌃A all, ⌥A archived too.
- */
-export function navigatorToggle(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, filters: readonly Filter[]):
-  { only: Kind } | 'all' | 'archived' | undefined {
+export function navigatorKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, taken: ReadonlySet<string>): NavigatorKey | undefined {
   // By the key's place: ⌥ changes what it types (å).
   if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'KeyA') return 'archived'
-  if (!event.ctrlKey || event.metaKey || event.altKey) return undefined
-  const filter = filters.find((f) => f.keys === `ctrl+${event.key}`)
-  if (filter) return { only: filter.kind }
-  if (event.key === 'a') return 'all'
-  return undefined
+  const pressed = shortcutOf(event)
+  return pressed ? fieldKeys(NAVIGATOR_KEYS, taken).get(pressed) : undefined
 }
 
 export function Navigator({ archived: archivedAtFirst = false, onClose }: { archived?: boolean; onClose(): void }) {
@@ -175,19 +187,17 @@ export function Navigator({ archived: archivedAtFirst = false, onClose }: { arch
   const move = (to: number) => setActive(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: KeyboardEvent) => {
     const row = shown[active]
-    const ctrl = event.ctrlKey && !event.metaKey && !event.altKey
-    if (event.key === 'ArrowDown' || (ctrl && event.key === 'j')) { event.preventDefault(); move(active + 1) }
-    else if (event.key === 'ArrowUp' || (ctrl && event.key === 'k')) { event.preventDefault(); move(active - 1) }
-    else if (event.key === 'PageDown' || (ctrl && event.key === 'd')) { event.preventDefault(); move(active + 10) }
-    else if (event.key === 'PageUp' || (ctrl && event.key === 'u')) { event.preventDefault(); move(active - 10) }
+    const does = navigatorKey(event, claimed)
+    const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : event.key === 'PageDown' ? 10 : event.key === 'PageUp' ? -10
+      : typeof does === 'object' && 'by' in does ? does.by : 0
+    if (by) { event.preventDefault(); move(active + by) }
     else if (event.key === 'Home' && !query) { event.preventDefault(); move(0) }
     else if (event.key === 'End' && !query) { event.preventDefault(); move(shown.length - 1) }
-    else if (navigatorToggle(event, filters)) {
+    else if (does) {
       event.preventDefault()
-      const toggle = navigatorToggle(event, filters)!
-      if (toggle === 'archived') setWithArchived((was) => !was)
-      else if (toggle === 'all') { setOnly(undefined); setQuery('') }
-      else filterTo(toggle.only)
+      if (does === 'archived') setWithArchived((was) => !was)
+      else if (does === 'all') { setOnly(undefined); setQuery('') }
+      else if ('only' in does) filterTo(does.only)
     }
     else if (browsing && event.key === 'ArrowLeft' && row) {
       event.preventDefault()

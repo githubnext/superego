@@ -1,11 +1,11 @@
 // A picker: a dialog with a box to type in and a list under it that narrows as you type, for going to or running one
-// thing (the palette, quick open, links). ↑↓ (or ⌃P/⌃N) move, ⏎ picks, ⌘⏎ picks it beside, esc closes. With `digits`,
+// thing (the palette, quick open, links). ↑↓ (or ⌃P/⌃N, where the window's shortcuts leave them: PICKER_KEYS) move, ⏎ picks, ⌘⏎ picks it beside, esc closes. With `digits`,
 // ⌃1–⌃9 pick the first nine (⌃⌘ beside), each showing its key. Browsing (nothing typed), items in a group of their own
 // run under its name; searching, they're one list, best first. On Base UI's Autocomplete: the box is a combobox and
 // the lit row its active descendant, so a screen reader follows along.
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { autoFocusOnOpen, BaseUI, Dialog } from '@superego/ui'
-import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
+import { choiceDigit, choiceKeys, fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
 
 /** An item as a line of the list: a glyph before it, its title, more after it, and its key. */
 export type PickerRow = { key: string; title: ReactNode; glyph?: ReactNode; detail?: ReactNode; keys?: string; className?: string }
@@ -40,19 +40,24 @@ export type PickerProps<T> = {
 /** A key pressed in the box, as far as the picker cares. */
 export type PickerKey = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
 
+/** The picker's own ⌃ keys, ↓ and ↑ by another name: bound where the window's shortcuts leave them (`fieldKeys`). */
+export const PICKER_KEYS = { 'ctrl+n': 'ArrowDown', 'ctrl+p': 'ArrowUp' } as const
+
 /**
- * What a key does beyond the Autocomplete's own (↑↓ move, ⏎ picks the lit row): ⌃N/⌃P move as ↓/↑ do (`as`), ⌘⏎
- * picks the lit row beside (`lit`), and with `digits` the choice keys pick by place: ⌃1–⌃9 (⌃⌘ beside) on macOS,
- * Alt+1–9 (Ctrl+Alt beside) elsewhere (`choiceKeys`).
+ * What a key does beyond the Autocomplete's own (↑↓ move, ⏎ picks the lit row): ⌃N/⌃P move as ↓/↑ do (`as`), unless
+ * the window's shortcuts claim them (`taken`: off macOS, Ctrl+N is mod+N); ⌘⏎ picks the lit row beside (`lit`), and
+ * with `digits` the choice keys pick by place: ⌃1–⌃9 (⌃⌘ beside) on macOS, Alt+1–9 (Ctrl+Alt beside) elsewhere
+ * (`choiceKeys`).
  */
-export function pickerKey(event: PickerKey, { digits = false }: { digits?: boolean } = {}):
+export function pickerKey(event: PickerKey, { digits = false, taken }: { digits?: boolean; taken: ReadonlySet<string> }):
   { as: 'ArrowDown' | 'ArrowUp' } | { lit: true; beside: true } | { pick: number; beside: boolean } | undefined {
   if (digits) {
     const here = choiceDigit(event), beside = choiceDigit(event, { beside: true })
     if (here ?? beside) return { pick: (here ?? beside)! - 1, beside: beside !== undefined }
   }
-  if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'n') return { as: 'ArrowDown' }
-  if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'p') return { as: 'ArrowUp' }
+  const pressed = shortcutOf(event)
+  const as = pressed && fieldKeys(PICKER_KEYS, taken).get(pressed)
+  if (as) return { as }
   if (event.metaKey && event.key === 'Enter') return { lit: true, beside: true }
   return undefined
 }
@@ -66,8 +71,9 @@ export function Picker<T>({ label, placeholder, className = '', items, filter, r
   const shown = useMemo(() => runs.flatMap((run) => run.items), [runs])
   // The row lit, as the Autocomplete has it (it keeps the index itself): for ⌘⏎, which it leaves to us.
   const lit = useRef<T | undefined>(undefined)
+  const taken = useClaimedKeys()
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    const does = pickerKey(event, { digits })
+    const does = pickerKey(event, { digits, taken })
     if (!does) return
     event.preventDefault()
     // ⌃N/⌃P are ↓/↑ by another name: pressed as those, the Autocomplete moves (and stops at the ends) as it does for them.

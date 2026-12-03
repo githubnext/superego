@@ -201,6 +201,35 @@ it('adds the archived threads to ⌘L on ⌥A, after the rest, and opens one pic
   expect(options().some((o) => o.includes('old reconcile'))).toBe(false)
 })
 
+it('takes a key in ⌘L once: the field’s own there, the window’s where its mod shortcut has the key (off macOS)', async () => {
+  for (const title of ['one', 'two', 'three']) await daemon.thread(undefined, { title })
+  ui = await mountUi({ window: true, machines: [daemon] })
+  const mac = navigator.platform.startsWith('Mac')
+  const lit = () => $$('.navigator [role=option]').findIndex((li) => li.classList.contains('is-active'))
+  const keyed = (id: string) => ui.registry.router.router.log().filter((e) => e.id === id && e.source === 'keys').length
+  await ui.key('mod+l')
+  await ui.until(() => lit() === 0, 'the navigator')
+  // ⌃J moves: no mod shortcut has J.
+  await ui.key('ctrl+j')
+  expect(lit()).toBe(1)
+  // ⌃D moves ten (to the last), and isn't the window's ⌃D (scroll down) too: what has the focus took it.
+  await ui.key('ctrl+d')
+  expect(lit()).toBe($$('.navigator [role=option]').length - 1)
+  expect(keyed('scroll.down')).toBe(0)
+  if (mac) {
+    // ⌃K is the navigator's; ⌘K the palette.
+    await ui.key('ctrl+k')
+    expect(lit()).toBe($$('.navigator [role=option]').length - 2)
+    expect(keyed('app.palette')).toBe(0)
+  } else {
+    // Ctrl+K is mod+K, the palette's: the navigator doesn't move on it.
+    const before = lit()
+    await ui.key('ctrl+k')
+    await ui.until(() => keyed('app.palette') === 1, 'the palette from Ctrl+K')
+    expect($('.navigator') ? lit() : before).toBe(before)
+  }
+})
+
 it('groups ⌘K by what its commands act on while browsing, one list searched', async () => {
   const thread = await daemon.thread(undefined, { title: 'grouped' })
   ui = await mountUi({ window: true, extensions: [notes], machines: [daemon], select: { thread: thread.id } })

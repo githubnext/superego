@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bindings, choiceDigit, choiceKeys, claimed, conflicts, keyLabel, normalize, safe, shortcutOf, yields } from '../src/shared/shortcuts.ts'
+import { bindings, choiceDigit, choiceKeys, claimed, conflicts, fieldKeys, keyLabel, normalize, safe, shortcutOf, yields } from '../src/shared/shortcuts.ts'
+import { PICKER_KEYS } from '../src/renderer/picker.tsx'
+import { NAVIGATOR_KEYS } from '../src/renderer/Navigator.tsx'
 
 const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
   ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods })
@@ -95,9 +97,27 @@ describe('keymaps', () => {
 
   // Off macOS ⌃ is the command key: an action's own ⌃I (focus the prompt) and another's ⌘I land on one key, Ctrl+I.
   const both = [{ id: 'details', keys: 'mod+i' }, { id: 'prompt', keys: 'ctrl+i' }, { id: 'down', keys: 'ctrl+d' }]
+  // The window's mod shortcuts on the keys of a field's own ⌃ ones (the picker's, the navigator's): Ctrl+N is New
+  // thread off macOS, Ctrl+K the palette, and a mod+J the user chose.
+  const windowKeys = [{ id: 'new', keys: 'mod+n' }, { id: 'open', keys: 'mod+p' }, { id: 'palette', keys: 'mod+k' }, { id: 'unread', keys: 'mod+u' }, ...both]
+  const fields: Record<string, Readonly<Record<string, unknown>>> = { picker: PICKER_KEYS, navigator: NAVIGATOR_KEYS }
   it.each(['MacIntel', 'Win32', 'Linux x86_64'])('binds no two shortcuts to one key on %s', (platform) => {
     vi.stubGlobal('navigator', { platform })
     expect(conflicts(bindings(both, undefined))).toEqual(new Map())
+    // Nor a field's own key to one the window's shortcuts claim: there, the window's runs (mod wins).
+    const keymap = { mine: 'mod+j' }
+    const actions = [...windowKeys, { id: 'mine' }]
+    const taken = claimed(actions, keymap)
+    for (const [field, keys] of Object.entries(fields)) {
+      const own = [...fieldKeys(keys, taken).keys()]
+      expect(own.filter((k) => taken.has(k)), field).toEqual([])
+    }
+    // On macOS a field keeps all its ⌃ keys; elsewhere it gives way where mod has one.
+    if (platform === 'MacIntel') expect([...fieldKeys(NAVIGATOR_KEYS, taken).keys()]).toHaveLength(Object.keys(NAVIGATOR_KEYS).length)
+    else {
+      expect([...fieldKeys(PICKER_KEYS, taken).keys()]).toEqual([])
+      expect([...fieldKeys(NAVIGATOR_KEYS, taken).keys()]).toEqual(['mod+d', 'mod+t', 'mod+g', 'mod+a'])
+    }
   })
 
   it('gives an action’s own ⌃ shortcut way to a mod one off macOS, and only there', () => {

@@ -1,39 +1,55 @@
-// The Picker's keys beyond the Autocomplete's own (↑↓, ⏎): ⌃N/⌃P, ⌘⏎ and ⌃1–⌃9; its runs by group; the navigator's toggles.
+// The Picker's keys beyond the Autocomplete's own (↑↓, ⏎): ⌃N/⌃P, ⌘⏎ and ⌃1–⌃9; its runs by group; the navigator's keys.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { pickerKey, pickerRuns, type PickerKey } from '../src/renderer/picker.tsx'
-import { navigatorFilters, navigatorToggle } from '../src/renderer/Navigator.tsx'
+import { navigatorFilters, navigatorKey } from '../src/renderer/Navigator.tsx'
 
 const key = (key: string, more: Partial<PickerKey> = {}): PickerKey => ({ key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more })
 const digit = (n: number, more: Partial<PickerKey> = {}) => key(String(n), { code: `Digit${n}`, ctrlKey: true, ...more })
 
+const none = new Set<string>()
+
 describe('picker keys', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  const does = (event: PickerKey, taken = none) => pickerKey(event, { taken })
+
   it('moves with ⌃N/⌃P as with ↓/↑, leaving those to the Autocomplete', () => {
-    expect(pickerKey(key('n', { ctrlKey: true }))).toEqual({ as: 'ArrowDown' })
-    expect(pickerKey(key('p', { ctrlKey: true }))).toEqual({ as: 'ArrowUp' })
-    expect(pickerKey(key('n'))).toBeUndefined()
-    expect(pickerKey(key('n', { ctrlKey: true, metaKey: true }))).toBeUndefined()
-    expect(pickerKey(key('ArrowDown'))).toBeUndefined()
+    vi.stubGlobal('navigator', { platform: 'MacIntel' })
+    expect(does(key('n', { ctrlKey: true }))).toEqual({ as: 'ArrowDown' })
+    expect(does(key('p', { ctrlKey: true }))).toEqual({ as: 'ArrowUp' })
+    expect(does(key('n'))).toBeUndefined()
+    expect(does(key('n', { ctrlKey: true, metaKey: true }))).toBeUndefined()
+    expect(does(key('ArrowDown'))).toBeUndefined()
+    // The window's ⌘N and ⌘P are other keys here.
+    expect(does(key('n', { ctrlKey: true }), new Set(['mod+n', 'mod+p']))).toEqual({ as: 'ArrowDown' })
+  })
+
+  it('leaves Ctrl+N/Ctrl+P to the window\'s shortcuts off macOS, where they\'re mod+N and mod+P', () => {
+    vi.stubGlobal('navigator', { platform: 'Linux x86_64' })
+    expect(does(key('n', { ctrlKey: true }), new Set(['mod+n', 'mod+p']))).toBeUndefined()
+    expect(does(key('p', { ctrlKey: true }), new Set(['mod+n', 'mod+p']))).toBeUndefined()
+    // Where nothing claims them, they move.
+    expect(does(key('n', { ctrlKey: true }), new Set(['mod+p']))).toEqual({ as: 'ArrowDown' })
   })
 
   it('picks the lit row beside with ⌘⏎, leaving ⏎ to the Autocomplete', () => {
-    expect(pickerKey(key('Enter', { metaKey: true }))).toEqual({ lit: true, beside: true })
-    expect(pickerKey(key('Enter'))).toBeUndefined()
+    vi.stubGlobal('navigator', { platform: 'MacIntel' })
+    expect(does(key('Enter', { metaKey: true }))).toEqual({ lit: true, beside: true })
+    expect(does(key('Enter'))).toBeUndefined()
   })
 
-  afterEach(() => { vi.unstubAllGlobals() })
   it('picks by ⌃1–⌃9 (⌃⌘ beside) only with digits on macOS, by the key and not what it types', () => {
     vi.stubGlobal('navigator', { platform: 'MacIntel' })
-    expect(pickerKey(digit(3), { digits: true })).toEqual({ pick: 2, beside: false })
-    expect(pickerKey({ ...digit(1, { metaKey: true }), key: '¡' }, { digits: true })).toEqual({ pick: 0, beside: true })
-    expect(pickerKey(digit(3, { altKey: true }), { digits: true })).toBeUndefined()
-    expect(pickerKey(digit(3))).toBeUndefined()
+    expect(pickerKey(digit(3), { digits: true, taken: none })).toEqual({ pick: 2, beside: false })
+    expect(pickerKey({ ...digit(1, { metaKey: true }), key: '¡' }, { digits: true, taken: none })).toEqual({ pick: 0, beside: true })
+    expect(pickerKey(digit(3, { altKey: true }), { digits: true, taken: none })).toBeUndefined()
+    expect(pickerKey(digit(3), { taken: none })).toBeUndefined()
   })
   it('picks by Alt+1–9 (Ctrl+Alt beside) elsewhere, Ctrl+1–9 being the window\'s', () => {
     vi.stubGlobal('navigator', { platform: 'Win32' })
     const alt = (n: number, more: Partial<PickerKey> = {}) => key(String(n), { code: `Digit${n}`, altKey: true, ...more })
-    expect(pickerKey(alt(3), { digits: true })).toEqual({ pick: 2, beside: false })
-    expect(pickerKey(alt(1, { ctrlKey: true }), { digits: true })).toEqual({ pick: 0, beside: true })
-    expect(pickerKey(digit(3), { digits: true })).toBeUndefined()
+    expect(pickerKey(alt(3), { digits: true, taken: none })).toEqual({ pick: 2, beside: false })
+    expect(pickerKey(alt(1, { ctrlKey: true }), { digits: true, taken: none })).toEqual({ pick: 0, beside: true })
+    expect(pickerKey(digit(3), { digits: true, taken: none })).toBeUndefined()
   })
 })
 
@@ -48,26 +64,37 @@ describe('picker runs', () => {
 
 describe('navigator keys', () => {
   afterEach(() => { vi.unstubAllGlobals() })
-  const press = (key: string, more: Partial<Parameters<typeof navigatorToggle>[0]> = {}, taken: string[] = []) =>
-    navigatorToggle({ key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more }, navigatorFilters(new Set(taken)))
+  const press = (key: string, more: Partial<Parameters<typeof navigatorKey>[0]> = {}, taken: string[] = []) =>
+    navigatorKey({ key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more }, new Set(taken))
   it('flips the archived threads on ⌥A, by the key and not what it types', () => {
     expect(press('å', { code: 'KeyA', altKey: true })).toBe('archived')
     expect(press('a', { code: 'KeyA', altKey: true, metaKey: true })).toBeUndefined()
     expect(press('a', { code: 'KeyA' })).toBeUndefined()
   })
   it('shows one kind on ⌃P ⌃T ⌃G, everything on ⌃A', () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel' })
     expect(press('p', { ctrlKey: true })).toEqual({ only: 'project' })
     expect(press('t', { ctrlKey: true })).toEqual({ only: 'thread' })
     expect(press('g', { ctrlKey: true })).toEqual({ only: 'pane' })
     expect(press('a', { code: 'KeyA', ctrlKey: true })).toBe('all')
     expect(press('t', { ctrlKey: true, metaKey: true })).toBeUndefined()
   })
+  it('moves on ⌃J ⌃K ⌃D ⌃U', () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel' })
+    expect(['j', 'k', 'd', 'u'].map((k) => press(k, { ctrlKey: true }, ['mod+k', 'mod+u']))).toEqual([{ by: 1 }, { by: -1 }, { by: 10 }, { by: -10 }])
+    expect(press('j')).toBeUndefined()
+  })
   it('lets the window\'s mod shortcuts have their keys off macOS, the chips there without them', () => {
     vi.stubGlobal('navigator', { platform: 'Linux x86_64' })
     expect(press('p', { ctrlKey: true }, ['mod+p'])).toBeUndefined()
     expect(press('g', { ctrlKey: true }, ['mod+p'])).toEqual({ only: 'pane' })
-    expect(navigatorFilters(new Set(['mod+p', 'mod+t'])).map((f) => [f.label, f.keys])).toEqual([['Projects', undefined], ['Threads', undefined], ['Panes', 'ctrl+g']])
+    expect(press('k', { ctrlKey: true }, ['mod+k'])).toBeUndefined()
+    expect(press('u', { ctrlKey: true }, ['mod+u'])).toBeUndefined()
+    expect(press('j', { ctrlKey: true }, ['mod+k'])).toEqual({ by: 1 })
+    expect(press('j', { ctrlKey: true }, ['mod+j'])).toBeUndefined()
+    expect(navigatorFilters(new Set(['mod+p', 'mod+t'])).map((f) => [f.label, f.keys])).toEqual([['Projects', undefined], ['Threads', undefined], ['Panes', 'mod+g']])
     vi.stubGlobal('navigator', { platform: 'MacIntel' })
     expect(press('p', { ctrlKey: true }, ['mod+p'])).toEqual({ only: 'project' })
+    expect(navigatorFilters(new Set(['mod+p'])).map((f) => f.keys)).toEqual(['ctrl+p', 'ctrl+t', 'ctrl+g'])
   })
 })

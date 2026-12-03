@@ -553,7 +553,8 @@ function useAppearance() {
  * (a Browser pane's) that has the keyboard gets key presses before this window could, so the main process takes
  * these ones first and hands them back (`app.key`, see useAppEvents). Answers `runKeys`, which runs the action bound
  * to a shortcut, through the same router the palette and other code dispatch through; with two on one shortcut, the
- * first registered wins (Settings → Hotkeys shows the clash). It says whether one ran.
+ * first registered wins (Settings → Hotkeys shows the clash). It says whether one ran. A key press something in the page
+ * took first (preventDefault: a field's own key) runs none.
  */
 function useKeyRouting() {
   const registry = useRegistry()
@@ -582,6 +583,8 @@ function useKeyRouting() {
   }, [boundKeys])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Taken already by what has the focus (a field's own key, the navigator's ⌃D): handled once, there.
+      if (event.defaultPrevented) return
       const pressed = shortcutOf(event)
       if (pressed && runKeys(pressed)) event.preventDefault()
     }
