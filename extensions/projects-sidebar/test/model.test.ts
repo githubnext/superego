@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '@superego/sdk/testing'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { footOf, outsideWords, projectRows, shownOthers, sidebarSteps, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
+import { footOf, outsideWords, projectRows, sidebarSteps, usedFolders, wordOf, type At, type Source } from '../src/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -45,8 +45,8 @@ it("makes a row a project, across machines, with each machine's lead, their lane
   const [site, app] = rows
   expect(site!.lead?.thread.id).toBe('named')
   expect(site!.lanes.map((l) => l.id)).toEqual(['lane'])
-  // Another Lead thread here that the machine doesn't name isn't its lead.
-  expect(site!.others.map((o) => o.thread.id)).toEqual(['other', 'newer-lead'])
+  // Another Lead thread here that the machine doesn't name isn't its lead. Newest first, by when they started.
+  expect(site!.others.map((o) => o.thread.id)).toEqual(['newer-lead', 'other'])
   expect(site!.open).toBe(true)
   // App: no lead here, workbox's is its lead (with its lane); this computer's Lead thread one of its others.
   expect(app!.machines.map((m) => [m.label, m.path, m.lead?.thread.id])).toEqual([['Mac', '/dev/app', undefined], ['workbox', '/home/me/app', 'box-lead']])
@@ -105,32 +105,26 @@ it('keeps what a machine offline last said, marked: a project only there is offl
   expect(projectRows(first, undefined, 'created').rows.find((r) => r.id === 'site')!.lead?.machine).toBe('mac2')
 })
 
-it('steps through the leads and the open project\'s threads as shown; a lane stands under its lead', () => {
+it("steps through each project's lead and all its threads, newest first; a lane stands under its lead", () => {
   const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 2, { 'mac-daemon': 'site-lead' }), project('app', 'App', 1), project('tuna', 'Tuna', 0, { 'mac-daemon': 'tuna-lead' })], threads: [
     t('site-lead', { in: 'site' }), t('lane', { in: 'site', parent: 'site-lead' }),
-    ...[1, 2, 3, 4, 5].map((n) => t(`other${n}`, { in: 'site', activeAt: 10 - n })),
+    // Started in turn; the oldest last active: the order is when they started, not what they did since.
+    ...[1, 2, 3, 4, 5].map((n) => t(`other${n}`, { in: 'site', createdAt: 10 - n, activeAt: n === 5 ? 99 : 1 })),
     t('app-plain', { in: 'app' }),
     t('tuna-lead', { in: 'tuna' }),
   ] }]
   const ids = (steps: { threads: { thread: string }[]; at?: number }) => [steps.threads.map((s) => s.thread), steps.at]
   const on = (thread: string) => ({ machine: 'local', thread })
   const rows = (selection?: { machine: string; thread: string }) => projectRows(sources, selection, 'created').rows
-  // Nothing open: the leads (App has none: its row opens its lead conversation, not a step); its plain thread isn't shown.
-  expect(ids(sidebarSteps(rows(), undefined, undefined))).toEqual([['site-lead', 'tuna-lead'], undefined])
-  // Site open: its first three others under its lead, or all of them shown.
-  expect(ids(sidebarSteps(rows(on('site-lead')), undefined, on('site-lead')))).toEqual([['site-lead', 'other1', 'other2', 'other3', 'tuna-lead'], undefined])
-  expect(sidebarSteps(rows(on('site-lead')), 'site', on('site-lead')).threads).toHaveLength(7)
-  // One past the first three, selected, shows (and is stepped from) where it is.
-  const fifth = rows(on('other5'))[0]!
-  expect(shownOthers(fifth, false, on('other5')).map((o) => o.thread.id)).toEqual(['other1', 'other2', 'other3', 'other5'])
-  expect(ids(sidebarSteps(rows(on('other5')), undefined, on('other5')))).toEqual([['site-lead', 'other1', 'other2', 'other3', 'other5', 'tuna-lead'], undefined])
+  const all = ['site-lead', 'other1', 'other2', 'other3', 'other4', 'other5', 'app-plain', 'tuna-lead']
+  // Every project's threads, open or not (App has no lead: its row opens its lead conversation, not a step).
+  expect(ids(sidebarSteps(rows(), undefined))).toEqual([all, undefined])
+  expect(ids(sidebarSteps(rows(on('other5')), on('other5')))).toEqual([all, undefined])
   // A lane: under its lead.
-  expect(ids(sidebarSteps(rows(on('lane')), undefined, on('lane')))).toEqual([['site-lead', 'other1', 'other2', 'other3', 'tuna-lead'], 0])
-  // An open project without a lead: its threads, nothing to stand under.
-  expect(ids(sidebarSteps(rows(on('app-plain')), undefined, on('app-plain')))).toEqual([['site-lead', 'app-plain', 'tuna-lead'], undefined])
+  expect(ids(sidebarSteps(rows(on('lane')), on('lane')))).toEqual([all, 0])
 })
 
-it("steps through each machine's lead in an open project on several, never a machine's lead conversation", () => {
+it("steps through each machine's lead of a project on several, never a machine's lead conversation", () => {
   const leads = { 'mac-daemon': 'mac-lead', 'box-daemon': 'box-lead' }
   const sources: Source[] = [
     { machine: local, projects: [project('site', 'Site', 2, leads), project('tuna', 'Tuna', 1, { 'mac-daemon': 'tuna-lead' })], threads: [
@@ -141,17 +135,16 @@ it("steps through each machine's lead in an open project on several, never a mac
     ] },
   ]
   const steps = (selection?: { machine: string; thread: string }, recent = {}) => {
-    const { threads, at } = sidebarSteps(projectRows(sources, selection, 'created', recent).rows, undefined, selection)
+    const { threads, at } = sidebarSteps(projectRows(sources, selection, 'created', recent).rows, selection)
     return [threads.map((s) => `${s.machine}/${s.thread}`), at]
   }
-  // Closed: the one each row shows (last opened, else this computer's).
-  expect(steps()).toEqual([['local/mac-lead', 'local/tuna-lead'], undefined])
-  expect(steps(undefined, { site: { machine: 'box', thread: 'box-lead' } })).toEqual([['box/box-lead', 'local/tuna-lead'], undefined])
-  // Open: each machine's, then its others. Tuna, open, has no lead on workbox: no step for it.
-  expect(steps({ machine: 'local', thread: 'mac-lead' })).toEqual([['local/mac-lead', 'box/box-lead', 'local/side', 'local/tuna-lead'], undefined])
-  expect(steps({ machine: 'local', thread: 'tuna-lead' })).toEqual([['local/mac-lead', 'local/tuna-lead'], undefined])
+  // Each machine's lead, this computer's first, whichever was last opened; then its others. Tuna has no lead on
+  // workbox: no step for its line.
+  const all = ['local/mac-lead', 'box/box-lead', 'local/side', 'local/tuna-lead']
+  expect(steps()).toEqual([all, undefined])
+  expect(steps(undefined, { site: { machine: 'box', thread: 'box-lead' } })).toEqual([all, undefined])
   // A lane of workbox's lead: under that lead.
-  expect(steps({ machine: 'box', thread: 'box-lane' })).toEqual([['local/mac-lead', 'box/box-lead', 'local/side', 'local/tuna-lead'], 1])
+  expect(steps({ machine: 'box', thread: 'box-lane' })).toEqual([all, 1])
 })
 
 it('offers the folders threads outside any project ran in, newest first, once each', () => {

@@ -44,11 +44,11 @@ export type ProjectRow = {
   machines: Seat[]
   /** Its leads, a machine's each, in the machines' order. */
   leads: At[]
-  /** The lead the row shows and opens: the one last opened (`recent`), else the first reachable; none: no lead anywhere. */
+  /** The lead the row opens (and, on one machine, is): the one last opened (`recent`), else the first reachable; none: no lead anywhere. */
   lead?: At
   /** Its leads' lanes: the threads they started. */
   lanes: ThreadInfo[]
-  /** Its other threads (not a lead nor anything under one), most recently active first. */
+  /** Its other threads (not a lead nor anything under one), newest first: in the order they were started, so they don't move. */
   others: At[]
   /** All its threads, on every machine: its leads, their lanes and anything under them, its others. */
   threads: At[]
@@ -95,7 +95,7 @@ const isAt = (selection: Picked | undefined, at: At) => selection?.machine === a
 /**
  * The rows, in a stable order (newest project first, or by name), and the top-level threads outside any project (a
  * thread started by another is counted with it), most recently active first. `recent`: the lead last opened in each
- * project, which its row shows while there's more than one.
+ * project, which its row opens while there's more than one.
  */
 export function projectRows(sources: readonly Source[], selection: Picked | undefined, sort: Sort, recent: Recent = {}): { rows: ProjectRow[]; outside: At[] } {
   const records = new Map<string, { project: Project; on: { project: Project; machine: Source['machine'] }[] }>()
@@ -124,7 +124,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     const lead = leads.find((l) => isAt(last, l)) ?? leads.find((l) => machines.find((m) => m.id === l.machine)?.online) ?? leads[0]
     const under = new Set(machines.flatMap((m) => m.family))
     const lanes = mine.filter(({ machine, thread }) => leads.some((l) => l.machine === machine && l.thread.id === thread.parent)).map(({ thread }) => thread)
-    const others = mine.filter((at) => !under.has(at)).sort((a, b) => b.thread.activeAt - a.thread.activeAt)
+    const others = mine.filter((at) => !under.has(at)).sort((a, b) => b.thread.createdAt - a.thread.createdAt || a.thread.id.localeCompare(b.thread.id))
     return {
       id: project.id, name: project.name, ...(project.icon ? { icon: project.icon } : {}),
       machines, leads, ...(lead ? { lead } : {}), lanes, others, threads: mine,
@@ -141,45 +141,30 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
   return { rows, outside }
 }
 
-/** Whether a row, open, lists a line per machine (it's on more than one): else the row is its lead, as on one machine. */
+/** Whether a row lists a line per machine under it (it's on more than one): else the row is its lead, as on one machine. */
 export const several = (row: ProjectRow) => row.machines.length > 1
 
-/** The other threads an open project shows before "N more". */
-export const OTHERS = 3
+/**
+ * The leads a row lists as threads to go to: on several machines, each machine's (a machine without one has a line
+ * that opens its empty lead conversation, which isn't a thread); else its lead, which the row is.
+ */
+export const shownLeads = (row: ProjectRow): At[] => several(row) ? row.leads : row.lead ? [row.lead] : []
 
 /**
- * The other threads a row shows under it: none while it's closed; open, the first few (`OTHERS`), every one once it's
- * shown `more`, and the selected one wherever it is.
+ * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's leads (a row
+ * or line without one opens its empty lead conversation, which a step never does), then its other threads, every
+ * project's listed. A lane, drawn as part of its lead's line, stands under its lead (`at`).
  */
-export function shownOthers(row: ProjectRow, more: boolean, selection: Picked | undefined): At[] {
-  if (!row.open) return []
-  if (more) return row.others
-  return row.others.filter((other, i) => i < OTHERS || isAt(selection, other))
-}
-
-/**
- * The leads a row lists as threads to go to: open on several machines, each machine's (a machine without one has a line
- * that opens its empty lead conversation, which isn't a thread); else the one it shows.
- */
-export const shownLeads = (row: ProjectRow): At[] => row.open && several(row) ? row.leads : row.lead ? [row.lead] : []
-
-/**
- * What ⌘⇧] and ⌘⇧[ step through, top to bottom as the sidebar shows it (`View.useSteps`): each project's lead, or open
- * on several machines each machine's (a row without one opens its empty lead conversation, which a step never does),
- * and the other threads shown under the open one (`more`: the project showing all of them). A lane, drawn as part of
- * its lead's row, stands under its lead (`at`); another thread of the open project not shown, under its first lead.
- */
-export function sidebarSteps(rows: readonly ProjectRow[], more: string | undefined, selection: Picked | undefined): { threads: Picked[]; at?: number } {
+export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined): { threads: Picked[]; at?: number } {
   const threads: Picked[] = []
   let at: number | undefined
   for (const row of rows) {
     const leads = shownLeads(row)
-    const others = shownOthers(row, more === row.id, selection)
-    if (row.open && leads.length && ![...leads, ...others].some((s) => isAt(selection, s))) {
+    if (row.open && leads.length && !leads.some((lead) => isAt(selection, lead)) && !row.others.some((other) => isAt(selection, other))) {
       const above = leads.findIndex((lead) => row.machines.some((m) => m.lead === lead && m.family.some((f) => isAt(selection, f))))
       at = threads.length + Math.max(0, above)
     }
-    for (const s of [...leads, ...others]) threads.push({ machine: s.machine, thread: s.thread.id })
+    for (const s of [...leads, ...row.others]) threads.push({ machine: s.machine, thread: s.thread.id })
   }
   return at === undefined ? { threads } : { threads, at }
 }

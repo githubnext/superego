@@ -7,9 +7,9 @@
 // A second machine, workbox, made up on its way to the window (as states.mjs makes up its own): Superego there too, with
 // a lead of its own at work and a side thread; Tuna there without a lead; Notebook only there. Shots, light and dark,
 // into $SUPEREGO_SHOWCASE_OUT: `empty` (the sidebar before any project), `open` (the window, Ledger's lead and board),
-// `sidebar` (the sidebar alone: Superego closed, its other lead named), `several` (Superego open: a line per machine's
-// lead), `nolead` (Tuna open: workbox's line offering its lead), `offline` (workbox gone: its lead muted, Notebook
-// greyed), and `threads-after-foot` (the foot pressed: Threads, a thread outside any project opened there).
+// `sidebar` (the sidebar alone: every project's threads under it, Superego's and Tuna's a line per machine),
+// `several` (Superego open), `nolead` (Tuna open: workbox's line offering its lead, shown), `offline` (workbox gone:
+// its lead muted, Notebook greyed), and `threads-after-foot` (the foot pressed: Threads, a thread outside any project opened there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
@@ -154,25 +154,25 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   workbox.state = 'connected'
   const machines = async () => t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
   await machines()
-  await until(`document.querySelector('.psb [data-project="notebook"]') && document.querySelector('.psb [data-project="${projects.superego.id}"] .psb-row__where')?.textContent.includes('workbox')`, "workbox's projects")
+  await until(`document.querySelector('.psb [data-project="notebook"]') && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 2`, "workbox's projects")
   await run(`document.activeElement?.blur()`)
   await t.settled()
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`sidebar-${theme}`, sidebar)
   }
-  // Superego open: a line per machine's lead, then its other threads, workbox's named.
+  // Superego open: its lead here shown; a line per machine's lead, then its other threads, workbox's named.
   await run(`document.querySelector('.psb [data-project="${projects.superego.id}"]').click()`)
-  await until(`document.querySelectorAll('.psb-lead').length === 2`, "Superego's leads")
+  await until(`Boolean(document.querySelector('.psb-lead[data-of="${projects.superego.id}"].is-selected'))`, "Superego's lead here")
   await run(`document.activeElement?.blur()`)
   await t.settled()
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`several-${theme}`, sidebar)
   }
-  // Tuna open: workbox's line offers its lead.
-  await run(`document.querySelector('.psb [data-project="${projects.tuna.id}"]').click()`)
-  await until(`document.querySelector('.psb-lead.is-none')?.textContent.includes('Lead')`, "workbox's Lead line")
+  // Tuna's workbox line pressed: its lead conversation there, the line selected.
+  await run(`document.querySelector('.psb-lead.is-none[data-of="${projects.tuna.id}"]').click()`)
+  await until(`Boolean(document.querySelector('.psb-lead.is-none.is-selected'))`, "workbox's lead conversation")
   await run(`document.activeElement?.blur()`)
   await t.settled()
   for (const theme of ['light', 'dark']) {
@@ -181,7 +181,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   }
   // workbox gone: Superego's lead there muted, Notebook greyed.
   await run(`document.querySelector('.psb [data-project="${projects.superego.id}"]').click()`)
-  await until(`document.querySelectorAll('.psb-lead').length === 2`, "Superego's leads again")
+  await until(`Boolean(document.querySelector('.psb-lead[data-of="${projects.superego.id}"].is-selected'))`, "Superego's lead again")
   workbox.state = 'disconnected'
   await machines()
   await until(`document.querySelector('.psb [data-project="notebook"]')?.classList.contains('is-stale') && document.querySelector('.psb-lead[data-machine="workbox"]')?.textContent.includes('offline')`, 'workbox offline')

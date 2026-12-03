@@ -4,18 +4,18 @@
 // needs you, has news, 3 lanes working, new (no lead anywhere yet), or, quiet, when it was last active. Each machine
 // with a folder of a project may have a lead of it. A row opens the lead you last opened of the project (`recentStore`),
 // else this computer's, with Lead's board beside it; where there's none, an empty lead conversation (a draft on the
-// Lead profile, named after the project) whose first message starts it. Closed, a row on several machines says which
-// other machines have leads (+ workbox); open, it lists a line per machine, this computer first: its lead and that
-// lead's word, or a muted "Lead" opening that machine's empty lead conversation. A project made in this window's New
-// project lands in its draft too. Nothing starts a lead for you. Lanes aren't listed: they're the board's. The open
-// project's other threads sit under it, a step in, three at most and "N more", unread ones as the Threads list has
-// them, another machine's named. A machine the window doesn't reach keeps what was last heard of it: its lead line
-// muted, "offline"; a project only there, greyed, its machine named. + is New project; the foot, kept in view, counts
-// the top-level threads outside any project and their unread, and goes to Threads; while this shows, the Threads rail
-// button's dot marks only those (`useCovers`). ⌘⇧] and ⌘⇧[ go down and up it as shown: the leads (each machine's in the
-// open project), and the open project's threads under it; never a draft. Before any project: what one is, New project,
-// and the folders you've used, each to make a project of. The first project made brings the sidebar up. A row's
-// right-click: Edit project (its name and icon), and Project settings… where extensions declared some.
+// Lead profile, named after the project) whose first message starts it. A project on several machines lists a line per
+// machine under it, this computer first: its lead and that lead's word, or a muted "Lead" opening that machine's empty
+// lead conversation. A project made in this window's New project lands in its draft too. Nothing starts a lead for you.
+// Lanes aren't listed: they're the board's. Every project's other threads sit under it, a step in, all of them, newest
+// first by when they started (so they don't move), unread ones as the Threads list has them, another machine's named.
+// A machine the window doesn't reach keeps what was last heard of it: its lead line muted, "offline"; a project only
+// there, greyed, its machine named. + is New project; the foot, kept in view, counts the top-level threads outside any
+// project and their unread, and goes to Threads; while this shows, the Threads rail button's dot marks only those
+// (`useCovers`). ⌘⇧] and ⌘⇧[ go down and up it as shown: each project's leads, then its threads; never a draft. Before
+// any project: what one is, New project, and the folders you've used, each to make a project of. The first project made
+// brings the sidebar up. A row's right-click: Edit project (its name and icon), and Project settings… where extensions
+// declared some.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   defineUiExtension, ProjectIcon, ProjectSettingsDialog, useAllProjects, useAllThreads, useDispatch, useMachines, useSelection, useShell,
@@ -29,7 +29,7 @@ import {
 import { about, BOARD, BOARD_PANE, LEAD_PROFILE, LEAD_THREAD, LIST } from './shared.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
-  ago, footOf, homely, outsideWords, projectRows, several, shownOthers, sidebarSteps, usedFolders, wordOf, type At, type BoardSays,
+  ago, footOf, homely, outsideWords, projectRows, several, sidebarSteps, usedFolders, wordOf, type At, type BoardSays,
   type Picked, type ProjectRow, type Recent, type Seat, type Sort, type Source, type Tone, type Word,
 } from './model.ts'
 import './styles.css'
@@ -38,19 +38,16 @@ import './styles.css'
 const THREADS = 'threads.list'
 
 /**
- * The order (the ··· menu), for every window; the open project showing all its other threads, not just a few; and the
- * lead last opened in each project (by its id), which its row shows and opens: kept across reloads and shared by this
- * computer's windows, not synced to other devices.
+ * The order (the ··· menu), for every window; and the lead last opened in each project (by its id), which its row
+ * opens: kept across reloads and shared by this computer's windows, not synced to other devices.
  */
 let sortStore: Store<Sort>
-let moreStore: Store<string | null>
 let recentStore: Store<Record<string, Picked>>
 
 export default defineUiExtension({
   ...about,
   setup(superego) {
     sortStore = superego.store<Sort>('sort', 'created', { persist: true, shared: true })
-    moreStore = superego.store<string | null>('more', null)
     recentStore = superego.store<Record<string, Picked>>('recent', {}, { persist: true, shared: true })
     superego.view(LIST, {
       title: 'Projects', icon: FolderSimpleIcon, context: 'window', fits: ['sidebar'], default: 'sidebar',
@@ -106,27 +103,21 @@ function useSources() {
   return { sources, ready }
 }
 
-/**
- * The rows as the sidebar shows them, and which project shows all its other threads (`more`): one source for the list
- * drawn and for what ⌘⇧[ and ⌘⇧] step through. Another project opened, the one showing all of them folds back.
- */
+/** The rows as the sidebar shows them: one source for the list drawn and for what ⌘⇧[ and ⌘⇧] step through. */
 function useRows() {
   const { sources, ready } = useSources()
   const { selection } = useSelection()
   const sort = sortStore.use()
-  const more = moreStore.use() ?? undefined
   const recent: Recent = recentStore.use()
   const { rows, outside } = useMemo(() => projectRows(sources, selection, sort, recent), [sources, selection?.machine, selection?.thread, sort, recent])
-  const open = rows.find((row) => row.open)?.id
-  useEffect(() => { if (more !== undefined && more !== open) moreStore.set(null) }, [open, more])
-  return { sources, ready, rows, outside, more }
+  return { sources, ready, rows, outside }
 }
 
-/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: the leads, and the open project's threads shown. */
+/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: each project's leads and threads. */
 function useSteps(): SidebarSteps {
-  const { rows, more } = useRows()
+  const { rows } = useRows()
   const { selection } = useSelection()
-  return useMemo(() => sidebarSteps(rows, more, selection), [rows, more, selection?.machine, selection?.thread])
+  return useMemo(() => sidebarSteps(rows, selection), [rows, selection?.machine, selection?.thread])
 }
 
 /** The threads whose unread this marks itself, while it shows: every project's (its row's word), not those outside. */
@@ -136,7 +127,7 @@ function useCovers() {
 }
 
 function ProjectsSidebar() {
-  const { sources, ready, rows, outside, more } = useRows()
+  const { sources, ready, rows, outside } = useRows()
   const sort = sortStore.use()
   const [problem, setProblem] = useState<string>()
   const failed = (doing: string) => (error: unknown) => {
@@ -150,7 +141,7 @@ function ProjectsSidebar() {
       {!ready ? null : rows.length === 0 ? <Empty sources={sources} /> : (
         <List className="psb-list">
           {rows.map((row) => (
-            <Row key={row.id} row={row} more={more === row.id} failed={failed} />
+            <Row key={row.id} row={row} failed={failed} />
           ))}
         </List>
       )}
@@ -186,7 +177,7 @@ function Head({ sort, onSort }: { sort: Sort; onSort(sort: Sort): void }) {
   )
 }
 
-type RowProps = { row: ProjectRow; more: boolean; failed(doing: string): (error: unknown) => void }
+type RowProps = { row: ProjectRow; failed(doing: string): (error: unknown) => void }
 
 /** Boards by their lead (`machine/thread`). */
 type Boards = Record<string, BoardSays | null | undefined>
@@ -241,8 +232,8 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
   return <span className={`psb-word psb-word--${word.tone}`}>{shape && <Glyph shape={shape} />}{text}</span>
 }
 
-/** The two lines, and under the open project a line per machine where it's on several, then its other threads. */
-function ProjectLines({ row: given, more, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
+/** The two lines, and under them a line per machine where it's on several, then its other threads. */
+function ProjectLines({ row: given, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
   const { selection, select, draft: drafted } = useSelection()
   const { draftThread } = useShell()
   const dispatch = useDispatch()
@@ -255,7 +246,7 @@ function ProjectLines({ row: given, more, word, boards, failed }: RowProps & { w
     return Boolean(draft && drafted && drafted.machine === draft.machine && drafted.cwd === draft.cwd && drafted.profile === draft.profile)
   })
   const row = drafting ? { ...given, open: true } : given
-  const lines = row.open && several(row)
+  const lines = several(row)
   const lead = row.lead
   const seatOf = (machine: string) => row.machines.find((m) => m.id === machine)
   // Where there's no lead anywhere: this computer's empty lead conversation (the first machine the window reaches).
@@ -274,10 +265,6 @@ function ProjectLines({ row: given, more, word, boards, failed }: RowProps & { w
     if (lead) return openLead(lead)
     if (home) openDraft(home)
   }
-  // Closed, on several machines: the other machines with a lead.
-  const elsewhere = several(row) && !lines ? row.machines.filter((m) => m.lead && m.id !== lead?.machine) : []
-  const others = shownOthers(row, more, selection)
-  const hidden = row.open ? row.others.length - others.length : 0
   return (
     <>
       <RowMenu row={row}>
@@ -287,14 +274,9 @@ function ProjectLines({ row: given, more, word, boards, failed }: RowProps & { w
         onClick={() => void open().catch(failed(`Opening ${row.name}`))}>
         <span className="psb-row__name">
           <span className="psb-row__title">{row.name}</span>
-          {elsewhere.length > 0 && (
-            <em className="psb-row__where" title={`Leads on ${elsewhere.map((m) => m.label).join(', ')} too`}>
-              +{elsewhere.map((m) => <MachineName key={m.id} className="psb-chip" machine={m} />)}
-            </em>
-          )}
         </span>
         <span className="psb-row__line">
-          {lines && row.leads.length > 1
+          {row.leads.length > 1
             ? <span className="psb-row__work">{row.leads.length} leads</span>
             : lead && <span className="psb-row__work">{several(row) && <Chip seat={seatOf(lead.machine)} />}{lead.thread.title}</span>}
           <Said word={word} at={row.activeAt} />
@@ -302,17 +284,17 @@ function ProjectLines({ row: given, more, word, boards, failed }: RowProps & { w
       </ListItem>
       </RowMenu>
       {lines && row.machines.map((seat) => seat.lead
-        ? <LeadLine key={seat.id} seat={seat} lead={seat.lead} board={boards[keyOf(seat.lead)]} selected={lit(seat.lead)}
+        ? <LeadLine key={seat.id} project={row.id} seat={seat} lead={seat.lead} board={boards[keyOf(seat.lead)]} selected={lit(seat.lead)}
             onOpen={() => void openLead(seat.lead!).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))} />
         : (
-          <ListItem key={seat.id} data-machine={seat.id} className={`psb-other psb-lead is-none ${seat.online ? '' : 'is-stale'}`} selected={drafting === seat}
+          <ListItem key={seat.id} data-of={row.id} data-machine={seat.id} className={`psb-other psb-lead is-none ${seat.online ? '' : 'is-stale'}`} selected={drafting === seat}
             title={seat.online ? `Lead ${row.name} on ${seat.label}` : undefined}
             {...(seat.online ? { onClick: () => openDraft(seat) } : {})}
             trailing={seat.online ? undefined : 'offline'}>
             <span className="psb-other__title"><Chip seat={seat} />Lead</span>
           </ListItem>
         ))}
-      {others.map((other) => (
+      {row.others.map((other) => (
         <ListItem key={`${other.machine}/${other.thread.id}`} className={`psb-other ${seatOf(other.machine)?.online === false ? 'is-stale' : ''}`} selected={lit(other)}
           leading={MARKED.has(statusShape(other.thread.status, other.thread.quiet)) ? <StatusGlyph status={other.thread.status} quiet={other.thread.quiet} /> : undefined}
           onClick={() => select({ machine: other.machine, thread: other.thread.id })} trailing={ago(other.thread.activeAt)}>
@@ -321,17 +303,16 @@ function ProjectLines({ row: given, more, word, boards, failed }: RowProps & { w
           </span>
         </ListItem>
       ))}
-      {hidden > 0 && <ListItem className="psb-other psb-more" onClick={() => moreStore.set(row.id)}>{hidden} more</ListItem>}
     </>
   )
 }
 
 /** A machine's lead, a line of its open project's: its machine, its title and its word; offline, muted. */
-function LeadLine({ seat, lead, board, selected, onOpen }: { seat: Seat; lead: At; board: BoardSays | null | undefined; selected: boolean; onOpen(): void }) {
+function LeadLine({ project, seat, lead, board, selected, onOpen }: { project: string; seat: Seat; lead: At; board: BoardSays | null | undefined; selected: boolean; onOpen(): void }) {
   const { selection } = useSelection()
   const word = wordOf({ leads: [lead], threads: seat.family }, [board], selection)
   return (
-    <ListItem data-machine={seat.id} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'}`} selected={selected} onClick={onOpen}
+    <ListItem data-of={project} data-machine={seat.id} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'}`} selected={selected} onClick={onOpen}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">offline</span>}>
       <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}><Chip seat={seat} />{lead.thread.title}</span>
     </ListItem>

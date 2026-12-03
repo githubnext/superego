@@ -44,7 +44,6 @@
 .psb-other__title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .psb-other__title.is-unread { font-weight: 600; color: var(--superego-text); }
 .psb-other .superego-list-item__trailing { font-size: var(--superego-text-xs); color: var(--superego-faint); }
-.psb .psb-more { color: var(--superego-faint); font-size: var(--superego-text-xs); }
 .psb-other + .psb-row { margin-top: 4px; }
 /* An open project's line per machine: its lead, in the text's colour, its word at the end; a machine without one, a
    muted "Lead" that starts it; a machine offline, muted, saying so. */

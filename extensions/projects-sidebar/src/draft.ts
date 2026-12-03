@@ -5,10 +5,17 @@
 import type { Project, ThreadInfo } from '@superego/protocol'
 import { LEAD_PROFILE, LEAD_THREAD } from './shared.ts'
 
-/** A machine as the window has it: its id, label and its daemon's id (`machine.id`), as projects name machines. */
-type Machine = { id: string; label: string; machine?: { id: string } | undefined }
+/** A machine as the window has it: its id, label and its daemon (`machine`: its id, as projects name machines, and hostname). */
+type Machine = { id: string; label: string; machine?: { id: string; hostname?: string } | undefined }
 
-/** A lead of the project on another machine: that machine's label, and the lead's title. */
+/**
+ * A machine by a name another machine's screen can say: this computer by its hostname (less `.local`), as the window
+ * labels it "This computer", which read on workbox's draft would mean workbox; another by its label.
+ */
+export const machineName = (m: Machine) =>
+  m.id === 'local' && m.machine?.hostname ? m.machine.hostname.replace(/\.(local|localdomain|lan|home)$/i, '') : m.label
+
+/** A lead of the project on another machine: that machine's name (`machineName`), and the lead's title. */
 export type OtherLead = { label: string; title: string }
 
 /**
@@ -20,7 +27,7 @@ export function otherLeads(project: Pick<Project, 'machineSettings'>, machine: s
     if (m.id === machine || !m.machine) return []
     const named = project.machineSettings?.[m.machine.id]?.[LEAD_THREAD]
     const lead = typeof named === 'string' ? threads[m.id]?.find((t) => t.id === named) : undefined
-    return lead ? [{ label: m.label, title: lead.title }] : []
+    return lead ? [{ label: machineName(m), title: lead.title }] : []
   })
 }
 
