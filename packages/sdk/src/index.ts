@@ -12,6 +12,7 @@ export * from '@superego/daemon/sdk'
 export { defineDaemonExtension, defineAction, type DaemonExtension, type DaemonApi } from '@superego/daemon/sdk'
 import type { ProfileSpec as CoreProfileSpec } from '@superego/daemon/sdk'
 import type { ProfileServers } from '@superego/mcp-servers/shared'
+import type { ProfileSuggestions } from '@superego/suggestions/profile'
 /**
  * The worktrees extension's: a thread's worktree as its fact says (`ThreadInfo.facts.worktrees`), and as it stands
  * (`superego.call('worktrees.status', { thread })`: `WorktreeStatus`, or null for a thread without one).
@@ -29,6 +30,13 @@ export type ProfileSpec = CoreProfileSpec & {
    * of servers by name: `['linear', { docs: { command: 'node', args: ['docs.js'] } }]`. With `extends`, both profiles'.
    */
   mcpServers?: ProfileServers
+  /**
+   * The suggestions extension's: its threads' prompt suggestions. `false`, none; else which of the composer's commands
+   * they may be (`commands: { archive: false }`: never `/archive`; each allowed unless set false), and `guidance`, a
+   * line or two on what kind of thread it is, for the model that suggests. With `extends`, its own over the base's,
+   * `commands` merged by command.
+   */
+  suggestions?: ProfileSuggestions
 }
 
 /** Identity for type inference: `export default defineProfile({ … })`. */

@@ -62,4 +62,9 @@ board.
 A small fix (an icon, a line) you may make yourself rather than start a lane.`,
   extensions: ['./lead.ts'],
   ui: ['./board.tsx'],
+  // A lead goes on and on: never suggested to archive or start over.
+  suggestions: {
+    commands: { archive: false, clear: false },
+    guidance: 'This thread leads a project: its work is ongoing, through lanes it starts and lands. Suggest the next step or decision, never wrapping up.',
+  },
 })

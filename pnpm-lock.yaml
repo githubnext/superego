@@ -1284,6 +1284,9 @@ importers:
       '@superego/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@superego/suggestions':
+        specifier: workspace:*
+        version: link:../../extensions/suggestions
       '@superego/worktrees':
         specifier: workspace:*
         version: link:../../extensions/worktrees
@@ -1367,6 +1370,9 @@ importers:
       '@superego/agent-ui':
         specifier: workspace:*
         version: link:../extensions/agent-ui
+      '@superego/suggestions':
+        specifier: workspace:*
+        version: link:../extensions/suggestions
       '@superego/thread-tools':
         specifier: workspace:*
         version: link:../extensions/thread-tools

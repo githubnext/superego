@@ -57,6 +57,7 @@
 - Archive a thread from the message box with `/archive`.
 - The pane map in the title bar shows what's in view: drag it to scroll the panes, or click a bar to jump to that pane.
 - Suggestions are sharper: none while the agent is still on it or waiting on something it handles, short answers to what it asked, `$ship` or `$commit` when work isn't landed, and Archive or a scheduled check when those fit. Archive is never offered while a thread has uncommitted or unpushed work.
+- Lead no longer suggests archiving or starting over: its suggestions are about the next step. A `lead` profile of yours that extends it does the same.
 - Fix a merged pull request offering to archive a thread whose work it wasn't, such as a lead merging a lane's: Archive this thread shows only once the thread's own pull request merges, and never while it has threads of its own at work.
 - Fix an empty gap between a thread's last message and the message box.
 - Fix the phone's sidebar scrolling sideways when its bottom bar had too many buttons: what doesn't fit goes to a ··· menu.
@@ -65,6 +66,7 @@
 - A thread opened beside another (⌘-click a thread link) is read-only there and says so: its questions can still be answered with their buttons, and **Open thread** shows it in full, with its composer and its own panes. A plain click on a thread link opens it in full, as before.
 - Messages from another thread or an extension fold into one line saying whose they are. Click to read the whole message.
 - Fix profiles whose `extends` come back round to one another: the profile is refused, naming the chain.
+- Profiles can shape their threads' prompt suggestions with `suggestions`: `false` turns them off, `commands: { archive: false }` never suggests `/archive` (also `clear`, `schedule`; a finished thread that may not be archived is offered `/clear`, Start over, instead), and `guidance` tells the suggesting model what kind of thread it is.
 - Extensions (API 5.40): orchestrate threads: a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
 - Extensions (API 5.41): projects: `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
 - Extensions (API 5.42): a profile's `scope` may be `app`, one of Superego's own.

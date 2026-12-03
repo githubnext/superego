@@ -1,7 +1,7 @@
 // suggestions, UI half: what you might send next, numbered, over the composer once the agent has answered. Clicking one
 // sends it; right-clicking one offers to send it or to put it in the composer to change first. In the empty composer ←/→ pick one, ⏎ sends it and ⇥ puts it in the box. ⌃1–⌃9
 // send the one with that number, wherever the focus is in the thread. One that runs a skill shows the skill's name as
-// its chip does, its description as the tooltip; `/archive` shows as Archive, with its icon.
+// its chip does, its description as the tooltip; `/archive` shows as Archive and `/clear` as Start over, with their icons.
 // Under a conversation not started yet (a draft), the same chips say how it might open: asked of the draft's machine
 // as it opens (`suggestions.opening`) with its project's conversations like it there (and on other machines, if the
 // user lets them: Settings → Prompt suggestions), kept a few minutes; nothing shown until they come, a faint line if
@@ -12,8 +12,8 @@ import {
   type MachineEntry, type ThreadDraft,
 } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ContextMenu, Menu, SparkleIcon } from '@superego/ui'
-import { about, ARCHIVE, NEXT, OPENING, OPENING_SINCE, OTHER_MACHINES, type Opened, type OpeningParams, type Peer, type Suggested, type Suggestion } from './shared.ts'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, ContextMenu, Menu, SparkleIcon } from '@superego/ui'
+import { about, ARCHIVE, CLEAR, NEXT, OPENING, OPENING_SINCE, OTHER_MACHINES, type Opened, type OpeningParams, type Peer, type Suggested, type Suggestion } from './shared.ts'
 import { peersOf } from './peers.ts'
 import './styles.css'
 
@@ -81,14 +81,16 @@ function Chip({ suggestion: { text, skill }, index, picked = false, composer }: 
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger>
-        <button type="button" className={`suggestions__item ${picked ? 'is-picked' : ''}`} title={skill?.description ?? (text === ARCHIVE ? 'Archive this thread' : undefined)}
+        <button type="button" className={`suggestions__item ${picked ? 'is-picked' : ''}`} title={skill?.description ?? (text === ARCHIVE ? 'Archive this thread' : text === CLEAR ? 'Start over in a new thread like this one, and archive this one' : undefined)}
           aria-keyshortcuts={keyed ? `Control+${index + 1}` : undefined} onClick={() => composer.send(text)}>
           {keyed && <span className="suggestions__key" aria-hidden>{keyLabel(`ctrl+${index + 1}`)}</span>}
           {skill
             ? <><span className="suggestions__skill" aria-label={`$${skill.name}`}><SparkleIcon size={12} weight="fill" aria-hidden />{skill.name}</span>{text.slice(skill.name.length + 1)}</>
             : text === ARCHIVE
               ? <span className="suggestions__command" aria-label={ARCHIVE}><ArchiveIcon size={12} aria-hidden />Archive</span>
-              : text}
+              : text === CLEAR
+                ? <span className="suggestions__command" aria-label={CLEAR}><ArrowCounterClockwiseIcon size={12} aria-hidden />Start over</span>
+                : text}
         </button>
       </ContextMenu.Trigger>
       <ContextMenu.Popup>

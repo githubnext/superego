@@ -73,6 +73,30 @@ it('never suggests archiving a thread whose folder holds work not committed, and
   await rm(dir, { recursive: true, force: true })
 })
 
+it('goes by the thread\'s profile: its commands merged over what it extends, and none at all for one that turns them off', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'superego-suggestions-'))
+  // The profile extends one that takes /archive away; its own guidance comes on top.
+  await mkdir(join(dir, 'profiles', 'base'), { recursive: true })
+  await writeFile(join(dir, 'profiles', 'base', 'profile.ts'), "export default { suggestions: { commands: { archive: false } } }\n")
+  const daemon = await testDaemon({ extensions: [suggestions], dataDir: dir, model: 'echo', profile: { 'profile.ts': "export default { extends: 'user:base', suggestions: { guidance: 'Ongoing work.' } }\n" } })
+  const thread = await daemon.thread()
+  // Its card says so, once it's loaded.
+  const listed = await daemon.call<{ name: string; brings?: Record<string, string[]> }[]>('profile.list', {})
+  expect(listed.find((p) => p.name === 'default')!.brings).toEqual({ 'Prompt suggestions': ['no /archive', 'own guidance'] })
+  const next = await daemon.watch<Suggested | null>(NEXT, { scope: thread.id })
+  await daemon.send(thread.id, '["/archive", "Run the tests"]')
+  expect((await next.until((value) => value !== null, 'the suggestions'))!.prompts).toEqual([{ text: 'Run the tests' }])
+
+  // Turned off: none, from the next turn.
+  await daemon.edit('profile.ts', 'export default { suggestions: false }\n')
+  await daemon.send(thread.id, '["Run the tests"]')
+  expect(next.value).toBeNull()
+  await new Promise((done) => setTimeout(done, 300))
+  expect(next.value).toBeNull()
+  await daemon.close()
+  await rm(dir, { recursive: true, force: true })
+})
+
 it('says how a draft might open from its folder here and its peers, three at most, and none without a model to ask', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'superego-suggestions-'))
   const git = (...args: string[]) => new Promise<void>((done, fail) => execFile('git', ['-C', dir, ...args], (error) => error ? fail(error) : done()))

@@ -1,9 +1,10 @@
 // Asking a model what the user might send next: the end of the conversation in, the moment it's at and a few short
 // messages out, often none. One of them may run a skill (`$commit`), picked from the machine's skills the model is told
-// about, or a composer command the thread has (`/archive`, `/schedule in 10m …`). The thread's state goes with it (its
-// git work, workers, tasks, schedules, pull requests), and `/archive` is never offered while work isn't landed. Tuned on
-// real transcripts with eval/ (see its README).
-import { ARCHIVE, type Suggestion } from './shared.ts'
+// about, or a composer command the thread has and its profile allows (`/archive`, `/clear`, `/schedule in 10m …`). The
+// thread's state goes with it (its git work, workers, tasks, schedules, pull requests), and so does what its profile
+// says of it (`guidance`); `/archive` and `/clear` are never offered while work isn't landed. Tuned on real transcripts
+// with eval/ (see its README).
+import { ARCHIVE, CLEAR, type Suggestion } from './shared.ts'
 
 /**
  * A message of the conversation as the daemon has it; `by`: who sent a user-role one when it wasn't the user (a notice,
@@ -38,11 +39,20 @@ export type ThreadState = {
   prs?: string[]
 }
 
-/** The composer's commands this thread has: `/archive` (one the sidebar lists, not archived), `/schedule` (schedules on). */
-export type Commands = { archive: boolean; schedule: boolean }
+/**
+ * The composer's commands a suggestion may be for this thread: ones it has (`/archive` and `/clear`: one the sidebar
+ * lists, not archived; `/schedule`: schedules on) and its profile allows.
+ */
+export type Commands = { archive: boolean; clear: boolean; schedule: boolean }
 
-/** What goes with the conversation: the thread's state, and the commands it has. */
-export type Context = { state?: ThreadState; commands: Commands }
+/**
+ * What goes with the conversation: the thread's state, the commands it may be suggested, and what its profile says
+ * of the kind of thread it is (`guidance`).
+ */
+export type Context = { state?: ThreadState; commands: Commands; guidance?: string }
+
+/** The command a finished thread is suggested: `/archive`, else `/clear` (start over for what's next), else none. */
+export const finishOf = (commands: Commands) => commands.archive ? ARCHIVE : commands.clear ? CLEAR : undefined
 
 /** Whether the thread holds work not yet landed: uncommitted, unpushed or unmerged. Never archived from a suggestion. */
 export const unlanded = (state: ThreadState | undefined) => Boolean(state && ((state.uncommitted ?? 0) + (state.unpushed ?? 0) + (state.unmerged ?? 0) > 0))
@@ -64,10 +74,13 @@ export function stateLine(state: ThreadState | undefined): string | undefined {
 }
 
 /** The instructions: what to suggest in each moment, with the commands this thread has and the skills it may run. */
-export function systemOf({ commands }: Context, skills: { line: string }[] = []): string {
+export function systemOf({ commands, guidance }: Context, skills: { line: string }[] = []): string {
   const skilled = skills.length > 0
+  const finish = finishOf(commands)
   return `You guess the next message a user will send to their coding agent, to offer it as a one-click reply.
-You get the end of their conversation, and the thread's state now when it's known. The last Agent message is what the user is looking at.
+You get the end of their conversation, and the thread's state now when it's known. The last Agent message is what the user is looking at.${guidance ? `
+
+About this thread: ${guidance.trim()}` : ''}
 
 First name the moment, by the agent's last message and the state, the first of these that fits:
 - "needs-user": it needs something no one could guess for the user: a paste, a code, what they see on screen, whether it works for them, what to work on, their own call on open-ended design questions. No suggestions. A plain question about them that a word answers ("Do you have an account?", "Is Postgres OK?") is "asked", not this.
@@ -75,10 +88,10 @@ First name the moment, by the agent's last message and the state, the first of t
 - "busy": it, or a worker, task, lane or check it set going, is on what comes next: a worker or task running, CI it watches, a page that opens by itself, "I'll check again in 25 minutes", "I'll merge once green", "I'll report back". No suggestions: never what it already said it will do, not even as "Ok, do that" or "Wait for it, then…".
 - "unshipped": its work is done but not committed, pushed or merged: the state says so (even when the agent sounds finished), or the agent does. Suggest one message that does it all: ${skilled ? 'the skill below that does it, alone ("$ship", "$commit"), rather than words; else ' : ''}"Commit it and push both".${commands.schedule ? `
 - "outside": something it doesn't watch is still running (a deploy, CI, a build): nothing scheduled for it, no "I'll check". Suggest one "/schedule in 10m check the deploy", with the time it said.` : ''}
-- "finished": the job the user gave is done and nothing is left: the state shows nothing uncommitted or unpushed, nothing running, or the agent offers to archive. Not a question just answered, nor a step of longer work. ${commands.archive ? 'Suggest "/archive".' : 'No suggestions.'}
+- "finished": the job the user gave is done and nothing is left: the state shows nothing uncommitted or unpushed, nothing running, or the agent offers to archive. Not a question just answered, nor a step of longer work. ${finish === ARCHIVE ? 'Suggest "/archive".' : finish === CLEAR ? 'Suggest "/clear": the user starts over in a fresh thread like this one for what comes next.' : 'No suggestions.'}
 - "other": a status update, an answer, or an agreement settled ("Thanks, then we're agreed"). Usually no suggestions; one only when the next step is plain.
 
-The state, when given, is how things stand now: trust it over the conversation. With anything uncommitted, unpushed or unmerged the job isn't finished${commands.archive ? ', so never "/archive"' : ''}. A worker or task running means busy, unless the agent asks something.
+The state, when given, is how things stand now: trust it over the conversation. With anything uncommitted, unpushed or unmerged the job isn't finished${finish ? `, so never "${finish}"` : ''}. A worker or task running means busy, unless the agent asks something.
 
 Each suggestion is the user's own words, short, 1 to 6 words when it can be: "Push it", "Yes, delete them", "Fix that too". No acknowledgements ("Ok", "Looks good", "Thanks"), no reasons, no placeholders, no ids or paths unless needed. Each leads somewhere different: never two ways of saying yes.
 
@@ -93,7 +106,7 @@ Examples, by the agent's last words:
 - "Committed as 3f2a1b0. It isn't pushed yet." → {"moment": "unshipped", "suggestions": ["${skilled ? '$ship' : 'Push it'}"]}${commands.schedule ? `
 - "The migration is running on staging and takes about 30 minutes." → {"moment": "outside", "suggestions": ["/schedule in 30m check the migration"]}` : ''}
 - "Installed, with no errors." (state: 2 files changed, not committed) → {"moment": "unshipped", "suggestions": ["${skilled ? '$commit' : 'Commit it'}"]}
-- "Merged and pushed, and the worktree is cleaned up." (state: all work committed and pushed) → {"moment": "finished", "suggestions": [${commands.archive ? '"/archive"' : ''}]}
+- "Merged and pushed, and the worktree is cleaned up." (state: all work committed and pushed) → {"moment": "finished", "suggestions": [${finish ? `"${finish}"` : ''}]}
 
 Reply with JSON only: {"moment": "...", "suggestions": ["..."]}${skilled ? `
 
@@ -209,12 +222,13 @@ const QUIET = new Set(['busy', 'needs-user'])
 
 /**
  * The messages in a model's reply: its JSON (in a code fence, even), `{ moment, suggestions }` or a bare array of
- * strings, short and distinct; none for a quiet moment, `/archive` first for a finished one. Else none.
+ * strings, short and distinct; none for a quiet moment, `finish` (the command a finished thread is offered, if any)
+ * first for a finished one. Else none.
  */
-export const promptsOf = (reply: string): string[] => replyOf(reply).prompts
+export const promptsOf = (reply: string, finish?: string): string[] => replyOf(reply, finish).prompts
 
 /** A model's reply read: the moment it named, if it did, and its messages (as `promptsOf`). */
-function replyOf(reply: string): { moment?: string; prompts: string[] } {
+function replyOf(reply: string, finish: string | undefined): { moment?: string; prompts: string[] } {
   const clean = (list: unknown[]) => [...new Set(list.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter((p) => p && p.length <= 120))]
   const object = /\{[\s\S]*\}/.exec(reply)?.[0]
   if (object) {
@@ -224,7 +238,7 @@ function replyOf(reply: string): { moment?: string; prompts: string[] } {
         const named = typeof moment === 'string' ? moment : undefined
         if (named && QUIET.has(named)) return { moment: named, prompts: [] }
         const prompts = clean(suggestions).filter((p) => !THANKS.test(p))
-        return { ...(named ? { moment: named } : {}), prompts: named === 'finished' && !prompts.includes(ARCHIVE) ? [ARCHIVE, ...prompts] : prompts }
+        return { ...(named ? { moment: named } : {}), prompts: named === 'finished' && finish && !prompts.includes(finish) ? [finish, ...prompts] : prompts }
       }
     } catch { /* not JSON: an array may be */ }
   }
@@ -243,18 +257,19 @@ const SCHEDULE = /^\/schedule\s+\S/
 /**
  * The suggestions in a model's reply, at most three. One that opens by naming a skill (`$name`, `/skill:name` or
  * `/name`) runs it, written `$name` as the composer sends it; only the first that names one of `skills` stays, and
- * one naming any other is dropped. The composer's commands stay only where the thread has them (`context.commands`), and
- * `/archive` never while it holds work not landed (`unlanded`), whatever the model says: a thread it calls finished
- * then gets the skill that lands the work first (`$commit` for what isn't committed, else `$ship`), when there's one.
+ * one naming any other is dropped. The composer's commands stay only where the thread may be suggested them
+ * (`context.commands`), and `/archive` and `/clear` never while it holds work not landed (`unlanded`), whatever the
+ * model says: a thread it calls finished then gets the skill that lands the work first (`$commit` for what isn't
+ * committed, else `$ship`), when there's one.
  */
 export function suggestionsOf(reply: string, skills: SkillInfo[], { state, commands }: Context): Suggestion[] {
   const byName = new Map(skills.map((skill) => [skill.name, skill]))
   const out: Suggestion[] = []
   let ranSkill = false
-  const { moment, prompts } = replyOf(reply)
+  const { moment, prompts } = replyOf(reply, finishOf(commands))
   const landing = moment === 'finished' && unlanded(state) ? (state?.uncommitted ? ['commit', 'ship'] : ['ship']).find((name) => byName.has(name)) : undefined
   for (const prompt of landing ? [`$${landing}`, ...prompts] : prompts) {
-    if (prompt === ARCHIVE) { if (commands.archive && !unlanded(state)) out.push({ text: prompt }); continue }
+    if (prompt === ARCHIVE || prompt === CLEAR) { if (commands[prompt === ARCHIVE ? 'archive' : 'clear'] && !unlanded(state)) out.push({ text: prompt }); continue }
     if (SCHEDULE.test(prompt)) { if (commands.schedule) out.push({ text: prompt }); continue }
     const named = /^(?:\$|\/skill:|\/)(\w[\w.-]*?)\.*(?=\s|$)(.*)$/s.exec(prompt)
     if (!named) { out.push({ text: prompt }); continue }

@@ -1,9 +1,11 @@
 import { expect, it } from 'vitest'
 import { gitStateOf } from '../src/state.ts'
+import { ARCHIVE, CLEAR } from '../src/shared.ts'
 import { offeredSkills, promptsOf, requestOf, SKILLS_BUDGET, SKILLS_MAX, stateLine, suggestionsOf, systemOf, transcriptOf, type Context } from '../src/suggest.ts'
 
-/** A thread with both commands, its state unknown. */
-const ALL: Context = { commands: { archive: true, schedule: true } }
+/** A thread with every command, its state unknown; and one with none. */
+const ALL: Context = { commands: { archive: true, clear: true, schedule: true } }
+const NONE: Context = { commands: { archive: false, clear: false, schedule: false } }
 
 it('reads the conversation as who said what, from the end, the last turn\'s steps named before its answer', () => {
   expect(transcriptOf([
@@ -27,8 +29,11 @@ it('takes the moment and its suggestions: none while the agent is on it or only 
   expect(promptsOf('{"moment": "asked", "suggestions": ["Yes, push it", "Yes, push it", "Ok"]}')).toEqual(['Yes, push it'])
   expect(promptsOf('```json\n{"moment": "busy", "suggestions": ["Open it when it\'s ready"]}\n```')).toEqual([])
   expect(promptsOf('{"moment": "needs-user", "suggestions": ["Here it is"]}')).toEqual([])
-  expect(promptsOf('{"moment": "finished", "suggestions": []}')).toEqual(['/archive'])
-  expect(promptsOf('{"moment": "finished", "suggestions": ["Looks good, thanks", "/archive"]}')).toEqual(['/archive'])
+  expect(promptsOf('{"moment": "finished", "suggestions": []}', ARCHIVE)).toEqual(['/archive'])
+  expect(promptsOf('{"moment": "finished", "suggestions": ["Looks good, thanks", "/archive"]}', ARCHIVE)).toEqual(['/archive'])
+  // A thread that may not be archived: started over instead, else nothing.
+  expect(promptsOf('{"moment": "finished", "suggestions": []}', CLEAR)).toEqual(['/clear'])
+  expect(promptsOf('{"moment": "finished", "suggestions": []}')).toEqual([])
 })
 
 it('takes the last JSON array of strings in a reply, short and distinct', () => {
@@ -61,9 +66,23 @@ it('tells the model the skills in a line each, their first sentence, leaving out
 it('tells the model only of the commands the thread has', () => {
   expect(systemOf(ALL)).toContain('"/archive"')
   expect(systemOf(ALL)).toContain('/schedule in')
-  const none = systemOf({ commands: { archive: false, schedule: false } })
+  const none = systemOf(NONE)
   expect(none).not.toContain('/archive')
+  expect(none).not.toContain('/clear')
   expect(none).not.toContain('/schedule')
+  expect(none).toContain('nor a step of longer work. No suggestions.')
+  // /archive is a finished thread's when it may have it; /clear, starting over, only when it may not.
+  expect(systemOf(ALL)).not.toContain('/clear')
+  const clearing = systemOf({ commands: { ...NONE.commands, clear: true } })
+  expect(clearing).not.toContain('/archive')
+  expect(clearing).toContain('Suggest "/clear"')
+  expect(clearing).toContain('{"moment": "finished", "suggestions": ["/clear"]}')
+})
+
+it('tells the model what kind of thread it is, as its profile says', () => {
+  const guidance = 'This thread leads a project: its work is ongoing.'
+  expect(systemOf({ ...ALL, guidance })).toContain(`\n\nAbout this thread: ${guidance}\n`)
+  expect(systemOf(ALL)).not.toContain('About this thread')
 })
 
 it('says the thread\'s state in a line after the conversation', () => {
@@ -108,7 +127,10 @@ it('keeps one suggestion that runs a skill it was told of, as $name, and drops a
 
 it('never offers a command the thread hasn\'t, nor /archive while its work isn\'t landed', () => {
   const reply = '{"moment": "finished", "suggestions": ["/schedule in 10m check the deploy"]}'
-  expect(suggestionsOf(reply, [], { commands: { archive: false, schedule: false } })).toEqual([])
+  expect(suggestionsOf(reply, [], NONE)).toEqual([])
+  expect(suggestionsOf('["/archive", "/clear", "Go on"]', [], NONE)).toEqual([{ text: 'Go on' }])
+  expect(suggestionsOf('{"moment": "finished", "suggestions": []}', [], { commands: { ...NONE.commands, clear: true } })).toEqual([{ text: '/clear' }])
+  expect(suggestionsOf('["/clear"]', [], { ...ALL, state: { branch: 'b', uncommitted: 1 } })).toEqual([])
   for (const state of [{ uncommitted: 1 }, { unpushed: 2 }, { unmerged: 1 }]) {
     expect(suggestionsOf(reply, [], { ...ALL, state: { branch: 'b', ...state } })).toEqual([{ text: '/schedule in 10m check the deploy' }])
   }

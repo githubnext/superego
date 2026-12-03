@@ -2,7 +2,8 @@
 // one of the thread's provider) guesses what the user might send next, published for the UI to offer. The machine's
 // skills (the skills extension's `skills.list`) go with the ask, for one suggestion to run a skill when it fits, and so
 // does the thread's state now: its git work, its workers, tasks, schedules and pull requests, each from the extension
-// that knows when it's on. Anything the thread does next takes the suggestions away.
+// that knows when it's on. Anything the thread does next takes the suggestions away. A thread's profile has its say
+// (its `suggestions` key, profile.ts): none at all, which composer commands they may be, and what kind of thread it is.
 // A conversation not started yet (a draft) asks how it might open (`suggestions.opening`): its folder here read (git,
 // recent commits, tk tickets), with the project's other conversations like it the window sends (their titles and last
 // answers, the draft's machine's only unless the user lets other machines' go too), and a quick side call on the Quick
@@ -16,6 +17,7 @@ import { about, NEXT, OPENING, type Opened, type Suggested } from './shared.ts'
 import { gitState, openTickets, recentCommits } from './state.ts'
 import { openersOf, openingRequestOf } from './opening.ts'
 import { PEERS } from './peers.ts'
+import { mergeProfileSuggestions, PROFILE_KEY, profileSuggestionsBrings, profileSuggestionsProblem, type ProfileSuggestions } from './profile.ts'
 import { offeredSkills, requestOf, suggestionsOf, transcriptOf, type Context, type Message, type SkillInfo, type ThreadState } from './suggest.ts'
 
 /** How long an opening ask's answer is kept for the same ask, and how many are kept at most. */
@@ -64,7 +66,11 @@ export default defineDaemonExtension({
         return undefined
       }
     }
-    // The thread's state now (`ThreadState`), and the commands its composer has.
+    // What each thread's profile says of its suggestions (`suggestions`), as its last send found it: none, for a thread
+    // whose profile says nothing.
+    const profiled = new Map<string, Exclude<ProfileSuggestions, false>>()
+    // The thread's state now (`ThreadState`), the commands it may be suggested (its composer's, as its profile allows),
+    // and what its profile says of it.
     const contextOf = async (info: ThreadInfo): Promise<Context> => {
       const [git, tree, children, processes, schedules] = await Promise.all([
         gitState(info.cwd),
@@ -83,7 +89,14 @@ export default defineDaemonExtension({
         schedules: (schedules ?? []).filter((s) => s.next !== null).map((s) => `${s.label} in ${minutes(s.next! - Date.now())}`),
         prs: (github?.prs ?? []).slice(0, 3).map((pr) => `#${pr.number} ${pr.state ?? 'open'}${pr.checks && pr.checks !== 'none' ? `, checks ${pr.checks}` : ''}`),
       }
-      return { state, commands: { archive: !info.hidden && !info.archived, schedule: on('schedules', info) } }
+      const { commands: allowed, guidance } = profiled.get(info.id) ?? {}
+      // `/archive` and `/clear` both for a thread the sidebar lists, not archived (the composer's own rule).
+      const listed = !info.hidden && !info.archived
+      return {
+        state,
+        commands: { archive: listed && allowed?.archive !== false, clear: listed && allowed?.clear !== false, schedule: on('schedules', info) && allowed?.schedule !== false },
+        ...(guidance ? { guidance } : {}),
+      }
     }
     // A thread's own conversation; not a subagent's.
     const threadOf = (conversationId: number) => {
@@ -123,7 +136,17 @@ export default defineDaemonExtension({
       }
     }, { params: obj({ cwd: str(), profile: opt(str()), title: opt(str()), peers: opt(arr(obj({ machine: str(), title: str(), answer: opt(str()) }), { maxItems: PEERS })) }) })
 
-    superego.agent(defineExtension({
+    superego.profileKey(PROFILE_KEY, {
+      title: 'Prompt suggestions',
+      check: profileSuggestionsProblem,
+      merge: (base, own) => mergeProfileSuggestions(base as ProfileSuggestions, own as ProfileSuggestions),
+      brings: (value) => profileSuggestionsBrings(value as ProfileSuggestions),
+    })
+    superego.thread({ archived(thread) { profiled.delete(thread.id) } })
+
+    // Given to each thread at each send, but one whose profile turns suggestions off (`suggestions: false`); what its
+    // profile says kept for when its run ends.
+    const part = defineExtension({
       name: 'suggestions',
       hooks: [hook(GenerationTask, {
         beforeRequest(_request, api) {
@@ -171,6 +194,18 @@ export default defineDaemonExtension({
           return undefined
         },
       })],
-    }))
+    })
+    superego.agent(part, { always: false })
+    superego.agentParts((thread) => {
+      const said = thread.profile?.spec[PROFILE_KEY] as ProfileSuggestions | undefined
+      if (said === false) {
+        profiled.delete(thread.id)
+        forget(thread.id)
+        return undefined
+      }
+      if (said) profiled.set(thread.id, said)
+      else profiled.delete(thread.id)
+      return [part]
+    })
   },
 })

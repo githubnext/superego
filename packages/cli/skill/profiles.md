@@ -54,6 +54,7 @@ export default defineProfile({
     'linear',                                        // the machine's, by name
     { docs: { command: 'node', args: ['./tools/docs-mcp.js'], auth: { type: 'env', names: ['DOCS_TOKEN'] } } },  // its own
   ],
+  suggestions: { commands: { archive: false }, guidance: 'Mail goes on all day: suggest the next reply.' },  // the suggestions extension's
 })
 ```
 
@@ -91,6 +92,16 @@ over `extends`.
   or a profile `without` it, runs none.
 - The thread's header says which it has (`3 servers`) and why any were left out; so does
   `superego mcp-servers --thread <id>`.
+
+**`suggestions`** (the `suggestions` extension's) shapes the replies offered over the composer after each answer:
+
+- `false`: none for its threads.
+- `commands`: which of the composer's commands a suggestion may be, each allowed unless `false`: `archive`, `clear`
+  (start over), `schedule`. A finished thread is offered `/archive`, else `/clear`, else nothing.
+- `guidance`: a line or two (600 characters at most) on what kind of thread it is, for the model that suggests: "This
+  thread leads a project: its work is ongoing; suggest the next step or decision, never wrapping up."
+- With `extends`, its own fields over the base's, `commands` merged by command; `false` either side is the own
+  value's. Read each turn. Lead sets `commands: { archive: false, clear: false }` and guidance saying its work goes on.
 
 **Imports.** Profile files are TypeScript (types stripped on load) or JavaScript. They may import each other, Node's
 built-ins (`node:fs/promises`) and `'superego'` (and `'superego/ui'`, `'react'` in UI modules). There's no
