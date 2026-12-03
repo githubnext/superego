@@ -48,6 +48,16 @@ describe.each([['a mouse', false], ['a finger', true]] as const)('under %s', (_,
     else expect(document.activeElement).toBe(field)
   })
 
+  it('opens nothing behind a dialog holding the focus focused', async () => {
+    const behind = document.body.appendChild(document.createElement('textarea'))
+    const container = document.body.appendChild(document.createElement('div'))
+    root = createRoot(container)
+    await act(async () => { root!.render(h(Dialog, { onClose() {}, label: 'Rename', children: h(TextField, { 'aria-label': 'Name' }) })) })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(autoFocusOnOpen(behind)).toBe(false)
+    expect(autoFocusOnOpen(document.querySelector('input[aria-label="Name"]'))).toBe(!coarse)
+  })
+
   it(coarse ? 'opens a dialog that is all field holding the focus itself' : 'opens a dialog that is all field in its field', async () => {
     const container = document.body.appendChild(document.createElement('div'))
     root = createRoot(container)

@@ -104,14 +104,17 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
         setArchived((was) => ({ ...was, [id]: { message: `Folders of archived threads aren't listed: ${error.message}` } }))
       })
   }, [machine?.id])
-  const foldersOn = (id: string) => {
-    const old = archived[id]
-    return recentFolders([...threads[id] ?? [], ...Array.isArray(old) ? old : []])
-  }
-  const folders = useMemo(() => machine ? foldersOn(machine.id) : [], [threads, archived, machine?.id])
+  const folders = useMemo(() => {
+    if (!machine) return []
+    const old = archived[machine.id]
+    return recentFolders([...threads[machine.id] ?? [], ...Array.isArray(old) ? old : []])
+  }, [threads, archived, machine?.id])
   const archivedProblem = machine && !Array.isArray(archived[machine.id]) ? archived[machine.id] as Failure | undefined : undefined
 
-  const [cwd, setCwd] = useState(start.machine === machineId && start.cwd ? start.cwd : foldersOn(machineId)[0] ?? '')
+  // The folder typed or picked; until then, the one it started in, else the machine's last (filled in as its threads
+  // are listed: the dialog can open before the window has them).
+  const [chosen, setCwd] = useState(start.machine === machineId && start.cwd ? start.cwd : undefined)
+  const cwd = chosen ?? folders[0] ?? ''
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
   const [files, setFiles] = useState<Attachment[]>([])
   const [error, setError] = useState<Failure>()
@@ -163,7 +166,8 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
     setMachineId(id)
     // Each machine has its own models; what was picked on another doesn't carry over.
     setPicks((was) => ({ ...was, model: null, thinking: null }))
-    setCwd(foldersOn(id)[0] ?? '')
+    // Nor the folder: it's that machine's last.
+    setCwd(undefined)
   }
 
   const create = async ({ allow = false } = {}) => {

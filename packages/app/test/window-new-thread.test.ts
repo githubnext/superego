@@ -44,9 +44,9 @@ it('goes field to field by ⌃1–⌃6, and offers the folders each machine work
   await ui.key('mod+n')
   await ui.until(() => Boolean($('.new-thread')), 'the dialog')
 
-  // Two machines: it opens on the machine, the folder its threads worked in last already in.
+  // Two machines: it opens on the machine, the folder its threads worked in last in (once the window has them).
   expect(focused()).toBe('Machine')
-  expect(folder()).toBe(notes)
+  await ui.until(() => folder() === notes, 'the folder its threads worked in last')
   // Each field's key, shown beside its name.
   expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(
     ['Prompt⌃6', 'Machine⌃1', 'Folder⌃2', 'Profile⌃3', 'Model⌃4', 'Thinking⌃5'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Ctrl+')))
@@ -117,9 +117,38 @@ it('starts beside the thread shown: in its folder, on the prompt', async () => {
   daemons = [local, box]
   const shown = await local.thread(undefined, { cwd: ledger })
   ui = await mountUi({ window: true, machines: [local, daemonMachine(box, 'box')], select: { thread: shown.id } })
+  await ui.until(() => Boolean($('.app__main .thread')), 'the thread shown')
   await ui.key('mod+n')
   await ui.until(() => Boolean($('.new-thread [aria-label="Prompt"]')), 'the dialog')
   expect(focused()).toBe('Prompt')
   expect(folder()).toBe(ledger)
   expect($<HTMLSelectElement>('.new-thread [aria-label="Machine"]')!.value).toBe('local')
+})
+
+it("opened before the window has its threads: fills the folder in as they're listed, and the thread drawn behind it doesn't take the focus", async () => {
+  const [ledger] = await folders('ledger')
+  const local = await testDaemon({ model: 'echo' })
+  const box = await testDaemon({ model: 'echo' })
+  daemons = [local, box]
+  const shown = await local.thread(undefined, { cwd: ledger })
+  // The window's list of local's threads held back until the dialog is open.
+  let list!: () => void
+  const listed = new Promise<void>((resolve) => { list = resolve })
+  const slow = daemonMachine(local)
+  const call = slow.call
+  slow.call = async (method, params) => {
+    const answer = await call(method, params)
+    if (method === 'threads.watch') await listed
+    return answer
+  }
+  ui = await mountUi({ window: true, machines: [slow, daemonMachine(box, 'box')], select: { thread: shown.id } })
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Prompt"]')), 'the dialog')
+  expect(focused()).toBe('Machine')
+  expect(folder()).toBe('')
+
+  list()
+  await ui.until(() => folder() === ledger, 'the folder, once the threads are listed')
+  await ui.until(() => Boolean($('.app__main .thread .composer textarea')), 'the thread drawn behind')
+  expect(focused()).toBe('Machine')
 })

@@ -23,6 +23,8 @@
 - New project on a folder whose repository is already a project on one of your machines offers to add the folder to that project (pick which, when it's several), or to make a separate one that stays apart from all of them.
 - New project says so when it can't tell whether the folder's repository is a project already.
 - Sending an empty conversation's first message shows "Starting…" until the thread is there, instead of a blank screen.
+- New thread opened as the window starts fills in the folder once your threads are listed, instead of leaving it empty.
+- A thread that finishes opening behind a dialog (New thread, the palette) no longer takes the keyboard from it.
 - An empty lead conversation you come back to after its machine got a lead offers to open that lead, instead of starting a second one.
 - Files attached in an empty conversation stay with it when you go elsewhere, as its text does.
 - Fix a project's icon briefly showing its old image after you changed it.

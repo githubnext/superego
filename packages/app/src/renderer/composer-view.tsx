@@ -128,10 +128,11 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   // Archived, it can be read, not written to, until it's brought back (the Unarchive button where Send would be).
   const archived = Boolean(thread.archived)
   const disabled = machine.state !== 'connected' || archived
-  // Opened, it takes the keyboard while the thread is its focused column; a pane focused, that pane does (panes.tsx).
+  // Opened, it takes the keyboard while the thread is its focused column (not from a dialog open over it); a pane
+  // focused, that pane does (panes.tsx).
   const registry = useRegistry()
   const paneFocused = shownPanes(registry, { machine: machine.id, thread }).some((pane) => pane.id === thread.pane)
-  useEffect(() => { if (autoFocusOnOpen() && !paneFocused) input.current?.focus() }, [thread.id])
+  useEffect(() => { if (autoFocusOnOpen(input.current) && !paneFocused) input.current?.focus() }, [thread.id])
   // Files going with the next message: picked, dropped on the composer or pasted into it.
   const [files, setFiles] = useState<Attachment[]>([])
   useEffect(() => { setFiles([]) }, [thread.id])

@@ -60,9 +60,15 @@ export function useUnderFinger(): boolean {
  * Whether a field takes the focus by itself as what holds it opens (a dialog, a palette, a thread, a blank page's
  * address bar): yes, except under a finger, where focus in a field brings up the on-screen keyboard over what just
  * opened. There the field is a tap away. A field the user asked for (a tap on it, Rename, Reply) takes it anyway.
+ *
+ * Given the `field` (what opens in the page, not in a dialog: a thread's prompt, a pane), not while a dialog it isn't in
+ * holds the focus: what's drawn behind a dialog (a thread shown as ⌘N's dialog opens) doesn't take the keyboard from it.
+ * A modal dialog keeps the page behind from being clicked, not from being focused from code.
  */
-export function autoFocusOnOpen(): boolean {
-  return !underFinger()
+export function autoFocusOnOpen(field?: Element | null): boolean {
+  if (underFinger()) return false
+  const dialog = field && document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')
+  return !dialog || dialog.contains(field)
 }
 
 /**

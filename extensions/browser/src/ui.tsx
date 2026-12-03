@@ -555,7 +555,7 @@ function AddressField({ address, blank, onGo, onCancel, onLeave }: { address: st
   const input = useRef<HTMLInputElement>(null)
   // Opened by a click on the address, it's to type in; opened with a blank page, as any field on open (not under a finger).
   useEffect(() => {
-    if (blank && !autoFocusOnOpen()) return
+    if (blank && !autoFocusOnOpen(input.current)) return
     input.current?.focus({ preventScroll: true })
     input.current?.select()
   }, [])
