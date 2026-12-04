@@ -25,7 +25,7 @@ it('says what a run of thread tools did, and reads each row', async () => {
   const failed = await ui.render({ tool: { name: 'thread_start', arguments: { title: 'Dates' }, state: 'error', result: { text: 'no', isError: true } }, thread })
   expect(failed.text()).toContain('Couldn’t start a thread')
   expect(failed.container.innerHTML).toContain('>Dates<')
-  // Its own, not another's: a thread that goes without the tools (Ego) still shows them.
+  // Its own, not another's: a thread that goes without the tools (the Superego agent) still shows them.
   expect(ui.toolRow('thread_read', { thread: { ...thread, without: ['thread-tools'] } }).verbs?.[0]).toBe('Read')
 })
 

@@ -70,10 +70,10 @@ it('serves the actions exposed to outside agents as tools, and logs their runs a
   const { tools } = await client.listTools()
   const offered = tools.map((t) => t.name)
   expect(offered).toEqual(expect.arrayContaining([
-    'thread_start', 'thread_send', 'thread_stop', 'thread_rename', 'thread_archive', 'thread_unarchive', 'pane_open', 'profile_list', 'ego_ask', 'thread_list', 'thread_read',
+    'thread_start', 'thread_send', 'thread_stop', 'thread_rename', 'thread_archive', 'thread_unarchive', 'pane_open', 'profile_list', 'superego-agent_ask', 'thread_list', 'thread_read',
   ]))
   // Only those that opt in: nothing that changes settings, signs in or out, trusts a profile or restarts the daemon.
-  for (const kept of ['settings_set', 'auth_login', 'profile_allow', 'daemon_restart', 'file_write', 'ego_clear']) expect(offered).not.toContain(kept)
+  for (const kept of ['settings_set', 'auth_login', 'profile_allow', 'daemon_restart', 'file_write', 'superego-agent_clear']) expect(offered).not.toContain(kept)
   expect(tools.find((t) => t.name === 'thread_rename')!.inputSchema).toMatchObject({ type: 'object', required: ['thread', 'title'] })
 
   const created = JSON.parse(text(await client.callTool({ name: 'thread_start', arguments: { cwd: home, prompt: 'hi from mcp' } })))
@@ -112,14 +112,14 @@ it('serves the actions exposed to outside agents as tools, and logs their runs a
   }
 }, 60_000)
 
-it("asks this machine's Ego, whose answer reads as any thread's, and which stays out of the list", async () => {
-  const ego = JSON.parse(text(await client.callTool({ name: 'ego_ask', arguments: { prompt: 'how is this machine set up?' } })))
-  expect(ego).toMatchObject({ id: expect.any(String), hidden: true, facts: { ego: true } })
-  await until(async () => JSON.parse(text(await client.callTool({ name: 'thread_read', arguments: { thread: ego.id, wait: true } }))).answer !== undefined)
+it("asks this machine's Superego agent, whose answer reads as any thread's, and which stays out of the list", async () => {
+  const agent = JSON.parse(text(await client.callTool({ name: 'superego-agent_ask', arguments: { prompt: 'how is this machine set up?' } })))
+  expect(agent).toMatchObject({ id: expect.any(String), hidden: true, facts: { 'superego-agent': true } })
+  await until(async () => JSON.parse(text(await client.callTool({ name: 'thread_read', arguments: { thread: agent.id, wait: true } }))).answer !== undefined)
   const listed = JSON.parse(text(await client.callTool({ name: 'thread_list', arguments: {} })))
-  expect(listed.some((t: { id: string }) => t.id === ego.id)).toBe(false)
-  // Told that an outside agent asked: what its thread_start goes by (see extensions/ego's tests).
-  const { value } = await direct<{ value: { entries: { model?: { role: string; content: unknown }[] }[] } }>('thread.watch', { thread: ego.id })
+  expect(listed.some((t: { id: string }) => t.id === agent.id)).toBe(false)
+  // Told that an outside agent asked: what its thread_start goes by (see extensions/superego-agent's tests).
+  const { value } = await direct<{ value: { entries: { model?: { role: string; content: unknown }[] }[] } }>('thread.watch', { thread: agent.id })
   const asked = value.entries.find((e) => e.model?.[0]?.role === 'user')!.model![0]!.content
   expect(JSON.stringify(asked)).toMatch(/<outside-agent>[\s\S]*how is this machine set up\?/)
 }, 60_000)

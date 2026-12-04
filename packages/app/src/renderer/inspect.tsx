@@ -77,7 +77,7 @@ export function Inspected({ info, children }: { info: () => InspectInfo; childre
 }
 
 // ── Colours: one family per extension, as a hue the styles turn into an outline that reads in light and dark.
-const HUES: Record<string, number> = { core: 205, threads: 255, git: 45, 'mcp-servers': 305, worktrees: 150, focus: 85, ego: 345 }
+const HUES: Record<string, number> = { core: 205, threads: 255, git: 45, 'mcp-servers': 305, worktrees: 150, focus: 85, 'superego-agent': 345 }
 /** An extension's hue: a fixed one for those the app ships, else spread by its name. */
 export function hueOf(extension: string): number {
   const fixed = HUES[extension]

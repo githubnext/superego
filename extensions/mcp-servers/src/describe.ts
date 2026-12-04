@@ -1,5 +1,5 @@
 // What the UI half says of servers and calls, in words: a server's state and command line, a name for a new one, what
-// a call is about; and the Add and Edit dialog's form, which Ego's tool makes configs with too (ego.ts). Plain
+// a call is about; and the Add and Edit dialog's form, which the Superego agent's tool makes configs with too (setup-part.ts). Plain
 // functions, apart from React, so they're tested as such.
 import { CLIENT_SECRET, SERVER_NAME, type SecretInfo, type ServerConfig, type ServerInfo, type ServerState, type SignInInfo } from './shared.ts'
 import type { GlyphShape } from '@superego/ui'

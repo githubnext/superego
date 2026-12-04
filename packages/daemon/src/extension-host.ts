@@ -252,7 +252,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
   /**
    * The optional extensions a thread goes without: turned off on this machine, left out by its profile or as it was
-   * started, or left out by the extension that chose its agent (Ego's). One answer for its agent's parts, the pane kinds it's told of, the
+   * started, or left out by the extension that chose its agent (the Superego agent's). One answer for its agent's parts, the pane kinds it's told of, the
    * hooks and facts that are for it, and the UI the window draws for it. With the choice it was worked out from.
    */
   function choiceAndWithout(id?: string, meta?: ThreadMeta, profile?: LoadedProfile) {
@@ -265,7 +265,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     return { choice, without }
   }
   /**
-   * Whose choice a thread's model is, as agentOf picks it: its own, an extension's (Ego's), its profile's, else this
+   * Whose choice a thread's model is, as agentOf picks it: its own, an extension's (the Superego agent's), its profile's, else this
    * machine's settings. None while its profile isn't loaded.
    */
   function modelFromOf(id: string, meta: ThreadMeta): Pick<ThreadInfo, 'modelFrom'> {
@@ -444,7 +444,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   const modelOf = async (id: string, meta: ThreadMeta) => (await modelChoiceOf(id, meta)).model
 
   /**
-   * What a turn runs with: the thread's own choices, else what an extension chose for it (`agentFor`: Ego's), else its
+   * What a turn runs with: the thread's own choices, else what an extension chose for it (`agentFor`: the Superego agent's), else its
    * profile's, else this machine's settings. `id` is unset for a thread being made: then only its model and thinking
    * count (no `agentParts` are asked).
    */

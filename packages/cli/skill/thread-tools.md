@@ -56,7 +56,7 @@ The form now validates on blur; tests in login.test.ts.
 - Grandchildren report to their parent, whose run then reports up.
 - While its parent hears it, a child is quiet: its finishing isn't unread or notified (needing the user still is).
   Once the parent is archived, the child notifies for itself.
-- A hidden thread's child (an extension's own agent's, like Ego's) reports to it, but shows top-level in the sidebar
+- A hidden thread's child (an extension's own agent's, like the Superego agent's) reports to it, but shows top-level in the sidebar
   and isn't quiet.
 - The child is told its answer goes to its parent, outcome first.
 - Best effort: a report waiting to go is lost if the daemon restarts. To be sure a child finished, `thread_read` it.

@@ -1,10 +1,10 @@
-// Ego's agent: what it's told (the prompt below) and its tools. It reads and explains: what Superego is (the prompt
+// The Superego agent: what it's told (the prompt below) and its tools. It reads and explains: what Superego is (the prompt
 // below), and this machine's setup through tools that read: its settings, its actions, its profiles, the machines this
 // computer reaches, its threads, and files. What it changes itself is setup: this machine's settings
 // (superego_set_setting), the machines this computer reaches (superego_machines), and what other extensions give it
 // tools for (mcp-servers: superego_mcp_servers). Any other work it hands to a new, ordinary thread (thread_start): its
-// child, so its report comes back to Ego (thread-reports), yet top-level in its project, since Ego's thread is in no
-// list. Ego names that thread, and once it reports, tells the user what it built.
+// child, so its report comes back to the agent (thread-reports), yet top-level in its project, since the agent's thread is in no
+// list. It names that thread, and once it reports, tells the user what it built.
 import { readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -14,9 +14,10 @@ import { listTool, readTool, type ThreadsHost } from '@superego/thread-tools/too
 import { SECRET_FILES, type DaemonApi } from '@superego/daemon'
 import { bool, lit, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
 import { linkTo, type ActionInfo, type Exposure, type Json, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superego/protocol'
+import { about } from './shared.ts'
 
 /** The machines this computer reaches, as the daemon has them (`superego.machines`): to list and change. */
-export type EgoMachines = Pick<DaemonApi['machines'], 'list' | 'add' | 'update' | 'remove'>
+export type AgentMachines = Pick<DaemonApi['machines'], 'list' | 'add' | 'update' | 'remove'>
 
 /** A machine as superego_machines tells it: what it's called, how it's reached, and how its link stands. */
 const briefMachine = (m: MachineEntry) => ({
@@ -31,16 +32,16 @@ const briefMachine = (m: MachineEntry) => ({
 const CORE_SECRETS = ['auth.json', ...SECRET_FILES]
 
 /**
- * What Ego needs of the daemon's threads: the listed ones (never Ego itself), on this machine and those it reaches, as
- * thread_list and thread_read read them (and what Ego read of its own, so it isn't reported again); and starting one.
+ * What the agent needs of the daemon's threads: the listed ones (never the agent itself), on this machine and those it reaches, as
+ * thread_list and thread_read read them (and what the agent read of its own, so it isn't reported again); and starting one.
  */
-export type EgoThreads = Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'idle' | 'read' | 'hostname' | 'machines' | 'remote'> & {
-  /** A new, ordinary thread, Ego's child (`parent`, its thread): it reports to Ego, and shows top-level in its project. */
+export type AgentThreads = Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'idle' | 'read' | 'hostname' | 'machines' | 'remote'> & {
+  /** A new, ordinary thread, the agent's child (`parent`, its thread): it reports to the agent, and shows top-level in its project. */
   start(params: { prompt: string; cwd: string; parent: string; title?: string; profile?: string; options?: Record<string, Json> }): Promise<ThreadInfo>
 }
 
-/** What Ego is told, before the tools' own descriptions. */
-export function egoPrompt({ name, agent, id, dataDir, agentsDir, hostname, optional, secrets }: {
+/** What the agent is told, before the tools' own descriptions. */
+export function agentPrompt({ name, agent, id, dataDir, agentsDir, hostname, optional, secrets }: {
   name: string; agent?: string; id: string; dataDir: string; agentsDir: string; hostname: string
   /** The optional extensions this machine has, by name (its switches in Settings → Extensions). */
   optional: string[]
@@ -134,7 +135,7 @@ may: you don't read them.`
 }
 
 /**
- * Ego's tools: they read, except those for setup, which is Ego's own to change (superego_set_setting,
+ * The agent's tools: they read, except those for setup, which is the agent's own to change (superego_set_setting,
  * superego_machines), and thread_start, which hands any other work to a thread.
  */
 /** `path` (absolute) with every link in it followed: of one that isn't there, those of the folders it would be in. */
@@ -145,8 +146,8 @@ async function real(path: string): Promise<string> {
   }
 }
 
-export function egoTools({ dir, secrets = () => [], dispatch, actions, snapshot, machines, threads, refuseStart }: {
-  /** Ego's own folder, the data folder: where relative paths start. */
+export function agentTools({ dir, secrets = () => [], dispatch, actions, snapshot, machines, threads, refuseStart }: {
+  /** The agent's own folder, the data folder: where relative paths start. */
   dir: string
   /** The files in it that extensions say hold keys (`about.secrets`), as they are now; never read, as auth.json isn't. */
   secrets?(): string[]
@@ -154,8 +155,8 @@ export function egoTools({ dir, secrets = () => [], dispatch, actions, snapshot,
   dispatch(id: string, params: Record<string, Json>): Promise<unknown>
   actions(exposure: Exposure): ActionInfo[]
   snapshot(): Promise<SettingsSnapshot>
-  machines?: EgoMachines
-  threads: EgoThreads
+  machines?: AgentMachines
+  threads: AgentThreads
   /** Why thread_start may not start a thread now, for its call `callId` in conversation `conversation`; nothing when it may. */
   refuseStart?(conversation: number, callId: string): Promise<string | undefined>
 }) {
@@ -274,6 +275,6 @@ export function egoTools({ dir, secrets = () => [], dispatch, actions, snapshot,
       return json(list())
     },
   }) as typeof tools[number])
-  return defineExtension({ name: 'ego', tools })
+  return defineExtension({ name: about.name, tools })
 }
 

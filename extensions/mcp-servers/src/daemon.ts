@@ -4,8 +4,8 @@
 // `mcpServers` (this extension's key in profiles: `['linear', { docs: { … } }]`; its own run only once the profile is
 // allowed, as the profile isn't loaded before); a thread without a profile
 // gets those marked "Use in threads without a profile"; hidden threads (an extension's own) get none. Each turn works out
-// its servers again (`agentParts`), so an edit applies from the next turn. Ego's thread gets superego_mcp_servers instead,
-// to set them up (ego.ts).
+// its servers again (`agentParts`), so an edit applies from the next turn. The Superego agent's thread gets superego_mcp_servers instead,
+// to set them up (setup-part.ts).
 import { watch } from 'node:fs'
 import { join } from 'node:path'
 import { defineExtension, hook, section, ToolTask, type Extension } from '@earendil-works/pi-durable'
@@ -15,7 +15,7 @@ import type { DaemonContext } from '@superego/daemon/sdk'
 import { RpcError, type Json } from '@superego/protocol'
 import { checkConfig, ConfigFile, optionalSecretNames, profileServerNames, profileServers, profileServersProblem, secretNames } from './config.ts'
 import { Callbacks, DEFAULT_CALLBACK_PORT, redirectOf } from './loopback.ts'
-import { egoPart, userAsked } from './ego.ts'
+import { setupPart, userAsked } from './setup-part.ts'
 import { signIn } from './oauth.ts'
 import { mayHaveRun } from './results.ts'
 import { oauthResource, Runtime, type RuntimeOptions, type Server } from './servers.ts'
@@ -228,11 +228,11 @@ export function mcpServersExtension(options: McpServersOptions = {}): DaemonExte
         return { chosen, left }
       }
 
-      // An agent that sets this machine up (Ego's: `setup`) sets servers up for the user alone, whatever outside agents
+      // An agent that sets this machine up (the Superego agent's: `setup`) sets servers up for the user alone, whatever outside agents
       // may do otherwise: only when the message its call answers is the user's own (`userAsked`). One from another
       // thread, an extension or an outside agent, or one not to be found, is refused: a thread may be passing on what
       // an outside agent told it.
-      const ego = egoPart({
+      const setup = setupPart({
         app: superego.app, data: sectionData,
         dispatch: (id, params) => superego.dispatch(id, params),
         async refuse(conversation, callId) {
@@ -242,7 +242,7 @@ export function mcpServersExtension(options: McpServersOptions = {}): DaemonExte
           return "This message isn't the user's own: it's from an outside agent, another thread or an extension. Only the user sets up MCP servers, in Settings → MCP servers (or by asking here in the window)."
         },
       })
-      superego.agent(ego, { always: false })
+      superego.agent(setup, { always: false })
 
       /** Memos being kept: waited for at teardown. */
       const remembering = new Set<Promise<void>>()
@@ -251,7 +251,7 @@ export function mcpServersExtension(options: McpServersOptions = {}): DaemonExte
         remembering.add(done)
       }
       superego.agentParts(async (thread) => {
-        if (thread.setup) return [ego]
+        if (thread.setup) return [setup]
         // Another extension's own thread has none: it isn't the user's agent.
         if (thread.hidden || thread.owner) return []
         const { chosen, left } = await selection(thread)
@@ -352,7 +352,7 @@ export function mcpServersExtension(options: McpServersOptions = {}): DaemonExte
           checkConfig(name, server as ServerConfig)
           await save(async (servers) => {
             if (servers[name]) throw new RpcError('exists', `There's already an MCP server ${name}`)
-            // An agent's command (from a thread's shell) is no more the user's say than Ego's: it waits for their Allow.
+            // An agent's command (from a thread's shell) is no more the user's say than the Superego agent's: it waits for their Allow.
             servers[name] = clean(server as ServerConfig, from ? false : allowed)
             // A new server starts with no secrets, whatever was left under its name.
             await store.delete(serverKey(name))
@@ -418,7 +418,7 @@ export function mcpServersExtension(options: McpServersOptions = {}): DaemonExte
         // The user's consent to run a command: theirs to give, in the window, never an agent's (`superego do` from a
         // thread's shell included).
         id: ACTIONS.allow, title: 'Allow an MCP server to run', expose: ['ui'], consent: true,
-        description: 'Let a command that an agent added (Ego, or a thread) run, then check it.',
+        description: 'Let a command that an agent added (the Superego agent, or a thread) run, then check it.',
         params: NAME_PARAMS,
         async run({ name }) {
           machineServer(name)

@@ -1,7 +1,7 @@
-// Home: what's worth a look now, wherever the window has no particular thread in mind. Ego's page draws it (its
+// Home: what's worth a look now, wherever the window has no particular thread in mind. Superego's page draws it (its
 // `thread.lead`): the whole briefing while its conversation is empty, a strip of chips once you're talking. Under a
 // greeting, what extensions say is worth a look (`home.section`: threads that need you, pull requests to merge, what
-// runs next), each a section of rows that go to their thread; a row's button may ask whoever drew Home (Ego) to see to
+// runs next), each a section of rows that go to their thread; a row's button may ask whoever drew Home (the Superego agent) to see to
 // it. It paints at once from what the window watches already (machines, threads and their facts): no call before it
 // draws, and nothing spinning while something loads. Starting a thread from there (`useStartThread`) goes where the
 // last one did.
@@ -66,7 +66,7 @@ export function useStartThread(machines: readonly MachineEntry[]) {
 }
 
 /**
- * Who drew Home, to be asked to see to something from a row (Ego, whose composer it fills): `ask(text)` puts `text` in
+ * Who drew Home, to be asked to see to something from a row (the Superego agent, whose composer it fills): `ask(text)` puts `text` in
  * its composer to send; `ref(machine, thread)` is how a thread is named there (a mention). None: rows have no such
  * button.
  */

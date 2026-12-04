@@ -5,7 +5,7 @@ import type { Rpc } from './rpc.ts'
 
 export type Thread = ThreadInfo
 
-/** Every thread on the machine: listed, archived, and hidden ones (Ego's). */
+/** Every thread on the machine: listed, archived, and hidden ones (the Superego agent's). */
 export async function allThreads(rpc: Rpc): Promise<Thread[]> {
   const [listed, archived, hidden] = await Promise.all([
     rpc.call('thread.list', {}), rpc.call('thread.list', { archived: true }), rpc.call('thread.list', { hidden: true }),
@@ -65,7 +65,7 @@ const textOf = (content: unknown): string => typeof content === 'string' ? conte
 
 /** A thread as text: messages, tool calls with their arguments, results (cut), errors marked. No system prompt. */
 export function condensed(thread: Thread, entries: any[], { result = 1500 } = {}): string {
-  const lines = [`### Thread ${thread.id} "${thread.title}"${thread.hidden ? ' (Ego, hidden)' : ''} in ${thread.cwd}${thread.profile ? `, profile ${thread.profile.name}` : ''}`]
+  const lines = [`### Thread ${thread.id} "${thread.title}"${thread.hidden ? ' (the Superego agent, hidden)' : ''} in ${thread.cwd}${thread.profile ? `, profile ${thread.profile.name}` : ''}`]
   for (const entry of entries) for (const message of entry.model ?? []) {
     if (message.role === 'user') lines.push(`\n[user] ${clip(textOf(message.content), 4000)}`)
     else if (message.role === 'assistant') {

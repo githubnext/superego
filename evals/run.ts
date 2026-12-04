@@ -1,12 +1,12 @@
 // `pnpm eval`: how well agents extend Superego with only the help it ships. Each run gets a fresh, sandboxed home and a
-// daemon of its own on an installed build (lib/install.ts, lib/env.ts), asks for a task by one route (Ego, or a plain
+// daemon of its own on an installed build (lib/install.ts, lib/env.ts), asks for a task by one route (the Superego agent, or a plain
 // thread) on one model, waits for the work to finish (or a time or cost limit), checks the result against the running
 // daemon (tasks/*.ts), and reads the transcript for where it got lost (lib/analyze.ts). One JSON line per run in
 // evals/results/<batch>/runs.jsonl; transcripts beside it; and a line per run in evals/history.csv (committed), the
 // trend across batches. A batch spends no more than its budget, all told (agents, acceptance probes, analysis), and
 // picks up where it left off when run again.
 //
-//   pnpm eval [--batch b] [--budget 60] [--tasks l1-weather,l3-kanban] [--models opus,sol] [--routes ego,thread]
+//   pnpm eval [--batch b] [--budget 60] [--tasks l1-weather,l3-kanban] [--models opus,sol] [--routes superego,thread]
 //             [--runs 5] [--parallel 3] [--minutes 20] [--run-cap 6] [--analysis claude-sonnet-5-5]
 //   pnpm eval --batch b --recheck <run,run>    check finished runs again (after fixing a task's acceptance)
 //   pnpm eval --batch b --rollup-only          redo the rolled-up list and the summary (--summary-only: the summary)
@@ -40,9 +40,9 @@ const TREND = [weather.id, lead.id, kanban.id, dbBadge.id]
 const MODELS: Record<string, string> = { opus: 'anthropic/claude-opus-5-5', sonnet: 'anthropic/claude-sonnet-5-5', haiku: 'anthropic/claude-haiku-5-5', sol: 'openai/gpt-6.1-sol' }
 const NUDGE = 'Yes, go ahead. Use your judgement on the details.'
 
-type Planned = { task: Task; model: string; modelKey: string; route: 'ego' | 'thread'; index: number; runId: string }
+type Planned = { task: Task; model: string; modelKey: string; route: 'superego' | 'thread'; index: number; runId: string }
 
-/** The batch's runs. Unless told otherwise, the trend line: Opus through Ego, the extension tasks, 5 runs each. */
+/** The batch's runs. Unless told otherwise, the trend line: Opus through the Superego agent, the extension tasks, 5 runs each. */
 function plan(): Planned[] {
   const runs = Number(args.runs)
   const pick = <T,>(what: string, list: string, all: readonly T[], key: (t: T) => string) => {
@@ -53,7 +53,7 @@ function plan(): Planned[] {
   }
   const tasks = pick('task', args.tasks ?? TREND.join(','), Object.values(TASKS), (t) => t.id)
   const combos = pick('model', args.models ?? 'opus', Object.keys(MODELS), (m) => m)
-    .flatMap((m) => pick('route', args.routes ?? 'ego', ['ego', 'thread'] as const, (r) => r).map((r) => [m, r] as const))
+    .flatMap((m) => pick('route', args.routes ?? 'superego', ['superego', 'thread'] as const, (r) => r).map((r) => [m, r] as const))
   const out: Planned[] = []
   // Model by model (the first is the trend line; a cut budget cuts the last), and within one by index, so a cut leaves
   // each route and task with some runs.
@@ -158,7 +158,7 @@ async function runOne(p: Planned, inst: ReturnType<typeof install>) {
     p.task.setup?.(world)
     log(`world at ${worldDir}; asking by ${p.route} on ${p.model}`)
     const ask = async (text: string) => {
-      if (p.route === 'ego') return (await world!.rpc.action<Thread>('ego.ask', { prompt: text })).id
+      if (p.route === 'superego') return (await world!.rpc.action<Thread>('superego-agent.ask', { prompt: text })).id
       return (await world!.rpc.call('thread.start', { cwd: world!.project, prompt: text })).id
     }
     const askedAt = Date.now()
@@ -183,11 +183,11 @@ async function runOne(p: Planned, inst: ReturnType<typeof install>) {
       // The user's own part (pressing Allow, say), once the agent that asked has stopped, before they answer what it
       // asks; and what they say after, when it waits on nothing.
       const ego = threads.find((t) => t.hidden)
-      if (p.task.user && (p.route === 'ego' ? ego && ego.status.state !== 'working' : quiet > 0)) {
+      if (p.task.user && (p.route === 'superego' ? ego && ego.status.state !== 'working' : quiet > 0)) {
         const said = await p.task.user({ world, threads, quiet: quiet >= 3, blocked, log })
         if (said && !blocked) {
           log(`the user says: ${said}`)
-          if (p.route === 'ego') await ask(said)
+          if (p.route === 'superego') await ask(said)
           else await world.rpc.call('thread.send', { thread: first, text: said })
           quiet = 0
           continue
@@ -202,7 +202,7 @@ async function runOne(p: Planned, inst: ReturnType<typeof install>) {
         nudged = true
         quiet = 0
         log('nothing built yet: nudging')
-        if (p.route === 'ego') await ask(NUDGE)
+        if (p.route === 'superego') await ask(NUDGE)
         else await world.rpc.call('thread.send', { thread: first, text: NUDGE })
         continue
       }

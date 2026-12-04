@@ -33,7 +33,7 @@
     { "path": "extensions/unread" },
     { "path": "extensions/focus" },
     { "path": "extensions/worktrees" },
-    { "path": "extensions/ego" },
+    { "path": "extensions/superego-agent" },
     { "path": "extensions/terminal" },
     { "path": "extensions/processes" },
     { "path": "extensions/mcp-servers" },

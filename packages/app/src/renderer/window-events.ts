@@ -25,7 +25,7 @@ export function useWindowEvents(registry: Registry, { machines, threads, rejecti
   /** Each machine's projects (PROJECTS), by machine id: undefined, not heard (yet). */
   projects?: Record<string, Project[] | undefined>
   threads: Record<string, ThreadInfo[] | undefined>
-  /** The threads no list shows (extensions' own, Ego's), by machine: their statuses are heard too. */
+  /** The threads no list shows (extensions' own, the Superego agent's), by machine: their statuses are heard too. */
   hidden?: Record<string, ThreadInfo[] | undefined>
   rejections: Record<string, ProviderRejection[] | undefined>
   selection: Selection | undefined

@@ -26,7 +26,7 @@
     "react": "^19"
   },
   "devDependencies": {
-    "@superego/ego": "workspace:*",
+    "@superego/superego-agent": "workspace:*",
     "@superego/sdk": "workspace:*",
     "@superego/thread-tools": "workspace:*",
     "@superego/worktrees": "workspace:*",

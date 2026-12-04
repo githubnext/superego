@@ -11,7 +11,7 @@
 // server's address, or any other provider, searched for. Then, for a provider: its default model (its recommended one
 // to start with), a few starred, and a test request showing it works. Then the first thread, in ⌘N.
 //
-// After the model, what extensions say of themselves (the `welcome` slot: Ego's word on asking it for things), and the
+// After the model, what extensions say of themselves (the `welcome` slot: the Superego agent's word on asking it for things), and the
 // machine's extensions to start with: Core or Full (the machine's `extensions.preset`), or every switch of Settings →
 // Extensions on asking, Custom once one differs (extensions-view.tsx). In every state, so a first run that finds a model
 // already still shows them. Not when it was opened from a thread that couldn't send: that wants a model, nothing else.

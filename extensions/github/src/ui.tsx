@@ -11,7 +11,7 @@
 // request merged, with none of its others open and no others' work it coordinates, the thread's work is done
 // (archivesWith): Archive this thread beside the chip, in its menu and the pane (not by itself). A worktree's branch pushed with no pull request: Open pull request (beside where the chip would be, the
 // thread's menu) asks the agent to open one, as the repository's rules say. On Home, the
-// pull requests failing their checks (Fix asks Ego to have the thread fix them) and those ready to merge (Merge asks the
+// pull requests failing their checks (Fix asks the Superego agent to have the thread fix them) and those ready to merge (Merge asks the
 // thread's agent), from the threads' facts: each shows its thread, beside it.
 import { useState } from 'react'
 import {

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Home's briefing (Ego's page draws it): it paints at once from what the window has (no call first, nothing spinning),
+// Home's briefing (Superego's page draws it): it paints at once from what the window has (no call first, nothing spinning),
 // a greeting and the sections extensions fill (`home.section`), those with nothing to show left out, a calm word when
 // none show; compact, a strip of chips, each opening its rows. Where a thread from Home starts.
 import { createElement } from 'react'
@@ -12,7 +12,7 @@ import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src
 
 const SPINNERS = '[role="progressbar"], [aria-busy="true"], .spinner, .loading'
 
-/** Home at the head of every thread (as Ego's is), and two sections: the blocked threads, and one never with anything. */
+/** Home at the head of every thread (as the Superego agent's is), and two sections: the blocked threads, and one never with anything. */
 const home = defineUiExtension({
   name: 'home-test',
   setup(superego) {

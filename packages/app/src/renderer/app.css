@@ -164,7 +164,7 @@
 /* Hidden while every view in it draws nothing: then each holds only its ···. */
 .app__beside:empty, .app__beside:not(:has(> .placed-view > :not(.view-menu__button, .profile-scope:empty))) { display: none; }
 .app__empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); }
-/* Home (Ego's page, at the head of its conversation): a greeting, then extensions' sections (home.section), each a
+/* Home (Superego's page, at the head of its conversation): a greeting, then extensions' sections (home.section), each a
    quiet list of rows; with none, a word that all's calm. Once you're talking, a strip of chips instead, each section's
    rows opening from it. */
 .home { display: flex; flex-direction: column; gap: var(--superego-space-5); padding: var(--superego-space-6) 0 var(--superego-space-5); }

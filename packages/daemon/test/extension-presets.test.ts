@@ -93,15 +93,15 @@ it('has an extension new to the machine follow the preset underneath, the change
 
   // A release later, with two more: the one not in Core comes in off, the one in it on; the change stays.
   const mermaid = defineDaemonExtension({ name: 'mermaid', title: 'Mermaid', group: 'thread' })
-  const ego = defineDaemonExtension({ name: 'ego', title: 'Ego', group: 'around', core: true })
-  const again = await open([images, mermaid, ego])
-  expect(await again.on()).toMatchObject({ images: false, mermaid: false, ego: true })
+  const agent = defineDaemonExtension({ name: 'superego-agent', title: 'Superego agent', group: 'around', core: true })
+  const again = await open([images, mermaid, agent])
+  expect(await again.on()).toMatchObject({ images: false, mermaid: false, 'superego-agent': true })
   // A window's, declared: in Core too.
   await again.peer.call('extension.declare', { extensions: [{ name: 'links', title: 'Links', group: 'thread' }, { name: 'focus', title: 'Focus', core: true }] })
   expect(await again.on()).toMatchObject({ links: false, focus: true })
   // Full: all of them, and the change undone.
   await again.peer.call('extensions.preset', { preset: 'full' })
-  expect(await again.on()).toMatchObject({ images: true, mermaid: true, ego: true, links: true, focus: true })
+  expect(await again.on()).toMatchObject({ images: true, mermaid: true, 'superego-agent': true, links: true, focus: true })
   await again.close()
 })
 

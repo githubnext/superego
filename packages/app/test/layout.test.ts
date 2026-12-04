@@ -15,8 +15,8 @@ const None = () => null
 const bundled: Placeable[] = [
   { id: 'threads.details', fits: ['beside', 'pane'] },
   { id: 'threads.model', fits: ['header'], default: 'header' },
-  { id: 'ego.clear', fits: ['header'], default: 'header' },
-  { id: 'ego.machine', fits: ['header'], default: 'header', order: 10 },
+  { id: 'superego-agent.clear', fits: ['header'], default: 'header' },
+  { id: 'superego-agent.machine', fits: ['header'], default: 'header', order: 10 },
   { id: 'files.folder', fits: ['beside', 'pane'] },
   { id: 'git.changes', fits: ['pane'], default: 'pane' },
   { id: 'clock.time', fits: ['titlebar', 'header'], default: 'titlebar', narrow: 'header' },
@@ -25,14 +25,14 @@ const bundled: Placeable[] = [
 describe('resolving the layout', () => {
   it("puts the bundled app's views where they go by default", () => {
     expect(resolveLayout(bundled, undefined)).toEqual({
-      titlebar: ['clock.time'], beside: [], pane: ['git.changes'], header: ['ego.machine', 'threads.model', 'ego.clear'],
+      titlebar: ['clock.time'], beside: [], pane: ['git.changes'], header: ['superego-agent.machine', 'threads.model', 'superego-agent.clear'],
     })
   })
 
   it("takes the user's changes over the defaults, and keeps a view out of places it doesn't fit", () => {
-    const placed = resolveLayout(bundled, { place: { 'threads.details': 'beside', 'ego.clear': null, 'threads.model': 'titlebar' } })
+    const placed = resolveLayout(bundled, { place: { 'threads.details': 'beside', 'superego-agent.clear': null, 'threads.model': 'titlebar' } })
     expect(placed.beside).toEqual(['threads.details'])
-    expect(placed.header).toEqual(['ego.machine'])
+    expect(placed.header).toEqual(['superego-agent.machine'])
     expect(placed.titlebar).toEqual(['clock.time'])
   })
 
@@ -55,7 +55,7 @@ describe('resolving the layout', () => {
 
   it("narrow: the views' own narrow places, then the user's narrow changes", () => {
     const narrow = resolveLayout(bundled, undefined, { narrow: true })
-    expect(narrow.header).toEqual(['ego.machine', 'threads.model', 'ego.clear', 'clock.time'])
+    expect(narrow.header).toEqual(['superego-agent.machine', 'threads.model', 'superego-agent.clear', 'clock.time'])
     expect(narrow.titlebar).toEqual([])
     const layout: Layout = { place: { 'threads.details': 'beside' }, narrow: { place: { 'clock.time': null } } }
     const changed = resolveLayout(bundled, layout, { narrow: true })
@@ -76,13 +76,13 @@ describe('resolving the layout', () => {
 describe('the places gone with the rail', () => {
   it('drops them from a layout, leaving a view put there where it goes by default', () => {
     const old: Layout = JSON.parse(JSON.stringify({
-      place: { 'threads.list': 'sidebar', 'ego.button': ['rail', 'drawer'], 'files.folder': ['sidebar', 'beside'], 'git.changes': null },
-      order: { rail: ['ego.button'], pane: ['git.changes'] },
+      place: { 'threads.list': 'sidebar', 'clock.button': ['rail', 'drawer'], 'files.folder': ['sidebar', 'beside'], 'git.changes': null },
+      order: { rail: ['clock.button'], pane: ['git.changes'] },
       narrow: { place: { 'unread.bell': 'drawer' }, order: { drawer: ['unread.bell'] } },
     }))
     const { layout, dropped } = withoutGone(old)
     expect(layout).toEqual({ place: { 'files.folder': 'beside', 'git.changes': null }, order: { pane: ['git.changes'] } })
-    expect(dropped.sort()).toEqual(['drawer', 'ego.button', 'files.folder', 'rail', 'threads.list', 'unread.bell'])
+    expect(dropped.sort()).toEqual(['clock.button', 'drawer', 'files.folder', 'rail', 'threads.list', 'unread.bell'])
     // As stored (said once on the console) and as layout.json reads: no problem made of them.
     const info = vi.spyOn(console, 'info').mockImplementation(() => {})
     expect(layoutOf(old as never)).toEqual(layout)

@@ -58,11 +58,11 @@ export default async function web(t, s) {
   await b.until(`!document.querySelector('.thread-sheet')`, 'the sheet closed')
   await b.click('.app__mobilebar button')
   await b.until(`Boolean(document.querySelector('.app__drawer > .app__sidebar'))`, 'drawer open again')
-  // Ego from the drawer's Superego row: its thread shown, and its Clear in the thread's sheet (the title bar's, on a phone).
+  // Superego from the drawer's Superego row: its thread shown, and its Clear in the thread's sheet (the title bar's, on a phone).
   await b.click('.app__drawer .psb-superego')
-  await b.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('button.app__mobiletitle'))`, "Ego's thread shown on a phone")
+  await b.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('button.app__mobiletitle'))`, "Superego's thread shown on a phone")
   await b.click('button.app__mobiletitle')
-  await b.until(`Boolean(document.querySelector('.thread-sheet .thread-sheet__hosted:not([hidden]) [data-item="view:ego.clear"]')) && !document.querySelector('.thread-sheet [data-item="archive"]')`, "Ego's Clear in the thread's sheet")
+  await b.until(`Boolean(document.querySelector('.thread-sheet .thread-sheet__hosted:not([hidden]) [data-item="view:superego-agent.clear"]')) && !document.querySelector('.thread-sheet [data-item="archive"]')`, "Superego's Clear in the thread's sheet")
   // The model's row there shows the details (beside the thread, wide) in the sheet.
   await b.click('.thread-sheet [data-item="view:threads.model"]')
   await b.until(`Boolean(document.querySelector('.thread-sheet .threads-details'))`, 'thread details in the sheet')

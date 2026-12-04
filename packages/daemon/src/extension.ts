@@ -301,7 +301,7 @@ export type AgentChoice = {
   /** Optional extensions it goes without besides (its tools, panes, UI): `['coding-tools']`. */
   without?: string[]
   /**
-   * An agent that sets this machine up (Ego): other extensions' `agentParts` see `setup` on its threads, and may add
+   * An agent that sets this machine up (the Superego agent): other extensions' `agentParts` see `setup` on its threads, and may add
    * their own setup tools there.
    */
   setup?: boolean
@@ -325,13 +325,13 @@ export type AgentPart = (() => void) & {
 /** A thread as an `agentParts` sees it, at each send. */
 export type AgentPartsThread = {
   id: string
-  /** An extension's own thread, in no list (`threads.start({ hidden })`): Ego's, say. */
+  /** An extension's own thread, in no list (`threads.start({ hidden })`): the Superego agent's, say. */
   hidden: boolean
   /** The extension whose thread it is, for a hidden one. */
   owner?: string
   /** Its profile, as loaded now (`extends` merged): an edit to it shows from the next turn. */
   profile?: { ref: ProfileRef; spec: LoadedSpec }
-  /** Its agent sets this machine up: an `agentFor` chose it with `setup` (Ego's). */
+  /** Its agent sets this machine up: an `agentFor` chose it with `setup` (the Superego agent's). */
   setup: boolean
   /** Its own model and thinking, as it was started with them (`NewThread.model`: another kind's `<kind>/<model>` too). */
   model?: string
@@ -431,7 +431,7 @@ export type DaemonApi = {
    * time it's read. For what it keeps that isn't a setting nor a thread's: JSON files, a `node:sqlite` database, a
    * cache. It stays when the extension is torn down (its profile reloaded or gone, switched off, the daemon stopping),
    * so the next set-up finds it; `superego extensions` lists those whose extension isn't here, for the user to delete.
-   * The name's, not the profile's: two profiles' extensions of one name share it. Ego lists it but never reads what's in
+   * The name's, not the profile's: two profiles' extensions of one name share it. The Superego agent lists it but never reads what's in
    * it, so credentials of the extension's own (an OAuth refresh token) may go there; one the user gives is a `secret`.
    */
   readonly dir: string

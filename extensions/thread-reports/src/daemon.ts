@@ -13,7 +13,7 @@
 // parent's; false, the user's), so it holds across restarts. It's quiet (`ThreadInfo.quiet`), so a child working for
 // its parent is unread and notifies only when it needs the user; but only while its parent hears (it's there, not
 // archived, and not without thread-reports), and the user follows that one: a child whose report would reach no one is
-// unread and notifies for itself. So does a hidden thread's (Ego's): its parent hears it, but is in no list and speaks
+// unread and notifies for itself. So does a hidden thread's (the Superego agent's): its parent hears it, but is in no list and speaks
 // when asked, so its report doesn't reach the user, and the child's own notice is how they learn it's done.
 //
 // Reports are best-effort, a convenience, not delivery to rely on: which children their parents have read
@@ -82,7 +82,7 @@ export const CLAIM = 'thread-reports.claim'
 
 /** Whether a thread hears its children's reports: it's there, in use, and not without them. */
 const hears = (parent: ThreadInfo | undefined): parent is ThreadInfo => Boolean(parent && !parent.archived && !parent.without?.includes(reportsAbout.name))
-/** Whether its children are quiet: it hears them, and the user follows it (it's listed, not hidden like Ego's). */
+/** Whether its children are quiet: it hears them, and the user follows it (it's listed, not hidden like the Superego agent's). */
 const speaksFor = (parent: ThreadInfo | undefined) => hears(parent) && !parent.hidden
 
 /**

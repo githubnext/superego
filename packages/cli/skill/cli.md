@@ -62,7 +62,7 @@ superego actions log                            # the latest runs, from anywhere
 | `thread.send` `thread text whenBusy?=steer\|followUp` | send a message |
 | `thread.stop` `thread` | stop the agent and its queued messages. Answers `{ returned }`: the user's own (each its `content` and `attachments`), to write again; others' are withdrawn, and the transcript says so |
 | `thread.compact` `thread instructions?` | summarize the conversation so far to free its context, `instructions` saying what to keep. Waits until it's done; refused while it's too short to compact |
-| `thread.rename` `thread title`, `thread.archive` `thread`, `thread.unarchive` `thread` | `thread.archive` answers `{ notes }`, what extensions did (removed its worktree, say). Ego is never archived |
+| `thread.rename` `thread title`, `thread.archive` `thread`, `thread.unarchive` `thread` | `thread.archive` answers `{ notes }`, what extensions did (removed its worktree, say). The Superego agent is never archived |
 | `pane.open` `thread kind title? params?` | open a pane: `editor`, `thread`; `diff` (git); `browser` (`{ url }` or `{ path }`); a profile's own |
 | `pane.close` `thread pane`, `pane.focus` `thread pane?` | |
 | `pane.move` `thread pane to` | move a pane (`to`: 0 is first) |
@@ -75,8 +75,8 @@ superego actions log                            # the latest runs, from anywhere
 | `project.folder` `path` | what a folder would be as a project: its root, its remote, and the project it's in already (none there: `not_found` if `create` would make it) |
 | `project.addPath` `id path`, `project.removePath` `id path`, `project.remove` `id` | its paths on this machine; remove it (its threads stay, outside any project) |
 | `project.records`, `project.join` `project path?`, `project.unjoin` `id` | projects as machines share them; take one in (with `path`: at that folder; else by its remote); undo a join by remote |
-| `ego.ask` `prompt?` | ask Ego, Superego's own agent (one hidden thread per machine) |
-| `ego.clear` | empty Ego's thread |
+| `superego-agent.ask` `prompt?` | ask Superego's own agent (one hidden thread per machine) |
+| `superego-agent.clear` | empty the Superego agent's thread |
 
 ```sh
 superego do pane.open --params '{"thread":"<thread>","kind":"editor","params":{"path":"README.md"}}'
@@ -96,9 +96,9 @@ superego mcp -m <machine>                       # one server per machine
 - Each action exposed to `outside` is a tool named for its id with `_` for `.` (`thread_start`), its schema the
   action's. It runs with `exposure: 'outside'` (`superego actions log` shows it so).
 - Exposed: `thread.send`, `thread.stop`, `thread.rename`, `thread.archive`, `thread.unarchive`, `pane.open`,
-  `profile.list`, `profile.default`, `project.list`, `project.get`, `ego.ask`, and `thread.start` once the machine allows it:
+  `profile.list`, `profile.default`, `project.list`, `project.get`, `superego-agent.ask`, and `thread.start` once the machine allows it:
   `superego settings set outside.startThreads true` (Settings → Outside agents → Can start threads; off by default).
-- Its own tools: `thread_list` (`archived?`) and `thread_read` (`thread wait?`; Ego's thread too).
+- Its own tools: `thread_list` (`archived?`) and `thread_read` (`thread wait?`; the Superego agent's thread too).
 - Nothing that changes settings, signs in, allows a profile, writes files or restarts the daemon. An extension's action
   becomes a tool by adding `'outside'` to its `expose`.
 - The tool list follows the machine's extensions and settings (`tools/list_changed`).

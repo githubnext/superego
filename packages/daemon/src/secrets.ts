@@ -11,7 +11,7 @@
 // touching the keychain, and a key keeps reading from where it went even if a keychain appears or goes later.
 //
 // What it protects against: agents and tools that read settings, snapshots, `superego settings` or the data folder
-// (the encrypted file reads as noise; Ego never reads it or the key), and a secret pasted into a transcript by accident.
+// (the encrypted file reads as noise; the Superego agent never reads it or the key), and a secret pasted into a transcript by accident.
 // What it doesn't: a process running as the user that sets out to read it (from the keychain, which lets the same user
 // read it with `security`/`secret-tool`, or the key file and the data). It's a lock against leaks, not a vault.
 import { spawn } from 'node:child_process'

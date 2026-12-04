@@ -3,7 +3,7 @@
 New here? Start with [the guide](guide.md) and the [cheat sheet](cheatsheet.md).
 
 A daemon half runs in the machine's daemon, beside the agents. Besides tools, it can define **actions** (intents the
-UI and command line run, and Ego lists), **methods** (reads for a pane), **live values** (state clients watch), **pane
+UI and command line run, and the Superego agent lists), **methods** (reads for a pane), **live values** (state clients watch), **pane
 kinds** described to the agent, a thread's **blocked** status, and reach **threads**. A profile lists it in
 `extensions`, like an agent part; a `setup` function tells them apart.
 
@@ -73,7 +73,7 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `action(defineAction({ id, title, params?, expose?, keys?, thread?, consent?, run }))` | an action `<name>.<action>`, logged (an `attachments` param's files by name, type and size: API ^5.49). `consent: true`: the user's to run alone (answering an ask): refused to a thread's shell and to every extension. `expose`: `['ui']` (default) for the window; add `'cli'` for the command line (and Ego); `'outside'` makes it a `superego mcp` tool, only for what's safe to hand any MCP client. `run(params, context)` returns JSON or throws `RpcError(code, message, { hint })`. Who's asking: `context.from`, a thread's agent (from its shell); `context.by` (API ^5.21), the extension that dispatched it; neither, the user `keys: 'mod+shift+b'` binds it in the window while one of this machine's threads is shown; `thread: true` fills in its `thread` |
+| `action(defineAction({ id, title, params?, expose?, keys?, thread?, consent?, run }))` | an action `<name>.<action>`, logged (an `attachments` param's files by name, type and size: API ^5.49). `consent: true`: the user's to run alone (answering an ask): refused to a thread's shell and to every extension. `expose`: `['ui']` (default) for the window; add `'cli'` for the command line (and the Superego agent); `'outside'` makes it a `superego mcp` tool, only for what's safe to hand any MCP client. `run(params, context)` returns JSON or throws `RpcError(code, message, { hint })`. Who's asking: `context.from`, a thread's agent (from its shell); `context.by` (API ^5.21), the extension that dispatched it; neither, the user `keys: 'mod+shift+b'` binds it in the window while one of this machine's threads is shown; `thread: true` fills in its `thread` |
 | `dispatch(id, params)`, `actions(exposure?)` | run any action on this machine as this extension (`settings.set`, another extension's); list them (`'cli'`: what `superego do` runs) |
 | `method(name, run, { params? })` | a read `<name>.<method>` that clients `call`; params checked first. Not logged, not in ⌘K or the command line |
 | `call(id, params)` | call another extension's method on this machine (`skills.list`); rejects if none has it |
@@ -90,7 +90,7 @@ export default defineDaemonExtension({
 | `threads.of(conversationId)` | the thread a tool call belongs to: `threads.of(api.conversationId)` |
 | `threads.conversation(id)` | its pi-durable conversation, to submit to or watch |
 | `threads.attachments(id)` | the folder on this machine where a thread keeps its files. Clients read one with `file.read` by absolute path (an image with `image.read`, thumbnail or whole) |
-| `threads.start({ cwd?, title?, prompt?, profile?, noProfile?, parent?, hidden?, options?, without? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (Ego's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name. `without` (API ^5.40): optional extensions it goes without for its life, besides its profile's (`['thread-tools']`) |
+| `threads.start({ cwd?, title?, prompt?, profile?, noProfile?, parent?, hidden?, options?, without? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (the Superego agent's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name. `without` (API ^5.40): optional extensions it goes without for its life, besides its profile's (`['thread-tools']`) |
 | `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake?, attachments?, failed? })` | send a message (after its run, if working), drawn outlined, under your extension's title. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.47): pass bare words. Both kept, for transforms. `context` (API ^5.21): what the agent alone is told with the words (a window doesn't show it, API ^5.49); `attachments` (API ^5.49): files, `{ name, mimeType, data }` (base64), kept as a window's are; `wake` (API ^5.21): unattended, within the [wake budget](notices.md#waking-the-agent); `failed` (API ^5.74): it says something failed, [never routine](notices.md#notices). Answers `{ woke, held? }` |
 | `threads.notice(id, { text, kind?, data?, actions?, agent?, wake?, quiet?, failed? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](notices.md#notices). Answers `{ woke, held? }` (API ^5.21) |
 | `threads.activity(id)` | (API ^5.40) the tool call it's in now: `{ tool, subject?, command?, since }` (`subject`: a command's first line, a path, a URL…; `command` (^5.61): the whole command; `since`: when this daemon first saw it running), or undefined; Claude Agent's too |
@@ -125,7 +125,7 @@ only to its own threads.
 | | |
 |---|---|
 | `agent(part, { always? })` | give this profile's agents a part ([tools](tools.md)). Answers a handle: `replace(next)` swaps it (threads get it from their next request, mid-run too), `remove()`; calling it removes it, so `setup: (s) => s.agent(part)` returns its cleanup. `always: false`: only to threads `agentFor` or `agentParts` give it to |
-| `agentFor(({ id, state, profile }) => …)` | choose a thread's agent: `{ instructions?, model?, thinking?, extensions?, without?, setup? }`, or nothing. First answer wins; quick, no side effects. `setup`: an agent that sets the machine up (Ego); others' `agentParts` see it |
+| `agentFor(({ id, state, profile }) => …)` | choose a thread's agent: `{ instructions?, model?, thinking?, extensions?, without?, setup? }`, or nothing. First answer wins; quick, no side effects. `setup`: an agent that sets the machine up (the Superego agent); others' `agentParts` see it |
 | `agentParts(({ id, hidden, owner, profile, setup, model, thinking }) => …)` | add parts to whatever agent a thread has, at every send; every extension's add up, after `agentFor`'s and before the profile's. `profile`: `{ ref, spec }` as loaded now. Answers parts given with `agent(part, { always: false })`, or nothing. May be async, up to 5s; a throw or a late answer adds nothing that turn |
 | `agentKind({ name, runner, menu?, profile?, describe? })` | (API ^5.3) a kind of agent: see [below](#a-kind-of-agent) |
 | `complete({ thread?, tier?, fallback?, system, prompt, maxTokens?, signal?, timeout? })` | (API ^5.33) ask a model once, outside any turn (the thread sees nothing): `{ text, model, truncated }`. `tier: 'quick'` (the default) runs on the user's Quick model, else a light model of the thread's provider, else the thread's own (not with `fallback: false`, API ^5.58: it rejects `no_model` instead); `'thread'` on the thread's own (none given: the machine's default). Cut off by `signal`, teardown, or `timeout` (60s quick, 180s thread); rejects with an `RpcError` whose `kind` says why: `cancelled`, `timeout`, `no_model`, `scripted` (a test's replayed model), `rejected`, `model_failed` |
@@ -139,7 +139,7 @@ only to its own threads.
 | `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot; or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current. A profile's half's is there while its profile is loaded: [declare](#declared-settings) a plain one instead |
 | `settings.get(key)`, `settings.snapshot()`, `settings.onChange(fn)` | read any setting; all, with sections (a `value` section's as `data`); hear changes |
 | `secrets.get(key)`, `secrets.onChange(key, fn)` | (API ^5.8) one of its own `secret` settings, or undefined while unset; hear it set, replaced or cleared. See [Secrets](#secrets) |
-| `dir` | (API ^5.8) its folder, `<dataDir>/extensions/<name>`, made 0700 when first read: JSON files, a `node:sqlite` database, a cache. Kept through teardown, being switched off and its profile going (`superego extensions` lists orphaned ones). Ego never reads its files, so the extension's own credentials (a refresh token) may go there |
+| `dir` | (API ^5.8) its folder, `<dataDir>/extensions/<name>`, made 0700 when first read: JSON files, a `node:sqlite` database, a cache. Kept through teardown, being switched off and its profile going (`superego extensions` lists orphaned ones). The Superego agent never reads its files, so the extension's own credentials (a refresh token) may go there |
 | `jsonFile(name, { empty, check?, trouble })` | (API ^5.21) its JSON state file, `name` in `dir`: [A state file](#a-state-file) |
 | `dataDir`, `agentsDir` | the data folder (`~/.superego`); the agents' folder (`~/.agents`, or `SUPEREGO_AGENTS`): `skills/`, `AGENTS.md` |
 | `images.fit(image, limits?)` | (API ^5.12) an image (`{ data, mimeType }`, base64) fitted within `{ maxWidth, maxHeight, maxBytes, jpegQuality }` (unset: 2000×2000, 4.5 MB, 80), as the core fits what it sends a model: as it is when it fits, else scaled down and encoded again (PNG, then JPEG at falling qualities). `{ data, mimeType, resized? }`, or undefined when it can't be. On a worker |
@@ -189,7 +189,7 @@ A `starting` hook's draft has `project` when the thread starts in one. See [Proj
 | `machines.list()`, `machines.call(machine, method, params)` | the machines this daemon reaches (`machines.json`, link states); call one as a client would (`thread.start`), as this extension: consent actions refused. Empty if none. More: [machines](machines.md) |
 | `machines.add({ label?, target?, command?, via? })`, `machines.update(id, { label?, enabled?, target?, command? })`, `machines.remove(id)` | change that list (shared with the app and `superego machines`); `add` and `update` answer the entry. Refused where the daemon reaches no other machines, and with `via` or `command` (the user's consent: Settings → Machines or their own terminal) |
 | `auth.flow(context, async (flow) => …)` | a sign-in flow from an action, for the client that ran it (`auth.event`, `auth.respond`, `auth.cancel`). Answers `{ flow }` to return. `flow.emit(event)` (`auth_url` with an optional loopback `callback`, `device_code`, `info`, `progress`), `await flow.prompt({ type, message })` (`text`, `secret`, `select`, `manual_code`), `flow.signal`. Ends `done` on resolve, `failed` on throw. The window draws it with `SignInFlow` ([ui](ui.md)) |
-| `extensions()` | the app's extensions here (core, bundled, windows'; not profiles'): `{ name, title?, description?, version?, optional, on, secrets? }` (`on`: its switch here, the machine's preset's unless the user changed it). `secrets`: files in the data folder an extension says hold keys (`about.secrets`), which Ego never reads |
+| `extensions()` | the app's extensions here (core, bundled, windows'; not profiles'): `{ name, title?, description?, version?, optional, on, secrets? }` (`on`: its switch here, the machine's preset's unless the user changed it). `secrets`: files in the data folder an extension says hold keys (`about.secrets`), which the Superego agent never reads |
 | `profiles.defaultFor(cwd)` | (API ^5.40) the profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's `profile` setting, else its repository's `default`, else the user's): `{ name, scope, dir }`, or undefined for none. For a profile's half, `mine` too: whether that profile has this half (so an orchestrator doesn't start another of itself), by its profile.ts, nothing loaded |
 | `profiles.find(cwd, name)` | (API ^5.47) the profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as above; undefined when there's none |
 | `app` | `{ name, id }` |
@@ -227,7 +227,7 @@ instead of a model. Claude Agent (`extensions/claude-agent`) is one.
 ## Secrets
 
 A key or token is a setting of type `secret` in the extension's section. Its value lives in the machine's secret store;
-every client (the window, `superego settings`, Ego, `settings.get` over RPC, snapshots) sees only `true` or `false`.
+every client (the window, `superego settings`, the Superego agent, `settings.get` over RPC, snapshots) sees only `true` or `false`.
 
 - The user sets it in Settings (Save, Replace, Clear) or with `superego secrets set <key>` in their own terminal. That's
   a consent action (`secrets.set`), refused to a thread's shell and to every extension (`dispatch`, `machines.call`),
@@ -255,7 +255,7 @@ void reconnect()
 `secrets.json` also records which keys are set and where, so a snapshot never asks the keychain. Settings shows where
 each is kept.
 
-It keeps tokens out of settings, snapshots, `superego settings`, the data folder as Ego reads it, transcripts and logs.
+It keeps tokens out of settings, snapshots, `superego settings`, the data folder as the Superego agent reads it, transcripts and logs.
 It isn't a vault: code running as the user can read the keychain (`security find-generic-password`) or the key file,
 and an allowed project profile has that reach.
 

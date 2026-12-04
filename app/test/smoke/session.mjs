@@ -1,5 +1,5 @@
 // The window as a session: reloaded as it was left, nothing of the page before left listening; a thread finishing while
-// the window is away notifies and counts on the app icon; ⌘. to it; a second window (⌘⇧N); archived and Ego's threads;
+// the window is away notifies and counts on the app icon; ⌘. to it; a second window (⌘⇧N); archived and Superego's threads;
 // the focus drawn in every column, a terminal, attachments, a long thread paged in, and suggestions.
 import { BrowserWindow, app } from 'electron'
 import { createServer } from 'node:http'
@@ -141,24 +141,24 @@ export default async function session(t, s) {
   // in no list; the row lit while it shows. Back goes to the listed thread it left.
   const superego = `document.querySelector('.psb-superego')`
   await t.click('.psb-superego')
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego' && ${superego}.classList.contains('is-selected') && !document.querySelector('.app__sidebar .psb-project .superego-list-item.is-selected')`, 'Ego opened, its row lit, no project')
-  const ego = (await t.call('ego.ask')).id
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'Superego' && ${superego}.classList.contains('is-selected') && !document.querySelector('.app__sidebar .psb-project .superego-list-item.is-selected')`, 'Superego opened, its row lit, no project')
+  const agent = (await t.call('superego-agent.ask')).id
   t.key('[')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'elsewhere'`, 'away from it')
   await t.click('.psb-superego')
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego'`, 'the same one again')
-  if ((await t.call('ego.ask')).id !== ego) t.fail('a second Ego')
-  if ((await t.call('thread.list')).some((x) => x.facts?.ego)) t.fail('Ego listed')
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'Superego'`, 'the same one again')
+  if ((await t.call('superego-agent.ask')).id !== agent) t.fail('a second Superego')
+  if ((await t.call('thread.list')).some((x) => x.facts?.['superego-agent'])) t.fail('Superego listed')
   // Cleared from its title bar: the same thread, empty again.
-  await t.call('thread.send', { thread: ego, text: 'what is a profile?' })
-  await t.until(`[...document.querySelectorAll('.msg--user')].some((m) => m.textContent.includes('what is a profile?'))`, 'asked Ego')
+  await t.call('thread.send', { thread: agent, text: 'what is a profile?' })
+  await t.until(`[...document.querySelectorAll('.msg--user')].some((m) => m.textContent.includes('what is a profile?'))`, 'asked Superego')
   // An outside agent's message shows as one; the user's doesn't.
-  await t.call('action.run', { id: 'ego.ask', params: { prompt: 'and from an agent?' }, exposure: 'outside' })
-  await t.until(`[...document.querySelectorAll('.msg--user')].some((m) => m.textContent.includes('and from an agent?') && [...m.querySelectorAll('.attachment--chip')].some((c) => c.textContent === 'Outside agent') && !m.textContent.includes('<outside-agent>'))`, "an outside agent's message to Ego, marked")
-  await t.check(`[...document.querySelectorAll('.msg--user')].find((m) => m.textContent.includes('what is a profile?')).querySelector('.ego__outside') === null`, "the user's message marked as an outside agent's")
-  await t.until(`(document.querySelector('.transcript')?.textContent.split('echo:').length ?? 0) > 2`, 'Ego answered both')
-  await t.click('.ego__clear')
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego' && !document.querySelector('.msg--user')`, 'Ego cleared')
+  await t.call('action.run', { id: 'superego-agent.ask', params: { prompt: 'and from an agent?' }, exposure: 'outside' })
+  await t.until(`[...document.querySelectorAll('.msg--user')].some((m) => m.textContent.includes('and from an agent?') && [...m.querySelectorAll('.attachment--chip')].some((c) => c.textContent === 'Outside agent') && !m.textContent.includes('<outside-agent>'))`, "an outside agent's message to Superego, marked")
+  await t.check(`[...document.querySelectorAll('.msg--user')].find((m) => m.textContent.includes('what is a profile?')).querySelector('.superego-agent__outside') === null`, "the user's message marked as an outside agent's")
+  await t.until(`(document.querySelector('.transcript')?.textContent.split('echo:').length ?? 0) > 2`, 'Superego answered both')
+  await t.click('.superego-agent__clear')
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'Superego' && !document.querySelector('.msg--user')`, 'Superego cleared')
   await openRow(t, 'elsewhere')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'elsewhere'`, 'back to a listed thread')
   await t.until(`Boolean(document.querySelector('.app__sidebar .psb-project .superego-list-item.is-selected')) && !${superego}.classList.contains('is-selected')`, 'its line lit, not Superego')

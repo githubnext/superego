@@ -75,7 +75,7 @@ export type FakeMachineOptions = {
   extensions?: (ExtensionManifest | string)[]
   /** Its threads. */
   threads?: ThreadInfo[]
-  /** Its threads no list shows, an extension's own (Ego's): shown while selected. */
+  /** Its threads no list shows, an extension's own (the Superego agent's): shown while selected. */
   hidden?: ThreadInfo[]
   /**
    * Its archived threads, as `thread.list` with `archived` answers them; and `thread.archived` (newest put away first),

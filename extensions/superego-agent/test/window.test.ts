@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-// Ego in the window, over a real daemon: its word on first-run setup (what to ask it for, where it is, a way in), opened
-// from the sidebar's Superego row; gone when Ego is switched off there.
+// The Superego agent in the window, over a real daemon: its word on first-run setup (what to ask it for, where it is, a way in), opened
+// from the sidebar's Superego row; gone when the agent is switched off there.
 import { afterEach, expect, it } from 'vitest'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, useSelection, type SlotProps } from '@superego/app/ui'
-import { ego } from '../src/daemon.ts'
-import egoUi from '../src/ui.tsx'
+import { superegoAgent } from '../src/daemon.ts'
+import agentUi from '../src/ui.tsx'
 import { ONBOARDED, type SettingsSnapshot } from '@superego/protocol'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
@@ -20,37 +20,48 @@ afterEach(async () => {
   daemon = undefined
 })
 
-it('says on setup what to ask Ego for and where it is, and opens it', async () => {
-  daemon = await testDaemon({ model: 'echo', extensions: [ego()] })
-  ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi] })
+it('says on setup what to ask the agent for and where it is, and opens it', async () => {
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent()] })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
   await ui.registry.router.dispatch('app.setup')
   // On the model that works, with the welcome and the extensions' switches after it (there while it looks, too).
-  await ui.until(() => Boolean($('.setup__bubble')) && Boolean($('.ego__welcome')), 'the model saying hi, and the welcome')
-  expect($('.ego__welcome p')!.textContent).toBe('Tell Superego test what you want — a tool, a pane, a board — and it builds it for you. It lives at the foot of the sidebar.')
+  await ui.until(() => Boolean($('.setup__bubble')) && Boolean($('.superego-agent__welcome')), 'the model saying hi, and the welcome')
+  expect($('.superego-agent__welcome p')!.textContent).toBe('Tell Superego test what you want — a tool, a pane, a board — and it builds it for you. It lives at the foot of the sidebar.')
   expect($('.setup__extensions')).not.toBeNull()
+  // Its mark is Superego's own, as its row at the sidebar's foot has it.
+  expect($('.superego-agent__welcome-mark svg')?.getAttribute('viewBox')).toBe($('.psb-superego svg')?.getAttribute('viewBox'))
 
-  $$('.ego__welcome button').find((b) => b.textContent === 'Open Superego test')!.click()
-  await ui.until(() => !$('.setup'), 'setup put away for Ego')
+  $$('.superego-agent__welcome button').find((b) => b.textContent === 'Open Superego test')!.click()
+  await ui.until(() => !$('.setup'), 'setup put away for the agent')
   await ui.until(() => $('.psb-superego')?.classList.contains('is-selected') === true, "the sidebar's Superego row lit")
+  // ⌘0 opens it too: from another thread, back to it.
+  const other = await daemon.thread('hi')
+  await ui.select({ thread: other.id })
+  await ui.until(() => !$('.psb-superego')?.classList.contains('is-selected'), 'another thread shown')
+  await ui.press('mod+0')
+  await ui.until(() => $('.psb-superego')?.classList.contains('is-selected') === true, 'Superego again, by ⌘0')
 })
 
-it('goes from setup when Ego is switched off there', async () => {
-  daemon = await testDaemon({ model: 'echo', extensions: [ego()] })
-  ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi] })
+it('goes from setup when the agent is switched off there', async () => {
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent()] })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
   await ui.registry.router.dispatch('app.setup')
-  await ui.until(() => Boolean($('.ego__welcome')), 'the welcome')
+  await ui.until(() => Boolean($('.superego-agent__welcome')), 'the welcome')
   // The extensions' list comes after the welcome, once their settings are listed: wait for its link, not the welcome.
   const showAll = () => $$('.setup__extensions .setup__link').find((b) => b.textContent?.startsWith('Show all'))
   await ui.until(() => Boolean(showAll()), 'Show all')
   showAll()!.click()
-  await ui.until(() => Boolean($('[data-extension="ego"] [role="switch"]')), 'the switches')
-  $('[data-extension="ego"] [role="switch"]')!.click()
-  await ui.until(() => !$('.ego__welcome'), 'the welcome gone')
-  expect((await daemon.call<{ value: SettingsSnapshot }>('settings.watch', {})).value.values['extensions.ego']).toBe(false)
-  expect($('[data-extension="ego"] [role="switch"]')!.getAttribute('aria-checked')).toBe('false')
+  await ui.until(() => Boolean($('[data-extension="superego-agent"] [role="switch"]')), 'the switches')
+  $('[data-extension="superego-agent"] [role="switch"]')!.click()
+  await ui.until(() => !$('.superego-agent__welcome'), 'the welcome gone')
+  // No Superego row at the sidebar's foot, nor ⌘0 to open it.
+  await ui.until(() => !$('.psb-superego'), 'the Superego row gone')
+  expect(ui.registry.router.offered('superego-agent.open')).toBe(false)
+  expect((await daemon.call<{ value: SettingsSnapshot }>('settings.watch', {})).value.values['extensions.superego-agent']).toBe(false)
+  expect($('[data-extension="superego-agent"] [role="switch"]')!.getAttribute('aria-checked')).toBe('false')
 })
 
-/** A Home section of every listed thread, each row's button asking Ego to look at it. */
+/** A Home section of every listed thread, each row's button asking the agent to look at it. */
 const listing = defineUiExtension({
   name: 'listing',
   setup(superego) {
@@ -74,16 +85,16 @@ const listing = defineUiExtension({
 const prompt = () => $<HTMLTextAreaElement>('.dock .composer textarea')
 
 it("is Home: the briefing while its conversation is empty, a row's ask in its composer, and a row going to its thread", async () => {
-  daemon = await testDaemon({ model: 'echo', extensions: [ego()] })
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent()] })
   await daemon.call('settings.set', { key: ONBOARDED, value: true })
   const other = await daemon.thread(undefined, { title: 'Other work' })
-  ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi, listing] })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi, listing] })
   await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
   $('.psb-superego')!.click()
   await ui.until(() => Boolean($('.thread .home .home-section')), 'Home on its page')
   expect($$('.thread .home-row__title').map((r) => r.textContent)).toEqual(['Other work'])
   expect($$('[role="progressbar"], [aria-busy="true"]')).toEqual([])
-  expect($$('.ego-modes .superego-segmented__item').map((b) => b.textContent)).toEqual(['Ask Superego test', 'New thread'])
+  expect($$('.superego-agent-modes .superego-segmented__item').map((b) => b.textContent)).toEqual(['Ask Superego test', 'New thread'])
 
   $('.thread .home-row__action')!.click()
   await ui.until(() => prompt()?.value === `Look at @thread:${other.id}`, "the row's ask in the composer")
@@ -92,10 +103,10 @@ it("is Home: the briefing while its conversation is empty, a row's ask in its co
 })
 
 it('folds Home into a strip once you talk to it, and starts a thread of its own in New thread', async () => {
-  daemon = await testDaemon({ model: 'echo', extensions: [ego()] })
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent()] })
   await daemon.call('settings.set', { key: ONBOARDED, value: true })
   await daemon.thread(undefined, { title: 'Other work' })
-  ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi, listing] })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi, listing] })
   await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
   $('.psb-superego')!.click()
   await ui.until(() => Boolean($('.thread .home')), 'the briefing')
@@ -104,25 +115,25 @@ it('folds Home into a strip once you talk to it, and starts a thread of its own 
   await ui.until(() => Boolean($('.thread .home-strip .home-chip')) && !$('.thread .home'), 'the strip, once talking')
   expect($('.home-chip')!.textContent).toBe('1listed')
 
-  $$('.ego-modes .superego-segmented__item').find((b) => b.textContent === 'New thread')!.click()
+  $$('.superego-agent-modes .superego-segmented__item').find((b) => b.textContent === 'New thread')!.click()
   await ui.until(() => prompt()?.placeholder === 'What should a new thread work on?', 'New thread mode')
   await ui.type('.dock .composer textarea', 'Tidy the changelog')
   await ui.key('enter')
-  await ui.until(() => Boolean($('.thread__title')) && $('.thread__title')!.textContent !== 'Ego' && !$('.ego-modes'), 'the new thread shown')
+  await ui.until(() => Boolean($('.thread__title')) && $('.thread__title')!.textContent !== 'Superego test' && !$('.superego-agent-modes'), 'the new thread shown')
   const threads = await daemon.call<{ title: string }[]>('thread.list', {})
   expect(threads.map((t) => t.title)).toHaveLength(2)
 })
 
-it('starts a thread of its own with ⌘⏎ from Ask, leaving Ego its conversation', async () => {
-  daemon = await testDaemon({ model: 'echo', extensions: [ego()] })
+it('starts a thread of its own with ⌘⏎ from Ask, leaving the agent its conversation', async () => {
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent()] })
   await daemon.call('settings.set', { key: ONBOARDED, value: true })
-  ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi] })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
   await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
   $('.psb-superego')!.click()
-  await ui.until(() => Boolean($('.ego-modes')), "Ego's composer")
+  await ui.until(() => Boolean($('.superego-agent-modes')), "the agent's composer")
   await ui.type('.dock .composer textarea', 'Write the release notes')
   await ui.key('mod+enter')
-  await ui.until(() => Boolean($('.thread__title')) && !$('.ego-modes'), 'the new thread shown')
+  await ui.until(() => Boolean($('.thread__title')) && !$('.superego-agent-modes'), 'the new thread shown')
   const threads = await daemon.call<{ title: string }[]>('thread.list', {})
   expect(threads).toHaveLength(1)
 })

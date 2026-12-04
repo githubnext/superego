@@ -78,7 +78,7 @@ the user changes it, so an extension new to a machine follows the preset:
 - `group`: what it's for, `'beside'` a thread (panes and what fills them), `'agent'` (what the agent can do and is
   told), `'thread'` (what the transcript and composer show) or `'around'` (getting around the app). Unset: listed
   under Other.
-- `core: true`: in Core, the few a newcomer starts with (coding tools, Git, panes, Ego…), as well as Full. Keep it for
+- `core: true`: in Core, the few a newcomer starts with (coding tools, Git, panes, the Superego agent…), as well as Full. Keep it for
   what a first thread needs. Unset: in Full only.
 - `experimental`: in neither preset, its switch apart (setup shows it under the presets, Settings under Experimental)
   and tagged Experimental. Its default is its own: `true`, on until the user turns it off; `'off'`, off until they

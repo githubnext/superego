@@ -13,6 +13,7 @@ export { Keycaps, Tooltip, TooltipProvider, TOOLTIP_DELAY, type TooltipKind } fr
 export { Popover } from './popover.tsx'
 export { HoverCard, HOVER_DELAY } from './hover-card.tsx'
 export { ProviderMark, modelName, providerOf } from './provider.tsx'
+export { SuperegoMark } from './superego-mark.tsx'
 export { Slider } from './slider.tsx'
 export { SegmentedControl, type SegmentedOption } from './segmented.tsx'
 export { PortalAttributesContext, usePortalAttributes, type PortalAttributes } from './portal.tsx'

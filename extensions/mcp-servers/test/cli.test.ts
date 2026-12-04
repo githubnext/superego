@@ -1,5 +1,5 @@
 // `superego mcp-servers` (cli.ts, a command of the app's own), against a daemon started from this checkout (with the
-// bundled mcp-servers): a server added (through `do`, as Ego's tool or a script would), listed, its secret set from
+// bundled mcp-servers): a server added (through `do`, as the Superego agent's tool or a script would), listed, its secret set from
 // stdin, its log read, and restarted; a thread's servers (`--thread`); and an OAuth sign-in (`sign-in`, the address
 // pasted), and `sign-out`.
 import { execFile, spawn } from 'node:child_process'

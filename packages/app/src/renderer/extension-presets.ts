@@ -45,11 +45,11 @@ export function customLine({ preset, rows }: Extensions): string {
 
 /** The extensions a preset's line names first, the best known: the rest are counted. */
 const NAMED: Record<ExtensionPreset, string[]> = {
-  core: ['coding-tools', 'git', 'panes', 'ego'],
+  core: ['coding-tools', 'git', 'panes', 'superego-agent'],
   full: ['terminal', 'browser', 'github', 'schedules'],
 }
 
-/** What a preset turns on, in a line: Core's own, "Coding tools, Git, Panes, Ego and 3 more"; Full's past Core's, "Adds …". */
+/** What a preset turns on, in a line: Core's own, "Coding tools, Git, Panes, Superego agent and 3 more"; Full's past Core's, "Adds …". */
 export function presetLine(preset: ExtensionPreset, rows: ExtensionRow[]): string {
   const listed = rows.filter((row) => !row.experimental && (preset === 'core' ? row.core : !row.core))
   const named = NAMED[preset].flatMap((name) => listed.find((row) => row.name === name)?.title ?? [])

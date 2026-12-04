@@ -162,7 +162,7 @@ it("folds a message an extension or another thread sent to a line saying whose, 
   expect($('.msg--by .msg__bubble')!.textContent).toBe('Fix the flaky test.')
   expect($('.msg-from')).toBeNull()
 
-  // An extension's own thread (an agent of its own, as Ego's): what it sends there, someone's question relayed, whole.
+  // An extension's own thread (an agent of its own, as the Superego agent's): what it sends there, someone's question relayed, whole.
   const own = await api.threads.start({ cwd: thread.cwd, hidden: true, title: 'Checks agent' })
   await api.threads.send(own.id, 'Why did the checks fail?')
   await ui.select({ thread: own.id })

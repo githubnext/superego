@@ -15,10 +15,10 @@ type Command = { name: CommandName; aliases: string[]; detail: string; takes(thr
 const open = (thread: ThreadInfo) => !thread.archived
 
 export const COMMANDS: readonly Command[] = [
-  // Only one the sidebar lists: Ego's (hidden) is never archived, and clears itself.
+  // Only one the sidebar lists: the Superego agent's (hidden) is never archived, and clears itself.
   { name: 'clear', aliases: ['new'], detail: 'Start over in a new thread like this one, and archive this one', takes: (thread) => open(thread) && !thread.hidden },
   { name: 'compact', aliases: [], detail: 'Summarize the conversation so far, to free its context', takes: open },
-  // As /clear: Ego's (hidden) is never archived.
+  // As /clear: the Superego agent's (hidden) is never archived.
   { name: 'archive', aliases: [], detail: 'Archive this thread', takes: (thread) => open(thread) && !thread.hidden },
 ]
 

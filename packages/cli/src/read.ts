@@ -15,7 +15,7 @@ export const brief = (t: ThreadInfo) => ({
 export type Read = { thread: ReturnType<typeof brief>; answer?: string }
 
 /**
- * A thread (listed, archived, or hidden: Ego's) and its last answer, on the machine `hello` is from. `wait`: once it
+ * A thread (listed, archived, or hidden: the Superego agent's) and its last answer, on the machine `hello` is from. `wait`: once it
  * has stopped working, and has answered a message just sent. `signal` stops waiting here; the daemon's wait ends with
  * the connection.
  */

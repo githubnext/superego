@@ -8,7 +8,7 @@
 // machines: a conversation each, the one last opened shown, a line per machine named after it, its chip after; on one,
 // read as on one (its machine's chip where it isn't this computer); a machine offline kept, muted. Folding a project
 // to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects in its order.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
 import { defineAction, defineUiExtension, type SidebarFilter } from '../src/renderer/sdk-ui.ts'
@@ -60,7 +60,19 @@ const machine = (projects: Project[], threadList = listed()) => fakeMachine({
   },
 })
 const PROJECTS = [project('tuna', 'Tuna', 1, 'tuna-lead'), project('site', 'Site', 3, 'site-lead'), project('field', 'Field notes', 2)]
-const mount = async (m = machine(PROJECTS), extensions: NonNullable<Parameters<typeof mountUi>[0]>['extensions'] = []) => {
+/**
+ * Superego's agent, as superego-agent opens its conversation on ⌘0 and from the row: a hidden thread of its own
+ * (`facts['superego-agent']`), while `on`.
+ */
+let agentOn = true
+const agent = defineUiExtension({
+  name: 'superego-agent', version: '0.0.0', api: '^5.75',
+  setup(superego) {
+    superego.action(defineAction({ id: 'superego-agent.open', title: 'Open Superego', keys: 'mod+0', when: () => agentOn, run: (_params, c) => c.select({ machine: 'local', thread: 'agent' }) }))
+  },
+})
+beforeEach(() => { agentOn = true })
+const mount = async (m = machine(PROJECTS), extensions: NonNullable<Parameters<typeof mountUi>[0]>['extensions'] = [agent]) => {
   ui = await mountUi({ window: true, extensions, machines: [m], select: { thread: 'loose' } })
   await ui.until(() => shownSidebar() === LIST, 'the sidebar')
   return m
@@ -213,18 +225,11 @@ it("counts the unread outside projects on Superego's row, marked as the most pre
   expect($('.psb-superego .psb-foot__unread--error .superego-status--error')).toBeTruthy()
 })
 
-/** Superego's agent, as Ego opens its conversation: a hidden thread of its own (`facts.ego`). */
-const agent = defineUiExtension({
-  name: 'ego', version: '0.0.0', api: '^5.71',
-  setup(superego) {
-    superego.action(defineAction({ id: 'ego.open', title: 'Ask', run: (_params, c) => c.select({ machine: 'local', thread: 'ego' }) }))
-  },
-})
 
 it("opens Superego's conversation from its row at the foot, or ⌘0, its row lit while it shows; Settings under it", async () => {
   const m = fakeMachine({
     threads: listed(), features: [...FEATURES], values: { projects: PROJECTS as never },
-    hidden: [testThread({ id: 'ego', title: 'Superego', facts: { ego: true }, profile: null })],
+    hidden: [testThread({ id: 'agent', title: 'Superego', facts: { 'superego-agent': true }, profile: null })],
     methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
   await mount(m, [agent])
@@ -237,6 +242,19 @@ it("opens Superego's conversation from its row at the foot, or ⌘0, its row lit
   // Settings: the foot's row, lit while it shows.
   $('.psb-settings')!.click()
   await ui!.until(() => Boolean($('.settings--pane')), 'Settings')
+})
+
+it("has no Superego row, and ⌘0 opens nothing, without its agent or while it's off everywhere", async () => {
+  await mount(machine(PROJECTS), [])
+  expect($('.psb-superego')).toBeNull()
+  expect($('.psb-settings')).not.toBeNull()
+  await ui!.unmount()
+  agentOn = false
+  await mount(machine(PROJECTS), [agent])
+  expect($('.psb-superego')).toBeNull()
+  await ui!.press('mod+0')
+  expect(ui!.registry.router.offered('superego-agent.open')).toBe(false)
+  expect($('.psb-superego')).toBeNull()
 })
 
 it("edits a project's name and icon, or its settings, from its row's right-click", async () => {

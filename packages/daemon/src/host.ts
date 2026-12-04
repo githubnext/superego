@@ -85,8 +85,15 @@ export const ThreadDoc = defineDoc<ThreadMeta>({
 })
 
 /**
+ * Bundled extensions renamed, by their old name: a thread one owned, kept state with or went without is the new one's.
+ * Ego is the Superego agent from 5.75.
+ */
+export const RENAMED_EXTENSIONS: Readonly<Record<string, string>> = { ego: 'superego-agent' }
+
+/**
  * Drop from `meta` what older daemons kept that nothing reads now: a pane's `lastWidth`, from when a pane had a width of
- * its own while it was last. True when there was some.
+ * its own while it was last; and a renamed extension's old name (`RENAMED_EXTENSIONS`), its new one's instead. True
+ * when there was some.
  */
 export function dropStale(meta: ThreadMeta): boolean {
   let dropped = false
@@ -94,6 +101,15 @@ export function dropStale(meta: ThreadMeta): boolean {
     if (!Object.hasOwn(pane, 'lastWidth')) continue
     delete (pane as Pane & { lastWidth?: unknown }).lastWidth
     dropped = true
+  }
+  for (const [old, now] of Object.entries(RENAMED_EXTENSIONS)) {
+    if (meta.owner === old) { meta.owner = now; dropped = true }
+    if (meta.without?.includes(old)) { meta.without = [...new Set(meta.without.map((name) => name === old ? now : name))]; dropped = true }
+    if (meta.ext && Object.hasOwn(meta.ext, old)) {
+      if (!Object.hasOwn(meta.ext, now)) meta.ext[now] = meta.ext[old]!
+      delete meta.ext[old]
+      dropped = true
+    }
   }
   return dropped
 }

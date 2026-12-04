@@ -3,7 +3,7 @@
 How well agents extend Superego with only the help it ships: the `superego` skill, the docs and the SDK.
 
 ```sh
-pnpm eval                          # the trend line: Opus through Ego, the four extension tasks, 5 runs each; $60 budget
+pnpm eval                          # the trend line: Opus through the Superego agent, the four extension tasks, 5 runs each; $60 budget
 pnpm eval --batch m1 --tasks m1-mcp-echo --budget 10 --run-cap 2   # the MCP setup task
 pnpm eval --batch b2 --tasks l1-weather --runs 1 --budget 5
 pnpm eval --batch dry --tasks l1-weather --models haiku --runs 1 --analysis claude-haiku-5-5 --run-cap 1 --budget 4   # does the harness work? (about $1)
@@ -36,10 +36,10 @@ copied with Electron to `/tmp/sge/install-<commit>`), sandboxed out of the real 
 `~/.superego/types` as the app installs them when it starts, and the app's optional extensions are on as a user has
 them, except `suggestions` (its side calls count toward no thread's cost).
 
-The request goes to Ego (`ego.ask`) or to a plain thread in `~/code/myproject`. The harness waits until nothing is
+The request goes to the Superego agent (`superego-agent.ask`) or to a plain thread in `~/code/myproject`. The harness waits until nothing is
 working (20 minutes and $6 at most), answers a question the agent asks (`ask_user`: "go ahead"; `ask_ui`: the form as
-it came), does the user's part a task has (`Task.user`: m1 presses Allow on a server Ego added, through the action the window's
-button runs, once Ego's turn has ended and before answering its questions, and says it did), says "go ahead" once if
+it came), does the user's part a task has (`Task.user`: m1 presses Allow on a server the Superego agent added, through the action the window's
+button runs, once the Superego agent's turn has ended and before answering its questions, and says it did), says "go ahead" once if
 the agent stopped before writing anything, then checks the result against the daemon
 and has a model read the transcript for where the agent got lost (`lib/analyze.ts`). Window checks run the installed
 app headless on the run's daemon (`lib/window.mjs`) and ask it what extensions registered (`window.superegoRegistered`).

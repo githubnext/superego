@@ -16,7 +16,7 @@
     "@superego/protocol": "workspace:*",
     "@superego/agent-ui": "workspace:*",
     "@superego/browser": "workspace:*",
-    "@superego/ego": "workspace:*",
+    "@superego/superego-agent": "workspace:*",
     "@superego/files": "workspace:*",
     "@superego/focus": "workspace:*",
     "@superego/git": "workspace:*",

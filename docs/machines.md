@@ -174,6 +174,6 @@ connected now: windows, browsers, command lines, other machines' daemons.
 A browser shows every machine the serving daemon reaches; adding, removing, logging in to and updating machines stay in
 the desktop app.
 
-On a phone, the top bar opens the drawer (threads, Ego, Unread, Settings) and, from the thread's title, its sheet
+On a phone, the top bar opens the drawer (the sidebar) and, from the thread's title, its sheet
 (where it runs, the model, archiving, its panes). Swipe between the thread and its panes. A phone's browser doesn't
 notify yet.

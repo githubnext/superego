@@ -28,8 +28,8 @@ Or connect another way:
 Once a provider works, its recommended model becomes the default. Star the models you use most: they come first in
 every model menu.
 
-Below the model, setup introduces Ego, the agent that builds tools, panes and boards for you (Open Ego, or its circle at
-the top of the rail), and the extensions to start with: Core, the few a newcomer needs, or Full, all of them, with
+Below the model, setup introduces the Superego agent, which builds tools, panes and boards for you (Open Superego, or
+the Superego row at the foot of the sidebar), and the extensions to start with: Core, the few a newcomer needs, or Full, all of them, with
 Claude Agent's own switch apart (it's experimental). Change them later in Settings → Extensions.
 
 To open setup again: Set up models… in Settings → Providers or `⌘K`. A message that can't be sent for want of a model
@@ -51,7 +51,7 @@ In a git repository, tick In a worktree of its own to work on a new branch, apar
 
 ## Next
 
-- [Overview](overview.md): projects, threads, panes, Ego and the keys.
+- [Overview](overview.md): projects, threads, panes, the Superego agent and the keys.
 - [Machines](machines.md): other computers, and the app on a phone.
 - [The command](../packages/cli/skill/cli.md): `superego` in a terminal.
 - [Profiles](../packages/cli/skill/profiles.md): an agent as files.

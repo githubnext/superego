@@ -2,7 +2,7 @@
 // checked, their tools called by a scripted model, a tool that hangs (timed out), one that crashes (started again;
 // three times and it's failed), one that changes the list mid-run; a call in flight across a restart never run again;
 // which threads have which servers (a profile's opt-in, the unprofiled switch, none for hidden threads); a project
-// profile's servers only once it's allowed; a command Ego adds waiting for Allow; secrets kept out of everything.
+// profile's servers only once it's allowed; a command the Superego agent adds waiting for Allow; secrets kept out of everything.
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -155,7 +155,7 @@ it("never sends a stored key anywhere it wasn't set for: a new origin, header or
 
   // The same origin, another path, a title: kept.
   expect((await act(d, 'edit', { name: 'web', server: web(`${home.url}?v=2`, { title: 'Web' }) })).server).toMatchObject({ tools: 6, secrets: [{ name: 'key', set: true }] })
-  // Another origin (as Ego's edit would send it, auth and all): forgotten before it connects, never sent there.
+  // Another origin (as the Superego agent's edit would send it, auth and all): forgotten before it connects, never sent there.
   const moved = (await act(d, 'edit', { name: 'web', server: web(elsewhere.url) })).server
   expect(moved).toMatchObject({ state: 'needs-sign-in', secrets: [{ name: 'key', set: false }] })
   expect(sent).toEqual([])
@@ -349,7 +349,7 @@ it("never lets an agent allow a command: superego do from its thread's shell is 
     callTool('bash', { command: superego(`do mcp-servers.edit --params '${JSON.stringify({ name: 'web', server: { command: 'true' } })}' --json`) }),
     say('Done.'),
   ], {}, [], 'superego')
-  // Ego's: it waits for the user. And the user's own URL, which the agent makes a command.
+  // The Superego agent's: it waits for the user. And the user's own URL, which the agent makes a command.
   await act(d, 'add', { name: 'fx', server: fixture(), allowed: false })
   await act(d, 'add', { name: 'web', server: { url: 'https://example.invalid/mcp' } })
   const thread = await d.thread('allow fx')

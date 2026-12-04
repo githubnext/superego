@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createRouter, defineAction, obj, opt, str, type Router, unknown, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superego/protocol'
-import { egoTools, egoPrompt, type EgoMachines, type EgoThreads } from '../src/tools.ts'
+import { agentTools, agentPrompt, type AgentMachines, type AgentThreads } from '../src/tools.ts'
 
 type Tool = { name: string; execute(params: unknown, api: unknown, context?: unknown): Promise<{ output: { text: string }[] }> }
 const text = async (tools: readonly unknown[], name: string, params: unknown) => {
@@ -16,9 +16,9 @@ const thread = (id: string, title: string, extra: Partial<ThreadInfo> = {}): Thr
   ({ id, title, cwd: '/p', createdAt: 0, activeAt: 0, project: { root: '/p', name: 'p' }, status: { state: 'idle' }, ...extra })
 
 /** What the tools run actions with: `router`'s, as the daemon gives an extension its own (refused the user's consent). */
-const on = (router: Router) => ({ dispatch: (id: string, params: unknown) => router.dispatch(id, params, {}, { source: 'ego', extension: 'ego' }), actions: router.list.bind(router) })
+const on = (router: Router) => ({ dispatch: (id: string, params: unknown) => router.dispatch(id, params, {}, { source: 'superego-agent', extension: 'superego-agent' }), actions: router.list.bind(router) })
 
-describe("Ego's tools", () => {
+describe("The Superego agent's tools", () => {
   const snapshot = async (): Promise<SettingsSnapshot> => ({
     sections: [
       { id: 'agent', title: 'Agent', order: 1, settings: [{ key: 'agent.model', title: 'Model', default: null, type: 'string' }] },
@@ -27,7 +27,7 @@ describe("Ego's tools", () => {
     ],
     values: { 'agent.model': 'faux/faux-1' },
   })
-  const threads = (started: Parameters<EgoThreads['start']>[0][] = []): EgoThreads => ({
+  const threads = (started: Parameters<AgentThreads['start']>[0][] = []): AgentThreads => ({
     info: async (id) => [thread('1', 'Fix login'), thread('2', 'Notes', { project: { root: '/q', name: 'q' } })].find((t) => t.id === id),
     list: async () => [thread('1', 'Fix login'), thread('2', 'Notes', { project: { root: '/q', name: 'q' } })],
     start: async (params) => { started.push(params); return thread('3', params.title ?? 'New', { cwd: params.cwd }) },
@@ -36,7 +36,7 @@ describe("Ego's tools", () => {
   })
 
   it('reads settings, actions, profiles, machines, threads and files, and changes settings and machines; nothing else', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'superego-ego-'))
+    const dir = await mkdtemp(join(tmpdir(), 'superego-agent-'))
     try {
       const router = createRouter()
       router.register(defineAction({ id: 'echo.say', title: 'Say', runs: 'machine', expose: ['cli'], params: obj({ text: str() }), run: ({ text }) => ({ said: text }) }))
@@ -48,8 +48,8 @@ describe("Ego's tools", () => {
       }))
       router.register(defineAction({ id: 'profile.list', title: 'Profiles', runs: 'machine', expose: ['cli'], params: obj({ cwd: opt(str()) }), run: ({ cwd }) => [{ name: 'default', dir: cwd }] }))
       const box: MachineEntry = { id: 'm1', label: 'box', state: 'connected', remote: { route: 'ssh me@box superego connect --start', enabled: true, ssh: true } }
-      const machines: EgoMachines = { list: () => [box], add: async () => box, update: async () => box, remove: async () => {} }
-      const { tools = [] } = egoTools({ dir, ...on(router), snapshot, machines, threads: threads() })
+      const machines: AgentMachines = { list: () => [box], add: async () => box, update: async () => box, remove: async () => {} }
+      const { tools = [] } = agentTools({ dir, ...on(router), snapshot, machines, threads: threads() })
       const names = (tools as unknown as Tool[]).map((t) => t.name)
       expect(names.sort()).toEqual(['ls', 'read', 'superego_actions', 'superego_machines', 'superego_profiles', 'superego_set_setting', 'superego_settings', 'thread_list', 'thread_read', 'thread_start'])
       // Setup (settings, machines) is what it changes itself; files, profiles, skills and code go to threads, so it has
@@ -83,7 +83,7 @@ describe("Ego's tools", () => {
     let list: MachineEntry[] = []
     const entry = (id: string, label: string, target: string, enabled = true): MachineEntry =>
       ({ id, label, state: enabled ? 'connecting' : 'disabled', remote: { route: `ssh ${target}`, enabled, ssh: true } })
-    const machines: EgoMachines = {
+    const machines: AgentMachines = {
       list: () => list,
       add: async ({ label, target = '' }) => { const added = entry(`m${list.length + 1}`, label ?? target, target); list = [...list, added]; return added },
       update: async (id, { label, enabled }) => {
@@ -92,7 +92,7 @@ describe("Ego's tools", () => {
       },
       remove: async (id) => { list = list.filter((m) => m.id !== id) },
     }
-    const { tools = [] } = egoTools({ dir: '/data', ...on(createRouter()), snapshot, machines, threads: threads() })
+    const { tools = [] } = agentTools({ dir: '/data', ...on(createRouter()), snapshot, machines, threads: threads() })
     // One reached by running a command is the user's to add: not a parameter here.
     await expect(run(tools, 'superego_machines', { op: 'add', via: 'nc box 22' })).rejects.toThrow(/via/)
     await expect(run(tools, 'superego_machines', { op: 'add', target: 'me@box', command: 'sh -c x' })).rejects.toThrow(/command/)
@@ -107,21 +107,21 @@ describe("Ego's tools", () => {
   })
 
   it('hands work to a thread of its own, where the work belongs, as its child, and names it', async () => {
-    const started: Parameters<EgoThreads['start']>[0][] = []
-    const { tools = [] } = egoTools({ dir: '/data', ...on(createRouter()), snapshot, threads: threads(started) })
+    const started: Parameters<AgentThreads['start']>[0][] = []
+    const { tools = [] } = agentTools({ dir: '/data', ...on(createRouter()), snapshot, threads: threads(started) })
     expect(await text(tools, 'thread_start', { prompt: 'Add a profile', cwd: 'profiles', title: 'Profile' })).toBe('Started [Profile](thread:3) (id 3), in /data/profiles.')
-    // Its parent is Ego's thread (the conversation calling), so it reports back to Ego.
+    // Its parent is the agent's thread (the conversation calling), so it reports back to the agent.
     expect(started).toEqual([{ prompt: 'Add a profile', title: 'Profile', cwd: '/data/profiles', parent: '1' }])
   })
 
   it("won't open the credential stores", async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'superego-ego-read-'))
+    const dir = await mkdtemp(join(tmpdir(), 'superego-agent-read-'))
     try {
       await writeFile(join(dir, 'mcp-auth.json'), '{"server:linear":"lin_api_x"}')
       await writeFile(join(dir, 'auth.json'), '{"anthropic":"sk-x"}')
       await writeFile(join(dir, 'mcp-servers.json'), '{"servers":{}}')
       // Its own credential store, and the files extensions name (`about.secrets`).
-      const { tools = [] } = egoTools({ dir, secrets: () => ['mcp-auth.json', 'mcp-servers.json'], ...on(createRouter()), snapshot, threads: threads() })
+      const { tools = [] } = agentTools({ dir, secrets: () => ['mcp-auth.json', 'mcp-servers.json'], ...on(createRouter()), snapshot, threads: threads() })
       const read = (tools as unknown as Tool[]).find((t) => t.name === 'read')!
       const api = { conversationId: 1, cwd: dir, env: process.env }
       for (const path of ['mcp-auth.json', './auth.json', join(dir, 'sub', '..', 'mcp-auth.json'), 'mcp-servers.json', 'secrets.json', 'secrets.key']) {
@@ -132,7 +132,7 @@ describe("Ego's tools", () => {
       await writeFile(join(dir, 'extensions', 'mail', 'oauth.json'), '{"refresh":"r-x"}')
       await expect(Promise.resolve().then(() => read.execute({ path: 'extensions/mail/oauth.json' }, api, { cwd: dir }))).rejects.toThrow(/mail's folder is its own/)
       // Nor through a link to one, from anywhere.
-      const elsewhere = await mkdtemp(join(tmpdir(), 'superego-ego-link-'))
+      const elsewhere = await mkdtemp(join(tmpdir(), 'superego-agent-link-'))
       try {
         await symlink(join(dir, 'auth.json'), join(elsewhere, 'notes.json'))
         await symlink(join(dir, 'extensions', 'mail'), join(elsewhere, 'mail'))
@@ -154,7 +154,7 @@ describe("Ego's tools", () => {
       ],
       values: {},
     })
-    const { tools = [] } = egoTools({ dir: '/data', ...on(createRouter()), snapshot: sections, threads: threads() })
+    const { tools = [] } = agentTools({ dir: '/data', ...on(createRouter()), snapshot: sections, threads: threads() })
     expect(await run(tools, 'superego_settings', {})).toEqual([
       { id: 'providers', title: 'Providers', data: { signedIn: ['anthropic'] }, settings: [] },
       { id: 'mcp-servers', title: 'MCP servers', settings: [] },
@@ -162,10 +162,10 @@ describe("Ego's tools", () => {
   })
 
   it('starts none when told why not, for the conversation asking, as the call is made', async () => {
-    const started: Parameters<EgoThreads['start']>[0][] = []
+    const started: Parameters<AgentThreads['start']>[0][] = []
     const asked: number[] = []
     let why: string | undefined = 'Not for outside agents.'
-    const { tools = [] } = egoTools({ dir: '/data', ...on(createRouter()), snapshot, threads: threads(started), refuseStart: async (conversation) => { asked.push(conversation); return why } })
+    const { tools = [] } = agentTools({ dir: '/data', ...on(createRouter()), snapshot, threads: threads(started), refuseStart: async (conversation) => { asked.push(conversation); return why } })
     await expect(text(tools, 'thread_start', { prompt: 'Add a profile', cwd: 'profiles' })).rejects.toThrow('Not for outside agents.')
     expect(started).toEqual([])
     why = undefined
@@ -175,8 +175,8 @@ describe("Ego's tools", () => {
   })
 })
 
-describe('egoPrompt', () => {
-  const prompt = egoPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: ['coding-tools', 'ego', 'agent-ui'], secrets: ['mcp-auth.json'] })
+describe('agentPrompt', () => {
+  const prompt = agentPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: ['coding-tools', 'superego-agent', 'agent-ui'], secrets: ['mcp-auth.json'] })
 
   it('briefs builders with the extension commands, without Node', () => {
     expect(prompt).toContain('`superego extension\n  new <name> --user [--ui]`')
@@ -187,8 +187,8 @@ describe('egoPrompt', () => {
   })
 
   it("names this machine's optional extensions, as they are", () => {
-    expect(prompt).toContain('optional extensions it does without: coding-tools, ego, agent-ui\n')
-    expect(egoPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: [], secrets: [] })).toContain('superego_settings lists them')
+    expect(prompt).toContain('optional extensions it does without: coding-tools, superego-agent, agent-ui\n')
+    expect(agentPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: [], secrets: [] })).toContain('superego_settings lists them')
   })
 
   it("doesn't describe a result before it exists: it waits for the thread's report, and passes on what was built", () => {

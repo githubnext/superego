@@ -1,0 +1,14 @@
+/* Which machine's agent this is, in its title bar: a small pop-up button, as macOS draws one in a toolbar. */
+.superego-agent__machine { flex: 0 1 auto; min-width: 0; max-width: 180px; min-height: 22px; height: 22px; padding: 0 24px 0 8px; font-size: var(--superego-text-sm); background-position: right 8px center; text-overflow: ellipsis; }
+.superego-agent__machine:focus:not(:focus-visible) { outline: none; }
+/* Clear, in its title bar: flat, as the header's other icon buttons (the core's .thread__archive). */
+.superego-agent__clear { width: 28px; height: 28px; min-height: 28px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
+.superego-agent__clear:hover { background: var(--superego-hover); color: var(--superego-text); }
+/* On first-run setup: Superego's mark, as its row at the sidebar's foot has it, a line on what to ask, and a way in. */
+.superego-agent__welcome { display: flex; align-items: center; gap: var(--superego-space-3); padding: var(--superego-space-3); border-radius: 12px; background: var(--superego-fill); }
+.superego-agent__welcome p { flex: 1; min-width: 0; margin: 0; }
+.superego-agent__welcome-mark { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--superego-bg); color: var(--superego-text); }
+/* Over its composer: Ask Superego or New thread, and what the other key does. */
+.superego-agent-modes { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; padding: 0 4px 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.superego-agent-modes__hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.superego-agent-modes__failed { flex-basis: 100%; color: var(--superego-status-error-text); }

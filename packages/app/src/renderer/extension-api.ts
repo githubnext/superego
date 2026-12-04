@@ -46,7 +46,7 @@ export type BehaviourSlot =
    */
   | 'draft.below'
   /**
-   * (API ^5.35) At the head of a thread's transcript, scrolling with it: what leads into the conversation (Ego's Home).
+   * (API ^5.35) At the head of a thread's transcript, scrolling with it: what leads into the conversation (the Superego agent's Home).
    * `empty`: whether the conversation has nothing in it yet (undefined while it loads). Draw nothing for most threads.
    */
   | 'thread.lead'
@@ -59,7 +59,7 @@ export type BehaviourSlot =
   /** Always there, over everything: an extension's own dialogs (a quick open), drawn while it wants them. */
   | 'overlay'
   /**
-   * (API ^5.35) On Home (Ego's page): what's worth a look now (threads that need you, pull requests to merge, what runs
+   * (API ^5.35) On Home (Superego's page): what's worth a look now (threads that need you, pull requests to merge, what runs
    * next). Draw a `HomeSection` of `HomeRow`s from what the window watches already (threads, their facts, a live
    * value), or nothing when there's nothing to show. In Home's strip, the section is a chip its rows open from.
    */
@@ -71,7 +71,7 @@ export type BehaviourSlot =
   | 'onboarding'
   /**
    * On first-run setup, after the model, for the machine it's setting up: a short word on what yours offers, and a way
-   * to it (Ego's: what to ask it for, and where it is).
+   * to it (the Superego agent's: what to ask it for, and where it is).
    */
   | 'welcome'
 
@@ -496,7 +496,7 @@ export type WindowState = {
   focused: boolean
   visible: boolean
   selection: Selection | undefined
-  /** The thread shown, as the window has it (archived and Ego's too). */
+  /** The thread shown, as the window has it (archived and the Superego agent's too). */
   thread: ThreadInfo | undefined
   /** The machines the window reaches, connected or not. */
   machines: readonly MachineEntry[]

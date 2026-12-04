@@ -212,7 +212,7 @@ function WaitingForSignIn() {
  * A message you sent: your words, whole, and what went with them below: what extensions put in it (a skill it named,
  * drawn by the extension that sent it along), then its files. One from another thread or an extension (`origin`) folds
  * to a line saying whose it is, opened to read it whole; but the one the thread was started with (`opening`), one an
- * extension sends its own thread (asking Ego), or one whose words a reader draws itself (taking every text block),
+ * extension sends its own thread (asking the Superego agent), or one whose words a reader draws itself (taking every text block),
  * shows whole, saying whose it is over it.
  */
 function Sent({ entry, blocks, className, origin = {}, opening = false, children }: { entry: number; blocks: SentBlock[]; className: string; origin?: MessageOrigin; opening?: boolean; children?: ReactNode }) {
@@ -241,7 +241,7 @@ function Sent({ entry, blocks, className, origin = {}, opening = false, children
   const who = from
     ? <>From <ThreadRef machine={here.machine.id} id={from} /></>
     : extensionTitle(registry, by!, here.machine.id)
-  // In an extension's own thread (Ego's), what it sends there is someone's question to it, relayed: shown whole too.
+  // In an extension's own thread (the Superego agent's), what it sends there is someone's question to it, relayed: shown whole too.
   const relayed = !from && by !== undefined && here.thread.owner === by
   if (opening || relayed || (!text.trim() && drawn.length > 0)) {
     // Yours, but not typed by you: an outlined bubble, whose it is over it.

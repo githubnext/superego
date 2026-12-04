@@ -13,7 +13,7 @@ const ABOUTS = [
   { name: 'coding-tools', title: 'Coding tools', group: 'agent', core: true },
   { name: 'schedules', title: 'Schedules', group: 'agent' },
   { name: 'skills', title: 'Skills', group: 'agent' },
-  { name: 'ego', title: 'Ego', group: 'around', core: true },
+  { name: 'superego-agent', title: 'Superego agent', group: 'around', core: true },
   { name: 'images', title: 'Images', group: 'thread', core: true },
   { name: 'mine', title: 'Mine' },
   { name: 'claude-agent', title: 'Claude Agent', experimental: true },
@@ -68,11 +68,11 @@ it('keeps an experimental extension out of it: on or off, the preset stays as it
 
 it("says what each preset turns on: Core's own by name, Full's past Core's, counting the rest", () => {
   const { rows } = machine('full')
-  expect(presetLine('core', rows)).toBe('Coding tools, Git, Panes, Ego and 1 more')
+  expect(presetLine('core', rows)).toBe('Coding tools, Git, Panes, Superego agent and 1 more')
   expect(presetLine('full', rows)).toBe('Adds Terminal, Browser, GitHub, Schedules and 2 more')
   // Fewer than it names: all of them.
-  const few: ExtensionRow[] = [{ name: 'git', title: 'Git', core: true, on: true, preset: true }, { name: 'ego', title: 'Ego', core: true, on: true, preset: true }]
-  expect(presetLine('core', few)).toBe('Git and Ego')
+  const few: ExtensionRow[] = [{ name: 'git', title: 'Git', core: true, on: true, preset: true }, { name: 'superego-agent', title: 'Superego agent', core: true, on: true, preset: true }]
+  expect(presetLine('core', few)).toBe('Git and Superego agent')
 })
 
 it('groups them by what each is for, those that say none after, the experimental last', () => {
@@ -80,7 +80,7 @@ it('groups them by what each is for, those that say none after, the experimental
     ['Panes', ['panes', 'git', 'terminal', 'github', 'browser']],
     ['The agent', ['coding-tools', 'schedules', 'skills']],
     ['In the thread', ['images']],
-    ['Getting around', ['ego']],
+    ['Getting around', ['superego-agent']],
     ['Other', ['mine']],
     ['Experimental', ['claude-agent']],
   ])

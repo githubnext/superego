@@ -1,7 +1,7 @@
 // worktrees, UI half: a thread's branch among the title bar's chips and as a mark on its row in the sidebar, and the New
 // thread dialog's "in a worktree of its own" checkbox (sent as `options.worktrees`; a thread started beside one in a
 // worktree starts in one too). On Home, Uncommitted worktrees: threads whose worktree had changes left uncommitted as
-// their last run ended; Commit… asks Ego to have the thread commit them.
+// their last run ended; Commit… asks the Superego agent to have the thread commit them.
 import { defineUiExtension, factsOf, HeaderChip, HomeRow, HomeSection, ThreadBadge, useAllThreads, useHomeAsk, useSelection, type MachineEntry, type NewThreadFieldProps, type SlotProps } from '@superego/app/ui'
 import type { ThreadInfo } from '@superego/protocol'
 import { GitBranchIcon } from '@superego/ui'

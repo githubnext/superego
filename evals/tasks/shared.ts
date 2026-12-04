@@ -21,7 +21,7 @@ export type Task = {
   node?: boolean
   /**
    * The user's part while the work goes on, beyond answering questions: called at each look while its agents aren't
-   * working (Ego's turn has ended; `quiet`: nothing has worked a while; `blocked`: a question waits, which the harness
+   * working (the Superego agent's turn has ended; `quiet`: nothing has worked a while; `blocked`: a question waits, which the harness
    * answers next). It does in the window what a user would (press Allow), and answers what the user then says to the
    * agent, if anything: said only when no question waits.
    */

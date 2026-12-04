@@ -4,7 +4,7 @@
 // With `machine`, the same on another machine this daemon reaches (see the daemon's relay.ts): there a thread is named
 // in words, since a link names a thread on the reader's machine, and a thread started there isn't anyone's child, since
 // its parent isn't in that machine's catalog.
-// Plain tools on a host, so Ego's own (`thread_read`, `thread_list`, its `thread_start`) are built from the same parts.
+// Plain tools on a host, so the Superego agent's own (`thread_read`, `thread_list`, its `thread_start`) are built from the same parts.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, obj, opt, str } from '@earendil-works/pi-schema'
 import { linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superego/protocol'
@@ -133,7 +133,7 @@ export function readTool(host: Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'i
 
 /**
  * `thread_list`: `around` the calling thread (its parent, its children and the others in its project), or `all` of the
- * machine's, by project (for an agent that isn't one of them, as Ego). With `machine`, another machine's: its newest
+ * machine's, by project (for an agent that isn't one of them, as the Superego agent). With `machine`, another machine's: its newest
  * threads around, or all of them by project.
  */
 export function listTool(host: Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'hostname' | 'machines' | 'remote'>, scope: 'around' | 'all') {

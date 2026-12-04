@@ -6,7 +6,7 @@
 //
 // Pi-only, for now: the coding tools (Claude Code has its own), skills (Claude Code reads its own `.claude/skills`, and
 // gets Superego's `superego` skill as a plugin: plugin.ts), AGENTS.md (it reads `CLAUDE.md`), the MCP servers of
-// Settings and profiles (passing them on is a later wave), Ego's setup tools (Ego's thread isn't a Claude Agent one),
+// Settings and profiles (passing them on is a later wave), the Superego agent's setup tools (the Superego agent's thread isn't a Claude Agent one),
 // and every other extension's agent parts: their tools may need more of pi-durable's tool runtime than this gives
 // (nested calls, tasks of their own), and their hooks don't run in Claude Code's loop.
 import { randomUUID } from 'node:crypto'

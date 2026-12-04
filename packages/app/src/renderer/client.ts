@@ -231,7 +231,7 @@ const replace = <T,>(_value: T, _method: string, params: { value: T }) => params
 export const useThreads = (machineId: MachineId, connected: boolean) =>
   useWatch<ThreadInfo[]>(machineId, connected, 'threads.watch', {}, replace, ['threads.changed'])
 
-/** The threads on `machineId` that no list shows (extensions' own, like Ego's): for showing one that's selected. */
+/** The threads on `machineId` that no list shows (extensions' own, like the Superego agent's): for showing one that's selected. */
 export const useHiddenThreads = (machineId: MachineId, connected: boolean) =>
   useWatch<ThreadInfo[]>(machineId, connected, 'threads.watch', { hidden: true }, replace, ['threads.changed'])
 

@@ -100,13 +100,13 @@ mode on: the threads in focus under their projects, and every thread that needs 
 failure), which is never hidden. "Show N more" at the end, the ◎ or `⌘⇧F` again shows everything. What's in focus is
 the same in every window; it's the `focus` extension, so Settings → Extensions can turn it off.
 
-## Ego
+## Superego
 
-Ego is Superego's own agent: Superego at the sidebar's foot (`⌘0`), or Ask Ego in `⌘K`. It's an extension, so if you
-turned it off (Settings → Extensions on a machine), it isn't there. It answers questions about Superego and how
-this computer has it set up, changes settings and machines itself, and hands other work (a profile, a skill, code) to a
-thread it starts in the right project. One Ego thread per machine; Clear in its title bar empties it. From a shell:
-`superego do ego.ask --prompt "…"`.
+Superego's own conversation is the Superego row at the foot of the sidebar (`⌘0`). Its agent is an extension, the
+Superego agent, so if you turned it off (Settings → Extensions on a machine), the row isn't there. It answers questions
+about Superego and how this computer has it set up, changes settings and machines itself, and hands other work (a
+profile, a skill, code) to a thread it starts in the right project. One such thread per machine; Clear in its title bar
+empties it. From a shell: `superego do superego-agent.ask --prompt "…"`.
 
 ## Skills and AGENTS.md
 

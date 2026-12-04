@@ -36,7 +36,7 @@ import { Fragment, useEffect, useMemo, useState, type CSSProperties, type Keyboa
 import { PROJECT_SETTINGS, statusShape, unread, type Project, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
   Button, CaretRightIcon, CommandIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, GearSixIcon, Glyph, IconButton, List, ListItem, machineStyle,
-  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
+  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, StatusGlyph, SuperegoMark, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
 import { useAppSetting, useValue } from '../client.ts'
 import { useNarrow } from '../media.ts'
@@ -65,7 +65,7 @@ import {
   type Source, type Tone, type Word,
 } from './model.ts'
 import { failure, focusStore, foldStore, OLD_PROJECT_PINS, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
-import { isSuperego, SUPEREGO_AGENT_OPEN } from './superego.ts'
+import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
 import './styles.css'
 
 /**
@@ -800,7 +800,8 @@ function Foot({ outside, onCommands }: { outside: readonly At[]; onCommands?: ((
   const settings = useSettingsDialog()
   const { selection, thread } = useSelection()
   const dispatch = useRegistry().router.dispatch
-  const superegoKeys = useShortcut('superego.open')
+  const superegoKeys = useShortcut(SUPEREGO_AGENT_OPEN)
+  const agent = useSuperegoAgent()
   const settingsKeys = useShortcut('app.settings')
   const commandsKeys = useShortcut('app.palette')
   const [problem, setProblem] = useState<string>()
@@ -817,14 +818,16 @@ function Foot({ outside, onCommands }: { outside: readonly At[]; onCommands?: ((
       <div className="psb-foot__notices"><AuthNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
       <List className="psb-foot__rows">
-        <ListItem className="psb-row psb-superego" selected={!settings.open && isSuperego(thread)} onClick={open}
-          title={superegoKeys ? `${app.name} (${superegoKeys})` : app.name} leading={<SuperegoMark />}>
-          <span className="psb-row__name"><span className="psb-row__title">{app.name}</span></span>
-          <span className="psb-row__line">
-            <span className="psb-row__work">{outsideWords(count)}</span>
-            {shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
-          </span>
-        </ListItem>
+        {agent && (
+          <ListItem className="psb-row psb-superego" selected={!settings.open && isSuperego(thread)} onClick={open}
+            title={superegoKeys ? `${app.name} (${superegoKeys})` : app.name} leading={<SuperegoMark className="psb-superego__mark" />}>
+            <span className="psb-row__name"><span className="psb-row__title">{app.name}</span></span>
+            <span className="psb-row__line">
+              <span className="psb-row__work">{outsideWords(count)}</span>
+              {shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
+            </span>
+          </ListItem>
+        )}
         <ListItem className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}
           leading={<GearSixIcon size={15} aria-hidden />}
           trailing={onCommands && (
@@ -836,15 +839,5 @@ function Foot({ outside, onCommands }: { outside: readonly At[]; onCommands?: ((
         </ListItem>
       </List>
     </div>
-  )
-}
-
-/** Superego's mark: the halo over the head (app/resources/superego.svg), in the text's colour. */
-function SuperegoMark() {
-  return (
-    <svg className="psb-superego__mark" viewBox="27.45 19.6 51.1 58.4" width="15" height="15" aria-hidden>
-      <path transform="rotate(-14 53 31)" fill="currentColor" fillRule="evenodd" d="M28.5 31 a24.5 9.5 0 1 0 49.0 0 a24.5 9.5 0 1 0 -49.0 0 Z M33.5 31 a19.5 4.5 0 1 0 39.0 0 a19.5 4.5 0 1 0 -39.0 0 Z" />
-      <circle cx="50" cy="62" r="16" fill="currentColor" />
-    </svg>
   )
 }

@@ -21,7 +21,6 @@ import { clearProblem, reportProblem } from './machine-problems.ts'
 import { openSetup } from './Setup.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { NARROW } from './media.ts'
-import { SUPEREGO_AGENT_OPEN } from './sidebar/superego.ts'
 import { reveal } from './reveal.ts'
 
 /** What a window action gets besides its parameters. */
@@ -159,12 +158,15 @@ export function createWindowRouter() {
       if (when) conditions.set(action.id, when)
       return () => { off(); if (conditions.get(action.id) === when) conditions.delete(action.id) }
     },
-    /** Whether keys and the palette offer `id` now: an action elsewhere always; a window action while its `when` holds. */
-    offered(id: string): boolean {
+    /**
+     * Whether keys and the palette offer `id` now: an action elsewhere always; a window action while its `when` holds.
+     * `over`: asked of the context with these instead (`{ selection: undefined }`: whatever thread is shown).
+     */
+    offered(id: string, over?: Partial<Omit<WindowContext, 'dispatch'>>): boolean {
       const when = conditions.get(id)
       if (!when) return true
       if (!context) return false
-      try { return when(context) } catch (error) { console.error(`${id}: when failed`, error); return false }
+      try { return when(over ? { ...context, ...over } : context) } catch (error) { console.error(`${id}: when failed`, error); return false }
     },
     setContext(next: Omit<WindowContext, 'dispatch'>) { context = { ...next, dispatch } },
     /** Fetch what `target` offers (`APP`, or a connected machine's id). */
@@ -247,11 +249,6 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     when: (c) => c.projectsShown().length > i,
     run: (_p, c) => c.dispatch('project.goto', { index: i + 1 }, { source: 'keys' }),
   })),
-  // ⌘0: Superego's own conversation, as the sidebar's Superego row opens it.
-  defineWindowAction({
-    id: 'superego.open', title: `Open ${app.name}`, keys: 'mod+0',
-    run: (_p, c) => c.dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'keys' }),
-  }),
   // Through the threads the window's sidebar lists, as it shows them (Threads': every thread, across projects); and
   // between projects, at the thread last shown in each.
   defineWindowAction({ id: 'thread.next', title: 'Next thread', keys: 'mod+shift+]', run: (_p, c) => stepThread(c, 1) }),
@@ -450,7 +447,7 @@ function stepProject(c: WindowContext, by: number) {
 
 const pinsNow = (c: WindowContext) => pinsOf(c.appSetting(PINS))
 const setPins = (c: WindowContext, pins: Pin[]) => c.dispatch('app.settings.set', { key: PINS, value: pins }, { machine: APP, source: 'pins' }).then(() => null)
-/** A thread the sidebar lists: not archived, nor one no list shows (Ego's). */
+/** A thread the sidebar lists: not archived, nor one no list shows (the Superego agent's). */
 const pinnable = (c: WindowContext, at: Pin) => { const info = c.threadOf(at); return Boolean(info && !info.archived && !info.hidden) }
 /** The thread a pin action is for: the one named, else the selected; one the sidebar lists. */
 function pinOf(c: WindowContext, { machine, thread }: { machine?: string; thread?: string }): Pin {

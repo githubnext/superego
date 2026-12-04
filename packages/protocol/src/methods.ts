@@ -180,7 +180,7 @@ export type ThreadInfo = {
   /** The model (`provider/model`) and thinking it chose itself, rather than following its profile or the machine's settings. */
   chosen?: { model?: string; thinking?: string }
   /**
-   * Whose choice its model is: its own (`chosen`), an extension's that runs it (Ego's), its profile's, or this machine's
+   * Whose choice its model is: its own (`chosen`), an extension's that runs it (the Superego agent's), its profile's, or this machine's
    * settings. Absent while its profile hasn't loaded.
    */
   modelFrom?: 'thread' | 'extension' | 'profile' | 'machine'
@@ -213,7 +213,7 @@ export type ThreadInfo = {
   project: { root: string; name: string; id?: string; icon?: string }
   /**
    * The thread that started it, if one did (an agent's thread_start, say): it hears from it (its reports), and it shows
-   * nested under that one, where that one is listed. A hidden one's child (Ego's) shows top-level.
+   * nested under that one, where that one is listed. A hidden one's child (the Superego agent's) shows top-level.
    */
   parent?: ThreadId
   /**

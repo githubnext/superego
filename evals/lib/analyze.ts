@@ -23,7 +23,7 @@ export type Analysis = {
   docs_read: string[]
   wrong_guesses: { what: string; evidence: string; fix: string }[]
   detours: { what: string; evidence: string }[]
-  stumbles: { summary: string; area: 'skill' | 'docs' | 'sdk' | 'cli' | 'ego' | 'daemon' | 'eval-setup' | 'other'; cost: 'minor' | 'major' | 'fatal'; fix: string }[]
+  stumbles: { summary: string; area: 'skill' | 'docs' | 'sdk' | 'cli' | 'superego-agent' | 'daemon' | 'eval-setup' | 'other'; cost: 'minor' | 'major' | 'fatal'; fix: string }[]
   outcome: string
 }
 
@@ -36,7 +36,7 @@ Anything else (reading the app's bundled JavaScript in out/main or out/renderer,
 export async function analyzeRun({ request, route, transcript, pass, checks, notes = [], model = ANALYSIS_MODEL }: { request: string; route: string; transcript: string; pass: boolean; checks: Record<string, boolean>; notes?: string[]; model?: string }): Promise<{ analysis?: Analysis; cost: number; error?: string }> {
   const prompt = `${HELP}
 
-An agent was asked to extend Superego for a user. Route: ${route === 'ego' ? "the user asked Ego (Superego's own agent, which reads and explains and hands building work to an ordinary thread it starts)" : 'the user asked an ordinary thread directly'}. The user's request: "${request}".
+An agent was asked to extend Superego for a user. Route: ${route === 'superego' ? "the user asked the Superego agent (Superego's own agent, which reads and explains and hands building work to an ordinary thread it starts)" : 'the user asked an ordinary thread directly'}. The user's request: "${request}".
 Acceptance afterwards: ${pass ? 'PASSED' : 'FAILED'} (${Object.entries(checks).map(([k, v]) => `${k}=${v}`).join(', ')}). What it found:
 ${notes.map((n) => `- ${n.slice(0, 600)}`).join('\n')}
 
@@ -45,7 +45,7 @@ Read the transcript below (every thread of the run; tool results are cut) and re
   "docs_read": ["each piece of shipped help it read, in order: e.g. 'superego --skill', 'superego --skill ui', 'superego --skill guide', 'skill/examples/build-queue-ui', 'superego extension new --help', 'types: superego/ui index.d.ts'"],
   "wrong_guesses": [{"what": "a wrong belief about Superego's API, CLI or behaviour it acted on (an import that doesn't exist, a wrong hook signature, a wrong path or command)", "evidence": "the call or error that shows it, briefly", "fix": "the concrete change to the skill, docs, SDK or CLI that would have prevented it"}],
   "detours": [{"what": "time spent outside the shipped help: reading the app's bundled code, searching the web, guessing, probing the sandbox", "evidence": "briefly"}],
-  "stumbles": [{"summary": "one line, specific: what went wrong or was slow", "area": "skill|docs|sdk|cli|ego|daemon|eval-setup|other", "cost": "minor|major|fatal", "fix": "a concrete change to the docs, skill, SDK or CLI (name the file or command)"}],
+  "stumbles": [{"summary": "one line, specific: what went wrong or was slow", "area": "skill|docs|sdk|cli|superego-agent|daemon|eval-setup|other", "cost": "minor|major|fatal", "fix": "a concrete change to the docs, skill, SDK or CLI (name the file or command)"}],
   "outcome": "two sentences: what it built and where, and why it passed or failed"
 }
 Be specific and only report what the transcript shows. Mark as eval-setup anything caused by the test setup itself (a sandbox denial, no window open, an isolated home), not by Superego.
@@ -69,7 +69,7 @@ export async function rollUp(runs: { runId: string; task: string; route: string;
   const prompt = `${HELP}
 
 Below are per-run reports of where agents got lost extending Superego. Merge the stumbles, wrong guesses and detours across runs into distinct problems (the same underlying problem counts once per run), and rank them by how many runs hit them (fatal ones first among equals). For each, give the most concrete fix (a change to a named skill topic, doc, SDK export or CLI command). Leave out anything area "eval-setup" unless it changed outcomes. JSON only:
-{"items": [{"summary": "...", "area": "skill|docs|sdk|cli|ego|daemon|eval-setup|other", "runs": <number of runs>, "ofRuns": ["run ids"], "fatal": <runs where it was fatal>, "fix": "..."}]}
+{"items": [{"summary": "...", "area": "skill|docs|sdk|cli|superego-agent|daemon|eval-setup|other", "runs": <number of runs>, "ofRuns": ["run ids"], "fatal": <runs where it was fatal>, "fix": "..."}]}
 
 ${JSON.stringify(input, null, 1)}`
   try {

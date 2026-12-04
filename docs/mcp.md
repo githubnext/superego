@@ -8,12 +8,12 @@ Superego is also an MCP server itself, for agents outside it (Claude Code, Codex
 
 ## Add a server
 
-Settings → MCP servers → Add server, or ask Ego ("connect Linear"). Start from the list of well-known servers, or give:
+Settings → MCP servers → Add server, or ask the Superego agent ("connect Linear"). Start from the list of well-known servers, or give:
 
 - **a command** the machine runs (stdio): `npx -y @sentry/mcp-server`;
 - **a URL** (Streamable HTTP or SSE): `https://mcp.linear.app/mcp`. `https` only, except on loopback.
 
-On save, Superego starts it once and shows "Connected · 23 tools", or the error. A command Ego adds waits for you to
+On save, Superego starts it once and shows "Connected · 23 tools", or the error. A command the Superego agent adds waits for you to
 press **Allow** in Settings, which shows the whole command line.
 
 | Sign-in | How |
@@ -31,7 +31,7 @@ whether each is set.
 |---|---|
 | with a profile | those its profile names: `mcpServers: ['linear', 'sentry']` |
 | without a profile | those switched to *Use in threads without a profile* (off by default) |
-| Ego's | none |
+| The Superego agent's | none |
 
 A server that's off, waiting for Allow, or not on this machine is left out. The thread's header shows a plug with how
 many servers it has, and opens a list of each one's state and why any were left out. A server that needs signing in

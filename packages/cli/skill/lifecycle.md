@@ -142,7 +142,7 @@ Bundled extensions declare whether they're required, in `about` (spread into bot
 <picture><source media="(prefers-color-scheme: dark)" srcset="guide/required-dark.svg"><img src="guide/required.svg" alt="A required extension is always on; an optional one can be switched off per machine or left out by a profile, and that thread then has none of its agent parts or UI"></picture>
 
 Required: the sidebar (`threads`), `worktrees` (archiving removes a folder and unarchiving restores it, so it can't be
-off in between), and the core's `markdown`. Everything else is optional, `ego` and the core's `coding-tools`, `panes`
+off in between), and the core's `markdown`. Everything else is optional, `superego-agent` and the core's `coding-tools`, `panes`
 and `agents-md` included.
 
 Where a window part and a machine part should differ, they're two extensions: `threads` (the required thread details and rows) and

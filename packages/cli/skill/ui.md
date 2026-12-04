@@ -160,10 +160,10 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 | `draft.below` | (API ^5.55) under the composer of a thread not started yet ([Drafts](window.md#drafts)): `{ machine, draft }`, no thread. `useComposer()` is the draft's: `send` starts the thread with it |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
 | `editor.side`, `editor.bar` | beside a file in the editor, and in its header (in a pane, its tab) |
-| `home.section`, `thread.lead` | (API ^5.35) Ego's page, [Home](window.md#home): a section of it (the app's: `{ machines }`); the head of a transcript |
+| `home.section`, `thread.lead` | (API ^5.35) Superego's page, [Home](window.md#home): a section of it (the app's: `{ machines }`); the head of a transcript |
 | `overlay` | over everything: a dialog of your own. Mark its surface `data-superego-overlay` (the kit's popovers and dialogs already are) so a web page in a pane steps aside |
 | `onboarding` | (API ^5.9) in first-run setup, among what was found: `{ machine, use }`. Draw a `SetupRow`; call `use({ label, detail, model })` when ready (`model`: `<kind>/<model>`, made the machine's default). Claude Agent's finds Claude Code |
-| `welcome` | (API ^5.10) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. Ego's says what to ask it for |
+| `welcome` | (API ^5.10) in first-run setup, after the model: `{ machine }`, the machine it sets up. A line on what yours offers and a way to it. The Superego agent's says what to ask it for |
 
 ### Narrowing the sidebar
 

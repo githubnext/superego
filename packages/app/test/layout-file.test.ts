@@ -69,7 +69,7 @@ describe('the layout file', () => {
   const layout = () => JSON.stringify(settings.get('app.layout'))
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'layout-file-'))
-    settings = new SettingsRegistry(new MemorySettingsStore({ 'app.layout': { place: { 'ego.button': null } } }))
+    settings = new SettingsRegistry(new MemorySettingsStore({ 'app.layout': { place: { 'clock.button': null } } }))
     settings.register({ id: 'appearance', title: 'Appearance', settings: [LAYOUT_SETTING] })
     file = new LayoutFile(dir, settings)
     await file.start()
@@ -80,7 +80,7 @@ describe('the layout file', () => {
   it('is written from the setting when there is none, readable, with the views at its head', () => {
     const text = readFileSync(join(dir, 'layout.json'), 'utf8')
     expect(text).toContain('//   threads.details')
-    expect(text).toContain('{\n  "place": {\n    "ego.button": null\n  }\n}\n')
+    expect(text).toContain('{\n  "place": {\n    "clock.button": null\n  }\n}\n')
   })
 
   it('applies a save at once, keeps the last good layout through a mistake, and forgets the note once fixed', async () => {

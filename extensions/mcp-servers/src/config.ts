@@ -19,7 +19,7 @@ export class ConfigFile {
     }
     let file: ServersFile
     try { file = JSON.parse(text) as ServersFile } catch (error) {
-      // Not the parser's message: it quotes the file, and what's said here reaches Settings and Ego.
+      // Not the parser's message: it quotes the file, and what's said here reaches Settings and the Superego agent.
       throw new RpcError('invalid', `${this.path} isn't valid JSON${whereIn(text, error)}`)
     }
     if (!file || typeof file !== 'object' || !file.servers || typeof file.servers !== 'object' || Array.isArray(file.servers)) {

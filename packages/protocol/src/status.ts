@@ -59,7 +59,7 @@ export function statusLabel(status: Status, quiet = false): string {
 /**
  * Whether a thread wants the user and they haven't looked: it finished, failed or asks something. Not one waiting for
  * sign-in (one notice for the machine says so), nor a quiet one that finished or failed (someone else hears how its
- * runs end; it still counts when it needs you), nor one in no list (archived, Ego's). The one rule for what's unread:
+ * runs end; it still counts when it needs you), nor one in no list (archived, the Superego agent's). The one rule for what's unread:
  * see `unreadThreads`.
  */
 export function unread(thread: ThreadInfo) {

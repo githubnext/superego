@@ -34,7 +34,7 @@ Extensions. Make it a pane (`pane(kind, { menu: true })`), or a button in the si
 a phone: the layout's `narrow`, else its `place` (hidden is hidden everywhere; a place a phone lacks, the title bar,
 gives way to the view's `narrow`), else the view's `narrow`, else its `default`. A view can be in two places.
 
-**`app.layout`** holds only the user's changes: `{ place: { 'threads.details': 'beside', 'ego.clear': null }, order:
+**`app.layout`** holds only the user's changes: `{ place: { 'threads.details': 'beside', 'superego-agent.clear': null }, order:
 { pane: ['git.changes'] }, narrow: { place: { … } } }`. A view or place in it that doesn't exist or fit is ignored; one
 put in a place gone with the rail is left where it goes by default.
 Views are named by id whatever declares them: a profile's view on two machines is one entry. A thread's places are
@@ -55,7 +55,7 @@ now is kept, for when it's back. Its head of `//` comments lists the views and t
 
 ```jsonc
 {
-  "place": { "threads.details": "beside", "files.folder": ["beside", "pane"], "ego.clear": null },
+  "place": { "threads.details": "beside", "files.folder": ["beside", "pane"], "superego-agent.clear": null },
   "order": { "pane": ["files.folder", "git.changes"] },
   "narrow": { "place": { "threads.details": "pane" } }
 }
@@ -227,12 +227,12 @@ menu and `beside` views. `narrow` moves a view elsewhere on a phone.
 
 ## Home
 
-(API ^5.35) Ego's page is Home: what's worth a look now, a section each from the `home.section` slot (the app's:
-`{ machines }`), leading Ego's empty conversation. A section is a `<HomeSection title icon count chip>` of `<HomeRow
+(API ^5.35) Superego's page is Home: what's worth a look now, a section each from the `home.section` slot (the app's:
+`{ machines }`), leading the Superego agent's empty conversation. A section is a `<HomeSection title icon count chip>` of `<HomeRow
 glyph title detail meta action onClick>`s, from what the window watches already (`useAllThreads`, facts, `useValue`);
-nothing when there's nothing to show. Talking to Ego, a section is a chip its rows open from, in the `thread.lead` slot
+nothing when there's nothing to show. Talking to the Superego agent, a section is a chip its rows open from, in the `thread.lead` slot
 (at the head of the transcript: `{ machine, thread, empty }`, `empty` meaning no conversation yet, undefined while
-loading). `useHomeAsk()`: `{ ask(text), ref(machine, thread) }`, an ask for Ego's composer from a row's `action`.
+loading). `useHomeAsk()`: `{ ask(text), ref(machine, thread) }`, an ask for the Superego agent's composer from a row's `action`.
 
 ## Reading threads
 

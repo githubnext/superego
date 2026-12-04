@@ -1,10 +1,11 @@
-// ego, daemon half: Ego, Superego's own agent. One hidden thread per machine, in Superego's data folder, made the first
-// time it's asked for (`ego.ask`) and kept: never archived, cleared instead (`ego.clear`). Its agent is chosen for that
+// superego-agent, daemon half: Superego's own agent. One hidden thread per machine, in Superego's data folder, made the
+// first time it's asked for (`superego-agent.ask`) and kept: never archived, cleared instead (`superego-agent.clear`). Its agent is chosen for that
 // thread alone (`agentFor`): what Superego is (tools.ts's prompt) and tools that read and set up, instead of the coding
 // tools and the threads' own. Its thread is the hidden one it owns (`owner`), with this extension's state set (and the
-// fact `facts.ego` for windows).
+// fact `facts['superego-agent']` for windows). Ego's thread from before 5.75 (owner `ego`) is this one's now: the daemon
+// renames its owner as it mounts it (`RENAMED_EXTENSIONS`).
 //
-// Outside agents (`superego mcp`) ask it too (`ego.ask`, or `thread.send` to its thread), but start threads through it
+// Outside agents (`superego mcp`) ask it too (`superego-agent.ask`, or `thread.send` to its thread), but start threads through it
 // no more than they may themselves: each message one sends goes with a block saying so (`OUTSIDE`, for the model and the
 // window), and while `outside.startThreads` is off, thread_start runs only for the user's own message (`userAsked`, by
 // `threads.answering`). One another thread sent (thread_send) or another extension counts as an outside agent's: the
@@ -15,38 +16,38 @@ import { obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, OUTSIDE_THREADS, type DaemonExtension } from '@superego/daemon'
 import { agentName, RpcError, type MessageOrigin, type ThreadInfo } from '@superego/protocol'
 import { about, ASK, CLEAR, OUTSIDE } from './shared.ts'
-import { egoPrompt, egoTools } from './tools.ts'
+import { agentPrompt, agentTools } from './tools.ts'
 
 /**
- * Whether a message Ego answers is the user's own: a window's or the command line's, straight to its thread (no `by`,
- * no `from`), or passed on by `ego.ask` for one (`by` Ego, with the client's exposure). Not an outside agent's, and not
+ * Whether a message the agent answers is the user's own: a window's or the command line's, straight to its thread (no
+ * `by`, no `from`), or passed on by `superego-agent.ask` for one (`by` this extension, with the client's exposure). Not an outside agent's, and not
  * one another thread (`from`) or another extension (`by`) sent: those may carry an outside agent's words. Unknown
  * (undefined) isn't the user's either.
  */
 export const userAsked = (origin: MessageOrigin | undefined) =>
   !!origin && !origin.from && origin.exposure !== 'outside' && (!origin.by || origin.by === about.name)
 
-/** What Ego goes without, of what every thread has: it changes nothing itself, and starts threads its own way. */
+/** What the agent goes without, of what every thread has: it changes nothing itself, and starts threads its own way. */
 const WITHOUT = ['coding-tools', 'thread-tools']
 
-/** Ego. */
-export function ego(): DaemonExtension {
+/** The Superego agent. */
+export function superegoAgent(): DaemonExtension {
   return defineDaemonExtension({
     ...about,
     setup(superego) {
       const name = agentName(superego.app)
       const { dataDir, threads } = superego
-      const isEgo = (thread: ThreadInfo) => thread.owner === about.name
+      const isAgent = (thread: ThreadInfo) => thread.owner === about.name
       /** The files extensions say hold keys, whether they're on or not: what's in them is there all the same. */
       const secrets = () => superego.extensions().flatMap((e) => e.secrets ?? [])
-      const tools = egoTools({
+      const tools = agentTools({
         dir: dataDir, secrets,
         dispatch: (id, params) => superego.dispatch(id, params),
         actions: (exposure) => superego.actions(exposure),
         snapshot: () => superego.settings.snapshot(),
         machines: superego.machines,
         // The threads it starts are ordinary ones, its children: they report to it (thread-reports), and show top-level
-        // in their projects, its thread being in no list.
+        // in their projects, its thread being in no project.
         threads: {
           info: (id) => threads.get(id).catch(() => undefined), list: () => threads.list(), answer: (id) => threads.lastAnswer(id), idle: (id, signal) => threads.idle(id, { signal }),
           read: (reader, read) => threads.noteRead(reader, read), start: (params) => threads.start(params),
@@ -59,8 +60,8 @@ export function ego(): DaemonExtension {
           return "This message isn't the user's own: it's from an outside agent, another thread or an extension, and outside agents can't start threads on this machine. The user can allow it in Settings → Outside agents → Can start threads."
         },
       })
-      // An outside agent's message to Ego says so.
-      superego.beforeSend(({ thread, exposure, content }) => exposure === 'outside' && isEgo(thread) ? [{ type: 'text', text: OUTSIDE }, ...content] : undefined)
+      // An outside agent's message to it says so.
+      superego.beforeSend(({ thread, exposure, content }) => exposure === 'outside' && isAgent(thread) ? [{ type: 'text', text: OUTSIDE }, ...content] : undefined)
       // Its tools are for its thread only.
       superego.agent(tools, { always: false })
       const state = superego.state<true>()
@@ -68,7 +69,7 @@ export function ego(): DaemonExtension {
       // Its agent sets this machine up: other extensions add their setup tools (mcp-servers', say). It tells of this
       // machine's optional extensions (its switches in Settings → Extensions), as they are at each send.
       superego.agentFor<true>(({ state }) => state === true ? {
-        instructions: egoPrompt({
+        instructions: agentPrompt({
           name: superego.app.name, ...(superego.app.agent ? { agent: superego.app.agent } : {}), id: superego.app.id, dataDir, agentsDir: superego.agentsDir, hostname: hostname(),
           optional: superego.extensions().filter((e) => e.optional).map((e) => e.name), secrets: secrets(),
         }),
@@ -80,8 +81,8 @@ export function ego(): DaemonExtension {
       // from the start, and again whenever it's asked for and none was found yet (switched on later, say).
       let id: string | undefined
       async function find(): Promise<string | undefined> {
-        const all = [...await threads.list({ hidden: true }), ...await threads.list({ hidden: true, archived: true })].filter(isEgo)
-        // Newest first as listed; the one used last wins, so a second Ego made while the first was missed is no
+        const all = [...await threads.list({ hidden: true }), ...await threads.list({ hidden: true, archived: true })].filter(isAgent)
+        // Newest first as listed; the one used last wins, so a second one made while the first was missed is no
         // surprise to whoever's been talking to it since.
         const found = all.filter((t) => !t.archived).sort((a, b) => b.activeAt - a.activeAt)[0] ?? all[0]
         if (!found) return undefined
@@ -92,7 +93,7 @@ export function ego(): DaemonExtension {
       }
       let looking: Promise<string | undefined> | undefined
       const look = () => looking ??= find().then((at) => id = at).finally(() => { looking = undefined })
-      look().catch((error) => console.error('Ego: finding its thread failed:', error))
+      look().catch((error) => console.error(`${about.title}: finding its thread failed:`, error))
       let making: Promise<string> | undefined
       async function thread(): Promise<string> {
         if (id) return id
@@ -107,7 +108,7 @@ export function ego(): DaemonExtension {
       superego.thread({
         // Kept, not archived: cleared instead.
         archiving(t) {
-          if (isEgo(t)) throw new RpcError('invalid', `${name} isn't archived`, { hint: 'Clear it instead.' })
+          if (isAgent(t)) throw new RpcError('invalid', `${name} isn't archived`, { hint: 'Clear it instead.' })
         },
       })
       superego.action(defineAction({
@@ -135,4 +136,4 @@ export function ego(): DaemonExtension {
   })
 }
 
-export default ego()
+export default superegoAgent()

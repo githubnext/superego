@@ -269,7 +269,7 @@ describe('what it draws', () => {
     expect(failed).toContain('exited with code 1: boom')
     expect(failed).toContain('>Show log<')
     const waiting = rowOf(info({ name: 'docs', state: 'waiting', runs: 'npx -y docs-mcp', config: { command: 'npx', args: ['-y', 'docs-mcp', '--root', '/a b'], env: { MODE: 'ro' }, allowed: false } }))
-    expect(waiting).toContain('Added by Ego')
+    expect(waiting).toContain('Added by the Superego agent')
     expect(waiting).toContain(`MODE=ro npx -y docs-mcp --root &#x27;/a b&#x27;`)
     expect(waiting).toContain('>Allow<')
     // A profile's: not the switch (it's the profile's to say), and where it's from.

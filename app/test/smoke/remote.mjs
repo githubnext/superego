@@ -1,6 +1,6 @@
 // The second machine's profile UI: the thread works without it, and the window asks; it runs once allowed here, stops
 // when its sources change, and is taken out when revoked, with a reload offered. A Browser pane at its localhost, forwarded
-// here, its width kept there. Then Ego on each machine.
+// here, its width kept there. Then Superego on each machine.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { asProject, home, notice, openNotice, openRow, pageAt } from './common.mjs'
@@ -75,24 +75,24 @@ export default async function remote(t, s) {
   await t.click(`${notice('revoked-ui')} button`, 'Later')
   await t.until(`!document.querySelector('.revoked-ui-notice')`, 'revoked: the reload put off')
 
-  // Ego on each machine: its title bar says whose, and switches to another's; the Superego row opens the one last chosen.
-  const pickEgo = (machine) => t.run(`(() => {
-    const select = document.querySelector('.ego__machine')
+  // Superego on each machine: its title bar says whose, and switches to another's; the Superego row opens the one last chosen.
+  const pickAgent = (machine) => t.run(`(() => {
+    const select = document.querySelector('.superego-agent__machine')
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(machine)})
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })()`)
   await t.click('.psb-superego')
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego' && document.querySelector('.ego__machine')?.value === 'local' && document.querySelectorAll('.ego__machine option').length === 2`, 'Ego, with a machine switch')
-  await pickEgo(s.second)
-  await t.until(`document.querySelector('.ego__machine')?.value === '${s.second}' && document.querySelector('.thread__title')?.textContent === 'Ego' && document.querySelector('.psb-superego').classList.contains('is-selected')`, "the second machine's Ego")
-  if ((await t.call('thread.list', {}, s.second)).some((x) => x.facts?.ego)) t.fail('Ego listed on the second machine')
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'Superego' && document.querySelector('.superego-agent__machine')?.value === 'local' && document.querySelectorAll('.superego-agent__machine option').length === 2`, 'Superego, with a machine switch')
+  await pickAgent(s.second)
+  await t.until(`document.querySelector('.superego-agent__machine')?.value === '${s.second}' && document.querySelector('.thread__title')?.textContent === 'Superego' && document.querySelector('.psb-superego').classList.contains('is-selected')`, "the second machine's Superego")
+  if ((await t.call('thread.list', {}, s.second)).some((x) => x.facts?.['superego-agent'])) t.fail('Superego listed on the second machine')
   await openRow(t, 'over on second')
-  await t.until(`!document.querySelector('.ego__machine') && !document.querySelector('.psb-superego').classList.contains('is-selected')`, 'away from Ego')
+  await t.until(`!document.querySelector('.superego-agent__machine') && !document.querySelector('.psb-superego').classList.contains('is-selected')`, 'away from Superego')
   await t.click('.psb-superego')
-  await t.until(`document.querySelector('.ego__machine')?.value === '${s.second}'`, 'the Superego row opens the Ego last chosen')
-  await pickEgo('local')
-  await t.until(`document.querySelector('.ego__machine')?.value === 'local'`, "back to this computer's Ego")
+  await t.until(`document.querySelector('.superego-agent__machine')?.value === '${s.second}'`, 'the Superego row opens the Superego last chosen')
+  await pickAgent('local')
+  await t.until(`document.querySelector('.superego-agent__machine')?.value === 'local'`, "back to this computer's Superego")
   // Left on a listed thread: the window reopens as it was left, and reopening starts from the sidebar.
   await openRow(t, 'over on second')
-  await t.until(`!document.querySelector('.ego__machine')`, 'back on a listed thread')
+  await t.until(`!document.querySelector('.superego-agent__machine')`, 'back on a listed thread')
 }

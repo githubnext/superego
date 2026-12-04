@@ -115,10 +115,10 @@ export function ServerRow({ server, own, run, onEdit, onLog, onHelp, children }:
           </Menu.Root>
         </div>
       </div>
-      {/* A command someone other than you added (Ego): all of what it runs, to allow or not. */}
+      {/* A command someone other than you added (the Superego agent): all of what it runs, to allow or not. */}
       {state === 'waiting' && (
         <div className="mcp-server__allow">
-          <div className="settings__note">Added by Ego. It runs this command on this machine once you allow it:</div>
+          <div className="settings__note">Added by the Superego agent. It runs this command on this machine once you allow it:</div>
           <pre className="mcp-server__line superego-selectable">{commandLine(config)}</pre>
           <div className="mcp-server__allow-actions">
             <Button variant="primary" onClick={() => run(ACTIONS.allow, { name })}>Allow</Button>
