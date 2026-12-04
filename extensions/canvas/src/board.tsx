@@ -3,6 +3,7 @@
 // takes the selected frames as its inputs, and a focused view of one frame. React only: the Canvas pane and the lab
 // mount it, each giving it the canvas and what to do with each change.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { underFinger } from '@superego/ui'
 import { pending, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, type Arranged, type Heights, type Item, type Rect,
@@ -85,13 +86,39 @@ const SIZES: { label: string; size: Viewport }[] = [
   { label: 'Portrait', size: { width: 1024, height: 1536 } },
 ]
 
+/** How far a press goes before it's a drag rather than a tap: a finger wobbles more than a mouse. */
+const SLOP = { mouse: 3, touch: 8 }
+/** Two taps this close in time (ms) and place (px) are a double tap. */
+const DOUBLE_TAP = { ms: 350, px: 30 }
+
 type Gesture =
-  | { kind: 'pan'; sx: number; sy: number; view: View }
+  /** The view dragged by one pointer (`id`), from where it was last (`lx`, `ly`). A finger's on the empty board (`tap`) clears the selection if it's lifted without moving. */
+  | { kind: 'pan'; id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean; tap?: boolean }
+  /** Two fingers: the view zoomed by how far apart they are and moved with the point between them (in the board's box). */
+  | { kind: 'pinch'; mx: number; my: number; dist: number }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: Set<string> }
-  | { kind: 'move'; sx: number; sy: number; dx: number; dy: number; keys: string[]; moved: boolean; tap: string }
+  /** Items moved, once the press has gone past its slop; `before` is the selection the press changed, back if it's cancelled. */
+  | { kind: 'move'; sx: number; sy: number; dx: number; dy: number; keys: string[]; moved: boolean; tap: string; slop: number; touch: boolean; before: Set<string> }
   | { kind: 'resize'; key: string; sx: number; start: Rect; w: number }
   | { kind: 'ellipse'; x0: number; y0: number; x1: number; y1: number }
   | { kind: 'pen'; points: [number, number][] }
+  /** A finger with the comment tool: a pin where it's lifted, unless it moved (then it pans). */
+  | { kind: 'pin'; id: number; sx: number; sy: number; on: string; x: number; y: number }
+
+type Point = { x: number; y: number }
+
+/** Two fingers moved: the view zoomed about where they were by how much further apart they are, and moved with them. */
+export function pinchView(v: View, from: { mx: number; my: number; dist: number }, to: { mx: number; my: number; dist: number }): View {
+  const z = clampZ(v.z * (from.dist > 0 ? to.dist / from.dist : 1))
+  const k = z / v.z
+  return { z, x: to.mx - (from.mx - v.x) * k, y: to.my - (from.my - v.y) * k }
+}
+
+/** Where a popover beside a pin starts (from the pin) and how wide it is, kept inside a board `room` wide. */
+function besidePin(x: number, room: number, gap: number, width: number): { left: number; width: number } {
+  const w = Math.max(160, Math.min(width, room - 24))
+  return { width: w, left: Math.min(gap, Math.max(12 - x, room - 12 - w - x)) }
+}
 
 /** Heights of cards and brief notes, measured as they render. */
 function useHeights(): [Heights, (key: string) => (el: HTMLElement | null) => void] {
@@ -214,7 +241,14 @@ export function Board(props: BoardProps) {
   const [space, setSpace] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [markSel, setMarkSel] = useState<string | undefined>()
-  const [gesture, setGesture] = useState<Gesture | undefined>()
+  // The gesture under way, and the pointers down on the board: read as events come, before React draws again.
+  const [gesture, setGestureState] = useState<Gesture | undefined>()
+  const live = useRef<Gesture | undefined>(undefined)
+  const setGesture = (next: Gesture | undefined) => { live.current = next; setGestureState(next) }
+  const pointers = useRef(new Map<number, Point>())
+  /** The last pointer's kind (a finger's double tap is the board's own), and the last tap of a finger on an item. */
+  const lastPointer = useRef('mouse')
+  const lastTap = useRef<{ key: string; at: number; x: number; y: number } | undefined>(undefined)
   const [pinDraft, setPinDraft] = useState<{ on: string; x: number; y: number } | undefined>()
   const [openPin, setOpenPin] = useState<string | undefined>()
   const [focus, setFocus] = useState<string | undefined>()
@@ -256,7 +290,13 @@ export function Board(props: BoardProps) {
       } else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }))
     }
     el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
+    // Safari's own pinch (gesturestart/change) zooms the whole page: on the board, two fingers are the board's.
+    const gesture = (e: Event) => e.preventDefault()
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) el.addEventListener(type, gesture, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      for (const type of ['gesturestart', 'gesturechange', 'gestureend']) el.removeEventListener(type, gesture)
+    }
   }, [setView])
 
   const zoomBy = (f: number) => setView((v) => {
@@ -281,41 +321,73 @@ export function Board(props: BoardProps) {
 
   const frac = (r: Rect, x: number, y: number): [number, number] => [r3((x - r.x) / r.w), r3((y - r.y) / r.h)]
 
+  /** The first two pointers down: the point between them in the board's box, and how far apart they are. */
+  const pair = () => {
+    const [p, q] = [...pointers.current.values()] as [Point, Point]
+    const r = box.current!.getBoundingClientRect()
+    return { mx: (p.x + q.x) / 2 - r.left, my: (p.y + q.y) / 2 - r.top, dist: Math.hypot(p.x - q.x, p.y - q.y) }
+  }
+
+  /** The gesture under way dropped, leaving nothing behind: no mark, no move, the selection as it was before it. */
+  function abandon() {
+    const g = live.current
+    if (g?.kind === 'marquee') setSelected(g.base)
+    if (g?.kind === 'move' && !g.moved) setSelected(g.before)
+    setGesture(undefined)
+  }
+
+  /** The pointers left after one lifts during a pinch: two still pinch, one pans, none ends it. */
+  function afterPinch() {
+    const left = [...pointers.current]
+    if (left.length >= 2) { setGesture({ kind: 'pinch', ...pair() }); return }
+    const [id, p] = left[0] ?? []
+    setGesture(p && id !== undefined ? { kind: 'pan', id, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: true } : undefined)
+  }
+
   function down(e: React.PointerEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement
     if (target.closest('[data-sc-stop]')) return
     e.preventDefault()
     box.current?.focus({ preventScroll: true })
     setOpenPin(undefined)
-    const [wx, wy] = toWorld(e.clientX, e.clientY)
+    if (e.button !== 0 && e.button !== 1) return
+    const touch = e.pointerType === 'touch'
+    lastPointer.current = e.pointerType
     const el = e.currentTarget
-    const capture = () => { try { el.setPointerCapture(e.pointerId) } catch { /* a synthetic pointer */ } }
-    if (e.button === 1 || panning) { capture(); setGesture({ kind: 'pan', sx: e.clientX, sy: e.clientY, view }); return }
-    if (e.button !== 0) return
+    try { el.setPointerCapture(e.pointerId) } catch { /* a synthetic pointer, or one already gone: its events come to the board anyway */ }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    // A second pointer: whatever the first began is dropped, and the two pinch and pan the view.
+    if (pointers.current.size >= 2) { abandon(); setGesture({ kind: 'pinch', ...pair() }); return }
+    const [wx, wy] = toWorld(e.clientX, e.clientY)
+    const pan = (tap?: boolean): Gesture => ({ kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, tap })
+    if (e.button === 1 || panning) { setGesture(pan()); return }
     const handle = target.closest<HTMLElement>('[data-sc-resize]')?.dataset.scResize
     if (handle) {
       const item = a.byKey.get(handle)
-      if (item) { capture(); setGesture({ kind: 'resize', key: handle, sx: e.clientX, start: item.rect, w: item.rect.w }) }
+      if (item) setGesture({ kind: 'resize', key: handle, sx: e.clientX, start: item.rect, w: item.rect.w })
       return
     }
     if (tool === 'comment') {
       // On one of the agent's notes: a pin about it. Else on the frame under it or nearest.
       const noteKey = target.closest<HTMLElement>('[data-sc-item^="c:"]')?.dataset.scItem
       const f = noteKey ? a.byKey.get(noteKey) : frameAt(wx, wy)
-      if (!f) { setToast('Pins go on a frame or a note, or beside a frame.'); return }
+      if (!f) { if (touch) setGesture(pan()); else setToast('Pins go on a frame or a note, or beside a frame.'); return }
       const [fx, fy] = frac(f.rect, wx, wy)
-      setPinDraft({ on: f.id, x: fx, y: fy })
+      // A finger's pin waits for it to lift: it may be the start of a pan, or of a pinch.
+      if (touch) setGesture({ kind: 'pin', id: e.pointerId, sx: e.clientX, sy: e.clientY, on: f.id, x: fx, y: fy })
+      else setPinDraft({ on: f.id, x: fx, y: fy })
       return
     }
-    if (tool === 'ellipse') { capture(); setGesture({ kind: 'ellipse', x0: wx, y0: wy, x1: wx, y1: wy }); return }
-    if (tool === 'pen') { capture(); setGesture({ kind: 'pen', points: [[wx, wy]] }); return }
+    if (tool === 'ellipse') { setGesture({ kind: 'ellipse', x0: wx, y0: wy, x1: wx, y1: wy }); return }
+    if (tool === 'pen') { setGesture({ kind: 'pen', points: [[wx, wy]] }); return }
     // Select.
     const markId = target.closest<HTMLElement>('[data-sc-mark]')?.dataset.scMark
     if (markId) { setMarkSel(markId); setSelected(new Set()); return }
     setMarkSel(undefined)
     const key = target.closest<HTMLElement>('[data-sc-item]')?.dataset.scItem
     if (!key) {
-      capture()
+      // A finger on the empty board pans it (as on any phone's map); a mouse draws a marquee.
+      if (touch) { setGesture(pan(true)); return }
       const base = e.shiftKey || e.metaKey ? new Set(selected) : new Set<string>()
       if (!e.shiftKey && !e.metaKey) setSelected(base)
       setGesture({ kind: 'marquee', x0: wx, y0: wy, x1: wx, y1: wy, base })
@@ -332,17 +404,38 @@ export function Board(props: BoardProps) {
       next = new Set([key])
       setSelected(next)
     }
-    capture()
-    setGesture({ kind: 'move', sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, keys: [...next], moved: false, tap: key })
+    setGesture({ kind: 'move', sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, keys: [...next], moved: false, tap: key, slop: touch ? SLOP.touch : SLOP.mouse, touch, before: selected })
   }
 
   function move(e: React.PointerEvent<HTMLDivElement>) {
-    const g = gesture
+    const at = pointers.current.get(e.pointerId)
+    if (!at) return
+    at.x = e.clientX
+    at.y = e.clientY
+    const g = live.current
     if (!g) return
-    if (g.kind === 'pan') { setView({ ...g.view, x: g.view.x + e.clientX - g.sx, y: g.view.y + e.clientY - g.sy }); return }
+    if (g.kind === 'pinch') {
+      const now = pair()
+      setView((v) => pinchView(v, g, now))
+      setGesture({ ...g, ...now })
+      return
+    }
+    if (g.kind === 'pin') {
+      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) <= SLOP.touch) return
+      setView((v) => ({ ...v, x: v.x + e.clientX - g.sx, y: v.y + e.clientY - g.sy }))
+      setGesture({ kind: 'pan', id: g.id, sx: g.sx, sy: g.sy, lx: e.clientX, ly: e.clientY, moved: true })
+      return
+    }
+    if (g.kind === 'pan') {
+      if (e.pointerId !== g.id) return
+      const dx = e.clientX - g.lx, dy = e.clientY - g.ly
+      setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))
+      setGesture({ ...g, lx: e.clientX, ly: e.clientY, moved: g.moved || Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > SLOP.touch })
+      return
+    }
     if (g.kind === 'move') {
       const dx = (e.clientX - g.sx) / view.z, dy = (e.clientY - g.sy) / view.z
-      setGesture({ ...g, dx, dy, moved: g.moved || Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 3 })
+      setGesture({ ...g, dx, dy, moved: g.moved || Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > g.slop })
       return
     }
     if (g.kind === 'resize') { setGesture({ ...g, w: Math.max(60, g.start.w + (e.clientX - g.sx) / view.z) }); return }
@@ -361,10 +454,22 @@ export function Board(props: BoardProps) {
     if (Math.hypot(wx - last[0], wy - last[1]) * view.z > 2) setGesture({ ...g, points: [...g.points, [wx, wy]] })
   }
 
-  function up() {
-    const g = gesture
+  /** A pointer gone without being lifted (the browser took it, or its capture was lost): what it was doing is dropped. */
+  function lost(e: React.PointerEvent<HTMLDivElement>) {
+    if (!pointers.current.delete(e.pointerId)) return
+    if (live.current?.kind === 'pinch') afterPinch()
+    else if (!pointers.current.size) abandon()
+  }
+
+  function up(e: React.PointerEvent<HTMLDivElement>) {
+    if (!pointers.current.delete(e.pointerId)) return
+    const g = live.current
+    if (g?.kind === 'pinch') { afterPinch(); return }
+    if (pointers.current.size) return
     setGesture(undefined)
     if (!g) return
+    if (g.kind === 'pan' && g.tap && !g.moved) { setSelected(new Set()); return }
+    if (g.kind === 'pin') { setPinDraft({ on: g.on, x: g.x, y: g.y }); return }
     if (g.kind === 'move' && g.moved) {
       const want = new Map<string, Pos>()
       for (const key of g.keys) {
@@ -375,6 +480,14 @@ export function Board(props: BoardProps) {
     }
     // A note pressed and let go where it was: read it.
     if (g.kind === 'move' && !g.moved && g.tap.startsWith('c:')) openNote(g.tap.slice(2))
+    // A frame tapped twice by a finger: focused (a mouse's double click is the browser's dblclick).
+    if (g.kind === 'move' && !g.moved && g.touch && g.tap.startsWith('f:')) {
+      const was = lastTap.current
+      const now = { key: g.tap, at: Date.now(), x: e.clientX, y: e.clientY }
+      const twice = was && was.key === now.key && now.at - was.at <= DOUBLE_TAP.ms && Math.hypot(now.x - was.x, now.y - was.y) <= DOUBLE_TAP.px
+      lastTap.current = twice ? undefined : now
+      if (twice) setFocus(g.tap.slice(2))
+    }
     if (g.kind === 'resize') {
       props.onPlace(new Map([[g.key, { x: Math.round(g.start.x), y: Math.round(g.start.y), w: Math.round(g.w) }]]))
     }
@@ -444,7 +557,7 @@ export function Board(props: BoardProps) {
   }
 
   /** An item's rect as it's drawn now: moved or resized mid-gesture. */
-  const live = (i: Item): Rect => {
+  const liveRect = (i: Item): Rect => {
     const g = gesture
     if (g?.kind === 'move' && g.moved && g.keys.includes(i.key)) return { ...i.rect, x: i.rect.x + g.dx, y: i.rect.y + g.dy }
     if (g?.kind === 'resize' && g.key === i.key) {
@@ -453,7 +566,7 @@ export function Board(props: BoardProps) {
     }
     return i.rect
   }
-  const liveRects = new Map(a.items.map((i) => [i.key, live(i)]))
+  const liveRects = new Map(a.items.map((i) => [i.key, liveRect(i)]))
   const rectOfFrame = (id: string) => liveRects.get(keyOf.frame(id))
   /** What a mark is on: a frame, or one of the agent's notes. */
   const rectOfTarget = (id: string) => liveRects.get(keyOf.frame(id)) ?? liveRects.get(keyOf.card(id))
@@ -472,10 +585,12 @@ export function Board(props: BoardProps) {
 
   return (
     <div ref={box} tabIndex={0}
-      className={`sc is-${panning ? 'hand' : tool}${gesture?.kind === 'pan' ? ' is-panning' : ''}${dragging ? ' is-dragging' : ''}${readingAs ? ` is-reading-${readingAs}` : ''}`}
+      className={`sc is-${panning ? 'hand' : tool}${gesture?.kind === 'pan' || gesture?.kind === 'pinch' ? ' is-panning' : ''}${dragging ? ' is-dragging' : ''}${readingAs ? ` is-reading-${readingAs}` : ''}`}
       style={{ '--sc-drawer': `${readingAs === 'drawer' ? DRAWER_W + 12 : 0}px` } as React.CSSProperties}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setGesture(undefined)}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={lost} onLostPointerCapture={lost}
       onDoubleClick={(e) => {
+        // A finger's double tap is the board's own (some browsers send dblclick for it too, some don't).
+        if (lastPointer.current === 'touch') return
         const key = (e.target as HTMLElement).closest<HTMLElement>('[data-sc-item]')?.dataset.scItem
         if (key?.startsWith('f:')) setFocus(key.slice(2))
         if (key?.startsWith('c:')) openNote(key.slice(2))
@@ -563,7 +678,7 @@ export function Board(props: BoardProps) {
           const [ax, ay] = anchorOf(m.shape, r)
           const [x, y] = toScreen(ax, ay)
           return (
-            <Pin key={m.id} mark={m} x={x} y={y} n={number.get(m.id)} open={openPin === m.id} selected={markSel === m.id}
+            <Pin key={m.id} mark={m} x={x} y={y} room={size.w} n={number.get(m.id)} open={openPin === m.id} selected={markSel === m.id}
               onOpen={() => { setOpenPin(m.id); setMarkSel(m.id) }} onClose={() => { setOpenPin(undefined); homeIfDropped() }}
               onSave={(text) => {
                 // A note is its words; a circle or a stroke stays without them.
@@ -580,7 +695,7 @@ export function Board(props: BoardProps) {
           return (
             <div className="sc-pin is-draft" style={{ left: x, top: y }} data-sc-stop>
               <span className="sc-pin__dot">{waiting.length + 1}</span>
-              <PinField initial="" placeholder="Say what should change…" onDone={(text) => {
+              <PinField initial="" placeholder="Say what should change…" style={besidePin(x, size.w, 30, 240)} onDone={(text) => {
                 setPinDraft(undefined)
                 homeIfDropped()
                 if (text?.trim()) void Promise.resolve(props.onMark(pinDraft.on, { kind: 'note', x: pinDraft.x, y: pinDraft.y }, text.trim()))
@@ -758,6 +873,19 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
     const box = el.getBoundingClientRect()
     setPick({ quote: words.length > 300 ? `${words.slice(0, 299)}…` : words, top: r.bottom - body.top + el.parentElement!.scrollTop + 6, left: Math.max(0, r.left - body.left), y: (r.top - box.top) / Math.max(box.height, 1), writing: false })
   }
+  // A finger picks words with the system's handles, with no mouseup at the end: the pick is read once it settles.
+  const pickedNow = useRef(picked)
+  pickedNow.current = picked
+  useEffect(() => {
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const changed = () => {
+      if (!underFinger()) return
+      clearTimeout(settle)
+      settle = setTimeout(() => pickedNow.current(), 300)
+    }
+    document.addEventListener('selectionchange', changed)
+    return () => { document.removeEventListener('selectionchange', changed); clearTimeout(settle) }
+  }, [])
   return (
     <aside className={`sc-reader is-${as}`} ref={ref} tabIndex={-1} aria-label={`${round.n ? `Round ${round.n}` : 'Brief'}: the agent's note`}
       data-sc-stop data-sc-scroll onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
@@ -793,7 +921,10 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
         <div className="sc-reader__text superego-selectable" ref={text} onMouseUp={picked} onKeyUp={picked}>{body}</div>
         {pick && !pick.writing && (
           <button type="button" className="sc-btn sc-reader__comment" style={{ top: pick.top, left: pick.left }}
-            onMouseDown={(e) => e.preventDefault()} onClick={() => setPick({ ...pick, writing: true })}>Comment</button>
+            onMouseDown={(e) => e.preventDefault()}
+            // A finger's tap would clear the words picked before its click: it writes as it lands.
+            onPointerDown={(e) => { if (e.pointerType === 'touch') { e.preventDefault(); setPick({ ...pick, writing: true }) } }}
+            onClick={() => setPick({ ...pick, writing: true })}>Comment</button>
         )}
         {pick?.writing && (
           <div className="sc-reader__write" style={{ top: pick.top }}>
@@ -849,8 +980,8 @@ function InkMark({ shape, r, className, id }: { shape: Shape; r: Rect; className
   return null
 }
 
-function Pin({ mark, x, y, n, open, selected, onOpen, onClose, onSave, onDelete }: {
-  mark: Mark; x: number; y: number; n?: number; open: boolean; selected: boolean
+function Pin({ mark, x, y, room, n, open, selected, onOpen, onClose, onSave, onDelete }: {
+  mark: Mark; x: number; y: number; room: number; n?: number; open: boolean; selected: boolean
   onOpen(): void; onClose(): void; onSave(text: string): void; onDelete(): void
 }) {
   const editable = mark.status === 'pending'
@@ -860,7 +991,7 @@ function Pin({ mark, x, y, n, open, selected, onOpen, onClose, onSave, onDelete 
         {n ?? (mark.status === 'resolved' ? '✓' : '•')}
       </button>
       {open && (
-        <div className="sc-thread" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="sc-thread" style={besidePin(x, room, 32, 260)} onPointerDown={(e) => e.stopPropagation()}>
           <div className="sc-thread__head">
             <span>{mark.status === 'pending' ? `Note ${n}, not sent yet` : mark.status === 'sent' ? 'Sent to the agent' : 'Resolved'}</span>
             <button type="button" className="sc-x" aria-label="Close" onClick={onClose}>×</button>
@@ -876,11 +1007,11 @@ function Pin({ mark, x, y, n, open, selected, onOpen, onClose, onSave, onDelete 
   )
 }
 
-function PinField({ initial, placeholder, onDone }: { initial: string; placeholder?: string; onDone(text: string | undefined): void }) {
+function PinField({ initial, placeholder, style, onDone }: { initial: string; placeholder?: string; style?: React.CSSProperties; onDone(text: string | undefined): void }) {
   const done = useRef(false)
   const finish = (v: string | undefined) => { if (done.current) return; done.current = true; onDone(v) }
   return (
-    <textarea className="sc-field" autoFocus defaultValue={initial} placeholder={placeholder} rows={3}
+    <textarea className="sc-field" autoFocus defaultValue={initial} placeholder={placeholder} rows={3} style={style}
       onBlur={(e) => finish(e.currentTarget.value)}
       onKeyDown={(e) => {
         e.stopPropagation()
