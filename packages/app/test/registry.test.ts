@@ -114,7 +114,7 @@ describe('optional and required extensions', () => {
   it("draws an installed extension's UI for every thread on its machine, whatever its profile, but one that goes without it", () => {
     const registry = createRegistry(app, [], () => {})
     const installed = { scope: 'user' as const, name: 'orders', dir: '/home/me/.superego/user-extensions/orders', extension: true as const }
-    registry.installProfile('local', installed, [orders()], { global: true, installed: true })
+    registry.installProfile('local', installed, [orders()], { installed: true })
     expect(toolView(registry, 'find_order', { machine: 'local', thread: thread(true) })).toBe(Order)
     expect(toolView(registry, 'find_order', { machine: 'local', thread: thread(false) })).toBe(Order)
     expect(toolView(registry, 'find_order', { machine: 'local', thread: { ...thread(true), without: ['orders'] } })).toBeUndefined()

@@ -104,7 +104,7 @@ describe("a project's spaces", () => {
     registry.installProfile('local', { scope: 'user', name: 'board', dir: '/home/me/.superego/profiles/board' }, [board()])
     expect(registry.spaces).toEqual([])
     expect(registry.links).toEqual([])
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/space board\.main needs its profile to be global/))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/space board\.main is for an installed extension or a project.s profile/))
   })
 })
 

@@ -49,7 +49,6 @@ export default defineProfile({
   without: ['agent-ui'],                             // optional extensions to leave out
   options: { worktrees: true },                      // what its threads ask extensions for, by name
   extends: 'user:default',                           // start from your profile of that name ('app:<name>': Superego's), and add to it
-  // global: true,                                   // yours only: part of the app, not only of its threads
   mcpServers: [                                      // the mcp-servers extension's key
     'linear',                                        // the machine's, by name
     { docs: { command: 'node', args: ['./tools/docs-mcp.js'], auth: { type: 'env', names: ['DOCS_TOKEN'] } } },  // its own
@@ -73,7 +72,6 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | `model`, `thinking` | apply where a thread hasn't chosen its own |
 | `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life; see [Claude Agent](#claude-agent) |
 | `extends` | `'user:<name>'`: start from your profile of that name; `'app:<name>'`: from Superego's. Its extensions, prompt, UI and panes come along, and its `without` unless this one says its own; a project's profile may extend either |
-| `global` | yours only: see [Global profiles](#global-profiles) |
 
 **Extensions' keys.** A bundled extension can add a key (`superego.profileKey`, [daemon.md](daemon.md));
 `defineProfile`'s type lists them. It checks the value as the profile loads (a problem fails the load) and merges it
@@ -155,24 +153,18 @@ tk tickets' titles, and the titles and last answers of the project's other leads
 machines go too only with **Use other machines' leads for openers** on (Settings → General → Prompt suggestions): what
 they said would reach this machine's model.
 
-## Global profiles
+## How far a profile's UI reaches
 
-`global: true` makes one of your own profiles part of the app:
-
-- the daemon loads it at start, and its daemon halves run for the daemon's life;
-- the window installs its UI as the app's: views in any place (a sidebar in the rail), slots and tool rows in every
-  thread, styles window-wide;
-- it can add **spaces**, views that fill the main area with a thread docked beside them ([window](window.md#spaces)).
-
-Notes and Canvas are global profiles. A project's profile can't be global (its `problems` say so), and a profile
-extending a global one isn't, unless it says so itself.
+A profile's UI is its threads': views beside them, slots and tool rows in them. What's part of the app (a sidebar in
+the rail, **spaces** filling the main area with a thread docked beside them, [window](window.md#spaces)) is an
+[installed extension](#installed-extensions)'s, whose space can name the profile its thread starts on (`profile`).
 
 **A project's spaces.** A project's profile (`.superego/profiles/<name>` in the repo) may add spaces too, with no
 key to set: they're its project's, on its machine, under its heading in Threads (opened in the Threads section);
 their links open them only from its threads and spaces. Of two of its profiles declaring one kind, its `default` wins.
 Its other UI stays its own threads', and nothing of it runs until it's allowed ([Allowing](#allowing)).
 
-A non-global profile of yours can still add a sidebar from its daemon half: a data view (`superego.view`,
+A profile of yours can still add a sidebar from its daemon half: a data view (`superego.view`,
 `context: 'window'`) that fits `sidebar`, shown while the profile is loaded. A project's can't.
 
 ## Types

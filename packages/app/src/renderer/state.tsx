@@ -3,7 +3,7 @@
 // sections.ts), and the Settings dialog; those kept in the window across reloads; and where the window has been, to go
 // back and forward.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AUTH_REJECTED, DATA_VIEWS, GLOBAL_PROFILES, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
+import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useThreads as useThreadsWatch, useValue } from './client.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'
@@ -12,7 +12,7 @@ import { drawsFor, useRegistry, useRegistryVersion, type Owned } from './registr
 import type { SidebarFilter } from './extension-api.ts'
 import { spaceFor } from './lookups.ts'
 import { useImageRechecks } from './images.tsx'
-import { useGlobalProfileUis, useListedProfileUis } from './profile-ui.ts'
+import { useInstalledUis, useListedProfileUis } from './profile-ui.ts'
 import { emptyHistory, replace, step, visit, type History, type Place, type SpaceAt, type ThreadDraft } from './history.ts'
 import { clear, keep, NO_SECTIONS, show, showSection as toSection, shownHeld as shownHeldIn, shownSection, type Section, type Sections } from './sections.ts'
 import { useLayout, viewsIn } from './placement.tsx'
@@ -557,7 +557,7 @@ function useSectionList(): Section[] {
 }
 
 /** Whether two things are the same extension's: of one profile, if a profile's. */
-const sameOwner = (a: Owner, b: Owner) => a.extension === b.extension && a.profile === b.profile && a.global === b.global && !a.data && !b.data
+const sameOwner = (a: Owner, b: Owner) => a.extension === b.extension && a.profile === b.profile && a.installed === b.installed && !a.data && !b.data
 
 type FilterEntry = Owned<{ use: () => SidebarFilter | undefined }>
 /** Each narrowing's own key: one set up again (its extension reloaded) is another, its hook drawn afresh. */
@@ -611,8 +611,8 @@ function MachineThreads({ machine, onThreads, onHidden, onRejections, onProjects
   useEffect(() => { if (threads) onThreads(machine.id, threads) }, [threads])
   // Its listed threads' profiles' UI, loaded before any of them is shown: their marks in the sidebar, say.
   useListedProfileUis(machine.id, connected, threads, useValue<unknown>(machine, PROFILES_ALLOWED))
-  // Its global profiles' UI, as the app's: their sidebars and spaces are there whatever threads there are.
-  useGlobalProfileUis(machine.id, connected, useValue<ProfileRef[]>(machine, GLOBAL_PROFILES))
+  // Its installed extensions' UI, as the app's: their sidebars and spaces are there whatever threads there are.
+  useInstalledUis(machine.id, connected, useValue<ProfileRef[]>(machine, INSTALLED_UIS))
   // The window's extensions, told to the machine: one whose work is all here is known there too (Settings, `without`).
   useEffect(() => {
     if (!connected) return

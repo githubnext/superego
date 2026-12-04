@@ -216,7 +216,7 @@ describe('views in the registry', () => {
     expect(registry.views).toEqual([])
   })
 
-  it("installs a global profile's UI as the app's: in any place, its spaces and their links; a thread-bound profile can't add a space", () => {
+  it("installs an installed extension's UI as the app's: in any place, its spaces and their links; a thread-bound profile can't add a space", () => {
     const notes = defineUiExtension({
       name: 'notes',
       setup(superego) {
@@ -226,12 +226,12 @@ describe('views in the registry', () => {
     })
     const profile = { scope: 'user' as const, name: 'notes', dir: '/home/me/.superego/profiles/notes' }
     const registry = createRegistry(app, [], () => {})
-    registry.installProfile('local', profile, [notes], { global: true })
+    registry.installProfile('local', profile, [notes], { installed: true })
     expect(registry.views.find((v) => v.id === 'notes.list')?.fits).toEqual(['sidebar'])
     expect(viewsIn(registry, resolveLayout(registry.views, undefined), 'sidebar').map((v) => v.id)).toEqual(['notes.list'])
     expect(registry.spaces.map((s) => [s.kind, s.machine])).toEqual([['notes.page', 'local']])
     expect(registry.links.some((l) => l.match === 'note:')).toBe(true)
-    // Set up again without being global: its sidebar and space go, and its links with them.
+    // Set up again as a profile's: its sidebar and space go, and its links with them.
     registry.installProfile('local', profile, [notes])
     expect(registry.views.find((v) => v.id === 'notes.list')).toBeUndefined()
     expect(registry.spaces).toEqual([])

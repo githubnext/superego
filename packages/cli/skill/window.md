@@ -130,7 +130,7 @@ superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window',
 The rail picks what the whole window is about. Each `sidebar` view is a **section**: its sidebar is where you pick,
 the main area what you picked there, and exactly one rail button is lit. Picking one shows its section as it was left:
 
-- a sidebar whose extension (or global profile) declares spaces holds those: Notes' list, the note last opened from it;
+- a sidebar whose extension declares spaces holds those: Notes' list, the note last opened from it;
   until one is, the main area says nothing's open;
 - any other sidebar holds threads: Threads, Staff's board of leads, each with the thread last picked in it and its panes.
 
@@ -254,9 +254,9 @@ Outside a pane (a view beside the thread), a `PaneHeader` is a bar of its own wh
 
 ### Spaces
 
-A **space** fills the main area where a thread otherwise shows: a notes page, a canvas. An app extension's UI half,
-a global profile's (`global: true`, [profiles.md](profiles.md#global-profiles)) or a project's profile's registers it
-(where the profile lives says how far it reaches); your other profiles can't.
+A **space** fills the main area where a thread otherwise shows: a notes page, a canvas. An app extension's UI half
+(bundled, or [installed](profiles.md#installed-extensions)) or a project's profile's registers it (where it lives says
+how far it reaches); your profiles can't.
 
 <!-- check: ui; import { NotebookIcon, type SpaceProps } from 'superego/ui'; declare const NotePage: (props: SpaceProps) => null -->
 ```tsx
@@ -286,8 +286,8 @@ superego.space('notes.page', {
 - **Its title:** `useSpaceTitle(title)` (`superego/ui`) says what it's called now (a note's heading): the title bar
   and a thread started on it take that, remembered; until then, `title(params)`.
 - `inset.right` (also `--space-inset-right`) is how much a floating thread covers, to keep controls clear.
-- A global profile's window views get `machine`, the one its profile is on.
-- **Testing:** `mountUi({ profile: { extensions: [ui], global: true } })`; `render({ space: { kind, params } })` draws
+- An installed extension's window views get `machine`, the one it's installed on.
+- **Testing:** `mountUi({ extensions: [ui] })`; `render({ space: { kind, params } })` draws
   one with its thread; `window.space()` says what the main area shows.
 - On a phone, a space is the whole screen; its thread opens as the thread, from the title.
 - **A project's:** a project's profile's spaces are that project's, on its machine (its root: the folder whose

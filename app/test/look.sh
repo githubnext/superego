@@ -177,10 +177,10 @@ if [ "$2" = processes ]; then
   mkdir -p "$SUPEREGO_HOME/zdot"
   [ -x /bin/zsh ] && export SHELL=/bin/zsh ZDOTDIR="$SUPEREGO_HOME/zdot"
 fi
-# `rail`: a global profile of its own (test/showcase/rail): a sidebar of pages, and a rail button's board.
+# `rail`: extensions installed of its own (test/showcase/rail/extensions): a sidebar of pages, and a rail button's board.
 if [ "$2" = rail ]; then
-  mkdir -p "$SUPEREGO_HOME/profiles"
-  cp -R test/showcase/rail/pages "$SUPEREGO_HOME/profiles/pages"
+  mkdir -p "$SUPEREGO_HOME/user-extensions"
+  cp -R test/showcase/rail/extensions/. "$SUPEREGO_HOME/user-extensions/"
 fi
 # `panes`: a repository with a huge diff, for Changes.
 if [ "$2" = panes ]; then

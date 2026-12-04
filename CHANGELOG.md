@@ -4,6 +4,7 @@
 
 - **Upgrade:** a profile that extends another now keeps that one's `without` only until it says its own: its own list replaces the other's, so `without: []` brings back what the other left out. If yours adds to the list, repeat what the other leaves out.
 - **Upgrade:** a profile lists only extensions in its own folder: one that lists another's (`../default/run/daemon.ts`) no longer loads. Install a shared one instead, in a profile source's `extensions/<name>/`, and every thread has it.
+- **Upgrade:** profiles are no longer global (`global: true`): an extension whose sidebar, spaces and tools should be part of the app is installed instead, in a profile source's `extensions/<name>/`, and a profile keeps its prompt. A profile that still says `global` loads, and says so in Settings → Profiles.
 - **Upgrade:** a default profile you picked for a folder (right-click its heading) is now its project's setting, the same on every machine: pick it again, after Make it a project.
 - Install an extension for every thread, whatever its profile: put it in a profile source's `extensions/<name>/` (or `~/.superego/user-extensions/<name>/`), with `daemon.ts` and `ui.tsx`. Settings → Extensions lists it with a switch, and a profile can still leave it out.
 - Agents start with fewer instructions: most extensions (Browser, Processes, Studio, Terminal, GitHub, Schedules, thread tools) are a line each until the agent loads one when the work calls for it, and then stay for the rest of the thread.

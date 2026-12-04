@@ -128,12 +128,12 @@ window draws, so none of the extension's code runs in the window).
 | Who | Window places (sidebar, rail, titlebar) | Thread places (header, beside, pane) | Spaces |
 |---|---|---|---|
 | The app's bundled extensions | yes | yes, in every thread | yes |
-| A **global** profile of yours (`global: true`) | yes | yes, in every thread | yes |
-| Any other profile of yours | data views only | yes, in its own threads | no |
+| An extension you installed (a profile source's `extensions/<name>/`) | yes | yes, in every thread | yes |
+| A profile of yours | data views only | yes, in its own threads | no |
 | A project's profile | its spaces only, while you're in the project | yes, in its own threads | yes, its project's |
 
-Where a profile lives says how far it reaches; there's no key to set. A global profile is part of the app: the daemon
-loads it at start, and the window installs its UI as the app's. Notes and Canvas are global profiles. A project's
+Where an extension lives says how far it reaches; there's no key to set. An installed one is part of the app: the
+daemon sets it up at start, and the window installs its UI as the app's. A project's
 profile (in the repo's `.superego/profiles`) is part of its project: its spaces are the project's, and nothing it draws
 reaches outside it. A remote machine's profile UI still asks before its code runs in your window, and a project's runs
 only once allowed (`superego profile allow`), again after its files change.
@@ -180,4 +180,4 @@ its thread opens as the thread.
 | **UI half / daemon half** | an extension's code for the window, and for its machine |
 | **Notice** | what an extension tells you in a thread without a run (checks failed, a reminder): a card under its name, with buttons, that makes the thread unread and notifies; the agent is told it with its next turn |
 | **Data view** | a view drawn from blocks a daemon half sends, with no code in the window |
-| **Global profile** | one of your profiles that's part of the app, not only of its threads |
+| **Installed extension** | one of yours that's part of the app, in every thread: a folder of a profile source's `extensions/` |

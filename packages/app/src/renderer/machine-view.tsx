@@ -1,4 +1,4 @@
-// A global profile's window view, told the machine its profile is on (`ViewProps<'window'>`'s `machine`).
+// An installed extension's window view, told the machine it's installed on (`ViewProps<'window'>`'s `machine`).
 import type { ComponentType } from 'react'
 import type { ViewProps } from './extension-api.ts'
 import { useMachines } from './state.tsx'

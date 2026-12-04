@@ -254,17 +254,16 @@ export function daemonMachine(daemon: TestDaemon, id = 'local', label = id): Tes
 
 /** What `mountUi` sets up: your UI halves, the machines the window reaches, and what it shows. */
 export type MountOptions = {
-  /** UI halves set up as the app's own (bundled), in order. */
+  /** UI halves set up as the app's own (bundled), in order: an installed extension's is drawn as these are. */
   extensions?: UiExtension[]
   /**
    * UI halves set up as a profile's: drawn only in threads of that profile, on that machine (the first, unless given).
    * One that fails to start throws. `ref`, the profile as its threads name it: unless given, the test daemon's that
    * machine is (`daemon.profile`), else the profile under test. `testThread()` makes threads of it while it's mounted.
-   * `global`: set up as a global profile's (`global: true`), as the app's: its sidebars and spaces too. A project's
-   * profile (`ref` of `scope: 'project'`, in `<root>/.superego/profiles`) adds its project's spaces. The window
+   * A project's profile (`ref` of `scope: 'project'`, in `<root>/.superego/profiles`) adds its project's spaces. The window
    * doesn't fetch this profile's UI from the daemon: these are it.
    */
-  profile?: { ref?: ProfileRef; machine?: string; extensions: UiExtension[]; global?: boolean }
+  profile?: { ref?: ProfileRef; machine?: string; extensions: UiExtension[] }
   /** The machines it reaches: fakes, or test daemons (`daemonMachine`, or the daemon itself as `local`). */
   machines?: (TestMachine | TestDaemon)[]
   /** The user's layout (`app.layout`). */
@@ -481,8 +480,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
   localStorage.clear()
 
   // The window logs a profile's UI that fails to start and goes on without it; a test fails on it.
-  const install = (into: Registry, machine: string, ref: ProfileRef, extensions: UiExtension[], global = false) => {
-    const [failed] = global ? into.installProfile(machine, ref, extensions, { global }) : into.installProfile(machine, ref, extensions)
+  const install = (into: Registry, machine: string, ref: ProfileRef, extensions: UiExtension[]) => {
+    const [failed] = into.installProfile(machine, ref, extensions)
     if (failed) throw failed.error
   }
   const registry = (() => {
@@ -491,7 +490,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       made = windowRegistry(app, options.extensions ?? [])
       if (profile) {
         provideProfileUi(profile.machine, profile.ref)
-        install(made, profile.machine, profile.ref, profile.extensions, profile.global)
+        install(made, profile.machine, profile.ref, profile.extensions)
       }
       return made
     } catch (error) {
@@ -608,7 +607,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
         const { kind, params = {}, project } = what.space
         if (!spaceFor(registry, { kind, machine: at, ...(project ? { project } : {}) })) {
           const theirs = registry.spaces.map((s) => s.owner.project ? `${s.kind} (in ${s.owner.project.root})` : s.kind)
-          throw new Error(`No space ${kind}${project ? ` in ${project}` : ''} in the window (a profile's are there only when it's global, or a project's: mountUi({ profile: { …, global: true } })): ${theirs.join(', ') || 'none'}`)
+          throw new Error(`No space ${kind}${project ? ` in ${project}` : ''} in the window (a profile's are there only for a project's profile; an extension's, bundled or installed: mountUi({ extensions: [ui] })): ${theirs.join(', ') || 'none'}`)
         }
         node = <DrawSpace at={{ machine: at, kind, params, ...(project ? { project } : {}) }} narrow={narrow} />
       } else if ('tool' in what) {

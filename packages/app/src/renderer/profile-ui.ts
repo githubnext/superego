@@ -5,9 +5,9 @@
 //                                         → this window's own copies, so a profile's components share its React
 //   './other.ts'                          → that module of the profile, loaded the same way
 // A profile that `extends` another has the other's UI too: each module is fetched from its own profile's folder.
-// Their default exports are UI halves, installed for that profile's threads only (see Registry.installProfile); a global
-// profile's (`global: true`, the machine's GLOBAL_PROFILES) as the app's, from the moment the machine says it has it, and
-// so is an installed extension's (`ProfileRef.extension`, in the same list), which a thread can go without; a
+// Their default exports are UI halves, installed for that profile's threads only (see Registry.installProfile); an
+// installed extension's (`ProfileRef.extension`, the machine's INSTALLED_UIS) as the app's, from the moment the machine
+// says it has it, drawn for the threads that have it; a
 // project's profile's spaces as its project's, from the moment the project is listed (`useListedProfileUis`).
 //
 // The window runs with the user's full access to every machine, so a machine other than this computer gets no say in
@@ -130,8 +130,8 @@ type Known = {
   installed: boolean
 }
 
-/** The global profiles each machine has (GLOBAL_PROFILES), by `keyOf`: their UI is installed as the app's. */
-const globals = new Set<string>()
+/** The installed extensions with a UI each machine has (INSTALLED_UIS), by `keyOf`: their UI is installed as the app's. */
+const installedUis = new Set<string>()
 const known = new Map<string, Known>()
 const loading = new Map<string, Promise<void>>()
 const keyOf = (machine: string, dir: string) => profileScope(machine, { dir })
@@ -153,7 +153,7 @@ async function install(entry: Known) {
   const extensions = entry.sources.entries.length ? await load(entry.profile, entry.sources).catch((error: Error & { kind?: string }) => {
     throw Object.assign(error, { kind: error.kind ?? 'invalid' })
   }) : []
-  if (globals.has(keyOf(entry.machine, entry.profile.dir))) entry.registry.installProfile(entry.machine, entry.profile, extensions, { global: true, ...(entry.profile.extension ? { installed: true } : {}) })
+  if (installedUis.has(keyOf(entry.machine, entry.profile.dir))) entry.registry.installProfile(entry.machine, entry.profile, extensions, { installed: true })
   else entry.registry.installProfile(entry.machine, entry.profile, extensions)
   entry.installed = true
   if (revokedRan.delete(keyOf(entry.machine, entry.profile.dir))) revokedList = [...revokedRan.values()]
@@ -320,31 +320,26 @@ export async function projectProfiles(registry: Pick<Registry, 'router'>, machin
 }
 
 /**
- * Load the UIs of a machine's global profiles (GLOBAL_PROFILES, as it says them now) as the app's, whatever threads
- * there are; and again when the window comes to the front, should their files have changed. One no longer global
- * there is installed again as a profile's (its threads') or let go of.
+ * Load the UIs of a machine's installed extensions (INSTALLED_UIS, as it says them now) as the app's, whatever threads
+ * there are; and again when the window comes to the front, should their files have changed. One no longer installed
+ * there is let go of.
  */
-export function useGlobalProfileUis(machine: string, connected: boolean, refs: ProfileRef[] | null | undefined) {
+export function useInstalledUis(machine: string, connected: boolean, refs: ProfileRef[] | null | undefined) {
   const registry = useRegistry()
   const dirs = (refs ?? []).map((r) => r.dir).sort().join('\n')
   useEffect(() => {
     if (!connected || !refs) return
     const now = new Set(refs.map((r) => keyOf(machine, r.dir)))
-    for (const key of [...globals]) {
+    for (const key of [...installedUis]) {
       if (!scopeIsOn(key, machine) || now.has(key)) continue
-      globals.delete(key)
+      installedUis.delete(key)
       const entry = known.get(key)
-      // Its UI as a profile's again (for its threads), from the sources it has.
-      if (entry?.installed) void install(entry).catch((error) => console.error(`The ${entry.profile.name} profile's UI didn't load`, error))
+      known.delete(key)
+      if (entry?.installed) entry.registry.installProfile(entry.machine, entry.profile, [])
     }
     const load = () => {
       for (const ref of refs) {
-        const key = keyOf(machine, ref.dir)
-        const was = globals.has(key)
-        globals.add(key)
-        const entry = known.get(key)
-        // Installed already as a profile's: as the app's now, from what it has; then as its files are now.
-        if (!was && entry?.installed) void install(entry).catch((error) => console.error(`The ${ref.name} profile's UI didn't load`, error))
+        installedUis.add(keyOf(machine, ref.dir))
         void ensureOnce(registry, machine, ref)
       }
     }
@@ -423,5 +418,5 @@ export async function profileUisLoaded() {
 
 /** Tests: forget every profile's UI. */
 export function resetProfileUi() {
-  known.clear(); loading.clear(); globals.clear(); provided.clear(); reopened.clear(); revokedRan.clear(); revokedList = []; allowed = []; declined = []; allowedLoad = undefined; load = loadProfileUi
+  known.clear(); loading.clear(); installedUis.clear(); provided.clear(); reopened.clear(); revokedRan.clear(); revokedList = []; allowed = []; declined = []; allowedLoad = undefined; load = loadProfileUi
 }

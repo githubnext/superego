@@ -320,8 +320,8 @@ export type Pane = {
  */
 /**
  * A profile: its name, whose it is, its folder, and (one of the user's from a profile source) that source. `extension`:
- * not a profile but an extension the user installed (installed.ts), whose UI a window loads as a global profile's,
- * through `profile.ui` and `profile.module`: as the app's, drawn for the threads that have it.
+ * not a profile but an extension the user installed (installed.ts, INSTALLED_UIS), whose UI a window loads as a
+ * profile's is, through `profile.ui` and `profile.module`, and installs as the app's.
  */
 export type ProfileRef = { name: string; scope: 'user' | 'project' | 'app'; dir: string; source?: string; extension?: true }
 
@@ -344,8 +344,6 @@ export type ProfileInfo = ProfileRef & {
   description?: string; allowed: boolean; extensions?: string[]; brings?: Record<string, string[]>; problems?: string[]
   /** The kind of agent its threads run on (an extension's: `claude-agent`), once loaded; unset, Superego's own. */
   agent?: string
-  /** One of the user's own that is part of the app (`global: true`): loaded from the start, its UI installed as the app's. */
-  global?: true
 }
 
 /**

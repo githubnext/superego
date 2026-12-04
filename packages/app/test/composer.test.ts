@@ -188,24 +188,24 @@ describe('mention sources', () => {
     expect(kinds(mentionSourcesIn(registry, { machine: 'local' }))).toEqual(['canvas:canvas'])
   })
 
-  it("keeps a profile's to its threads, a project's profile's to its project, a global one's everywhere, each gone with its profile", () => {
+  it("keeps a profile's to its threads, a project's profile's to its project, an installed extension's everywhere, each gone with its own", () => {
     const registry = createRegistry(app, [], () => {})
     const mine = { scope: 'user' as const, name: 'notes', dir: '/home/me/.superego/profiles/notes' }
     const project = { scope: 'project' as const, name: 'default', dir: '/work/.superego/profiles/default' }
-    const global = { scope: 'user' as const, name: 'everywhere', dir: '/home/me/.superego/profiles/everywhere' }
+    const installed = { scope: 'user' as const, name: 'ink', dir: '/home/me/.superego/user-extensions/ink', extension: true as const }
     registry.installProfile('local', mine, [ext('notes', source('note'))])
     registry.installProfile('local', project, [ext('boards', source('board'))])
-    registry.installProfile('local', global, [ext('ink', source('ink'))], { global: true })
+    registry.installProfile('local', installed, [ext('ink', source('ink'))], { installed: true })
     const at = (t: ThreadInfo) => kinds(mentionSourcesIn(registry, { machine: 'local', thread: t }))
     expect(at(thread({ profile: mine }))).toEqual(['notes:note', 'boards:board', 'ink:ink'])
-    // Another profile in the project: the project's and the global one's.
+    // Another profile in the project: the project's and the installed one's.
     expect(at(thread({ profile: { ...mine, name: 'other', dir: '/other' } }))).toEqual(['boards:board', 'ink:ink'])
-    // Another project: the global one's alone; as in the New thread dialog.
+    // Another project: the installed one's alone; as in the New thread dialog.
     expect(at(thread({ project: { root: '/elsewhere', name: 'elsewhere' } }))).toEqual(['ink:ink'])
     expect(kinds(mentionSourcesIn(registry, { machine: 'local' }))).toEqual(['ink:ink'])
     registry.installProfile('local', mine, [])
     registry.installProfile('local', project, [])
-    registry.installProfile('local', global, [], { global: true })
+    registry.installProfile('local', installed, [], { installed: true })
     expect(at(thread({ profile: mine }))).toEqual([])
   })
 

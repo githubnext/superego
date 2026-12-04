@@ -91,12 +91,6 @@ export type ProfileSpec = {
    * app). Its extensions, prompt and UI come along.
    */
   extends?: string
-  /**
-   * One of your own profiles that is part of the app, not only of its threads: the daemon loads it as it starts (its
-   * daemon halves run for the daemon's life), and the window installs its UI as the app's, so its views may go in any
-   * place (a sidebar in the rail) and it may add spaces. Not a project's profile's, nor taken from the one it extends.
-   */
-  global?: boolean
 }
 
 /**
@@ -108,7 +102,7 @@ export type ProfileSpec = {
 export type LoadedSpec = ProfileSpec & { [key: string]: Json | undefined }
 
 /** The profile keys that are the core's own: an extension can't register them (`profileKey`). */
-export const CORE_KEYS = new Set(['description', 'model', 'thinking', 'agent', 'prompt', 'extensions', 'ui', 'panes', 'options', 'without', 'extends', 'global'])
+export const CORE_KEYS = new Set(['description', 'model', 'thinking', 'agent', 'prompt', 'extensions', 'ui', 'panes', 'options', 'without', 'extends'])
 
 /**
  * A key of an extension's own in profiles (`superego.profileKey`): how a profile's value of it is checked, merged over
@@ -456,11 +450,6 @@ const fresh = versionedUrl
 export const loadModule = (file: string) => load(fresh(file))
 
 /** What a profile's profile.ts says, as it is now. */
-/** Whether one of the user's profiles says it's `global`, by its profile.ts alone (nothing of it set up). */
-export async function isGlobal(ref: ProfileRef): Promise<boolean> {
-  return ref.scope === 'user' && (await specOf(ref)).global === true
-}
-
 async function specOf(ref: ProfileRef): Promise<LoadedSpec> {
   const spec = (await load(fresh(join(ref.dir, 'profile.ts'))) as { default?: LoadedSpec }).default
   if (!spec || typeof spec !== 'object') throw new RpcError('invalid', `${join(ref.dir, 'profile.ts')} must export default defineProfile({ … })`)
@@ -497,6 +486,8 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   for (const [key, value] of Object.entries(spec)) {
     if (value === undefined || CORE_KEYS.has(key)) continue
     const owned = keys.get(key)
+    // A profile was once part of the app with `global: true`: what that did, an installed extension does.
+    if (key === 'global' && !owned) { problems.push("global: a profile is no longer part of the app: install the extensions that should be (a profile source's extensions/<name>/)"); continue }
     if (!owned) { problems.push(`${key} isn't a key of any extension here`); continue }
     let problem: string | undefined
     try { problem = owned.check?.(value) } catch (error) { problem = `${key}: ${(error as Error).message}` }
@@ -562,10 +553,7 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     options: { ...base?.spec.options, ...spec.options },
     // Its own UI paths, relative to its folder; with what it extends', as served, in `ui`.
     ui: spec.ui,
-    // Its own say, never the one it extends': and only one of the user's own may be.
-    global: ref.scope === 'user' && spec.global === true ? true : undefined,
   }
-  if (spec.global && ref.scope !== 'user') problems.push("global: only one of your own profiles may be global, not a project's")
   const withoutFrom = spec.without ? `${ref.scope}:${ref.name}` : base?.withoutFrom
   return {
     ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, hash, versions,

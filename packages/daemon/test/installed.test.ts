@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, GLOBAL_PROFILES, PROTOCOL_VERSION, type ExtensionsReport, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { defineApp, INSTALLED_UIS, PROTOCOL_VERSION, type ExtensionsReport, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { connectSocket, listen, openDaemon } from '../src/index.ts'
 import { until } from './until.ts'
 
@@ -106,11 +106,11 @@ it('loads one again as its files change, at the next turn; one that exports anot
   await close()
 })
 
-it("serves an installed extension's UI as the app's: listed among the global profiles, its modules from its folder", async () => {
+it("serves an installed extension's UI as the app's: listed for the windows, its modules from its folder", async () => {
   const notes = join(home, 'user-extensions', 'notes')
   write(notes, { 'ui.tsx': `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'notes', setup() {} })\n` })
   const { peer, close } = await open()
-  const globals = await peer.call<{ value: unknown }>('value.watch', { key: GLOBAL_PROFILES })
+  const globals = await peer.call<{ value: unknown }>('value.watch', { key: INSTALLED_UIS })
   const ref = { scope: 'user', name: 'notes', dir: notes, extension: true }
   expect(globals.value).toEqual([ref])
   const ui = await peer.call<{ entries: { dir: string; path: string }[] }>('profile.ui', ref)

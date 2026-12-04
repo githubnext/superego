@@ -4,8 +4,8 @@
 // drawn apart (`Contained`): a component that throws takes only its own place. A profile's UI is owned by that profile
 // on its machine too, and draws only in that profile's threads there (`seenIn`); its styles reach only what it draws
 // (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's spaces (and their links)
-// are its project's (`Owner.project`), seen in that project's threads and spaces only; the user's global profile's are the
-// app's; any other profile of the user's adds none.
+// are its project's (`Owner.project`), seen in that project's threads and spaces only; any other profile of the user's
+// adds none. An extension the user installed on a machine (`Owner.installed`) is the app's, as a bundled one is.
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { contractProblem, Lifetime, mentionKindProblem, parseVersion, UNVERSIONED } from '@superego/protocol'
 import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superego/protocol'
@@ -33,8 +33,11 @@ import type {
  */
 export type Owner = {
   extension: string; optional: boolean; profile?: string; data?: true; speaks?(machine: string): boolean
-  /** A global profile's UI (`global: true`): installed as the app's, but taken down with its profile (its scope). */
-  global?: string
+  /**
+   * An installed extension's UI, by its scope (`profileScope`, of its folder on its machine): the app's, and optional
+   * as a bundled one's, but taken down with it.
+   */
+  installed?: string
   /**
    * A project's profile's spaces and the links that open them: its project's, seen in that project's threads and spaces
    * only (`seenIn`), whichever profile those run. `profile`: which of the project's profiles it is, by name (its default
@@ -107,7 +110,7 @@ export type Registry = {
   codeBlocks: Owned<{ languages: string[]; component: ComponentType<CodeBlockProps> }>[]
   panes: Owned<PaneKind & { kind: string }>[]
   /**
-   * Spaces (`superego.space`), by kind, each with the machine it opens on (a global or project profile's, its own). A
+   * Spaces (`superego.space`), by kind, each with the machine it opens on (an installed extension's or a project profile's, its own). A
    * project's (`owner.project`) are that project's: the same kind in two projects is two (`spaceFor`, `projectSpaces`).
    */
   spaces: Owned<SpaceKind & { kind: string; machine?: string }>[]
@@ -141,11 +144,11 @@ export type Registry = {
   emit<E extends WindowEvent>(event: E, payload: WindowEvents[E]): void
   /**
    * Set up a profile's UI halves on `machine`, after tearing down what that profile set up before. One that fails
-   * to start is logged and left out, the rest set up; the failures are returned. `global`: a global profile's
-   * (`global: true`), set up as the app's: in any place, for every thread. Otherwise its threads' own, but for a
-   * project's profile (`scope: 'project'`), whose spaces are its project's (`Owner.project`).
+   * to start is logged and left out, the rest set up; the failures are returned. `installed`: an installed extension's
+   * (`ProfileRef.extension`), set up as the app's: in any place, for every thread that has it. Otherwise its threads'
+   * own, but for a project's profile (`scope: 'project'`), whose spaces are its project's (`Owner.project`).
    */
-  installProfile(machine: string, profile: ProfileRef, extensions: UiExtension[], options?: { global?: boolean; installed?: boolean }): { extension: string; error: unknown }[]
+  installProfile(machine: string, profile: ProfileRef, extensions: UiExtension[], options?: { installed?: boolean }): { extension: string; error: unknown }[]
   /** Tear down every extension set up, the core's last: as the window closing would (a test's end). */
   teardown(): void
   /** Changes whenever extensions are added or removed at runtime; `subscribe` to hear it. */
@@ -157,7 +160,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   const listeners = new Set<() => void>()
   /** The teardown of each extension set up, by owner (`<profile scope>/<name>`). */
   const teardowns = new Map<string, () => void>()
-  const ownerKey = (owner: Owner) => `${owner.profile ?? owner.global ?? ''}/${owner.extension}`
+  const ownerKey = (owner: Owner) => `${owner.profile ?? owner.installed ?? ''}/${owner.extension}`
   const registry: Registry = {
     app, extensions: extensions.map(({ name, title, description, required, version, api, panes }) => ({
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(required ? { required } : {}),
@@ -206,7 +209,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       for (const [key, teardown] of [...teardowns]) if (key.startsWith(`${scope}/`)) teardown()
       const failed: { extension: string; error: unknown }[] = []
       for (const extension of list) {
-        try { setUp(extension, scope, options.installed ? 'installed' : options.global ? 'global' : projectOfProfile(machine, profile)) } catch (error) {
+        try { setUp(extension, scope, options.installed ? 'installed' : projectOfProfile(machine, profile)) } catch (error) {
           console.error(`Profile extension ${extension.name} failed to start`, error)
           failed.push({ extension: extension.name, error })
         }
@@ -254,14 +257,12 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   }
 
   /** Set up one extension: everything it adds is owned by it, and its teardown takes all of it away again. */
-  function setUp(extension: UiExtension, scope?: string, reach?: 'global' | 'installed' | Owner['project']) {
-    // A global profile's is the app's in all but its teardown (by its scope): `profile` is a thread-bound profile's
-    // (a project's too, but for its spaces: `project`). An installed extension's is a global one that a thread can go
-    // without, as a bundled one's.
+  function setUp(extension: UiExtension, scope?: string, reach?: 'installed' | Owner['project']) {
+    // An installed extension's is the app's in all but its teardown (by its scope): `profile` is a thread-bound
+    // profile's (a project's too, but for its spaces: `project`).
     const installed = reach === 'installed'
-    const global = reach === 'global' || installed
     const project = typeof reach === 'object' ? reach : undefined
-    const profile = global ? undefined : scope
+    const profile = installed ? undefined : scope
     if (!/^[a-z][a-z0-9-]*$/.test(extension.name)) throw new Error(`Extension name "${extension.name}" must be lowercase letters, digits and dashes`)
     // One whose versions don't read, or that needs an extension API this window isn't, is refused before it runs.
     const problem = contractProblem(extension)
@@ -269,7 +270,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     // The core's and a profile's own aren't the machine's to turn off; a bundled extension is, unless it's required.
     const owner: Owner = {
       extension: extension.name, optional: (!scope || installed) && extension.name !== 'core' && !extension.required,
-      ...(profile ? { profile } : {}), ...(global && scope ? { global: scope } : {}),
+      ...(profile ? { profile } : {}), ...(installed && scope ? { installed: scope } : {}),
     }
     // An app's UI half draws for a machine's threads only where it speaks with that machine's half (a profile's comes
     // from the machine itself; the core is the app).
@@ -316,8 +317,8 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       if (view.context === 'thread' && view.fits.includes('sidebar')) console.warn(`Extension ${extension.name}: view ${id} is a thread's, and a sidebar is the window's: it goes beside the thread or in a pane`)
       const fits = (profile ? view.fits.filter((place) => THREAD_PLACES.includes(place)) : view.fits).filter((place) => view.context === 'window' || place !== 'sidebar')
       if (!fits.length) return console.warn(`Profile extension ${extension.name}: view ${id} fits no place a profile's UI draws in`)
-      // A global profile's window view is told the machine its profile is on.
-      const on = global && scope && view.context === 'window' ? scope.slice(0, scope.indexOf('\u0000')) : undefined
+      // An installed extension's window view is told the machine it's installed on.
+      const on = installed && scope && view.context === 'window' ? scope.slice(0, scope.indexOf('\u0000')) : undefined
       const component = on ? onMachine(on, view.component as ComponentType<ViewProps>) : view.component
       unique(registry.views, 'id', { ...view, fits, id, component }, 'view')
     }
@@ -388,9 +389,9 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       },
       space(kind, space) {
         own(kind, 'spaces')
-        // Bound to a profile's threads, it'd have nowhere to open: only the app's, a global profile's (the app's) and
-        // a project's profile's (its project's, `Owner.project`).
-        if (profile && !project) return console.warn(`Profile extension ${extension.name}: space ${kind} needs its profile to be global (global: true) or a project's`)
+        // Bound to a profile's threads, it'd have nowhere to open: only the app's, an installed extension's (the app's)
+        // and a project's profile's (its project's, `Owner.project`).
+        if (profile && !project) return console.warn(`Profile extension ${extension.name}: space ${kind} is for an installed extension or a project's profile, not a profile of yours`)
         const machine = scope?.slice(0, scope.indexOf('\u0000'))
         // A project's, and its links, are seen in its project only.
         const by: Owner = project ? { ...owner, project } : owner

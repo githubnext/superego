@@ -168,7 +168,7 @@ export type SpaceEntry = Registry['spaces'][number]
 
 /**
  * The space of `kind` that `at` opens: of its project, for a project's (`project`, its root on `machine`), else the
- * app's (an extension's, a global profile's). Of two of the project's profiles that declare it, the project's default
+ * app's (an extension's, bundled or installed). Of two of the project's profiles that declare it, the project's default
  * profile's (`picked` for it on its machine, else its profile named default); else the first set up.
  */
 export function spaceFor(registry: Registry, at: { kind: string; machine?: string; project?: string | undefined; picked?: string | null }): SpaceEntry | undefined {

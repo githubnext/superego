@@ -8,10 +8,10 @@
 export const DATA_VIEWS = 'view.list'
 
 /**
- * The core's live value of the user's global profiles loaded on a machine (`ProfileRef[]`, `global: true` in their
- * profile.ts): the window installs their UI as the app's.
+ * The core's live value of the extensions the user installed on a machine that have a UI half (`ProfileRef[]`, each
+ * `extension: true`): the window installs their UI as the app's, drawn for the threads that have them.
  */
-export const GLOBAL_PROFILES = 'profile.globals'
+export const INSTALLED_UIS = 'extensions.uis'
 
 /**
  * The core's live value of the project profiles allowed to run on a machine (`profile.allow`), each by its folder and

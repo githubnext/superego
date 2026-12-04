@@ -206,7 +206,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages })
   const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
   // The user's installed extensions: set up once the bundled ones are, and again as their files change.
-  const installed = createInstalledHost(host, extensions, () => profiles.publishGlobals())
+  const installed = createInstalledHost(host, extensions)
   const storage = options.storage ?? await openNodeSqliteStorage(join(options.dataDir, `${options.app.id}.sqlite`))
   const harness = await Harness.open(storage, {
     models: agent.models,
@@ -321,8 +321,6 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     }
     const refs = new Map([...mounted.values()].filter((m) => !m.meta.archived && m.meta.profile).map((m) => [m.meta.profile!.dir, m.meta.profile!]))
     for (const ref of refs.values()) await profiles.profileOf(ref).catch((error: Error) => console.error(`Profile ${ref.name}: ${error.message}`))
-    // And the user's global ones, whatever threads there are.
-    await profiles.loadGlobals()
     // And the settings sections of every profile the user can pick, nothing of it set up.
     await profiles.declareSettings()
   })()

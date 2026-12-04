@@ -151,9 +151,9 @@ export function measure(): Box[] {
 // ── What the sheet says.
 const KINDS: Record<InspectKind, string> = { view: 'View', slot: 'Slot', pane: 'Pane', space: 'Space' }
 
-/** Where it came from, when that says something: a profile's. */
+/** Where it came from, when that says something: an installed extension's or a profile's. */
 function originOf(owner: Owner): string | undefined {
-  if (owner.global !== undefined) return `Global profile · ${owner.global}`
+  if (owner.installed !== undefined) return `Installed · ${owner.installed}`
   if (owner.project) return `Project profile · ${owner.project.profile}`
   return owner.profile !== undefined ? 'Profile' : undefined
 }

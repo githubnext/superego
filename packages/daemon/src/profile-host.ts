@@ -6,13 +6,13 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
-import { bool, DEFAULT_PROFILE_SETTING, GLOBAL_PROFILES, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
+import { bool, DEFAULT_PROFILE_SETTING, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
 import { describeProfile } from './extension-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isGlobal, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule,
+  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
@@ -104,17 +104,6 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     holds.get(dir)?.release()
     holds.delete(dir)
     if (profiles.delete(dir)) changed()
-    publishGlobals()
-  }
-  // The global profiles loaded now, and the installed extensions with a UI, for the window (GLOBAL_PROFILES): their UI
-  // is the app's.
-  const setGlobals = host.values.core(GLOBAL_PROFILES, [] as Ref[])
-  let globalsNow = '[]'
-  function publishGlobals() {
-    const now = [...[...profiles.values()].filter((p) => p.spec.global).map(refOf), ...later.installed().uis()].sort((a, b) => a.dir.localeCompare(b.dir))
-    if (JSON.stringify(now) === globalsNow) return
-    globalsNow = JSON.stringify(now)
-    setGlobals(now as unknown as Json)
   }
   // The project profiles allowed here, for the window (PROFILES_ALLOWED): it loads one's UI as it's allowed.
   const setAllowed = host.values.core(PROFILES_ALLOWED, [] as Json)
@@ -182,7 +171,6 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     }
     holds.set(ref.dir, { uses, release })
     profiles.set(ref.dir, loaded)
-    publishGlobals()
     profileErrors.delete(ref.dir)
     // What its threads go without may have changed with it.
     changed()
@@ -192,25 +180,6 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       else if (known.required) loaded.problems.push(`without: ${name} is required, and can't be done without`)
     }
     return loaded
-  }
-
-  /**
-   * Load the user's global profiles (`global: true`): theirs, not shadowed, each loaded whatever threads there are, so
-   * their daemon halves run from the start and the window can install their UI. One that fails says why and is skipped.
-   */
-  function loadGlobals() {
-    return (async () => {
-      const roots = profileSources.roots()
-      const shadowed = shadowing(roots)
-      for (const ref of allUserProfiles(roots)) {
-        if (shadowed.get(ref.dir)?.some((p) => p.startsWith('Shadowed'))) continue
-        try {
-          if (await isGlobal(ref)) await profileOf(ref)
-        } catch (error) {
-          console.error(`Profile ${ref.name}: ${(error as Error).message}`)
-        }
-      }
-    })()
   }
 
   /**
@@ -307,7 +276,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         const allowed = await Promise.resolve().then(async () => allowances.allowed(ref, await hashProfile(ref.dir))).catch(() => false)
         const brought = loaded ? broughtBy(loaded, profileKeys) : {}
         const problems = [...shadows.get(ref.dir) ?? [], ...brought.problems ?? [], ...extensions.problemsOfProfile(ref.dir)]
-        return { ...ref, ...(description ? { description } : {}), allowed, ...(loaded?.spec.global ? { global: true } : {}), ...brought, ...(problems.length ? { problems } : {}) }
+        return { ...ref, ...(description ? { description } : {}), allowed, ...brought, ...(problems.length ? { problems } : {}) }
       }))
     },
   }))
@@ -433,7 +402,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }
 
   return {
-    profileOf, partsOf, loadGlobals, declareSettings, defaultFor, defaultRefFor, lists, publishGlobals,
+    profileOf, partsOf, declareSettings, defaultFor, defaultRefFor, lists,
     /** A thread's profile, if it's loaded yet. */
     loaded: (meta: ThreadMeta) => meta.profile && profiles.get(meta.profile.dir),
     all: () => [...profiles.values()],

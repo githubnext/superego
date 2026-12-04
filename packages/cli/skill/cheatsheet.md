@@ -52,7 +52,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `theme({ id, name, appearance, syntax, terminal, ui, accent })` | a theme in Settings → Appearance ([Themes](ui.md#themes)) |
 | `appSetting(key)` | an app setting now, outside React |
 | `pane(kind, { title, component, icon, file, menu, opens, fallback, folders, urls, defaultWidth, preload })` | a pane kind; `opens`, `folders`, `urls`: what a thread names opens in it; `fallback`: any file; `defaultWidth` (API ^5.29): how wide it starts, px or `(room) => px` ([widths](window.md#pane-widths)); `preload` (API ^5.34): fetch ahead as the pane picker points at it |
-| `space(kind, { title, component, icon, match, params, about, profile, agent })` | fills the main area, a thread docked beside ([Spaces](window.md#spaces)); app extensions and global profiles |
+| `space(kind, { title, component, icon, match, params, about, profile, agent })` | fills the main area, a thread docked beside ([Spaces](window.md#spaces)); app extensions, bundled or installed |
 | `tool(name, { icon, verbs, subject, stat, meta, body, phrase, file, weight }, { fold })` | how a tool's calls look, described ([Tool rows](ui.md#tool-rows)) |
 | `tool(name, Component, { fold, group })` | drawn whole; `fold: false` shows them outside the run's fold; `group` (API ^5.24) draws a run's calls together past a count |
 | `tool('mcp__*', …)` | a prefix: tools without their own row; longest wins |

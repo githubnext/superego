@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
-import { RpcError, type ProfileRef } from '@superego/protocol'
+import { INSTALLED_UIS, RpcError, type Json, type ProfileRef } from '@superego/protocol'
 import type { DaemonExtension } from './extension.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { Host } from './host.ts'
@@ -57,7 +57,7 @@ function daemonHalf(ref: InstalledRef, exported: unknown): DaemonExtension {
 /** One set up: as found, at what its files hashed to, and how to take it down. */
 type Running = { ref: InstalledRef; hash: string; teardown: () => Promise<void> }
 
-export function createInstalledHost(host: Host, extensions: ExtensionHost, changedUi: () => void) {
+export function createInstalledHost(host: Host, extensions: ExtensionHost) {
   const roots = () => host.profileSources.extensionRoots()
   const running = new Map<string, Running>()
   /** Those that failed to set up, at the hash they failed at: not tried again until their files change. */
@@ -68,6 +68,18 @@ export function createInstalledHost(host: Host, extensions: ExtensionHost, chang
   let syncing: Promise<void> = Promise.resolve()
   /** Whether any thread is mid-run: an installed extension isn't loaded again under it. */
   const busy = () => [...host.mounted.values()].some((m) => m.live?.run)
+  /** Those set up now with a UI half: as a window loads it (ProfileRef's `extension`), the app's. */
+  const uis = (): ProfileRef[] => [...running.values()].filter(({ ref }) => ref.ui).sort((a, b) => a.ref.name.localeCompare(b.ref.name))
+    .map(({ ref }) => ({ scope: 'user', name: ref.name, dir: ref.dir, ...(ref.source ? { source: ref.source } : {}), extension: true }))
+  // For the windows (INSTALLED_UIS): told again as they change.
+  const setUis = host.values.core(INSTALLED_UIS, [] as Json)
+  let uisNow = '[]'
+  const publishUis = () => {
+    const now = JSON.stringify(uis())
+    if (now === uisNow) return
+    uisNow = now
+    setUis(uis() as unknown as Json)
+  }
 
   async function setUp(ref: InstalledRef, hash: string) {
     const file = ref.daemon ?? join(ref.dir, 'ui')
@@ -125,7 +137,7 @@ export function createInstalledHost(host: Host, extensions: ExtensionHost, chang
       for (const ref of fresh) await setUp(ref, hashes.get(ref.name)!)
       extensions.registerSwitches()
       host.changed()
-      changedUi()
+      publishUis()
     })
     // What went wrong in one is told as its failure; anything else, logged: a turn goes on with what's set up.
     return syncing = next.catch((error: unknown) => console.error('Installed extensions:', error))
@@ -139,9 +151,7 @@ export function createInstalledHost(host: Host, extensions: ExtensionHost, chang
       for (const { teardown } of running.values()) await teardown()
       running.clear()
     },
-    /** Those set up now with a UI half: as a window loads it (ProfileRef's `extension`), the app's. */
-    uis: (): ProfileRef[] => [...running.values()].filter(({ ref }) => ref.ui)
-      .map(({ ref }) => ({ scope: 'user', name: ref.name, dir: ref.dir, ...(ref.source ? { source: ref.source } : {}), extension: true })),
+    uis,
     /** The one set up from `dir`, if any: its UI, at the hash its files had. */
     at: (dir: string) => [...running.values()].find(({ ref }) => ref.dir === dir),
   }

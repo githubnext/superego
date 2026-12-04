@@ -71,7 +71,7 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | | |
 |---|---|
 | `pane(kind, { title, component, icon?, file?, menu?, opens?, fallback?, folders?, urls?, defaultWidth?, preload? })` | a kind of pane. `title`: a string or `(pane) => string`. `component` gets `{ machine, thread, pane }` (`pane.params`: what it was opened with). `icon`: a Phosphor icon for its tab. `file: true`: its title is a file name. `menu: true`: in the pane menu (needs no params). `opens: (path) => boolean`: files named in a thread open in it, ahead of the editor (`/\.csv$/.test(path)`); `fallback: true`: any file no kind `opens`; `folders: true`: folders (`params.path`, `''` for the thread's own); `urls: true`: web pages opened beside (`params.url`). `defaultWidth` (API ^5.29): how wide its panes start ([Pane widths](window.md#pane-widths)). `preload({ machine, thread })` (API ^5.34): as the pane picker points at it, fetch what it shows without params (`preloadMethod`). |
-| `space(kind, { title, component, icon?, match?, params?, about?, profile?, agent? })` | a view filling the main area, with a thread docked beside it: an app extension's, a global profile's, or a project's profile's (its project's); not your other profiles' ([window.md](window.md#spaces)) |
+| `space(kind, { title, component, icon?, match?, params?, about?, profile?, agent? })` | a view filling the main area, with a thread docked beside it: an app extension's (bundled or installed), or a project's profile's (its project's); not your profiles' ([window.md](window.md#spaces)) |
 | `view(id, { title, icon?, context, fits, default?, component, order? })` | a view `<name>.<view>` the layout places. A profile's fits `beside`, `pane` (the pane menu; also a pane kind of its id) or `header`. `context: 'thread'`: `component` gets `{ place, machine, thread }`. `default`: a place, several, or none (offered only). The user can move or hide it, so don't assume where it is ([window.md](window.md#views-and-the-layout)) |
 | `slot(slot, component, { order? })` | a component in a [slot](#slots) |
 | `asks(useAsks)` | (API ^5.30) what waits on the user in a thread: [Asking the user](asks.md#asking-the-user) |
@@ -104,7 +104,7 @@ way, `composer.sentWith`'s `read(blocks, origin)` (`origin`: `{}` for the user's
 message then shows as your `component` draws it, not folded.
 
 Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. Window places (sidebars,
-the rail) are for bundled extensions and global profiles; work dividers, app settings and New thread fields for bundled
+the rail) are for bundled and installed extensions; work dividers, app settings and New thread fields for bundled
 extensions only ([bundled](bundled.md)). A window action (`defineAction` with `keys`) is in the
 [cheat sheet](cheatsheet.md).
 
@@ -222,7 +222,7 @@ changes or after 800ms: a slow source offers nothing for that word and never hol
 Once sent, your daemon half says what each one names (`superego.mention`, [daemon.md](daemon.md#mentions)), and the
 transcript draws the mentions it named as links: `href(id)`, by default `<kind>:<id>` with the id URI-encoded
 (`mentionHref`), which a space's `match: '<kind>:'` or your `link` opens. `href: false` leaves them as text. A
-mention your daemon half didn't name stays as typed. An app extension's or a global profile's sources are offered in
+mention your daemon half didn't name stays as typed. An app extension's sources (bundled or installed) are offered in
 every thread (not one that goes without it); a project's profile's in that project's threads; any other profile's in
 its own threads.
 

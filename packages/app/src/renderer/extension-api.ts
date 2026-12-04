@@ -105,7 +105,7 @@ export type ViewContext = 'window' | 'thread'
  */
 export type ViewProps<C extends ViewContext = ViewContext> = C extends 'thread'
   ? { place: Place; machine: MachineEntry; thread: ThreadInfo }
-  : { place: Place; /** A global profile's view: the machine its profile is on. */ machine?: MachineEntry }
+  : { place: Place; /** An installed extension's view: the machine it's installed on. */ machine?: MachineEntry }
 
 /**
  * What a sidebar draws in the rail instead of the button that opens it: whether it's the open one; whether the sidebar is
@@ -607,8 +607,8 @@ export type UiApi = {
   /**
    * A view, `<extension>.<name>`: UI that the layout puts in the places it fits (a sidebar in the rail, beside the thread,
    * the pane menu, the title bar), by default where `default` says. The user's layout (`app.layout`) can move or hide
-   * it. A profile's views fit only the places that show a thread, and only its own threads, unless the profile is global
-   * (`global: true`): then they go in any place, as an app extension's do.
+   * it. A profile's views fit only the places that show a thread, and only its own threads; an installed extension's
+   * go in any place, as an app extension's do.
    */
   view<C extends ViewContext>(id: string, view: View<C>): void
   /**
@@ -683,8 +683,8 @@ export type UiApi = {
   pane(kind: string, pane: PaneKind): void
   /**
    * A kind of space, `<extension>.<name>`: a view that fills the main area, opened by `space.open` (`{ kind,
-   * params, machine?, project? }`) or a link its `match` claims, with a thread docked beside it. An app extension's, a
-   * global profile's (`global: true`), or a project's profile's: that project's, shown in the rail while you're in it and
+   * params, machine?, project? }`) or a link its `match` claims, with a thread docked beside it. An app extension's, an
+   * installed one's, or a project's profile's: that project's, shown in the rail while you're in it and
    * under its heading in the Threads sidebar, its links opening it only from that project's threads and spaces. Not
    * one of your other profiles'.
    */
@@ -739,7 +739,7 @@ export type UiApi = {
      * (API ^5.16) Things of a kind this extension names, offered as `@` is typed (`MentionSource`: a `list` or a
      * `search`), and `@<kind>:` offers them alone; taken, one is written `@<kind>:<id>`. Its daemon half says what a sent
      * one names (`superego.mention(kind, resolve)`), and the transcript draws it as a link (`href`). An app extension's
-     * and a global profile's are offered in every thread, but those going without the extension; a project's profile's in
+     * and an installed one's are offered in every thread, but those going without the extension; a project's profile's in
      * that project's threads; any other profile's in its own threads. One source per kind in each.
      */
     mention(source: MentionSource): void

@@ -103,8 +103,8 @@ describe('rendering a space', () => {
     },
   })
 
-  it("draws a global profile's space with its thread beside it, and follows where it goes", async () => {
-    const ui = keep(await mountUi({ profile: { extensions: [notes], global: true }, machines: [fakeMachine()] }))
+  it("draws an extension's space with its thread beside it, and follows where it goes", async () => {
+    const ui = keep(await mountUi({ extensions: [notes], machines: [fakeMachine()] }))
     const page = await ui.render({ space: { kind: 'notes.page', params: { name: 'a' } } })
     expect(page.text()).toContain('Page a')
     expect(page.text()).toContain('Ask about this')
@@ -119,6 +119,6 @@ describe('rendering a space', () => {
 
   it("refuses a space the window hasn't: a thread-bound profile's", async () => {
     const ui = keep(await mountUi({ profile: { extensions: [notes] }, machines: [fakeMachine()] }))
-    await expect(ui.render({ space: { kind: 'notes.page' } })).rejects.toThrow(/global: true/)
+    await expect(ui.render({ space: { kind: 'notes.page' } })).rejects.toThrow(/mountUi\(\{ extensions: \[ui\] \}\)/)
   })
 })

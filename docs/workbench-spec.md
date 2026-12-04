@@ -1,5 +1,7 @@
 # Workbench: spaces and global profiles (prototype spec)
 
+> Global profiles have since given way to installed extensions ([profiles.md](../packages/cli/skill/profiles.md#installed-extensions)): what this says of a global profile, an installed extension does.
+
 Direction A (a space in the main area, a thread docked beside it), with B's floating agent as an option a space
 picks. Built on the `staff-space` branch. This is the contract the core implements and the `notes` and `canvas`
 profiles build on.

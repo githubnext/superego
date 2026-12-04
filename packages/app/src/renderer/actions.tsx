@@ -425,7 +425,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       await shown
     },
   }),
-  // A space in the main area (extensions', global profiles' and projects' `superego.space`): `kind` with `params`, on
+  // A space in the main area (extensions' and projects' `superego.space`): `kind` with `params`, on
   // `machine` (this computer unless given); a project's, in `project` (its root).
   defineWindowAction({
     id: 'space.open', title: 'Open a space',
