@@ -215,7 +215,9 @@ export function useWatchState<T>(
     watch.want(user, connected)
     return () => watch.unwant(user)
   }, [watch, connected])
-  return useSyncExternalStore(watch?.subscribe ?? noSubscription, () => watch?.state ?? NO_WATCH)
+  // A server render (a test's) draws what it shows now, as the window would.
+  const state = () => watch?.state ?? NO_WATCH
+  return useSyncExternalStore(watch?.subscribe ?? noSubscription, state, state)
 }
 const noSubscription = () => () => {}
 

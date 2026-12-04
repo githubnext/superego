@@ -303,7 +303,7 @@
 .msg--user .md pre { background: var(--superego-code-chip); }
 /* On your message's tint, code is a step of the tint itself (OKLCH), not grey over it: crisp, the bubble's hue. */
 .msg--user { --superego-code-chip: oklch(from var(--superego-bubble) calc(l + clamp(-.045, (.5 - l) * .2, .045)) calc(c * 1.5) h); }
-.msg--user .md .md__copy { background: var(--superego-bubble); }
+.msg--user .md .md__tool { background: var(--superego-bubble); }
 .msg--user .md a { color: light-dark(var(--superego-link), color-mix(in oklab, var(--superego-link) 55%, #fff)); }
 /* Narration leads straight into the work it announces. */
 .msg__text.is-streaming .md > :last-child::after { content: '▍'; color: var(--superego-muted); animation: superego-pulse 1s infinite; }
@@ -315,7 +315,7 @@
 .msg--user.msg--by { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding: 0; border-radius: 0; background: none; }
 .msg--by > .msg__by { padding-right: 6px; color: var(--superego-faint); }
 .msg--by > .msg__bubble { max-width: 100%; border-radius: 14px; padding: 7px 12px; box-shadow: inset 0 0 0 1px var(--superego-border); }
-.msg--by .md .md__copy { background: var(--superego-raised); }
+.msg--by .md .md__tool { background: var(--superego-raised); }
 .msg--by .md a { color: var(--superego-link); }
 /* An extension's notice: a card in the column, not a bubble (nobody said it), its buttons under it. */
 .notice { border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); padding: 8px 12px 10px; }
@@ -449,8 +449,12 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 :is(.md pre, .step__output pre)::-webkit-scrollbar-thumb:hover { background: light-dark(rgb(0 0 0 / .32), rgb(255 255 255 / .34)); }
 .md pre.is-overflowing, .step__output:not(.is-cut) pre.is-overflowing { mask-image: linear-gradient(to left, transparent, #000 32px); }
 .md pre code { font: inherit; background: none; padding: 0; white-space: pre; }
+/* Wrapped, a block's lines break at its edge (a long word anywhere), each keeping its indentation; nothing to scroll or fade. */
+.md pre.is-wrapped, .md pre.is-wrapped code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.md pre.is-wrapped { overflow-x: hidden; mask-image: none; }
 /* A diff's added and removed lines, tinted across the block. */
 .md pre code.is-highlighted { display: block; min-width: max-content; }
+.md pre.is-wrapped code.is-highlighted { min-width: 0; }
 .md pre code .md__line--add, .md pre code .md__line--del { display: block; margin: 0 calc(-1 * var(--superego-space-3)); padding: 0 var(--superego-space-3); }
 .md pre code .md__line--add { background: var(--superego-diff-fence-added-bg); }
 .md pre code .md__line--del { background: var(--superego-diff-fence-removed-bg); }
@@ -486,7 +490,7 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 .md--compact hr { margin: var(--superego-space-3) 0; }
 /* Clamped to a few lines (its style sets how many), the last ending in an ellipsis; nothing in it to press but links. */
 .md--clamped { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
-.md--clamped .md__copy { display: none; }
+.md--clamped .md__tools { display: none; }
 
 .dock { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: calc(var(--superego-column) + 2 * var(--superego-space-4)); max-width: calc(100% - 2 * var(--superego-space-4)); display: flex; flex-direction: column; }
 /* Apart from the box when something's above it: not a profile's slot that drew nothing (its scope's mark, empty). The
@@ -1596,16 +1600,19 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .md__pane-link svg { display: block; height: .95em; width: auto; margin-bottom: -.1em; }
 .md a:hover + .md__pane-link, .md__pane-link:hover, .md__pane-link:focus-visible { opacity: 1; color: var(--superego-text); }
 .md__pane-link:hover { background: var(--superego-hover); }
-/* Copy all: in a code block's corner, over the code; shown while the pointer is on the block, or it has focus.
-   Copied, it turns blue with a check for a moment; if it couldn't, its icon goes red. */
+/* Wrap lines and Copy all: in a code block's corner, over the code; shown while the pointer is on the block, or one has
+   focus. Wrap lines reads as pressed (the text's colour) while lines wrap. Copied, Copy all turns blue with a check for a
+   moment; if either couldn't, its icon goes red. */
 .md__code { position: relative; }
-.md__copy { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); color: var(--superego-muted); opacity: 0; transition: opacity .12s, color .12s, background .12s; cursor: default; }
-.md__copy svg { width: 14px; height: 14px; }
-.md__code:hover .md__copy, .md__copy:focus-visible, .md__copy:is(.is-copied, .is-failed) { opacity: 1; }
-.md__copy:hover { color: var(--superego-text); background: var(--superego-control-active); }
+.md__tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+.md__tool { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); color: var(--superego-muted); opacity: 0; transition: opacity .12s, color .12s, background .12s; cursor: default; }
+.md__tool svg { width: 14px; height: 14px; }
+.md__code:hover .md__tool, .md__tools:focus-within .md__tool, .md__tool:is(.is-copied, .is-failed) { opacity: 1; }
+.md__tool:hover { color: var(--superego-text); background: var(--superego-control-active); }
+.md__wrap[aria-pressed="true"] { color: var(--superego-text); }
 .md__copy.is-copied { color: var(--superego-accent-text); background: var(--superego-accent); }
-.md__copy.is-failed { color: var(--superego-status-error); }
-@media (hover: none) { .md__copy { opacity: 1; } }
+.md__tool.is-failed { color: var(--superego-status-error); }
+@media (hover: none) { .md__tool { opacity: 1; } }
 .md a.md__file--code:hover { text-decoration: none; }
 .md a.md__file--code:hover code { text-decoration: underline; text-underline-offset: 2px; }
 

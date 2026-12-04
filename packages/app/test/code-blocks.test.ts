@@ -47,9 +47,10 @@ describe('code blocks', () => {
 
   it("leaves a language nobody claims, and a block with none, as code with its copy button", () => {
     registry = createRegistry(app, [diagrams], () => {})
-    for (const text of [fence('ts', 'const a = 1'), '```\nplain\n```']) {
+    // Code scrolls, text (no language) wraps, until the user says otherwise (code-block-wrap.test.ts, in a window).
+    for (const [text, pre] of [[fence('ts', 'const a = 1'), '<pre>'], ['```\nplain\n```', '<pre class="is-wrapped">']] as const) {
       const html = draw(registry, text)
-      expect(html).toContain('<div class="md__code"><pre>')
+      expect(html).toContain(`<div class="md__code">${pre}`)
       expect(html).toContain('md__copy')
       expect(html).not.toContain('<figure')
     }

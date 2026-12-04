@@ -117,3 +117,19 @@ const panePlus = (
 const panePlusWeights = new Map<Weight, typeof panePlus>((['thin', 'light', 'regular', 'bold', 'fill', 'duotone'] as const).map((w) => [w, panePlus]))
 export const PanePlusIcon: PhosphorIcon = forwardRef((props, ref) => <IconBase ref={ref} {...props} weights={panePlusWeights} />)
 PanePlusIcon.displayName = 'PanePlusIcon'
+
+/**
+ * Wrap lines: a long line that turns back under itself, between two short ones. Phosphor has none, so it's drawn on its
+ * grid with its regular stroke; one weight, whatever is asked.
+ */
+const wrapLines = (
+  <g fill="none" stroke="currentColor" strokeWidth="16" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M40,64H216" />
+    <path d="M40,128H188a32,32,0,0,1,0,64H136" />
+    <path d="M160,168l-24,24,24,24" />
+    <path d="M40,192H96" />
+  </g>
+)
+const wrapLinesWeights = new Map<Weight, typeof wrapLines>((['thin', 'light', 'regular', 'bold', 'fill', 'duotone'] as const).map((w) => [w, wrapLines]))
+export const WrapLinesIcon: PhosphorIcon = forwardRef((props, ref) => <IconBase ref={ref} {...props} weights={wrapLinesWeights} />)
+WrapLinesIcon.displayName = 'WrapLinesIcon'

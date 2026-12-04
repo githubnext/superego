@@ -14,7 +14,9 @@ import { htmlPlugins, imageSource, mediaMatches, parseSrcset } from './markdown-
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ImageFrame, imageSourceOf, loadWebImages, onImageChange, onWeb, useWebImagesAsked, WebImage, type ImageItem } from './images.tsx'
 import { Lightbox } from './lightbox.tsx'
-import { CheckIcon, CopyIcon } from '@superego/ui'
+import { CheckIcon, CopyIcon, WrapLinesIcon } from '@superego/ui'
+import { APP, CODE_WRAP, TEXT_WRAP } from '../shared/app-settings.ts'
+import { useSettings } from './client.ts'
 import { copyText } from './copy-text.ts'
 import { useAppDark } from './appearance.ts'
 import { useOptionalRegistry, useRegistryVersion } from './registry.tsx'
@@ -24,8 +26,11 @@ import { Claimed, LinkPlace, WIKILINK, wikilinks } from './links.tsx'
 import { useKnownFiles } from './known-files.ts'
 import { proseCell } from './table-cells.ts'
 
-/** Code scrolls sideways, never wraps; it fades at the right edge only while a line runs past it. */
-export function Scroll({ node: _node, ...props }: ComponentProps<'pre'> & { node?: unknown }) {
+/**
+ * Code scrolls sideways; it fades at the right edge only while a line runs past it. Or its lines `wrap` (a message's code
+ * block, as the user has it), keeping their indentation, and nothing runs past.
+ */
+export function Scroll({ node: _node, wrap = false, className, ...props }: ComponentProps<'pre'> & { node?: unknown; wrap?: boolean }) {
   const ref = useRef<HTMLPreElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -36,8 +41,9 @@ export function Scroll({ node: _node, ...props }: ComponentProps<'pre'> & { node
     observer.observe(el)
     el.addEventListener('scroll', check, { passive: true })
     return () => { observer.disconnect(); el.removeEventListener('scroll', check) }
-  }, [])
-  return <pre ref={ref} {...props} />
+  }, [wrap])
+  const classes = [className, wrap && 'is-wrapped'].filter(Boolean).join(' ')
+  return <pre ref={ref} className={classes || undefined} {...props} />
 }
 
 /** How the Markdown a code block is in is set: compact (a preview, a fold's summary), and still streaming. */
@@ -53,7 +59,7 @@ function CodeBlock(props: ComponentProps<'pre'> & { node?: unknown }) {
   const { compact, streaming } = useContext(MarkdownContext)
   const fence = registry?.codeBlocks.length ? fenced(props.node as HastNode | undefined) : undefined
   const where = machine && thread ? { machine, thread } : undefined
-  const Custom = fence && codeBlockView(registry!, fence.language, where)
+  const Custom = fence?.language ? codeBlockView(registry!, fence.language, where) : undefined
   if (!Custom) return <PlainCodeBlock {...props} />
   const owner = codeBlockOwner(registry!, fence!.language, where)!
   return (
@@ -69,11 +75,48 @@ function fenced(pre: HastNode | undefined): { language: string; code: string } |
   const code = elements.length === 1 && elements[0]!.tagName === 'code' ? elements[0]! : undefined
   const classes = code?.properties?.className
   const tag = (Array.isArray(classes) ? classes : [classes]).map((c) => /^language-(\S+)$/.exec(String(c))?.[1]).find(Boolean)
-  return tag ? { language: tag.toLowerCase(), code: textOf(code).replace(/\n$/, '') } : undefined
+  return code ? { language: tag?.toLowerCase() ?? '', code: textOf(code).replace(/\n$/, '') } : undefined
 }
 
-/** A code block in a message, with a button in its corner that copies all of it: blue with a check once it has. */
+/**
+ * Languages that are text rather than code, as a block with none is: prose whose lines run long (notes, a changelog,
+ * a commit message) and lose nothing by wrapping, so they wrap unless turned off; code's lines line up, so it scrolls.
+ */
+const TEXT_LANGUAGES = new Set(['', 'text', 'txt', 'plain', 'plaintext', 'markdown', 'md'])
+export const isTextLanguage = (language: string) => TEXT_LANGUAGES.has(language.toLowerCase())
+
+/**
+ * Whether a block in `language` wraps its lines, as the app's setting for its kind has it (code's or text's), and
+ * a way to flip that setting: every block of its kind follows. Outside a window that reaches the app (a server render,
+ * an extension's test with a registry and no bridge) there's nowhere to keep it: the default, and no flipping.
+ */
+function useWrap(language: string): { wrap: boolean; flip?: () => Promise<unknown> } {
+  const registry = useOptionalRegistry()
+  const reachable = Boolean(registry && typeof window !== 'undefined' && window.superego)
+  const text = isTextLanguage(language)
+  const key = text ? TEXT_WRAP : CODE_WRAP
+  const snapshot = useSettings(APP, reachable)
+  const setting = snapshot?.values[key]
+  const wrap = typeof setting === 'boolean' ? setting : text
+  if (!registry || !reachable) return { wrap }
+  return { wrap, flip: () => registry.router.dispatch('app.settings.set', { key, value: !wrap }, { machine: APP, source: 'code-block' }) }
+}
+
+/**
+ * A code block in a message, with buttons in its corner: one that wraps its lines or not (code scrolls unless turned
+ * on, text wraps unless turned off), and one that copies all of it, blue with a check once it has.
+ */
 function PlainCodeBlock(props: ComponentProps<'pre'> & { node?: unknown }) {
+  const language = fenced(props.node as HastNode | undefined)?.language ?? ''
+  const { wrap, flip } = useWrap(language)
+  const [wrapFailed, setWrapFailed] = useState<string>()
+  const turn = () => {
+    setWrapFailed(undefined)
+    flip!().catch((error: unknown) => {
+      console.error(`code block: ${wrap ? 'unwrapping' : 'wrapping'} lines failed:`, error)
+      setWrapFailed(`Couldn’t ${wrap ? 'unwrap' : 'wrap'} lines: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
   const ref = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   // Each click keeps the feedback up for its full time, even mid-way through the last one's.
@@ -91,10 +134,20 @@ function PlainCodeBlock(props: ComponentProps<'pre'> & { node?: unknown }) {
   const label = state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy all'
   return (
     <div ref={ref} className="md__code">
-      <Scroll {...props} />
-      <button type="button" className={`md__copy ${state !== 'idle' ? `is-${state}` : ''}`} aria-label={label} title={label} onClick={copy}>
-        {state === 'copied' ? <CheckIcon weight="bold" aria-hidden /> : <CopyIcon aria-hidden />}
-      </button>
+      <Scroll {...props} wrap={wrap} />
+      <div className="md__tools">
+        {flip && (
+          <button
+            type="button" className={`md__tool md__wrap ${wrapFailed ? 'is-failed' : ''}`} aria-pressed={wrap}
+            aria-label="Wrap lines" title={wrapFailed ?? 'Wrap lines'} onClick={turn}
+          >
+            <WrapLinesIcon aria-hidden />
+          </button>
+        )}
+        <button type="button" className={`md__tool md__copy ${state !== 'idle' ? `is-${state}` : ''}`} aria-label={label} title={label} onClick={copy}>
+          {state === 'copied' ? <CheckIcon weight="bold" aria-hidden /> : <CopyIcon aria-hidden />}
+        </button>
+      </div>
     </div>
   )
 }
