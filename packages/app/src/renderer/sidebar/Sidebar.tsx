@@ -119,7 +119,7 @@ function useOtherLeads() {
  * threads: `focusOn`); `focus`, the project focused on, if it's listed; `steps`, what ⌘⇧[ and ⌘⇧] step through.
  */
 export type SidebarModel = {
-  sources: Source[]; ready: boolean; all: ProjectRow[]; rows: ProjectRow[]; pinned: PinnedAt[]; outside: At[]; folded: Folded; focus?: ProjectRow
+  sources: Source[]; ready: boolean; all: ProjectRow[]; rows: ProjectRow[]; pinned: PinnedAt[]; outside: At[]; outsideUnder: Map<string, At[]>; folded: Folded; focus?: ProjectRow
   steps: SidebarSteps
   /** While something narrows it: how many of the projects' threads it hides and shows. */
   narrowed: { hidden: number; shown: number }
@@ -184,12 +184,12 @@ export function useSidebarModel(): SidebarModel {
   if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
     && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing) return last.model
   const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] })), narrowing, selection)
-  const { rows: all, outside } = projectRows(sources, selection, sort, recent, projectPins)
+  const { rows: all, outside, outsideUnder } = projectRows(sources, selection, sort, recent, projectPins)
   const folded: Folded = new Set(folds)
   const { rows, pinned: pinnedAt } = focusOn(all, pinnedRows(sources, all, shownPins), focus)
   const focused = all.find((row) => row.id === focus)
   const model: SidebarModel = {
-    sources, ready: projects.local !== undefined, all, rows, pinned: pinnedAt, outside, folded, ...(focused ? { focus: focused } : {}),
+    sources, ready: projects.local !== undefined, all, rows, pinned: pinnedAt, outside, outsideUnder, folded, ...(focused ? { focus: focused } : {}),
     steps: sidebarSteps(rows, selection, folded, pinnedAt), narrowed: { hidden, shown },
   }
   last = { machines, projects, threads, selection: picked, sort, recent, folds, pins, projectPins, focus, narrowing, model }
@@ -235,7 +235,7 @@ export function useOpenProject() {
 
 /** The sidebar. `onCommands`: on a phone, ⌘ at the Settings row's end opens Commands (there's no ⌘K to press). */
 export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands?: () => void }) {
-  const { sources, ready, all, rows, pinned, outside, folded, focus } = model
+  const { sources, ready, all, rows, pinned, outside, outsideUnder, folded, focus } = model
   const focusing = focusStore.use()
   // A fold of a project no longer listed (deleted), or a thread (archived), goes, once every machine has said what it has.
   const heard = ready && sources.every((s) => s.projects !== undefined && s.threads !== undefined)
@@ -280,7 +280,7 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       )}
       {narrowing && <Narrowed narrowing={narrowing} counts={model.narrowed} />}
       </div>
-      <Foot outside={outside} onCommands={onCommands} />
+      <Foot outside={outside} under={outsideUnder} onCommands={onCommands} />
     </div>
   )
 }

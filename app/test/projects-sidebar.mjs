@@ -19,7 +19,7 @@
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
 // `phone-end` (on a phone, paired by Web access, workbox there too: the drawer, Superego's lead open, its leads' lanes under them, then scrolled to its end;
-// each thread's line checked to be one line, 32 high, as the desktop's a touch bigger), `superego` (its row pressed: its conversation, the row lit), and `superego-threads` (its threads unfolded over it).
+// each thread's line checked to be one line, 32 high, as the desktop's a touch bigger), `superego` (its row pressed: its conversation, the row lit), and `superego-threads` (its threads unfolded over it), `threads-heading` (the Superego agent off: a plain Threads heading in its row's place, its threads still there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
@@ -374,6 +374,14 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`superego-threads-${theme}`, sidebar)
   }
+  // The Superego agent switched off: its row gone, its threads kept under a plain Threads heading, still unfolded.
+  await run(`window.superego.call('local', 'settings.set', { key: 'extensions.superego-agent', value: false })`)
+  await until(`!document.querySelector('.psb-superego') && document.querySelector('.psb-foot__head')?.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('.psb-foot__threads .psb-other').length === 3`, 'a Threads heading in its place, its agent off', 60_000)
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  await t.both('threads-heading')
+  await run(`window.superego.call('local', 'settings.set', { key: 'extensions.superego-agent', value: true })`)
+  await until(`Boolean(document.querySelector('.psb-superego')) && !document.querySelector('.psb-foot__head')`, "Superego's row back", 60_000)
   // Settings from the foot: beside the sidebar, its row lit.
   await run(`document.querySelector('.app__settings').click()`)
   await until(`Boolean(document.querySelector('.settings--pane')) && document.querySelector('.app__settings')?.classList.contains('is-selected')`, 'Settings beside the sidebar')

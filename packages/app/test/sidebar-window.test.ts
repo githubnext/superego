@@ -284,6 +284,23 @@ it("unfolds Superego's threads over its row by its caret, the thread shown kept 
   await ui!.until(() => localStorage.getItem('superego.sidebar.superego.open') === 'true', 'kept unfolded')
 })
 
+it("lists a thread outside projects that another started under it at the foot, a step in, lit while it shows", async () => {
+  await mount(machine(PROJECTS, [...listed(), stray('stray', 'idle'), stray('stray-child', 'idle', 'stray')]))
+  await ui!.until(() => Boolean($('.psb-superego .psb-caret')), "Superego's caret")
+  $('.psb-superego .psb-caret')!.click()
+  await ui!.until(() => footLinesShown().includes('stray-child'), 'the child listed')
+  const child = $$('.psb-foot__threads .psb-other').find((el) => el.textContent?.includes('stray-child'))!
+  expect(child.dataset.depth).toBe('1')
+  expect(footLinesShown().indexOf('stray-child')).toBe(footLinesShown().indexOf('stray') + 1)
+  // Counted with its parent.
+  expect($('.psb-superego .psb-row__work')?.textContent).toBe('2 threads')
+  child.click()
+  await ui!.until(() => title().includes('stray-child') && $$('.psb-foot__threads .psb-other.is-selected').length === 1, 'the child shown, its line lit')
+  // Folded, it stays in sight alone.
+  $('.psb-superego .psb-caret')!.click()
+  await ui!.until(() => footLinesShown().join() === 'stray-child', 'folded, the child kept')
+})
+
 it("says how many more of Superego's threads All threads has, and opens it", async () => {
   await mount(machine(PROJECTS, [...listed(), ...Array.from({ length: 40 }, (_, i) => stray(`stray ${i}`, 'idle'))]))
   await ui!.until(() => Boolean($('.psb-superego .psb-caret')), "Superego's caret")

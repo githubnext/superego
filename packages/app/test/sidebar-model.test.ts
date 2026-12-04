@@ -525,7 +525,9 @@ it("nests every lead's lanes and theirs under it on several machines, however de
   // Its lead archived (no longer listed): a lane in another folder stands where it is.
   const gone = projectRows([{ ...sources[0]!, threads: sources[0]!.threads!.filter((x) => x.id !== 'mac-lead') }, sources[1]!], undefined, 'created')
   expect(gone.rows.find((r) => r.id === 'docs')!.threads.map(keyOfAt).sort()).toEqual(['local/docs-own', 'local/mac-docs'])
-  expect(gone.outside).toEqual([])
+  // The lane in a folder of no project: outside any project, on its own, what it started under it.
+  expect(gone.outside.map(keyOfAt)).toEqual(['local/mac-away'])
+  expect(gone.outsideUnder.get('local/mac-away')!.map(keyOfAt)).toEqual(['local/away-sub'])
 })
 
 it("keeps a project led here on one machine though its lead's lanes run on another", () => {

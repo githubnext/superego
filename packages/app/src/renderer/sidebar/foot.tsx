@@ -4,7 +4,7 @@
 // over it, the most recently active first, about 40% of the sidebar's height of them, then "N more · All threads"
 // (foot-model.ts); folded, the thread shown stays in sight if it's one of them. Unfolded or not is this window's, kept
 // across reloads. Each line is a thread's as under a project: its marks, its right-click (Pin, extensions' items,
-// Archive). With the agent off (or on no machine the window reaches), its threads stay: a plain "Threads" heading
+// Archive), those it started under it, a step in. With the agent off (or on no machine the window reaches), its threads stay: a plain "Threads" heading
 // takes the row's place, its caret (or a click, ← and →) folding them as Superego's does.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, SuperegoMark } from '@superego/ui'
@@ -42,7 +42,7 @@ function useSidebarHeight(at: React.RefObject<HTMLElement | null>) {
   return height
 }
 
-export function Foot({ outside, onCommands }: { outside: readonly At[]; onCommands?: (() => void) | undefined }) {
+export function Foot({ outside, under, onCommands }: { outside: readonly At[]; under: ReadonlyMap<string, readonly At[]>; onCommands?: (() => void) | undefined }) {
   const app = useApp()
   const { openSettings } = useShell()
   const settings = useSettingsDialog()
@@ -58,7 +58,7 @@ export function Foot({ outside, onCommands }: { outside: readonly At[]; onComman
   const foot = useRef<HTMLDivElement>(null)
   const room = footRoom(useSidebarHeight(foot))
   const { count, unread, shape } = footOf(outside, selection)
-  const { lines, more } = footLines(outside, open, room, selection)
+  const { lines, more } = footLines(outside, open, room, selection, under)
   const failed = (doing: string) => (error: unknown) => {
     console.error(`The sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
@@ -91,10 +91,10 @@ export function Foot({ outside, onCommands }: { outside: readonly At[]; onComman
       <section className={`psb-foot__superego ${open ? 'is-open' : 'is-folded'}`}>
         {lines.length > 0 && (
           <List className="psb-foot__threads">
-            {lines.map((at) => (
-              <ThreadMenu key={keyOf(at)} at={at} failed={failed}>
-                <ThreadLine line={{ at, depth: 0, lead: false, folded: false }} seat={undefined} chip lane={false} after={false} selected={lit(at)}
-                  onOpen={() => select({ machine: at.machine, thread: at.thread.id })} />
+            {lines.map((line) => (
+              <ThreadMenu key={keyOf(line.at)} at={line.at} failed={failed}>
+                <ThreadLine line={line} seat={undefined} chip lane={false} after={false} selected={lit(line.at)}
+                  onOpen={() => select({ machine: line.at.machine, thread: line.at.thread.id })} />
               </ThreadMenu>
             ))}
             {more > 0 && (

@@ -25,6 +25,7 @@ import { keyOf, rowWord, under, type At, type Picked, type ProjectRow, type Word
 import { Mark, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
 import { sayFailure } from './state.ts'
+import { withUnder } from './foot-model.ts'
 import './collapsed.css'
 
 /** How many threads a group shows before "+3". */
@@ -58,7 +59,7 @@ export function CollapsedSidebar({ model }: { model: SidebarModel }) {
         <div className="psb-col__list">
           {ready && [...listed, ...idle].map((row) => <Group key={row.id} row={row} />)}
         </div>
-        <Foot outside={model.outside} />
+        <Foot outside={withUnder(model.outside, model.outsideUnder)} />
       </nav>
     </TooltipProvider>
   )

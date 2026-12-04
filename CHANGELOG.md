@@ -17,7 +17,7 @@
 - Fold a project or a thread by its caret, or ← and →. Projects with no threads sit at the end, dimmed.
 - Right-click a project for New thread, its conversation on each of its machines, Pin project, Focus on project, Edit project… and Project settings….
 - A project's row says what it's doing, and "needs you" whenever something waits on you in it: a question, a decision, a stalled or failed lane. Point at a thread for its card.
-- Superego's row opens its conversation and Home. Its caret unfolds your threads outside any project, the most recent first, then "N more · All threads". Notices, such as an update ready, sit above it.
+- Superego's row opens its conversation and Home. Its caret unfolds your threads outside any project, the most recent first, each with the threads it started under it, then "N more · All threads". Notices, such as an update ready, sit above it.
 - With the Superego agent off, your threads outside any project stay at the sidebar's foot under a plain Threads heading.
 - **All threads** (⌘L, or ⌕ in the sidebar): every thread in one list, newest first under the day, each saying where it lives. Type to search titles, projects and folders, ⌥A to add the archived, ⌘⏎ to open one beside the thread you're in. It replaces the sidebar's Archived list.
 - In All threads, ⌥P, ⌥T and ⌥G show only projects, threads or panes, wherever ⌃P, ⌃T and ⌃G are taken by the window (off macOS).
