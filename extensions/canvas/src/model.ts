@@ -1,7 +1,7 @@
 // The free canvas's model: where every frame, card and brief note is (put by hand, else in its round's row), the curves
 // of what was made from what, and the pure edits the board makes (move, resize, add a prompt's round). No React, no
-// Superego: the Studio pane, the lab and the daemon share it.
-import type { Canvas, Card, Frame, Pos, Round, Viewport } from './shared.ts'
+// Superego: the Canvas pane, the lab and the daemon share it.
+import { CANVAS_V, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Viewport } from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 
@@ -19,16 +19,31 @@ export type Arranged = { items: Item[]; byKey: Map<string, Item>; heads: Head[];
 /** Measured heights of cards and brief notes, by item key. */
 export type Heights = Record<string, number>
 
-export const FRAME_W = 400
-export const IMAGE_W = 360
-export const CARD_W = 300
-export const BRIEF_W = 420
-export const STICKY_W = 230
-export const CARD_H = 140
-const GAP = 56
-const HEAD_H = 44
-const ROW_GAP = 120
-const CARD_GAP = 16
+/**
+ * World units are a page's CSS pixels: a frame is as wide as its page's viewport (an image as its pixels), so at 100%
+ * a page is drawn at its own size. The board's own things (rounds' heads, the brief's sticky, the agent's notes) are
+ * drawn BOARD_SCALE times larger than their CSS size, so they still read zoomed out to see whole pages.
+ */
+export const BOARD_SCALE = 2.5
+/** The agent's cards are notes on the board: this wide, and no taller than NOTE_H (in CSS px; the rest read in the drawer). */
+export const NOTE_W = 380
+export const NOTE_H = 400
+/** In world units. */
+export const CARD_W = NOTE_W * BOARD_SCALE
+export const STICKY_W = 230 * BOARD_SCALE
+export const CARD_H = 140 * BOARD_SCALE
+const GAP = 160
+const HEAD_H = 44 * BOARD_SCALE
+const ROW_GAP = 320
+const CARD_GAP = 16 * BOARD_SCALE
+/** Room above a frame for its label. */
+const LABEL = 60
+/** Between a prompt's images, and between them and what they're made from. */
+const IMAGE_GAP = 80
+const BESIDE = 320
+
+/** A frame's width on the board, unless put by hand: its page's (or image's) own. */
+export const frameWidth = (frame: Frame) => frame.viewport.width
 
 export const keyOf = {
   frame: (id: string) => `f:${id}`,
@@ -39,6 +54,36 @@ export const keyOf = {
 export const frameHeight = (vp: Viewport, w: number) => Math.round(w * vp.height / Math.max(vp.width, 1))
 
 const rectOf = (pos: Pos, h: number): Rect => ({ x: pos.x, y: pos.y, w: pos.w, h })
+
+/** What 1 world unit was, in today's, before CANVAS_V 2: a 1280-wide page was drawn 400 wide. */
+const V1_UNIT = 1280 / 400
+
+/** A canvas kept in an older shape, in today's: what was put by hand moved and sized to today's units. */
+export function migrate(canvas: Canvas): Canvas {
+  const v = canvas.v ?? 1
+  if (v >= CANVAS_V) return canvas
+  let next = { ...canvas, v: CANVAS_V }
+  if (v < 2) {
+    const scale = (p: Pos): Pos => ({ x: Math.round(p.x * V1_UNIT), y: Math.round(p.y * V1_UNIT), w: Math.round(p.w * V1_UNIT) })
+    next = {
+      ...next,
+      rounds: next.rounds.map((r) => ({
+        ...r,
+        ...(r.askPos ? { askPos: scale(r.askPos) } : {}),
+        cards: r.cards.map((c) => c.pos ? { ...c, pos: scale(c.pos) } : c),
+        frames: r.frames.map((f) => f.pos ? { ...f, pos: scale(f.pos) } : f),
+      })),
+    }
+  }
+  if (v < 3) {
+    // A mark was on a frame, named `frame`.
+    next = { ...next, marks: next.marks.map((m) => {
+      const { frame, ...rest } = m as Mark & { frame?: string }
+      return frame === undefined ? m : { ...rest, on: frame }
+    }) }
+  }
+  return next
+}
 
 /** Where everything is. Rounds with something not put by hand get a row, top to bottom, below what's placed. */
 export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
@@ -58,14 +103,15 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
       if (!round.askPos) { x += STICKY_W + GAP; rowH = Math.max(rowH, h) }
       items.push({ key, kind: 'ask', id: round.id, round, rect, ask: round.ask })
     }
-    const cardW = round.n === 0 ? BRIEF_W : CARD_W
+    const cardW = CARD_W
     let cy = y
     let column = false
     for (const card of round.cards) {
       const key = keyOf.card(card.id)
       const h = heights[key] ?? CARD_H
       let rect: Rect
-      if (card.pos) rect = rectOf(card.pos, h)
+      // A note is as wide as notes are, wherever it was put.
+      if (card.pos) rect = rectOf({ ...card.pos, w: CARD_W }, h)
       else { rect = { x, y: cy, w: cardW, h }; cy += h + CARD_GAP; column = true }
       items.push({ key, kind: 'card', id: card.id, round, rect, card })
     }
@@ -75,10 +121,10 @@ export function arrange(canvas: Canvas, heights: Heights = {}): Arranged {
       let rect: Rect
       if (frame.pos) rect = rectOf(frame.pos, frameHeight(frame.viewport, frame.pos.w))
       else {
-        const w = frame.kind === 'image' ? IMAGE_W : FRAME_W
-        rect = { x, y: y + 22, w, h: frameHeight(frame.viewport, w) }
+        const w = frameWidth(frame)
+        rect = { x, y: y + LABEL, w, h: frameHeight(frame.viewport, w) }
         x += w + GAP
-        rowH = Math.max(rowH, rect.h + 22)
+        rowH = Math.max(rowH, rect.h + LABEL)
       }
       items.push({ key, kind: 'frame', id: frame.id, round, rect, frame })
     }
@@ -133,7 +179,7 @@ function bundle(sources: string[], targets: string[], rectOf: (id: string) => Re
   // A junction above the results when there are several, else straight into the one.
   const solo = ts.length === 1 ? ts[0]![1] : undefined
   const jx = solo ? solo.x + solo.w / 2 : tb.x + tb.w / 2
-  const jy = solo ? solo.y - gap : top - 36
+  const jy = solo ? solo.y - gap : top - 90
   const out: Edge[] = []
   for (const [id, r] of ss) {
     let x1: number, y1: number, c1x: number, c1y: number
@@ -145,8 +191,8 @@ function bundle(sources: string[], targets: string[], rectOf: (id: string) => Re
     } else {
       // Beside: out of the side that faces the junction.
       const right = jx >= r.x + r.w / 2
-      x1 = right ? r.x + r.w : r.x; y1 = r.y + Math.min(r.h / 2, 120)
-      c1x = x1 + (right ? 1 : -1) * Math.max(40, Math.abs(jx - x1) * 0.5); c1y = y1
+      x1 = right ? r.x + r.w : r.x; y1 = r.y + Math.min(r.h / 2, 300)
+      c1x = x1 + (right ? 1 : -1) * Math.max(100, Math.abs(jx - x1) * 0.5); c1y = y1
     }
     const b2 = Math.max(30, Math.abs(jy - y1) * 0.5)
     out.push({ ids, d: `M${x1},${y1} C${c1x},${c1y} ${jx},${jy - b2} ${jx},${jy}` })
@@ -156,7 +202,7 @@ function bundle(sources: string[], targets: string[], rectOf: (id: string) => Re
     for (const [, r] of ts) {
       const tx = r.x + r.w / 2
       const dx = tx - jx
-      const rad = Math.min(14, Math.abs(dx), (top - jy) / 1)
+      const rad = Math.min(36, Math.abs(dx), (top - jy) / 1)
       const d = Math.abs(dx) < 1 ? `M${jx},${jy} V${top}`
         : `M${jx},${jy} H${tx - Math.sign(dx) * rad} Q${tx},${jy} ${tx},${jy + rad} V${top}`
       out.push({ ids, d })
@@ -207,7 +253,7 @@ export function removeFrames(canvas: Canvas, ids: string[]): Canvas {
     rounds: canvas.rounds
       .map((r) => ({ ...r, frames: r.frames.filter((f) => !gone.has(f.id)), ...(r.from ? { from: r.from.filter((f) => !gone.has(f)) } : {}) }))
       .filter((r) => r.n === 0 || r.frames.length || r.cards.length),
-    marks: canvas.marks.filter((m) => !gone.has(m.frame)),
+    marks: canvas.marks.filter((m) => !gone.has(m.on)),
   }
 }
 
@@ -228,11 +274,11 @@ export type PromptSpec = {
 export function addPrompt(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; round: Round } {
   const n = canvas.rounds.reduce((m, r) => Math.max(m, r.n), 0) + 1
   const id = `r${n}`
-  const w = IMAGE_W
+  const w = spec.size.width
   const frames: Frame[] = Array.from({ length: spec.n }, (_, k) => ({
     id: `${id}${LETTERS[k]!.toLowerCase()}`, letter: LETTERS[k]!, label: '', url: '', kind: 'image',
     viewport: spec.size, scheme: 'light', prompt: spec.prompt, inputs: spec.inputs, model: spec.model, capturing: true,
-    pos: { x: Math.round(spec.at.x + k * (w + 32)), y: Math.round(spec.at.y), w },
+    pos: { x: Math.round(spec.at.x + k * (w + IMAGE_GAP)), y: Math.round(spec.at.y), w },
   }))
   const round: Round = {
     id, n, kind: 'Prompt', at: Date.now(), cards: [], frames, ...(spec.inputs.length ? { from: spec.inputs } : {}),
@@ -242,26 +288,26 @@ export function addPrompt(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; r
 
 /** Where a prompt's images go: right of its inputs (moved right past anything in the way), else at `fallback` (moved down). */
 export function spotFor(a: Arranged, inputs: string[], n: number, size: Viewport, fallback: { x: number; y: number }) {
-  const w = IMAGE_W
+  const w = size.width
   const h = frameHeight(size, w)
-  const total = { w: n * w + (n - 1) * 32, h }
+  const total = { w: n * w + (n - 1) * IMAGE_GAP, h }
   const from = inputs.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
   let x: number
   let y: number
   if (from.length) {
     const b = boundsOf(from)
-    x = b.x + b.w + 120
+    x = b.x + b.w + BESIDE
     y = b.y
   } else {
     x = fallback.x - total.w / 2
     y = fallback.y - total.h / 2
   }
   for (let tries = 0; tries < 40; tries++) {
-    const box = { x: x - 24, y: y - 40, w: total.w + 48, h: total.h + 64 }
+    const box = { x: x - 60, y: y - LABEL - 40, w: total.w + 120, h: total.h + LABEL + 100 }
     const hit = a.items.filter((i) => intersects(i.rect, box))
     if (!hit.length) break
-    if (from.length) x = Math.max(...hit.map((i) => i.rect.x + i.rect.w)) + 56
-    else y = Math.max(...hit.map((i) => i.rect.y + i.rect.h)) + 64
+    if (from.length) x = Math.max(...hit.map((i) => i.rect.x + i.rect.w)) + GAP
+    else y = Math.max(...hit.map((i) => i.rect.y + i.rect.h)) + LABEL + GAP
   }
   return { x, y }
 }

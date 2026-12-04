@@ -1,4 +1,4 @@
-/* studio: the canvas's look. Colours are the theme's; the selection blue and the marks' orange are its own. */
+/* canvas: the canvas's look. Colours are the theme's; the selection blue and the marks' orange are its own. */
 .sc {
   --sc-bg: var(--superego-surface);
   --sc-paper: var(--superego-raised);
@@ -21,15 +21,17 @@
 .sc__world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .sc__world.is-moving { will-change: transform; }
 .sc__edges, .sc__ink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.sc__edges path { fill: none; stroke: color-mix(in oklab, var(--sc-muted) 45%, transparent); stroke-width: 1.25; }
+/* Lines keep their width on the screen at any zoom: the world is scaled by CSS, which non-scaling-stroke doesn't undo,
+   so widths and dashes are divided by the zoom (--sc-z, set on the world). */
+.sc__edges path { fill: none; stroke: color-mix(in oklab, var(--sc-muted) 45%, transparent); stroke-width: calc(1.25px / var(--sc-z, 1)); }
 .sc__edges .sc-dot { fill: color-mix(in oklab, var(--sc-muted) 70%, transparent); }
 .sc__edges .sc-dot.is-hot { fill: var(--sc-sel); }
-.sc__edges path.is-hot { stroke: var(--sc-sel); stroke-width: 1.5; }
-.sc__ink ellipse, .sc__ink path { fill: none; stroke: var(--sc-mark); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; cursor: pointer; }
-.sc__ink .is-selected { stroke-width: 4; filter: drop-shadow(0 0 3px color-mix(in oklab, var(--sc-mark) 60%, transparent)); }
-.sc__ink .is-sent { stroke-dasharray: 6 5; }
+.sc__edges path.is-hot { stroke: var(--sc-sel); stroke-width: calc(1.5px / var(--sc-z, 1)); }
+.sc__ink ellipse, .sc__ink path { fill: none; stroke: var(--sc-mark); stroke-width: calc(2.5px / var(--sc-z, 1)); stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; cursor: pointer; }
+.sc__ink .is-selected { stroke-width: calc(4px / var(--sc-z, 1)); filter: drop-shadow(0 0 3px color-mix(in oklab, var(--sc-mark) 60%, transparent)); }
+.sc__ink .is-sent { stroke-dasharray: calc(6px / var(--sc-z, 1)) calc(5px / var(--sc-z, 1)); }
 .sc__ink .is-resolved { opacity: .35; }
-.sc__ink .is-draft { stroke-dasharray: 5 4; }
+.sc__ink .is-draft { stroke-dasharray: calc(5px / var(--sc-z, 1)) calc(4px / var(--sc-z, 1)); }
 
 .sc-frame { position: absolute; margin: 0; box-sizing: border-box; background: var(--sc-paper); border-radius: 3px; overflow: hidden;
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--sc-ink) 9%, transparent), 0 1px 2px rgb(0 0 0 / .05), 0 6px 18px -8px rgb(0 0 0 / .14); }
@@ -44,10 +46,55 @@
 
 .sc-head { position: absolute; display: flex; gap: 10px; align-items: baseline; white-space: nowrap; font-size: 15px; color: var(--sc-muted); }
 .sc-head b { color: var(--sc-ink); font-weight: 600; }
-.sc-card { position: absolute; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; background: var(--sc-paper);
-  box-shadow: 0 0 0 1px var(--sc-line), 0 6px 18px -10px rgb(0 0 0 / .18); font-size: 13px; user-select: text; }
-.sc-card p { margin: 0 0 6px; } .sc-card ul, .sc-card ol { margin: 0 0 6px; padding-left: 18px; }
-.sc-card__who { font-size: 11px; color: var(--sc-muted); margin-bottom: 4px; }
+.sc-note { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; border-radius: 10px; background: var(--sc-paper); overflow: hidden;
+  box-shadow: 0 0 0 1px var(--sc-line), 0 6px 18px -10px rgb(0 0 0 / .18); font-size: 13px; cursor: pointer; }
+.sc-note.is-open { box-shadow: 0 0 0 2px var(--sc-sel), 0 6px 18px -10px rgb(0 0 0 / .18); }
+.sc-note__body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 12px 14px; }
+.sc-note.is-cut .sc-note__body { padding-bottom: 0; }
+.sc-note.is-cut .sc-note__body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(transparent, var(--sc-paper)); pointer-events: none; }
+.sc-note p { margin: 0 0 6px; } .sc-note ul, .sc-note ol { margin: 0 0 6px; padding-left: 18px; }
+/* A table on a note is a compact grid: smaller, its cells wrapping, cut at the note's edge rather than scrolled. */
+.sc-note .md__table { overflow: hidden; }
+.sc-note table { font-size: 11.5px; line-height: 1.35; }
+.sc-note :is(th, td) { white-space: normal; padding: 4px 10px 4px 0; }
+.sc-note th { font-size: 10.5px; }
+.sc-note__who { font-size: 11px; color: var(--sc-muted); margin-bottom: 4px; }
+.sc-note__foot { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; font-size: 11.5px; color: var(--sc-muted); }
+.sc-note__fact { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: color-mix(in oklab, var(--sc-ink) 6%, transparent); }
+.sc-note__more { margin-left: auto; color: var(--superego-link, var(--sc-sel)); font-weight: 500; }
+
+/* The note read in full: a drawer at the board's right, or over all of it when the board is narrow. */
+.sc-reader { position: absolute; z-index: 8; display: flex; flex-direction: column; background: var(--superego-bg, var(--sc-paper)); outline: none; cursor: auto; }
+.sc-reader.is-drawer { top: 52px; right: 12px; bottom: 12px; width: 480px; max-width: calc(100% - 24px); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--sc-line), 0 20px 50px -18px rgb(0 0 0 / .35); }
+.sc-reader.is-sheet { inset: 0; z-index: 12; }
+.sc-reader__bar { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--sc-line); font-size: 13px; white-space: nowrap; }
+.sc-reader.is-sheet .sc-reader__bar { padding-left: 6px; }
+.sc-reader__bar b { font-weight: 600; }
+.sc-reader__bar > span:not(.sc-spacer):not(.sc-reader__n) { color: var(--sc-muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sc-reader__bar .sc-spacer { flex: 1; }
+.sc-reader__n { font-size: 12px; color: var(--sc-muted); font-variant-numeric: tabular-nums; }
+.sc-reader__body { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 24px; }
+.sc-reader__frames { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
+.sc-reader__frames .sc-chip { border: 0; color: var(--sc-ink); font: 12px var(--sc-font); cursor: pointer; padding-right: 8px; }
+.sc-reader__from { font-size: 12px; color: var(--sc-muted); }
+.sc-reader__text { font-size: 14px; line-height: 1.55; cursor: text; }
+.sc-reader__text :is(th, td) { white-space: normal; padding-right: 10px; }
+.sc-reader__body { position: relative; }
+.sc-reader__comment { position: absolute; z-index: 2; height: 26px; padding: 0 10px; box-shadow: 0 6px 16px -6px rgb(0 0 0 / .3); }
+.sc-reader__write { position: absolute; z-index: 2; left: 20px; right: 20px; }
+.sc-reader__marks { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--sc-line); }
+.sc-reader__marks-head { font-size: 11.5px; color: var(--sc-muted); margin-bottom: 8px; }
+.sc-reader__mark { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; font-size: 13px; }
+.sc-reader__mark .sc-pin__dot { position: static; flex: none; border-color: transparent; box-shadow: none; cursor: default; }
+.sc-reader__mark.is-pending .sc-pin__dot { background: var(--sc-mark); color: #fff; }
+.sc-reader__mark q { display: block; color: var(--sc-muted); font-style: italic; margin-bottom: 2px; }
+.sc-reader__mark p { margin: 0; }
+.sc-reader__reply { margin-top: 4px !important; color: var(--sc-muted); }
+/* A table fits a note or the drawer where it can: only a column of prose keeps the 8em floor the thread's tables give
+   every column (as on a phone), and a wider one is cut on a note, scrolled in the drawer. */
+:is(.sc-note, .sc-reader) .md :is(th, td):not(.is-prose)::after { content: none; }
+
 .sc-sticky { position: absolute; box-sizing: border-box; padding: 14px 16px; background: var(--sc-sticky); color: light-dark(#3a3000, #fff6cc); border-radius: 2px;
   box-shadow: 0 8px 18px -10px rgb(0 0 0 / .35); font-size: 14px; white-space: pre-wrap; }
 
@@ -77,6 +124,7 @@
   border-radius: 10px; box-shadow: 0 0 0 1px var(--sc-line), 0 12px 30px -10px rgb(0 0 0 / .3); cursor: auto; user-select: text; }
 .sc-thread__head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--sc-muted); margin-bottom: 6px; }
 .sc-thread__text { margin: 0; white-space: pre-wrap; }
+.sc-thread__quote { display: block; margin-bottom: 6px; color: var(--sc-muted); font-style: italic; }
 .sc-thread__reply { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--sc-line); font-size: 12.5px; }
 .sc-thread__foot { display: flex; justify-content: flex-end; margin-top: 6px; }
 .sc-field { display: block; width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--sc-line);
@@ -88,6 +136,7 @@
 .sc__head { position: absolute; left: 14px; top: 12px; right: 14px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .sc__head > * { pointer-events: auto; }
 .sc__head b { font-weight: 600; font-size: 13px; }
+.sc-sendwrap { position: relative; display: inline-flex; }
 .sc__head .sc-spacer { flex: 1; pointer-events: none; }
 .sc-btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--sc-line); background: var(--sc-paper); color: var(--sc-ink);
   font: 500 12.5px var(--sc-font); cursor: pointer; }
@@ -99,9 +148,12 @@
 
 .sc__tools { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; padding: 4px;
   border-radius: 10px; background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line), 0 6px 16px -8px rgb(0 0 0 / .2); }
-.sc__tools button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--sc-ink); cursor: pointer; }
+.sc__tools button { position: relative; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--sc-ink); cursor: pointer; }
 .sc__tools button:hover { background: color-mix(in oklab, var(--sc-ink) 7%, transparent); }
 .sc__tools button.is-on { background: var(--sc-ink); color: var(--sc-paper); }
+/* Each tool's key, in its corner. */
+.sc__key { position: absolute; right: 2px; bottom: 1px; font: 600 8px/1 var(--sc-font); color: var(--sc-muted); opacity: .8; pointer-events: none; }
+.sc__tools button.is-on .sc__key { color: var(--sc-paper); }
 .sc__zoom { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; height: 28px; padding: 0 2px; border-radius: 8px;
   background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line); }
 .sc__zoom button { border: 0; background: none; color: var(--sc-ink); height: 24px; min-width: 24px; border-radius: 6px; cursor: pointer; font: 12px var(--sc-font); }
@@ -110,8 +162,17 @@
 .sc__toast { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 7px 12px; border-radius: 8px; background: var(--sc-ink);
   color: var(--sc-paper); font-size: 12.5px; }
 
-.sc-prompt { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(620px, calc(100% - 260px)); min-width: 320px; box-sizing: border-box;
-  padding: 10px 12px 8px; border-radius: 14px; background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line), 0 14px 36px -14px rgb(0 0 0 / .35); cursor: auto; }
+/* "Generate more…": the prompt in a frame of its own, what it makes switched in its head. */
+.sc-gen { position: absolute; left: calc((100% - var(--sc-drawer, 0px)) / 2); bottom: 14px; transform: translateX(-50%); width: min(620px, calc(100% - var(--sc-drawer, 0px) - 260px)); min-width: 320px; box-sizing: border-box;
+  padding: 6px; border-radius: 18px; background: color-mix(in oklab, var(--sc-ink) 5%, var(--sc-bg)); box-shadow: 0 0 0 1px var(--sc-line), 0 14px 36px -14px rgb(0 0 0 / .35); cursor: auto; container-type: inline-size; }
+.sc-gen__head { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 4px 6px 8px; font-size: 12px; color: var(--sc-muted); white-space: nowrap; }
+.sc-gen__head b { color: var(--sc-ink); font-weight: 600; }
+.sc-gen__about { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sc-gen__modes { margin-left: auto; flex: none; }
+/* Narrow, the switch says what it makes on its own. */
+@container (max-width: 440px) { .sc-gen__about { display: none; } }
+.sc-gen__note { padding: 6px 8px 2px; font-size: 11.5px; color: var(--sc-muted); }
+.sc-prompt { box-sizing: border-box; padding: 10px 12px 8px; border-radius: 13px; background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line), 0 6px 16px -10px rgb(0 0 0 / .25); }
 .sc-prompt textarea { display: block; width: 100%; border: 0; outline: none; resize: none; background: none; color: var(--sc-ink); font: 14px/1.45 var(--sc-font);
   padding: 2px 0 6px; field-sizing: content; max-height: 160px; }
 .sc-prompt__inputs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -159,15 +220,15 @@
 .sc-focus__id { font-variant-numeric: tabular-nums; color: var(--sc-muted); }
 
 /* The pane around the board. */
-.studio { position: relative; height: 100%; }
-.studio__toast { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: 80%; padding: 7px 12px;
+.canvas-pane { position: relative; height: 100%; }
+.canvas-pane__toast { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: 80%; padding: 7px 12px;
   border-radius: 8px; background: var(--superego-text); color: var(--superego-bg); font-size: 12.5px; }
-.studio-choice { display: inline-flex; align-items: center; gap: 7px; }
-.studio-tabnote { font-variant-numeric: tabular-nums; color: var(--superego-accent); }
-.studio-send__title span { color: var(--superego-muted); font-weight: 400; margin-left: 6px; }
-.studio-send__tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; border: 1px solid var(--superego-border); margin-bottom: 10px; }
-.studio-send__tabs button { all: unset; padding: 3px 9px; border-radius: 6px; font-size: 12.5px; color: var(--superego-muted); }
-.studio-send__tabs button.is-on { background: var(--superego-hover); color: var(--superego-text); }
-.studio-send__text { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--superego-hover); font-family: var(--superego-mono);
-  font-size: 12px; line-height: 1.5; white-space: pre-wrap; max-height: 50vh; overflow: auto; }
-.studio-send__foot { margin-right: auto; font-size: 12.5px; color: var(--superego-muted); }
+.canvas-choice { display: inline-flex; align-items: center; gap: 7px; }
+.canvas-tabnote { font-variant-numeric: tabular-nums; color: var(--superego-accent); }
+.canvas-sendbox { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: 340px; padding: 8px; box-sizing: border-box; border-radius: 12px;
+  background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line), 0 14px 36px -12px rgb(0 0 0 / .35); cursor: auto; }
+.canvas-sendbox textarea { display: block; width: 100%; box-sizing: border-box; border: 0; outline: none; resize: none; padding: 4px 6px; background: none;
+  color: var(--sc-ink); font: 13.5px/1.45 var(--sc-font); field-sizing: content; min-height: 60px; max-height: 200px; }
+.canvas-sendbox__foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--sc-line); }
+.canvas-sendbox__foot > span { flex: 1; min-width: 0; padding-left: 6px; font-size: 12px; color: var(--sc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-sendbox__foot > span.is-error { color: var(--superego-status-error-text); white-space: normal; }

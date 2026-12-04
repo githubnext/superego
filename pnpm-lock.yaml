@@ -210,6 +210,9 @@ importers:
       '@superego/browser':
         specifier: workspace:*
         version: link:../extensions/browser
+      '@superego/canvas':
+        specifier: workspace:*
+        version: link:../extensions/canvas
       '@superego/claude-agent':
         specifier: workspace:*
         version: link:../extensions/claude-agent
@@ -267,9 +270,6 @@ importers:
       '@superego/skills':
         specifier: workspace:*
         version: link:../extensions/skills
-      '@superego/studio':
-        specifier: workspace:*
-        version: link:../extensions/studio
       '@superego/suggestions':
         specifier: workspace:*
         version: link:../extensions/suggestions
@@ -372,6 +372,43 @@ importers:
       react:
         specifier: ^19
         version: 19.3.1
+
+  extensions/canvas:
+    dependencies:
+      '@earendil-works/pi-durable':
+        specifier: 1.6.0
+        version: 1.6.0(patch_hash=114ac4f0356aa0503f126f67442a99d99dacc4be8d76afd8dd999750ec462502)(@aws-sdk/credential-provider-node@3.972.98)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+      '@earendil-works/pi-schema':
+        specifier: 1.6.0
+        version: 1.6.0
+      '@superego/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@superego/daemon':
+        specifier: workspace:*
+        version: link:../../packages/daemon
+      '@superego/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@superego/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      '@superego/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      react:
+        specifier: ^19
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
 
   extensions/claude-agent:
     dependencies:
@@ -845,43 +882,6 @@ importers:
       react:
         specifier: ^19
         version: 19.3.1
-
-  extensions/studio:
-    dependencies:
-      '@earendil-works/pi-durable':
-        specifier: 1.6.0
-        version: 1.6.0(patch_hash=114ac4f0356aa0503f126f67442a99d99dacc4be8d76afd8dd999750ec462502)(@aws-sdk/credential-provider-node@3.972.98)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
-      '@earendil-works/pi-schema':
-        specifier: 1.6.0
-        version: 1.6.0
-      '@superego/app':
-        specifier: workspace:*
-        version: link:../../packages/app
-      '@superego/daemon':
-        specifier: workspace:*
-        version: link:../../packages/daemon
-      '@superego/protocol':
-        specifier: workspace:*
-        version: link:../../packages/protocol
-      '@superego/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-    devDependencies:
-      '@superego/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
-      '@types/react':
-        specifier: ^19
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: ^19
-        version: 19.3.0(@types/react@19.3.0)
-      react:
-        specifier: ^19
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.2.0
-        version: 19.3.1(react@19.3.1)
 
   extensions/suggestions:
     dependencies:

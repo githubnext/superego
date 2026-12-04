@@ -14,6 +14,7 @@ import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite
 import { AUTH_REJECTED, Lifetime, ONBOARDED, createRouter, threadEnv, type AppConfig, type MachineInfo, type RpcPeer } from '@superego/protocol'
 import { SettingsRegistry, type SettingsStore } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
+import { moveRenamed } from './renamed.ts'
 import { registerCoreActions } from './actions.ts'
 import { createAgentSettings, type LocalServer } from './agent-settings.ts'
 import { createAuthFlows } from './auth-flows.ts'
@@ -148,7 +149,10 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   delete process.env[threadEnv(options.app)]
   await mkdir(options.dataDir, { recursive: true, mode: 0o700 })
   const secrets = new FileSecretStore({ app: options.app, dataDir: options.dataDir, where: options.secrets ?? (appEnv(options.app)('SECRETS') === 'file' ? 'file' : 'system') })
-  const settings = new SettingsRegistry(options.settingsStore ?? new FileSettingsStore(join(options.dataDir, 'settings.json')), secrets)
+  const settingsStore = options.settingsStore ?? new FileSettingsStore(join(options.dataDir, 'settings.json'))
+  // What a renamed extension kept under its old name, under its new, before anything reads it.
+  await moveRenamed(options.dataDir, settingsStore, secrets)
+  const settings = new SettingsRegistry(settingsStore, secrets)
   const flows = createAuthFlows()
   const loginEnv = loginEnvReader(options.loginEnv ?? (async () => ({ env: {} })))
   const agent = await createAgentSettings(settings, options.dataDir, options.app, flows, {

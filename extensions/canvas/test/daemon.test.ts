@@ -1,11 +1,11 @@
-// studio against a real daemon: the words a send says on their own; then the agent building the canvas from pages an
+// canvas against a real daemon: the words a send says on their own; then the agent building the canvas from pages an
 // app captures (testDaemon's `pages`), the pane's marks sent to the thread with a picture and the payload and the agent
 // answering them; images made from a prompt and from frames (a generator standing in for OpenAI's), by the pane and by
 // the agent; and things moved and taken off the canvas.
 import { afterEach, describe, expect, it } from 'vitest'
 import { png } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
-import { describeCanvas, studioExtension, type GenerateRequest } from '../src/daemon.ts'
+import { describeCanvas, canvasExtension, type GenerateRequest } from '../src/daemon.ts'
 import { CANVAS, EMPTY, describeMark, KEY_SETTING, outbox, payloadBlock, type Canvas, type Mark } from '../src/shared.ts'
 
 const PNG = Buffer.from(png(64, 40)).toString('base64')
@@ -55,7 +55,7 @@ const CANVAS_4: Canvas = {
   ],
   marks: [],
 }
-const mark = (id: string, shape: Mark['shape'], text?: string, status: Mark['status'] = 'pending', on = 'r4a'): Mark => ({ id, frame: on, shape, status, at: 0, ...(text ? { text } : {}) })
+const mark = (id: string, shape: Mark['shape'], text?: string, status: Mark['status'] = 'pending', on = 'r4a'): Mark => ({ id, on, shape, status, at: 0, ...(text ? { text } : {}) })
 
 describe('what a send says', () => {
   it('places each mark on its frame, in words', () => {
@@ -67,6 +67,12 @@ describe('what a send says', () => {
       .toBe('Circled on “Proof rows, in the lane” (round 4), 10%–60% across and 20%–50% down: “This one”')
     expect(describeMark(CANVAS_4, mark('m4', { kind: 'pen', points: [[0.2, 0.2], [0.4, 0.6]] })))
       .toBe('Drew on “Proof rows, in the lane” (round 4), around 30% across and 40% down')
+    // On the agent's note: what it's about, in its words.
+    const noted = { ...CANVAS_4, rounds: CANVAS_4.rounds.map((r) => r.id === 'r4' ? { ...r, cards: [{ id: 'r4-1', text: '**My read:** rows win.' }] } : r) }
+    expect(describeMark(noted, mark('m6', { kind: 'note', x: 1, y: 0.2 }, 'Not sure.', 'pending', 'r4-1')))
+      .toBe('On your note on round 4: “Not sure.”')
+    expect(describeMark(noted, { ...mark('m7', { kind: 'note', x: 1, y: 0.2 }, 'Why?', 'pending', 'r4-1'), quote: 'rows win' }))
+      .toBe('On your note on round 4, where it says “rows win”: “Why?”')
     // An image is named by its prompt.
     expect(describeMark(CANVAS_4, mark('m5', { kind: 'note', x: 0.5, y: 0.5 }, 'Darker', 'pending', 'r5a')))
       .toBe('On “As a pencil sketch” (round 5), 50% across and 50% down: “Darker”')
@@ -88,11 +94,11 @@ describe('what a send says', () => {
       '',
       "Where each marked frame came from (a page's URL and viewport, or an image's prompt and inputs) is in the payload.",
       'Attached: marks-round-5.png: each marked frame with its marks drawn on.',
-      'Answer in a new round (studio_add for pages, studio_generate for images), and resolve each mark with studio_resolve.',
+      'Answer in a new round (canvas_add for pages, canvas_generate for images), and resolve each mark with canvas_resolve.',
     ].join('\n'))
     expect(box.payload.marks[0]).toMatchObject({ on: { id: 'r4a', source: { url: `${base}/deck?v=r4a`, viewport: '1280x800', scheme: 'light' } } })
     expect(box.payload.marks[1]).toMatchObject({ on: { id: 'r5a', source: { image: { prompt: 'As a pencil sketch', inputs: ['r4a'], size: '1024x1024' } } } })
-    expect(payloadBlock(box)).toContain('```json studio-payload\n{\n  "canvas": "deck-proofs"')
+    expect(payloadBlock(box)).toContain('```json canvas-payload\n{\n  "canvas": "deck-proofs"')
     expect(outbox(canvas, { picture: false })!.text).not.toContain('Attached')
     expect(outbox(EMPTY, { picture: true })).toBeUndefined()
   })
@@ -102,9 +108,9 @@ describe('the canvas, in a daemon', () => {
   it('the agent adds a brief and a round, its frames captured at 2×; the pane marks one and sends it; the agent answers', async () => {
     const { asked, pages } = stills()
     daemon = await testDaemon({
-      extensions: [studioExtension({ generate: generator().generate })], pages,
+      extensions: [canvasExtension({ generate: generator().generate })], pages,
       model: [
-        callTool('studio_add', {
+        callTool('canvas_add', {
           title: 'deck-proofs',
           brief: { ask: 'The cards are heavy. I want to see 20 at once.', read: '**My read:** scanning beats reading.' },
           round: { kind: 'Directions', card: '**My read:** the picture is what makes a proof believable.' },
@@ -112,11 +118,11 @@ describe('the canvas, in a daemon', () => {
         }),
         say('Two directions on the canvas.'),
         callTools(
-          { name: 'studio_add', args: { round: { kind: 'Answering marks', card: '**Done:** smaller picture.' }, frames: [{ url: `${base}/deck?v=r2a`, label: 'Smaller picture' }], pick: [{ frame: 'r1b', as: 'chosen' }, { frame: 'r1a', as: 'dropped' }] } },
-          { name: 'studio_resolve', args: { mark: 'm1', note: 'Round 2 takes this on.' } },
-          { name: 'studio_resolve', args: { mark: 'm2', note: 'Kept.' } },
+          { name: 'canvas_add', args: { round: { kind: 'Answering marks', card: '**Done:** smaller picture.' }, frames: [{ url: `${base}/deck?v=r2a`, label: 'Smaller picture' }], pick: [{ frame: 'r1b', as: 'chosen' }, { frame: 'r1a', as: 'dropped' }] } },
+          { name: 'canvas_resolve', args: { mark: 'm1', note: 'Round 2 takes this on.' } },
+          { name: 'canvas_resolve', args: { mark: 'm2', note: 'Kept.' } },
         ),
-        callTool('studio_read', {}),
+        callTool('canvas_read', {}),
         say('Round 2 is up.'),
       ],
     })
@@ -136,48 +142,48 @@ describe('the canvas, in a daemon', () => {
       { thread: thread.id, url: `${base}/deck?v=r1b`, width: 800, height: 600, scheme: 'dark', scale: 2 },
     ])
 
-    const shot = await daemon.call<{ data: string; mimeType: string }>('studio.snapshot', { thread: thread.id, frame: 'r1a' })
+    const shot = await daemon.call<{ data: string; mimeType: string }>('canvas.snapshot', { thread: thread.id, frame: 'r1a' })
     expect(shot.data).toBe(PNG)
 
     // The user circles a row and says why, pins a note, draws and takes the drawing back, and sends with a picture.
-    const m1 = await daemon.dispatch<{ id: string }>('studio.mark', { thread: thread.id, frame: 'r1a', shape: { kind: 'note', x: 0.84, y: 0.19 }, text: 'Should this say Mark done?' })
-    const m2 = await daemon.dispatch<{ id: string }>('studio.mark', { thread: thread.id, frame: 'r1a', shape: { kind: 'ellipse', x: 0.1, y: 0.2, w: 0.5, h: 0.3 } })
-    const m3 = await daemon.dispatch<{ id: string }>('studio.mark', { thread: thread.id, frame: 'r1b', shape: { kind: 'pen', points: [[0.1, 0.1], [0.2, 0.3]] } })
+    const m1 = await daemon.dispatch<{ id: string }>('canvas.mark', { thread: thread.id, on: 'r1a', shape: { kind: 'note', x: 0.84, y: 0.19 }, text: 'Should this say Mark done?' })
+    const m2 = await daemon.dispatch<{ id: string }>('canvas.mark', { thread: thread.id, on: 'r1a', shape: { kind: 'ellipse', x: 0.1, y: 0.2, w: 0.5, h: 0.3 } })
+    const m3 = await daemon.dispatch<{ id: string }>('canvas.mark', { thread: thread.id, on: 'r1b', shape: { kind: 'pen', points: [[0.1, 0.1], [0.2, 0.3]] } })
     expect([m1.id, m2.id, m3.id]).toEqual(['m1', 'm2', 'm3'])
-    await daemon.dispatch('studio.unmark', { thread: thread.id, mark: 'm3' })
-    await daemon.dispatch('studio.editMark', { thread: thread.id, mark: 'm2', text: 'This row is the one.' })
+    // A note takes pins, about words of it; not circles.
+    await expect(daemon.dispatch('canvas.mark', { thread: thread.id, on: 'r1-1', shape: { kind: 'ellipse', x: 0, y: 0, w: 1, h: 1 } })).rejects.toThrow(/takes pins/)
+    await expect(daemon.dispatch('canvas.mark', { thread: thread.id, on: 'r9-1', shape: { kind: 'note', x: 1, y: 0 } })).rejects.toThrow(/No frame or note r9-1/)
+    await daemon.dispatch('canvas.unmark', { thread: thread.id, mark: 'm3' })
+    await daemon.dispatch('canvas.editMark', { thread: thread.id, mark: 'm2', text: 'This row is the one.' })
 
-    const preview = await daemon.call<{ text: string; marks: string[] }>('studio.outbox', { thread: thread.id })
-    expect(preview.marks).toEqual(['m1', 'm2'])
-    expect(preview.text).toContain('2. Circled on “Dense rows” (round 1), 10%–60% across and 20%–50% down: “This row is the one.”')
-
-    expect(await daemon.dispatch('studio.send', { thread: thread.id, attachments: [{ name: 'marks.png', mimeType: 'image/png', data: shot.data }] })).toEqual({ sent: 2 })
+    // Sent with a note of the user's own, first.
+    expect(await daemon.dispatch('canvas.send', { thread: thread.id, note: 'Mostly the rows.', attachments: [{ name: 'marks.png', mimeType: 'image/png', data: shot.data }] })).toEqual({ sent: 2 })
     await daemon.until(async () => (await daemon!.info(thread)).status.state !== 'working' && (await daemon!.toolCalls(thread)).length >= 5)
     await daemon.idle(thread)
 
     const transcript = await daemon.transcript(thread)
-    expect(transcript).toContain('2 new marks on deck-proofs, round 1:')
-    expect(transcript).toContain('studio-payload')
+    expect(transcript).toContain('Mostly the rows.\\n\\n2 new marks on deck-proofs, round 1:')
+    expect(transcript).toContain('2. Circled on “Dense rows” (round 1), 10%–60% across and 20%–50% down: “This row is the one.”')
+    expect(transcript).toContain('canvas-payload')
     expect(transcript).toContain('marks-round-1.png')
 
     await canvas.until((c) => c.marks.every((m) => m.status === 'resolved') && c.rounds.length === 3)
     const after = canvas.value!
     expect(after.rounds[1]!.frames.map((f) => f.pick)).toEqual(['dropped', 'chosen'])
     expect(after.marks.map((m) => [m.id, m.status, m.sentIn, m.note])).toEqual([['m1', 'resolved', 1, 'Round 2 takes this on.'], ['m2', 'resolved', 1, 'Kept.']])
-    const read = (await daemon.toolCalls(thread)).find((c) => c.name === 'studio_read')!
+    const read = (await daemon.toolCalls(thread)).find((c) => c.name === 'canvas_read')!
     expect(read.result?.text).toContain('Round 2: Answering marks')
 
-    expect(await daemon.call('studio.outbox', { thread: thread.id })).toBeNull()
-    await expect(daemon.dispatch('studio.send', { thread: thread.id })).rejects.toThrow(/Nothing to send/)
+    await expect(daemon.dispatch('canvas.send', { thread: thread.id })).rejects.toThrow(/Nothing to send/)
   })
 
   it("says why a frame wasn't captured, and builds only on frames there are", async () => {
     const gone = 'http://127.0.0.1:9/nothing'
     daemon = await testDaemon({
-      extensions: [studioExtension({ generate: generator().generate })], pages: stills().pages,
+      extensions: [canvasExtension({ generate: generator().generate })], pages: stills().pages,
       model: [
-        callTool('studio_add', { brief: { ask: 'Try it' }, round: { kind: 'Directions' }, frames: [{ url: gone, label: 'Gone' }] }),
-        callTool('studio_add', { round: { kind: 'Next', from: ['r9z'] } }),
+        callTool('canvas_add', { brief: { ask: 'Try it' }, round: { kind: 'Directions' }, frames: [{ url: gone, label: 'Gone' }] }),
+        callTool('canvas_add', { round: { kind: 'Next', from: ['r9z'] } }),
         say('Hm.'),
       ],
     })
@@ -194,12 +200,12 @@ describe('the canvas, in a daemon', () => {
   it('makes images from a prompt and from frames, beside them, for the pane and for the agent', async () => {
     const gen = generator()
     daemon = await testDaemon({
-      extensions: [studioExtension({ generate: gen.generate })], pages: stills().pages,
+      extensions: [canvasExtension({ generate: gen.generate })], pages: stills().pages,
       model: [
-        callTool('studio_add', { brief: { ask: 'Icons' }, round: { kind: 'Directions' }, frames: [{ url: `${base}/icons`, label: 'Icons' }] }),
+        callTool('canvas_add', { brief: { ask: 'Icons' }, round: { kind: 'Directions' }, frames: [{ url: `${base}/icons`, label: 'Icons' }] }),
         say('There.'),
-        callTool('studio_generate', { prompt: 'Make it a pencil sketch', from: ['r1a'], n: 2, shape: 'landscape' }),
-        callTool('studio_read', {}),
+        callTool('canvas_generate', { prompt: 'Make it a pencil sketch', from: ['r1a'], n: 2, shape: 'landscape' }),
+        callTool('canvas_read', {}),
         say('Two sketches.'),
       ],
     })
@@ -209,13 +215,13 @@ describe('the canvas, in a daemon', () => {
     await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot))
 
     // The pane's prompt: one image from nothing, where the view's centre is.
-    const made = await daemon.dispatch<{ round: string; frames: string[] }>('studio.generate', { thread: thread.id, prompt: 'A cat', n: 1, quality: 'low', centre: { x: 5000, y: 5000 } })
+    const made = await daemon.dispatch<{ round: string; frames: string[] }>('canvas.generate', { thread: thread.id, prompt: 'A cat', n: 1, quality: 'low', centre: { x: 5000, y: 5000 } })
     expect(made).toEqual({ round: 'r2', frames: ['r2a'] })
     await canvas.until((c) => Boolean(c.rounds.find((r) => r.id === 'r2')?.frames[0]?.snapshot))
     const cat = canvas.value!.rounds.find((r) => r.id === 'r2')!
     expect(cat).toMatchObject({ kind: 'Prompt', frames: [{ id: 'r2a', kind: 'image', prompt: 'A cat', inputs: [], viewport: { width: 30, height: 20 }, model: 'gpt-image-2' }] })
     expect(cat.frames[0]!.capturing).toBeUndefined()
-    expect(cat.frames[0]!.pos).toMatchObject({ w: 360 })
+    expect(cat.frames[0]!.pos).toMatchObject({ w: 1024 })
     expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', n: 1, quality: 'low', size: { width: 1024, height: 1024 }, key: 'sk-test', model: 'gpt-image-2' })
     expect(gen.inputs[0]).toBe(0)
 
@@ -228,22 +234,45 @@ describe('the canvas, in a daemon', () => {
     expect(gen.asked[1]).toMatchObject({ prompt: 'Make it a pencil sketch', n: 2, size: { width: 1536, height: 1024 }, quality: 'medium' })
     expect(gen.inputs[1]).toBe(1)
     const calls = await daemon.toolCalls(thread)
-    expect(calls.find((c) => c.name === 'studio_generate')!.result?.text).toContain('Made round 3: r3a, r3b.')
-    expect(calls.find((c) => c.name === 'studio_read')!.result?.text).toContain('- r3a A image "Make it a pencil sketch" from r1a 30x20, picture')
+    expect(calls.find((c) => c.name === 'canvas_generate')!.result?.text).toContain('Made round 3: r3a, r3b.')
+    expect(calls.find((c) => c.name === 'canvas_read')!.result?.text).toContain('- r3a A image "Make it a pencil sketch" from r1a 30x20, picture')
 
     // Moved by hand, and taken off.
-    await daemon.dispatch('studio.place', { thread: thread.id, items: [{ key: 'f:r1a', x: 10, y: 20, w: 500 }] })
+    await daemon.dispatch('canvas.place', { thread: thread.id, items: [{ key: 'f:r1a', x: 10, y: 20, w: 500 }] })
     await canvas.until((c) => c.rounds[1]!.frames[0]!.pos?.w === 500)
     expect(canvas.value!.rounds[1]!.frames[0]!.pos).toEqual({ x: 10, y: 20, w: 500 })
-    await daemon.dispatch('studio.remove', { thread: thread.id, frames: ['r2a'] })
+    await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r2a'] })
     await canvas.until((c) => !c.rounds.some((r) => r.id === 'r2'))
-    await expect(daemon.call('studio.snapshot', { thread: thread.id, frame: 'r2a' })).rejects.toThrow(/No picture of r2a/)
+    await expect(daemon.call('canvas.snapshot', { thread: thread.id, frame: 'r2a' })).rejects.toThrow(/No picture of r2a/)
+  })
+
+  it("asks the agent for pages from the prompt box, with no key; says whether images can be made", async () => {
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ generate: generator().generate })], pages: stills().pages,
+      model: [
+        callTool('canvas_add', { title: 'deck-proofs', brief: { ask: 'Lighter cards' }, round: { kind: 'Directions' }, frames: [{ url: `${base}/deck?v=r1a`, label: 'Dense rows' }] }),
+        say('One direction.'),
+        say('Making two.'),
+      ],
+    })
+    const thread = await daemon.thread('Lighter cards')
+    expect(await daemon.call('canvas.images', {})).toEqual({ ready: false })
+    await expect(daemon.dispatch('canvas.ask', { thread: thread.id, prompt: 'Denser', from: ['r9z'] })).rejects.toThrow(/No frame r9z/)
+    await daemon.dispatch('canvas.ask', { thread: thread.id, prompt: 'Denser, with the picture smaller', from: ['r1a'], n: 2 })
+    await daemon.until(async () => (await daemon!.transcript(thread)).includes('Making two.'))
+    const transcript = await daemon.transcript(thread)
+    expect(transcript).toContain('Generate more on deck-proofs: “Denser, with the picture smaller”')
+    expect(transcript).toContain(`- r1a “Dense rows”: ${base}/deck?v=r1a`)
+    expect(transcript).toContain('Make 2 variants as a new round of pages with canvas_add (a frame each, its own URL), building on r1a (its `from`).')
+
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
   })
 
   it('says what went wrong making an image, on its frames and to the agent', async () => {
     daemon = await testDaemon({
-      extensions: [studioExtension({ generate: generator('Your prompt was rejected.').generate })],
-      model: [callTool('studio_generate', { prompt: 'Something' }), say('Oh.')],
+      extensions: [canvasExtension({ generate: generator('Your prompt was rejected.').generate })],
+      model: [callTool('canvas_generate', { prompt: 'Something' }), say('Oh.')],
     })
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
     const thread = await daemon.thread('Make something')

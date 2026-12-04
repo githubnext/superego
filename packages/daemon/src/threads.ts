@@ -13,6 +13,7 @@ import type { ExtensionHost } from './extension-host.ts'
 import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadActivity, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
 import { checkoutOf } from './git.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
+import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'
 import type { InstalledHost } from './installed.ts'
 import type { ProfileHost } from './profile-host.ts'
@@ -154,11 +155,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       meta: (await harness.snapshot(ThreadDoc, id, context)) ?? { title: '', cwd: defaultCwd, createdAt: 0 },
       stop: () => watch.stop(),
     }
-    // Kept by an older daemon, read by nothing now: gone from what's kept too.
-    if (dropStale(clone(entry.meta))) {
+    // Kept by an older daemon, read by nothing now, or under a renamed extension's old name: gone from what's kept too,
+    // or moved to the new name.
+    const upgrade = (meta: ThreadMeta) => [dropStale(meta), renameIn(meta)].some(Boolean)
+    if (upgrade(clone(entry.meta))) {
       entry.meta = await conversation.commit(async (tx) => {
         const meta = await tx.doc(ThreadDoc, conversation.id)
-        dropStale(meta)
+        upgrade(meta)
         return clone(meta)
       }, context)
     }

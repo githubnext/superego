@@ -1,8 +1,8 @@
-// studio, daemon half: a thread's canvas. The canvas (rounds, the agent's cards, frames, the user's marks) is kept with
+// canvas, daemon half: a thread's canvas. The canvas (rounds, the agent's cards, frames, the user's marks) is kept with
 // the thread (`superego.state`) and published, scoped by the thread, for the pane to draw. A frame is a picture: a page
 // captured (`superego.pages.capture`, at 2× so it stays sharp zoomed in) or an image generated from a prompt and the
-// frames it's made from (OpenAI's Images API, with the user's key). The agent adds pages (`studio_add`), makes images
-// (`studio_generate`), reads the canvas (`studio_read`) and resolves the user's marks (`studio_resolve`); the pane
+// frames it's made from (OpenAI's Images API, with the user's key). The agent adds pages (`canvas_add`), makes images
+// (`canvas_generate`), reads the canvas (`canvas_read`) and resolves the user's marks (`canvas_resolve`); the pane
 // moves things, marks frames, prompts, and sends the marks to the thread (`threads.send`): the words, a picture with the
 // marks drawn on, and the payload for the agent alone.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -11,13 +11,14 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, type DaemonApi } from '@superego/daemon'
 import { RpcError, type Json } from '@superego/protocol'
-import { addPrompt, arrange, placeItems, removeFrames, spotFor } from './model.ts'
+import { addPrompt, arrange, migrate, placeItems, removeFrames, spotFor } from './model.ts'
 import {
-  about, CANVAS, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, outbox, PANE,
+  about, askText, CANVAS, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, noteOf, outbox, PANE,
   payloadBlock, pending, pictureName, type Canvas, type Frame, type Mark, type Pos, type Quality, type Round, type Scheme, type Shape,
 } from './shared.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+const NO_KEY = 'Images need an OpenAI API key: set one in Settings → Canvas, or export OPENAI_API_KEY in your shell.'
 
 /** What an image generator is asked: a prompt, the pictures it's made from (PNGs), how many, their size and quality. */
 export type GenerateRequest = { prompt: string; inputs: Buffer[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; key: string }
@@ -48,14 +49,14 @@ export const openai: Generator = async ({ prompt, inputs, n, size, quality, mode
 /** A PNG's size, from its header. */
 const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
 
-export type StudioOptions = { generate?: Generator }
+export type CanvasOptions = { generate?: Generator }
 
-export function studioExtension(options: StudioOptions = {}) {
+export function canvasExtension(options: CanvasOptions = {}) {
   const generator = options.generate ?? openai
   return defineDaemonExtension({
     ...about,
     settings: [{
-      id: 'studio', title: 'Studio', description: 'Images made on the Studio canvas, by OpenAI.',
+      id: 'canvas', title: 'Canvas', description: 'Images made on the canvas, by OpenAI.',
       settings: [
         { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, OPENAI_API_KEY from your login shell.', type: { type: 'secret' } },
         { key: MODEL_SETTING, title: 'Image model', type: { type: 'string' }, default: DEFAULT_MODEL },
@@ -65,12 +66,12 @@ export function studioExtension(options: StudioOptions = {}) {
   })
 }
 
-export default studioExtension()
+export default canvasExtension()
 
 function setup(superego: DaemonApi, generator: Generator) {
   const canvases = superego.state<Canvas>({ publish: { key: CANVAS, empty: EMPTY } })
-  const read = async (thread: string): Promise<Canvas> => (await canvases.get(thread)) ?? EMPTY
-  const edit = (thread: string, change: (canvas: Canvas) => Canvas) => canvases.update(thread, (c) => change(c ?? EMPTY))
+  const read = async (thread: string): Promise<Canvas> => migrate((await canvases.get(thread)) ?? EMPTY)
+  const edit = (thread: string, change: (canvas: Canvas) => Canvas) => canvases.update(thread, (c) => change(migrate(c ?? EMPTY)))
 
   const snapshots = join(superego.dir, 'snapshots')
   const fileOf = (thread: string, name: string) => join(snapshots, thread, name)
@@ -109,13 +110,18 @@ function setup(superego: DaemonApi, generator: Generator) {
 
   // ── Generating ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  async function keyOf(): Promise<string> {
+  /** The OpenAI key images are made with: the setting's, else OPENAI_API_KEY from the user's login shell. */
+  async function findKey(): Promise<string | undefined> {
     const set = await superego.secrets.get(KEY_SETTING)
     if (set) return set
     const login = await superego.loginEnv()
-    const found = ('env' in login ? login.env.OPENAI_API_KEY : undefined) ?? process.env.OPENAI_API_KEY
+    return ('env' in login ? login.env.OPENAI_API_KEY : undefined) ?? process.env.OPENAI_API_KEY ?? undefined
+  }
+
+  async function keyOf(): Promise<string> {
+    const found = await findKey()
     if (found) return found
-    throw new RpcError('failed', 'Studio needs an OpenAI API key to make images: set one in Settings → Studio, or export OPENAI_API_KEY in your shell.')
+    throw new RpcError('failed', NO_KEY)
   }
 
   type GenerateSpec = { prompt: string; from: string[]; n: number; size: { width: number; height: number }; quality: Quality; centre?: { x: number; y: number } }
@@ -162,7 +168,7 @@ function setup(superego: DaemonApi, generator: Generator) {
       } catch (error) {
         const message = (error as Error).message
         if (!superego.signal.aborted) {
-          console.error(`studio: generating in thread ${thread}: ${message}`)
+          console.error(`canvas: generating in thread ${thread}: ${message}`)
           await edit(thread, (c) => ({ ...c, rounds: c.rounds.map((r) => r.id !== made.id ? r : { ...r, frames: r.frames.map((f) => ({ ...settle(f), error: message })) }) }))
         }
         return [message]
@@ -257,15 +263,15 @@ function setup(superego: DaemonApi, generator: Generator) {
   async function show(thread: string) {
     const info = await superego.threads.get(thread)
     if (info.panes?.some((p) => p.kind === PANE)) return
-    await superego.dispatch('pane.open', { thread, kind: PANE }).catch((error: Error) => console.error(`studio: opening the canvas: ${error.message}`))
+    await superego.dispatch('pane.open', { thread, kind: PANE }).catch((error: Error) => console.error(`canvas: opening the canvas: ${error.message}`))
   }
 
   // ── Sending marks ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** Send the pending marks: the words, the picture the pane drew (if it could), and the payload for the agent alone. */
-  async function send(thread: string, picture: { name: string; mimeType: string; data: string } | undefined) {
+  /** Send the pending marks: the user's note, the words, the picture the pane drew (if it could), and the payload for the agent alone. */
+  async function send(thread: string, picture: { name: string; mimeType: string; data: string } | undefined, note?: string) {
     const canvas = await read(thread)
-    const box = outbox(canvas, { picture: Boolean(picture) })
+    const box = outbox(canvas, { picture: Boolean(picture), ...(note ? { note } : {}) })
     if (!box) throw new RpcError('invalid_params', 'Nothing to send: mark a frame first.')
     const round = lastRound(canvas)
     await superego.threads.send(thread, box.text, {
@@ -287,7 +293,7 @@ function setup(superego: DaemonApi, generator: Generator) {
   ])
   const quality = oneOf(['low', 'medium', 'high'] as const)
 
-  superego.method('studio.snapshot', async ({ thread, frame }: { thread: string; frame: string }) => {
+  superego.method('canvas.snapshot', async ({ thread, frame }: { thread: string; frame: string }) => {
     const found = frameOf(await read(thread), frame)
     if (!found?.frame.snapshot) throw new RpcError('not_found', `No picture of ${frame} yet.`)
     const data = await readFile(fileOf(thread, found.frame.snapshot)).catch(() => undefined)
@@ -295,19 +301,23 @@ function setup(superego: DaemonApi, generator: Generator) {
     return { data: data.toString('base64'), mimeType: 'image/png' }
   }, { params: obj({ thread, frame: str() }) })
 
-  superego.method('studio.outbox', async ({ thread, picture }: { thread: string; picture?: boolean }) => {
-    const box = outbox(await read(thread), { picture: picture ?? true })
-    return (box ?? null) as Json
-  }, { params: obj({ thread, picture: opt(union([lit(true), lit(false)])) }) })
+  // Whether images can be made here: the pane's prompt box says how to set a key when they can't.
+  superego.method('canvas.images', async () => ({ ready: Boolean(await findKey()) }))
 
   superego.action(defineAction({
-    id: 'studio.mark', title: 'Mark a frame', expose: ['ui', 'cli'], params: obj({ thread, frame: str(), shape, text: opt(str()) }),
-    async run({ thread, frame, shape, text }) {
+    id: 'canvas.mark', title: 'Mark a frame or a note', expose: ['ui', 'cli'],
+    params: obj({ thread, on: str({ description: "a frame's id (r2a), or one of the agent's notes' (r2-1)" }), shape, text: opt(str()), quote: opt(str()) }),
+    async run({ thread, on, shape, text, quote }) {
       let id = ''
       await edit(thread, (canvas) => {
-        if (!frameOf(canvas, frame)) throw new RpcError('not_found', `No frame ${frame}.`)
+        const note = noteOf(canvas, on)
+        if (!note && !frameOf(canvas, on)) throw new RpcError('not_found', `No frame or note ${on}.`)
+        if (note && (shape as Shape).kind !== 'note') throw new RpcError('invalid_params', 'A note takes pins, not circles or strokes.')
         id = `m${canvas.seq + 1}`
-        const mark: Mark = { id, frame, shape: shape as Shape, status: 'pending', at: Date.now(), ...(text?.trim() ? { text: text.trim() } : {}) }
+        const mark: Mark = {
+          id, on, shape: shape as Shape, status: 'pending', at: Date.now(),
+          ...(text?.trim() ? { text: text.trim() } : {}), ...(note && quote?.trim() ? { quote: quote.trim() } : {}),
+        }
         return { ...canvas, seq: canvas.seq + 1, marks: [...canvas.marks, mark] }
       })
       return { id }
@@ -315,7 +325,7 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'studio.editMark', title: 'Change a mark', expose: ['ui', 'cli'], params: obj({ thread, mark: str(), text: opt(str()), shape: opt(shape) }),
+    id: 'canvas.editMark', title: 'Change a mark', expose: ['ui', 'cli'], params: obj({ thread, mark: str(), text: opt(str()), shape: opt(shape) }),
     async run({ thread, mark, text, shape }) {
       await edit(thread, (canvas) => ({
         ...canvas,
@@ -331,7 +341,7 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'studio.unmark', title: 'Remove a mark', expose: ['ui', 'cli'], params: obj({ thread, mark: str() }),
+    id: 'canvas.unmark', title: 'Remove a mark', expose: ['ui', 'cli'], params: obj({ thread, mark: str() }),
     async run({ thread, mark }) {
       await edit(thread, (canvas) => ({ ...canvas, marks: canvas.marks.filter((m) => m.id !== mark || m.status !== 'pending') }))
       return null
@@ -339,7 +349,7 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'studio.place', title: 'Move things on the canvas', expose: ['ui', 'cli'],
+    id: 'canvas.place', title: 'Move things on the canvas', expose: ['ui', 'cli'],
     params: obj({ thread, items: arr(obj({ key: str(), x: num(), y: num(), w: num({ exclusiveMinimum: 0 }) }), { minItems: 1, maxItems: 500 }) }),
     async run({ thread, items }) {
       await edit(thread, (canvas) => placeItems(canvas, new Map(items.map((i) => [i.key, { x: i.x, y: i.y, w: i.w } satisfies Pos]))))
@@ -348,7 +358,7 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'studio.remove', title: 'Take frames off the canvas', expose: ['ui', 'cli'], params: obj({ thread, frames: arr(str(), { minItems: 1 }) }),
+    id: 'canvas.remove', title: 'Take frames off the canvas', expose: ['ui', 'cli'], params: obj({ thread, frames: arr(str(), { minItems: 1 }) }),
     async run({ thread, frames }) {
       let files: string[] = []
       await edit(thread, (canvas) => {
@@ -361,7 +371,7 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'studio.generate', title: 'Make images from a prompt', expose: ['ui', 'cli'],
+    id: 'canvas.generate', title: 'Make images from a prompt', expose: ['ui', 'cli'],
     params: obj({
       thread, prompt: str({ minLength: 1 }), from: opt(arr(str())), n: opt(int({ minimum: 1, maximum: 4 })),
       width: opt(int()), height: opt(int()), quality: opt(quality), centre: opt(obj({ x: num(), y: num() })),
@@ -376,14 +386,28 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'studio.send', title: 'Send notes to the thread', description: "Send the canvas's pending notes to its thread, as one message.", expose: ['ui', 'cli'],
+    id: 'canvas.send', title: 'Send notes to the thread', description: "Send the canvas's pending notes to its thread, as one message.", expose: ['ui', 'cli'],
     // The picture: the marked frames with their marks drawn on, as the pane drew it (a PNG).
-    params: obj({ thread, attachments: opt(arr(obj({ name: str(), mimeType: lit('image/png'), data: str({ minLength: 1 }) }), { maxItems: 1 })) }),
-    run: ({ thread, attachments }) => send(thread, attachments?.[0]),
+    params: obj({
+      thread, note: opt(str({ description: 'your own words to go with the marks' })),
+      attachments: opt(arr(obj({ name: str(), mimeType: lit('image/png'), data: str({ minLength: 1 }) }), { maxItems: 1 })),
+    }),
+    run: ({ thread, note, attachments }) => send(thread, attachments?.[0], note),
   }))
 
   superego.action(defineAction({
-    id: 'studio.recapture', title: 'Capture a frame again', expose: ['ui', 'cli'], params: obj({ thread, frame: str() }),
+    id: 'canvas.ask', title: 'Ask the agent for more pages', description: 'Send a prompt and the frames it starts from to the thread, for the agent to answer with a round of pages.', expose: ['ui', 'cli'],
+    params: obj({ thread, prompt: str({ minLength: 1 }), from: opt(arr(str())), n: opt(int({ minimum: 1, maximum: 8 })) }),
+    async run({ thread, prompt, from, n }) {
+      const canvas = await read(thread)
+      for (const id of from ?? []) if (!frameOf(canvas, id)) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
+      await superego.threads.send(thread, askText(canvas, { prompt: prompt.trim(), from: from ?? [], n: n ?? 3 }))
+      return null
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'canvas.recapture', title: 'Capture a frame again', expose: ['ui', 'cli'], params: obj({ thread, frame: str() }),
     async run({ thread, frame }) {
       const found = frameOf(await read(thread), frame)
       if (!found) throw new RpcError('not_found', `No frame ${frame}.`)
@@ -395,7 +419,7 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'studio.open', title: 'Show the Studio canvas', expose: ['ui', 'cli'], thread: true, params: obj({ thread: opt(str()) }),
+    id: 'canvas.open', title: 'Show the canvas', expose: ['ui', 'cli'], thread: true, params: obj({ thread: opt(str()) }),
     async run({ thread }) {
       if (!thread) throw new RpcError('invalid_params', 'Say which thread (--thread).')
       await show(thread)
@@ -409,23 +433,23 @@ function setup(superego: DaemonApi, generator: Generator) {
   const text = (value: string, details?: Json) => ({ output: [{ type: 'text' as const, text: value }], ...(details ? { details } : {}) })
 
   superego.agent(defineExtension({
-    name: 'studio',
+    name: 'canvas',
     tools: [
       defineTool({
-        name: 'studio_add',
-        description: "Add to this thread's Studio canvas (opened beside the thread if it isn't): the brief, a new round, the agent's card, frames of web pages, and which frames go on. Each frame is a page (a dev server's URL with a variant in it, say), captured now into a picture at its viewport; it answers once they're captured, with each frame's id (r2a: round 2's A). Without `round`, a card and frames go on the latest round.",
+        name: 'canvas_add',
+        description: "Add to this thread's canvas (opened beside the thread if it isn't): the brief, a new round, the agent's card, frames of web pages, and which frames go on. Each frame is a page (a dev server's URL with a variant in it, say), captured now into a picture at its viewport; it answers once they're captured, with each frame's id (r2a: round 2's A). Without `round`, a card and frames go on the latest round.",
         parameters: obj({
           title: opt(str({ description: 'what the canvas is about, a word or two: "deck-proofs"' })),
           brief: opt(obj({
             ask: str({ description: "the user's ask, in their words, short: it's drawn as a sticky note" }),
-            read: opt(str({ description: 'your read of it, Markdown: "**My read:** …" and what you will try' })),
+            read: opt(str({ description: 'your read of it, Markdown: "**My read:** …" and what you will try; a note on the canvas, like a card' })),
           })),
           round: opt(obj({
             kind: str({ description: 'what the round does, a few words: "Directions", "Merge A and B", "In a lane", "Answering marks"' }),
-            card: opt(str({ description: 'your card for it, Markdown: "**My read:** …", "**Questions**" and a list, "**Done:** …"' })),
+            card: opt(str({ description: 'your card for it, Markdown: "**My read:** …", "**Questions**" and a list, "**Done:** …". The canvas shows its first dozen lines or so as a note (the user opens it to read the rest): lead with your read and your questions, detail after' })),
             from: opt(arr(str(), { description: "the frames it builds on, by id; default: the round before's chosen frames" })),
           })),
-          card: opt(str({ description: 'a card for the latest round, Markdown, when not starting one' })),
+          card: opt(str({ description: 'a card for the latest round, Markdown, when not starting one; read and questions first, as for a round\'s card' })),
           frames: opt(arr(obj({
             url: str({ description: 'the page: http://localhost:5173/deck?v=r1a' }),
             label: opt(str({ description: 'what this direction is, a few words: "Dense rows"' })),
@@ -454,8 +478,8 @@ function setup(superego: DaemonApi, generator: Generator) {
         },
       }),
       defineTool({
-        name: 'studio_generate',
-        description: "Make images on this thread's Studio canvas from a prompt, and from frames already on it (pages or images, by id) as the pictures to work from: a new round of its own, its images beside what they're made from. It answers once they're made, with their ids.",
+        name: 'canvas_generate',
+        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages or images, by id) as the pictures to work from: a new round of its own, its images beside what they're made from. It answers once they're made, with their ids.",
         parameters: obj({
           prompt: str({ description: 'what to make, or what to change about the frames it starts from' }),
           from: opt(arr(str(), { description: 'frames to make it from, by id: r2a' })),
@@ -476,7 +500,7 @@ function setup(superego: DaemonApi, generator: Generator) {
         },
       }),
       defineTool({
-        name: 'studio_resolve',
+        name: 'canvas_resolve',
         description: "Resolve one of the user's marks on the canvas, with a short note shown with it: \"Round 5 takes this on.\", \"Kept as is: …\". Resolve each mark they sent once you've answered it.",
         parameters: obj({
           mark: str({ description: 'its id: m3' }),
@@ -490,35 +514,35 @@ function setup(superego: DaemonApi, generator: Generator) {
             if (!found) return canvas
             return { ...canvas, marks: canvas.marks.map((m) => m.id === mark ? { ...m, status: 'resolved', note: note.trim() } : m) }
           })
-          if (!found) throw new Error(`No mark ${mark}. studio_read lists them.`)
+          if (!found) throw new Error(`No mark ${mark}. canvas_read lists them.`)
           return text(`Resolved ${mark}.`)
         },
       }),
       defineTool({
-        name: 'studio_read',
-        description: "This thread's Studio canvas as it stands: each round, its cards and frames (a page's id, label, URL and capture; an image's prompt and what it was made from), and the user's marks (id, where, what they say, sent or resolved).",
+        name: 'canvas_read',
+        description: "This thread's canvas as it stands: each round, its cards and frames (a page's id, label, URL and capture; an image's prompt and what it was made from), and the user's marks (id, where, what they say, sent or resolved).",
         parameters: obj({}),
         async execute(_args, api) {
           return text(describeCanvas(await read(threadOf(api))))
         },
       }),
     ],
-    sections: [section('studio', () => [
-      'Studio is a canvas beside the thread (pane kind "studio"): the brief, then rounds of frames, each a picture: a live page captured, or an image made from a prompt. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
-      'When you explore visual directions on a running page (a dev server), put each round on it with studio_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. To make or change images, use studio_generate, from frames on the canvas where it builds on them. Answer sent marks in a new round, and studio_resolve each mark.',
+    sections: [section('canvas', () => [
+      'The canvas sits beside the thread (pane kind "canvas"): the brief, then rounds of frames, each a picture: a live page captured, or an image made from a prompt. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
+      'When you explore visual directions on a running page (a dev server), put each round on it with canvas_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. A card shows on the canvas as a short note, cut after a dozen lines or so: put your read and questions first, the detail after. To make or change images, use canvas_generate, from frames on the canvas where it builds on them. Answer sent marks in a new round, and canvas_resolve each mark.',
     ].join(' '))],
   }))
 }
 
 /** The canvas in words, for the agent. */
 export function describeCanvas(canvas: Canvas): string {
-  if (!canvas.rounds.length) return 'The canvas is empty. Start it with studio_add (a brief, then a round with frames of pages) or studio_generate (images from a prompt).'
+  if (!canvas.rounds.length) return 'The canvas is empty. Start it with canvas_add (a brief, then a round with frames of pages) or canvas_generate (images from a prompt).'
   const out: string[] = [`Canvas: ${canvas.title || '(untitled)'}`]
   for (const round of canvas.rounds) {
     out.push('', round.n ? `Round ${round.n}: ${round.kind}` : 'Brief')
     if (round.ask) out.push(`Ask: ${round.ask}`)
     if (round.from?.length) out.push(`Builds on: ${round.from.join(', ')}`)
-    for (const card of round.cards) out.push(`Card: ${card.text.replace(/\n+/g, ' / ')}`)
+    for (const card of round.cards) out.push(`Card ${card.id}: ${card.text.replace(/\n+/g, ' / ')}`)
     for (const f of round.frames) {
       const making = f.kind === 'image' ? 'making' : 'capturing'
       const state = f.capturing ? making : f.error ? `${f.kind === 'image' ? 'not made' : 'not captured'}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'

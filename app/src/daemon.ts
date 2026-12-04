@@ -17,7 +17,7 @@ import files from '@superego/files/daemon'
 import git from '@superego/git/daemon'
 import github from '@superego/github/daemon'
 import images from '@superego/images/daemon'
-import studio from '@superego/studio/daemon'
+import canvas from '@superego/canvas/daemon'
 import { about as links } from '@superego/links/shared'
 import { about as mermaid } from '@superego/mermaid/shared'
 import mcpServers from '@superego/mcp-servers/daemon'
@@ -50,7 +50,7 @@ const claude = claudeAgent({ skills: [SKILL_DIR] })
 // them to browsers and agents (see the daemon's relay.ts).
 serveDaemon({
   app, defaultCwd: homedir(), extensions: [
-    worktrees, agentUi, claude, ego, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, studio, suggestions, tasks, terminal, threadTools, threadReports, unread, focus, browser,
+    worktrees, agentUi, claude, ego, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, canvas, suggestions, tasks, terminal, threadTools, threadReports, unread, focus, browser,
   ], ...(webRoot ? { webRoot } : {}),
   // The profiles that ship with the app (out/profiles once built), after the user's own.
   appProfiles: APP_PROFILES_DIR,

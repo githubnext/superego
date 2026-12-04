@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-// The Studio pane over a real daemon: the canvas the agent made drawn as pictures with labels, the notes pinned on them,
-// Send previewing what the agent reads and sending it, and a prompt from the bar making an image from the selection.
+// The Canvas pane over a real daemon: the canvas the agent made drawn as pictures with labels, the notes pinned on them,
+// Send taking a note to go with them and sending it all, and a prompt from the bar making an image from the selection.
 import { afterEach, expect, it } from 'vitest'
 import { png } from '@superego/daemon/image-fixtures'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
-import { studioExtension, type GenerateRequest } from '../src/daemon.ts'
+import { canvasExtension, type GenerateRequest } from '../src/daemon.ts'
 import { CANVAS, KEY_SETTING, type Canvas } from '../src/shared.ts'
 import ui from '../src/ui.tsx'
 
@@ -19,13 +19,13 @@ afterEach(async () => {
   window = daemon = undefined
 })
 
-it('draws the canvas, sends the notes with a preview, and makes an image from the selection', async () => {
+it('draws the canvas, sends the notes with a note of the user\'s, asks for pages and makes an image from the selection', async () => {
   const asked: Omit<GenerateRequest, 'inputs' | 'key'>[] = []
   daemon = await testDaemon({
-    extensions: [studioExtension({ generate: async ({ inputs: _, key: __, ...rest }) => { asked.push(rest); return [Buffer.from(png(30, 30))] } })],
+    extensions: [canvasExtension({ generate: async ({ inputs: _, key: __, ...rest }) => { asked.push(rest); return [Buffer.from(png(30, 30))] } })],
     pages: { capture: (_thread, { url, width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) },
     model: [
-      callTool('studio_add', {
+      callTool('canvas_add', {
         title: 'deck-proofs',
         brief: { ask: 'The proof cards are heavy.', read: '**My read:** scanning beats reading here.' },
         round: { kind: 'Directions', card: '**Questions**\n\n1. Is the picture the proof?' },
@@ -33,14 +33,15 @@ it('draws the canvas, sends the notes with a preview, and makes an image from th
       }),
       say('Two directions.'),
       say('Got the notes.'),
+      say('Three more coming.'),
     ],
   })
   await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
   const thread = await daemon.thread('Lighter proof cards')
   const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
   await canvas.until((c) => c.rounds[1]?.frames.every((f) => f.snapshot) ?? false)
-  await daemon.dispatch('studio.mark', { thread: thread.id, frame: 'r1a', shape: { kind: 'note', x: 0.84, y: 0.19 }, text: 'Should this say Mark done?' })
-  await daemon.dispatch('studio.mark', { thread: thread.id, frame: 'r1b', shape: { kind: 'ellipse', x: 0.1, y: 0.1, w: 0.4, h: 0.3 }, text: 'This one' })
+  await daemon.dispatch('canvas.mark', { thread: thread.id, on: 'r1a', shape: { kind: 'note', x: 0.84, y: 0.19 }, text: 'Should this say Mark done?' })
+  await daemon.dispatch('canvas.mark', { thread: thread.id, on: 'r1b', shape: { kind: 'ellipse', x: 0.1, y: 0.1, w: 0.4, h: 0.3 }, text: 'This one' })
 
   window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
   const page = window.window!
@@ -53,24 +54,37 @@ it('draws the canvas, sends the notes with a preview, and makes an image from th
   expect([...document.querySelectorAll('.sc-pin__dot')].map((d) => d.textContent)).toEqual(['1', '2'])
   expect(page.find('.sc__ink ellipse')).toBeTruthy()
 
+  // Send asks only for a note to go with them, if any, and Enter sends.
   await page.click('Send 2 notes')
-  await window.until(() => page.text().includes('2 new marks on deck-proofs, round 1:'), 'the preview')
-  expect(page.text()).toContain('2. Circled on “Picture first” (round 1), 10%–50% across and 10%–40% down: “This one”')
-  ;[...document.querySelectorAll<HTMLButtonElement>('.studio-send button')].find((b) => b.textContent === 'Send')!.click()
+  await window.until(() => Boolean(page.find('.canvas-sendbox textarea')), 'the note')
+  await window.type('.canvas-sendbox textarea', 'Picture first is closer.')
+  document.querySelector('.canvas-sendbox textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   await canvas.until((c) => c.marks.every((m) => m.status === 'sent'))
   await daemon.idle(thread)
-  expect(await daemon.transcript(thread)).toContain('2 new marks on deck-proofs, round 1:')
+  const said = await daemon.transcript(thread)
+  expect(said).toContain('Picture first is closer.\\n\\n2 new marks on deck-proofs, round 1:')
+  expect(said).toContain('2. Circled on “Picture first” (round 1), 10%–50% across and 10%–40% down: “This one”')
+  expect(page.find('.canvas-sendbox')).toBeFalsy()
   await window.until(() => page.text().includes('No notes to send'), 'sent')
 
-  // Select r1a, and prompt from it: the image is made from it, beside it, with a line back to it.
+  // Select r1a. "Generate more…" asks the agent for pages from it, by default.
   const frame = document.querySelector<HTMLElement>('[data-sc-item="f:r1a"]')!
   frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 }))
   frame.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: 5, clientY: 5 }))
   await window.until(() => Boolean(page.find('.sc-chip')), 'r1a as the prompt’s input')
-  const field = document.querySelector<HTMLTextAreaElement>('.sc-prompt textarea')!
-  expect(field.placeholder).toBe('Describe a change to it…')
+  expect(page.find('.sc-gen')!.textContent).toContain('Generate more…')
+  const field = () => document.querySelector<HTMLTextAreaElement>('.sc-prompt textarea')!
+  expect(field().placeholder).toBe('What should the next round try, from it?')
+  await window.type('.sc-prompt textarea', 'Denser rows')
+  field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await daemon.until(async () => (await daemon!.transcript(thread)).includes('Three more coming.'))
+  expect(await daemon.transcript(thread)).toContain('Generate more on deck-proofs: “Denser rows”')
+
+  // Switched to Images: the image is made from r1a, beside it, with a line back to it.
+  ;[...document.querySelectorAll<HTMLButtonElement>('.sc-gen__modes button')].find((b) => b.textContent === 'Images')!.click()
+  await window.until(() => field().placeholder === 'Describe a change to it…', 'images')
   await window.type('.sc-prompt textarea', 'As a pencil sketch')
-  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   await canvas.until((c) => Boolean(c.rounds.find((r) => r.kind === 'Prompt')?.frames[0]?.snapshot))
   expect(canvas.value!.rounds.at(-1)).toMatchObject({ from: ['r1a'], frames: [{ kind: 'image', prompt: 'As a pencil sketch', inputs: ['r1a'] }] })
   expect(asked).toEqual([expect.objectContaining({ prompt: 'As a pencil sketch', n: 1, quality: 'low' })])

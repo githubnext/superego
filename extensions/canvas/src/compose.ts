@@ -1,4 +1,4 @@
-// The picture a send attaches: each marked frame's snapshot, its marks drawn on and numbered as the message lists
+// The picture a send attaches (marks on the agent's notes are words only): each marked frame's snapshot, its marks drawn on and numbered as the message lists
 // them, one under another, with the frame's name over it. Drawn in the window (the daemon has no canvas); where it
 // can't draw (no 2D canvas), there's no picture and the message says so.
 import { frameName, frameOf, type Canvas, type Mark } from './shared.ts'
@@ -22,7 +22,7 @@ const loadImage = (src: string) => new Promise<HTMLImageElement>((done, fail) =>
 export async function compose(canvas: Canvas, marks: Mark[], snapshot: (frame: string) => Promise<string>): Promise<string | undefined> {
   if (!marks.length || !canCompose()) return undefined
   const order = new Map(marks.map((m, i) => [m.id, i + 1]))
-  const frames = [...new Set(marks.map((m) => m.frame))].flatMap((id) => {
+  const frames = [...new Set(marks.map((m) => m.on))].flatMap((id) => {
     const found = frameOf(canvas, id)
     return found?.frame.snapshot ? [found] : []
   })
@@ -32,7 +32,7 @@ export async function compose(canvas: Canvas, marks: Mark[], snapshot: (frame: s
     // At the frame's own size (a page's viewport, not its 2× capture), so marks and words read the same on every frame.
     const scale = Math.min(1, frame.viewport.width / picture.width)
     const image = { el: picture, width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) }
-    const mine = marks.filter((m) => m.frame === frame.id)
+    const mine = marks.filter((m) => m.on === frame.id)
     // Room for notes beside the page.
     const xs = mine.flatMap((m) => m.shape.kind === 'note' ? [m.shape.x, m.shape.x + 0.3] : m.shape.kind === 'ellipse' ? [m.shape.x, m.shape.x + m.shape.w + (m.text ? 0.3 : 0)] : [...m.shape.points.map((p) => p[0]), (m.shape.points.at(-1)?.[0] ?? 0) + (m.text ? 0.3 : 0)])
     const left = Math.max(0, -Math.min(0, ...xs)) * image.width
