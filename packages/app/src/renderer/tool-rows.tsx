@@ -36,10 +36,10 @@ export function DescribedCall({ row, call }: { row: ToolRow; call: ToolRowCall }
   return (
     <details className={`step step--${state}`}>
       <summary className="row">
-        <Chevron />
         {state === 'working' ? <StatusGlyph status={{ state }} /> : <RowIcon row={row} />}
         <span className="row__label">{verb}</span>
         {typeof subject === 'string' ? <span className="row__arg" title={subject}>{subject}</span> : subject}
+        <Chevron />
         {stat && <span className="row__meta"><DiffStat {...stat} /></span>}
         {meta !== undefined && meta !== null && <span className="row__meta row__meta--said">{meta}</span>}
       </summary>
@@ -70,7 +70,8 @@ export function statOf(row: ToolRow, call: ToolRowCall) {
   return diff ? diffStat(diff) : undefined
 }
 
-export const Chevron = () => <CaretRightIcon className="row__chevron" size={12} aria-hidden />
+/** A fold's caret, after its row's title (as the sidebars' are): right while folded, shown on hover or focus; down while open. */
+export const Chevron = () => <CaretRightIcon className="row__chevron" size={10} weight="bold" aria-hidden />
 
 /** A small, static glyph per kind of row: the tool's own, a wrench when it has none; thinking's sparkle. */
 export function RowIcon({ row, thinking }: { row?: ToolRow; thinking?: boolean }) {

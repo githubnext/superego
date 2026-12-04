@@ -258,7 +258,7 @@ function FoldedMessage({ who, line, children }: { who: ReactNode; line: string; 
   return (
     <div className="steps msg-from">
       <details className="step step--from" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary className="row"><Chevron /><ChatTextIcon className="row__icon" size={14} aria-hidden /><span className="row__label msg-from__who">{who}</span>{line && <span className="row__summary msg-from__line" title={line}>{line}</span>}</summary>
+        <summary className="row"><ChatTextIcon className="row__icon" size={14} aria-hidden /><span className="row__label msg-from__who">{who}</span>{line && <span className="row__summary msg-from__line" title={line}>{line}</span>}<Chevron /></summary>
         {open && <div className="step__context msg-from__said">{children}</div>}
       </details>
     </div>
@@ -532,7 +532,7 @@ function NewContext({ kind, text }: NewContextOf) {
   return (
     <div className="steps">
       <details className="step step--context">
-        <summary className="row"><Chevron />{icon}<span className="row__label">{label}</span></summary>
+        <summary className="row">{icon}<span className="row__label">{label}</span><Chevron /></summary>
         <div className="step__context"><Markdown text={text} compact /></div>
       </details>
     </div>
@@ -563,7 +563,7 @@ export function ToolSteps({ machine, thread, steps: blocks, results }: { machine
  * A run of work. One step shows as itself; more fold into one line saying what was done ("Read 2 files and ran a
  * command"), opened by hand. Its steps are drawn only while it's open: a long run holds thousands.
  *
- * Rows share one anatomy: a chevron hung in the gutter, then an icon at the text's edge, then the label. What a row
+ * Rows share one anatomy: an icon at the text's edge, then the label, and a fold's chevron after it. What a row
  * opens to sits under its icon; inside a run, rows sit under the run's label.
  */
 const Work = memo(function Work({ blocks: all, results, running, active }: { blocks: Block[]; results: Results; running: Slots; active: boolean }) {
@@ -587,9 +587,9 @@ const Work = memo(function Work({ blocks: all, results, running, active }: { blo
     <>
       <details className="steps steps--run" open={folded} onToggle={(e) => { const next = e.currentTarget.open; if (next !== folded) setOpen(next) }}>
         <summary className="row">
-          <Chevron />
           {active ? <StatusGlyph status={{ state: 'working' }} /> : <RowIcon row={rowOf(main)} thinking={!calls.length} />}
           <span className="row__label row__summary" title={said.join('')}>{said.map((part, i) => i % 2 ? <code key={i} className="row__path">{part}</code> : part)}</span>
+          <Chevron />
           {(stats.added > 0 || stats.removed > 0) && <span className="row__meta"><DiffStat {...stats} /></span>}
           {failed > 0 && <span className="row__failed">{failed} failed</span>}
         </summary>
@@ -667,6 +667,7 @@ function Task({ part, results, running }: { part: WorkPart; results: Results; ru
       <span className="task__body">
         <span className="task__head">
           <span className="row__label row__summary task__title" title={part.title}>{part.title}</span>
+          {blocks.length > 0 && <Chevron />}
           {(stats.added > 0 || stats.removed > 0) && <span className="row__meta"><DiffStat {...stats} /></span>}
         </span>
         {part.outcome && <span className="task__outcome">{part.outcome}</span>}
@@ -677,7 +678,7 @@ function Task({ part, results, running }: { part: WorkPart; results: Results; ru
   return (
     <>
       <details className={`steps steps--run task task--${status}`} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary className="row task__row" aria-label={`${part.title} — ${TASK_LABELS[status]}`}><Chevron />{summary}</summary>
+        <summary className="row task__row" aria-label={`${part.title} — ${TASK_LABELS[status]}`}>{summary}</summary>
         {open && <div className="run__steps">{steps(blocks, results, running)}</div>}
       </details>
       {shown}
@@ -695,7 +696,7 @@ function TaskIcon({ status }: { status: Exclude<WorkStatus, 'running'> }) {
 function Thinking({ text }: { text: string }) {
   return (
     <details className="step step--thinking">
-      <summary className="row"><Chevron /><RowIcon thinking /><span className="row__label">Thinking</span></summary>
+      <summary className="row"><RowIcon thinking /><span className="row__label">Thinking</span><Chevron /></summary>
       <div className="step__thinking">{text}</div>
     </details>
   )

@@ -212,10 +212,10 @@ function Filmstrip({ machine, thread, calls }: ToolGroupProps) {
   return (
     <div className="browser-strip">
       <button type="button" className="row browser-strip__head" aria-expanded={rowsShown} onClick={() => setRowsShown(!rowsShown)}>
-        <CaretRightIcon className="row__chevron" size={12} aria-hidden />
         <GlobeIcon className="row__icon" size={14} aria-hidden />
         <span className="row__label">{working ? 'Using' : 'Used'}</span>
         {lastHost && <span className="row__arg">{lastHost}</span>}
+        <CaretRightIcon className="row__chevron" size={10} weight="bold" aria-hidden />
         <span className="row__meta">{stripCount(calls)}</span>
       </button>
       <ol className="browser-strip__frames">

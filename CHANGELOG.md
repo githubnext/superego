@@ -20,6 +20,7 @@
 - Fix Ctrl+I, Ctrl+P, Ctrl+T and Ctrl+U on Linux and Windows each doing two things: they're thread details, Open a file, New browser and Unread threads there, as ⌘ ones are on a Mac. The Mac's ⌃ shortcuts on those keys (focus the prompt, focus the sidebar, scroll up, the navigator's Projects and Threads filters) have none there.
 - Fix Ctrl+N, Ctrl+P, Ctrl+K and Ctrl+U on Linux and Windows also moving through the list in Commands, Go to and quick open: there they're only New thread, Open a file, Commands and Unread threads; the arrow keys move. And a key a list takes (⌃D in Go to) no longer runs the window's shortcut on it as well.
 - Fix the Projects sidebar leaving out a lead's lane that works in a folder outside the project: it's listed under its lead, as its other lanes are.
+- Fix the fold chevron of a task, a run of steps or a step sitting against the pane's edge in a narrow thread: it's after the title now, on the same line.
 - Fix the Studio pane showing a blank canvas: it opens fitted to the brief and the agent's frames, also on a canvas left at a view that shows none of them. A frame whose picture can't be read says why.
 - A lead's lanes on other machines sit under it in the Projects sidebar, that machine's chip after them, and no longer among that machine's own threads. A lane's title bar names its lead and its machine ("from Superego on Mac"); click it to go there.
 - A lead hears from its lanes on other machines the moment they finish, fail or ask, rather than up to 30 seconds later, and is told once when an unreachable machine is back.

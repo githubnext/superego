@@ -324,8 +324,8 @@
 .notice__held { margin-top: 6px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
 .notice__problem { margin-top: 6px; color: var(--superego-status-error); font-size: var(--superego-text-sm); }
 /*
- * Work. Every row: an icon on the text's edge, a verb, what it acted on; its chevron hangs in the gutter and shows on
- * hover or while open. What a row opens to sits under its icon; inside a run, rows sit under the run's label.
+ * Work. Every row: an icon on the text's edge, a verb, what it acted on; a fold's chevron after its title, as the
+ * sidebars' carets are, shown on hover or focus and while open. Nothing hangs in the gutter: a narrow thread has none. What a row opens to sits under its icon; inside a run, rows sit under the run's label.
  */
 .steps { display: flex; flex-direction: column; }
 /* A place in the thread shown on asking (reveal.ts): its mark takes no room; the place is lit a moment, then fades. */
@@ -334,14 +334,14 @@
 @keyframes superego-revealed { from { background: color-mix(in oklab, var(--superego-accent) 18%, transparent); } to { background: transparent; } }
 .msg__text--narration + .steps { margin-top: -8px; }
 .steps + .msg__text { margin-top: 0; }
-.row { position: relative; display: flex; gap: var(--superego-space-2); align-items: center; height: 26px; min-width: 0; cursor: default; list-style: none; border-radius: 6px; padding: 0 6px 0 27px; margin: 0 -6px 0 -27px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
+.row { position: relative; display: flex; gap: var(--superego-space-2); align-items: center; height: 26px; min-width: 0; cursor: default; list-style: none; border-radius: 6px; padding: 0 6px; margin: 0 -6px; font-size: var(--superego-text-ui); color: var(--superego-muted); }
 .row::-webkit-details-marker { display: none; }
 .row:hover { background: var(--superego-hover); }
-.row__chevron { position: absolute; left: 8px; width: 12px; height: 12px; color: var(--superego-faint); opacity: 0; transition: transform .12s, opacity .12s; }
-.row:focus-visible > .row__chevron, details[open] > .row > .row__chevron { opacity: 1; }
+.row__chevron { flex: none; width: 10px; height: 10px; margin-left: -2px; color: var(--superego-faint); opacity: 0; transition: transform .12s, opacity .12s; }
+.row:focus-visible .row__chevron, details[open] > .row .row__chevron { opacity: 1; }
 /* Only where there's a pointer to hover with: under a finger, what a tap reveals takes iOS a second tap to get past. */
-@media (hover: hover) { .row:hover > .row__chevron { opacity: 1; } }
-details[open] > .row > .row__chevron { transform: rotate(90deg); }
+@media (hover: hover) { .row:hover .row__chevron { opacity: 1; } }
+details[open] > .row .row__chevron { transform: rotate(90deg); }
 .row__icon, .row > .superego-status { flex: none; width: 13px; text-align: center; color: var(--superego-faint); }
 .row__label { flex: none; color: var(--superego-muted); }
 .row__label--quiet { color: var(--superego-faint); }
@@ -350,7 +350,7 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 .row__label + .row__arg { margin-left: -2px; }
 /* A row is one line, never wider than the thread: a run's summary, or a step's argument, ends in … (the whole on hover). */
 .row__summary { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row { max-width: calc(100% + 33px); }
+.row { max-width: calc(100% + 12px); }
 .steps, .step, .run__steps { min-width: 0; max-width: 100%; }
 .row__meta { flex: none; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 /* A tool's own meta (any length) has what the subject leaves: cut first, the line never wrapping. */
@@ -366,7 +366,6 @@ details[open] > .row > .row__chevron { transform: rotate(90deg); }
 .run__steps { margin: 0 0 var(--superego-space-1) 21px; }
 /* A task an agent reported: how it went, its title, and its outcome on a line of its own under the title. */
 .task__row { height: auto; min-height: 26px; align-items: flex-start; padding-top: 3px; padding-bottom: 3px; }
-.task__row > .row__chevron { top: 7px; }
 .task__row > .row__icon { margin-top: 3px; }
 .task__row > .superego-status { line-height: 20px; }
 .task__body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
