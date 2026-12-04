@@ -87,6 +87,11 @@ export type ProfileSpec = {
    */
   without?: string[]
   /**
+   * Extensions loaded on request that its threads have from their first turn, by name ('processes', 'vault'): their
+   * tools and instructions there without the agent loading them. With `extends`, its own list replaces the other's.
+   */
+  load?: string[]
+  /**
    * Start from another profile and add to it: 'user:<name>' (one of yours), or 'app:<name>' (one that ships with the
    * app). Its extensions, prompt and UI come along.
    */
@@ -102,7 +107,7 @@ export type ProfileSpec = {
 export type LoadedSpec = ProfileSpec & { [key: string]: Json | undefined }
 
 /** The profile keys that are the core's own: an extension can't register them (`profileKey`). */
-export const CORE_KEYS = new Set(['description', 'model', 'thinking', 'agent', 'prompt', 'extensions', 'ui', 'panes', 'options', 'without', 'extends'])
+export const CORE_KEYS = new Set(['description', 'model', 'thinking', 'agent', 'prompt', 'extensions', 'ui', 'panes', 'options', 'without', 'load', 'extends'])
 
 /**
  * A key of an extension's own in profiles (`superego.profileKey`): how a profile's value of it is checked, merged over

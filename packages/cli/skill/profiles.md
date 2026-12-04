@@ -47,6 +47,7 @@ export default defineProfile({
     order: 'an order, with its lines and status. Params: { id }',
   },
   without: ['agent-ui'],                             // optional extensions to leave out
+  load: ['processes'],                               // extensions loaded on request that its threads have from the start
   options: { worktrees: true },                      // what its threads ask extensions for, by name
   extends: 'user:default',                           // start from your profile of that name ('app:<name>': Superego's), and add to it
   mcpServers: [                                      // the mcp-servers extension's key
@@ -68,6 +69,7 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads unless it's global. With `extends`, the other's come too, each loaded from its own folder |
 | `panes` | each pane kind its UI registers, with its params, so the agent can open one |
 | `without` | optional extensions (Settings → Extensions, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out. With `extends`, its own list replaces the other's: `without: []` brings back what that one left out. A thread's agent is told what it goes without and why, so it can tell the user |
+| `load` | extensions loaded on request ([bundled.md](bundled.md), installed ones too) that its threads have from their first turn, by name: their tools and instructions there without the agent loading them. With `extends`, its own list replaces the other's |
 | `options` | what its threads ask extensions for, as `thread.start`'s `options` (a thread's own win): `{ worktrees: true }` gives each a git worktree. Not for threads they start ([thread-tools.md](thread-tools.md#what-a-child-gets)) |
 | `model`, `thinking` | apply where a thread hasn't chosen its own |
 | `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life; see [Claude Agent](#claude-agent) |
@@ -239,8 +241,9 @@ An extension you want in every thread, whatever its profile, is installed rather
   UI is the app's, drawn for every thread that has it; another machine's asks to be allowed here first, as a profile's.
 - Like a bundled one it may register profile keys, views in any place and spaces.
 - Of two of one name, `~/.superego/user-extensions`' is used, then each source's in install order.
-- An edit loads it again as a thread's next turn starts (not while a thread is mid-run), or with `superego extension
-  reload`. What went wrong shows in `superego extensions`.
+- A new one is set up as a thread's next turn starts. An edited or removed one is loaded again then once no thread is
+  mid-run (one may be using it), or at once with `superego extension reload`. What went wrong shows in
+  `superego extensions`.
 
 ## Allowing
 

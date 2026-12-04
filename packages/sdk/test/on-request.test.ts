@@ -67,3 +67,16 @@ it('loads every extension from the start for a scripted model, unless asked to k
   const thread = await daemon.thread('Draw a map')
   expect((await daemon.toolCalls(thread)).map((c) => c.result?.text)).toEqual(['drew maps'])
 })
+
+it("loads those a thread's profile names in `load` from its first turn, and says which it can't", async () => {
+  daemon = await testDaemon({
+    onRequest: true,
+    extensions: [extension('maps'), extension('charts')],
+    profile: { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ load: ['maps', 'nope', 'coding-tools'] })\n` },
+    model: [callTool('maps_draw'), callTool('charts_draw'), say('done')],
+  })
+  const thread = await daemon.thread('Draw')
+  expect((await daemon.toolCalls(thread)).map((c) => [c.name, c.result?.isError])).toEqual([['maps_draw', false], ['charts_draw', true]])
+  const [listed] = await daemon.call<{ problems?: string[] }[]>('profile.list', { user: true })
+  expect(listed!.problems).toEqual(["load: nope isn't an extension here", 'load: coding-tools is in every thread from the start already'])
+})

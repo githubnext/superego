@@ -90,6 +90,14 @@ it("finds them in a profile source's extensions too, the first of a name used; a
   await close()
 })
 
+it('sets up one installed while the daemon runs at the next turn', async () => {
+  const { peer, close } = await open()
+  expect((await started(peer)).agent).not.toContain('pinger')
+  write(join(home, 'user-extensions', 'pinger'), { 'daemon.ts': half('pinger') })
+  expect((await started(peer)).agent).toContain('pinger')
+  await close()
+})
+
 it('loads one again as its files change, at the next turn; one that exports another name fails, saying why', async () => {
   const pinger = join(home, 'user-extensions', 'pinger')
   write(pinger, { 'daemon.ts': half('pinger') })

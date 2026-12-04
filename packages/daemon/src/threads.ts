@@ -602,6 +602,20 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const runner = runnerOf(m.meta, without)
     if (!model && !runner) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
     await m.conversation.configure({ ...(runner ? { runner, model: null, thinkingLevel: null } : { model, thinkingLevel: thinkingLevel ?? null, runner: null }), ...rest }, context)
+    if (!runner && !m.live?.run) await loadFromStart(id, m)
+  }
+
+  /**
+   * The extensions its profile has loaded from the start (`load`), loaded as an agent's load_extension would (their
+   * tools added to what it's offered, kept for the thread): while it's idle, so no load of the agent's own is lost.
+   */
+  async function loadFromStart(id: string, m: Mounted) {
+    const load = profiles.loaded(m.meta)?.spec.load
+    if (!load?.length) return
+    const agent = await m.conversation.agent(context)
+    const wanted = new Set(extensions.loadable(id, agent.tools).filter((e) => load.includes(e.name) && !e.loaded).flatMap((e) => e.tools))
+    if (!wanted.size) return
+    await m.conversation.configure({ modelTools: { add: [...agent.tools.filter((tool) => tool.deferred), ...agent.deferred.filter((tool) => wanted.has(tool.name))] } }, context)
   }
 
   /**

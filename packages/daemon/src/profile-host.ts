@@ -179,6 +179,10 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (!known) loaded.problems.push(`without: ${name} isn't an extension here`)
       else if (known.required) loaded.problems.push(`without: ${name} is required, and can't be done without`)
     }
+    for (const name of loaded.spec.load ?? []) {
+      if (!extensions.known(name)) loaded.problems.push(`load: ${name} isn't an extension here`)
+      else if (!extensions.loadsOnRequest(name)) loaded.problems.push(`load: ${name} is in every thread from the start already`)
+    }
     return loaded
   }
 
@@ -301,8 +305,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const dir = folderOf(cwd)
       const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
       if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to load.' })
-      // The installed extensions as their files are now too: a profile's threads have them.
-      await later.installed().sync()
+      // The installed extensions as their files are now too (asked for: under a run too): a profile's threads have them.
+      await later.installed().sync({ force: true })
       await profileOf(ref)
       return ref
     },

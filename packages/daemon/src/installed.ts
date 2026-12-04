@@ -60,7 +60,10 @@ type Running = { ref: InstalledRef; hash: string; teardown: () => Promise<void> 
 export function createInstalledHost(host: Host, extensions: ExtensionHost) {
   const roots = () => host.profileSources.extensionRoots()
   const running = new Map<string, Running>()
-  /** Those that failed to set up, at the hash they failed at: not tried again until their files change. */
+  /**
+   * Those that failed to set up, at the hash they failed at: not tried again until their files change, or a reload is
+   * asked for (one refused for a name a profile's extension had then).
+   */
   const failed = new Map<string, string>()
   /** What was said of one shadowing another, so it's said once. */
   let shadowing = ''
@@ -106,11 +109,12 @@ export function createInstalledHost(host: Host, extensions: ExtensionHost) {
   }
 
   /**
-   * Set up what's installed as it is now: new ones set up, changed ones taken down and set up again, gone ones taken
-   * down. Not while a thread is mid-run, unless `force`d (at start): it's done at the next turn after.
+   * Set up what's installed as it is now: new ones at once; changed ones taken down and set up again, and gone ones
+   * taken down, once no thread is mid-run (one may be using it), unless `force`d (at start, or a reload asked for).
    */
   function sync({ force = false } = {}) {
     const next = syncing.then(async () => {
+      if (force) failed.clear()
       const { found, shadowed } = findInstalled(roots())
       const said = shadowed.map(({ ref, by }) => `Installed extension ${ref.name} in ${ref.dir} is shadowed by ${by.dir}: not used`).join('\n')
       if (said && said !== shadowing) console.warn(said)
@@ -126,11 +130,11 @@ export function createInstalledHost(host: Host, extensions: ExtensionHost) {
         const now = found.find((f) => f.name === ref.name)
         return !now || now.dir !== ref.dir || now.daemon !== ref.daemon || hashes.get(ref.name) !== hash
       })
+      const wait = stale.length > 0 && busy() && !force
       const fresh = found.filter((ref) => hashes.has(ref.name) && failed.get(ref.name) !== hashes.get(ref.name)
-        && (!running.has(ref.name) || stale.some((s) => s.ref.name === ref.name)))
-      if (!stale.length && !fresh.length) return
-      if (busy() && !force) return
-      for (const { ref, teardown } of stale) {
+        && (!running.has(ref.name) || (!wait && stale.some((s) => s.ref.name === ref.name))))
+      if ((wait || !stale.length) && !fresh.length) return
+      for (const { ref, teardown } of wait ? [] : stale) {
         running.delete(ref.name)
         await teardown()
       }
