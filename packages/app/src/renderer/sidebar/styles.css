@@ -125,12 +125,12 @@
 .psb-folder:is(:hover, :focus-visible) .psb-folder__where { display: none; }
 @media (hover: none) { .psb-folder .superego-list-item__trailing { display: inline; } .psb-folder .psb-folder__where { display: none; } }
 
-/* The foot, kept in sight: the notices, then a hairline, then Superego's row (two lines, as a project's) and Settings. */
+/* The foot, kept in sight: the notices, then Superego's row (two lines, as a project's) and Settings. */
 .psb-foot { flex: none; display: flex; flex-direction: column; margin: 0 -10px; padding: 0 10px 10px; }
 .psb-foot__notices:not(:has(> :not(template))) { display: none; }
 .psb-foot__notices { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; }
 .psb-foot__notices .service-notice { margin: 0; }
-.psb-foot__rows { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid light-dark(var(--superego-border), var(--superego-line)); }
+.psb-foot__rows { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
 .psb-superego .superego-list-item__leading { color: var(--superego-text); }
 .psb-superego__mark { display: block; }
 .psb-superego .psb-row__title { font-weight: 600; }
