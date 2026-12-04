@@ -245,11 +245,13 @@ import type { ExtensionAbout } from './app.ts'
  * 5.69: an ask `aside` (`Ask.aside`: its card answers it, the composer stays the thread's), and where an ask was
  * answered when that was elsewhere (`AnsweredFrom`: `Ask.pick(index, from)`, `Ask.reply.send(text, from)`), for its
  * thread to say so.
+ * 5.70: extensions loaded on request (`ExtensionAbout.load`): a non-core one's tools and prompt sections reach a thread's
+ * agent once it loads them (`load_extension`), unless it says `load: 'always'`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.69.0'
+export const EXTENSION_API = '5.70.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

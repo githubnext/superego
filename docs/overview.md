@@ -46,6 +46,10 @@ machine    this computer, or one reached over ssh
   nothing the API doesn't offer you. They're read-only and updated with the app; one of yours of the same name that
   `extends: 'app:<name>'` takes its place. See [Superego's own profiles](../packages/cli/skill/profiles.md#superegos-own-profiles).
 
+- **Extensions on request.** A thread's agent starts with the core (files, commands, panes, AGENTS.md…) and a line for
+  each other extension it has. It loads one (`load_extension`) when the work calls for it, and keeps its tools and
+  instructions for the rest of the thread, so a thread's instructions stay short however many extensions there are.
+
 ## Messages
 
 - Attach, drop or paste files. Images go to the model as images; every file is saved on the thread's machine and named

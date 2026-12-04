@@ -57,7 +57,7 @@ it("keeps its own agent as one hidden thread per machine, in its data folder, kn
   expect(transcript).not.toContain('mcp-servers.json')
   // Tools that read, and thread_start; settings and machines it changes itself; nothing that writes files or runs commands.
   const tools = await toolsOf(d, thread.id)
-  expect(tools).toEqual(['ls', 'pane_open', 'read', 'superego_actions', 'superego_machines', 'superego_profiles', 'superego_set_setting', 'superego_settings', 'thread_list', 'thread_read', 'thread_start'])
+  expect(tools).toEqual(['load_extension', 'ls', 'pane_open', 'read', 'superego_actions', 'superego_machines', 'superego_profiles', 'superego_set_setting', 'superego_settings', 'thread_list', 'thread_read', 'thread_start'])
   for (const tool of ['write', 'edit', 'bash', 'superego_run', 'thread_send']) expect(tools).not.toContain(tool)
   // Other threads don't get its tools or prompt, and don't see it.
   const plain = await d.thread('hi')

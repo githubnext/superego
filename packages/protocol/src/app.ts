@@ -98,6 +98,14 @@ export type ExtensionAbout = {
    */
   experimental?: boolean | 'off'
   /**
+   * (API ^5.70) Whether its agent parts' tools and prompt sections are in a thread from its first turn (`'always'`),
+   * for one whose instructions shape every turn (task reporting) rather than a capability fetched when needed. Unset:
+   * a core one (`core`) is always too; any other is loaded on request: the agent is told it in a line (its title and
+   * description) and loads it with `load_extension` once the work calls for it. Its hooks, wraps and tasks apply
+   * either way.
+   */
+  load?: 'always'
+  /**
    * Its own version, semver: a major for a change its other half, a profile or a script relying on its methods,
    * actions, values or data can't follow; a minor for something added. Machines announce it. The window draws a UI
    * half for a machine's threads only where that machine runs it at the same major; a minor it relies on, the UI half

@@ -86,11 +86,13 @@ export async function appendedPrompt(runtime: Runtime, agent: Agent, tools: read
     ].join('\n'))
   }
   const env = await runtime.env(context).catch((error: unknown) => { runtime.report(error); return undefined })
+  // Every tool is Claude Code's to load (offeredTools): sections of extensions loaded on request are said as theirs are.
+  const all = { ...agent, tools: [...agent.tools, ...agent.deferred] }
   for (const key of SECTIONS) {
     const section = agent.sections.find((s) => s.key === key)
     if (!section) continue
     try {
-      const text = await section.render({ conversationId: runtime.conversationId, agent, env, shown: {}, read: runtime }, context)
+      const text = await section.render({ conversationId: runtime.conversationId, agent: all, env, shown: {}, read: runtime }, context)
       if (text !== undefined) parts.push(section.tag === false ? text : `<${key}>\n${text}\n</${key}>`)
     } catch (error) {
       // As Superego's own threads do: a section that fails is left out, and said.

@@ -84,6 +84,15 @@ the user changes it, so an extension new to a machine follows the preset:
   and tagged Experimental. Its default is its own: `true`, on until the user turns it off; `'off'`, off until they
   turn it on. Picking a preset leaves its switch as it is. `testDaemon` turns on an `'off'` one it's given.
 
+An optional one is also **loaded on request** (API ^5.70): a thread's agent is told it in a line, its name and
+`description` (so make that say what it's for), and `load_extension` gives it the extension's tools and prompt
+sections from its next step, for the rest of the thread. Until then its tools are deferred and its sections say
+nothing; its hooks, wraps and tasks apply from the start either way. `core: true` and `load: 'always'` are in every
+thread from its first turn: `load: 'always'` is for one whose instructions shape every turn (`tasks`' reporting,
+`mcp-servers`' list of servers), not for a capability the agent can fetch when it needs it. A scripted model
+(`testDaemon`, replays) has every extension loaded from the start, so its turns can call any tool;
+`testDaemon({ onRequest: true })` keeps them on request, to test that.
+
 Where a window part and a machine part should differ, make them two extensions, a folder and an `about` each:
 `threads` is the required sidebar (UI only), and `thread-tools`, the agent's thread tools, is optional (daemon only).
 

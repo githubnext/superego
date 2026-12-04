@@ -23,6 +23,7 @@ import type { Pages, PageSession } from './pages.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
 import { openJsonFile } from './json-file.ts'
+import { appEnv } from './paths.ts'
 
 /**
  * Names no extension can take: the core's own namespaces (its methods, actions and settings are `<namespace>.<…>`), so
@@ -77,12 +78,13 @@ const GROUPS = new Set<string>(['beside', 'agent', 'thread', 'around'] satisfies
 
 /** What an extension says of itself, and only that: the fields `ExtensionAbout` has, each of its type (a window's declaration is anyone's JSON). */
 function aboutOf(about: ExtensionAbout): ExtensionAbout {
-  const { name, title, description, required, group, core, experimental, version, api, panes, secrets } = about
+  const { name, title, description, required, group, core, experimental, load, version, api, panes, secrets } = about
   const kinds = panes && typeof panes === 'object' && !Array.isArray(panes) ? Object.entries(panes).filter(([, about]) => typeof about === 'string' && about) : []
   const files = Array.isArray(secrets) ? secrets.filter((file) => typeof file === 'string' && file && !/[\\/]/.test(file)) : []
   return {
     name, ...(typeof title === 'string' && title ? { title } : {}), ...(typeof description === 'string' && description ? { description } : {}), ...(required === true ? { required } : {}),
     ...(typeof group === 'string' && GROUPS.has(group) ? { group } : {}), ...(core === true ? { core } : {}), ...(experimental === true || experimental === 'off' ? { experimental } : {}),
+    ...(load === 'always' ? { load } : {}),
     ...(typeof version === 'string' ? { version } : {}), ...(typeof api === 'string' ? { api } : {}), ...(kinds.length ? { panes: Object.fromEntries(kinds) } : {}),
     ...(files.length ? { secrets: files } : {}),
   }
@@ -138,6 +140,49 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   const builtins: { part: Extension; owner: string }[] = []
   /** The agent parts a thread has: every built-in but those of the extensions it goes without. */
   const partsFor = (without: Set<string>) => builtins.filter((b) => !without.has(b.owner)).map((b) => b.part)
+
+  // Extensions loaded on request (ExtensionAbout.load): a bundled one that isn't core, nor says `load: 'always'`, gives
+  // its tools deferred (offered once load_extension loads them, for the rest of the thread) and its prompt sections only
+  // once one of its tools is offered. Its hooks, wraps and tasks apply from the start. Every one is loaded from the start
+  // where the model is scripted (tests, replays: their turns call tools as they were written), or `loadAll` says so.
+  const loadAll = options.loadAll ?? /^(faux$|replay:)/.test(appEnv(options.app)('MODEL') ?? '')
+  /** Whether an extension's agent parts are loaded on request. */
+  const onRequest = (owner: string) => {
+    const record = records.get(owner)
+    return !loadAll && record?.source === 'bundled' && !record.about.core && !record.about.required && record.about.load !== 'always'
+  }
+  /** The tools an extension's built-in agent parts give, by name. */
+  const toolsOf = (owner: string) => new Set(builtins.filter((b) => b.owner === owner).flatMap((b) => b.part.tools?.map((tool) => tool.name) ?? []))
+  /** Whether an extension is loaded for an agent offered `offered`: one of its tools is (one with none always is). */
+  const isLoaded = (owner: string, offered: readonly { name: string }[]) => {
+    const tools = toolsOf(owner)
+    return !tools.size || offered.some((tool) => tools.has(tool.name))
+  }
+  /** An agent part as installed for every thread: an on-request extension's tools deferred, its sections said once it's loaded. */
+  function lazy(part: Extension, owner: string): Extension {
+    if (!onRequest(owner)) return part
+    return {
+      ...part,
+      ...(part.tools ? { tools: part.tools.map((tool) => ({ ...tool, deferred: true as const })) } : {}),
+      ...(part.sections ? {
+        sections: part.sections.map((section) => ({
+          ...section, render: (input: Parameters<typeof section.render>[0], context: Parameters<typeof section.render>[1]) => isLoaded(owner, input.agent.tools) ? section.render(input, context) : undefined,
+        })),
+      } : {}),
+    }
+  }
+  /**
+   * The on-request extensions a thread has (not gone without), with tools: what its agent can load, each with its
+   * tools, and whether it has loaded it (`offered`: its agent's tools offered now).
+   */
+  function loadable(id: string, offered: readonly { name: string }[]) {
+    const meta = host.mounted.get(id)?.meta
+    const without = withoutFor(id, meta)
+    return [...new Set(builtins.map((b) => b.owner))].filter((owner) => onRequest(owner) && !without.has(owner) && toolsOf(owner).size).map((owner) => {
+      const about = records.get(owner)?.about
+      return { name: owner, ...(about?.title ? { title: about.title } : {}), ...(about?.description ? { description: about.description } : {}), tools: [...toolsOf(owner)], loaded: isLoaded(owner, offered) }
+    })
+  }
 
   const threadHooks: Owned<ThreadHooks>[] = []
   const factSources: Owned<(thread: { id: string; state: Json | undefined }) => Json | undefined>[] = []
@@ -1124,7 +1169,9 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    * parts unless the thread goes without it.
    */
   function setUpBuiltin(extension: DaemonExtension, source: 'core' | 'bundled') {
-    return setUp(extension, (part, always) => {
+    return setUp(extension, (given, always) => {
+      // Given to every thread: as it's loaded, on request or from the start. A part an agentFor or agentParts gives is as it is.
+      const part = always ? lazy(given, extension.name) : given
       registry.install(part)
       if (!always) return { installed: part, undo: () => registry.uninstall(part), replace: (next) => { registry.install(next); return next } }
       const entry = { part, owner: extension.name }
@@ -1132,7 +1179,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       return {
         installed: part,
         undo: () => { registry.uninstall(entry.part); builtins.splice(builtins.indexOf(entry), 1) },
-        replace: (next) => { registry.install(next); entry.part = next; return next },
+        replace: (next) => { const made = lazy(next, extension.name); registry.install(made); entry.part = made; return made },
       }
     }, undefined, { source })
   }
@@ -1282,7 +1329,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   return {
     setUp, setUpBuiltin, registerSwitches, declare, declareSettings, inspect, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
     runnerOf,
-    publishViews, agentOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, panesOf, factsOf, quietOf, blockedOf, appliesTo,
+    publishViews, agentOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, panesOf, factsOf, quietOf, blockedOf, appliesTo,
     /** The daemon closing: switches turned meanwhile change nothing. */
     close: () => unlisten(),
     /** Every teardown so far finished (or given up on): those of extensions torn down earlier too, a profile's reloaded. */

@@ -55,6 +55,12 @@ export type TestDaemonOptions = {
    *   await mac.call('relay.call', { machine: mac.reached('box'), method: 'thread.list', params: {} })
    */
   reaches?: { label: string; daemon: TestDaemon }[]
+  /**
+   * Extensions loaded on request, as the app has them (ExtensionAbout.load): a thread's agent gets a non-core one's
+   * tools and instructions once it calls `load_extension`. Unset, every one is loaded from a thread's start, as for
+   * any scripted model, so turns can call any tool.
+   */
+  onRequest?: boolean
 }
 
 /**
@@ -271,6 +277,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     const daemon = await openDaemon({
       ...(options.reaches?.length ? { reach: await reachFor(dataDir, app, options.reaches) } : {}),
       app, dataDir, defaultCwd: work, agentsDir: join(dataDir, 'agents'), extensions: options.extensions ?? [], secrets: 'file',
+      ...(options.onRequest ? { loadAll: false } : {}),
       // The app's own profiles, as the app's daemon has them: a profile extending one (`extends: 'app:lead'`) loads.
       appProfiles: APP_PROFILES_DIR,
       // Setup finds no model server of the machine's (an Ollama running there): what a test sees is its own.

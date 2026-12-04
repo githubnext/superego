@@ -85,6 +85,11 @@ export type DaemonOptions = {
    * down, so one that hangs doesn't hold up every profile after it. 15s by default.
    */
   setupTimeout?: number
+  /**
+   * Every extension's agent parts loaded in every thread from its start, none on request (ExtensionAbout.load). Unset:
+   * so where the model is scripted (`<ID>_MODEL=faux` or `replay:<file>`), whose turns call tools as they were written.
+   */
+  loadAll?: boolean
   /** How long an extension's `agentParts` may take at submit, in ms, before the turn goes on without its parts. 5s by default. */
   agentPartsLimit?: number
   /** How long an extension's mention resolver (`superego.mention`) may take, in ms, before its mention counts as naming nothing. 2s by default. */
@@ -262,7 +267,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const tailnets = watchTailnets()
   const remote = () => { const { elsewhere, browser } = clients.windows(); return elsewhere.length > 0 || browser }
   daemonLife.add(clients.watch(() => { if (remote()) tailnets() }))
-  const core = coreExtensions({ agentsDir: host.agentsDir, where: () => whereYouRun(clients.windows(), remote() ? tailnets() : []), panesOf: extensions.panesOf, leftOut: extensions.leftOutOf, openPane: threads.openPane, images: agent.images.processor, note: threads.note, lean: (thread) => Boolean(mounted.get(thread)?.meta.lean) })
+  const core = coreExtensions({ agentsDir: host.agentsDir, where: () => whereYouRun(clients.windows(), remote() ? tailnets() : []), panesOf: extensions.panesOf, leftOut: extensions.leftOutOf, loadable: extensions.loadable, openPane: threads.openPane, images: agent.images.processor, note: threads.note, lean: (thread) => Boolean(mounted.get(thread)?.meta.lean) })
   for (const extension of core) daemonLife.add(await extensions.setUpBuiltin(extension, 'core'))
   for (const extension of options.extensions ?? []) daemonLife.add(await extensions.setUpBuiltin(extension, 'bundled'))
   extensions.registerSwitches()

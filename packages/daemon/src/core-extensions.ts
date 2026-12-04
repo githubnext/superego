@@ -38,7 +38,20 @@ export function leftOutPrompt(left: readonly { extension: string; why: string }[
   ].join('\n')
 }
 
-export function coreExtensions({ agentsDir, where, panesOf, leftOut, openPane, images, note, lean }: {
+/** An extension a thread's agent can load (ExtensionAbout.load), as extension-host's `loadable` says it. */
+export type Loadable = { name: string; title?: string; description?: string; tools: string[]; loaded: boolean }
+
+/** What a thread's agent is told of the extensions it can load and hasn't: a line each. Nothing when there are none. */
+export function loadablePrompt(extensions: readonly Loadable[]) {
+  const left = extensions.filter((e) => !e.loaded)
+  if (!left.length) return undefined
+  return [
+    'Extensions you can load with load_extension when the work calls for what one does: its tools and instructions are then yours for the rest of this thread.',
+    ...left.map((e) => `- ${e.name}${e.title && e.title.toLowerCase() !== e.name ? ` (${e.title})` : ''}: ${e.description ?? `tools ${e.tools.join(', ')}`}`),
+  ].join('\n')
+}
+
+export function coreExtensions({ agentsDir, where, panesOf, leftOut, loadable, openPane, images, note, lean }: {
   /** The folder agents share: standing instructions in its AGENTS.md (see agents-md.ts). */
   agentsDir: string
   /** Where the agent runs, when the user's window is on another computer (see where.ts); nothing on one computer. */
@@ -47,6 +60,8 @@ export function coreExtensions({ agentsDir, where, panesOf, leftOut, openPane, i
   panesOf(thread: string): { kind: string; about: string }[]
   /** The extensions here a thread doesn't have, and why. */
   leftOut(thread: string): { extension: string; why: string }[]
+  /** The extensions a thread's agent can load, with its agent's tools offered now (`offered`). */
+  loadable(thread: string, offered: readonly { name: string }[]): Loadable[]
   openPane(thread: string, pane: Omit<Pane, 'id'>): Promise<Pane>
   /** What fits the images `read` gives the model. */
   images: ImageProcessor
@@ -113,6 +128,29 @@ export function coreExtensions({ agentsDir, where, panesOf, leftOut, openPane, i
       // What the agent can't do here, and why, is a fact of its world too: it's how the user finds out.
       name: 'left-out', version: '1.0.0', api: '^5', title: 'Left out', description: "Know which extensions a thread doesn't have, and why.", required: true,
       setup: (s) => s.agent(defineExtension({ name: 'left-out', sections: [section('left_out', ({ conversationId }) => leftOutPrompt(leftOut(String(conversationId))))] })),
+    },
+    {
+      // Loading an extension on request is how the agent gets what most extensions give: part of what an agent is.
+      name: 'load-extension', version: '1.0.0', api: '^5', title: 'Extensions on request', description: 'Load an extension\'s tools and instructions when the work calls for them.', required: true,
+      setup: (s) => s.agent(defineExtension({
+        name: 'load-extension',
+        tools: [defineTool({
+          name: 'load_extension',
+          description: 'Load an extension listed under extensions_to_load in your instructions: its tools and instructions are yours from your next step, for the rest of this thread.',
+          parameters: obj({ name: str({ minLength: 1, description: 'The extension, by its name in that list: "browser".' }) }),
+          async execute({ name }, api) {
+            const thread = String(api.conversationId)
+            const found = loadable(thread, []).find((e) => e.name === name)
+            if (!found) {
+              const missing = leftOut(thread).find((l) => l.extension === name)
+              if (missing) throw new Error(`This thread doesn't have ${name}: ${missing.why}.`)
+              throw new Error(`There is no extension ${name} to load. Those there are: ${loadable(thread, []).map((e) => e.name).join(', ') || 'none'}.`)
+            }
+            return { output: [{ type: 'text', text: `Loaded ${name}: ${found.tools.join(', ')}.` }], control: { addTools: found.tools } }
+          },
+        })],
+        sections: [section('extensions_to_load', ({ conversationId, agent }) => loadablePrompt(loadable(String(conversationId), agent.tools)))],
+      })),
     },
     {
       name: 'panes', version: '1.0.0', api: '^5', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
