@@ -37,7 +37,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Extension } from '@earendil-works/pi-durable'
 import type { DaemonExtension } from './extension.ts'
 import { RpcError, type Json, type ProfileUiEntry } from '@superego/protocol'
-import { CODE, digestOf, graphOf, profileImport, versionedUrl, versionOf, within } from './module-graph.ts'
+import { CODE, digestOf, graphOf, profileImport, versionedUrl, within } from './module-graph.ts'
 import { projectFolders, trusted } from './project-files.ts'
 import { writeAtomic } from './write-atomic.ts'
 
@@ -148,8 +148,8 @@ export const whoseProfile = (ref: Pick<ProfileRef, 'scope'>, app: string) => ref
 
 /**
  * A daemon half a profile names, and which: `key` is its file at the version loaded (the module's URL, versioned
- * by it and every local file it imports: see module-graph.ts), so two profiles naming the same file (one extending the other, or both listing it) share one set-up of it. `prefix` names
- * its agent parts: `<prefix>/<part>`, the profile whose folder holds the file (else `file:<hash of its path>`).
+ * by it and every local file it imports: see module-graph.ts), so a profile and those extending it share one set-up of
+ * it. `prefix` names its agent parts: `<prefix>/<part>`, the profile whose folder holds the file (`<scope>:<name>`).
  */
 export type ProfileDaemonExtension = { extension: DaemonExtension; key: string; file: string; prefix: string }
 
@@ -165,7 +165,7 @@ export type LoadedProfile = ProfileRef & {
   ui: ProfileUiEntry[]
   /** What its files hash to: a change means reloading it, and (for a project's) allowing it again. */
   hash: string
-  /** What it's made of: its own folder, what it extends, and files it lists from outside them. A change in any means loading it again. */
+  /** What it's made of: its own folder, and those of what it extends. A change in any means loading it again. */
   versions: Record<string, string>
   /** The profile whose `without` it has (`<scope>:<name>`): its own, or the nearest it extends that says one. */
   withoutFrom?: string
@@ -332,13 +332,11 @@ export function relocated(ref: ProfileRef, cwds: string[], roots: UserRoot[]): P
 /**
  * A hash of what a profile runs, what allowing it vouches for: every file in its folder (not node_modules, nor
  * dotfiles: what its code reads as it runs, say), and every file its code can run (module-graph.ts): each module in its
- * folder, hidden ones too, and every local file they import, wherever, dotfiles included. Symlinks are followed. Of a
- * file (one a profile lists from outside its folder), it and the local files it imports (`versionOf`). Packages and
- * aliases aren't in it: its modules can't import them (module-graph.ts's profileImport). Throws for a module whose
+ * folder, hidden ones too, and every local file they import, wherever, dotfiles included. Symlinks are followed.
+ * Packages and aliases aren't in it: its modules can't import them (module-graph.ts's profileImport). Throws for a module whose
  * imports can't be told.
  */
 export async function hashProfile(dir: string): Promise<string> {
-  if (statSync(dir).isFile()) return versionOf(dir)
   const root = real(dir)
   const hash = createHash('sha256')
   const hashed = new Set<string>()
@@ -366,11 +364,8 @@ export async function hashProfile(dir: string): Promise<string> {
   return hash.digest('hex').slice(0, 16)
 }
 
-/**
- * Which project profiles may run here: the hash each was allowed at, and of each file it lists from outside its folder
- * then (that's code it runs too). Kept in the daemon's data dir.
- */
-type Allowed = Record<string, { hash: string; files: Record<string, string> }>
+/** Which project profiles may run here: the hash each was allowed at (hashProfile). Kept in the daemon's data dir. */
+type Allowed = Record<string, { hash: string }>
 export class Allowances {
   #path: string
   #allowed: Allowed | undefined
@@ -380,14 +375,11 @@ export class Allowances {
   /** Every project profile allowed here: its folder, and the hash it was allowed at. */
   async list() { return Object.entries(await this.#load()).map(([dir, { hash }]) => ({ dir, hash })).sort((a, b) => a.dir.localeCompare(b.dir)) }
   async allowed(ref: ProfileRef, hash: string) { return ref.scope !== 'project' || (await this.#of(ref))?.hash === hash }
-  /** Whether `file`, listed from outside the profile's folder, is as it was when the profile was allowed. */
-  async allowedFile(ref: ProfileRef, file: string) { return ref.scope !== 'project' || (await this.#of(ref))?.files[file] === await hashProfile(file) }
-  /** Allow it as it is now: its folder, and the files it lists from outside it (reading its profile.ts to know them). */
+  /** Allow it as it is now: its folder, and every file its code imports (hashProfile). */
   async allow(ref: ProfileRef) {
     const all = await this.#load()
-    const files = Object.fromEntries(await Promise.all((await outsideFiles(ref)).map(async (file) => [file, await hashProfile(file)])))
     const hash = await hashProfile(ref.dir)
-    all[ref.dir] = { hash, files }
+    all[ref.dir] = { hash }
     await writeAtomic(this.#path, JSON.stringify(all, null, 2) + '\n')
     return hash
   }
@@ -492,13 +484,6 @@ export async function listedFiles(ref: ProfileRef, roots: UserRoot[], allowances
   return files
 }
 
-/** The files a profile lists from outside its own folder (a shared extension), resolved. */
-async function outsideFiles(ref: ProfileRef) {
-  // One that doesn't load lists nothing: allowed, it fails to load until fixed (and allowed again, as it changed).
-  const spec = await specOf(ref).catch(() => undefined)
-  return (spec?.extensions ?? []).map((path) => resolve(ref.dir, path)).filter((file) => !within(ref.dir, file) && existsSync(file))
-}
-
 /** Load a profile (and what it extends) fresh from disk; refuses a project's profile that isn't allowed as it is now. */
 export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances: Allowances, keys: ProfileKeys = new Map(), below: ProfileRef[] = []): Promise<LoadedProfile> {
   const hash = await hashProfile(ref.dir)
@@ -540,22 +525,20 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
   // An app's own named by its scope and name: its folder moves with every update.
   const scope = ref.scope === 'app' ? { scope: `app:${ref.name}` } : {}
   const ui: ProfileUiEntry[] = [...base?.ui ?? [], ...(spec.ui ?? []).map((path) => ({ dir: ref.dir, path, ...scope }))]
+  // Its own files only: an extension for several profiles is installed (installed.ts), not listed by each.
+  const prefix = `${ref.scope}:${ref.name}`
   for (const path of spec.extensions ?? []) {
     const file = resolve(ref.dir, path)
-    if (!existsSync(file)) throw new RpcError('not_found', `${path} in profile ${ref.name} doesn't exist`)
-    const outside = !within(ref.dir, file)
-    if (outside && !(await allowances.allowedFile(ref, file))) {
-      throw new RpcError('profile_not_allowed', `The profile ${ref.name} runs ${file}, which changed since it was allowed (or wasn't listed then)`, {
-        hint: `Look it over, then: superego profile allow ${ref.name}`,
+    if (!within(ref.dir, file)) {
+      throw new RpcError('invalid', `${path} in profile ${ref.name} is outside its folder: a profile lists only its own files`, {
+        hint: 'To give every thread an extension, install it: a folder of a profile source\'s extensions/ (or ~/.superego/user-extensions/), with its daemon.ts and ui.tsx.',
       })
     }
-    // A file from outside its folder is part of what it's made of too: a change in it loads the profile again.
-    if (outside) versions[file] = await hashProfile(file)
+    if (!existsSync(file)) throw new RpcError('not_found', `${path} in profile ${ref.name} doesn't exist`)
     const key = fresh(file)
     const module = await load(key) as { default?: Extension | DaemonExtension }
     const extension = module.default
     if (!extension?.name) throw new RpcError('invalid', `${path} in profile ${ref.name} must export default an extension with a name`)
-    const prefix = ownerOf(file, ref, roots)
     // Named once, though listed again (by this profile and the one it extends, say).
     if (typeof (extension as DaemonExtension).setup === 'function') {
       if (!daemon.some((d) => d.key === key)) daemon.push({ extension: extension as DaemonExtension, key, file, prefix })
@@ -588,20 +571,6 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     ...ref, spec: merged, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, hash, versions,
     ...(withoutFrom ? { withoutFrom } : {}),
   }
-}
-
-/**
- * Whose a listed file is, to name its agent parts by, whichever profile lists it: the profile whose folder holds it
- * (this one, or a user profile it shares with), else the file itself. The same file is named the same however the
- * profiles that list it load, and after a restart.
- */
-function ownerOf(file: string, ref: ProfileRef, roots: UserRoot[]) {
-  if (within(ref.dir, file)) return `${ref.scope}:${ref.name}`
-  for (const root of roots) {
-    const name = within(root.dir, file) ? relative(resolve(root.dir), file).split(/[\\/]/)[0] : undefined
-    if (name && existsSync(join(root.dir, name, 'profile.ts'))) return `${root.app ? 'app' : 'user'}:${name}`
-  }
-  return `file:${createHash('sha256').update(file).digest('hex').slice(0, 12)}`
 }
 
 /** Whether `dir` is a profile folder at all: in one of the user's roots, the app's, or a project's `.superego/profiles`. */

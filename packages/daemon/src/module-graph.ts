@@ -152,9 +152,6 @@ export const graphOf = (entries: string[]) => readingJsx(() => graphNow(entries)
  */
 export const packagesOf = (entries: string[]) => readingJsx(() => [...new Set(graphNow(entries).flatMap((file) => importsIn(file).filter((specifier) => !isPath(specifier))))])
 
-/** A module's version: a hash of it and every local file it imports, by path and contents. */
-export const versionOf = (file: string) => readingJsx(() => versionNow(file))
-
 /** A module's URL at its version now, for Node to load: its graph is what Node runs, so no JSX. */
 export const versionedUrl = (file: string) => `${pathToFileURL(file).href}?${VERSION_PARAM}=${versionNow(file)}`
 

@@ -723,52 +723,26 @@ export default defineDaemonExtension({
 })
 `
 
-it("shares a daemon half between profiles that have it: one extending another, or two naming the same file", async () => {
+it("shares a daemon half between a profile and those extending it", async () => {
   write(join(home, 'profiles', 'default'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./vault.ts'] })\n`, 'vault.ts': vault('one') })
   write(join(home, 'profiles', 'work'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extends: 'user:default', prompt: 'Work.' })\n` })
-  write(join(home, 'profiles', 'play'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['../default/vault.ts'] })\n` })
   const { peer, close } = await open()
   const first = await peer.call<ThreadInfo>('thread.start', { cwd: project, prompt: 'hi' })
   const second = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'work', prompt: 'hi' })
-  const third = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'play', prompt: 'hi' })
-  for (const thread of [first, second, third]) await done(peer, thread.id)
+  for (const thread of [first, second]) await done(peer, thread.id)
   expect(await peer.call('action.run', { id: 'vault.answer', params: {} })).toBe('one')
-  // Each has its agent parts.
+  // Each has its agent parts, named for the profile whose folder holds the file.
   for (const thread of [first, second]) expect((await agentOf(peer, thread.id)).extensions).toContain('user:default/notes')
-  // Named for the profile whose folder holds the file, not the one that loaded it first.
-  expect((await agentOf(peer, third.id)).extensions).toContain('user:default/notes')
   // Changed: every profile that has it loads the new version, and they share that.
   write(join(home, 'profiles', 'default'), { 'vault.ts': vault('two') })
   await peer.call('thread.send', { thread: second.id, text: 'again' })
   await done(peer, second.id)
   expect(await peer.call('action.run', { id: 'vault.answer', params: {} })).toBe('two')
   await peer.call('thread.send', { thread: first.id, text: 'again' })
-  await peer.call('thread.send', { thread: third.id, text: 'again' })
-  for (const thread of [first, third]) await done(peer, thread.id)
+  await done(peer, first.id)
   expect(await peer.call('action.run', { id: 'vault.answer', params: {} })).toBe('two')
   expect((await agentOf(peer, second.id)).extensions).toContain('user:default/notes')
   await close()
-})
-
-it("names a shared file's agent parts the same whichever profile loads it first", async () => {
-  write(dir, { 'shared/vault.ts': vault('one') })
-  for (const name of ['a', 'b']) write(join(home, 'profiles', name), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['../../../shared/vault.ts'] })\n` })
-  const notes = async (order: string[]) => {
-    const { peer, close } = await open()
-    const names: string[] = []
-    for (const profile of order) {
-      const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile, prompt: 'hi' })
-      await done(peer, thread.id)
-      names.push(...(await agentOf(peer, thread.id)).extensions.filter((name) => name.endsWith('/notes')))
-    }
-    await close()
-    return names
-  }
-  const first = await notes(['a', 'b'])
-  expect(first).toHaveLength(2)
-  expect(first[0]).toMatch(/^file:[0-9a-f]+\/notes$/)
-  expect(first[1]).toBe(first[0])
-  expect(await notes(['b', 'a'])).toEqual(first)
 })
 
 it("transforms the messages of a profile's threads, and of those extending it, but no other's", async () => {
@@ -805,35 +779,11 @@ it("doesn't let a profile's extension take the name of one a window declared", a
   await close()
 })
 
-it('loads a profile again when a file it lists from outside its folder changes', async () => {
+it("refuses an extension listed from outside the profile's folder, saying to install it", async () => {
   write(dir, { 'shared/vault.ts': vault('one') })
   write(join(home, 'profiles', 'default'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['../../../shared/vault.ts'] })\n` })
   const { peer, close } = await open()
-  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, prompt: 'hi' })
-  await done(peer, thread.id)
-  expect(await peer.call('action.run', { id: 'vault.answer', params: {} })).toBe('one')
-  write(dir, { 'shared/vault.ts': vault('two') })
-  await peer.call('thread.send', { thread: thread.id, text: 'again' })
-  await done(peer, thread.id)
-  expect(await peer.call('action.run', { id: 'vault.answer', params: {} })).toBe('two')
-  await close()
-})
-
-it("vouches, in allowing a project's profile, for the files it lists from outside its folder", async () => {
-  write(project, { 'tools/vault.ts': vault('one') })
-  write(join(project, '.superego', 'profiles', 'support'), { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['../../../tools/vault.ts'] })\n` })
-  const { peer, close } = await open()
-  await peer.call('profile.allow', { cwd: project, name: 'support' })
-  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: project, profile: 'support', prompt: 'hi' })
-  await done(peer, thread.id)
-  expect(await peer.call('action.run', { id: 'vault.answer', params: {} })).toBe('one')
-  // Changed since: not run until allowed again.
-  write(project, { 'tools/vault.ts': vault('two') })
-  await expect(peer.call('thread.send', { thread: thread.id, text: 'again' })).rejects.toMatchObject({ kind: 'profile_not_allowed' })
-  await peer.call('profile.allow', { cwd: project, name: 'support' })
-  await peer.call('thread.send', { thread: thread.id, text: 'again' })
-  await done(peer, thread.id)
-  expect(await peer.call('action.run', { id: 'vault.answer', params: {} })).toBe('two')
+  await expect(peer.call('thread.start', { cwd: project, prompt: 'hi' })).rejects.toMatchObject({ message: expect.stringMatching(/is outside its folder/), hint: expect.stringMatching(/install it/) })
   await close()
 })
 

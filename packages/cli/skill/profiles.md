@@ -65,7 +65,7 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | Field | |
 |---|---|
 | `prompt` | the agent's instructions, after its extensions' prompt sections. With `extends`, the two are joined |
-| `extensions` | paths from the profile's folder. Each default-exports an **agent part**, `defineExtension({ name, tools, sections })` ([tools](tools.md)), or a **daemon half**, `defineDaemonExtension({ name, setup(superego) { … } })` ([daemon](daemon.md)) |
+| `extensions` | its own files, as paths within the profile's folder (one for every thread is [installed](#installed-extensions) instead). Each default-exports an **agent part**, `defineExtension({ name, tools, sections })` ([tools](tools.md)), or a **daemon half**, `defineDaemonExtension({ name, setup(superego) { … } })` ([daemon](daemon.md)) |
 | `ui` | window modules ([ui](ui.md)), drawn only in this profile's threads unless it's global. With `extends`, the other's come too, each loaded from its own folder |
 | `panes` | each pane kind its UI registers, with its params, so the agent can open one |
 | `without` | optional extensions (Settings → Extensions, `superego extensions`) its threads go without: the core's `coding-tools` (read, write, edit, bash), `panes` (pane_open) and `agents-md`; bundled ones such as `skills`, `thread-tools` ([thread-tools.md](thread-tools.md)), `agent-ui`, `terminal`, `mcp-servers`. No tools, prompt sections or UI of theirs. Required ones (the sidebar) can't be left out. With `extends`, its own list replaces the other's: `without: []` brings back what that one left out. A thread's agent is told what it goes without and why, so it can tell the user |
