@@ -1,9 +1,10 @@
 // The thread in the window's title bar: where it is and what it's called (renamed in place), its profile's badge, its pin
 // and archive buttons (thread-actions.tsx), and what's said about it at the right (where it runs, extensions' chips, the
-// pane menu).
+// pane menu). A project's conversation is the project ("🧾 Ledger · Question": its icon and name, no profile), and
+// Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, StatusGlyph, StatusWord, Tooltip } from '@superego/ui'
+import { ArchiveIcon, ArrowElbowDownRightIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
@@ -14,7 +15,10 @@ import { ProfileBadge } from './profile-card.tsx'
 import { startRename, stopRename, useRenaming } from './rename.ts'
 import { isPinned } from './pins.ts'
 import { useShortcut } from './keys.ts'
-import { useProjects } from './state.tsx'
+import { useAllProjects, useProjects } from './state.tsx'
+import { ProjectIcon } from './project-icon.tsx'
+import { conversationOf } from './sidebar/conversation.ts'
+import { isSuperego } from './sidebar/superego.ts'
 import { Contained } from './contained.tsx'
 import { OverflowBox, OverflowRow, PRIORITY, ShownText, useOverflow } from './overflow.tsx'
 import type { ViewProps } from './extension-api.ts'
@@ -24,33 +28,48 @@ import type { Registry } from './registry.tsx'
  * Where you are, in the window's title bar: the thread's project (and machine, where it isn't this one), then its mark,
  * title and what it's doing in a word (Working, Question, Failed: not Done, which you're looking at), its profile's
  * badge, and buttons to rename it (or the name being edited), to pin it and to archive it (not an extension's own hidden
- * thread, which that extension looks after), or, archived, to bring it back.
+ * thread, which that extension looks after), or, archived, to bring it back. A project's conversation is named as its
+ * project (its icon and name; its own title, which its row shows under the name, a tooltip), with no profile badge: it's
+ * the project you talk to. Superego's own conversation is Superego, its mark before it.
  */
 export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const editing = useRenaming() === `${machine.id}/${thread.id}`
   const pinned = isPinned(useProjects().pins, { machine: machine.id, thread: thread.id })
+  const conversation = conversationOf(thread, machine.machine?.id, useAllProjects()[machine.id])
+  const superego = isSuperego(thread)
   // A new title (or the field for one) asks for room again: squeezed, its box may not change size with it.
   const overflow = useOverflow()
-  useLayoutEffect(() => overflow?.dirty(), [overflow, thread.id, thread.title, editing])
+  useLayoutEffect(() => overflow?.dirty(), [overflow, thread.id, thread.title, editing, conversation?.name])
+  const where = machine.id !== 'local' && <><MachineName machine={machine} /><span className="titlebar__dot">·</span></>
+  const name = conversation ? conversation.name : thread.title.replace(/\.$/, '')
   return (
     <span className="titlebar__crumb">
       <span className="titlebar__seg titlebar__title">
-        <Tooltip kind="detail" side="bottom" content={`${thread.project.name}\n${thread.cwd}`}>
-          <span className="titlebar__project">
-            {machine.id !== 'local' && <><MachineName machine={machine} /><span className="titlebar__dot">·</span></>}
-            {thread.project.name}
-          </span>
-        </Tooltip>
+        {conversation || superego
+          ? where && <span className="titlebar__project">{where}</span>
+          : (
+            <Tooltip kind="detail" side="bottom" content={`${thread.project.name}\n${thread.cwd}`}>
+              <span className="titlebar__project">{where}{thread.project.name}</span>
+            </Tooltip>
+          )}
         {/* The thread itself: its status and its name, closer to each other than to the rest. */}
         <span className="titlebar__name">
+          {conversation && <span className="titlebar__icon"><ProjectIcon machine={machine.id} project={conversation} size={15} /></span>}
+          {superego && <span className="titlebar__icon titlebar__icon--superego"><SuperegoMark className="psb-superego__mark" /></span>}
           <StatusGlyph status={thread.status} quiet={thread.quiet} />
           {editing ? <TitleField machine={machine} thread={thread} />
-            : <span className="thread__title" title={thread.title} onDoubleClick={() => startRename(machine.id, thread.id)}>{thread.title.replace(/\.$/, '')}</span>}
+            : conversation
+              ? (
+                <Tooltip kind="detail" side="bottom" content={`${thread.title}\n${thread.cwd}`}>
+                  <span className="thread__title" data-title={thread.title} onDoubleClick={() => startRename(machine.id, thread.id)}>{name}</span>
+                </Tooltip>
+              )
+              : <span className="thread__title" title={thread.title} onDoubleClick={() => startRename(machine.id, thread.id)}>{name}</span>}
         </span>
         {!editing && (
           <>
             {thread.status.state !== 'done' && <StatusWord status={thread.status} quiet={thread.quiet} className="titlebar__word" />}
-            {thread.profile && (
+            {thread.profile && !conversation && (
               <OverflowBox id="profile" priority={PRIORITY.profile} row={<OverflowRow icon={IdentificationBadgeIcon}>Profile: {thread.profile.name}</OverflowRow>}>
                 <ProfileBadge machine={machine} thread={{ ...thread, profile: thread.profile }} />
               </OverflowBox>

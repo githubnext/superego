@@ -66,7 +66,8 @@ machine    this computer, or one reached over ssh
 
 Panes sit beside the thread, as columns or stacked as tabs (Settings → Appearance → Panes, or `⌘⇧\`). They're kept
 with the thread, so every client shows the same ones; the agent opens them too (`pane_open`). Maximize one with its
-tab's button, a double click on its title or `⌘⇧↩`; `Esc` restores it.
+tab's button, a double click on its title or `⌘⇧↩`; `Esc` restores it. Each thread remembers its own: back on a
+thread left maximized, it still is.
 
 Beside its panes the thread keeps its reading width (narrower only when the window is); one pane fills the rest, and
 several share it, the row scrolling once they'd be too narrow. Drag the gap after a column to resize it, or the last

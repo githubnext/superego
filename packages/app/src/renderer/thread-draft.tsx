@@ -27,6 +27,7 @@ import { StartChips, useStartHow, type StartHow } from './start-how.tsx'
 import { useRegistry } from './registry.tsx'
 import { NoModel } from './Setup.tsx'
 import { shortPath } from './short-path.ts'
+import { conversationOn } from './sidebar/conversation.ts'
 import { draftMachines, MachineMenu, type MachineChoice } from './machine-pick.tsx'
 import { useAllProjects, useAllThreads, useDraft, useMachines } from './state.tsx'
 
@@ -92,20 +93,20 @@ function carry(from: ThreadDraft, to: ThreadDraft, { text, files, picks }: { tex
   keepFiles(was, [])
 }
 
-/** The profile a project's lead runs on. */
-const LEAD_PROFILE = 'lead'
-
 /**
- * The live lead a lead draft has been overtaken by: its machine's project of the draft's folder names a lead there that
- * the window lists (started from another window, the CLI, or this draft left before its thread was listed). Starting
- * the draft then would start a second lead.
+ * The live conversation a project's empty conversation (`leadDraft`: in its folder, on its conversation profile, named
+ * after it) has been overtaken by: its machine's project of the draft's folder names one there that the window lists
+ * (started from another window, the CLI, or this draft left before its thread was listed). Starting the draft then
+ * would start a second. A draft that isn't the project's conversation (another profile, another title) is a thread
+ * like any.
  */
 export function leadSince(draft: ThreadDraft, daemon: string | undefined, projects: readonly Project[] | undefined, threads: readonly ThreadInfo[] | undefined): { project: Project; thread: ThreadInfo } | undefined {
-  if (draft.profile !== LEAD_PROFILE || !draft.cwd || !daemon) return undefined
+  if (!draft.cwd || !daemon) return undefined
   const project = projects?.find((p) => p.paths.includes(draft.cwd!))
-  const named = project?.conversations?.[daemon]
-  const thread = typeof named === 'string' ? threads?.find((t) => t.id === named) : undefined
-  return project && thread ? { project, thread } : undefined
+  if (!project || draft.profile !== project.conversationProfile || draft.title !== project.name) return undefined
+  const named = conversationOn(project, daemon)
+  const thread = named ? threads?.find((t) => t.id === named) : undefined
+  return thread ? { project, thread } : undefined
 }
 
 /** What a draft starts with until another's picked: its own. */
@@ -166,7 +167,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   if (since) {
     return (
       <div className="thread-draft thread-draft--since">
-        <p className="thread-draft__since">{since.project.name} has a lead on {machine.label}</p>
+        <p className="thread-draft__since">{since.project.name}’s conversation on {machine.label} has started</p>
         <div className="thread-draft__since-actions">
           <Button variant="primary" onClick={() => started({ machine: machine.id, thread: since.thread.id })}>Open</Button>
           {where(machine)}

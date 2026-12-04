@@ -6,6 +6,7 @@ import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego
 import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, useSelection, type SlotProps } from '@superego/app/ui'
 import { superegoAgent } from '../src/daemon.ts'
 import agentUi from '../src/ui.tsx'
+import { BRIEFING_ASK } from '../src/briefing.tsx'
 import { ONBOARDED, type SettingsSnapshot } from '@superego/protocol'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
@@ -136,4 +137,19 @@ it('starts a thread of its own with ⌘⏎ from Ask, leaving the agent its conve
   await ui.until(() => Boolean($('.thread__title')) && !$('.superego-agent-modes'), 'the new thread shown')
   const threads = await daemon.call<{ title: string }[]>('thread.list', {})
   expect(threads).toHaveLength(1)
+})
+
+it('asks the agent for a briefing from Home, empty or talking, answered in its conversation', async () => {
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent()] })
+  await daemon.call('settings.set', { key: ONBOARDED, value: true })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
+  await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
+  $('.psb-superego')!.click()
+  await ui.until(() => Boolean($('.thread .home')) && Boolean($('.superego-agent-modes .superego-agent-brief')), 'Home, with Give me a briefing')
+  expect($('.superego-agent-brief')!.textContent).toBe('Give me a briefing')
+  $('.superego-agent-brief')!.click()
+  await ui.until(() => $$('.msg--user').some((m) => m.textContent?.includes(BRIEFING_ASK)), "the ask, as the user's")
+  await ui.until(() => Boolean($('.thread .home-strip')) || !$('.thread .home'), 'talking now')
+  // Still there once talking.
+  expect($('.superego-agent-modes .superego-agent-brief')).not.toBeNull()
 })

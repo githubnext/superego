@@ -19,7 +19,7 @@
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
 // `phone-end` (on a phone, paired by Web access, workbox there too: the drawer, Superego's lead open, its leads' lanes under them, then scrolled to its end;
-// each thread's line checked to be one line, 44 high), and `superego` (its row pressed: its conversation, the row lit).
+// each thread's line checked to be one line, 32 high, as the desktop's a touch bigger), `superego` (its row pressed: its conversation, the row lit), and `superego-threads` (its threads unfolded over it).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
@@ -143,7 +143,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
 
   // Ledger opened: its lead, the board beside, its earlier threads under it.
   await run(`document.querySelector('.psb [data-project="${projects.ledger.id}"]').click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(PLAN)}`, 'the lead shown')
+  await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Ledger' && document.querySelector('.app__titlebar .thread__title')?.dataset.title === ${JSON.stringify(PLAN)}`, 'the lead shown, titled as its project')
   await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should the site live?') && b.includes('Publish with') })()`, 'the board beside, filled in', 60_000)
   await until(`document.querySelectorAll('.psb-other:not(.psb-lane)').length === 2`, "Ledger's other threads under it")
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')
@@ -262,7 +262,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await until(`${wbLead}?.getAttribute('aria-expanded') === 'true'`, "workbox's lanes unfolded")
   // Ledger and Superego folded by their carets: their rows and words alone, Superego's lead (shown) kept in sight.
   for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
-  await until(`document.querySelectorAll('.psb-row.is-folded').length === 2 && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 1`, 'two projects folded')
+  await until(`document.querySelectorAll('.psb-project .psb-row.is-folded').length === 2 && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 1`, 'two projects folded')
   await run(`document.activeElement?.blur()`)
   await t.settled()
   for (const theme of ['light', 'dark']) {
@@ -270,7 +270,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.shot(`folded-${theme}`, sidebar)
   }
   for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
-  await until(`document.querySelectorAll('.psb-row.is-folded').length === 0`, 'unfolded')
+  await until(`document.querySelectorAll('.psb-project .psb-row.is-folded').length === 0`, 'unfolded')
   // Garden planner pinned (yours, every window's): first, a pin after its name.
   const pinProjects = (ids) => run(`window.superego.call('app', 'app.settings.set', { key: 'projects.pins', value: ${JSON.stringify(ids)} })`)
   await pinProjects([projects.garden.id])
@@ -308,7 +308,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
 
   // On a phone (the web build, paired by Web access; workbox made up in its page too): the drawer on Projects,
   // Superego's lead here open (tapped there, the drawer opened again: a line per machine's lead, each with its lanes
-  // under it), then scrolled to its end. Each thread's line one line, its time at its end after its title, 44 high.
+  // under it), then scrolled to its end. Each thread's line one line, its time at its end after its title, 32 high (the desktop sidebar, a touch bigger).
   // workbox there too, made up in the page as the window makes it up: its entry in the machines this computer's daemon
   // lists, and what's asked of it there (relayed) answered in the page.
   const { p, phone, both } = await openPhone(t, { script: `(() => {
@@ -355,8 +355,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     const title = li.querySelector('.psb-other__title').getBoundingClientRect(), end = li.querySelector('.superego-list-item__trailing')?.getBoundingClientRect()
     return { text: li.textContent, height: Math.round(li.getBoundingClientRect().height), oneLine: !end || Math.abs((title.top + title.bottom) - (end.top + end.bottom)) < 4, apart: !end || end.left >= title.right }
   })`)
-  const off = lines.filter((line) => line.height !== 44 || !line.oneLine || !line.apart)
-  if (off.length) t.fail(`the phone's thread lines, not each one line 44 high, its time after its title: ${JSON.stringify(off)}`)
+  const off = lines.filter((line) => line.height !== 32 || !line.oneLine || !line.apart)
+  if (off.length) t.fail(`the phone's thread lines, not each one line 32 high, its time after its title: ${JSON.stringify(off)}`)
   phone.destroy()
   await run(`window.superego.call('local', 'settings.set', { key: 'web.access', value: 'off' })`)
 
@@ -367,6 +367,13 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await run(`document.activeElement?.blur()`)
   await t.settled()
   await t.both('superego')
+  // Its caret: its threads unfolded over it, the most recent first.
+  await run(`document.querySelector('.psb-superego .psb-caret').click()`)
+  await until(`document.querySelectorAll('.psb-foot__threads .psb-other').length === 3`, "Superego's threads unfolded")
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`superego-threads-${theme}`, sidebar)
+  }
   // Settings from the foot: beside the sidebar, its row lit.
   await run(`document.querySelector('.app__settings').click()`)
   await until(`Boolean(document.querySelector('.settings--pane')) && document.querySelector('.app__settings')?.classList.contains('is-selected')`, 'Settings beside the sidebar')

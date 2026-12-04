@@ -179,11 +179,11 @@ it("says a project whose leads are all on machines offline is there, not new", (
   ]
   const [row] = projectRows(sources, undefined, 'created').rows
   expect(row!.offline).toBe(false)
-  expect(rowWord(row!, () => undefined)).toEqual({ tone: 'none', text: 'workbox · offline' })
+  expect(rowWord(row!)).toEqual({ tone: 'none', text: 'workbox · offline' })
   // Back online: its lead's word; no lead anywhere: new.
   const back = projectRows([sources[0]!, { ...sources[1]!, machine: box }], undefined, 'created').rows[0]!
-  expect(rowWord(back, () => undefined)).toEqual({ tone: 'idle', text: '' })
-  expect(rowWord(projectRows([{ ...sources[0]!, projects: [project('site', 'Site', 1)] }], undefined, 'created').rows[0]!, () => undefined)).toEqual({ tone: 'none', text: 'Not started' })
+  expect(rowWord(back)).toEqual({ tone: 'idle', text: '' })
+  expect(rowWord(projectRows([{ ...sources[0]!, projects: [project('site', 'Site', 1)] }], undefined, 'created').rows[0]!)).toEqual({ tone: 'none', text: 'Not started' })
 })
 
 it('offers the folders threads outside any project ran in, newest first, once each', () => {
@@ -198,45 +198,52 @@ it('offers the folders threads outside any project ran in, newest first, once ea
 
 const at = (thread: ThreadInfo, machine = 'local'): At => ({ machine, thread })
 
-it("says what a project's row says: its unread and its board, else what its leads and lanes do", () => {
-  const leadThread = (state: Status['state']) => at(t('l', { status: status(state) }))
-  const word = (lead: At | undefined, rest: ThreadInfo[] = [], boards: Parameters<typeof wordOf>[1] = [], shown?: { machine: string; thread: string }) =>
-    wordOf({ leads: lead ? [lead] : [], threads: [...(lead ? [lead] : []), ...rest.map((r) => at(r))] }, boards, shown).text
+it("says what a project's row says: its unread and what waits on you, else what its leads and lanes do", () => {
+  const leadThread = (state: Status['state'], waiting?: unknown) => at(t('l', { status: status(state), ...(waiting === undefined ? {} : { facts: { waiting: waiting as never } }) }))
+  const word = (lead: At | undefined, rest: ThreadInfo[] = [], shown?: { machine: string; thread: string }) =>
+    wordOf({ leads: lead ? [lead] : [], threads: [...(lead ? [lead] : []), ...rest.map((r) => at(r))] }, shown).text
   // A lane is quiet: its lead hears how it ends.
   const lane = (state: Status['state'], id = 'lane') => t(id, { parent: 'l', quiet: true, status: status(state) })
-  expect(wordOf({ leads: [], threads: [] }, [])).toEqual({ tone: 'none', text: 'Not started' })
-  // Needs you: the lead asks or failed, a lane asks, the board has an open decision or a stall.
+  expect(wordOf({ leads: [], threads: [] })).toEqual({ tone: 'none', text: 'Not started' })
+  // Needs you: the lead asks or failed, a lane asks, something waits on you in a thread (facts.waiting).
   expect(word(leadThread('blocked'))).toBe('needs you')
   expect(word(leadThread('error'))).toBe('needs you')
   expect(word(leadThread('idle'), [lane('blocked')])).toBe('needs you')
-  expect(word(leadThread('idle'), [], [{ decisions: [{ answer: 'yes' }, {}] }])).toBe('needs you')
-  expect(word(leadThread('idle'), [], [{ stalled: { x: {} } }])).toBe('needs you')
-  expect(word(leadThread('idle'), [], [{ decisions: [{ answer: 'yes' }] }])).toBe('')
+  expect(word(leadThread('idle', 2))).toBe('needs you')
+  expect(word(leadThread('idle'), [t('lane', { parent: 'l', quiet: true, status: status('idle'), facts: { waiting: 1 } })])).toBe('needs you')
+  // Seen, what waits is still waiting.
+  expect(word(leadThread('idle', 1), [], { machine: 'local', thread: 'l' })).toBe('needs you')
+  // Nothing waiting, or what isn't a count: quiet.
+  expect(word(leadThread('idle', 0))).toBe('')
+  expect(word(leadThread('idle', 'yes'))).toBe('')
   // Has news: the lead finished, or a side thread did, unseen; before lanes at work.
   expect(word(leadThread('done'))).toBe('unread')
   expect(word(leadThread('idle'), [t('side', { status: status('done') })])).toBe('unread')
   expect(word(leadThread('idle'), [t('side', { status: status('error') })])).toBe('needs you')
   expect(word(leadThread('done'), [lane('working')])).toBe('unread')
   // Seen (the one shown), it's not news.
-  expect(word(leadThread('done'), [], [], { machine: 'local', thread: 'l' })).toBe('')
+  expect(word(leadThread('done'), [], { machine: 'local', thread: 'l' })).toBe('')
   // A side thread unread in a project not started says so over "Not started".
-  expect(wordOf({ leads: [], threads: [at(t('side', { status: status('done') }))] }, []).text).toBe('unread')
+  expect(wordOf({ leads: [], threads: [at(t('side', { status: status('done') }))] }).text).toBe('unread')
   // At work: lanes, then the lead.
   expect(word(leadThread('idle'), [lane('working', 'a'), lane('working', 'b'), lane('working', 'c')])).toBe('3 lanes working')
   expect(word(leadThread('idle'), [lane('working')])).toBe('1 lane working')
   expect(word(leadThread('working'))).toBe('working')
   expect(word(leadThread('idle'))).toBe('')
   // Across leads: the most pressing.
-  expect(wordOf({ leads: [at(t('l')), at(t('l2', { status: status('blocked') }), 'box')], threads: [at(t('l')), at(t('l2', { status: status('blocked') }), 'box')] }, []).text).toBe('needs you')
+  expect(wordOf({ leads: [at(t('l')), at(t('l2', { status: status('blocked') }), 'box')], threads: [at(t('l')), at(t('l2', { status: status('blocked') }), 'box')] }).text).toBe('needs you')
 })
 
 it("doesn't say needs you for a quiet lane's failure, which is its lead's to report", () => {
   const lead = at(t('l', { status: status('idle') }))
   const failed = at(t('lane', { parent: 'l', quiet: true, status: status('error') }))
-  expect(wordOf({ leads: [lead], threads: [lead, failed] }, [null])).toEqual({ tone: 'idle', text: '' })
+  expect(wordOf({ leads: [lead], threads: [lead, failed] })).toEqual({ tone: 'idle', text: '' })
   // The lead heard and reported: its answer is the news.
   const told = at(t('l', { status: status('done') }))
-  expect(wordOf({ leads: [told], threads: [told, failed] }, [null])).toEqual({ tone: 'done', text: 'unread' })
+  expect(wordOf({ leads: [told], threads: [told, failed] })).toEqual({ tone: 'done', text: 'unread' })
+  // The lead quiet, but counting the failure as waiting on you: it needs you.
+  const counted = at(t('l', { status: status('idle'), facts: { waiting: 1 } }))
+  expect(wordOf({ leads: [counted], threads: [counted, failed] })).toEqual({ tone: 'blocked', text: 'needs you' })
 })
 
 it('counts the threads outside projects and their unread, marked as the most pressing one', () => {
@@ -464,7 +471,7 @@ it("nests a lead's lanes on another machine (parentAt) under it, that machine's 
   expect(row!.children.get('box/box-lead')?.map(keyOfAt)).toEqual(['box/mac-lead'])
   expect(drawn(under(row!, new Set(), undefined))).toEqual(['lead:mac-lead 0', 'far-lane 1', 'far-sub 2', 'mac-lane 1', 'lead:box-lead 0', 'mac-lead 1', 'stranger 0'])
   // Its lanes working count for its lead, on its line and the row.
-  expect(rowWord(row!, () => undefined)).toEqual({ tone: 'working', text: '1 lane working' })
+  expect(rowWord(row!)).toEqual({ tone: 'working', text: '1 lane working' })
   // Stepped through where they show; folded under the lead, out of sight but the one shown.
   const steps = (selection?: { machine: string; thread: string }, folded: ReadonlySet<string> = new Set()) =>
     sidebarSteps(rows(selection), selection, folded).threads.map((s) => `${s.machine}/${s.thread}`)
@@ -533,8 +540,8 @@ it("keeps a project led here on one machine though its lead's lanes run on anoth
   expect([several(row), row.running.map((m) => m.id), seatOf(row)?.id]).toEqual([false, ['local'], 'local'])
   expect(drawn(under(row, new Set(), undefined))).toEqual(['far-lane 0'])
   // Its question is the row's: needs you. Seen (shown), it isn't.
-  expect(rowWord(row, () => undefined).text).toBe('needs you')
-  expect(rowWord(row, () => undefined, { machine: 'box', thread: 'far-lane' }).text).toBe('')
+  expect(rowWord(row).text).toBe('needs you')
+  expect(rowWord(row, { machine: 'box', thread: 'far-lane' }).text).toBe('')
   // workbox offline: its lane kept under the lead as last heard, not a step.
   const away = projectRows([sources[0]!, { ...sources[1]!, machine: { ...box, state: 'disconnected' } }], undefined, 'created').rows[0]!
   expect(drawn(under(away, new Set(), undefined))).toEqual(['far-lane 0'])

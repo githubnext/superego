@@ -14,7 +14,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow as row } from './harness.mjs'
 
 const URL = (n) => `https://github.com/acme/ledger/pull/${n}`
 /** The threads, oldest first, each with the pull request attached to it by hand (the last opens its own). */
@@ -41,7 +41,6 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.call('action.run', { id: 'github.attach', params: { thread: ids[title], url: URL(number) } })
   }
   ids[MAIN] = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: MAIN, prompt: OPENS })}).then((t) => t.id)`)
-  const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row(MAIN)})`, 'the threads listed')
   await run(`${row(MAIN)}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(MAIN)}`, 'the thread shown')
@@ -59,7 +58,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`github-notices-${theme}`, thread)
   }
-  await until(`document.querySelectorAll('.threads-project .github-mark').length === ${THREADS.length}`, 'a mark on every row but the closed one', 30_000)
+  await until(`document.querySelectorAll('.app__sidebar .github-mark').length === ${THREADS.length}`, 'a mark on every row but the closed one', 30_000)
 
   // The window: the pane beside the thread.
   await t.call('pane.open', { thread: ids[MAIN], kind: 'pull-request', params: { url: URL(418) } })

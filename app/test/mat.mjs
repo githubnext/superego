@@ -7,18 +7,22 @@
 // room, 640 to 760) and the mat where a pane would open. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow as row } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 const PR = 'https://github.com/acme/ledger/pull/420'
 
+// The window's widths: a row of 1312 beside the sidebar (the thread at its text column, the mat the rest), and one too
+// narrow for the mat with the sidebar shown but not without it.
+const WIDE = 1552
+const NARROW = 1232
+
 await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1600, 900)
+  await t.resize(WIDE, 900)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const scratch = join(process.env.SUPEREGO_HOME, 'scratch')
   mkdirSync(scratch, { recursive: true })
-  const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
   const show = async (title) => {
     await until(`Boolean(${row(title)})`, `${title} listed`)
     await run(`${row(title)}.click()`)
@@ -37,7 +41,7 @@ await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   await t.emulateFocus()
   await until(`${lead} === 'Changes' && /\\d+ files?/.test(document.querySelector('.pane-mat__detail')?.textContent ?? '')`, 'its changes leading, counted', 30_000)
   const beside = await widths()
-  console.log('mat: beside the mat at 1600 wide:', JSON.stringify(beside))
+  console.log(`mat: beside the mat at ${WIDE} wide:`, JSON.stringify(beside))
   // A row of 1312: the thread its text column (half the room is less), the mat the rest of the row.
   if (beside.thread !== 640) t.fail(`the thread is ${beside.thread} wide beside the mat, not as beside a pane (640)`)
   if (beside.mat !== 656) t.fail(`the mat is ${beside.mat} wide, not the rest of the row (656)`)
@@ -65,21 +69,21 @@ await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.pane-mat')) && !document.querySelector('.pane-mat__on')`, 'the mat bare past the pane at 2560')
   console.log('mat: past a pane at 2560 wide:', JSON.stringify(await run(`({ columns: [...document.querySelectorAll('.panes > [data-column]')].map((c) => c.offsetWidth), mat: document.querySelector('.pane-mat').offsetWidth })`)))
   await t.both('mat-past-pane')
-  await t.resize(1600, 900)
+  await t.resize(WIDE, 900)
   const [pane] = (await t.call('thread.list')).find((x) => x.id === id).panes
   await t.call('pane.close', { thread: id, pane: pane.id })
   await until(`Boolean(document.querySelector('.pane-mat__on'))`, 'the mat back once the pane closed')
 
   // Too narrow for a pane past the thread: it fills the window, as without the mat; the sidebar hidden, room again.
-  await t.resize(1280, 900)
-  await until(`!document.querySelector('.pane-mat')`, 'no mat at 1280 with the sidebar')
+  await t.resize(NARROW, 900)
+  await until(`!document.querySelector('.pane-mat')`, `no mat at ${NARROW} with the sidebar`)
   await t.both('mat-narrow')
   t.key('/')
   await until(`Boolean(document.querySelector('.pane-mat'))`, 'the mat back with the sidebar hidden')
   await t.both('mat-nosidebar')
   t.key('/')
   await until(`!document.querySelector('.pane-mat')`, 'the sidebar shown again')
-  await t.resize(1600, 900)
+  await t.resize(WIDE, 900)
 
   // A thread with nothing of its own: the bare mat; the ask puts its words in the composer, unsent.
   await t.call('thread.start', { cwd: scratch, title: 'Sketch the onboarding' })
@@ -95,9 +99,14 @@ await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   await t.both('mat-corner')
   await t.click('.pane-mat__hide')
   await until(`!document.querySelector('.pane-mat') && document.querySelector('.pane-mat-notice')?.textContent.includes('Mat hidden')`, 'hidden, and said')
-  await t.both('mat-hidden')
+  // Undone within the notice's few seconds, from another thread (the shots after, which take longer on a busy machine).
   await show('Fix the date parsing')
   await until(`!document.querySelector('.pane-mat')`, 'hidden in another thread too')
   await t.click('.pane-mat-notice button')
   await until(`Boolean(document.querySelector('.pane-mat'))`, 'back with Undo')
+  // Hidden again for its shots: the notice over the thread's foot.
+  await t.hover('.pane-mat__corner')
+  await t.click('.pane-mat__hide')
+  await until(`!document.querySelector('.pane-mat') && document.querySelector('.pane-mat-notice')?.textContent.includes('Mat hidden')`, 'hidden again, and said')
+  await t.both('mat-hidden')
 })

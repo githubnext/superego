@@ -6,7 +6,7 @@
 // on what to ask it for, and where it is. Its page is Home: while its conversation is empty, the briefing (what needs
 // you, pull requests, what runs next) leads it; once you're talking, a strip of chips does, each opening its rows. A
 // row's button (Fix, Commit…) puts the ask in its composer. The composer asks Superego, or starts a thread of its own
-// (New thread, or ⌘⏎ while the agent isn't busy).
+// (New thread, or ⌘⏎ while the agent isn't busy); at its right, Give me a briefing asks it for one (briefing.tsx).
 import {
   Chip, defineAction, defineUiExtension, factsOf, has, HomeBriefing, mentionRef, useApp, useComposer, useComposerClaim, useDispatch, useMachines,
   useStartThread, type HomeAsk, type SlotProps, type Store, type ViewProps,
@@ -18,6 +18,7 @@ import { BroomIcon, Button, IconButton, PlugsConnectedIcon, SegmentedControl, Se
 import type { MachineEntry } from '@superego/app/ui'
 import './styles.css'
 import { about, ASK, CLEAR, OPEN, outsideBlocks } from './shared.ts'
+import { BriefingButton } from './briefing.tsx'
 
 const isAgent = (thread: ThreadInfo | undefined) => thread !== undefined && factsOf<true>(thread, about) === true
 /** The machines whose agent the window can open now. */
@@ -191,6 +192,7 @@ function Modes({ machine, thread, asked, mode }: SlotProps['composer.above'] & {
       <SegmentedControl<Mode> label="What the composer does" value={chosen} onChange={(next) => mode.set(next)}
         options={[{ value: 'ask', label: `Ask ${name}` }, { value: 'new', label: 'New thread' }]} />
       <span className="superego-agent-modes__hint">{chosen === 'ask' ? `${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}⏎ starts a new thread instead` : starting.where ? `in ${starting.where}` : ''}</span>
+      <BriefingButton machine={machine} onFailed={setFailed} />
       {failed && <span className="superego-agent-modes__failed superego-selectable" role="alert">{failed}</span>}
     </div>
   )

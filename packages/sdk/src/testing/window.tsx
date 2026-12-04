@@ -143,7 +143,7 @@ const CURRENT: string[] = [...RELEASED.features]
  *   expect(machine.calls).toContainEqual({ method: 'action.run', params: { id: 'builds.cancel', params: { id: 'b1' } } })
  *   machine.setValue('builds.queue', [{ id: 'b1', state: 'cancelled' }], 't1')
  */
-export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { calls: { method: string; params: any }[]; setValue(key: string, value: Json, scope?: string): void } {
+export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { calls: { method: string; params: any }[]; setValue(key: string, value: Json, scope?: string): void; setThreads(threads: ThreadInfo[]): void } {
   const id = options.id ?? 'local'
   // A name alone takes its version from the window it's mounted in (see `mountUi`).
   const extensions = (options.extensions ?? []).map((e): ExtensionManifest => typeof e === 'string' ? { name: e } : e)
@@ -153,6 +153,9 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { c
   const listeners = new Set<(method: string, params: unknown) => void>()
   const calls: { method: string; params: any }[] = []
   let subs = 0
+  // The threads it lists (`setThreads` changes them), and who watches them (not the hidden ones').
+  let threads = options.threads ?? []
+  const threadWatches = new Set<string>()
   const partOf = (key: string, scope?: string): Json => {
     const value = values.has(key) ? values.get(key)! : null
     if (scope === undefined) return value
@@ -174,9 +177,13 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { c
         watches.set(sub, { key: params.key, ...(scope !== undefined ? { scope } : {}), last: JSON.stringify(value) })
         return { sub, value }
       }
-      if (method === 'unwatch') { watches.delete(params.sub); return null }
-      if (method === 'threads.watch') return { sub: `t${++subs}`, value: params.hidden ? options.hidden ?? [] : options.threads ?? [] }
-      if (method === 'thread.list') return params.archived ? options.archived ?? [] : options.threads ?? []
+      if (method === 'unwatch') { watches.delete(params.sub); threadWatches.delete(params.sub); return null }
+      if (method === 'threads.watch') {
+        const sub = `t${++subs}`
+        if (!params.hidden) threadWatches.add(sub)
+        return { sub, value: params.hidden ? options.hidden ?? [] : threads }
+      }
+      if (method === 'thread.list') return params.archived ? options.archived ?? [] : threads
       if (method === 'thread.archived' && features.includes('thread-archived')) {
         const away = [...options.archived ?? []].sort((a, b) => (b.archivedAt ?? b.activeAt) - (a.archivedAt ?? a.activeAt))
         return { threads: away.slice(0, params.limit ?? away.length), total: away.length }
@@ -203,6 +210,11 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { c
         watch.last = json
         tell('value.changed', { sub, key, value: part })
       }
+    },
+    /** Change the threads it lists, and tell their watchers. */
+    setThreads(list: ThreadInfo[]) {
+      threads = list
+      for (const sub of threadWatches) tell('threads.changed', { sub, value: list })
     },
   }
   return machine

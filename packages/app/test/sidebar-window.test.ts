@@ -12,18 +12,19 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
 import { defineAction, defineUiExtension, type SidebarFilter } from '../src/renderer/sdk-ui.ts'
-import { BOARD } from '../src/renderer/sidebar/conversation.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 /** The sidebar, while it shows. */
 const LIST = 'sidebar'
 const shownSidebar = () => $('.app__sidebar .psb') ? LIST : undefined
-const title = () => $('.app__titlebar .titlebar__title')?.textContent ?? ''
+/** The title bar's: the thread shown, a project's conversation by its project's name and then its own title. */
+const title = () => `${$('.app__titlebar .titlebar__title')?.textContent ?? ''}${$('.app__titlebar .thread__title[data-title]')?.dataset.title ? ` (${$('.app__titlebar .thread__title[data-title]')!.dataset.title})` : ''}`
 const row = (id: string) => $(`.psb [data-project="${id}"]`)
 const names = () => $$('.psb-project .psb-row .psb-row__title').map((el) => el.textContent)
 const line = (id: string) => row(id)?.querySelector('.psb-row__line')?.textContent
-const others = () => $$('.psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent ?? el.textContent)
+// The threads' lines among the projects and Pinned (not Superego's, at the foot).
+const others = () => $$('.psb__body .psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent ?? el.textContent)
 const menuItem = (text: string) => $$('.superego-menu .superego-menu__item').find((i) => i.textContent?.includes(text))
 
 let ui: TestWindow | undefined
@@ -48,7 +49,7 @@ const listed = (): ThreadInfo[] => [
 ]
 const machine = (projects: Project[], threadList = listed()) => fakeMachine({
   threads: threadList, features: [...FEATURES],
-  values: { projects: projects as never, [BOARD]: {}, 'project.settings': [{ key: 'tone', title: 'Tone', schema: { type: 'string' } }] as never },
+  values: { projects: projects as never, 'project.settings': [{ key: 'tone', title: 'Tone', schema: { type: 'string' } }] as never },
   methods: {
     'thread.watch': () => new Promise(() => {}),
     'pane.open': () => null,
@@ -105,8 +106,8 @@ it('lists projects in a stable order, each saying what its conversation does', a
   expect($$('.psb-lane .psb-chip')).toHaveLength(0)
   expect($('.psb-superego .psb-row__line')?.textContent).toBe('1 thread')
 
-  // A decision open on the board: it needs you.
-  m.setValue(BOARD, { decisions: [{ id: 'd', question: 'Where?', options: [], about: [], at: now }] }, 'site-lead')
+  // Something waits on you in its conversation (a decision on its board, say): it needs you.
+  m.setThreads(listed().map((th) => th.id === 'site-lead' ? { ...th, facts: { waiting: 1 } } : th))
   await ui!.until(() => row('site')?.querySelector('.psb-word')?.textContent === 'needs you', 'needs you')
 
   // Alphabetical, from the ··· menu.
@@ -121,12 +122,21 @@ it("opens a project's lead with the board beside, its other threads under it; an
   await ui!.until(() => Boolean(row('site')), "Site's row")
   row('site')!.click()
   await ui!.until(() => title().includes('Ship the site'), 'the lead shown')
+  // Its title bar is the project's: its icon and name, not the plan's title, no project crumb and no profile chip.
+  expect($('.app__titlebar .thread__title')?.textContent).toBe('Site')
+  expect($('.app__titlebar .titlebar__icon .project-icon')?.textContent).toBe('🧾')
+  expect($('.app__titlebar .titlebar__project')).toBeNull()
+  expect($('.app__titlebar .thread__profile')).toBeNull()
   await ui!.until(() => m.calls.some((c) => c.method === 'action.run' && c.params.id === 'pane.open'), 'the board opened')
   expect(m.calls.find((c) => c.params?.id === 'pane.open')?.params.params).toEqual({ thread: 'site-lead', kind: 'lead-board' })
   // Every one of its other threads, newest started first, however recently each was active.
   expect(others().filter((o) => o.startsWith('Earlier'))).toEqual(['Earlier 5', 'Earlier 4', 'Earlier 3', 'Earlier 2', 'Earlier 1'])
   $$('.psb-other').find((el) => el.textContent?.includes('Earlier 2'))!.click()
   await ui!.until(() => title().includes('Earlier 2'), 'another thread of it shown')
+  // A thread like any: its project, then its own title.
+  expect($('.app__titlebar .titlebar__project')?.textContent).toBe('site')
+  expect($('.app__titlebar .thread__title')?.textContent).toBe('Earlier 2')
+  expect($('.app__titlebar .titlebar__icon')).toBeNull()
 
   // No lead here: its lead conversation, empty, and nothing started until its first message.
   row('field')!.click()
@@ -232,6 +242,42 @@ it("counts the unread outside projects on Superego's row, marked as the most pre
   expect($('.psb-superego .psb-foot__unread--error .superego-status--error')).toBeTruthy()
 })
 
+/** Superego's threads' lines at the foot, by title. */
+const footLinesShown = () => $$('.psb-foot__threads .psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent)
+
+it("unfolds Superego's threads over its row by its caret, the thread shown kept in sight folded, and how many more", async () => {
+  const strays = Array.from({ length: 30 }, (_, i) => stray(`stray ${i}`, 'idle'))
+  await mount(machine(PROJECTS, [...listed(), ...strays]))
+  // Folded: only the thread shown (Loose) is in sight.
+  await ui!.until(() => footLinesShown().join() === 'Loose', 'the thread shown, folded')
+  expect($('.psb-superego')?.getAttribute('aria-expanded')).toBe('false')
+  $('.psb-superego .psb-caret')!.click()
+  await ui!.until(() => footLinesShown().length > 1, 'unfolded')
+  expect($('.psb-superego')?.getAttribute('aria-expanded')).toBe('true')
+  // What fits of 31, then how many more, All threads having them all.
+  const more = $('.psb-foot__more')!
+  expect(Number(more.textContent!.split(' ')[0])).toBe(31 - footLinesShown().length)
+  expect(more.textContent).toContain('All threads')
+  // A line opens its thread.
+  $$('.psb-foot__threads .psb-other').find((el) => el.textContent?.includes('stray 3'))!.click()
+  await ui!.until(() => title().includes('stray 3'), 'the thread shown')
+  // ← on Superego's row folds them: the one shown stays.
+  $('.psb-superego')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await ui!.until(() => footLinesShown().join() === 'stray 3', 'folded, the one shown kept')
+  // Kept as this window left it.
+  expect(localStorage.getItem('superego.sidebar.superego.open')).toBeNull()
+  $('.psb-superego')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await ui!.until(() => localStorage.getItem('superego.sidebar.superego.open') === 'true', 'kept unfolded')
+})
+
+it("says how many more of Superego's threads All threads has, and opens it", async () => {
+  await mount(machine(PROJECTS, [...listed(), ...Array.from({ length: 40 }, (_, i) => stray(`stray ${i}`, 'idle'))]))
+  await ui!.until(() => Boolean($('.psb-superego .psb-caret')), "Superego's caret")
+  $('.psb-superego .psb-caret')!.click()
+  await ui!.until(() => Boolean($('.psb-foot__all')), 'how many more')
+  $('.psb-foot__all')!.click()
+  await ui!.until(() => Boolean($('.superego-dialog, .navigator')), 'All threads')
+})
 
 it("opens Superego's conversation from its row at the foot, or ⌘0, its row lit while it shows; Settings under it", async () => {
   const m = fakeMachine({
@@ -242,6 +288,9 @@ it("opens Superego's conversation from its row at the foot, or ⌘0, its row lit
   await mount(m, [agent])
   $('.psb-superego')!.click()
   await ui!.until(() => $('.psb-superego')?.classList.contains('is-selected') === true && title().includes('Superego'), "Superego's conversation")
+  // Its title bar: its mark and its name, no project.
+  expect($('.app__titlebar .titlebar__icon .psb-superego__mark')).toBeTruthy()
+  expect($('.app__titlebar .titlebar__project')).toBeNull()
   await ui!.select({ thread: 'loose' })
   await ui!.until(() => !$('.psb-superego')?.classList.contains('is-selected'), 'another shown')
   await ui!.press('mod+0')
@@ -333,7 +382,7 @@ const twoMachines = (more: ThreadInfo[] = []) => {
       inside('notes-side', 'notes', { title: 'Tag the notes' }),
       ...more,
     ],
-    values: { projects: [{ ...site, paths: ['/home/site'] }, { ...tuna, paths: ['/home/tuna'] }, { ...project('notes', 'Notes', 0), paths: ['/home/notes'], conversations: { 'workbox-daemon': 'notes-lead' } }] as never, [BOARD]: {} },
+    values: { projects: [{ ...site, paths: ['/home/site'] }, { ...tuna, paths: ['/home/tuna'] }, { ...project('notes', 'Notes', 0), paths: ['/home/notes'], conversations: { 'workbox-daemon': 'notes-lead' } }] as never },
     methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
   return { here, box }
@@ -447,6 +496,18 @@ it("has one Start conversation (or Open conversation) in a project's right-click
   await ui!.until(() => Boolean(exactItem('Open conversation')), "Tuna's menu")
   exactItem('Open conversation')!.click()
   await ui!.until(() => title().includes('Combo mode'), 'its conversation')
+})
+
+it("starts a new thread in the project from its right-click", async () => {
+  await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  rightClick(row('site')!)
+  await ui!.until(() => Boolean(menuItem('New thread')), "Site's menu")
+  // First in it.
+  expect($$('.psb-row-menu .superego-menu__item')[0]?.textContent).toContain('New thread')
+  menuItem('New thread')!.click()
+  await ui!.until(() => Boolean($('.new-thread')), 'New thread')
+  await ui!.until(() => [...document.querySelectorAll<HTMLInputElement>('.new-thread input')].some((input) => input.value.includes('/dev/site')), 'in its folder')
 })
 
 it('keeps a machine offline listed, muted, and a project only there greyed, in its place', async () => {

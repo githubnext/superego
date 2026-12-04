@@ -31,7 +31,7 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await t.both('providers-add', providers)
   t.key('Escape', [])
 
-  await t.click('.app__rail [aria-label="Threads"]')
+  await t.leaveSettings()
   t.key('n')
   await until(`!!document.querySelector('.new-thread .model-picker__button:not(:disabled)')`, 'the new thread dialog')
   await t.click('.new-thread .model-picker__button')
@@ -41,7 +41,8 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   t.key('Down', [])
   await until(`document.querySelector('.model-picker__item[data-highlighted]')?.textContent.includes('GPT-6.1 Sol')`, 'GPT-6.1 Sol highlighted')
   t.key('d', ['mod'])
-  await until(`document.querySelectorAll('.model-picker__group:nth-child(2) .model-picker__item').length === 3`, 'one unstarred with ⌘D')
+  // Unstarred, it keeps its place until the list opens again (the favourites as it opened), its star off.
+  await until(`Boolean(document.querySelector('.model-picker__item[data-highlighted] .model-picker__star:not(.is-on)'))`, 'one unstarred with ⌘D')
   await t.both('model-menu-unstarred')
   console.log('providers: done')
 })

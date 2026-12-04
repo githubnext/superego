@@ -1,7 +1,7 @@
 // How the app sits on the desktop: the menu bar item, the Dock icon (and, run from source, its image) and the app menu.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, Menu, nativeTheme, type MenuItemConstructorOptions } from 'electron'
+import { app, Menu, nativeTheme, webContents, type MenuItemConstructorOptions } from 'electron'
 import type { AppConfig } from '@superego/protocol'
 import type { SettingsRegistry } from '@superego/settings'
 import { HIDE_DOCK, MENU_BAR } from '../shared/app-settings.ts'
@@ -112,7 +112,17 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
         ...(mac ? [] : [{ type: 'separator' as const }, { label: 'Quit', accelerator: 'CommandOrControl+Q', click: quitKey }]),
       ],
     },
-    { role: 'editMenu' }, { role: 'viewMenu' },
+    { role: 'editMenu' },
+    // View, as Electron's own but for Actual Size, which takes no key: ⌘0 (Ctrl+0) is the window's, Superego's
+    // conversation (`superego.open`), and the menu's would take it first.
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' },
+        { label: 'Actual Size', click: () => webContents.getFocusedWebContents()?.setZoomLevel(0) },
+        { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
+      ],
+    },
     // ⌘W is the window's own (it closes the pane with the focus); closing the window is ⌘⇧W, and the app stays.
     {
       role: 'window',

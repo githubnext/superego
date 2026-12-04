@@ -1,0 +1,49 @@
+// @vitest-environment happy-dom
+// A column maximized (maximized.ts, panes.tsx) is remembered per thread: another thread shown and back, it's maximized
+// again; the other thread's own isn't; restored, it's gone for that thread alone.
+import { createElement as h } from 'react'
+import { afterEach, expect, it } from 'vitest'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
+import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
+
+const mail = defineUiExtension({ name: 'mail', setup: (superego) => { superego.pane('mail', { title: 'Mail', component: () => h('div', { className: 'mail-pane' }, 'Inbox') }) } })
+const machine = () => fakeMachine({
+  threads: [
+    testThread({ id: 'mail', title: 'Mail', cwd: '/work', panes: [{ id: 'm1', kind: 'mail', params: {} }] }),
+    testThread({ id: 'other', title: 'Other', cwd: '/work', panes: [{ id: 'o1', kind: 'mail', params: {} }] }),
+  ],
+  methods: { 'pane.focus': () => ({}) },
+})
+const maximized = () => $('.panes__column.is-maximized')?.dataset.column
+
+it('keeps a thread maximized while another is shown, and restores it for that thread alone', async () => {
+  ui = await mountUi({ window: true, extensions: [mail], machines: [machine()], select: { thread: 'mail' } })
+  await ui.until(() => Boolean($('[data-column="m1"]')), "Mail's pane")
+  await ui.registry.router.dispatch('pane.maximize', { column: 'm1' })
+  await ui.until(() => maximized() === 'm1', 'the pane maximized')
+
+  // Another thread: its own layout, nothing maximized.
+  await ui.select({ thread: 'other' })
+  await ui.until(() => Boolean($('[data-column="o1"]')), "Other's pane")
+  expect(maximized()).toBeUndefined()
+
+  // Back: maximized again.
+  await ui.select({ thread: 'mail' })
+  await ui.until(() => maximized() === 'm1', 'maximized again')
+
+  // Kept across a reload of the window.
+  expect(JSON.parse(localStorage.getItem('superego.pane.maximized.threads') ?? '{}')).toEqual({ 'local/mail': { column: 'm1', panes: ['m1'] } })
+
+  // Restored: gone for Mail.
+  await ui.registry.router.dispatch('pane.maximize', { column: 'm1' })
+  await ui.until(() => maximized() === undefined, 'restored')
+  await ui.select({ thread: 'other' })
+  await ui.select({ thread: 'mail' })
+  await ui.until(() => Boolean($('[data-column="m1"]')), "Mail's pane")
+  expect(maximized()).toBeUndefined()
+})

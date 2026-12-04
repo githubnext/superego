@@ -64,3 +64,17 @@ it('drops state no longer kept from every window as one loads, the rest as it wa
   await load('?window=a')
   expect(Object.keys({ ...localStorage })).toEqual(['superego.window.a.pane.front'])
 })
+
+it("moves the Projects sidebar's state to the core sidebar's keys once, leaving what's there already", async () => {
+  localStorage.setItem('superego.projects-sidebar.sort', '"name"')
+  localStorage.setItem('superego.projects-sidebar.recent', '{"site":{"machine":"local","thread":"t1"}}')
+  localStorage.setItem('superego.window.a.projects-sidebar.folded', '["site"]')
+  localStorage.setItem('superego.window.a.projects-sidebar.focus', '"site"')
+  localStorage.setItem('superego.window.a.sidebar.focus', '"tuna"')
+  const { readLocalState } = await load('?window=a')
+  expect(readLocalState('sidebar.sort', 'created', { shared: true })).toBe('name')
+  expect(readLocalState('sidebar.recent', {}, { shared: true })).toEqual({ site: { machine: 'local', thread: 't1' } })
+  expect(readLocalState('sidebar.folds', [])).toEqual(['site'])
+  expect(readLocalState('sidebar.focus', null)).toBe('tuna')
+  expect(Object.keys({ ...localStorage }).filter((key) => key.includes('projects-sidebar'))).toEqual([])
+})

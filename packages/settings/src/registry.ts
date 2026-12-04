@@ -363,6 +363,22 @@ export class SettingsRegistry {
     this.invalidate()
   }
 
+  /**
+   * Rewrite what's kept, once (a migration: settings retired, or moved to another key): `migrate` gets the values as
+   * they're stored and gives them back changed, or undefined to leave them. Saved as given: no setting checks them, as
+   * they may hold keys none declares (now, or yet: a window's).
+   */
+  async migrate(migrate: (values: Readonly<Record<string, Json>>) => Record<string, Json> | undefined): Promise<void> {
+    const next = migrate(this.#values)
+    if (!next) return
+    if (this.#closed) throw new RpcError('closing', 'Settings are closed: the migration wasn\'t saved')
+    this.#values = next
+    const saving = this.#store.save(this.#values)
+    this.#saving.add(saving)
+    try { await saving } finally { this.#saving.delete(saving) }
+    this.invalidate()
+  }
+
   /** No more changes (a `set` from now on is refused); resolves once those being saved are. */
   async close(): Promise<void> {
     this.#closed = true

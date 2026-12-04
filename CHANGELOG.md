@@ -18,6 +18,16 @@
 - Next and previous project go through the sidebar's projects in order, each at its conversation.
 - Fix two rows lit in the sidebar while Settings shows.
 - Notices (an update ready, a restart required) sit at the sidebar's foot, above Superego.
+- Superego's caret unfolds your threads outside any project over its row, the most recent first, then "N more · All threads". Folded, the one you're on stays in sight.
+- A project's row says "needs you" whenever something waits on you in it (a decision, a stalled or failed lane), even while its conversation is quiet.
+- A project's conversation is titled as the project in the title bar (🧾 Ledger · Question), without its plan's title or a profile chip; Superego's own shows its mark.
+- Right-click a project for New thread in it.
+- Maximize is remembered per thread: a thread you keep maximized (a Mail pane, say) is still maximized when you come back to it.
+- Home has Give me a briefing beside its modes: Superego says what needs you, what landed, what's running and what runs next, across every project and machine.
+- Your pinned projects, and the sidebar's order, folds and focus, carry over from the Projects sidebar; the rail's and the Threads sidebar's old settings are cleaned up.
+- ⌘0 (Ctrl+0) opens Superego everywhere: the View menu's Actual Size no longer takes it.
+- A thread whose news couldn't be worked out says so and shows as unread, rather than keeping a stale status.
+- Fix an empty project conversation saying the conversation had already started when it was another thread: it goes by the project's conversation profile, not Lead's.
 - Superego's row at the foot of the sidebar and ⌘0 are there only while its agent is on, instead of failing when it's off.
 - All schedules opens from ⌘K, and from Home's Next up heading.
 - Settings → Profiles says why a profile's UI didn't load or start.

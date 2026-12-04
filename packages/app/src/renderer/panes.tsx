@@ -13,7 +13,7 @@
 // - Stack: the thread, and beside it one column its panes share, one in front at a time; the row never passes the
 //   window's edge. The strip's tabs bring one to the front; so does its getting the focus (a click, ⌃Tab, ⌘⌥←/→, the
 //   navigator, pane.focus from anywhere) and its opening. The thread's handle drags the line between the two.
-// Either way, a column (the thread's or a pane's) can be maximized for a while: over the rest, which stay as they were under it (see
+// Either way, a column (the thread's or a pane's) can be maximized, remembered for the thread: over the rest, which stay as they were under it (see
 // maximized.ts). ⌃Tab moves the focus along. A pane's tab dragged along the strip moves it among the others
 // (pane.move, kept with the thread; ⌘⌥⇧←/→ too). On a phone each column is the screen's width, and a swipe moves between them.
 // Built in: editor and thread. Extensions and profiles add kinds with superego.pane(kind, …) (Changes is git's; a web
@@ -41,7 +41,7 @@ import { insertInComposer } from './composer-items.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { arranged, besideThread, draggedWidth, dropIndex, edgeScroll, frontOf, GAP, MAP_SCRUB, rowMap, keepInWindow, keptPx, keptWidths, MAT_END, matFits, moved, paneDefault, placeAmong, REST_MAT, roomOf, rowLength, scrollWidths, settledScroll, sideDefault, slideOf, stackWidths, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
-import { maximizedColumn, maximizedStore, restoresOn, THREAD_COLUMN } from './maximized.ts'
+import { maximizedColumn, maximizedStore, restored as withoutMaximized, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, PRIORITY, useOverflowItem } from './overflow.tsx'
 import { WebViewPane } from './web-view.tsx'
@@ -167,15 +167,16 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     known.current = ids
     if (opened) bringForward(opened)
   }, [ids.join()])
-  // A column maximized over the rest (see maximized.ts), while it lasts; forgotten once it doesn't, or the thread goes.
-  // Wide only: on a phone each column is the screen's already.
+  // A column maximized over the rest (see maximized.ts), remembered for this thread; forgotten once it doesn't hold
+  // (its pane closed, another opened). Wide only: on a phone each column is the screen's already.
   const stored = maximizedStore.use()
-  const maximized = narrow ? undefined : maximizedColumn(stored, threadKey, ids)
+  const remembered = maximizedColumn(stored, threadKey, ids)
+  const maximized = narrow ? undefined : remembered
   const threadMaximized = maximized === THREAD_COLUMN
   const maximizedRef = useRef(maximized)
   maximizedRef.current = maximized
-  useEffect(() => { if (stored && !maximized) maximizedStore.set(undefined) }, [stored, maximized])
-  useEffect(() => () => maximizedStore.set(undefined), [])
+  const restore = () => maximizedStore.set((all) => withoutMaximized(all, threadKey))
+  useEffect(() => { if (stored[threadKey] && !remembered) restore() }, [stored, threadKey, remembered])
   // Esc restores it, unless something in the column took it (the prompt's, leaving it for the transcript) (an editor's search, a terminal) or it's pressed in a dialog.
   useEffect(() => {
     if (!maximized) return
@@ -183,7 +184,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       const at = event.target instanceof Element ? event.target : null
       if (!restoresOn(event, at === document.body || Boolean(at?.closest('.app__main')))) return
       event.preventDefault()
-      maximizedStore.set(undefined)
+      restore()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -197,7 +198,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       const id = (event.target as HTMLElement).dataset.column
       if (!id) return
       flushSync(() => {
-        if (maximizedRef.current && id !== maximizedRef.current) maximizedStore.set(undefined)
+        if (maximizedRef.current && id !== maximizedRef.current) restore()
         if (id !== THREAD_COLUMN) bringForward(id)
       })
     }
@@ -365,7 +366,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     return {
       title: name,
       add() {
-        if (maximizedRef.current) maximizedStore.set(undefined)
+        if (maximizedRef.current) restore()
         show(undefined)
         insertInComposer({ machine: machine.id, thread: thread.id }, made.ref)
       },

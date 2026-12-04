@@ -235,3 +235,17 @@ describe('upsert', () => {
     expect((await settings.snapshot()).sections[0]!.settings[0]!.note).toBe('Kept in the macOS keychain.')
   })
 })
+
+it('rewrites what it keeps once, for a migration, keys no setting declares too', async () => {
+  const store = new MemorySettingsStore({ 'old.key': 1, kept: 'yes' })
+  const registry = new SettingsRegistry(store)
+  let heard = 0
+  registry.onChange(() => heard++)
+  await registry.migrate(({ 'old.key': _old, ...rest }) => ({ ...rest, 'new.key': 2 }))
+  expect(store.load()).toEqual({ kept: 'yes', 'new.key': 2 })
+  // Nothing to do: nothing saved.
+  await registry.migrate(() => undefined)
+  expect(store.load()).toEqual({ kept: 'yes', 'new.key': 2 })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(heard).toBeGreaterThan(0)
+})

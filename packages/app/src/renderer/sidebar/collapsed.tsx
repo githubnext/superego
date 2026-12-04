@@ -71,7 +71,7 @@ function Group({ row }: { row: ProjectRow }) {
   const openProject = useOpenProject()
   const { selection } = useLit()
   const { selection: shown } = useSelection()
-  const word = rowWord(row, () => undefined, shown)
+  const word = rowWord(row, shown)
   const { shown: threads, more } = shownThreads(groupThreads(row, selection), selection)
   const lit = Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
   const badge = badgeOf(row.lead, shown)

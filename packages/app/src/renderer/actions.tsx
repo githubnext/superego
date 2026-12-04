@@ -346,7 +346,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     run: ({ column }, c) => {
       const at = maximizable(c)
       if (!at) return
-      maximizedStore.set(toggleMaximized(maximizedStore.get(), at.key, at.panes, column, focusedColumn(at.thread) ?? THREAD_COLUMN))
+      maximizedStore.set((all) => toggleMaximized(all, at.key, at.panes, column, focusedColumn(at.thread) ?? THREAD_COLUMN))
     },
   }),
   defineWindowAction({

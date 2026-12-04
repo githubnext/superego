@@ -1,7 +1,7 @@
 // The window's sidebar, the core's own: its projects, Superego's conversation and Settings. You don't think in threads
 // here: a project a row, in a stable order (newest first, or by name: the ··· menu). Its first line is its icon and
 // name; its second, its conversation's title (on several machines, how many: the lines under it name the machines) and
-// the project's word, from its unread and its conversations' boards: needs you, unread, 3 lanes working, Not started
+// the project's word, from its unread and what waits on you in its threads (`facts.waiting`): needs you, unread, 3 lanes working, Not started
 // (no conversation anywhere), "workbox · offline" (only on machines the window doesn't reach), or, quiet, when it was
 // last active. Each machine with a folder of a project may have a conversation of it (its lead, in the code). A row
 // opens the one you last opened of the project (`recentStore`), else this computer's, with its board beside it; where
@@ -22,7 +22,7 @@
 // threads, ⌘L), ··· (the order, Show pinned) and + (New project). Pinned, above the projects, lists the pinned
 // threads (the app's pins; none while Show pinned is off, or while something narrows the sidebar), each saying where
 // it is. The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
-// project, counted, and their unread), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
+// project, counted, and their unread, unfolded over it by its caret: foot.tsx), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
 // and up it as shown; ⌘1–⌘9 open the projects in its order. ⌃T (the shell's) puts the keyboard on the selected row: ↑ ↓
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
 // machine's until its profile names it so. Before any project: what one is, New project, and the folders you've used,
@@ -35,8 +35,8 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { statusShape, unread, type Project, type ThreadInfo } from '@superego/protocol'
 import {
-  ArchiveIcon, Button, CaretRightIcon, CommandIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, GearSixIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
-  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, StatusGlyph, SuperegoMark, Tooltip, XIcon, type GlyphShape,
+  ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
+  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
 import { useAppSetting, useValue } from '../client.ts'
 import { useNarrow } from '../media.ts'
@@ -45,27 +45,21 @@ import { isPinned, SHOW_PINNED } from '../pins.ts'
 import { ProjectIcon } from '../project-icon.tsx'
 import { ProjectSettingsDialog } from '../project-settings.tsx'
 import { Slot } from '../placement.tsx'
-import { useApp, useRegistry } from '../registry.tsx'
+import { useRegistry } from '../registry.tsx'
 import type { UiApi } from '../extension-api.ts'
 import type { SidebarSteps } from '../projects.ts'
 import {
   useAllProjects, useAllThreads, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
 } from '../state.tsx'
-import { AuthNotice } from '../AuthNotice.tsx'
-import { ServiceNotice } from '../ServiceNotice.tsx'
-import { BuildNotice } from '../BuildNotice.tsx'
-import { UpdateNotice } from '../UpdateNotice.tsx'
-import { LayoutNotice } from '../layout-text.tsx'
-import { RevokedUiNotice } from '../profile-ui-notice.tsx'
-import { BOARD, BOARD_PANE, conversationOn, LEAD_PROFILE } from './conversation.ts'
+import { BOARD_PANE, conversationOn, LEAD_PROFILE } from './conversation.ts'
 import { leadDraft, machineName, otherLeads } from './draft.ts'
 import {
-  ago, focusOn, foldable, footOf, homely, initials, isLane, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
-  under, usedFolders, wordOf, type At, type BoardSays, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
+  ago, focusOn, foldable, homely, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
+  under, usedFolders, wordOf, type At, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type Word,
 } from './model.ts'
-import { failure, focusStore, foldStore, OLD_PROJECT_PINS, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
-import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
+import { failure, focusStore, foldStore, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
+import { Foot } from './foot.tsx'
 import { ThreadCard } from './card.tsx'
 import { swipedJustNow, useCoarse, useRowSwipe } from './swipe.tsx'
 import './styles.css'
@@ -206,18 +200,9 @@ export function useSidebarModel(): SidebarModel {
 
 const NO_PINS: string[] = []
 
-/**
- * The projects pinned (yours, every window's), first pinned first. What the Projects sidebar kept (`OLD_PROJECT_PINS`)
- * is copied once, the first time they're read with none pinned here yet.
- */
+/** The projects pinned (yours, every window's), first pinned first. */
 function useProjectPins(): string[] {
-  const [pins, setPins] = useAppSetting<string[]>(PROJECT_PINS)
-  const [old, setOld] = useAppSetting<string[]>(OLD_PROJECT_PINS)
-  const copying = Array.isArray(old) && old.length > 0 && Array.isArray(pins) && pins.length === 0
-  useEffect(() => {
-    if (!copying) return
-    void setPins(old).then(() => setOld([])).catch((error: unknown) => console.error('The sidebar: copying the pinned projects failed', error))
-  }, [copying])
+  const [pins] = useAppSetting<string[]>(PROJECT_PINS)
   return Array.isArray(pins) ? pins : NO_PINS
 }
 
@@ -368,35 +353,14 @@ function Head({ sort, onSort, onProblem, title }: { sort: Sort; onSort(sort: Sor
 /** `folds`: everything folded (the row's, its threads'); `folded`, the row is. */
 type RowProps = { row: ProjectRow; folds: Folded; folded: boolean; failed(doing: string): (error: unknown) => void }
 
-/** Boards by their lead (`machine/thread`). */
-type Boards = Record<string, BoardSays | null | undefined>
-
 /**
- * A project's row: its word from its threads' unread and its leads' boards (`wordOf`), the most pressing across them;
- * one only on machines the window doesn't reach, greyed, says so.
+ * A project's row: its word from its threads' unread and what waits on you in them (`rowWord`), the most pressing
+ * across its machines; one only on machines the window doesn't reach, greyed, says so.
  */
 function Row(props: RowProps) {
-  const { row } = props
-  const [boards, setBoards] = useState<Boards>({})
   const { selection } = useSelection()
   // A machine offline's threads say what they did when last heard: not what the project's doing now.
-  const word = rowWord(row, (lead) => boards[keyOf(lead)], selection)
-  return (
-    <>
-      {row.leads.map((lead) => (
-        <LeadBoard key={keyOf(lead)} lead={lead} onBoard={(board) => setBoards((all) => all[keyOf(lead)] === board ? all : { ...all, [keyOf(lead)]: board })} />
-      ))}
-      <ProjectLines {...props} word={word} boards={boards} />
-    </>
-  )
-}
-
-/** A lead's board (Lead's `lead.board`), heard on its machine and handed up: a row has a lead per machine. */
-function LeadBoard({ lead, onBoard }: { lead: At; onBoard(board: BoardSays | null | undefined): void }) {
-  const machine = useMachines().find((m) => m.id === lead.machine)
-  const board = useValue<BoardSays>(lead.thread.profile?.name === LEAD_PROFILE ? machine : undefined, BOARD, { scope: lead.thread.id })
-  useEffect(() => { onBoard(board) }, [board])
-  return null
+  return <ProjectLines {...props} word={rowWord(props.row, selection)} />
 }
 
 const SHAPE: Partial<Record<Tone, GlyphShape>> = { blocked: 'question', working: 'working', done: 'done' }
@@ -436,7 +400,7 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
  * The two lines, and under them a line per machine's lead where it runs on several, then its other threads; folded,
  * the row alone (and the thread shown, if it's one of those).
  */
-function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
+function ProjectLines({ row: given, folds, folded, word, failed }: RowProps & { word: Word }) {
   const { select } = useSelection()
   const { selection, draft: drafted } = useLit()
   const narrow = useNarrow()
@@ -502,7 +466,7 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
               {after && <li className="psb-label" role="presentation">Threads</li>}
               <ThreadMenu at={line.at} failed={failed}>
                 {line.lead && seat
-                  ? <LeadLine project={row.id} seat={seat} line={line} board={boards[keyOf(line.at)]} selected={lit(line.at)}
+                  ? <LeadLine project={row.id} seat={seat} line={line} selected={lit(line.at)}
                       onOpen={() => void openProject(row, seat).catch(failed(`Opening ${row.name} on ${seat.label}`))} />
                   : <ThreadLine line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
                       lane={isLane(line.at, row.leads)} after={after}
@@ -537,10 +501,10 @@ const placed = (line: Line) => ({
  * A machine's conversation, a line of its project's on several: named after its machine ("This computer", "workbox"),
  * its chip and its word; offline, muted. Its lanes under it fold by its caret.
  */
-function LeadLine({ project, seat, line, board, selected, onOpen }: { project: string; seat: Seat; line: Line; board: BoardSays | null | undefined; selected: boolean; onOpen(): void }) {
+function LeadLine({ project, seat, line, selected, onOpen }: { project: string; seat: Seat; line: Line; selected: boolean; onOpen(): void }) {
   const { selection } = useSelection()
   const lead = line.at
-  const word = wordOf({ leads: [lead], threads: seat.family }, [board], selection)
+  const word = wordOf({ leads: [lead], threads: seat.family }, selection)
   return (
     <ListItem data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
       onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
@@ -562,7 +526,7 @@ function LeadLine({ project, seat, line, board, selected, onOpen }: { project: s
  * another machine). Muted on a machine offline.
  * `after`: the first of a project's other threads after its lanes, set apart from them.
  */
-function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
+export function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
   const { thread } = line.at
   // Its machine's chip even where the project has no folder there the window has heard of.
   const machine = useMachines().find((m) => m.id === line.at.machine)
@@ -630,7 +594,8 @@ function LineCaret({ line }: { line: Line }) {
 }
 
 /**
- * A row's right-click (a long press): Open on ▸ the machines with a conversation of the project, Start on ▸ those with a
+ * A row's right-click (a long press): New thread in the project (⌘N's dialog, in its folder on the machine it runs
+ * on, else the first the window reaches). Then Open on ▸ the machines with a conversation of the project, Start on ▸ those with a
  * folder of it and none yet, each in its colour, those out of reach not to be picked (`onLead`). On one machine, the
  * one item: Open conversation, or Start conversation. Then Pin project (or Unpin: yours, every window's,
  * `PROJECT_PINS`), Focus on project (or Show all projects: this window's). Then Edit project (its name and icon) and,
@@ -638,8 +603,11 @@ function LineCaret({ line }: { line: Line }) {
  * here); machines keep the project in step from there.
  */
 function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; onLead(seat: Seat): void; children: ReactNode }) {
-  const { editProject } = useShell()
+  const { editProject, newThread } = useShell()
+  const newKeys = useShortcut('thread.new')
   const home = row.machines.find((m) => m.online)
+  const runs = seatOf(row)
+  const startOn = runs?.online ? runs : home
   const machine = useMachines().find((m) => m.id === home?.id)
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
   const [settings, setSettings] = useState(false)
@@ -655,6 +623,8 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="psb-row-menu">
+          <Menu.Item disabled={!startOn} hint={startOn ? newKeys : 'offline'} onClick={() => startOn && newThread({ machine: startOn.id, cwd: startOn.path })}>New thread…</Menu.Item>
+          <Menu.Separator />
           <Conversations seats={row.machines} onLead={onLead} />
           {row.machines.length > 0 && <Menu.Separator />}
           <Menu.Item onClick={togglePin}>{row.pinned ? 'Unpin project' : 'Pin project'}</Menu.Item>
@@ -705,7 +675,7 @@ function usePin(at: At | undefined, failed: (doing: string) => (error: unknown) 
 }
 
 /** A thread line's right-click (a long press): Pin (or Unpin), what extensions add (`thread.menu`), and Archive. */
-function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
+export function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
   const pin = usePin(at, failed)
   const machine = useMachines().find((m) => m.id === at.machine)
   const dispatch = useRegistry().router.dispatch
@@ -835,58 +805,6 @@ function Empty({ sources }: { sources: readonly Source[] }) {
           </List>
         </>
       )}
-    </div>
-  )
-}
-
-/**
- * The foot, kept in sight: the notices; Superego's row (its conversation; its threads outside any project, counted, and
- * how many of those are unread, marked as the most pressing one is); Settings (on a phone, ⌘ at its end for Commands).
- */
-function Foot({ outside, onCommands }: { outside: readonly At[]; onCommands?: (() => void) | undefined }) {
-  const app = useApp()
-  const { openSettings } = useShell()
-  const settings = useSettingsDialog()
-  const { selection, thread } = useSelection()
-  const dispatch = useRegistry().router.dispatch
-  const superegoKeys = useShortcut(SUPEREGO_AGENT_OPEN)
-  const agent = useSuperegoAgent()
-  const settingsKeys = useShortcut('app.settings')
-  const commandsKeys = useShortcut('app.palette')
-  const [problem, setProblem] = useState<string>()
-  const { count, unread, shape } = footOf(outside, selection)
-  const open = () => {
-    setProblem(undefined)
-    void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch((error: unknown) => {
-      console.error(`The sidebar: opening ${app.name} failed`, error)
-      setProblem(`Couldn’t open ${app.name}: ${error instanceof Error ? error.message : String(error)}`)
-    })
-  }
-  return (
-    <div className="psb-foot">
-      <div className="psb-foot__notices"><AuthNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
-      {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
-      <List className="psb-foot__rows">
-        {agent && (
-          <ListItem className="psb-row psb-superego" selected={!settings.open && isSuperego(thread)} onClick={open}
-            title={superegoKeys ? `${app.name} (${superegoKeys})` : app.name} leading={<SuperegoMark className="psb-superego__mark" />}>
-            <span className="psb-row__name"><span className="psb-row__title">{app.name}</span></span>
-            <span className="psb-row__line">
-              <span className="psb-row__work">{outsideWords(count)}</span>
-              {shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
-            </span>
-          </ListItem>
-        )}
-        <ListItem className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}
-          leading={<GearSixIcon size={15} aria-hidden />}
-          trailing={onCommands && (
-            <IconButton label="Commands" keys={commandsKeys} className="psb-commands" onClick={(event) => { event.stopPropagation(); onCommands() }}>
-              <CommandIcon size={15} aria-hidden />
-            </IconButton>
-          )}>
-          Settings
-        </ListItem>
-      </List>
     </div>
   )
 }

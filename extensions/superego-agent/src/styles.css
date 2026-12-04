@@ -12,3 +12,8 @@
 .superego-agent-modes { display: flex; align-items: center; gap: var(--superego-space-2); flex-wrap: wrap; padding: 0 4px 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .superego-agent-modes__hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .superego-agent-modes__failed { flex-basis: 100%; color: var(--superego-status-error-text); }
+/* Give me a briefing: a raised pill at the modes' right, its sparkle in the accent. */
+.superego-agent-brief { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); font: inherit; font-size: var(--superego-text-sm); color: var(--superego-text); cursor: default; white-space: nowrap; }
+.superego-agent-brief:hover:not(:disabled) { background: var(--superego-hover); }
+.superego-agent-brief:disabled { opacity: .6; }
+.superego-agent-brief svg { color: var(--superego-accent); }

@@ -4,7 +4,7 @@
 // to it folded. Light and dark, into $SUPEREGO_SHOWCASE_OUT. The turns are scripted (replay.ts's `thread`: text from
 // that thread's first message); the reports are thread-reports' own.
 import { writeFileSync } from 'node:fs'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 let ids = 0
 const call = (name, args) => ({ type: 'toolCall', id: `call-${++ids}`, name, arguments: args })
@@ -32,16 +32,18 @@ await openApp({ name: 'thread-messages', timeout: 240_000, size: [1100, 760] }, 
   const { run, until } = t
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const byTitle = (title) => `window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.title === ${JSON.stringify(title)}))`
+  // Ledger a project: the lead's lanes listed under it.
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
   const { id } = await t.call('thread.start', { cwd: project, title: 'Date fixes' })
   await t.call('thread.send', { thread: id, text: REQUEST })
-  const open = (title) => until(`(() => { const li = [...document.querySelectorAll('.superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)}); li?.click(); return Boolean(li) && document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} })()`, `${title} shown`)
+  const open = (title) => until(`(() => { const li = ${threadRow(title)}; li?.click(); return Boolean(li) && document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} })()`, `${title} shown`)
   await open('Date fixes')
   // The first report, then the other two, close together: one message from both.
   await until(`document.querySelectorAll('.msg-from').length >= 2`, 'the reports in', 120_000)
   await until(`${byTitle('Date fixes')}.then((t) => t?.status.state !== 'working')`, 'the lead done', 60_000)
   for (const thread of await t.call('thread.list', {})) if (thread.status.state === 'error') t.fail(`${thread.title} failed: ${thread.status.msg}`)
   await t.check(`[...document.querySelectorAll('.msg-from .msg-from__who')].some((w) => w.textContent === 'From Dates in UTC')`, 'a report from Dates in UTC, by name')
-  await t.check(`[...document.querySelectorAll('.msg-from .msg-from__line')].some((l) => l.textContent.startsWith('finished'))`, "its line saying it finished, without the signature")
+  await t.check(`[...document.querySelectorAll('.msg-from .msg-from__line')].some((l) => /^finished/i.test(l.textContent))`, "its line saying it finished, without the signature")
   await t.check(`[...document.querySelectorAll('.msg-from .msg-from__who')].some((w) => w.textContent === 'Thread reports')`, "two reports at once, under Thread reports")
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`

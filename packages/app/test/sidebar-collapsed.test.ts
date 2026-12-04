@@ -7,13 +7,13 @@ import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
 import { defineAction, defineUiExtension } from '../src/renderer/sdk-ui.ts'
-import { BOARD } from '../src/renderer/sidebar/conversation.ts'
 import { shownThreads } from '../src/renderer/sidebar/collapsed.tsx'
 import type { At } from '../src/renderer/sidebar/model.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
-const title = () => $('.app__titlebar .titlebar__title')?.textContent ?? ''
+/** The title bar's: the thread shown, a project's conversation by its project's name and then its own title. */
+const title = () => `${$('.app__titlebar .titlebar__title')?.textContent ?? ''}${$('.app__titlebar .thread__title[data-title]')?.dataset.title ? ` (${$('.app__titlebar .thread__title[data-title]')!.dataset.title})` : ''}`
 const group = (id: string) => $(`.psb-col [data-project="${id}"]`)
 const buttons = (id: string) => [...group(id)?.querySelectorAll<HTMLElement>('.psb-col__thread') ?? []].map((b) => b.getAttribute('aria-label'))
 
@@ -45,7 +45,7 @@ const agent = defineUiExtension({
 })
 const mount = async () => {
   const m = fakeMachine({
-    threads: threads(), features: [...FEATURES], values: { projects: PROJECTS as never, [BOARD]: {} },
+    threads: threads(), features: [...FEATURES], values: { projects: PROJECTS as never },
     hidden: [testThread({ id: 'agent', title: 'Superego', facts: { 'superego-agent': true }, profile: null })],
     methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })

@@ -62,10 +62,31 @@ export const PANE_LAYOUT_SETTING: SettingSpec = {
 }
 
 /**
+ * Settings no longer kept, taken out of what's stored once, as the app's settings are first registered: `app.rail` (the
+ * rail's tabs), `app.sort` and `app.sort.group` (the Threads sidebar's order), all gone with the one sidebar; and
+ * `projects-sidebar.pins`, the projects the Projects sidebar had pinned, copied to `projects.pins` (the core's) unless
+ * that has some already. None: nothing to do.
+ */
+export function retiredAppSettings(values: Readonly<Record<string, Json>>): Record<string, Json> | undefined {
+  const OLD_PINS = 'projects-sidebar.pins'
+  const PINS = 'projects.pins'
+  const gone = ['app.rail', 'app.sort', 'app.sort.group', OLD_PINS]
+  if (!gone.some((key) => key in values)) return undefined
+  const next: Record<string, Json> = {}
+  for (const [key, value] of Object.entries(values)) if (!gone.includes(key)) next[key] = value
+  const old = values[OLD_PINS]
+  const pins = values[PINS]
+  if (Array.isArray(old) && old.length && !(Array.isArray(pins) && pins.length)) next[PINS] = old
+  return next
+}
+
+/**
  * Register the app's own sections in `settings`: Appearance and Hotkeys (each a tab of Settings of its own) and
  * Notifications everywhere; on the desktop (`desktop`, with whether it's macOS), Menu bar too. `themes`: where imported themes are kept, listed as Appearance's data (none: no imports).
  */
 export function registerAppSettings(settings: SettingsRegistry, { desktop, themes }: { desktop?: { app: AppConfig; mac: boolean }; themes?: ThemeStore } = {}) {
+  // A failure leaves the old values where they were, read by nothing (the pins not yet copied): tried again as the app next starts.
+  void settings.migrate(retiredAppSettings).catch((error: unknown) => console.error('App settings: taking out the retired ones (app.rail, app.sort, the Projects sidebar\'s pins) failed; tried again next start:', error))
   settings.register({
     id: 'appearance', title: 'Appearance', order: 50, tab: 'appearance',
     data: async () => (themes ? await themes.list() : { themes: [], problems: [] }) satisfies ImportedThemes as unknown as Json,

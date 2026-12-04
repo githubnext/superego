@@ -134,6 +134,15 @@
 .psb-superego .superego-list-item__leading { color: var(--superego-text); }
 .psb-superego__mark { display: block; }
 .psb-superego .psb-row__title { font-weight: 600; }
+/* Superego's threads, unfolded over its row by its caret (folded, only the one shown): lines as a project's other
+   threads, at the row's edge (they're no project's); past what fits, "N more · All threads", under their titles. */
+.psb-foot__threads { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+.psb-foot__threads .psb-other { margin-left: 0; }
+.psb-foot__threads + .psb-foot__rows { padding-top: 2px; }
+.psb-foot__more { list-style: none; margin-left: 26px; line-height: var(--psb-line); font-size: var(--superego-text-xs); color: var(--superego-faint); }
+.psb-foot__all { padding: 0; border: 0; background: none; font: inherit; color: var(--superego-link); cursor: default; }
+.psb-foot__all:hover { text-decoration: underline; }
+.psb-superego:not(.is-folded) .psb-caret { opacity: 1; }
 /* Its unread: how many, marked as the most pressing one is, in its colour (a question's or a failure's, else the accent). */
 .psb-foot__unread { color: var(--superego-accent); }
 .psb-foot__unread:is(.psb-foot__unread--question, .psb-foot__unread--permission) { color: var(--superego-status-blocked-text); }

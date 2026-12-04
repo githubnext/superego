@@ -26,7 +26,7 @@ import { WebAccess } from './web-access.tsx'
 import { ConnectedClients } from './connected.tsx'
 import { Shell } from './Shell.tsx'
 import { PINS, SHOW_PINNED } from './pins.ts'
-import { OLD_PROJECT_PINS, PROJECT_PINS } from './sidebar/state.ts'
+import { PROJECT_PINS } from './sidebar/state.ts'
 import { registerSidebar } from './sidebar/Sidebar.tsx'
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH, SIDEBAR_WIDTH } from './sidebar-width.ts'
 import { ShellStateProvider } from './state.tsx'
@@ -124,8 +124,6 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
         { key: SIDEBAR_WIDTH, title: 'Sidebar width', default: DEFAULT_WIDTH, type: 'number', min: MIN_WIDTH, max: MAX_WIDTH, step: 1, hidden: true },
         { key: PINS, title: 'Pinned threads', default: [], type: 'pins', hidden: true },
         { key: PROJECT_PINS, title: 'Pinned projects', default: [], type: 'ids', hidden: true },
-        // Where the Projects sidebar kept them, while it was an extension: copied to PROJECT_PINS once.
-        { key: OLD_PROJECT_PINS, title: 'Pinned projects (before)', default: [], type: 'ids', hidden: true },
       ],
     })
     registerBuiltInPanes(core)

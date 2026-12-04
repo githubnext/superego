@@ -3,7 +3,7 @@
 // fields; in light and dark. Into $SUPEREGO_SHOWCASE_OUT.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow as row } from './harness.mjs'
 
 await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   const { run, until } = t
@@ -18,12 +18,11 @@ await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
     ids[title] = await start(cwd, title)
   }
   for (const title of ['Reconcile February', 'Old landing page copy']) await t.call('thread.archive', { thread: ids[title] })
-  const row = (title) => `[...document.querySelectorAll('.superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row('Tidy the categories')}) && !${row('Reconcile February')}`, 'the threads listed')
   await run(`${row('Reconcile March')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Reconcile March'`, 'the thread shown')
   await t.click('.app__titlebar .thread__pin')
-  await until(`document.querySelectorAll('.threads-pinned .superego-list-item').length === 1`, 'pinned')
+  await until(`document.querySelectorAll('.psb-pinned .psb-pin-row').length === 1`, 'pinned')
   await t.call('pane.open', { thread: ids['Reconcile March'], kind: 'diff' })
   await until(`Boolean(document.querySelector('.git-changes, .diffs-file, .panes__column:not(.panes__column--thread)'))`, 'a pane beside the thread')
 

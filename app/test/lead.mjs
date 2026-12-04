@@ -10,7 +10,7 @@
 // machines.mjs makes up its machines): two on workbox (one at its tests, one done with work to land), one on mbp, away.
 import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow as row } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, PLAN, REQUEST } from './showcase/lead.mjs'
 
 // Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
@@ -83,7 +83,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // Archived ones too: the docs lane is landed and archived as the scene goes.
   const byTitle = (title) => `Promise.all([window.superego.call('local', 'thread.list', {}), window.superego.call('local', 'thread.list', { archived: true })]).then(([l, a]) => [...l, ...a].find((t) => t.title === ${JSON.stringify(title)}))`
 
-  // The project's history: threads from before, done with.
+  // Ledger, a project: the lead is its conversation. Its history: threads from before, done with.
+  const ledger = await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
   for (const title of EARLIER) {
     const { id } = await t.call('thread.start', { cwd: project, title })
     await t.call('thread.seen', { thread: id })
@@ -109,10 +110,12 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   for (const thread of await list()) if (thread.status.state === 'error') t.fail(`${thread.title} failed: ${thread.status.msg}`)
 
   // The lead shown, its board beside it with the plan, the decision and deploy's question.
-  const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
-  await until(`Boolean(${row(CHILDREN.deploy.title)})`, 'the children listed')
-  await run(`${row(PLAN)}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(PLAN)}`, 'the lead shown')
+  // Its row is the project's: Ledger, its conversation's title under it; opened, the title bar is the project's too.
+  await until(`Boolean(${row(CHILDREN.deploy.title)})`, 'the lanes listed under Ledger')
+  await until(`document.querySelector('.psb-row[data-project="${ledger.id}"] .psb-row__work')?.textContent === ${JSON.stringify(PLAN)}`, "Ledger's row saying what its conversation is on")
+  await run(`document.querySelector('.psb-row[data-project="${ledger.id}"]').click()`)
+  await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Ledger' && document.querySelector('.app__titlebar .thread__title')?.dataset.title === ${JSON.stringify(PLAN)}`, 'the lead shown, titled as its project')
+  await t.check(`!document.querySelector('.app__titlebar .thread__profile') && Boolean(document.querySelector('.app__titlebar .titlebar__icon'))`, "the conversation's title bar: the project's icon, no profile chip")
   await until(`Boolean(document.querySelector('.lead-board'))`, 'the board open')
   await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should the site live?') && b.includes('Public site') && b.includes('Publish with') })()`, 'the board filled in')
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')

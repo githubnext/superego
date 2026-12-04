@@ -1,9 +1,9 @@
-// A maximized column (the thread's or a pane's): when it lasts, what toggling does, and which Esc restores the layout.
+// A maximized column (the thread's or a pane's), remembered per thread: when it lasts, what toggling does, and which Esc restores the layout.
 import { describe, expect, it } from 'vitest'
-import { maximizedColumn, restoresOn, THREAD_COLUMN, toggleMaximized, type Maximized } from '../src/renderer/maximized.ts'
+import { maximizedColumn, restored, restoresOn, THREAD_COLUMN, toggleMaximized, type MaximizedThreads } from '../src/renderer/maximized.ts'
 
 const thread = 'local/t1'
-const at: Maximized = { thread, column: 'b', panes: ['a', 'b', 'c'] }
+const at: MaximizedThreads = { [thread]: { column: 'b', panes: ['a', 'b', 'c'] } }
 
 describe('while it lasts', () => {
   it('is the pane, in its thread, with its panes as they were', () => {
@@ -24,13 +24,16 @@ describe('while it lasts', () => {
     expect(maximizedColumn(at, thread, ['b', 'd'])).toBeUndefined()
   })
 
-  it('ends as another thread is shown', () => {
+  it("is the thread's own: another thread shown has its own, or none", () => {
     expect(maximizedColumn(at, 'local/t2', ['a', 'b', 'c'])).toBeUndefined()
     expect(maximizedColumn(at, 'other/t1', ['a', 'b', 'c'])).toBeUndefined()
+    const both = toggleMaximized(at, 'local/t2', ['x'], undefined, 'x')
+    expect(maximizedColumn(both, thread, ['a', 'b', 'c'])).toBe('b')
+    expect(maximizedColumn(both, 'local/t2', ['x'])).toBe('x')
   })
 
   it('is the thread, while its panes are as they were', () => {
-    const maximized: Maximized = { thread, column: THREAD_COLUMN, panes: ['a', 'b'] }
+    const maximized: MaximizedThreads = { [thread]: { column: THREAD_COLUMN, panes: ['a', 'b'] } }
     expect(maximizedColumn(maximized, thread, ['a', 'b'])).toBe(THREAD_COLUMN)
     expect(maximizedColumn(maximized, thread, ['a'])).toBe(THREAD_COLUMN)
     expect(maximizedColumn(maximized, thread, ['a', 'b', 'c'])).toBeUndefined()
@@ -38,7 +41,7 @@ describe('while it lasts', () => {
   })
 
   it('is none when nothing is', () => {
-    expect(maximizedColumn(undefined, thread, ['a'])).toBeUndefined()
+    expect(maximizedColumn({}, thread, ['a'])).toBeUndefined()
   })
 })
 
@@ -46,36 +49,47 @@ describe('toggling', () => {
   const panes = ['a', 'b', 'c']
 
   it('maximizes the focused pane, and restores it again', () => {
-    const next = toggleMaximized(undefined, thread, panes, undefined, 'a')
-    expect(next).toEqual({ thread, column: 'a', panes })
-    expect(toggleMaximized(next, thread, panes, undefined, 'a')).toBeUndefined()
+    const next = toggleMaximized({}, thread, panes, undefined, 'a')
+    expect(next).toEqual({ [thread]: { column: 'a', panes } })
+    expect(toggleMaximized(next, thread, panes, undefined, 'a')).toEqual({})
     // Restore restores, whichever has the focus.
-    expect(toggleMaximized(next, thread, panes, undefined, 'b')).toBeUndefined()
+    expect(toggleMaximized(next, thread, panes, undefined, 'b')).toEqual({})
   })
 
   it('maximizes the thread focused, and restores it again', () => {
-    const next = toggleMaximized(undefined, thread, panes, undefined, THREAD_COLUMN)
-    expect(next).toEqual({ thread, column: THREAD_COLUMN, panes })
-    expect(toggleMaximized(next, thread, panes, undefined, THREAD_COLUMN)).toBeUndefined()
-    expect(toggleMaximized(next, thread, panes, THREAD_COLUMN, 'a')).toBeUndefined()
+    const next = toggleMaximized({}, thread, panes, undefined, THREAD_COLUMN)
+    expect(next).toEqual({ [thread]: { column: THREAD_COLUMN, panes } })
+    expect(toggleMaximized(next, thread, panes, undefined, THREAD_COLUMN)).toEqual({})
+    expect(toggleMaximized(next, thread, panes, THREAD_COLUMN, 'a')).toEqual({})
   })
 
   it('leaves a thread without panes as it is: there is nothing to cover', () => {
-    expect(toggleMaximized(undefined, thread, [], undefined, THREAD_COLUMN)).toBeUndefined()
+    expect(toggleMaximized({}, thread, [], undefined, THREAD_COLUMN)).toEqual({})
   })
 
   it('maximizes a pane named, or restores it when it is the one', () => {
-    expect(toggleMaximized(undefined, thread, panes, 'c', 'a')).toEqual({ thread, column: 'c', panes })
-    expect(toggleMaximized(at, thread, panes, 'b', 'b')).toBeUndefined()
-    expect(toggleMaximized(at, thread, panes, 'a', 'b')).toEqual({ thread, column: 'a', panes })
+    expect(toggleMaximized({}, thread, panes, 'c', 'a')).toEqual({ [thread]: { column: 'c', panes } })
+    expect(toggleMaximized(at, thread, panes, 'b', 'b')).toEqual({})
+    expect(toggleMaximized(at, thread, panes, 'a', 'b')).toEqual({ [thread]: { column: 'a', panes } })
   })
 
   it('takes only an open pane', () => {
-    expect(toggleMaximized(undefined, thread, panes, 'gone', THREAD_COLUMN)).toBeUndefined()
+    expect(toggleMaximized({}, thread, panes, 'gone', THREAD_COLUMN)).toEqual({})
   })
 
-  it('maximizes afresh over one left from another thread', () => {
-    expect(toggleMaximized(at, 'local/t2', ['x'], undefined, 'x')).toEqual({ thread: 'local/t2', column: 'x', panes: ['x'] })
+  it("leaves other threads' as they are, restoring one", () => {
+    const both = toggleMaximized(at, 'local/t2', ['x'], undefined, 'x')
+    expect(both).toEqual({ [thread]: { column: 'b', panes: ['a', 'b', 'c'] }, 'local/t2': { column: 'x', panes: ['x'] } })
+    expect(restored(both, thread)).toEqual({ 'local/t2': { column: 'x', panes: ['x'] } })
+    expect(restored(both, 'local/none')).toBe(both)
+  })
+
+  it('remembers the last hundred threads maximized', () => {
+    let all: MaximizedThreads = {}
+    for (let i = 0; i < 120; i++) all = toggleMaximized(all, `local/t${i}`, ['p'], undefined, 'p')
+    expect(Object.keys(all)).toHaveLength(100)
+    expect(all['local/t0']).toBeUndefined()
+    expect(all['local/t119']).toEqual({ column: 'p', panes: ['p'] })
   })
 })
 

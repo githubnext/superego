@@ -1,7 +1,7 @@
 // The app's own settings, declared once for the desktop and a browser (shared/app-settings.ts).
 import { expect, it } from 'vitest'
-import { SettingsRegistry } from '@superego/settings'
-import { DIFF_WRAP, HIDE_DOCK, KEYMAP, MENU_BAR, registerAppSettings, TEXT_SIZE } from '../src/shared/app-settings.ts'
+import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
+import { DIFF_WRAP, HIDE_DOCK, KEYMAP, MENU_BAR, registerAppSettings, retiredAppSettings, TEXT_SIZE } from '../src/shared/app-settings.ts'
 
 const keys = async (settings: SettingsRegistry) => (await settings.snapshot()).sections.flatMap((s) => s.settings.map((setting) => setting.key))
 
@@ -23,4 +23,20 @@ it('keeps the Dock icon until the menu bar has Superego', async () => {
   registerAppSettings(desktop, { desktop: { app: { id: 'superego', name: 'Superego' }, mac: true } })
   await desktop.set(MENU_BAR, false)
   await expect(desktop.set(HIDE_DOCK, true)).rejects.toThrow(/Needs “Show in menu bar”/)
+})
+
+it("takes the retired settings out once, the Projects sidebar's pins copied to the core's", async () => {
+  expect(retiredAppSettings({ 'app.font.size': 'lg' })).toBeUndefined()
+  expect(retiredAppSettings({ 'app.rail': ['ego'], 'app.sort': 'name', 'app.sort.group': true, 'app.font.size': 'lg' })).toEqual({ 'app.font.size': 'lg' })
+  expect(retiredAppSettings({ 'projects-sidebar.pins': ['site'] })).toEqual({ 'projects.pins': ['site'] })
+  expect(retiredAppSettings({ 'projects-sidebar.pins': ['site'], 'projects.pins': ['tuna'] })).toEqual({ 'projects.pins': ['tuna'] })
+  expect(retiredAppSettings({ 'projects-sidebar.pins': ['site'], 'projects.pins': [] })).toEqual({ 'projects.pins': ['site'] })
+  // As the app's settings are registered, from what's stored.
+  const store = new MemorySettingsStore()
+  await store.save({ 'app.rail': ['ego'], 'projects-sidebar.pins': ['site'], [TEXT_SIZE]: 'lg' })
+  const settings = new SettingsRegistry(store)
+  registerAppSettings(settings)
+  await settings.close()
+  expect(store.load()).toEqual({ [TEXT_SIZE]: 'lg', 'projects.pins': ['site'] })
+  expect(settings.get(TEXT_SIZE)).toBe('lg')
 })

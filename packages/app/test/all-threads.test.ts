@@ -6,7 +6,6 @@
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
-import { BOARD } from '../src/renderer/sidebar/conversation.ts'
 import { dayOf, folderOf } from '../src/renderer/AllThreads.tsx'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -37,7 +36,7 @@ const threads = (): ThreadInfo[] => [
 const mount = async () => {
   const m = fakeMachine({
     threads: threads(), features: [...FEATURES],
-    values: { projects: [ledger] as never, [BOARD]: {} },
+    values: { projects: [ledger] as never },
     methods: {
       'thread.watch': () => new Promise(() => {}),
       'pane.open': () => null,

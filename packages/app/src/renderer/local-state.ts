@@ -41,16 +41,31 @@ if (windowId && address?.has('seed')) {
  * sidebar was open (it's `sidebar` now: open, collapsed or hidden).
  */
 const RETIRED = ['pane.widths', 'selection', 'selection.listed', 'space.open', 'sidebar.view', 'sections', 'space.docked', 'space.agent', 'space.titles', 'sidebar.folded', 'projects.last', 'sidebar.open']
+/**
+ * State kept under another key now, moved once as a window loads (unless the new key has some already): the Projects
+ * sidebar's, kept as an extension's (`projects-sidebar.*`), is the core sidebar's (sidebar/state.ts).
+ */
+const MOVED: Record<string, string> = {
+  'projects-sidebar.sort': 'sidebar.sort', 'projects-sidebar.recent': 'sidebar.recent',
+  'projects-sidebar.folded': 'sidebar.folds', 'projects-sidebar.focus': 'sidebar.focus',
+}
 if (typeof localStorage !== 'undefined') {
   const retired: string[] = []
+  const moved: [string, string][] = []
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
     if (!key?.startsWith(PREFIX)) continue
     const own = key.startsWith(`${PREFIX}window.`) ? key.slice(`${PREFIX}window.`.length).split('.').slice(1).join('.') : key.slice(PREFIX.length)
     if (own === 'sections') shownFromSections(key)
     if (RETIRED.includes(own)) retired.push(key)
+    const to = MOVED[own]
+    if (to) moved.push([key, `${key.slice(0, -own.length)}${to}`])
   }
   for (const key of retired) localStorage.removeItem(key)
+  for (const [from, to] of moved) {
+    if (localStorage.getItem(to) === null) localStorage.setItem(to, localStorage.getItem(from)!)
+    localStorage.removeItem(from)
+  }
 }
 
 /**

@@ -27,6 +27,18 @@ export const MOD = process.platform === 'darwin' ? 'meta' : 'control'
 export const CHOICE = process.platform === 'darwin' ? 'control' : 'alt'
 
 /**
+ * The sidebar's line of the thread titled `title`, as page code: under its project, in Pinned, or among Superego's
+ * threads at the foot (unfolded for it, by its caret, when it isn't found); thread lines only, as smoke's `row()`, never
+ * a project's row. `until(`Boolean(${threadRow('x')})`)` finds it once it's listed.
+ */
+export const threadRow = (title) => `(() => {
+  const find = () => [...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(title)})
+  const found = find()
+  if (!found) document.querySelector('.app__sidebar .psb-superego.is-folded .psb-caret')?.click()
+  return found ?? find()
+})()`
+
+/**
  * What a page has drawn (`rect` of it), as an image. Beside another run, its surface can be away for a moment ("Current
  * display surface not available for capture"), which passes: tried again for a few seconds then. A window never on the
  * screen has none at all: that fails after the tries.
@@ -122,6 +134,15 @@ function driver(contentsOf, name, shotsDir) {
       const sent = modifiers.map((m) => m === 'mod' ? MOD : m === 'choice' ? CHOICE : m)
       contents().sendInputEvent({ type: 'keyDown', keyCode, modifiers: sent })
       contents().sendInputEvent({ type: 'keyUp', keyCode, modifiers: sent })
+    },
+    /** Out of Settings, as Escape takes you (again, while something in it takes the first: a form, a picker). */
+    async leaveSettings() {
+      for (let tries = 0; tries < 3 && await run(`Boolean(document.querySelector('.settings--pane'))`); tries++) {
+        d.key('Escape', [])
+        // Still open: something in it took that Escape. Pressed again; the last wait below says if it never closes.
+        await d.until(`!document.querySelector('.settings--pane')`, 'Settings closed', 2_000).catch(() => {})
+      }
+      await d.until(`!document.querySelector('.settings--pane')`, 'Settings closed')
     },
     /** Text typed where the page has the keyboard, as the keyboard types it (the browser's own editing: its caret brought into view). */
     text: (value) => contents().insertText(value),

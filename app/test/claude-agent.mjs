@@ -6,7 +6,7 @@
 // the Messages API here, so nothing needs an account or costs anything.
 import { createServer } from 'node:http'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 const home = process.env.SUPEREGO_HOME
 
@@ -57,7 +57,7 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
     }
     await new Promise((r) => setTimeout(r, 500))
   }
-  const row = `[...document.querySelectorAll('.superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === 'Fix the flaky ledger test')`
+  const row = threadRow('Fix the flaky ledger test')
   await until(`Boolean(${row})`, 'the thread listed')
   await t.run(`${row}.click()`)
   await until(`Boolean(document.querySelector('.ask[aria-label="Permission"] .ask__question'))`, 'the approval card')
@@ -86,7 +86,7 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
   writeFileSync(`${home}/claude-signed-out`, '')
   const out = await t.call('thread.start', { cwd: process.env.SUPEREGO_SHOWCASE_PROJECT, title: 'Tidy the changelog', profile: 'claude', prompt: 'Tidy the changelog' })
   await until(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${out.id}')?.status.kind === 'auth')`, 'the thread waiting for sign-in', 60_000)
-  const outRow = `[...document.querySelectorAll('.superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === 'Tidy the changelog')`
+  const outRow = threadRow('Tidy the changelog')
   await until(`Boolean(${outRow})`, 'the second thread listed')
   await t.run(`${outRow}.click()`)
   await until(`!!document.querySelector('.claude-agent-signin')`, 'the sign-in notice')
@@ -96,7 +96,7 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
   await until(done(out.id), 'the thread going on once signed in', 60_000)
 
   // Settings → Claude Agent: Claude Code on this computer, signed in.
-  await t.click('.app__settings')
+  await t.click('.psb-settings')
   await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'This computer')`, 'Settings')
   await t.run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'This computer').click()`)
   await until(`document.querySelector('.claude-agent-settings')?.textContent.includes('Signed in with your Claude Max plan')`, 'Settings → Claude Agent')
@@ -104,7 +104,7 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
   t.key('Escape', [])
 
   // ⌘N's model menu: Claude Agent's models in a group of their own.
-  await t.click('.app__rail [aria-label="Threads"]')
+  await t.leaveSettings()
   t.key('n')
   await until(`!!document.querySelector('.new-thread .model-picker__button:not(:disabled)')`, 'the new thread dialog')
   // With no profile picked, so the providers' models are there too.

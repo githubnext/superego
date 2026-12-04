@@ -282,6 +282,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       m.recap = await runRecap(id, m, found)
     } catch (error) {
       console.error(`Thread ${id}: working out what's new in it failed:`, error)
+      // Said where the user looks, rather than its status left as it was: unread up to its newest entry, its line why.
+      if (m.lastEntryId !== undefined) m.news = m.lastEntryId
+      m.recap = `Couldn't tell what's new here: ${error instanceof Error ? error.message : String(error)}`
     }
   }
   /**

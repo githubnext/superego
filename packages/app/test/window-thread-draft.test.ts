@@ -90,19 +90,28 @@ it("starts from the draft's own profile, model and thinking, keeps what's picked
 const site = (lead?: string) => fakeMachine({
   threads: lead ? [testThread({ id: lead, title: 'Lead Site', cwd: '/dev/site', project: { root: '/dev/site', name: 'Site', id: 'site' }, profile: null })] : [],
   features: [...FEATURES],
-  values: { projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], createdAt: 1, updatedAt: 1, ...(lead ? { conversations: { 'local-daemon': lead } } : {}) }] as never },
+  values: { projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], conversationProfile: 'lead', createdAt: 1, updatedAt: 1, ...(lead ? { conversations: { 'local-daemon': lead } } : {}) }] as never },
   methods: { 'thread.start': () => testThread({ id: 'unlisted', cwd: '/dev/site' }) },
 })
-const leadDraft = { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Lead Site' }
+const leadDraft = { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Site' }
 
 it('offers the lead a lead draft was overtaken by, instead of starting a second one', async () => {
   ui = await mountUi({ window: true, machines: [site('site-lead')] })
   await ui.registry.router.dispatch('thread.draft', leadDraft)
   await ui.until(() => Boolean($('.thread-draft__since')), 'the lead it has')
-  expect($('.thread-draft__since')?.textContent).toBe('Site has a lead on local')
+  expect($('.thread-draft__since')?.textContent).toBe('Site’s conversation on local has started')
   expect($('.thread-draft textarea')).toBeNull()
   await ui.window!.click('Open')
-  await ui.until(() => !$('.thread-draft') && $('.app__titlebar .titlebar__title')?.textContent?.includes('Lead Site') === true, 'the lead')
+  await ui.until(() => !$('.thread-draft') && $<HTMLElement>('.app__titlebar .thread__title')?.dataset.title === 'Lead Site', 'the lead')
+})
+
+it("starts a draft that isn't the project's conversation, though the project has one: another profile, or another title", async () => {
+  ui = await mountUi({ window: true, machines: [site('site-lead')] })
+  for (const draft of [{ ...leadDraft, profile: 'reviewer' }, { ...leadDraft, title: 'Pricing page' }, { machine: 'local', cwd: '/dev/site' }]) {
+    await ui.registry.router.dispatch('thread.draft', draft)
+    await ui.until(() => Boolean($('.thread-draft textarea')), 'a draft to start')
+    expect($('.thread-draft__since')).toBeNull()
+  }
 })
 
 it('keeps the draft starting while its thread is not listed, and keeps its files with it', async () => {
@@ -150,7 +159,7 @@ it('starts with Send, as with ⏎: off while there is nothing to send and while 
 
 /** Site on a machine, in `root` there, its lead there named or not; the machine's own model and profile. */
 function siteOn(id: string, root: string, { lead, model = `${id}-model` }: { lead?: string; model?: string } = {}) {
-  const project: Project = { id: 'site', name: 'Site', settings: {}, paths: [root], createdAt: 1, updatedAt: 1, ...(lead ? { conversations: { [`${id}-daemon`]: lead } } : {}) }
+  const project: Project = { id: 'site', name: 'Site', settings: {}, paths: [root], conversationProfile: 'lead', createdAt: 1, updatedAt: 1, ...(lead ? { conversations: { [`${id}-daemon`]: lead } } : {}) }
   const threads: ThreadInfo[] = lead ? [testThread({ id: lead, title: 'Lead Site', cwd: root, project: { root, name: 'Site', id: 'site' }, profile: null })] : []
   const catalog: ModelCatalog = { models: [{ value: `mock/${model}`, label: model, group: 'Mock', thinking: [] }], default: { model: `mock/${model}`, thinking: null } }
   return fakeMachine({
@@ -242,7 +251,7 @@ it('says a lead draft moved to a machine with a lead has one there, and moves ba
   await ui.type('.thread-draft textarea', 'Plan the release')
   await ui.window!.click('.thread-draft [aria-label="Machine"]')
   await pick('box')
-  await ui.until(() => $('.thread-draft__since')?.textContent === 'Site has a lead on box', "box's lead")
+  await ui.until(() => $('.thread-draft__since')?.textContent === 'Site’s conversation on box has started', "box's lead")
   expect($('.thread-draft textarea')).toBeNull()
   // Its machine there too, to move back: what was typed comes along.
   await ui.window!.click('.thread-draft--since [aria-label="Machine"]')
@@ -253,7 +262,7 @@ it('says a lead draft moved to a machine with a lead has one there, and moves ba
   await pick('box')
   await ui.until(() => Boolean($('.thread-draft__since')), "box's lead again")
   await ui.window!.click('Open')
-  await ui.until(() => !$('.thread-draft') && $('.app__titlebar .titlebar__title')?.textContent?.includes('Lead Site') === true, 'the lead')
+  await ui.until(() => !$('.thread-draft') && $<HTMLElement>('.app__titlebar .thread__title')?.dataset.title === 'Lead Site', 'the lead')
 })
 
 it('offers every machine a thread can start on for a draft outside any project', async () => {

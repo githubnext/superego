@@ -8,11 +8,13 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { webContents } from 'electron'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { PORT, THREADS } from './showcase/header.mjs'
 
 const ledger = process.env.SUPEREGO_SHOWCASE_PROJECT
 const projectOf = (name) => name === 'ledger' ? ledger : join(dirname(ledger), name)
+/** Each project's name and icon. */
+const PROJECTS = { ledger: { name: 'Ledger', icon: '🧾' }, atlas: { name: 'Atlas', icon: '🗺️' }, 'field-notes': { name: 'Field notes', icon: '📓' } }
 // The shown thread's site, as it writes it.
 const server = createServer((q, r) => {
   try {
@@ -28,7 +30,7 @@ const server = createServer((q, r) => {
 await new Promise((resolve, reject) => server.once('error', reject).listen(PORT, '127.0.0.1', resolve))
   .catch((error) => { console.error(`header: port ${PORT} is taken (${error.message})`); process.exit(1) })
 
-await openApp({ name: 'header', timeout: 240_000 }, async (t) => {
+await openApp({ name: 'header', timeout: 420_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1440, 760)
   const list = () => t.call('thread.list', {})
@@ -36,9 +38,12 @@ await openApp({ name: 'header', timeout: 240_000 }, async (t) => {
 
   // Each project a git repo of its own; each thread started there and sent its first message.
   for (const name of new Set(THREADS.map((thread) => thread.project))) {
-    if (name === 'ledger') continue
-    mkdirSync(projectOf(name), { recursive: true })
-    execFileSync('git', ['init', '-q'], { cwd: projectOf(name) })
+    if (name !== 'ledger') {
+      mkdirSync(projectOf(name), { recursive: true })
+      execFileSync('git', ['init', '-q'], { cwd: projectOf(name) })
+    }
+    // A project in the sidebar, its row with its icon, its threads under it.
+    await t.call('action.run', { id: 'project.create', params: { path: projectOf(name), ...PROJECTS[name] } })
   }
   // One at a time, each where the scene wants it, so the sidebar's order is the list's.
   for (const { project, title, prompt, state } of THREADS) {
@@ -54,7 +59,7 @@ await openApp({ name: 'header', timeout: 240_000 }, async (t) => {
   const { id } = await byTitle(shown.title)
   await t.call('thread.send', { thread: id, text: shown.followUp.text })
   await until(async () => (await byTitle(shown.title))?.status.state === shown.followUp.state, `${shown.title} ${shown.followUp.state} again`, 60_000)
-  const row = `[...document.querySelectorAll('.app__sidebar .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(shown.title)})`
+  const row = threadRow(shown.title)
   await until(`Boolean(${row})`, 'the thread listed')
   await run(`${row}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(shown.title)}`, 'the thread shown')

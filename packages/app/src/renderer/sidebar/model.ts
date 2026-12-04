@@ -4,10 +4,10 @@
 // with those it started under it (in the project of the one that started it, wherever it works: a lane in a folder of
 // no project, or another's, is its lead's); the top-level threads outside any project, Superego's, for the foot; and
 // the folders those ran in, for the empty state. A machine not connected keeps what the window last heard of it, marked
-// offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and its boards, else
-// what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in
+// offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and what waits on the
+// user in its threads (`facts.waiting`), else what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in
 // test/sidebar-model.test.ts).
-import { rollup, statusShape, unreadThreads, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
+import { rollup, statusShape, unreadThreads, WAITING_FACT, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
 import { conversationOn } from './conversation.ts'
 
 /**
@@ -434,9 +434,6 @@ export function usedFolders(sources: readonly Source[], most = 5): { machine: st
   return [...seen.values()].sort((a, b) => b.at - a.at).slice(0, most).map(({ machine, path }) => ({ machine, path }))
 }
 
-/** What the lead's board says of it, as far as the sidebar reads it (Lead's `lead.board`). */
-export type BoardSays = { decisions?: { answer?: unknown }[]; stalled?: Record<string, unknown> }
-
 /**
  * What a row says of its project: it needs you, something's unread, its lanes are at work, its conversation is, it's
  * quiet, or it's new (not started anywhere yet).
@@ -446,19 +443,26 @@ export type Word = { tone: Tone; text: string }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** A board waits on the user: a decision without an answer, or a stalled lane. */
-const waits = (board: BoardSays | null | undefined) => (board?.decisions ?? []).some((d) => !d.answer) || Object.keys(board?.stalled ?? {}).length > 0
+/**
+ * How many things wait on the user in a thread besides its own status (`facts.waiting`, the core's sum of what
+ * extensions count: a decision put to them, a stalled or failed lane); 0 for none, or for what isn't a count.
+ */
+export function waitingIn(thread: Pick<ThreadInfo, 'facts'>): number {
+  const count = thread.facts?.[WAITING_FACT]
+  return typeof count === 'number' && Number.isFinite(count) && count > 0 ? count : 0
+}
 
 /**
  * What a row says, by the one rule for unread (protocol's `unreadThreads`) over the project's threads (`threads`: its
- * leads, their lanes, its others), the one shown aside: it needs you when anything unread asks or failed, or a lead's
- * board waits on you (`boards`); "unread" when anything unread is done. Else its leads' lanes at work, a lead at work,
- * quiet; or, not started anywhere yet, "Not started". A lane is quiet (its lead hears how it ends), so its result or
- * failure is the lead's to report: only its question counts. What's unread stays so until it's seen, wherever.
+ * leads, their lanes, its others), the one shown aside: it needs you when anything unread asks or failed, or anything
+ * waits on you in one of its threads (`waitingIn`: a decision, a stalled lane; seen or not, until it's dealt with);
+ * "unread" when anything unread is done. Else its leads' lanes at work, a lead at work, quiet; or, not started anywhere
+ * yet, "Not started". A lane is quiet (its lead hears how it ends), so its result or failure is the lead's to report:
+ * only its question counts. What's unread stays so until it's seen, wherever.
  */
-export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }, boards: readonly (BoardSays | null | undefined)[], shown?: Picked): Word {
+export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }, shown?: Picked): Word {
   const unread = unreadThreads(project.threads, shown)
-  if (unread.some(({ thread }) => thread.status.state === 'blocked' || thread.status.state === 'error') || boards.some(waits)) return { tone: 'blocked', text: 'needs you' }
+  if (unread.some(({ thread }) => thread.status.state === 'blocked' || thread.status.state === 'error') || project.threads.some(({ thread }) => waitingIn(thread) > 0)) return { tone: 'blocked', text: 'needs you' }
   if (unread.length) return { tone: 'done', text: 'unread' }
   const { leads } = project
   if (!leads.length) return { tone: 'none', text: 'Not started' }
@@ -472,12 +476,12 @@ export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }
  * A row's word: its project's (`wordOf`) over what the machines the window reaches say, the most pressing across its
  * leads. Leads only on machines offline say so, "workbox · offline", as a project only there does: not "new".
  */
-export function rowWord(row: ProjectRow, boards: (lead: At) => BoardSays | null | undefined, shown?: Picked): Word {
+export function rowWord(row: ProjectRow, shown?: Picked): Word {
   const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
   const leads = row.leads.filter(online)
   const away = row.offline ? row.machines : leads.length ? [] : row.machines.filter((m) => m.lead && !m.online)
   if (away.length) return { tone: 'none', text: `${away.map((m) => m.label).join(', ')} · offline` }
-  return wordOf({ leads, threads: row.threads.filter(online) }, leads.map(boards), shown)
+  return wordOf({ leads, threads: row.threads.filter(online) }, shown)
 }
 
 /**

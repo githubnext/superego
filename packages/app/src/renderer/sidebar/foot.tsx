@@ -1,0 +1,130 @@
+// The sidebar's foot, kept in sight: the notices; Superego's row (while its agent is on), its conversation (Home, ⌘0), its second line its
+// threads outside any project, counted, and how many of those are unread, marked as the most pressing one is; then
+// Settings (⌘,; on a phone, ⌘ at its end for Commands). Superego's caret (or ← and → on its row) unfolds its threads
+// over it, the most recently active first, about 40% of the sidebar's height of them, then "N more · All threads"
+// (foot-model.ts); folded, the thread shown stays in sight if it's one of them. Unfolded or not is this window's, kept
+// across reloads. Each line is a thread's as under a project: its marks, its right-click (Pin, extensions' items,
+// Archive).
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { CaretRightIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, SuperegoMark } from '@superego/ui'
+import { useShortcut } from '../keys.ts'
+import { useLocalState } from '../local-state.ts'
+import { useApp, useRegistry } from '../registry.tsx'
+import { useSelection, useSettingsDialog, useShell } from '../state.tsx'
+import { AuthNotice } from '../AuthNotice.tsx'
+import { ServiceNotice } from '../ServiceNotice.tsx'
+import { BuildNotice } from '../BuildNotice.tsx'
+import { UpdateNotice } from '../UpdateNotice.tsx'
+import { LayoutNotice } from '../layout-text.tsx'
+import { RevokedUiNotice } from '../profile-ui-notice.tsx'
+import { footLines, footRoom } from './foot-model.ts'
+import { footOf, keyOf, outsideWords, type At } from './model.ts'
+import { ThreadLine, ThreadMenu, useLit } from './Sidebar.tsx'
+import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
+
+/** Where this window keeps whether Superego's threads are unfolded. */
+const OPEN_KEY = 'sidebar.superego.open'
+
+/** The sidebar's height, as it changes (the window's, until it's laid out): what Superego's threads may take a share of. */
+function useSidebarHeight(at: React.RefObject<HTMLElement | null>) {
+  const [height, setHeight] = useState(() => typeof window === 'undefined' ? 0 : window.innerHeight)
+  useEffect(() => {
+    const sidebar = at.current?.closest<HTMLElement>('.psb')
+    if (!sidebar) return
+    const measure = () => { if (sidebar.clientHeight) setHeight(sidebar.clientHeight) }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(sidebar)
+    return () => observer.disconnect()
+  }, [])
+  return height
+}
+
+export function Foot({ outside, onCommands }: { outside: readonly At[]; onCommands?: (() => void) | undefined }) {
+  const app = useApp()
+  const { openSettings } = useShell()
+  const settings = useSettingsDialog()
+  const { selection, select, thread } = useSelection()
+  const dispatch = useRegistry().router.dispatch
+  const superegoKeys = useShortcut(SUPEREGO_AGENT_OPEN)
+  const agent = useSuperegoAgent()
+  const settingsKeys = useShortcut('app.settings')
+  const commandsKeys = useShortcut('app.palette')
+  const allKeys = useShortcut('app.navigator')
+  const [problem, setProblem] = useState<string>()
+  const [open, setOpen] = useLocalState<boolean>(OPEN_KEY, false)
+  const foot = useRef<HTMLDivElement>(null)
+  const room = footRoom(useSidebarHeight(foot))
+  const { count, unread, shape } = footOf(outside, selection)
+  const { lines, more } = footLines(outside, open, room, selection)
+  const failed = (doing: string) => (error: unknown) => {
+    console.error(`The sidebar: ${doing}`, error)
+    setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const openSuperego = () => {
+    setProblem(undefined)
+    void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch(failed(`Opening ${app.name}`))
+  }
+  const allThreads = () => void dispatch('app.navigator', {}, { source: 'sidebar' }).catch(failed('Opening All threads'))
+  // ← and → on its row: fold its threads, unfold them.
+  const foldKeys = (event: KeyboardEvent<HTMLLIElement>) => {
+    if (!count || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    event.preventDefault()
+    setOpen(event.key === 'ArrowRight')
+  }
+  // Lit as the rows are: none while Settings shows in the thread's place.
+  const { selection: shown } = useLit()
+  const lit = (at: At) => shown?.machine === at.machine && shown.thread === at.thread.id
+  return (
+    <div className="psb-foot" ref={foot}>
+      <div className="psb-foot__notices"><AuthNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
+      {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
+      <section className={`psb-foot__superego ${open ? 'is-open' : 'is-folded'}`}>
+        {agent && lines.length > 0 && (
+          <List className="psb-foot__threads">
+            {lines.map((at) => (
+              <ThreadMenu key={keyOf(at)} at={at} failed={failed}>
+                <ThreadLine line={{ at, depth: 0, lead: false, folded: false }} seat={undefined} chip lane={false} after={false} selected={lit(at)}
+                  onOpen={() => select({ machine: at.machine, thread: at.thread.id })} />
+              </ThreadMenu>
+            ))}
+            {more > 0 && (
+              <li className="psb-foot__more" role="presentation">
+                {more} more · <button type="button" className="psb-foot__all" onClick={allThreads}>All threads{allKeys ? ` ${allKeys}` : ''}</button>
+              </li>
+            )}
+          </List>
+        )}
+        <List className="psb-foot__rows">
+          {agent && (
+            <ListItem className={`psb-row psb-superego ${open ? '' : 'is-folded'}`} selected={!settings.open && isSuperego(thread)} onClick={openSuperego}
+              {...(count ? { 'aria-expanded': open } : {})} onKeyDown={foldKeys}
+              title={superegoKeys ? `${app.name} (${superegoKeys})` : app.name} leading={<SuperegoMark className="psb-superego__mark" />}>
+              <span className="psb-row__name"><span className="psb-row__title">{app.name}</span></span>
+              {count > 0 && (
+                <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${app.name}’s threads`}
+                  onClick={(event) => { event.stopPropagation(); setOpen(!open) }}>
+                  <CaretRightIcon size={10} weight="bold" aria-hidden />
+                </button>
+              )}
+              <span className="psb-row__line">
+                <span className="psb-row__work">{outsideWords(count)}</span>
+                {shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
+              </span>
+            </ListItem>
+          )}
+          <ListItem className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}
+            leading={<GearSixIcon size={15} aria-hidden />}
+            trailing={onCommands && (
+              <IconButton label="Commands" keys={commandsKeys} className="psb-commands" onClick={(event) => { event.stopPropagation(); onCommands() }}>
+                <CommandIcon size={15} aria-hidden />
+              </IconButton>
+            )}>
+            Settings
+          </ListItem>
+        </List>
+      </section>
+    </div>
+  )
+}

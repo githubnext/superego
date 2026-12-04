@@ -92,6 +92,9 @@
 .titlebar__name { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .titlebar__name > .thread__title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .titlebar__name > .superego-status { font-size: 14px; }
+/* A project's conversation: its project's icon before it; Superego's, its mark. */
+.titlebar__icon { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--superego-text); }
+.titlebar__icon .psb-superego__mark { width: 15px; height: 15px; }
 .titlebar__word { font-size: var(--superego-text-sm); }
 /* Rename, pin and archive: quiet buttons beside the title. */
 .titlebar__actions { display: flex; align-items: center; margin-left: -2px; }
