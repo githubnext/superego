@@ -41,19 +41,29 @@ text matters (output, logs, code, descriptions, paths, errors), with `superego-s
 
 ## Checks
 
-Every lane's checks share this machine. Run each once, and only what your change can break.
+Every lane's checks share this machine. Run each once, and only what your change can break. Iterate on the narrowest
+check that tells you something; the wide ones run once, at the end.
 
-- **While working:** `pnpm typecheck` (incremental) and your package's own tests: `pnpm test packages/cli`.
-- **Before merging:** `pnpm typecheck` and `pnpm test:related <the files you changed>`. Add `pnpm smoke` only when you
-  changed `app/`, `packages/app` or the protocol (`packages/protocol`).
-- **After a rebase:** `pnpm install` if `pnpm-lock.yaml` changed, then the same commands again. Each remembers its
-  last pass by what it reads, so one the rebase didn't touch says "passed already" and is done (smoke doesn't read docs
-  or unit tests). `--force` runs one anyway.
+- **While working:** the test files you're changing, by path (`pnpm test packages/daemon/test/projects.test.ts`), and
+  `pnpm typecheck` when you've changed types across files. Not `test:related`, smoke or a whole package's tests on every
+  edit.
+- **Before reporting, once:** `pnpm typecheck` and `pnpm test:related <the files you changed>`. Add `pnpm smoke` only
+  when you changed `app/`, `packages/app` or the protocol (`packages/protocol`), and look scenes only for what you
+  changed on screen.
+- **After a rebase:** a clean rebase (no conflicts) needs no checks again: the lead's full check on main catches what
+  two lanes break together. After conflicts, rerun the tests of the files you resolved, and typecheck. `pnpm install`
+  first if `pnpm-lock.yaml` changed. Each check remembers its last pass by what it reads, so one the rebase didn't
+  touch says "passed already" (smoke doesn't read docs or unit tests). `--force` runs one anyway.
+- **Rebase once,** right before reporting, not each time main moves while you work. If main moves after you report, the
+  lead rebases a clean branch itself when it lands.
+- **Run checks in the foreground** with their own timeout, and read their output when they end. Don't start them in
+  the background and poll with `sleep`.
 - **The full suite** (`pnpm test` with no path) is the lead's: on main, once before a push. Not a lane's, unless its
   change reaches across many packages (a rename, an API change).
 - **Performance tests** (`*.perf.ts`: work at full scale, such as 2,000 changed files) are `pnpm test:perf`, in neither
   `pnpm test` nor `test:related`: run them when you change what they measure.
-- **A failure:** read it before running anything again. Rerun only once you know why, and say so in your report.
+- **A failure:** read it before running anything again. Rerun only once you know why, and say so in your report. A
+  test that fails under load and isn't yours: rerun that file alone, once, not the whole set.
 
 Tests go through `pnpm test` and `pnpm test:related`, not `pnpm vitest`: those wait for a check slot. Run checks with
 `ELECTRON_RUN_AS_NODE` and `ELECTRON_RENDERER_URL` unset (`env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm
