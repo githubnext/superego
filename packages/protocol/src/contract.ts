@@ -272,11 +272,18 @@ import type { ExtensionAbout } from './app.ts'
  * there besides its own status), and `threads.rename(id, title)` (not over a title the user gave: it answers false); a
  * notice's and a message's `failed` (`ThreadNotice.failed`, `threads.send`'s `failed`; `Note.failed`,
  * `MessageData.failed`): a failure, never routine.
+ * 5.75: what went in 5.73 refuses with a word on what to do instead ("superego.space is gone in 5.73: make it a pane"),
+ * said on its extension's row in Settings (a profile's own UI's on its row in Settings → Profiles), and its exports
+ * (`RailButton`, `useRailShortcut`, `useSpaceTitle`, `useSpace`, `useProjectSpaces`) are stubs that do so; a data
+ * view's gone places are dropped, the rest taken. `HomeSection`'s `open`: its heading opens the whole of what it shows
+ * a part of. Ego is `superego-agent` ("Superego agent"): its actions `superego-agent.open` (⌘0, the sidebar's
+ * Superego row), `superego-agent.ask` and `superego-agent.clear`, its thread's fact `facts['superego-agent']`; the
+ * core's `superego.open` is gone.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.74.0'
+export const EXTENSION_API = '5.75.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

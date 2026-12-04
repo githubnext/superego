@@ -1,10 +1,3 @@
-/* Unread results: a bell and a count, in the most pressing one's colour, in the rail or beside Settings on a phone. */
-.unread-button { padding: 3px 8px 3px 7px; gap: 4px; font-variant-numeric: tabular-nums; }
-.unread-button--done { color: var(--superego-accent); }
-.unread-button--blocked { color: var(--superego-status-blocked); }
-.unread-button--error { color: var(--superego-status-error); }
-.unread-button--rail { padding: 3px 5px; }
-
 /* ⌘U: the unread threads, two lines each: the title and where it is, then the recap or question. */
 .unread-list .palette__list li { height: auto; min-height: 28px; padding: 4px 8px; align-items: flex-start; }
 .unread-list .palette__glyph, .unread-list .palette__detail { line-height: 20px; }

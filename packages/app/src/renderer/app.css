@@ -176,6 +176,9 @@
 .home__sections:has(.home-section) + .home__calm { display: none; }
 .home-section { display: flex; flex-direction: column; gap: var(--superego-space-1); }
 .home-section__title { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; padding: 0 8px; color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+/* A heading that opens the whole of what it shows a part of (All schedules): itself, a little brighter pointed at. */
+.home-section__open { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: default; }
+.home-section__open:hover, .home-section__open:focus-visible { color: var(--superego-text); }
 .home-section__icon { display: inline-flex; }
 .home-section__count { color: var(--superego-faint); font-variant-numeric: tabular-nums; }
 .home-section__rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

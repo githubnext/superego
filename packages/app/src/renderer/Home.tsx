@@ -113,9 +113,15 @@ export function HomeBriefing({ machines, compact = false, ask }: { machines: Mac
 /**
  * In `home.section`: a card of rows under a heading (`title`, an `icon` before it, a `count` after); in Home's strip, a
  * chip saying as much (`chip`, else the title), its rows opening from it. Draw one only when there's something in it:
- * an empty section is no section.
+ * an empty section is no section. `open` (API ^5.75): the heading is a button to the whole of what it shows a part of
+ * (All schedules), its `label` its tooltip.
  */
-export function HomeSection({ title, icon, count, chip, children }: { title: string; icon?: ReactNode; count?: number; chip?: string; children: ReactNode }) {
+export function HomeSection({ title, icon, count, chip, open, children }: {
+  title: string; icon?: ReactNode; count?: number; chip?: string; open?: { label: string; onClick(): void }; children: ReactNode
+}) {
+  const heading = (inner: ReactNode) => open
+    ? <button type="button" className="home-section__open" title={open.label} aria-label={`${title}: ${open.label}`} onClick={open.onClick}>{inner}</button>
+    : inner
   if (useContext(Compact)) {
     return (
       <Popover align="start" className="home-section__popover" trigger={
@@ -126,7 +132,7 @@ export function HomeSection({ title, icon, count, chip, children }: { title: str
         </button>
       }>
         <section className="home-section" aria-label={title}>
-          <h2 className="home-section__title"><span>{title}</span></h2>
+          <h2 className="home-section__title">{heading(<span>{title}</span>)}</h2>
           <ul className="home-section__rows">{children}</ul>
         </section>
       </Popover>
@@ -135,9 +141,11 @@ export function HomeSection({ title, icon, count, chip, children }: { title: str
   return (
     <section className="home-section" aria-label={title}>
       <h2 className="home-section__title">
-        {icon && <span className="home-section__icon" aria-hidden>{icon}</span>}
-        <span>{title}</span>
-        {count !== undefined && <span className="home-section__count">{count}</span>}
+        {heading(<>
+          {icon && <span className="home-section__icon" aria-hidden>{icon}</span>}
+          <span>{title}</span>
+          {count !== undefined && <span className="home-section__count">{count}</span>}
+        </>)}
       </h2>
       <ul className="home-section__rows">{children}</ul>
     </section>

@@ -8,7 +8,7 @@
 // - the form (Edit, New schedule…, "Schedule…" in the thread's menu and ⌘K): what it says, when (and what that comes to,
 //   as it's typed), until, and what it does: wake the agent, remind you, or both; and a command to run first, doing
 //   that only when it fails, succeeds, its output changes, or shows (or lacks) a pattern
-// - every schedule on the machine, by thread (⌘K "All schedules")
+// - every schedule on the machine, by thread: ⌘K "All schedules", the chip's popup, or Home's Next up heading
 // - `/schedule in 30m check the deploy` in the composer; what it can't find a time in goes to the agent
 // - on Home, Next up: each machine's soonest runs, watched only while Home shows
 // - a reminder's notice (a bell, the words, which schedule and run), and the agent's calls as rows
@@ -49,7 +49,7 @@ export default defineUiExtension({
     superego.slot('thread.menu', (props: SlotProps['thread.menu']) => <ThreadItems {...props} open={open} />)
     superego.slot('details.section', (props: SlotProps['details.section']) => <Details {...props} open={open} />)
     superego.slot('overlay', () => <Overlays open={open} />)
-    superego.slot('home.section', NextUp, { order: 30 })
+    superego.slot('home.section', (props: SlotProps['home.section']) => <NextUp {...props} open={open} />, { order: 30 })
     superego.action(defineAction({
       id: ACTIONS.new, title: 'Schedule…', description: 'A wake or a reminder for this thread, at a time or repeating',
       when: (c) => Boolean(c.selection && !c.threadOf(c.selection)?.archived),
@@ -449,15 +449,6 @@ export function ScheduleForm({ machine, thread, id, onClose }: { machine: Machin
 
 // ── Every schedule ───────────────────────────────────────────────────────────────────────────────────────────────
 
-/** In the rail (where it's put): the clock, and how many schedules the machines have; opening them all. */
-function AllButton({ open }: { open: Open }) {
-  return (
-    <IconButton label="All schedules" variant="ghost" className="schedules-all-button" onClick={() => open.all.set(true)}>
-      <ClockIcon size={16} />
-    </IconButton>
-  )
-}
-
 function AllOverlay({ open }: { open: Open }) {
   const shown = open.all.use()
   const machines = useMachines().filter((m) => m.state === 'connected')
@@ -600,14 +591,14 @@ const NEXT_UP_SHOWN = 5
 export const nextUp = (list: readonly Schedule[], count = NEXT_UP_SHOWN): Schedule[] =>
   list.filter((s) => s.next !== null && !s.paused && s.held === undefined && !s.ended).sort((a, b) => a.next! - b.next!).slice(0, count)
 
-/** On Home: what runs next, on each machine that has schedules (named, with several). */
-function NextUp({ machines }: SlotProps['home.section']) {
+/** On Home: what runs next, on each machine that has schedules (named, with several); its heading opens All schedules. */
+function NextUp({ machines, open }: SlotProps['home.section'] & { open: Open }) {
   const on = machines.filter((m) => m.state === 'connected' && has(m, `ext:${about.name}`))
-  return <>{on.map((m) => <MachineNextUp key={m.id} machine={m} named={on.length > 1} />)}</>
+  return <>{on.map((m) => <MachineNextUp key={m.id} machine={m} named={on.length > 1} open={open} />)}</>
 }
 
 /** A machine's Next up: its live list of schedules, watched while this shows; nothing until it's read, or with none to run. */
-function MachineNextUp({ machine, named }: { machine: MachineEntry; named: boolean }) {
+function MachineNextUp({ machine, named, open }: { machine: MachineEntry; named: boolean; open: Open }) {
   const list = useValue<Schedule[]>(machine, ALL_VALUE)
   const threads = useThreads(machine.id)
   const { select } = useSelection()
@@ -615,7 +606,8 @@ function MachineNextUp({ machine, named }: { machine: MachineEntry; named: boole
   const next = nextUp(list ?? [])
   if (!next.length) return null
   return (
-    <HomeSection title={named ? `Next up · ${machine.label}` : 'Next up'} chip={`${next[0]!.label} ${next[0]!.next! - now < HOUR ? relative(next[0]!.next!, now) : shortWhen(next[0]!.next!, now)}`} icon={<ClockIcon size={12} />}>
+    <HomeSection title={named ? `Next up · ${machine.label}` : 'Next up'} chip={`${next[0]!.label} ${next[0]!.next! - now < HOUR ? relative(next[0]!.next!, now) : shortWhen(next[0]!.next!, now)}`} icon={<ClockIcon size={12} />}
+      open={{ label: 'All schedules', onClick: () => open.all.set(true) }}>
       {next.map((s) => (
         <HomeRow key={s.id} glyph={<ActionIcon action={s.action} size={13} />} title={s.label}
           detail={threads?.find((t) => t.id === s.thread)?.title} meta={s.next! - now < HOUR ? relative(s.next!, now) : shortWhen(s.next!, now)}

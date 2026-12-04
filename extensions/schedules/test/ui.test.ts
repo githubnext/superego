@@ -157,6 +157,14 @@ it("lists on Home what runs next, soonest first, paused and held ones left out; 
   expect(home.find('.home-section__title')?.textContent).toBe('Next up')
   expect([...home.container.querySelectorAll('.home-row')].map((r) => [r.querySelector('.home-row__title')?.textContent, r.querySelector('.home-row__detail')?.textContent, r.querySelector('.home-row__meta')?.textContent]))
     .toEqual([['Check CI', 'Deploys', 'in 21m'], ['Nightly report', 'Deploys', '19:00']])
+  // Its heading opens All schedules, as ⌘K does.
+  const overlay = await ui.render({ slot: 'overlay' })
+  expect(overlay.find('.schedules-all')).toBeNull()
+  const heading = home.find('.home-section__title .home-section__open') as HTMLButtonElement
+  expect(heading.title).toBe('All schedules')
+  heading.click()
+  await ui.until(() => Boolean(document.querySelector('.schedules-all')), 'All schedules')
+  await overlay.unmount()
   await home.unmount()
   await ui.unmount()
   ui = await mountUi({ extensions: [schedules], machines: [fakeMachine({ extensions: ['schedules'], values: { 'schedules.all': [schedule({ paused: true })] } })] })
