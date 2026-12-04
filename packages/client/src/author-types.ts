@@ -66,6 +66,26 @@ export const PROFILE_TSCONFIG = `{
 }
 `
 
+/**
+ * A tsconfig for checking the profile at `dir` that has none of its own (one written by hand, never given types): the
+ * same options as PROFILE_TSCONFIG's, its files included by their paths, and 'superego', React, Node and the rest
+ * found in `typesDir` (`<dataDir>/types`) rather than in a node_modules of the profile's, so nothing in it changes. Its
+ * text, to write anywhere (a temporary folder).
+ */
+export function standaloneProfileTsconfig(dir: string, typesDir: string): string {
+  const { compilerOptions } = JSON.parse(PROFILE_TSCONFIG.replace(/^\s*\/\/.*$/gm, '')) as { compilerOptions: Record<string, unknown> }
+  const modules = join(typesDir, 'node_modules')
+  return `${JSON.stringify({
+    compilerOptions: {
+      ...compilerOptions,
+      typeRoots: [join(modules, '@types')],
+      paths: { '*': [join(modules, '*'), join(modules, '@types', '*')] },
+    },
+    include: [join(dir, '**', '*')],
+    exclude: [join(dir, '**', 'node_modules')],
+  }, null, 2)}\n`
+}
+
 export type ProfileTypes = {
   /** Files written or replaced. */
   written: string[]

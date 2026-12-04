@@ -1,5 +1,7 @@
-// An extension's JSON state file (`superego.jsonFile`): one file in its folder, read once, saved whole, atomically and
-// one save at a time (saves made while one is writing collapse into the newest). A file that doesn't read as JSON, or
+// An extension's JSON state file (`superego.jsonFile`): one file in its folder, read from disk once, saved whole,
+// atomically and one save at a time (saves made while one is writing collapse into the newest). What it holds is kept
+// as last committed (what was read, then each save that landed); `read` answers a copy of that, so no caller holds the
+// kept state, and a save that fails changes nothing. A file that doesn't read as JSON, or
 // that `check` refuses, is kept aside (`<name>.bad-<time>`), never written over: when it can't even be moved, nothing
 // is saved until it's fixed or removed. What's wrong (that, or a failed save) is said through `trouble`, and cleared
 // once a save lands. Teardown waits for the last save, and refuses saves after.
@@ -27,11 +29,15 @@ export type JsonFileOptions<T extends Json> = {
  */
 export type BadJsonFile = { why: string; text?: string; keptAs?: string }
 
-/** An extension's JSON state file (`superego.jsonFile`): read once, saved whole. */
+/** An extension's JSON state file (`superego.jsonFile`): read from disk once, saved whole. */
 export type JsonFile<T extends Json> = {
   /** Where it is: `<dir>/<name>`. */
   readonly path: string
-  /** Read it (once: later calls answer the same): its data, `empty` when there's none, or when it didn't read. */
+  /**
+   * What it holds now, as a copy of its own (changing it changes nothing until it's saved): the last save that landed,
+   * else what the file held when first read (`empty` when there's none, or when it didn't read). The file is read from
+   * disk only the first time; a save that failed isn't what it holds.
+   */
   read(): Promise<T>
   /** After `read`: a file that didn't read, if it didn't. */
   readonly bad: BadJsonFile | undefined
@@ -53,6 +59,8 @@ export function openJsonFile<T extends Json>(dir: () => string, name: string, ow
   let path: string | undefined
   const where = () => path ??= join(dir(), name)
   let reading: Promise<T> | undefined
+  /** What it holds as last committed: what was read, then each save that landed. Never handed out: `read` copies it. */
+  let held: T | undefined
   let bad: BadJsonFile | undefined
   /** Saves are refused: the file there didn't read and couldn't be kept aside. */
   let stuck: string | undefined
@@ -69,6 +77,8 @@ export function openJsonFile<T extends Json>(dir: () => string, name: string, ow
     options.trouble(now)
   }
 
+  /** Read from disk, once: what it holds then. */
+  const loaded = () => reading ??= load().then((data) => held = structuredClone(data))
   async function load(): Promise<T> {
     const file = where()
     let text: string
@@ -112,9 +122,12 @@ export function openJsonFile<T extends Json>(dir: () => string, name: string, ow
   let pumping: Promise<void> | undefined
   async function write({ data, waiting }: NonNullable<typeof next>) {
     try {
-      await (reading ??= load())
+      await loaded()
       if (stuck) throw new Error(stuck)
-      await writeAtomic(where(), `${JSON.stringify(typeof data === 'function' ? data() : data)}\n`)
+      const text = JSON.stringify(typeof data === 'function' ? data() : data)
+      await writeAtomic(where(), `${text}\n`)
+      // Landed: what it holds now, as written (a copy the caller can't change after).
+      held = JSON.parse(text) as T
       if (saveProblem) { saveProblem = undefined; say() }
       for (const w of waiting) w.resolve()
     } catch (error) {
@@ -140,7 +153,7 @@ export function openJsonFile<T extends Json>(dir: () => string, name: string, ow
 
   return {
     get path() { return where() },
-    read: () => reading ??= load(),
+    read: () => loaded().then(() => structuredClone(held as T)),
     get bad() { return bad },
     save(data) {
       if (closed) return Promise.reject(new Error(`Extension ${owner} is torn down: ${name} isn't saved now`))

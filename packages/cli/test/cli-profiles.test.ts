@@ -90,6 +90,31 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     await expect(superego(['profile', 'remove', folder])).rejects.toThrow(/No profile source/)
   }, starting(1))
 
+  it("checks a profile's types with no tsconfig.json of its own (one written by hand), writing none in it", async () => {
+    const dir = join(home, 'profiles', 'handmade')
+    mkdirSync(dir, { recursive: true })
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    writeFileSync(join(dir, 'profile.ts'), `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./notes.ts'] })\n`)
+    writeFileSync(join(dir, 'notes.ts'), `import { defineExtension } from 'superego'\nexport default defineExtension({ name: 'notes' })\n`)
+    const test = (body: string) => writeFileSync(join(dir, 'notes.test.ts'), `import { expect, it } from 'vitest'
+import notes from './notes.ts'
+const results: { text: string }[] = [{ text: 'a' }]
+it('is named', () => { expect(notes.name).toBe('notes') })
+${body}
+`)
+    const run = () => superego(['extension', 'test', '-P', 'handmade', '--user'])
+    // Its tests pass: only the types fail it, under the author's strict options (noUncheckedIndexedAccess among them).
+    test(`export const n: number = 'str'\nexport const first: string = results[0].text\n`)
+    const failed = await run().then(() => undefined, (error: Error & { stdout: string }) => error.stdout)
+    expect(failed).toMatch(/notes\.test\.ts\(5,14\): error TS2322/)
+    expect(failed).toMatch(/notes\.test\.ts\(6,30\): error TS2532/)
+    expect(failed).toContain('2 type errors: no tests run')
+    test(`export const first: string | undefined = results[0]?.text\n`)
+    expect(await run()).toMatch(/1 passed/)
+    expect(existsSync(join(dir, 'tsconfig.json'))).toBe(false)
+    expect(existsSync(join(dir, 'node_modules'))).toBe(false)
+  })
+
   it("never gives the user's consent for an agent: run from a thread's shell, it's refused", async () => {
     mkdirSync(join(home, 'agent-made'), { recursive: true })
     const project = realpathSync(join(home, 'agent-made'))

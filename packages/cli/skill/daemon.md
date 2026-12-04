@@ -344,7 +344,8 @@ In a test, `testDaemon({ pages: { capture } })` is an app that takes them ([Test
 (API ^5.21) What an extension keeps across restarts that isn't a thread's (`state`) nor a setting goes in one JSON
 file of its own: `superego.jsonFile(name, { empty, check?, trouble })`, `name` a file in `dir`.
 
-- `read()` it once, at setup: its data, or `empty` when there's none. A file that doesn't parse, or that `check`
+- `read()` what it holds: what the file held (`empty` when there's none), then whatever the last save that landed
+  wrote; a failed save changes nothing. Each is a copy of its own, to change and `save`. A file that doesn't parse, or that `check`
   refuses (return why), is kept aside as `<name>.bad-<time>` (`bad` has its text, for the threads it named), and
   never written over: one that can't even be moved stops every save until it's fixed or removed.
 - `save(data)` whole, on every change: written atomically (a temporary file, renamed), one save at a time, the saves
