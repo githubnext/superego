@@ -131,9 +131,12 @@ superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window',
 (API ^5.73) The window has one sidebar, the core's: its head (*Projects*, extensions' buttons from the `sidebar.heading`
 slot, ⌕ for All threads ⌘L, ··· and + for New project), the pinned threads, the projects (each row its conversation,
 its lanes and other threads under it, extensions' marks after a thread's title from `thread.badge`, their actions in
-its right-click from `thread.menu`), and its foot (the notices, Superego's row, Settings). Superego's row and ⌘0 are the
-Superego agent's (`superego-agent.open`): there while a machine the window reaches has it on. Its button sits after the
-window's buttons (⌘/); back and forward at its right edge. ⌘1–⌘9 open its projects in order (`project.goto`, `{
+its right-click from `thread.menu`, a card of it pointed at), and its foot (the notices, Superego's row, Settings).
+Superego's row and ⌘0 are the Superego agent's (`superego-agent.open`): there while a machine the window reaches has it
+on. Its button sits right after the window's buttons: it and ⌘/ collapse it to a column of its projects (each a group:
+its icon, then a button per thread with its status) and open it again; its edge dragged past the column hides it. Back
+and forward at its right edge. ⌘L (or ⌕) is All threads: every thread, flat and newest first, each saying where it
+lives. ⌘1–⌘9 open its projects in order (`project.goto`, `{
 index }` from 1, or `{ project }`), ⌘⇧] and ⌘⇧[ step through its threads as it shows them, ⌃T puts the keyboard on its
 selected row, and `project.focus` narrows it to one project. An extension doesn't draw it; it narrows what it lists of
 the projects' threads with `superego.sidebarFilter` (Focus mode), each project's conversation kept at its row's head.
@@ -227,8 +230,9 @@ Outside a pane (a view beside the thread), a `PaneHeader` is a bar of its own wh
 
 ### On a phone
 
-Below 600px wide there's no title bar: the sidebar is a drawer, out from ☰ or a swipe from the left edge, Commands (⌘)
-at its Settings row's end. The thread's title opens its **sheet**: `header` views, where it runs, archiving, the pane
+Below 600px wide there's no title bar: the sidebar is a drawer, the same as wide but a touch bigger, out from ☰ or a
+swipe from the left edge, Commands (⌘) at its Settings row's end; a thread's line swipes to pin, archive or its sheet.
+All threads is a full-height sheet. The thread's title opens its **sheet**: `header` views, where it runs, archiving, the pane
 menu and `beside` views. `narrow` moves a view elsewhere on a phone.
 
 ## Home

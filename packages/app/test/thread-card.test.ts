@@ -1,6 +1,6 @@
-// A thread's card (card.tsx, drawn by the sidebar's rows once they have cards): how it says when.
+// A thread's card (sidebar/card.tsx, the sidebar's lines' and the collapsed column's): how it says when.
 import { expect, it } from 'vitest'
-import { when } from '../src/card.tsx'
+import { when } from '../src/renderer/sidebar/card.tsx'
 
 it('says when, briefly', () => {
   const at = Date.UTC(2026, 0, 10, 12)

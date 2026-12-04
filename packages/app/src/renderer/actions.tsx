@@ -8,7 +8,7 @@ import type { ReturnedMessage, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
-import { stepBeside, threadBeside, type Project, type Sidebar, type SidebarSteps } from './projects.ts'
+import { stepBeside, type Project, type SidebarSteps } from './projects.ts'
 import { isPinned, pinAt, PINS, pinsOf, unpin, type Pin } from './pins.ts'
 import { focusBeside, focusColumn, focusPrompt, focusThread } from './focus.ts'
 import { scrollHalfPage } from './scroll.ts'
@@ -43,19 +43,16 @@ export type WindowContext = {
   toggleInspect(): void
   /** The thread a selection points at, as the window has it. */
   threadOf(selection: Selection): ThreadInfo | undefined
-  /** Every project, in the sidebar's order, and the thread last shown in each (by project key). */
+  /** Every machine's threads by project, newest first (projects.ts): what ⌘U and ⌘. walk. */
   projects: Project[]
-  /** What the sidebar lists, top to bottom: the pinned threads, then the projects with the rest. */
-  sidebar: Sidebar
   /** What the sidebar steps through, as it shows them now (⌘⇧[ and ⌘⇧]). */
-  steps: SidebarSteps | undefined
+  steps: SidebarSteps
   /** The projects the sidebar lists, by id, in its order (⌘1–⌘9 go to them). */
   projectsShown(): string[]
   /** Open a project the sidebar lists, as a click on its row does: its conversation. Throws when it isn't listed. */
   openProject(id: string): Promise<void>
-  lastThread: Record<string, string>
-  /** Fold sections or threads in the sidebar, by key (projects.ts's `fold`), or unfold them. */
-  fold(keys: readonly string[], folded: boolean): void
+  /** The project the sidebar lists the shown thread under, by id (a lane is its conversation's project's). */
+  projectShown(): string | undefined
   toggleSidebar(): void
   /** Show the sidebar (shown if it was hidden; on a phone, its drawer opened) and focus its selected row, else its first. */
   focusSidebar(): void
@@ -220,7 +217,7 @@ declare const __SUPEREGO_DEV_SERVER__: string | undefined
 export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'app.palette', title: 'Commands', keys: 'mod+k', run: (_p, c) => c.togglePalette() }),
   defineWindowAction({
-    id: 'app.navigator', title: 'Go to a project, thread or pane', keys: 'mod+l',
+    id: 'app.navigator', title: 'All threads', keys: 'mod+l',
     description: '`archived`: opened (not toggled) with the archived threads listed too, as ⌥A in it does',
     params: obj({ archived: opt(bool()) }),
     run: ({ archived }, c) => c.toggleNavigator({ archived }),
@@ -231,7 +228,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     when: (c) => Boolean(c.selection && c.threadOf(c.selection)),
     run: (_p, c) => { if (c.selection && c.threadOf(c.selection)) c.togglePanePicker() },
   }),
-  defineWindowAction({ id: 'app.sidebar', title: 'Show or hide sidebar', keys: 'mod+/', run: (_p, c) => c.toggleSidebar() }),
+  defineWindowAction({ id: 'app.sidebar', title: 'Collapse or expand sidebar', keys: 'mod+/', run: (_p, c) => c.toggleSidebar() }),
   // A project the sidebar lists, by its place there (`index`, from 1) or its id: its conversation, as its row opens it.
   defineWindowAction({
     id: 'project.goto', title: 'Go to a project',
@@ -249,8 +246,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     when: (c) => c.projectsShown().length > i,
     run: (_p, c) => c.dispatch('project.goto', { index: i + 1 }, { source: 'keys' }),
   })),
-  // Through the threads the window's sidebar lists, as it shows them (Threads': every thread, across projects); and
-  // between projects, at the thread last shown in each.
+  // Through the threads the window's sidebar lists, as it shows them; and between its projects, each at its conversation.
   defineWindowAction({ id: 'thread.next', title: 'Next thread', keys: 'mod+shift+]', run: (_p, c) => stepThread(c, 1) }),
   defineWindowAction({ id: 'thread.previous', title: 'Previous thread', keys: 'mod+shift+[', run: (_p, c) => stepThread(c, -1) }),
   defineWindowAction({ id: 'project.next', title: 'Next project', run: (_p, c) => stepProject(c, 1) }),
@@ -426,23 +422,16 @@ function updatable(c: WindowContext): string | undefined {
   return behind.length === 1 ? behind[0]!.id : undefined
 }
 
-/** The project the selected thread is in, and where it is in the order. */
-function current(c: WindowContext) {
-  const index = c.projects.findIndex((s) => s.machine.id === c.selection?.machine && s.threads.some((t) => t.id === c.selection?.thread))
-  return { index, project: c.projects[index] }
-}
-
-/** Show a project: the thread last shown in it, else its first. */
-export function showProject(c: Pick<WindowContext, 'select' | 'lastThread'>, project: Project) {
-  const thread = project.threads.find((t) => t.id === c.lastThread[project.key]) ?? project.threads[0]
-  if (thread) c.select({ machine: project.machine.id, thread: thread.id })
-}
-
+/**
+ * The project `by` from the one shown in the sidebar's order (around at the ends; from none, the first or the last),
+ * opened as its row opens it: its conversation.
+ */
 function stepProject(c: WindowContext, by: number) {
-  if (!c.projects.length) return
-  const { index } = current(c)
-  const next = c.projects[index < 0 ? (by > 0 ? 0 : c.projects.length - 1) : (index + by + c.projects.length) % c.projects.length]
-  if (next) showProject(c, next)
+  const shown = c.projectsShown()
+  if (!shown.length) return
+  const index = shown.indexOf(c.projectShown() ?? '')
+  const next = shown[index < 0 ? (by > 0 ? 0 : shown.length - 1) : (index + by + shown.length) % shown.length]
+  return next ? c.openProject(next) : undefined
 }
 
 const pinsNow = (c: WindowContext) => pinsOf(c.appSetting(PINS))
@@ -462,7 +451,7 @@ const PROJECT_KEYS = 9
 
 /** The thread `by` from the selected one in the window's sidebar, as it shows them. */
 function stepThread(c: WindowContext, by: number) {
-  const next = c.steps ? stepBeside(c.steps, c.selection, by) : threadBeside(c.sidebar, c.selection, by)
+  const next = stepBeside(c.steps, c.selection, by)
   if (next) c.select(next)
 }
 

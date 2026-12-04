@@ -1,6 +1,8 @@
 // Screenshots of the title bar (run by `test/look.sh <dir> titlebar`): a thread with a profile of the user's, its title bar
-// in light and dark, then the profile's card and the model's, each opened by pointing at its badge or mark, and the
-// sidebar's heading pointed at. Into $SUPEREGO_SHOWCASE_OUT.
+// in light and dark, then the profile's card and the model's, each opened by pointing at its badge or mark; the
+// sidebar's head (Projects, ⌕, ··· and +) with ⌕ pointed at; and the sidebar's button right after the window's buttons,
+// pointed at, then the sidebar collapsed (the button where it was, back and forward after it). Into
+// $SUPEREGO_SHOWCASE_OUT.
 import { capture, openApp } from './harness.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -20,11 +22,13 @@ await openApp({ name: 'titlebar', timeout: 180_000 }, async (t) => {
   const { win, run, until } = t
   await t.resize(1100, 600)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
+  // A project of its folder: the sidebar lists its threads.
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, profile: 'reviewer', title: 'Review the ledger import' })`)
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(threads[0].prompt)} })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((list) => ['done', 'error'].includes(list.find((s) => s.id === '${id}')?.status.state))`, 'answer')
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
-  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Review the ledger'))?.click(), !!document.querySelector('.thread__profile'))`, 'thread shown')
+  await until(`([...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes('Review the ledger'))?.click(), !!document.querySelector('.thread__profile'))`, 'thread shown')
   await t.settled()
   const bar = await run(`(() => { const r = document.querySelector('.app__titlebar').getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) } })()`)
   const shot = async (name, rect) => {
@@ -75,14 +79,47 @@ await openApp({ name: 'titlebar', timeout: 180_000 }, async (t) => {
   await shot('titlebar-details-on', bar)
   await t.mouse('.threads-model')
   await until(`!document.querySelector('.threads-details')`, 'the details hidden again')
-  // Pointed at, the sidebar's heading shows the key that goes anywhere.
-  const head = await run(`(() => { const r = document.querySelector('.threads__head').getBoundingClientRect(); return { x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2), rect: { x: Math.floor(r.left) - 8, y: Math.floor(r.top) - 8, width: Math.ceil(r.width) + 16, height: Math.ceil(r.height) + 16 } } })()`)
+  // The sidebar's head: Projects, then ⌕ (All threads, its key shown pointed at), ··· and +.
+  const tip = `document.querySelector('.superego-tooltip:not([data-ending-style])')`
+  const shown = (what) => until(`${tip} && !${tip}.hasAttribute('data-starting-style') && getComputedStyle(${tip}).opacity === '1'`, `${what} shown in full`)
+  const head = await run(`(() => { const r = document.querySelector('.psb__head').getBoundingClientRect(); return { x: Math.floor(r.left) - 8, y: Math.floor(r.top) - 8, width: Math.ceil(r.width) + 16, height: Math.ceil(r.height) + 80 } })()`)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
-    win().webContents.sendInputEvent({ type: 'mouseMove', x: head.x, y: head.y + 300 })
-    await until(`!document.querySelector('.threads__head:hover')`, 'the pointer off the heading')
-    win().webContents.sendInputEvent({ type: 'mouseMove', x: head.x, y: head.y })
-    await until(`Boolean(document.querySelector('.threads__head:hover'))`, 'the pointer on the heading')
-    await shot(`threads-head-${theme}`, head.rect)
+    win().webContents.sendInputEvent({ type: 'mouseMove', x: 600, y: 400 })
+    await until(`!document.querySelector('.superego-tooltip')`, 'no tooltip')
+    await t.hover('.psb__find')
+    await until(`${tip}?.textContent.startsWith('All threads')`, '⌕: All threads, its key')
+    await shown('All threads')
+    await shot(`sidebar-head-${theme}`, head)
   }
+  // The sidebar's button, right after the window's buttons: pointed at, what it does and its key; pressed, the sidebar
+  // collapses to its column, the button staying where it was, back and forward after it.
+  const corner = { x: 0, y: 0, width: 420, height: 120 }
+  const button = () => run(`(() => { const r = document.querySelector('.app__sidebar-button').getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top) } })()`)
+  const lights = await run(`document.getElementById('lights')?.getBoundingClientRect().right ?? 0`)
+  const open = await button()
+  if (open.left < lights) t.fail(`the sidebar's button under the window's buttons (at ${open.left}, theirs end at ${lights})`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    win().webContents.sendInputEvent({ type: 'mouseMove', x: 600, y: 400 })
+    await until(`!document.querySelector('.superego-tooltip')`, 'no tooltip')
+    await t.hover('.app__sidebar-button')
+    await until(`${tip}?.textContent.startsWith('Collapse sidebar')`, 'the sidebar button: Collapse sidebar')
+    await shown('Collapse sidebar')
+    await shot(`sidebar-button-${theme}`, corner)
+  }
+  await t.mouse('.app__sidebar-button')
+  await until(`Boolean(document.querySelector('.app__sidebar .psb-col'))`, 'collapsed')
+  const collapsed = await button()
+  if (JSON.stringify(collapsed) !== JSON.stringify(open)) t.fail(`the sidebar's button moved collapsing it: ${JSON.stringify(open)} to ${JSON.stringify(collapsed)}`)
+  const history = await run(`document.querySelector('.app__history').getBoundingClientRect().left`)
+  if (history < collapsed.left) t.fail(`collapsed, back and forward before the sidebar's button (at ${history})`)
+  await t.titleRowAligned('collapsed')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await shot(`titlebar-collapsed-${theme}`, bar)
+    await shot(`window-collapsed-${theme}`)
+  }
+  await t.mouse('.app__sidebar-button')
+  await until(`Boolean(document.querySelector('.app__sidebar .psb'))`, 'open again')
 })

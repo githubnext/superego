@@ -735,11 +735,11 @@ it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the 
   await ui!.until(() => inList() && document.activeElement === otherLine('Earlier 1'), 'in again')
   await ui!.key('ctrl+t')
   await ui!.until(() => document.activeElement === prompt(), '⌃T: back to the prompt')
-  // Hidden, shown first.
+  // Collapsed, in its column: on the thread's button.
   await ui!.key('mod+/')
-  await ui!.until(() => !shownSidebar(), 'hidden')
+  await ui!.until(() => !shownSidebar() && Boolean($('.app__sidebar .psb-col')), 'collapsed')
   await ui!.key('ctrl+t')
-  await ui!.until(() => shownSidebar() === LIST && inList(), 'shown, and in it')
+  await ui!.until(() => Boolean(document.activeElement?.closest('.app__sidebar .psb-col')), 'in the column')
 })
 
 it("nests a lead's lanes on another machine under it, that machine's chip after them, not among that machine's threads", async () => {

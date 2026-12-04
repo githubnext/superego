@@ -1,8 +1,10 @@
 // The window's look, for tuning it (run by `test/look.sh <dir> mac-look`): threads in the sidebar, one shown with
-// markdown, a code block and tool calls, the Diff pane beside it and words in the composer; a thread's menu open; and
-// the sidebar hidden (in a narrow window too), full screen; Settings, in a narrow window too. In light and dark, into $SUPEREGO_SHOWCASE_OUT as
-// main-, hidden-, hidden-narrow-, fullscreen-hidden-, fullscreen-main-, menu-, settings- and settings-narrow-<light|dark>.png;
-// close-ups of the top left corner and the title bar's row as main-, hidden- and fullscreen-…-corner- and -row-<light|dark>.png.
+// markdown, a code block and tool calls, the Diff pane beside it and words in the composer; a thread's menu open; the
+// sidebar collapsed to its column (in a narrow window too) and hidden, full screen; Settings, in a narrow window too.
+// No rail: the sidebar's button right after the window's buttons. In light and dark, into $SUPEREGO_SHOWCASE_OUT as
+// main-, collapsed-, collapsed-narrow-, hidden-, fullscreen-collapsed-, fullscreen-main-, menu-, settings- and
+// settings-narrow-<light|dark>.png; close-ups of the top left corner and the title bar's row as main-, collapsed-,
+// hidden- and fullscreen-…-corner- and -row-<light|dark>.png.
 import { openApp } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
@@ -11,6 +13,8 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await t.resize(1440, 960)
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
+  // A project of its folder: the sidebar lists its threads.
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
   const state = (id) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   const turnOn = async (id, text) => {
     await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
@@ -29,8 +33,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   const id = ids[0]
   for (const each of ids) await run(`window.superego.call('local', 'thread.seen', { thread: '${each}' })`)
   const title = await run(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}').title)`)
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)}.slice(0, 12)))?.click()`)
-  await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
+  await until(`([...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes(${JSON.stringify(title)}.slice(0, 12)))?.click(), document.querySelectorAll('.transcript .msg').length >= 2)`, 'thread shown')
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'diff' })`)
   await until(`!!document.querySelector('.git-changes, .diffs-file')`, 'changes')
   // A task opened, its tool calls (an edit, a command) and their output shown, and the answer with its code block under it.
@@ -72,50 +75,63 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   const clear = async (what) => {
     const { top, right } = await run(panel)
     const history = await run(`document.querySelector('.app__history').getBoundingClientRect().left`)
-    // Inside the panel (with room around them), or above it; and back and forward past them.
-    if (!(right >= lights.right + 12 || top >= lights.bottom + 8)) t.fail(`${what}: the window's buttons run over the panel's corner (its top ${top}, right ${right})`)
+    // Inside the panel (with room around them), above it, or beside the collapsed column; the sidebar's button right
+    // after them, and back and forward past them.
+    const button = await run(`document.querySelector('.app__sidebar-button').getBoundingClientRect().left`)
+    const open = await run(`Boolean(document.querySelector('.app__sidebar .psb'))`)
+    if (!(!open || right >= lights.right + 12 || top >= lights.bottom + 8)) t.fail(`${what}: the window's buttons run over the panel's corner (its top ${top}, right ${right})`)
+    if (button < lights.right || button > lights.right + 24) t.fail(`${what}: the sidebar's button at ${button}, not right after the window's buttons (they end at ${lights.right})`)
     if (history < lights.right) t.fail(`${what}: back and forward under the window's buttons (at ${history})`)
     await t.titleRowAligned(what)
   }
-  // Folded, the panel's top in line with the sheet's beside it.
+  // Collapsed, its groups 11 in from the window's edge and 11 from the sheet beside them.
   const level = async (what) => {
-    const { top } = await run(panel)
-    const sheet = await run(`document.querySelector('.panes__column').getBoundingClientRect().top`)
-    if (Math.abs(top - sheet) > 0.5) t.fail(`${what}: the panel's top at ${top}, the sheet's at ${sheet}`)
+    const at = await run(`(() => { const g = document.querySelector('.psb-col__group').getBoundingClientRect(); const s = document.querySelector('.panes__column').getBoundingClientRect(); return { left: g.left, gap: s.left - g.right } })()`)
+    if (Math.abs(at.left - 11) > 0.5 || Math.abs(at.gap - 11) > 0.5) t.fail(`${what}: the column's groups ${at.left}px from the window's edge and ${at.gap}px from the sheet, not 11 and 11`)
   }
   const fold = async (folded) => {
     t.key('/')
-    await until(`${folded ? '!' : '!!'}document.querySelector('.app__sidebar')`, folded ? 'the sidebar hidden' : 'the sidebar back')
+    await until(`Boolean(document.querySelector('.app__sidebar ${folded ? '.psb-col' : '.psb'}'))`, folded ? 'the sidebar collapsed' : 'the sidebar open')
   }
   await clear('the sidebar open')
   await both('main', true)
-  // The sidebar hidden: the rail alone in the panel, under the title bar.
+  // The sidebar collapsed: its column of projects in the panel, under the title bar.
   await fold(true)
-  await clear('the sidebar folded')
-  await level('the sidebar folded')
-  await both('hidden', true)
-  // A narrow window, folded.
+  await clear('the sidebar collapsed')
+  await level('the sidebar collapsed')
+  await both('collapsed', true)
+  // A narrow window, collapsed.
   await t.resize(780, 700)
-  await clear('narrow, folded')
-  await level('narrow, folded')
-  await both('hidden-narrow')
+  await clear('narrow, collapsed')
+  await level('narrow, collapsed')
+  await both('collapsed-narrow')
   await t.resize(1440, 960)
+  // Hidden (its edge dragged past the column): nothing down the side.
+  await run(`(() => { const h = document.querySelector('.app__edge'); const r = h.getBoundingClientRect(); const x = r.left, y = r.top + r.height / 2
+    h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: x - 50, clientY: y }))
+    window.dispatchEvent(new PointerEvent('pointerup', { clientX: x - 50, clientY: y })) })()`)
+  await until(`!document.querySelector('.app__sidebar')`, 'the sidebar hidden')
+  await clear('the sidebar hidden')
+  await both('hidden', true)
+  t.key('/')
+  await until(`Boolean(document.querySelector('.app__sidebar .psb-col'))`, 'back, collapsed first')
   // Full screen (said as the system does; a headless window doesn't go): no buttons, so no room kept for them.
   await run(`document.getElementById('lights').style.visibility = 'hidden'`)
   t.win().emit('enter-full-screen')
   await until(`document.querySelector('.app').classList.contains('is-full-screen')`, 'full screen')
   const start = await run(`parseFloat(getComputedStyle(document.querySelector('.app__titlebar')).paddingLeft)`)
   if (start > 20) t.fail(`full screen, the title bar still keeps ${start}px for the window's buttons`)
-  await level('full screen, folded')
+  await level('full screen, collapsed')
   await t.titleRowAligned('full screen')
-  await both('fullscreen-hidden', true)
+  await both('fullscreen-collapsed', true)
   await fold(false)
   await both('fullscreen-main', true)
   t.win().emit('leave-full-screen')
   await until(`!document.querySelector('.app').classList.contains('is-full-screen')`, 'out of full screen')
   await run(`document.getElementById('lights').style.visibility = ''`)
   // A thread's menu, from the sidebar.
-  await run(`(() => { const li = [...document.querySelectorAll('.app__sidebar .superego-list-item')].find((l) => l.textContent.includes('Group spending')); const r = li.getBoundingClientRect()
+  await run(`(() => { const li = [...document.querySelectorAll('.app__sidebar .psb-other')].find((l) => l.textContent.includes('Group spending')); const r = li.getBoundingClientRect()
     li.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 60, clientY: r.top + r.height / 2 })) })()`)
   await until(`!!document.querySelector('.superego-menu')`, 'the thread’s menu')
   const at = await run(`(() => { const r = document.querySelectorAll('.superego-menu .superego-menu__item')[1].getBoundingClientRect(); return [Math.round(r.left + 30), Math.round(r.top + r.height / 2)] })()`)

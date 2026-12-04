@@ -36,9 +36,11 @@ if (windowId && address?.has('seed')) {
  * State no longer kept, dropped from every window's as one loads: `pane.widths`, the columns' shares of the row that
  * 0.1.10 kept per window (their widths are factors of the window's width now, see panes.tsx); the thread selected, the
  * space open and the sidebar shown, each on its own (kept as `sections` after); the rail's sections, its spaces docked,
- * titled and their threads shown (one sidebar now: what the window shows is `shown`, taken from `sections` once).
+ * titled and their threads shown (one sidebar now: what the window shows is `shown`, taken from `sections` once); the
+ * Threads list's folds and each project's last thread (the sidebar keeps its own, sidebar/state.ts); whether the
+ * sidebar was open (it's `sidebar` now: open, collapsed or hidden).
  */
-const RETIRED = ['pane.widths', 'selection', 'selection.listed', 'space.open', 'sidebar.view', 'sections', 'space.docked', 'space.agent', 'space.titles']
+const RETIRED = ['pane.widths', 'selection', 'selection.listed', 'space.open', 'sidebar.view', 'sections', 'space.docked', 'space.agent', 'space.titles', 'sidebar.folded', 'projects.last', 'sidebar.open']
 if (typeof localStorage !== 'undefined') {
   const retired: string[] = []
   for (let i = 0; i < localStorage.length; i++) {

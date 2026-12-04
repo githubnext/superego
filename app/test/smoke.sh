@@ -7,6 +7,11 @@ cd "$(dirname "$0")/.."
 # seconds), and builds the app first if its sources changed. A pass is remembered: on the same inputs (the app and what
 # it's built from, not docs or unit tests) it isn't run again, unless with --force.
 [ "$SUPEREGO_CHECK_COMMAND" = test/smoke.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SMOKE_TIMEOUT=480 --inputs smoke test/smoke.sh "$@"
+# A Linux box without a display (a server, CI): under a virtual one, once it has its slot.
+if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [ -z "$SUPEREGO_XVFB" ]; then
+  command -v xvfb-run >/dev/null || { echo "smoke: no display, and no xvfb-run to make one" >&2; exit 1; }
+  exec env SUPEREGO_XVFB=1 xvfb-run -a bash "$0" "$@"
+fi
 node scripts/build.ts
 # Beside the app's runs, needing nothing of them nor they of it, each with a data folder of its own: `superego extension
 # new` and `test` with only what the build carries, out of the repo's reach; and the providers' OAuth flows, which pi

@@ -125,6 +125,11 @@ cd "$(dirname "$0")/.."
 # A heavy check: it waits for a slot (../scripts/check.ts), is stopped after 8 minutes (SUPEREGO_SHOWCASE_TIMEOUT, in
 # seconds), and builds the app first if its sources changed.
 [ "$SUPEREGO_CHECK_COMMAND" = test/look.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SHOWCASE_TIMEOUT=480 test/look.sh "$@"
+# A Linux box without a display (a server, CI): under a virtual one, once it has its slot.
+if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [ -z "$SUPEREGO_XVFB" ]; then
+  command -v xvfb-run >/dev/null || { echo "look: no display, and no xvfb-run to make one" >&2; exit 1; }
+  exec env SUPEREGO_XVFB=1 xvfb-run -a bash "$0" "$@"
+fi
 node scripts/build.ts
 OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|work-folds]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"

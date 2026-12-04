@@ -1,0 +1,160 @@
+// The sidebar collapsed (⌘/, its button, or its edge dragged short): a column of its projects, 11 in from the window's
+// edge and 11 from the sheet beside it. Each project a rounded group, in the sidebar's order: its icon on top (a click
+// opens its conversation, as its row does; a dot on it while the conversation asks or has news), then a button per
+// thread under it as the sidebar lists them (its lanes, then its other threads): its status glyph (asking, working,
+// done unseen), else a faint dot; past five, "+3", which opens the sidebar. The open project's group raised, as its row
+// is; idle projects bare and faint. Pointing at a thread's button shows its card; a click opens it. At the foot,
+// Superego's group (its mark, opening its conversation; its threads outside any project; there while its agent is) over ⚙ (Settings; a dot on it
+// while there's a notice, which the open sidebar's foot shows).
+import { type ReactNode } from 'react'
+import { statusShape, unread } from '@superego/protocol'
+import { GearSixIcon, HoverCard, SuperegoMark, Tooltip, TooltipProvider } from '@superego/ui'
+import { useRegistry, useApp } from '../registry.tsx'
+import { useShortcut } from '../keys.ts'
+import { useMachines, useSelection, useSettingsDialog, useShell, useSidebar } from '../state.tsx'
+import { ProjectIcon } from '../project-icon.tsx'
+import { AuthNotice } from '../AuthNotice.tsx'
+import { ServiceNotice } from '../ServiceNotice.tsx'
+import { BuildNotice } from '../BuildNotice.tsx'
+import { UpdateNotice } from '../UpdateNotice.tsx'
+import { LayoutNotice } from '../layout-text.tsx'
+import { RevokedUiNotice } from '../profile-ui-notice.tsx'
+import { ThreadCard } from './card.tsx'
+import { keyOf, rowWord, under, type At, type Picked, type ProjectRow } from './model.ts'
+import { Mark, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
+import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
+import './collapsed.css'
+
+/** How many threads a group shows before "+3". */
+export const SHOWN_THREADS = 5
+
+/**
+ * The threads a group shows, in order, and how many more there are: the first `most`, the one shown among them
+ * (in the last place, if it's further down).
+ */
+export function shownThreads(threads: readonly At[], selection: Picked | undefined, most = SHOWN_THREADS): { shown: At[]; more: number } {
+  if (threads.length <= most) return { shown: [...threads], more: 0 }
+  const first = threads.slice(0, most)
+  const lit = threads.find((at) => at.machine === selection?.machine && at.thread.id === selection.thread)
+  const shown = lit && !first.includes(lit) ? [...first.slice(0, most - 1), lit] : first
+  return { shown, more: threads.length - shown.length }
+}
+
+/** A project's threads as its group lists them: every line under its row, unfolded (its conversation is the icon). */
+export const groupThreads = (row: ProjectRow, selection: Picked | undefined): At[] => under(row, new Set(), selection).map((line) => line.at)
+
+/** The dot on a conversation's icon: it asks (or failed), or has news unseen. */
+const badgeOf = (at: At | undefined, selection: Picked | undefined): 'blocked' | 'error' | 'done' | undefined => {
+  if (!at || (selection?.machine === at.machine && selection.thread === at.thread.id) || !unread(at.thread)) return undefined
+  const shape = statusShape(at.thread.status, at.thread.quiet)
+  return shape === 'error' ? 'error' : shape === 'question' || shape === 'permission' || shape === 'signin' ? 'blocked' : shape === 'done' ? 'done' : undefined
+}
+
+export function CollapsedSidebar({ model }: { model: SidebarModel }) {
+  const { rows, ready } = model
+  const listed = rows.filter((row) => !row.idle || row.pinned)
+  const idle = rows.filter((row) => row.idle && !row.pinned)
+  return (
+    <TooltipProvider>
+      <nav className="psb-col" aria-label="Projects" data-focus-scope>
+        <div className="psb-col__list">
+          {ready && [...listed, ...idle].map((row) => <Group key={row.id} row={row} />)}
+        </div>
+        <Foot outside={model.outside} />
+      </nav>
+    </TooltipProvider>
+  )
+}
+
+/** A project's group: its icon, then its threads' buttons. */
+function Group({ row }: { row: ProjectRow }) {
+  const openProject = useOpenProject()
+  const { selection } = useLit()
+  const { selection: shown } = useSelection()
+  const word = rowWord(row, () => undefined, shown)
+  const { shown: threads, more } = shownThreads(groupThreads(row, selection), selection)
+  const lit = Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
+  const badge = badgeOf(row.lead, shown)
+  const failed = (error: unknown) => console.error(`The collapsed sidebar: opening ${row.name}`, error)
+  return (
+    <div className={`psb-col__group ${row.open ? 'is-open' : ''} ${row.idle && !row.pinned ? 'is-idle' : ''}`} data-project={row.id}>
+      <Tooltip content={word.text ? `${row.name} · ${word.text}` : row.name}>
+        <button type="button" className={`psb-col__project ${lit ? 'is-on' : ''}`} aria-label={row.name} aria-current={lit || undefined}
+          onClick={() => void openProject(row).catch(failed)}>
+          <ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={18} />
+          {badge && <span className={`psb-col__badge psb-col__badge--${badge}`} aria-hidden />}
+        </button>
+      </Tooltip>
+      <Threads threads={threads} more={more} />
+    </div>
+  )
+}
+
+/** A group's threads, a button each, and "+3" for the rest (which opens the sidebar). */
+function Threads({ threads, more }: { threads: readonly At[]; more: number }) {
+  const { select } = useSelection()
+  const { selection } = useLit()
+  const sidebar = useSidebar()
+  const machines = useMachines()
+  return (
+    <>
+      {threads.map((at) => {
+        const machine = machines.find((m) => m.id === at.machine)
+        const on = selection?.machine === at.machine && selection.thread === at.thread.id
+        const button = (
+          <button type="button" className={`psb-col__thread ${on ? 'is-on' : ''} ${unread(at.thread) ? 'is-unread' : ''}`} data-thread={keyOf(at)}
+            aria-label={at.thread.title} aria-current={on || undefined} onClick={() => select({ machine: at.machine, thread: at.thread.id })}>
+            <Mark thread={at.thread} />
+          </button>
+        )
+        return machine
+          ? <HoverCard key={keyOf(at)} card={<ThreadCard machine={machine} thread={at.thread} />}>{button}</HoverCard>
+          : <span key={keyOf(at)}>{button}</span>
+      })}
+      {more > 0 && (
+        <Tooltip content={`${more} more: open the sidebar`}>
+          <button type="button" className="psb-col__more" onClick={() => sidebar.show('open')}>+{more}</button>
+        </Tooltip>
+      )}
+    </>
+  )
+}
+
+/** Superego's group (its mark, its threads) over ⚙, a dot on it while there's a notice. */
+function Foot({ outside }: { outside: readonly At[] }) {
+  const app = useApp()
+  const { thread } = useSelection()
+  const { selection } = useLit()
+  const settings = useSettingsDialog()
+  const { openSettings } = useShell()
+  const dispatch = useRegistry().router.dispatch
+  const superegoKeys = useShortcut(SUPEREGO_AGENT_OPEN)
+  const agent = useSuperegoAgent()
+  const settingsKeys = useShortcut('app.settings')
+  const { shown, more } = shownThreads(outside, selection)
+  const lit = !settings.open && isSuperego(thread)
+  const open = () => void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch((error: unknown) => console.error(`The collapsed sidebar: opening ${app.name}`, error))
+  return (
+    <div className="psb-col__foot">
+      {agent && (
+        <div className={`psb-col__group psb-col__superego ${lit ? 'is-open' : ''}`}>
+          <Tooltip content={app.name} keys={superegoKeys}>
+            <button type="button" className={`psb-col__project ${lit ? 'is-on' : ''}`} aria-label={app.name} onClick={open}><SuperegoMark className="psb-superego__mark" size={17} aria-hidden /></button>
+          </Tooltip>
+          <Threads threads={shown} more={more} />
+        </div>
+      )}
+      <Notices />
+      <Tooltip content="Settings" keys={settingsKeys}>
+        <button type="button" className={`psb-col__settings ${settings.open ? 'is-on' : ''}`} aria-label="Settings" onClick={() => openSettings()}>
+          <GearSixIcon size={16} aria-hidden />
+        </button>
+      </Tooltip>
+    </div>
+  )
+}
+
+/** The notices the open sidebar's foot shows, kept out of sight here: there for ⚙'s dot (collapsed.css). */
+function Notices(): ReactNode {
+  return <div className="psb-col__notices" hidden><AuthNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
+}

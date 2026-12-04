@@ -76,8 +76,8 @@ it('opens on the tab a link names, from whichever it was left on', async () => {
 it('records a shortcut for an action: a bare key refused, the old one off, the new one on, a clash shown, all reset', async () => {
   await go('Hotkeys')
   const keys = (id: string) => $(`[data-action="${id}"] .keymap__keys`)
-  // Whether the window keeps its sidebar hidden: what app.sidebar changes, Settings being in front of it.
-  const hidden = () => Object.entries(localStorage).some(([key, value]) => key.endsWith('sidebar.open') && value === 'false')
+  // Whether the window keeps its sidebar collapsed: what app.sidebar changes, Settings being in front of it.
+  const hidden = () => Object.entries(localStorage).some(([key, value]) => key.endsWith('.sidebar') && value === '"collapsed"')
   await ui.until(() => /^(⌘|Ctrl\+)\/$/.test(keys('app.sidebar')?.textContent ?? ''), 'the sidebar’s shortcut listed')
   keys('app.sidebar')!.focus()
   keys('app.sidebar')!.click()

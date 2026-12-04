@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { session, shell, webContents } from 'electron'
 import { MOD } from '../harness.mjs'
-import { clickInto, home, openRow, pageAt } from './common.mjs'
+import { clickInto, home, openRow, pageAt, sidebarCollapsed, sidebarOpen } from './common.mjs'
 
 const listen = (handler) => new Promise((resolve) => { const server = createServer(handler).listen(0, '127.0.0.1', () => resolve(server)) })
 
@@ -234,9 +234,9 @@ export default async function browser(t) {
   await t.resize(width, height)
   await t.until(counterShown, 'shown after a resize')
   t.key('/')
-  await t.until(`!document.querySelector('.app__sidebar')`, 'the sidebar hidden')
+  await t.until(sidebarCollapsed, 'the sidebar collapsed')
   t.key('/')
-  await t.until(`Boolean(document.querySelector('.app__sidebar'))`, 'the sidebar shown')
+  await t.until(sidebarOpen, 'the sidebar open')
   await t.until(counterShown, 'shown with the sidebar')
   await t.click('.app__settings')
   await t.until(`Boolean(document.querySelector('.settings'))`, 'Settings open')

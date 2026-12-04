@@ -1,6 +1,7 @@
-// The sidebar's width as kept, and as its edge is dragged: held within its bounds, and hiding when let go short.
+// The sidebar's width as kept, and as its edge is dragged: held within its bounds, collapsing when let go short and
+// hiding past the column.
 import { describe, expect, it } from 'vitest'
-import { CLICK_SLOP, DEFAULT_WIDTH, dragSidebar, HIDE_AT, isClick, MAX_WIDTH, MIN_WIDTH, release, sidebarWidth, widest } from '../src/renderer/sidebar-width.ts'
+import { CLICK_SLOP, COLLAPSE_AT, COLLAPSED_WIDTH, DEFAULT_WIDTH, dragSidebar, HIDE_AT, isClick, MAX_WIDTH, MIN_WIDTH, release, sidebarWidth, widest } from '../src/renderer/sidebar-width.ts'
 
 describe('the width kept', () => {
   it('is the default until one is kept', () => {
@@ -32,40 +33,41 @@ describe('the width kept', () => {
 
 describe('dragging its edge', () => {
   it('follows the pointer between its least and its most', () => {
-    expect(dragSidebar(300)).toEqual({ width: 300, hides: false })
-    expect(dragSidebar(MAX_WIDTH + 1)).toEqual({ width: MAX_WIDTH, hides: false })
-    expect(dragSidebar(2000)).toEqual({ width: MAX_WIDTH, hides: false })
+    expect(dragSidebar(300)).toEqual({ width: 300, to: 'open' })
+    expect(dragSidebar(MAX_WIDTH + 1)).toEqual({ width: MAX_WIDTH, to: 'open' })
+    expect(dragSidebar(2000)).toEqual({ width: MAX_WIDTH, to: 'open' })
   })
 
-  it('holds at its least past it, and hides only once dragged short of HIDE_AT', () => {
-    expect(dragSidebar(MIN_WIDTH - 1)).toEqual({ width: MIN_WIDTH, hides: false })
-    expect(dragSidebar(HIDE_AT)).toEqual({ width: MIN_WIDTH, hides: false })
-    expect(dragSidebar(HIDE_AT - 1)).toEqual({ width: MIN_WIDTH, hides: true })
-    expect(dragSidebar(0)).toEqual({ width: MIN_WIDTH, hides: true })
-    expect(dragSidebar(-50)).toEqual({ width: MIN_WIDTH, hides: true })
+  it('holds at its least past it, collapses short of COLLAPSE_AT, and hides past the column', () => {
+    expect(dragSidebar(MIN_WIDTH - 1)).toEqual({ width: MIN_WIDTH, to: 'open' })
+    expect(dragSidebar(COLLAPSE_AT)).toEqual({ width: MIN_WIDTH, to: 'open' })
+    expect(dragSidebar(COLLAPSE_AT - 1)).toEqual({ width: MIN_WIDTH, to: 'collapsed' })
+    expect(dragSidebar(COLLAPSED_WIDTH)).toEqual({ width: MIN_WIDTH, to: 'collapsed' })
+    expect(dragSidebar(HIDE_AT)).toEqual({ width: MIN_WIDTH, to: 'collapsed' })
+    expect(dragSidebar(HIDE_AT - 1)).toEqual({ width: MIN_WIDTH, to: 'hidden' })
+    expect(dragSidebar(-50)).toEqual({ width: MIN_WIDTH, to: 'hidden' })
   })
 
-  it('stops at 40% of the window, and still hides', () => {
-    expect(dragSidebar(300, 700)).toEqual({ width: 280, hides: false })
-    expect(dragSidebar(250, 700)).toEqual({ width: 250, hides: false })
-    expect(dragSidebar(HIDE_AT - 1, 700)).toEqual({ width: MIN_WIDTH, hides: true })
+  it('stops at 40% of the window', () => {
+    expect(dragSidebar(300, 700)).toEqual({ width: 280, to: 'open' })
+    expect(dragSidebar(250, 700)).toEqual({ width: 250, to: 'open' })
   })
 })
 
 describe('letting go', () => {
-  it('hides it short of HIDE_AT, keeps a new width, and does nothing for the same one', () => {
-    expect(release(dragSidebar(HIDE_AT - 1), 300)).toBe('hide')
+  it('collapses or hides it short, keeps a new width, and opens it as it was for the same one', () => {
+    expect(release(dragSidebar(HIDE_AT - 1), 300)).toBe('hidden')
+    expect(release(dragSidebar(COLLAPSED_WIDTH), 300)).toBe('collapsed')
     expect(release(dragSidebar(150), 300)).toBe(MIN_WIDTH)
     expect(release(dragSidebar(360), 300)).toBe(360)
-    expect(release(dragSidebar(300), 300)).toBeUndefined()
+    expect(release(dragSidebar(300), 300)).toBe('open')
   })
 
   it('keeps the capped width when let go at the window\'s cap', () => {
     expect(release(dragSidebar(500, 700), 400)).toBe(280)
-    expect(release(dragSidebar(HIDE_AT - 1, 700), 400)).toBe('hide')
   })
 
-  it('does nothing after a drag from the rail that never brought the sidebar out', () => {
+  it('does nothing without a drag', () => {
     expect(release(undefined, 300)).toBeUndefined()
   })
 })

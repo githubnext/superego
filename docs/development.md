@@ -40,7 +40,7 @@ After changing daemon code, `superego daemon restart` runs it (the dev app offer
 | `packages/client` | reaching daemons: local socket, ssh, any stdio command; the machine list |
 | `packages/cli` | the command line, and the skill (`packages/cli/skill`) |
 | `packages/ui` | component kit and design tokens |
-| `packages/app` | main process, window, preload, build and packaging; panes, the editor, the navigator, notifications; the blocks renderer; the UI half of the extension API |
+| `packages/app` | main process, window, preload, build and packaging; panes, the editor, All threads, notifications; the blocks renderer; the UI half of the extension API |
 | `packages/sdk` | what an extension's author imports: `superego`, `superego/ui`, `superego/testing`, `superego/unstable` |
 | `site` | the website and docs, built from `docs/` and the skill (`site/pages.ts`) |
 | `evals` | agents extending Superego with only the skill and docs, scored |

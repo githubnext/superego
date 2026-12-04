@@ -26,14 +26,20 @@ export const rebuilt = (change) => () => { change(); writeBuild(MAIN) }
 export const asProject = (t, path, machine) => t.call('action.run', { id: 'project.create', params: { path } }, machine)
 
 /**
- * The sidebar's line of the thread titled `text` (an expression): one titled so, else one whose text has it; else any
- * row (a project's, a dialog's list) whose text has it.
+ * The sidebar's line of the thread titled `text` (an expression): one titled so, else one whose title has it; else the
+ * project row whose conversation is titled so (the row is its conversation's). Never a project's row by its name, nor
+ * another list's.
  */
 export const row = (text) => `(() => {
   const lines = [...document.querySelectorAll('.app__sidebar .psb-other')]
-  return lines.find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(text)}) ?? lines.find((li) => li.textContent.includes(${JSON.stringify(text)}))
-    ?? [...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(text)}))
+  const title = (li) => li.querySelector('.psb-other__title')?.textContent ?? ''
+  return lines.find((li) => title(li) === ${JSON.stringify(text)}) ?? lines.find((li) => title(li).includes(${JSON.stringify(text)}))
+    ?? [...document.querySelectorAll('.app__sidebar .psb-row')].find((li) => li.querySelector('.psb-row__work')?.textContent === ${JSON.stringify(text)})
 })()`
+
+/** The sidebar open (its rows), or collapsed (its column of projects): expressions. */
+export const sidebarOpen = `Boolean(document.querySelector('.app__sidebar .psb'))`
+export const sidebarCollapsed = `Boolean(document.querySelector('.app__sidebar .psb-col'))`
 
 /** Show the thread whose row has `text`, once it's listed. */
 export async function openRow(t, text) {
@@ -53,16 +59,17 @@ export async function openNotice(t, kind, label) {
 
 /**
  * New daemon code on disk (`change` makes it) shows "Restart required"; restarting brings up a daemon of that build, with
- * the threads still there. `atRest`: before restarting, hide the sidebar, and show it again: the notice is still there.
+ * the threads still there. `atRest`: before restarting, collapse the sidebar, and open it again: the notice is still there.
  */
 export async function restartOntoNewCode(t, change, { atRest = false } = {}) {
   const before = await t.run(`window.superego.machines().then((list) => list.find((m) => m.id === 'local'))`)
   change()
   await t.until(`Boolean(document.querySelector('${notice('restart')}'))`, "restart required shown at the sidebar's foot")
   if (atRest) {
-    // The sidebar hides with the notice up (it doesn't hold it open), and comes back with it there still.
+    // The sidebar collapses with the notice up (it doesn't hold it open: a dot on ⚙ says it's there), and comes back
+    // with it there still.
     t.key('/')
-    await t.until(`!document.querySelector('.app__sidebar')`, 'hidden with the restart notice up')
+    await t.until(`${sidebarCollapsed} && Boolean(document.querySelector('.psb-col__notices .restart-notice'))`, 'collapsed with the restart notice up')
     t.key('/')
     await t.until(`Boolean(document.querySelector('${notice('restart')}'))`, 'shown again, the notice there')
   }

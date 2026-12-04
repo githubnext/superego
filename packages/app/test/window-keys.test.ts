@@ -35,7 +35,7 @@ it('keeps ⌘K to commands, and ⌘L finds a thread by name and opens it', async
   await ui.until(() => !$('.palette__input'), 'the palette closed')
 
   await ui.key('mod+l')
-  await ui.until(() => Boolean($('.navigator .palette__input')), 'the navigator')
+  await ui.until(() => Boolean($('.navigator .palette__input')), 'All threads')
   await ui.type('.navigator .palette__input', 'hello')
   await ui.until(() => Boolean($('.palette__list li.is-active')?.textContent?.includes('hello there')), 'the thread found')
   await ui.key('enter')
@@ -123,7 +123,7 @@ it('logs what ran through the router, with where it came from', async () => {
   await ui.key('mod+/')
   await ui.key('mod+/')
   await ui.key('mod+l')
-  await ui.until(() => Boolean($('.navigator .palette__input')), 'the navigator')
+  await ui.until(() => Boolean($('.navigator .palette__input')), 'All threads')
   await ui.type('.navigator .palette__input', 'logged')
   await ui.until(() => Boolean($('.palette__list li.is-active')?.textContent?.includes('logged')), 'the thread found')
   await ui.key('enter')
@@ -134,7 +134,7 @@ it('logs what ran through the router, with where it came from', async () => {
   await ui.key('enter')
   const rows = () => $$('.action-log__table tr').map((tr) => tr.textContent ?? '')
   await ui.until(() => rows().some((r) => r.includes('app.sidebar') && r.includes('keys')), 'the key press logged')
-  expect(rows().some((r) => r.includes('thread.select') && r.includes('navigator'))).toBe(true)
+  expect(rows().some((r) => r.includes('thread.select') && r.includes('all threads'))).toBe(true)
   await ui.key('escape')
   await ui.until(() => !$('.action-log'), 'the log closed')
 })
@@ -158,19 +158,19 @@ it('goes back and forward through the threads shown, by key and by its buttons',
   await ui.until(() => titled() === 'second', 'the forward button')
 })
 
-it('adds the archived threads to ⌘L on ⌥A, after the rest, and opens one picked', async () => {
+it("adds the archived threads to ⌘L's All threads on ⌥A, after the rest, and opens one picked", async () => {
   await daemon.thread(undefined, { title: 'live reconcile' })
   const old = await daemon.thread(undefined, { title: 'old reconcile' })
   await daemon.call('thread.archive', { thread: old.id })
   ui = await mountUi({ window: true, machines: [daemon] })
   const options = () => $$('.navigator [role=option]').map((li) => li.textContent ?? '')
   await ui.key('mod+l')
-  await ui.until(() => options().some((o) => o.includes('live reconcile')), 'the navigator')
+  await ui.until(() => options().some((o) => o.includes('live reconcile')), 'All threads')
   expect(options().some((o) => o.includes('old reconcile'))).toBe(false)
   expect($('.navigator__chip[aria-pressed=true]')).toBeNull()
-  // ⌃T there is the navigator's (threads only), not the window's.
+  // ⌃T there is All threads' (threads only), not the window's.
   await ui.key('ctrl+t')
-  expect($('.navigator .palette__input')?.getAttribute('placeholder')).toBe('Go to a thread')
+  expect($('.navigator .palette__input')?.getAttribute('placeholder')).toBe('Threads')
   expect($('.navigator__chip[aria-pressed=true]')?.textContent).toContain('Threads')
   await ui.key('ctrl+t')
   expect($('.navigator__chip[aria-pressed=true]')).toBeNull()
@@ -197,7 +197,7 @@ it('adds the archived threads to ⌘L on ⌥A, after the rest, and opens one pic
 
   // Each opening starts without them.
   await ui.key('mod+l')
-  await ui.until(() => options().some((o) => o.includes('live reconcile')), 'the navigator again')
+  await ui.until(() => options().some((o) => o.includes('live reconcile')), 'All threads again')
   expect(options().some((o) => o.includes('old reconcile'))).toBe(false)
 })
 

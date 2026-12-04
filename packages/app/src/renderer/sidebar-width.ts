@@ -1,19 +1,24 @@
 // The sidebar's width, as its edge is dragged (see sidebar-edge.tsx): kept as an app setting, so it's the same in every
-// window and after a restart. Dragged past its least, it hides.
+// window and after a restart. Dragged past its least, it collapses to a column (sidebar/collapsed.tsx); past the
+// column, it hides.
 
 /** The app setting the width is kept in, in pixels. */
 export const SIDEBAR_WIDTH = 'app.sidebar.width'
 /** Its width until it's dragged (`--superego-sidebar` in @superego/ui's styles). */
 export const DEFAULT_WIDTH = 232
-/** No narrower than this while it shows: dragged further, it holds here and shows it will hide. */
+/** No narrower than this while it's open: dragged further, it holds here, then collapses. */
 export const MIN_WIDTH = 180
 export const MAX_WIDTH = 420
 /** Nor wider than this share of the window, while that's at least MIN_WIDTH: what's kept comes back as it widens. */
 export const MAX_SHARE = 0.4
-/** Let go with its edge short of this and it hides; dragged out from the window's edge past it, it shows. */
-export const HIDE_AT = 140
+/** Collapsed, its width: a column of its projects, 11 in from the window's edge and 11 from the sheet beside it. */
+export const COLLAPSED_WIDTH = 52
+/** Dragged short of this, it collapses; dragged out from the column past it, it opens. */
+export const COLLAPSE_AT = 140
+/** Dragged past the column (short of this), it hides; dragged out from the window's edge past it, it shows collapsed. */
+export const HIDE_AT = 26
 
-/** Let go of its edge before moving it further than this, in pixels either way, and it's a click: it hides or shows. */
+/** Let go of its edge before moving it further than this, in pixels either way, and it's a click: it collapses or opens. */
 export const CLICK_SLOP = 3
 
 /** Whether a press on the edge, moved by `dx`, `dy` so far, is still a click (not yet a drag). */
@@ -31,20 +36,24 @@ const clamp = (width: number, windowWidth?: number) => Math.min(widest(windowWid
 export const sidebarWidth = (kept: unknown, windowWidth?: number) =>
   clamp(typeof kept === 'number' && Number.isFinite(kept) ? kept : DEFAULT_WIDTH, windowWidth)
 
+/** How a drag would leave it: open at a width, collapsed, or hidden. */
+export type Dragged = { width: number; to: 'open' | 'collapsed' | 'hidden' }
+
 /**
- * Its edge dragged to `width` from the sidebar's start, in a window `windowWidth` wide: how wide it shows (never past its
- * bounds), and whether letting go there hides it. Dragged out from the window's edge, `hides` is it staying hidden.
+ * Its edge dragged to `width` from the sidebar's start, in a window `windowWidth` wide: how wide it shows open (never
+ * past its bounds), and how letting go there leaves it: open, collapsed (short of COLLAPSE_AT) or hidden (past the
+ * column, short of HIDE_AT).
  */
-export function dragSidebar(width: number, windowWidth?: number): { width: number; hides: boolean } {
-  return { width: clamp(width, windowWidth), hides: width < HIDE_AT }
+export function dragSidebar(width: number, windowWidth?: number): Dragged {
+  return { width: clamp(width, windowWidth), to: width < HIDE_AT ? 'hidden' : width < COLLAPSE_AT ? 'collapsed' : 'open' }
 }
 
 /**
- * Let go after dragging to `last` (none: it never came out from the window's edge): hide, keep a width other than the one `kept`
- * (as kept, not as shown: let go at the window's cap, that's kept), or neither.
+ * Let go after dragging to `last` (none: it was never dragged): collapse or hide it, keep a width other than the one
+ * `kept` (as kept, not as shown: let go at the window's cap, that's kept) and open it, or open it as it was.
  */
-export function release(last: { width: number; hides: boolean } | undefined, kept: number): 'hide' | number | undefined {
+export function release(last: Dragged | undefined, kept: number): 'collapsed' | 'hidden' | 'open' | number | undefined {
   if (!last) return undefined
-  if (last.hides) return 'hide'
-  return last.width === kept ? undefined : last.width
+  if (last.to !== 'open') return last.to
+  return last.width === kept ? 'open' : last.width
 }

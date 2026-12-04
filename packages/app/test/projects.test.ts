@@ -1,8 +1,8 @@
-// The sidebar's order (see extensions/threads): threads grouped into projects, held still under the pointer, and nested.
+// Threads grouped into projects (what ⌘U, ⌘. and a thread's card walk), nested, and stepping through the sidebar's steps.
 import { expect, it } from 'vitest'
 import type { ThreadInfo, Status } from '@superego/protocol'
 import type { MachineEntry } from '../src/shared/bridge.ts'
-import { freeze, groupProjects, narrowProjects, nest, pinnedFirst, threadBeside } from '../src/renderer/projects.ts'
+import { groupProjects, nest, stepBeside } from '../src/renderer/projects.ts'
 
 const machine = (id: string, state: MachineEntry['state'] = 'connected'): MachineEntry => ({ id, label: id === 'local' ? 'This computer' : 'Build box', state })
 const thread = (id: string, root: string, state: Status['state'], createdAt: number, activeAt: number): ThreadInfo =>
@@ -14,38 +14,12 @@ const threads = {
 }
 const shape = (projects: ReturnType<typeof groupProjects>) => projects.map((s) => [s.name, s.machine.id, s.threads.map((t) => t.id)])
 
-it('groups threads into projects: a project on a machine, the machine a fact about it; newest first, or by name', () => {
-  // Newest first: threads by when they were started, projects by their first; what's busy moves nothing.
-  expect(shape(groupProjects(machines, threads, 'created'))).toEqual([
+it('groups threads into projects: a project on a machine, the machine a fact about it; newest first', () => {
+  // Threads by when they were started, projects by their first; what's busy moves nothing.
+  expect(shape(groupProjects(machines, threads))).toEqual([
     ['site', 'local', ['new-done']], ['superego', 'box', ['far']], ['superego', 'local', ['mid-asks', 'old-busy']],
   ])
   expect(groupProjects(machines, threads)[2]!.status.state).toBe('blocked')
-  expect(shape(groupProjects(machines, threads, 'name'))).toEqual([
-    ['site', 'local', ['new-done']], ['superego', 'box', ['far']], ['superego', 'local', ['mid-asks', 'old-busy']],
-  ])
-})
-
-it('keeps projects of one name together, case aside, where the first of them stands', () => {
-  const list = {
-    local: [thread('here', '/code/superego', 'idle', 30, 30), thread('page', '/code/site', 'idle', 20, 20), thread('fish', '/code/Tuna', 'idle', 5, 5)],
-    box: [thread('there', '/srv/superego', 'idle', 10, 10), thread('net', '/srv/tuna', 'idle', 25, 25)],
-  }
-  const both = [machine('local'), machine('box')]
-  expect(shape(groupProjects(both, list))).toEqual([
-    ['superego', 'local', ['here']], ['tuna', 'box', ['net']], ['site', 'local', ['page']], ['superego', 'box', ['there']], ['Tuna', 'local', ['fish']],
-  ])
-  expect(shape(groupProjects(both, list, 'created', true))).toEqual([
-    ['superego', 'local', ['here']], ['superego', 'box', ['there']], ['tuna', 'box', ['net']], ['Tuna', 'local', ['fish']], ['site', 'local', ['page']],
-  ])
-})
-
-it('holds the order still while the pointer is over it, taking in what changed', () => {
-  const before = groupProjects(machines, threads)
-  const later = { ...threads, local: [...threads.local, thread('newest', '/code/new', 'working', 60, 60), thread('another', '/code/site', 'idle', 70, 70)] }
-  const held = freeze(before, groupProjects(machines, later))
-  expect(shape(held)).toEqual([
-    ['site', 'local', ['new-done', 'another']], ['superego', 'box', ['far']], ['superego', 'local', ['mid-asks', 'old-busy']], ['new', 'local', ['newest']],
-  ])
 })
 
 it('puts the threads a thread started under it, a level in; one whose parent is elsewhere on its own', () => {
@@ -57,16 +31,18 @@ it('puts the threads a thread started under it, a level in; one whose parent is 
   ])
 })
 
-it('narrows to the threads a filter lets through, the one shown kept, one under a hidden thread on its own', () => {
-  const child: ThreadInfo = { ...thread('child', '/code/superego', 'idle', 2, 45), parent: 'old-busy' }
-  const all = groupProjects(machines, { ...threads, local: [...threads.local, child] })
-  const kept = new Set(['child', 'far'])
-  const narrowed = narrowProjects(all, (_machine, t) => kept.has(t.id), { machine: 'local', thread: 'new-done' })
-  expect(shape(narrowed.projects)).toEqual([['site', 'local', ['new-done']], ['superego', 'box', ['far']], ['superego', 'local', ['child']]])
-  expect(narrowed.projects[2]!.depth).toEqual({ child: 0 })
-  expect([narrowed.hidden, narrowed.shown]).toEqual([2, 3])
-  // Next and previous go through what's shown.
-  const sidebar = pinnedFirst(narrowed.projects, [])
-  expect(threadBeside(sidebar, { machine: 'local', thread: 'child' }, 1)).toEqual({ machine: 'local', thread: 'new-done' })
-  expect(threadBeside(sidebar, { machine: 'local', thread: 'child' }, -1)).toEqual({ machine: 'box', thread: 'far' })
+it("steps through the sidebar's steps, around at the ends; from a thread under one, past it or up to it", () => {
+  const at = (thread: string) => ({ machine: 'local', thread })
+  const steps = { threads: ['a', 'b', 'c'].map(at) }
+  expect(stepBeside(steps, at('a'), 1)).toEqual(at('b'))
+  expect(stepBeside(steps, at('c'), 1)).toEqual(at('a'))
+  expect(stepBeside(steps, at('a'), -1)).toEqual(at('c'))
+  // From nothing, or one not listed: the first or the last.
+  expect(stepBeside(steps, undefined, 1)).toEqual(at('a'))
+  expect(stepBeside(steps, at('lane'), -1)).toEqual(at('c'))
+  // Under b (a lane of its row): down past it, up to it.
+  expect(stepBeside({ ...steps, at: 1 }, at('lane'), 1)).toEqual(at('c'))
+  expect(stepBeside({ ...steps, at: 1 }, at('lane'), -1)).toEqual(at('b'))
+  expect(stepBeside({ ...steps, at: 2 }, at('lane'), 1)).toEqual(at('a'))
+  expect(stepBeside({ threads: [] }, at('a'), 1)).toBeUndefined()
 })

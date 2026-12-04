@@ -1,9 +1,13 @@
-// A thread, summed up in a few short lines: the card its row in the sidebar shows while pointed at (or focused), and a
-// rail dot's. Each line only when it has something to say.
-import { SpelledBadges, Slot, useMachines, useProjects, type MachineEntry } from '@superego/app/ui'
+// A thread, summed up in a few short lines: the card its line in the sidebar shows while pointed at (or focused), and
+// its button in the collapsed column. Each line only when it has something to say.
 import { rollup, statusShape, statusWord, type ThreadInfo } from '@superego/protocol'
 import { IdentificationBadgeIcon, MachineName, modelName, ProviderMark, StatusGlyph } from '@superego/ui'
-import { ago } from './ago.ts'
+import type { MachineEntry } from '../../shared/bridge.ts'
+import { SpelledBadges } from '../marks.tsx'
+import { Slot } from '../placement.tsx'
+import { useMachines, useProjects } from '../state.tsx'
+import { ago } from './model.ts'
+import './card.css'
 
 /**
  * What a thread is: its title in full; its state in words, with what it asks, did or failed on; its project, its

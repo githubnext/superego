@@ -2,7 +2,7 @@
 // view that draws nothing taking no room, the layout as text in layout.json (written, read back, its mistakes noted), and
 // ⌘N's dialog with what bundled extensions add to it; a thread whose profile is gone, offering another as you send.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { home, notice, openNotice, openRow } from './common.mjs'
+import { home, notice, openNotice, openRow, sidebarCollapsed } from './common.mjs'
 
 export default async function layout(t) {
   // Unread results elsewhere: its project says so, and the thread's own line, to go to.
@@ -11,8 +11,9 @@ export default async function layout(t) {
   await openRow(t, 'unread elsewhere')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'unread elsewhere'`, 'went to the unread thread')
 
-  // The sidebar's edge: dragged, a width kept for every window; let go short, hidden, then ⌘/ brings it back as wide as
-  // it was; dragged out from the window's edge, the sidebar again; a double click puts its width back; a click hides and shows it.
+  // The sidebar's edge: dragged, a width kept for every window; let go short, collapsed to its column, then ⌘/ opens it
+  // as wide as it was; dragged past the column, hidden; dragged out from the window's edge, the sidebar again; a double
+  // click puts its width back; a click collapses and opens it.
   const edge = (dx) => t.run(`(() => { const h = document.querySelector('.app__edge'); const r = h.getBoundingClientRect(); const x = r.left, y = r.top + r.height / 2
     h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + ${dx}, clientY: y }))
@@ -21,18 +22,18 @@ export default async function layout(t) {
   await edge(300 - await t.run(`document.querySelector('.app__sidebar').offsetWidth`))
   await t.until(sidebarIs(300), 'sidebar dragged to 300')
   await edge(-200)
-  await t.until(`!document.querySelector('.app__sidebar')`, 'dragged short, hidden')
+  await t.until(sidebarCollapsed, 'dragged short, collapsed')
   t.key('/')
-  await t.until(sidebarIs(300), 'shown as wide as it was')
-  await edge(-200)
-  await t.until(`!document.querySelector('.app__sidebar')`, 'hidden again')
+  await t.until(sidebarIs(300), 'opened as wide as it was')
+  await edge(-290)
+  await t.until(`!document.querySelector('.app__sidebar')`, 'dragged past the column, hidden')
   await edge(250)
   await t.until(`Boolean(document.querySelector('.psb-project')) && ${sidebarIs(250)}`, "dragged out from the window's edge")
   await t.run(`document.querySelector('.app__edge').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await t.until(sidebarIs(232), 'width put back')
-  // Clicked (let go where it was pressed), the edge hides the sidebar, and clicked again shows it, as wide as it was.
+  // Clicked (let go where it was pressed), the edge collapses the sidebar, and clicked again opens it, as wide as it was.
   await edge(0)
-  await t.until(`!document.querySelector('.app__sidebar')`, 'clicked, hidden')
+  await t.until(sidebarCollapsed, 'clicked, collapsed')
   await edge(0)
   await t.until(sidebarIs(232), 'clicked again, shown')
 
@@ -69,11 +70,11 @@ export default async function layout(t) {
   // A mistake is noted, and the last good layout stays; fixed, it applies.
   writeFileSync(layoutFile, '{ "place": { "threads.details": ')
   await t.until(`document.querySelector('.layout-note.is-problem')?.textContent.includes('Not JSON') && Boolean(document.querySelector('${notice('layout')}')) && Boolean(document.querySelector('.app__beside .threads-details'))`, 'bad JSON noted, the details kept')
-  // A notice up doesn't hold the sidebar open: hidden, it goes with it; shown, it's there again, saying why.
+  // A notice up doesn't hold the sidebar open: collapsed, a dot on ⚙ says it's there; open, it's there again, saying why.
   t.key('/')
-  await t.until(`!document.querySelector('.app__sidebar')`, 'hidden with the layout notice up')
+  await t.until(`${sidebarCollapsed} && Boolean(document.querySelector('.psb-col__notices .layout-notice'))`, 'collapsed with the layout notice up')
   t.key('/')
-  await t.until(`Boolean(document.querySelector('.app__sidebar .psb-project'))`, 'shown with the layout notice up')
+  await t.until(`Boolean(document.querySelector('.app__sidebar .psb-project'))`, 'open with the layout notice up')
   await openNotice(t, 'layout', 'the layout notice')
   await t.until(`document.querySelector('${notice('layout')}')?.textContent.includes('Not JSON')`, 'the layout notice, in full')
   writeFileSync(layoutFile, '{ "place": { "threads.detail": "beside" } }')

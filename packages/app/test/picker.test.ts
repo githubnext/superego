@@ -1,7 +1,7 @@
-// The Picker's keys beyond the Autocomplete's own (↑↓, ⏎): ⌃N/⌃P, ⌘⏎ and ⌃1–⌃9; its runs by group; the navigator's keys.
+// The Picker's keys beyond the Autocomplete's own (↑↓, ⏎): ⌃N/⌃P, ⌘⏎ and ⌃1–⌃9; its runs by group; All threads' keys.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { pickerKey, pickerRuns, type PickerKey } from '../src/renderer/picker.tsx'
-import { navigatorFilters, navigatorKey } from '../src/renderer/Navigator.tsx'
+import { allThreadsFilters as navigatorFilters, allThreadsKey as navigatorKey } from '../src/renderer/AllThreads.tsx'
 
 const key = (key: string, more: Partial<PickerKey> = {}): PickerKey => ({ key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more })
 const digit = (n: number, more: Partial<PickerKey> = {}) => key(String(n), { code: `Digit${n}`, ctrlKey: true, ...more })
@@ -62,7 +62,7 @@ describe('picker runs', () => {
   })
 })
 
-describe('navigator keys', () => {
+describe('All threads keys', () => {
   afterEach(() => { vi.unstubAllGlobals() })
   const press = (key: string, more: Partial<Parameters<typeof navigatorKey>[0]> = {}, taken: string[] = []) =>
     navigatorKey({ key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more }, new Set(taken))

@@ -75,6 +75,15 @@ export default async function threads(t, s) {
   await t.call('thread.send', { thread: s.hello, text: 'hello from smoke' })
   await openRow(t, 'hello from smoke')
   await t.until(`document.querySelector('.transcript')?.textContent.includes('echo: hello from smoke')`, 'answer rendered')
+  // ⌘L: All threads, one flat list over the window, newest first under a day's header, each row ending with where it
+  // lives; typing finds one, ⏎ opens it, Escape closes it with the sidebar as it was.
+  t.key('l')
+  await t.until(`document.querySelector('.all-threads .palette__group')?.textContent === 'Today'
+    && [...document.querySelectorAll('.all-threads .navigator__row')].some((li) => li.querySelector('.palette__title')?.textContent === 'hello from smoke' && Boolean(li.querySelector('.all-threads__place')))`, 'All threads, by day, each saying where it lives')
+  await t.type('.all-threads .palette__input', 'hello from')
+  await t.until(`document.querySelector('.all-threads .navigator__row.is-active .palette__title')?.textContent === 'hello from smoke'`, 'found by its title')
+  t.key('Escape', [])
+  await t.until(`!document.querySelector('.all-threads') && Boolean(document.querySelector('.app__sidebar .psb'))`, 'All threads closed, the sidebar as it was')
   await t.until(`document.querySelector('.thread__profile')?.textContent === 'default'`, "the user's default profile, shown in the header")
   await t.until(`document.querySelector('.smoke-badge')?.textContent === 'profile ui: hello from smoke'`, "the profile's own UI, loaded at runtime")
   // A thread of another profile, never shown: its profile's UI marks its row in the sidebar all the same.

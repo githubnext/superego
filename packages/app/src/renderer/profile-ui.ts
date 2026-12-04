@@ -288,7 +288,7 @@ export function useProfileUi(machine: string, thread: ThreadInfo) {
 }
 
 /**
- * Load the UIs of the profiles of a machine's listed threads (the sidebar's and the navigator's; archived ones aren't
+ * Load the UIs of the profiles of a machine's listed threads (the sidebar's and All threads'; archived ones aren't
  * listed), so their badges, slots, tool rows and pane kinds are there before any of those threads is shown; and those of
  * the listed projects' own profiles that may run (`profile.list` in each project's folder), whatever profile its
  * threads run, so a project's spaces are there with it. Once per profile, not per thread: asked again only when the set

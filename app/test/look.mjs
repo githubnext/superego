@@ -1,17 +1,22 @@
-// Screenshots of the window's layout (run by test/look.sh): the sidebar shown and hidden (the threads as dots); the thread
-// alone (and dragged narrower) and with Changes beside it (and a file past it); a long title, parent and branch; thread
-// details, their menu and the layout's file beside the thread; ⌘U's unread list; a phone, its drawer open, a data view in it, the thread's sheet; a data view
-// as a sidebar; ⌘N's dialog, Settings and its Keyboard; light and dark. Into $SUPEREGO_SHOWCASE_OUT.
+// Screenshots of the window's layout (run by test/look.sh): the sidebar open, dragged to its least and its most,
+// collapsed to its column and hidden (dimmed as letting go would collapse or hide it); the thread alone (and dragged
+// narrower) and with Changes beside it (and a file past it), the sidebar collapsed; a long title, parent and branch;
+// thread details, their menu and the layout's file beside the thread; ⌘U's unread list; ⌘L's All threads; a phone, its
+// drawer open, the thread's sheet; a data view beside the thread; ⌘N's dialog, Settings and its Keyboard; light and
+// dark. Into $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
-await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
+await openApp({ name: 'look', timeout: 600_000 }, async (t) => {
   const { run, until } = t
   const [width, height] = (process.env.LOOK_SIZE ?? '1100x760').split('x').map(Number)
   await t.resize(width, height)
   // A fresh home whose model works: no setup page (test/look.sh <dir> setup has it).
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
+  // A project of its folder: the sidebar lists its threads.
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
+  const line = (words) => `[...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent.includes(${JSON.stringify(words)}))`
   const state = (id) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   const turnOn = async (id, text) => {
     await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
@@ -29,8 +34,7 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   const id = ids[0]
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
   const title = await run(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}').title)`)
-  await run(`[...document.querySelectorAll('.superego-list-item, .threads-rail__dot')].find((li) => (li.textContent + li.getAttribute('aria-label')).includes(${JSON.stringify(title)}.slice(0, 12)))?.click()`)
-  await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
+  await until(`(${line(title.slice(0, 12))}?.click(), document.querySelectorAll('.transcript .msg').length >= 2)`, 'thread shown')
   const out = process.env.SUPEREGO_SHOWCASE_OUT
   const setting = (key, value) => run(`window.superego.call('app', 'app.settings.set', { key: '${key}', value: ${JSON.stringify(value)} })`)
   const end = () => run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
@@ -44,22 +48,22 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   }
   await both('open')
   // ⌘U: the unread threads (the one left unseen), to pick one.
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'u', metaKey: true, bubbles: true }))`)
+  t.key('u')
   await until(`!!document.querySelector('.unread-list .unread-list__title')`, 'the unread list')
   await t.settled()
   await both('unread')
   await run(`document.querySelector('.unread-list .palette__input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   await until(`!document.querySelector('.unread-list')`, 'the unread list closed')
-  // A right-click on a sidebar in the rail: its menu.
-  await run(`(() => { const b = document.querySelector('.app__rail .superego-context[data-view="threads.list"] button'); const r = b.getBoundingClientRect()
-    b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })) })()`)
-  await until(`!!document.querySelector('.view-menu')`, 'rail menu')
+  // ⌘L: All threads over the window, newest first under a day's header.
+  t.key('l')
+  await until(`document.querySelector('.all-threads .palette__group')?.textContent === 'Today'`, 'All threads')
   await t.settled()
-  await both('rail-menu')
-  await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
-  await until(`!document.querySelector('.view-menu')`, 'rail menu closed')
-  // The sidebar's edge: dragged to its least and its most; past its least, dimmed as letting go would hide it; let go
-  // there, hidden (the threads as dots); dragged out from the rail, the list again; a double click puts its width back.
+  await both('all-threads')
+  t.key('Escape', [])
+  await until(`!document.querySelector('.all-threads')`, 'All threads closed')
+  // The sidebar's edge: dragged to its least and its most; short of its least, collapsed to its column (as letting go
+  // there leaves it); past the column, dimmed as letting go would hide it; let go, hidden; dragged out from the window's
+  // edge, open again; a double click puts its width back.
   const sidebarWidth = () => run(`document.querySelector('.app__sidebar')?.offsetWidth ?? 0`)
   const edge = (dx, { up = true } = {}) => run(`(() => { const h = document.querySelector('.app__edge'); const r = h.getBoundingClientRect(); const x = r.left, y = r.top + r.height / 2
     h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))
@@ -75,15 +79,21 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   await t.settled()
   console.log('sidebar most:', await sidebarWidth())
   await both('sidebar-420')
-  await edge(120 - await sidebarWidth(), { up: false })
+  await edge(100 - await sidebarWidth())
+  await until(`Boolean(document.querySelector('.app__sidebar .psb-col'))`, 'collapsed to its column')
+  await t.settled()
+  console.log('sidebar collapsed:', await sidebarWidth())
+  await both('sidebar-collapsed')
+  await edge(-40, { up: false })
+  await until(`Boolean(document.querySelector('.app.is-hiding'))`, 'dimmed, to hide')
   await t.settled()
   await both('sidebar-hiding')
   await run(`window.dispatchEvent(new PointerEvent('pointerup', { clientX: 0, clientY: 0 }))`)
-  await until(`!!document.querySelector('.threads-rail') && !document.querySelector('.app.is-hiding')`, 'hidden, the threads as dots')
+  await until(`!document.querySelector('.app__sidebar') && !document.querySelector('.app.is-hiding')`, 'hidden')
   await t.settled()
   await both('sidebar-hidden')
   await edge(300)
-  await until(`!!document.querySelector('.threads-project')`, 'dragged out from the rail')
+  await until(`!!document.querySelector('.psb-project')`, "dragged out from the window's edge")
   await t.settled()
   console.log('sidebar dragged out:', await sidebarWidth())
   await both('sidebar-out')
@@ -119,22 +129,23 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   await run(`window.superego.call('local', 'pane.close', { thread: '${id}', pane: '${editorId}' })`)
   await run(`document.activeElement?.blur()`)
   await until(`!document.querySelector('[data-column="${editorId}"]')`, 'the file closed')
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', metaKey: true, bubbles: true }))`)
-  await until(`!document.querySelector('.app__sidebar')`, 'the sidebar hidden')
-  await both('dots-changes')
+  t.key('/')
+  await until(`Boolean(document.querySelector('.app__sidebar .psb-col'))`, 'the sidebar collapsed')
+  await both('collapsed-changes')
   // Focus shown: the thread holds the keyboard.
   await run(`document.querySelector('.composer textarea')?.focus()`)
-  await both('dots-changes-composer')
+  await both('collapsed-changes-composer')
   await run(`document.activeElement?.blur()`)
   const paneId = await run(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${id}').panes[0].id)`)
   await run(`window.superego.call('local', 'pane.close', { thread: '${id}', pane: '${paneId}' })`)
   await until(`!document.querySelector('[data-column="${paneId}"]')`, 'Changes closed')
-  await both('dots')
+  await both('collapsed')
   // A long title, a parent and a long branch, then archived: the title bar fits the window, wide and at its narrowest.
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', metaKey: true, bubbles: true }))`)
+  t.key('/')
+  await until(`Boolean(document.querySelector('.app__sidebar .psb'))`, 'the sidebar open')
   const long = 'Make the next and previous thread keys follow the order the sidebar shows them in, children under their parents'
   const { id: longId } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, options: { worktrees: true }, parent: '${id}', title: ${JSON.stringify(long)} })`)
-  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Make the next'))?.click(), document.querySelector('.thread__title')?.title === ${JSON.stringify(long)})`, 'long thread shown')
+  await until(`(${line('Make the next')}?.click(), document.querySelector('.thread__title')?.title === ${JSON.stringify(long)})`, 'long thread shown')
   const tight = async (name) => {
     await both(name)
     for (const narrow of [860, 600]) {
@@ -148,8 +159,8 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   await until(`!!document.querySelector('.thread__unarchive')`, 'archived')
   await tight('long-archived')
   // Thread details beside the thread (⌘I), then a phone's width: the thread under its bar, and the drawer open.
-  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)}.slice(0, 12)))?.click(), document.querySelector('.thread__title')?.title === ${JSON.stringify(title)})`, 'first thread shown again')
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }))`)
+  await until(`(${line(title.slice(0, 12))}?.click(), document.querySelector('.thread__title')?.title === ${JSON.stringify(title)})`, 'first thread shown again')
+  t.key('i')
   await until(`!!document.querySelector('.threads-details')`, 'details')
   await both('details')
   // Its ··· menu, then the layout's file from there.
@@ -165,16 +176,17 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   await both('layout-file')
   const layoutPane = await run(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${id}').panes.at(-1).id)`)
   await run(`window.superego.call('local', 'pane.close', { thread: '${id}', pane: '${layoutPane}' })`)
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }))`)
+  t.key('i')
   await until(`!document.querySelector('.threads-details')`, 'details hidden')
   // The window goes no narrower than 600: zoomed, its page is a phone's 375.
   await t.resize(600, height)
   await t.zoom(1.6)
   await both('phone')
   await run(`document.querySelector('.app__mobilebar button')?.click()`)
-  await until(`!!document.querySelector('.app__sidebar')`, 'drawer')
+  await until(`!!document.querySelector('.app__drawer .app__sidebar .psb-project')`, 'drawer')
   await both('phone-drawer')
-  await run(`document.querySelector('.app__scrim').click()`)
+  t.key('Escape', [])
+  await until(`!document.querySelector('.app__drawer')`, 'the drawer shut')
   // A data view (the skills, placed beside the thread): on a phone, in the thread's sheet.
   await setting('app.layout', { place: { 'skills.view': 'beside' } })
   // The thread's sheet: what the title bar holds wide as a menu, the panes to open, what's beside the thread, and (the
@@ -195,7 +207,6 @@ await openApp({ name: 'look', timeout: 180_000 }, async (t) => {
   await both('data-view')
   await setting('app.layout', {})
   // ⌘N's dialog, with what extensions add to it.
-  await t.click('.app__rail [aria-label="Threads"]')
   t.key('n')
   await until(`[...document.querySelectorAll('.new-thread .worktrees-check')].length > 0`, 'the new thread dialog')
   await t.both('new-thread')

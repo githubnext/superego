@@ -10,7 +10,13 @@
 - **Upgrade:** a default profile you picked for a folder is now its project's setting, the same on every machine: make the folder a project, then pick it again in its Project settings.
 - **Upgrade (extension authors):** what went with the rail now says so: calling `superego.space` or drawing `RailButton` (and the like) fails with "gone in 5.73: make it a pane", shown on the extension's row in Settings → Extensions, or on the profile's row in Settings → Profiles for a profile's own UI. A data view that fits a gone place and another is shown in the other.
 - **One sidebar.** Your projects, with Superego's own conversation and Settings at its foot; the rail is gone. A project's row opens its conversation, its lanes and other threads under it. ⌘1–⌘9 open the projects in order, ⌘0 Superego, ⌕ (⌘L) every thread.
-- The sidebar's button sits after the window's buttons (⌘/), back and forward at the sidebar's edge.
+- The sidebar's button sits right after the window's buttons, back and forward at the sidebar's edge.
+- **All threads** (⌘L, or ⌕ in the sidebar): every thread in one list, newest first under the day, each saying where it lives (its project, a lane of it, or its folder). Type to search titles, projects and folders, ⌥A to add the archived, ⌘⏎ to open one beside the thread you're in. On a phone it's a full-height sheet.
+- **Collapse the sidebar** with ⌘/ or its button to a narrow column: a group per project, a button per thread showing its status; point at one for its card, click to open it. Drag its edge past the column to hide it; ⌘/ brings it back collapsed. A window too tight for the open sidebar collapses it by itself.
+- Point at a thread in the sidebar to see its card.
+- On a phone, the drawer is the desktop sidebar, a little bigger, with the thread peeking out beside it; swipe a thread's line to pin it, archive it or see more.
+- Next and previous project go through the sidebar's projects in order, each at its conversation.
+- Fix two rows lit in the sidebar while Settings shows.
 - Notices (an update ready, a restart required) sit at the sidebar's foot, above Superego.
 - Superego's row at the foot of the sidebar and ⌘0 are there only while its agent is on, instead of failing when it's off.
 - All schedules opens from ⌘K, and from Home's Next up heading.

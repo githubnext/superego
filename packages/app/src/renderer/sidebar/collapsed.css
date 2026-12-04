@@ -1,0 +1,39 @@
+/* The sidebar collapsed (collapsed.tsx): a column 52 wide (sidebar-width.ts's COLLAPSED_WIDTH), its groups 38 across,
+   11 in from the window's edge and 11 from the sheet beside it (8 of that the sheet's own inset). A group a subtle
+   rounded box (the fill, a hairline), the open project's raised as its row is; its icon on top, its threads' buttons
+   under it, 8 between groups; idle projects bare and faint. The foot, kept in sight: Superego's group over ⚙. */
+.app:not(.is-narrow) .app__sidebar:has(> .psb-col) { padding: 0 0 0 11px; }
+.psb-col { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; width: 38px; padding: 8px 0 12px; }
+.psb-col__list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 2px; overflow: hidden auto; margin: 0 -11px 0 -11px; padding-inline: 11px; scrollbar-width: none; }
+.psb-col__list::-webkit-scrollbar { display: none; }
+.psb-col__group { flex: none; display: flex; flex-direction: column; align-items: center; width: 38px; padding: 2px 0 3px; border-radius: 11px; background: var(--superego-fill); box-shadow: inset 0 0 0 .5px var(--superego-line); }
+.psb-col__group.is-open { background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
+.psb-col__group.is-idle { background: none; box-shadow: none; opacity: var(--psb-idle, .5); transition: opacity .12s; }
+.psb-col__group.is-idle:is(:hover, :focus-within) { opacity: 1; }
+/* Its icon: a button 34 by 30, the project's icon 18 across; a dot at its corner while its conversation asks or has news. */
+.psb-col__project { position: relative; display: grid; place-items: center; width: 34px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--superego-muted); cursor: default; }
+.psb-col__project:hover { background: var(--superego-hover); }
+.psb-col__project .project-icon, .psb-col__project > svg { display: block; }
+.psb-col__project .psb-superego__mark { width: 17px; height: 17px; color: var(--superego-text); }
+.psb-col__badge { position: absolute; top: 3px; right: 4px; width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 0 2px var(--superego-fill); }
+.psb-col__group.is-open .psb-col__badge { box-shadow: 0 0 0 2px var(--superego-raised); }
+.psb-col__badge--blocked { background: var(--superego-status-blocked); }
+.psb-col__badge--error { background: var(--superego-status-error); }
+.psb-col__badge--done { background: var(--superego-accent); }
+/* A thread's button: its status glyph (asking, working, done unseen), else a faint dot; the one shown lit. */
+.psb-col__thread { display: grid; place-items: center; width: 28px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--superego-faint); font-size: 10px; cursor: default; }
+.psb-col__thread:hover { background: var(--superego-hover); }
+.psb-col__thread.is-on { background: var(--superego-selected); }
+.psb-col__thread .superego-status { font-size: 10px; }
+.psb-col__thread:not(:has(> *))::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--superego-faint); opacity: .7; }
+.psb-col__thread.is-unread:not(:has(> *))::before { background: var(--superego-muted); opacity: 1; }
+.psb-col__more { height: 16px; padding: 0 4px; border: 0; border-radius: 5px; background: none; font: 600 9.5px var(--superego-font); color: var(--superego-faint); cursor: default; }
+.psb-col__more:hover { background: var(--superego-hover); color: var(--superego-text); }
+:is(.psb-col__project, .psb-col__thread, .psb-col__more, .psb-col__settings):focus-visible { outline: none; box-shadow: var(--superego-focus); }
+.psb-col__foot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 8px; }
+.psb-col__settings { position: relative; display: grid; place-items: center; width: 34px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--superego-muted); cursor: default; }
+.psb-col__settings:hover { background: var(--superego-hover); color: var(--superego-text); }
+.psb-col__settings.is-on { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
+/* A notice (an update, a machine to sign in to): a dot on ⚙, the notice itself in the open sidebar's foot. */
+.psb-col__notices:has(> :not(template)) + * .psb-col__settings::after,
+.psb-col__notices:has(> :not(template)) + .psb-col__settings::after { content: ''; position: absolute; top: 3px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--superego-accent); box-shadow: 0 0 0 2px var(--superego-ground); }

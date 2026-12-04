@@ -1,6 +1,6 @@
 // The shell every app gets: the title bar (the sidebar's button after the window's buttons, back and forward at the
 // sidebar's edge, where you are, the thread's columns and what the thread says about itself), the sidebar (the core's:
-// its projects, Superego and Settings; on a phone, a drawer), the selected thread and its panes, the views the layout
+// its projects, Superego and Settings; collapsed to a column of them; on a phone, a drawer), the selected thread and its panes, the views the layout
 // puts in the title bar and beside the thread, Settings, and the app-wide reactions (fonts, ⌘, , threads shown from
 // the command line or a notification). It knows no extension: what's where is the layout's (see shared/layout.ts).
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
@@ -25,9 +25,10 @@ import { ThreadSheet } from './thread-sheet.tsx'
 import { StripSlot, SwipeEdgeRef } from './panes.tsx'
 import { WatchedAsks } from './thread-asks.tsx'
 import { useSidebarEdge } from './sidebar-edge.tsx'
+import type { SidebarShown } from './sidebar-mode.ts'
 import { SettingsView } from './SettingsView.tsx'
 import { Palette } from './Palette.tsx'
-import { Navigator } from './Navigator.tsx'
+import { AllThreads } from './AllThreads.tsx'
 import { PanePicker } from './pane-picker.tsx'
 import { InspectLayer, toggleInspect, useInspecting } from './inspect.tsx'
 import { ActionLog, runsBare } from './actions.tsx'
@@ -40,8 +41,9 @@ import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
 import { bindings, shortcutOf, useActions, useShortcut, type Keymap } from './keys.ts'
-import { useAllThreads, useDraft, useFold, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
+import { useAllThreads, useDraft, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
 import { Sidebar, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
+import { CollapsedSidebar } from './sidebar/collapsed.tsx'
 
 /** Dispatch an action from this window: `dispatch('app.sidebar')`, `dispatch('thread.select', { machine, thread })`. */
 export function useDispatch() {
@@ -53,12 +55,11 @@ export function Shell() {
   const [palette, setPalette] = useState(false)
   // Where Settings is drawn wide: the window's main area, while it shows Settings.
   const [settingsPlace, setSettingsPlace] = useState<HTMLElement | null>(null)
-  // ⌘L's navigator, while it's open: with the archived threads listed from the start (`app.navigator`'s `archived`), or not.
+  // ⌘L's All threads, while it's open: with the archived threads listed from the start (`app.navigator`'s `archived`), or not.
   const [navigator, setNavigator] = useState<{ archived: boolean } | false>(false)
   const [panePicker, setPanePicker] = useState(false)
   const sidebar = useSidebar()
-  const { projects, sidebar: rows, lastThread } = useProjects()
-  const fold = useFold()
+  const { projects } = useProjects()
   const [log, setLog] = useState(false)
   const machines = useMachines()
   const { selection, machine, thread } = useSelection()
@@ -85,8 +86,10 @@ export function Shell() {
   const [sheetHandle] = useState(() => BaseUI.Drawer.createHandle())
   // Wide, Settings takes the main area's place, the sidebar beside it (its Settings row lit), unless that's hidden.
   const tab: 'settings' | 'sidebar' = !narrow && settings.open ? 'settings' : 'sidebar'
-  // Wide, the sidebar's edge resizes it, and hides it dragged narrow.
+  // Wide, the sidebar's edge resizes it, collapses it dragged narrow and hides it dragged past the column; it says how
+  // the sidebar shows, as kept or as a drag would leave it.
   const sidebarEdge = useSidebarEdge()
+  const shownAs = sidebarEdge.shown
   // Narrow, the sidebar is a drawer (Base UI's): out from ☰ or a swipe from the screen's left edge, back with a swipe to
   // the left, a tap beside it, Escape, or a thread picked in it. Drawn into the window's root element, under its styles.
   const [app, setApp] = useState<HTMLDivElement | null>(null)
@@ -118,7 +121,8 @@ export function Shell() {
   useWindowContext({
     openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread,
     togglePalette: () => { setNavigator(false); setPanePicker(false); setPalette((open) => !open) },
-    toggleNavigator: ({ archived } = {}) => { setPalette(false); setPanePicker(false); setNavigator((open) => archived ? { archived } : !open && { archived: false }) },
+    // All threads over it all: on a phone, a sheet, the drawer shut under it.
+    toggleNavigator: ({ archived } = {}) => { picked.current = true; setDrawer(false); setPalette(false); setPanePicker(false); setNavigator((open) => archived ? { archived } : !open && { archived: false }) },
     togglePanePicker: () => { setPalette(false); setNavigator(false); setPanePicker((open) => !open) },
     showLog: () => setLog(true),
     toggleInspect,
@@ -128,8 +132,9 @@ export function Shell() {
       const found = allThreads[s.machine]?.find((x) => x.id === s.thread) ?? (s.machine === selection?.machine && s.thread === selection.thread ? thread : undefined)
       return found?.panes ? { ...found, panes: shownPanes(registry, { machine: s.machine, thread: found }) } : found
     },
-    projects, sidebar: rows, steps: model.steps, lastThread, fold, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
+    projects, steps: model.steps, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
     projectsShown: () => model.rows.map((row) => row.id),
+    projectShown: () => model.rows.find((row) => row.open)?.id,
     openProject: (id) => {
       const row = model.rows.find((r) => r.id === id)
       if (!row) throw new Error(`The sidebar lists no project ${id}`)
@@ -138,7 +143,7 @@ export function Shell() {
     toggleSidebar: () => narrow ? setDrawer((open) => !open) : sidebar.show(),
     focusSidebar: () => {
       if (narrow) setDrawer(true)
-      else sidebar.show(true)
+      else if (sidebar.hidden) sidebar.show('collapsed')
       focusSidebar()
     },
     leaveSidebar: () => {
@@ -151,7 +156,8 @@ export function Shell() {
   const fullScreen = useAppEvents(useKeyRouting())
   const setup = useSetup()
 
-  const sideOpen = narrow ? drawer : !sidebar.hidden
+  const sideOpen = narrow ? drawer : shownAs !== 'hidden'
+  const collapsed = !narrow && shownAs === 'collapsed'
   const sidebarBody = <>
     {narrow && <div className="app__drag" />}
     <Sidebar model={model} {...(narrow ? { onCommands: openCommands } : {})} />
@@ -161,11 +167,11 @@ export function Shell() {
   // one column under a bar of its own, the sidebar a drawer.
   return (
     <OverflowProvider value={narrow ? null : overflow}>
-    <div className={`app ${sideOpen ? 'has-sidebar' : ''} ${narrow ? 'is-narrow' : ''} ${window.superego.web ? 'is-web' : ''} ${fullScreen ? 'is-full-screen' : ''} ${sidebarEdge.hiding ? 'is-hiding' : ''}`}
+    <div className={`app ${sideOpen ? 'has-sidebar' : ''} ${collapsed ? 'is-collapsed' : ''} ${narrow ? 'is-narrow' : ''} ${window.superego.web ? 'is-web' : ''} ${fullScreen ? 'is-full-screen' : ''} ${sidebarEdge.hiding ? 'is-hiding' : ''}`}
       style={narrow ? undefined : sidebarEdge.style} ref={setApp}>
       {!narrow && (
         <header className="app__drag app__titlebar overflow-bar" ref={overflow.setBar}>
-          <SidebarButton shown={!sidebar.hidden} onToggle={() => sidebar.show()} />
+          <SidebarButton shown={shownAs} onToggle={() => sidebar.show()} />
           <BackForward />
           <PlacedViews place="titlebar" frame={withContextMenu('titlebar')} />
           {tab === 'settings'
@@ -180,7 +186,7 @@ export function Shell() {
         </header>
       )}
       <div className="app__body">
-        {!narrow && sideOpen && <aside className="app__sidebar" onKeyDown={leaveSidebar}>{sidebarBody}</aside>}
+        {!narrow && sideOpen && <aside className="app__sidebar" onKeyDown={leaveSidebar}>{collapsed ? <CollapsedSidebar model={model} /> : sidebarBody}</aside>}
         {!narrow && sidebarEdge.edge}
         {tab === 'settings' && <main className="app__main" ref={setSettingsPlace} />}
         {tab !== 'settings' && <main className="app__main">
@@ -242,7 +248,7 @@ export function Shell() {
       {/* One Settings, wide or narrow: the window crossing between them keeps what's being done in it. */}
       {settings.open && <SettingsView machines={machines} onClose={settings.close} place={narrow ? 'dialog' : settingsPlace} />}
       {palette && <Palette onClose={() => setPalette(false)} />}
-      {navigator && <Navigator key={String(navigator.archived)} archived={navigator.archived} onClose={() => setNavigator(false)} />}
+      {navigator && <AllThreads key={String(navigator.archived)} archived={navigator.archived} onClose={() => setNavigator(false)} />}
       {panePicker && where && <PanePicker machine={where.machine} thread={where.thread} onClose={() => setPanePicker(false)} />}
       <Slot name="overlay" props={{}} />
       {/* Other threads' asks, for whatever shows them (useThreadAsks). */}
@@ -259,11 +265,14 @@ export function Shell() {
   )
 }
 
-/** The sidebar's button, after the window's buttons: hides it, or brings it back (⌘/). */
-function SidebarButton({ shown, onToggle }: { shown: boolean; onToggle(): void }) {
+/**
+ * The sidebar's button, right after the window's buttons (macOS's traffic lights; elsewhere, the title bar's start):
+ * collapses the open sidebar to its column and expands it again, a hidden one coming back collapsed (⌘/).
+ */
+function SidebarButton({ shown, onToggle }: { shown: SidebarShown; onToggle(): void }) {
   const keys = useShortcut('app.sidebar')
   return (
-    <IconButton label={shown ? 'Hide sidebar' : 'Show sidebar'} keys={keys} className="app__sidebar-button" onClick={onToggle}>
+    <IconButton label={shown === 'open' ? 'Collapse sidebar' : shown === 'collapsed' ? 'Expand sidebar' : 'Show sidebar'} keys={keys} className="app__sidebar-button" onClick={onToggle}>
       <SidebarSimpleIcon size={16} aria-hidden />
     </IconButton>
   )
@@ -354,7 +363,7 @@ function useKeyRouting() {
   }, [boundKeys])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // Taken already by what has the focus (a field's own key, the navigator's ⌃D): handled once, there.
+      // Taken already by what has the focus (a field's own key, All threads' ⌃D): handled once, there.
       if (event.defaultPrevented) return
       const pressed = shortcutOf(event)
       if (pressed && runKeys(pressed)) event.preventDefault()

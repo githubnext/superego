@@ -149,26 +149,11 @@
 .psb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; color: var(--superego-muted); background: currentColor; }
 .psb-lead-menu [data-disabled] .psb-dot { opacity: .5; }
 
-/* On a phone, in the drawer: the shell's rows there (app.css: the title first, the time at the end of its line, the
-   caret after it), in the sizes of iOS's lists. Its heading a large title, its buttons as Threads' are; between
-   projects 14. A project a row of two lines, 58 high: its icon 22 across, its name in Body size (17), its lead and
-   word under it, the caret down both at its end. Its threads' lines 44 high, 16 in size, their status where the
-   project's name starts and their titles a step in from it (`--row-indent`), lanes a step further (`--row-nest`),
-   the time faint at the end. */
-.psb.is-narrow { --psb-gap: 14px; }
-.psb.is-narrow .psb__head { height: 52px; margin: 0; padding: 0 0 0 12px; font-size: calc(34px * var(--superego-text-size)); font-weight: 700; letter-spacing: -.01em; }
-.psb.is-narrow .psb__actions { gap: var(--superego-space-2); padding: 0; background: none; }
-.psb.is-narrow .psb__actions .superego-icon-button { width: 36px; height: 36px; min-height: 36px; border-radius: 50%; color: var(--superego-accent); }
-.psb.is-narrow .psb__actions .superego-icon-button svg { width: 20px; height: 20px; }
-.psb.is-narrow :is(.psb-project, .psb-pinned) > .superego-list { gap: 0; }
-.psb.is-narrow .superego-list-item.psb-row { min-height: 58px; padding-top: 8px; padding-bottom: 8px; }
-.psb.is-narrow .psb-row .superego-list-item__leading { width: 28px; height: auto; }
-.psb.is-narrow .psb-row__name { font-size: inherit; }
-.psb.is-narrow .psb-row > .superego-list-item__body > .psb-caret { grid-row: 1 / span 2; }
-.psb.is-narrow .psb-row > .superego-list-item__body > .psb-row__line { grid-column: 2 / 5; }
-.psb.is-narrow .superego-list-item.psb-other { --row-indent: 36px; --row-nest: 18px; margin-left: 0; font-size: calc(16px * var(--superego-text-size)); }
-.psb.is-narrow .psb-other .superego-list-item__leading { width: 14px; font-size: 14px; }
-.psb.is-narrow .superego-list-item.psb-other > .superego-list-item__trailing { color: var(--superego-faint); }
-/* Its foot on the drawer's ground, over the screen's bottom edge. */
-.psb.is-narrow .psb-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-.psb.is-narrow .psb .psb-settings, .psb.is-narrow .psb-settings { height: 44px; min-height: 44px; }
+/* On a phone, in the drawer: the desktop sidebar itself (app.css), a touch bigger for a finger: a thread's line 32
+   high, a project's row and the gaps between them roomier, the head's buttons and Settings' row taller; its foot over
+   the screen's bottom edge. */
+.app__drawer .psb { --psb-gap: 14px; --psb-row-pad: 6px; --psb-line: 32px; }
+.app__drawer .psb__head { height: 44px; padding-top: 0; }
+.app__drawer .psb__actions .superego-icon-button { width: 32px; height: 32px; min-height: 32px; }
+.app__drawer .psb .psb-settings { height: 40px; min-height: 40px; }
+.app__drawer .psb-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }

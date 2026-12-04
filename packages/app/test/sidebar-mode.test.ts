@@ -1,55 +1,58 @@
-// The sidebar, shown or hidden: one state, which ⌘/, the open sidebar's rail button and the edge all change, and a tight
-// window hides it by itself until it's shown there.
+// The sidebar, open, collapsed or hidden: one state, which ⌘/, its button and its edge all change; ⌘/ going between
+// open and collapsed, a hidden one coming back collapsed; a tight window collapsing an open one by itself.
 import { describe, expect, it } from 'vitest'
-import { sidebarIsHidden, showSidebar, type SidebarMode } from '../src/renderer/sidebar-mode.ts'
+import { showSidebar, sidebarShown, sidebarStateOf, type SidebarMode } from '../src/renderer/sidebar-mode.ts'
 
-const shown: SidebarMode = { open: true, shownTight: false }
-const closed: SidebarMode = { open: false, shownTight: false }
+const open: SidebarMode = { state: 'open', openTight: false }
+const collapsed: SidebarMode = { state: 'collapsed', openTight: false }
+const hidden: SidebarMode = { state: 'hidden', openTight: false }
 
 describe('a wide window', () => {
-  it('is shown while open, hidden while not', () => {
-    expect(sidebarIsHidden(shown, false)).toBe(false)
-    expect(sidebarIsHidden(closed, false)).toBe(true)
+  it('shows it as kept', () => {
+    expect(sidebarShown(open, false)).toBe('open')
+    expect(sidebarShown(collapsed, false)).toBe('collapsed')
+    expect(sidebarShown(hidden, false)).toBe('hidden')
   })
 
-  it('toggles between the two', () => {
-    const hidden = showSidebar(shown, false)
-    expect(hidden).toEqual(closed)
-    expect(sidebarIsHidden(hidden, false)).toBe(true)
-    expect(showSidebar(hidden, false)).toEqual(shown)
+  it('goes between open and collapsed; hidden, it comes back collapsed first', () => {
+    expect(showSidebar(open, false)).toEqual(collapsed)
+    expect(showSidebar(collapsed, false)).toEqual(open)
+    expect(showSidebar(hidden, false)).toEqual(collapsed)
   })
 
-  it('hides or shows as asked, whatever it was', () => {
-    expect(showSidebar(shown, false, true)).toEqual(shown)
-    expect(showSidebar(closed, false, false)).toEqual(closed)
-    expect(showSidebar(shown, false, false)).toEqual(closed)
-    expect(showSidebar(closed, false, true)).toEqual(shown)
+  it('shows as asked, whatever it was', () => {
+    expect(showSidebar(open, false, 'hidden')).toEqual(hidden)
+    expect(showSidebar(hidden, false, 'open')).toEqual(open)
+    expect(showSidebar(collapsed, false, 'collapsed')).toEqual(collapsed)
   })
 })
 
 describe('a tight window', () => {
-  it('hides it by itself, open or not', () => {
-    expect(sidebarIsHidden(shown, true)).toBe(true)
-    expect(sidebarIsHidden(closed, true)).toBe(true)
+  it('collapses an open one by itself', () => {
+    expect(sidebarShown(open, true)).toBe('collapsed')
+    expect(sidebarShown(hidden, true)).toBe('hidden')
   })
 
-  it('shows it for as long as it is tight, and hides it again without forgetting the window was left open', () => {
-    const shownTight = showSidebar(shown, true)
-    expect(shownTight).toEqual({ open: true, shownTight: true })
-    expect(sidebarIsHidden(shownTight, true)).toBe(false)
-    const again = showSidebar(shownTight, true)
-    expect(again).toEqual(shown)
-    expect(sidebarIsHidden(again, true)).toBe(true)
-    expect(sidebarIsHidden(again, false)).toBe(false)
+  it('opens it for as long as it is tight, and collapses it again without forgetting the window was left open', () => {
+    const openTight = showSidebar(open, true)
+    expect(openTight).toEqual({ state: 'open', openTight: true })
+    expect(sidebarShown(openTight, true)).toBe('open')
+    const again = showSidebar(openTight, true)
+    expect(again).toEqual(open)
+    expect(sidebarShown(again, true)).toBe('collapsed')
+    expect(sidebarShown(again, false)).toBe('open')
   })
 
-  it('shown from closed, is open once wide again', () => {
-    const shownTight = showSidebar(closed, true, true)
-    expect(sidebarIsHidden(shownTight, true)).toBe(false)
-    expect(sidebarIsHidden({ ...shownTight, shownTight: false }, false)).toBe(false)
+  it('collapsed there stays so once wide; hidden there, hidden', () => {
+    expect(showSidebar(collapsed, true)).toEqual({ state: 'open', openTight: true })
+    expect(showSidebar(hidden, true)).toEqual(collapsed)
+    expect(showSidebar(open, true, 'hidden')).toEqual(hidden)
   })
+})
 
-  it('hidden while closed stays closed', () => {
-    expect(showSidebar(closed, true, false)).toEqual(closed)
-  })
+it('reads what was kept: an older window’s, or nothing, as open', () => {
+  expect(sidebarStateOf('collapsed')).toBe('collapsed')
+  expect(sidebarStateOf('hidden')).toBe('hidden')
+  expect(sidebarStateOf(true)).toBe('open')
+  expect(sidebarStateOf(undefined)).toBe('open')
 })

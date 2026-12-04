@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindings, choiceDigit, choiceKeys, claimed, conflicts, fieldKeys, keyLabel, normalize, safe, shortcutOf, yields } from '../src/shared/shortcuts.ts'
 import { PICKER_KEYS } from '../src/renderer/picker.tsx'
-import { NAVIGATOR_KEYS } from '../src/renderer/Navigator.tsx'
+import { ALL_THREADS_KEYS as NAVIGATOR_KEYS } from '../src/renderer/AllThreads.tsx'
 
 const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
   ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods })

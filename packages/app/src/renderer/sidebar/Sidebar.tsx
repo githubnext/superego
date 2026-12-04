@@ -32,11 +32,11 @@
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { statusShape, unread, type Project, type ThreadInfo } from '@superego/protocol'
 import {
-  Button, CaretRightIcon, CommandIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, GearSixIcon, Glyph, IconButton, List, ListItem, machineStyle,
-  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, StatusGlyph, SuperegoMark, Tooltip, XIcon, type GlyphShape,
+  ArchiveIcon, Button, CaretRightIcon, CommandIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, GearSixIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
+  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, StatusGlyph, SuperegoMark, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
 import { useAppSetting, useValue } from '../client.ts'
 import { useNarrow } from '../media.ts'
@@ -66,6 +66,8 @@ import {
 } from './model.ts'
 import { failure, focusStore, foldStore, OLD_PROJECT_PINS, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
+import { ThreadCard } from './card.tsx'
+import { swipedJustNow, useCoarse, useRowSwipe } from './swipe.tsx'
 import './styles.css'
 
 /**
@@ -264,12 +266,10 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
     console.error(`The sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
   }
-  // On a phone, in the drawer: its own sizes (styles.css).
-  const narrow = useNarrow()
   const narrowing = useNarrowing()
   return (
     // Esc, focused on a project: out of it first (the shell's Esc, back to the prompt, the next one).
-    <div className={`psb ${narrow ? 'is-narrow' : ''} ${ready ? 'is-ready' : ''}`} data-focus-scope onKeyDown={(event) => {
+    <div className={`psb ${ready ? 'is-ready' : ''}`} data-focus-scope onKeyDown={(event) => {
       if (event.key !== 'Escape' || !focusing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       event.preventDefault()
       setFocus(null)
@@ -408,7 +408,7 @@ const MARKED = new Set(['working', 'done', 'question', 'permission', 'signin', '
  * What a thread's line marks before its title (`MARKED`), in a column every line keeps, marked or not (a lead's too),
  * as Threads keeps its status column: titles one above another line up, a lane's a step in from its lead's.
  */
-function Mark({ thread }: { thread?: ThreadInfo }) {
+export function Mark({ thread }: { thread?: ThreadInfo }) {
   return thread && MARKED.has(statusShape(thread.status, thread.quiet)) ? <StatusGlyph status={thread.status} quiet={thread.quiet} /> : null
 }
 
@@ -416,7 +416,7 @@ function Mark({ thread }: { thread?: ThreadInfo }) {
  * A machine, after what's on it: a chip of two letters (told apart from the window's other machines', `initials`) in its
  * colour (the muted text's, without one), its whole name a tooltip; none for this computer (what isn't named is here).
  */
-function Chip({ seat }: { seat: Pick<Seat, 'id' | 'label' | 'colour'> | undefined }) {
+export function Chip({ seat }: { seat: Pick<Seat, 'id' | 'label' | 'colour'> | undefined }) {
   const labels = useMachines().map((m) => m.label)
   return seat && seat.id !== 'local'
     ? <Tooltip content={seat.label} side="top"><span className="psb-chip" role="img" aria-label={seat.label} data-machine={seat.id} style={machineStyle(seat.colour)}>{initials(seat.label, labels)}</span></Tooltip>
@@ -437,7 +437,8 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
  * the row alone (and the thread shown, if it's one of those).
  */
 function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
-  const { selection, select, draft: drafted } = useSelection()
+  const { select } = useSelection()
+  const { selection, draft: drafted } = useLit()
   const narrow = useNarrow()
   const openProject = useOpenProject()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
@@ -468,7 +469,7 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
           <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
-            leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 22 : 16} />}
+            leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 18 : 16} />}
             onClick={() => void openProject(row).catch(failed(`Opening ${row.name}`))}>
             <span className="psb-row__name">
               <span className="psb-row__title">{row.name}</span>
@@ -515,6 +516,17 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
   )
 }
 
+/**
+ * What the rows light: the thread shown (or the draft), but none while Settings shows in its place (its own row lit
+ * then). On a phone, Settings is a sheet over it all.
+ */
+export function useLit() {
+  const { selection, draft } = useSelection()
+  const settings = useSettingsDialog()
+  const narrow = useNarrow()
+  return settings.open && !narrow ? { selection: undefined, draft: undefined } : { selection, draft }
+}
+
 /** A line's place: how far in (`--depth`, `data-depth`, which ← goes up by), and, folded, so. */
 const placed = (line: Line) => ({
   'data-depth': line.depth, ...(line.depth ? { style: { '--depth': line.depth } as CSSProperties } : {}),
@@ -555,20 +567,54 @@ function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line:
   // Its machine's chip even where the project has no folder there the window has heard of.
   const machine = useMachines().find((m) => m.id === line.at.machine)
   const named = seat ?? (machine && { id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) })
+  const swipe = useLineSwipe(line.at)
   return (
-    <ListItem className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''}`} selected={selected}
-      data-thread={keyOf(line.at)} {...placed(line)}
-      leading={<Mark thread={thread} />}
-      onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
-      <span className="psb-other__name">
-        <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
-        <PinMark at={line.at} />
-        {machine && <Slot name="thread.badge" props={{ machine, thread }} />}
-        {chip && <Chip seat={named} />}
-      </span>
-      <LineCaret line={line} />
-    </ListItem>
+    <Carded at={line.at}>
+      <ListItem {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${after ? 'is-after-lanes' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${swipe.rowProps.className ?? ''}`} selected={selected}
+        data-thread={keyOf(line.at)} {...placed(line)}
+        leading={<Mark thread={thread} />}
+        onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
+        <span className="psb-other__name">
+          <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
+          <PinMark at={line.at} />
+          {machine && <Slot name="thread.badge" props={{ machine, thread }} />}
+          {chip && <Chip seat={named} />}
+        </span>
+        <LineCaret line={line} />
+        {swipe.actions}
+      </ListItem>
+    </Carded>
   )
+}
+
+/** A thread's line with its card, shown while it's pointed at (card.tsx); on a machine the window doesn't know, none. */
+function Carded({ at, children }: { at: At; children: ReactElement }) {
+  const machine = useMachines().find((m) => m.id === at.machine)
+  return machine ? <HoverCard card={<ThreadCard machine={machine} thread={at.thread} />}>{children}</HoverCard> : children
+}
+
+/**
+ * On a phone, under a finger, a thread's line swipes (swipe.tsx): right, Pin (or Unpin); left, More (the thread's
+ * sheet) and Archive, a full swipe's.
+ */
+function useLineSwipe(at: At) {
+  const narrow = useNarrow()
+  const finger = useCoarse()
+  const { threadMenu } = useShell()
+  const dispatch = useRegistry().router.dispatch
+  const { pins } = useProjects()
+  const pick = { machine: at.machine, thread: at.thread.id }
+  const on = isPinned(pins, pick)
+  const run = (id: string, params: Record<string, unknown>, options: { machine?: string } = {}) => () =>
+    dispatch(id, params, { source: 'sidebar', ...options }).catch((error: unknown) => console.error(`The sidebar: ${id} on ${at.thread.title}`, error))
+  return useRowSwipe({
+    on: narrow && finger,
+    leading: [{ id: 'pin', label: on ? 'Unpin' : 'Pin', icon: on ? PushPinSlashIcon : PushPinIcon, tone: 'pin', run: run(on ? 'thread.unpin' : 'thread.pin', pick) }],
+    trailing: [
+      { id: 'archive', label: 'Archive', icon: ArchiveIcon, tone: 'archive', run: run('thread.archive', { thread: at.thread.id }, { machine: at.machine }), leaves: true },
+      { id: 'more', label: 'More', icon: DotsThreeIcon, tone: 'more', run: () => threadMenu(pick) },
+    ],
+  })
 }
 
 /** The caret that folds what a thread started, after its title, as a project's: shown on hover, and while folded. */
@@ -666,7 +712,8 @@ function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (
   const archiveKeys = useShortcut('thread.archive', at.machine)
   const archive = () => void dispatch('thread.archive', { thread: at.thread.id }, { machine: at.machine, source: 'sidebar' }).catch(failed(`Archiving ${at.thread.title}`))
   return (
-    <ContextMenu.Root>
+    // A long press that was a swipe isn't one.
+    <ContextMenu.Root onOpenChange={(open, details) => { if (open && swipedJustNow()) details.cancel() }}>
       <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
       <ContextMenu.Popup className="psb-thread-menu">
         <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin' : 'Pin'}</Menu.Item>
@@ -714,10 +761,11 @@ function lineKeys(event: KeyboardEvent<HTMLLIElement>, line?: Line) {
  * Pinned folds as a project does, by its caret, a click on its heading, or ← and →: folded, only the thread shown.
  */
 function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: readonly ProjectRow[]; folded: boolean }) {
-  const { selection, select } = useSelection()
+  const { select } = useSelection()
+  const { selection } = useLit()
   const [problem, setProblem] = useState<string>()
   const failed = (doing: string) => (error: unknown) => {
-    console.error(`projects-sidebar: ${doing}`, error)
+    console.error(`The sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
   }
   const shown = shownPinned(pinned, new Set(folded ? [PINNED] : []), selection)
@@ -744,6 +792,7 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
           const row = rows.find((r) => r.id === at.thread.project.id)
           return (
             <ThreadMenu key={`${at.machine}/${at.thread.id}`} at={at} failed={failed}>
+              <Carded at={at}>
               <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={lit(at)} data-pin={`${at.machine}/${at.thread.id}`}
                 leading={<Mark thread={at.thread} />}
                 onKeyDown={lineKeys} onClick={() => select({ machine: at.machine, thread: at.thread.id })} trailing={ago(at.thread.activeAt)}>
@@ -753,6 +802,7 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
                   {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
                 </span>
               </ListItem>
+              </Carded>
             </ThreadMenu>
           )
         })}

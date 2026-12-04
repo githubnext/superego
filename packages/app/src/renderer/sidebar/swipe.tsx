@@ -1,10 +1,11 @@
-// Swipe actions on a thread's row, as iOS Mail has them, for a finger on a phone's drawer. Swiped left, the row slides
+// Swipe actions on a thread's line in the sidebar, as iOS Mail has them, for a finger on a phone's drawer. Swiped left, the row slides
 // over to show its trailing actions; right, its leading one. Let go past halfway, it stays open on them (a tap on one
 // does it); swiped most of the way across (or flicked past it), the outermost one stretches over the rest and is done.
 // One row is open at a time; a tap anywhere else, or a scroll, closes it. The drawer's own swipe (left, to close it)
 // and the list's scrolling keep the rest: a row takes the touch only once it's gone a few points sideways, more than
 // down (`touch-action: pan-y` leaves the vertical to the page, `data-base-ui-swipe-ignore` the horizontal to the row).
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent, type ReactNode } from 'react'
+import './swipe.css'
 
 export type SwipeAction = {
   id: string
@@ -25,6 +26,11 @@ const FLICK = 0.4
 
 /** The row that's open (or being swiped): opening another closes it. */
 let current: { close(): void } | undefined
+/** When a finger last went sideways on a line: a long press then isn't one, whatever its timer says. */
+let sidewaysAt = 0
+
+/** Whether a line is open on its actions, or a finger just swiped one: its long press (the context menu) is none. */
+export const swipedJustNow = () => current !== undefined || performance.now() - sidewaysAt < 800
 
 type Side = 'leading' | 'trailing'
 
@@ -156,6 +162,7 @@ export function useRowSwipe({ on, leading, trailing }: { on: boolean; leading: S
         // Held by the row as it moves off from under the finger. A pointer already gone (lifted, cancelled) can't be: harmless, as its end comes anyway.
         try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* see above */ }
         sideways.current = true
+        sidewaysAt = performance.now()
         if (current && current !== self.current) current.close()
         current = self.current
       }

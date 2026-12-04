@@ -28,7 +28,7 @@ function useStateContext() {
 /** A window without the shell (a test's): no dialogs, sidebar or history, and no thread or app setting known. */
 export const NO_SHELL: ShellContext = {
   openSettings() {}, newThread() {}, draftThread() {}, newProject() {}, editProject() {}, togglePalette() {}, toggleNavigator() {}, togglePanePicker() {}, showLog() {}, toggleInspect() {},
-  threadOf: () => undefined, projects: [], sidebar: { pinned: [], projects: [], folded: [] }, steps: undefined, lastThread: {}, fold() {},
-  projectsShown: () => [], openProject(id) { throw new Error(`No project ${id} in this window`) },
+  threadOf: () => undefined, projects: [], steps: { threads: [] },
+  projectsShown: () => [], projectShown: () => undefined, openProject(id) { throw new Error(`No project ${id} in this window`) },
   appSetting: () => undefined, toggleSidebar() {}, focusSidebar() { throw new Error('This window has no sidebar') }, leaveSidebar: () => focusPrompt(), back() {}, forward() {},
 }

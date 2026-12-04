@@ -1,12 +1,14 @@
 // The phone's look, for tuning it (run by `test/look.sh <dir> phone-look`): the web build in a browser window made an
 // iPhone's (402×874 CSS px at 3×, a finger, the status bar's and home indicator's safe areas), paired by Web access to
-// this home. The drawer open (its rows' states dressed on their way to the phone: one working on a branch of its own,
-// one asking, one done, the rest quiet at their times); its search in use, empty, with matches and with none, the keyboard up; a thread with markdown, a code block and tool calls, words in the composer; the same with
+// this home. The drawer open: the desktop sidebar itself, a touch bigger, 86% of the screen's width (its rows' states
+// dressed on their way to the phone: one working on a branch of its own, one asking, one done, the rest quiet at their
+// times); a line swiped open each way, and most of the way across; All threads from its ⌕, a full-height sheet, empty,
+// with matches (the archived among them) and with none, the keyboard up; a thread with markdown, a code block and tool calls, words in the composer; the same with
 // the keyboard up; the thread's menu; the New thread sheet, swiped down part way and asking to discard a file attached
 // in (after checking the swipe: it follows the finger, springs back, closes past 30%, leaves a scrolled body to
 // scroll, ends at the keyboard); the Diff pane's tab; Settings' list and a page of it (checked to keep its page, scroll
 // and controls as the window widens and narrows again). In light and dark, into
-// $SUPEREGO_SHOWCASE_OUT as drawer-, drawer-narrow- (its foot short of room, checked not to spill), drawer-more- (its ··· open), swipe- (a row swiped open), swipe-pin-, swipe-full- (held most of the way across), search-empty-, search-results-, search-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-swiping-, new-thread-discard-, pane-, settings- and settings-page-<light|dark>.png.
+// $SUPEREGO_SHOWCASE_OUT as drawer- (checked not to spill sideways), swipe- (a line swiped open), swipe-pin-, swipe-full- (held most of the way across), all-threads-, all-threads-search-, all-threads-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-swiping-, new-thread-discard-, pane-, settings- and settings-page-<light|dark>.png.
 import { openApp } from './harness.mjs'
 import { KEYBOARD, openPhone, PHONE } from './phone.mjs'
 import { threads } from './showcase/threads.mjs'
@@ -18,6 +20,8 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
   step('threads')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
+  // A project of its folder: the sidebar lists its threads.
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
   const state = (id) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   const turnOn = async (id, text) => {
     await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
@@ -33,7 +37,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   for (const title of ['Group spending by category', 'Retry the bank sync with backoff', 'Reconcile the ledger against the bank’s monthly CSV statements']) {
     await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: ${JSON.stringify(title)} })`)
   }
-  // One put away, for the drawer's search to find among the archived.
+  // One put away, for All threads to find among the archived.
   const put = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Import the bank’s CSV export' })`)
   await run(`window.superego.call('local', 'thread.archive', { thread: '${put.id}' })`)
   const id = ids[0]
@@ -197,37 +201,26 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     await p.run(`document.getElementById('phone-chrome')?.remove()`)
   }
 
-  // The drawer: the threads.
+  // The drawer: the desktop sidebar itself, a touch bigger, the thread peeking out beside it.
+  const line = (text) => `[...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes(${JSON.stringify(text)}))`
   await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, 'the bar')
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].some((li) => li.textContent.includes('Group spending'))`, 'the drawer, its threads')
+  await p.until(`Boolean(${line('Group spending')})`, 'the drawer, its threads')
   await both('drawer')
-  // Its foot never wider than the drawer, nor the drawer scrolled sideways: narrowed, what's in the foot goes to a ···
-  // beside Commands and Settings.
-  const sideways = (what) => p.run(`(() => {
-    const side = document.querySelector('.app__drawer > .app__sidebar'), foot = side.querySelector('.app__drawer-bar')
-    return { sidebar: side.scrollWidth - side.clientWidth, foot: foot.scrollWidth - foot.clientWidth, left: side.scrollLeft }
-  })()`).then((spill) => { if (spill.sidebar > 0 || spill.foot > 0 || spill.left) t.fail(`the drawer ${what}, spilling sideways: ${JSON.stringify(spill)}`) })
-  await sideways('as it opens')
-  // Narrower than its rows take (they're not what's checked here): the foot alone, then, room for little more than its
-  // end's capsule (···, Commands and Settings).
-  await p.run(`document.querySelector('.app__drawer-bar').style.maxWidth = '180px'`)
-  await p.until(`Boolean(document.querySelector('.app__drawer-more:not([data-out])'))`, "the drawer's foot short of room, its ···")
-  await sideways('narrowed')
-  await both('drawer-narrow')
-  await p.run(`document.querySelector('.app__drawer-more button').click()`)
-  await p.until(`document.querySelectorAll('.overflow-menu [role^="menuitem"]').length > 0`, "the foot's ··· open")
-  await both('drawer-more')
-  // Shut by its button again (Escape would shut the drawer too).
-  await p.run(`document.querySelector('.app__drawer-more button').click()`)
-  await p.until(`!document.querySelector('.overflow-menu')`, "the foot's ··· shut")
-  await p.run(`document.querySelector('.app__drawer-bar').style.maxWidth = ''`)
-  await p.until(`Boolean(document.querySelector('.app__drawer-more[data-out]'))`, "the drawer's foot whole again")
+  // Never scrolled sideways; 86% of the screen's width; a thread's line 32 high.
+  const drawn = await p.run(`(() => {
+    const side = document.querySelector('.app__drawer > .app__sidebar')
+    const line = side.querySelector('.psb-other')
+    return { spill: side.scrollWidth - side.clientWidth, left: side.scrollLeft, share: side.getBoundingClientRect().width / innerWidth, line: line.getBoundingClientRect().height }
+  })()`)
+  if (drawn.spill > 0 || drawn.left) t.fail(`the drawer spilling sideways: ${JSON.stringify(drawn)}`)
+  if (Math.abs(drawn.share - 0.86) > 0.02) t.fail(`the drawer ${Math.round(drawn.share * 100)}% of the screen's width, not 86%`)
+  if (Math.abs(drawn.line - 32) > 1) t.fail(`a thread's line ${drawn.line} high in the drawer, not 32`)
   // Swipe actions, by a finger: a row swiped left and let go, open on More and Archive; another swiped right, open on
   // Pin; one swiped most of the way across and held, Archive stretched over it (let go back where it began). Touch
   // pointer events dispatched in the page: a hidden window takes real touches only as it draws, slower than a long press.
   const drag = (text, by, { from = 0.5, release = true } = {}) => p.run(`(async () => {
-    const li = [...document.querySelectorAll('.app__sidebar .superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(text)}))
+    const li = ${line(text)}
     const box = li.getBoundingClientRect()
     const x = box.left + box.width * ${from}, y = box.top + box.height / 2
     const at = (type, clientX) => li.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 7, isPrimary: true, clientX, clientY: y }))
@@ -243,7 +236,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     window.swipeBack = () => { at('pointermove', x); at('pointerup', x) }
   })()`)
   const tapHead = () => p.run(`(() => {
-    const head = document.querySelector('.app__sidebar .threads__head')
+    const head = document.querySelector('.app__sidebar .psb__title')
     const box = head.getBoundingClientRect()
     const init = { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 8, isPrimary: true, clientX: box.left + 20, clientY: box.top + box.height / 2 }
     head.dispatchEvent(new PointerEvent('pointerdown', init))
@@ -263,39 +256,42 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await p.run(`window.swipeBack()`)
   await p.until(`!document.querySelector('.threads-swipe.is-swiped')`, 'the row back where it was')
   await new Promise((resolve) => setTimeout(resolve, 700))
-  // Its search: focused with the keyboard up (the field where it was, not slid away), empty; then typed, with matches
-  // (the archived among them); then with none.
-  const field = `document.querySelector('.app__drawer .threads-search__input')`
-  const fieldTop = () => p.run(`Math.round(${field}.getBoundingClientRect().top)`)
+  // All threads, from the drawer's ⌕: a full-height sheet over it all (the drawer shut); its field focused with the
+  // keyboard up, empty; then typed, with matches (the archived among them, ⌥A's chip on); then with none.
+  await p.run(`document.querySelector('.app__drawer .psb__find').click()`)
+  await p.until(`Boolean(document.querySelector('.superego-dialog--sheet.all-threads')) && !document.querySelector('.app__drawer')`, 'All threads, a sheet')
+  await p.settled()
+  const tall = await p.run(`(() => { const r = document.querySelector('.superego-dialog--sheet.all-threads').getBoundingClientRect(); return r.height / innerHeight })()`)
+  if (tall < 0.85) t.fail(`All threads a sheet ${Math.round(tall * 100)}% of the screen's height, not its whole`)
+  await both('all-threads')
+  const field = `document.querySelector('.all-threads .palette__input')`
   const typeIn = (text) => `(() => {
     const input = ${field}
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)})
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })()`
-  const before = await fieldTop()
   await cdp.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
   await p.run(`${field}.focus()`)
-  await p.until(`Boolean(document.querySelector('.app__drawer .threads-search__cancel'))`, 'the search field in use')
   await metrics(PHONE.height - KEYBOARD)
-  await p.until(`document.documentElement.hasAttribute('data-keyboard')`, 'the keyboard up over the drawer')
-  const after = await fieldTop()
-  if (after !== before) t.fail(`the search field moved with the keyboard up: ${before} → ${after}`)
+  await p.until(`document.documentElement.hasAttribute('data-keyboard')`, 'the keyboard up under All threads')
   await p.run(`document.getElementById('phone-home')?.remove()`)
-  await both('search-empty')
+  await p.run(`document.querySelector('.all-threads .navigator__foot > .navigator__chip:last-child').click()`)
   await p.run(typeIn('bank'))
-  await p.until(`document.querySelectorAll('.app__drawer .threads-found .superego-list-item').length >= 3`, 'the matches')
-  await both('search-results')
+  await p.until(`document.querySelectorAll('.all-threads .navigator__row').length >= 3 && Boolean(document.querySelector('.all-threads .navigator__row.is-archived'))`, 'the matches, the archived among them')
+  await both('all-threads-search')
   await p.run(typeIn('zebra'))
-  await p.until(`Boolean(document.querySelector('.app__drawer .threads-found__none strong'))`, 'nothing found')
-  await both('search-none')
-  await p.run(`document.querySelector('.app__drawer .threads-search__cancel').click()`)
-  await p.until(`!document.querySelector('.app__drawer .threads-search__cancel')`, 'the search put away')
+  await p.until(`document.querySelector('.all-threads .palette__none')?.textContent === 'Nothing matches'`, 'nothing found')
+  await both('all-threads-none')
+  await p.run(`${field}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await p.until(`!document.querySelector('.all-threads')`, 'All threads put away')
   await cdp.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false })
   await metrics(PHONE.height)
   await p.until(`!document.documentElement.hasAttribute('data-keyboard')`, 'the keyboard down')
   await p.run(`document.getElementById('phone-chrome')?.remove()`)
+  await p.run(`document.querySelector('.app__mobilebar button').click()`)
+  await p.until(`Boolean(${line('Group spending')})`, 'the drawer again')
   // A thread: a task opened with its tool calls (an edit, a command), the answer's code block under it; words in the composer.
-  await p.run(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)}.slice(0, 12))).click()`)
+  await p.run(`${line(title.slice(0, 12))}.click()`)
   await p.until(`!document.querySelector('.app__drawer') && document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread')
   await p.run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing parseDate')); if (task) task.open = true })()`)
   await p.until(`[...document.querySelectorAll('details.task[open] .step')].length > 0`, 'the task’s steps')

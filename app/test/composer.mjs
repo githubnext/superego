@@ -31,6 +31,8 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   const [width, height] = (process.env.LOOK_SIZE ?? '1100x760').split('x').map(Number)
   await t.resize(width, height)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
+  // A project of its folder: the sidebar lists its threads.
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
   const both = async (name) => {
     for (const theme of ['light', 'dark']) {
       await t.theme(theme)
@@ -55,7 +57,7 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   const state = (id) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   const create = (title) => run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: ${JSON.stringify(title)} }).then((t) => t.id)`)
   const submit = (id, text, whenBusy) => run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)}${whenBusy ? `, whenBusy: '${whenBusy}'` : ''} })`)
-  const open = (title) => until(`(() => { const li = [...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)})); li?.click(); return Boolean(li) && document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} })()`, `${title} shown`)
+  const open = (title) => until(`(() => { const li = [...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes(${JSON.stringify(title)})); li?.click(); return Boolean(li) && document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} })()`, `${title} shown`)
   const type = (text) => run(`(() => {
     const ta = document.querySelector('.composer textarea')
     ta.focus()
@@ -136,8 +138,13 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await run(`window.superego.call('local', 'thread.stop', { thread: '${working}' })`)
   await run(`window.superego.call('local', 'thread.stop', { thread: '${asking}' })`)
   await run(`window.superego.call('local', 'thread.stop', { thread: '${asking5}' })`)
-  await run(`document.querySelector('.threads-archived button, .threads-archived summary')?.click()`)
-  await until(`(() => { const li = [...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Dates land a day early')); li?.click(); return Boolean(li) && Boolean(document.querySelector('.titlebar__archived')) })()`, 'archived thread shown')
+  // Found in All threads with the archived (⌘L, then its Archived chip, ⌥A).
+  t.key('l')
+  await until(`Boolean(document.querySelector('.all-threads'))`, 'All threads')
+  await run(`document.querySelector('.all-threads .navigator__foot > .navigator__chip:last-child').click()`)
+  await until(`Boolean(document.querySelector('.all-threads .navigator__row.is-archived'))`, 'All threads, the archived in it')
+  await run(`[...document.querySelectorAll('.all-threads .navigator__row.is-archived')].find((li) => li.textContent.includes('Dates land a day early')).click()`)
+  await until(`!document.querySelector('.all-threads') && document.querySelector('.titlebar__archived')?.closest('.app__titlebar')?.textContent.includes('Dates land a day early')`, 'archived thread shown')
   await both('archived')
   await phone('archived-narrow')
 

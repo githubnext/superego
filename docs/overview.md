@@ -122,7 +122,7 @@ Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine 
 
 | Keys | |
 |---|---|
-| `⌘L` | Go to a project, thread or pane (`⌃P`, `⌃T`, `⌃G`: one kind) |
+| `⌘L` | All threads, newest first (`⌃P`, `⌃T`, `⌃G`: projects, threads or panes; `⌥A`: the archived too) |
 | `⌘K` | Commands |
 | `⌘N` | New thread: `⌃1`–`⌃7` go to its machine, folder, profile, model, thinking, prompt and name; `⌘⏎` starts it |
 | `⌘⇧N` | New window |
@@ -145,7 +145,7 @@ Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine 
 | `⌃D` `⌃U` | Scroll half a page down / up |
 | `⌃O` | The links in the thread |
 | `⌘I` | Thread details |
-| `⌘/` | Show or hide the sidebar |
+| `⌘/` | Collapse or expand the sidebar |
 | `⌘⇧E` | Archive the thread |
 | `⌘⇧D` | Changes |
 | `⌘⇧T` | The file tree |

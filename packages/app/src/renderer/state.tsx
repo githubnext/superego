@@ -16,9 +16,9 @@ import { useLocalState } from './local-state.ts'
 import { focusProvider } from './provider-focus.ts'
 import { useWindowEvents } from './window-events.ts'
 import { Notifications } from './notifications.tsx'
-import { freeze, narrowProjects, pinnedFirst, projectKey, stillFolded, useProjectList, wayTo, type Project, type Sidebar } from './projects.ts'
-import { PINS, pinsOf, SHOW_PINNED, stillListed, type Pin } from './pins.ts'
-import { sidebarIsHidden, showSidebar, type SidebarMode } from './sidebar-mode.ts'
+import { useProjectList, type Project } from './projects.ts'
+import { PINS, pinsOf, stillListed, type Pin } from './pins.ts'
+import { showSidebar, sidebarShown, sidebarStateOf, type SidebarMode, type SidebarShown } from './sidebar-mode.ts'
 import { TIGHT, useMedia } from './media.ts'
 import { GENERAL } from './settings/tabs.ts'
 import { pruneWebViews } from './kept-web-views.ts'
@@ -75,26 +75,18 @@ type ShellState = {
   /** On a phone, the thread's sheet (thread-sheet.tsx): open or not, and for which thread (left out: the selected one). */
   threadSheet: { open: boolean; at?: Selection | undefined }
   openThreadSheet(open: boolean, at?: Selection): void
-  /** Every project, in the sidebar's order; held still while `hold` says so. */
+  /** Every machine's threads by project, newest first (projects.ts). */
   projects: Project[]
   /** Each machine's projects (PROJECTS), by machine id: undefined, not heard (yet). */
   projectLists: Record<string, ProjectInfo[] | undefined>
   /** What each machine said when the window last heard it, before it loaded (heard.ts): for one offline since. */
   heard: Record<string, Heard>
-  /** What the sidebar lists: the pinned threads, then the projects with the rest. */
-  sidebar: Sidebar
   /** The threads pinned, in their order, as the app setting has them (listed or not). */
   pins: Pin[]
-  /** Hold the order still (the pointer is over the sidebar), or let it follow activity again. */
-  hold(held: boolean): void
-  /** Fold sections or threads in the sidebar (see projects.ts's `fold`), or unfold them. */
-  fold(keys: readonly string[], folded: boolean): void
-  /** The thread last shown in a project, by its key. */
-  lastThread: Record<string, string>
-  /** Whether the sidebar is hidden (see sidebar-mode.ts). */
-  sidebarHidden: boolean
-  /** Show the sidebar (`open`), or hide it; left out, the other way. */
-  showSidebar(open?: boolean): void
+  /** How the sidebar shows (see sidebar-mode.ts). */
+  sidebarShown: SidebarShown
+  /** Show the sidebar `to`; left out, ⌘/'s way (open and collapsed in turn). */
+  showSidebar(to?: SidebarShown): void
   /** The selected thread when it's archived (the machine's list leaves those out): fetched once it's selected. */
   archived: ThreadInfo | undefined
   /** The selected machine's threads that no list shows (extensions' own, like Ego's): shown when selected. */
@@ -165,22 +157,17 @@ export function useSelection() {
   /** `hidden`: the thread is one no list shows (an extension's own, like Ego's). `draft`: a thread not started yet shown instead. */
   return { selection, select, machine, thread, hidden: Boolean(own), draft }
 }
-/**
- * Every project, in the sidebar's order, and the thread last shown in each; `sidebar`, what it lists: the pinned
- * threads, then the projects with the rest; `pins`, the threads pinned.
- */
+/** Every machine's threads by project, newest first (projects.ts); `pins`, the threads pinned. */
 export function useProjects() {
-  const { projects, sidebar, pins, lastThread, hold } = useShellState()
-  return { projects, sidebar, pins, lastThread, hold }
+  const { projects, pins } = useShellState()
+  return { projects, pins }
 }
 /** Extensions' narrowing of the sidebar's threads (`superego.sidebarFilter`), while one is in force. */
 export const useNarrowing = () => useShellState().narrowing
-/** Fold sections or threads in the sidebar, by their keys (projects.ts's `fold`), or unfold them; `useProjects().sidebar.folded` has what's folded. */
-export const useFold = () => useShellState().fold
-/** Whether the sidebar is hidden, and a way to show or hide it (`show()` the other way). */
+/** How the sidebar shows (open, collapsed, hidden), and a way to change it (`show()`: ⌘/'s way). */
 export function useSidebar() {
-  const { sidebarHidden, showSidebar } = useShellState()
-  return { hidden: sidebarHidden, show: showSidebar }
+  const { sidebarShown, showSidebar } = useShellState()
+  return { shown: sidebarShown, hidden: sidebarShown === 'hidden', show: showSidebar }
 }
 /** Back and forward through the threads (and Settings) this window has shown. */
 export function useHistory() {
@@ -248,11 +235,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [newProject, setNewProject] = useState<NewProjectStart>()
   const [editProject, setEditProject] = useState<ProjectAt>()
   const [threadSheet, setThreadSheet] = useState<ShellState['threadSheet']>({ open: false })
-  const [sidebarOpen, setSidebarOpen] = useLocalState('sidebar.open', true)
-  const [sidebarShownTight, setSidebarShownTight] = useState(false)
+  const [sidebarKept, setSidebarKept] = useLocalState<SidebarShown>('sidebar', 'open')
+  const [sidebarOpenTight, setSidebarOpenTight] = useState(false)
   const tight = useMedia(TIGHT)
-  useEffect(() => { if (!tight) setSidebarShownTight(false) }, [tight])
-  const sidebarMode: SidebarMode = { open: sidebarOpen, shownTight: sidebarShownTight }
+  useEffect(() => { if (!tight) setSidebarOpenTight(false) }, [tight])
+  const sidebarMode: SidebarMode = { state: sidebarStateOf(sidebarKept), openTight: sidebarOpenTight }
   const onThreads = useCallback((machine: string, list: ThreadInfo[] | undefined) => {
     setThreads((all) => all[machine] === list ? all : { ...all, [machine]: list })
   }, [])
@@ -277,21 +264,10 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     if (machines.length) kept.current = rememberHeard(kept.current, heardNow(machines, projectLists, threads), machines.map((m) => m.id))
   }, [machines, projectLists, threads])
   useImageRechecks(threads)
-  // One order for the sidebar and everything that walks it (⌘⇧[ ⌘⇧], the navigator): held, a thread started doesn't
-  // move what's under the pointer, nor out from under the next press. A sort or grouping chosen (from the list's own
-  // menu, under the pointer) applies at once.
-  const { projects: live, order } = useProjectList(machines, threads)
-  const [held, hold] = useState(false)
-  const frozen = useRef({ projects: live, order })
-  if (!held || frozen.current.order !== order) frozen.current = { projects: live, order }
-  const projects = useMemo(() => held ? freeze(frozen.current.projects, live) : live, [held, live])
-  // Pinned threads go to the top, in the order they were pinned; one no longer listed (archived) leaves the pins.
+  const projects = useProjectList(machines, threads)
+  // The pinned threads, in the order they were pinned; one no longer listed (archived) leaves the pins.
   const [pinsValue, setPins] = useAppSetting<Pin[]>(PINS)
   const pins = useMemo(() => pinsOf(pinsValue), [pinsValue])
-  // Sections and threads folded, as this window was left.
-  const [folded, setFolded] = useLocalState<string[]>('sidebar.folded', [])
-  // The Pinned section may be hidden: they still top their projects.
-  const [showPinned] = useAppSetting<boolean>(SHOW_PINNED)
   // Extensions' narrowings of the list (`superego.sidebarFilter`), as their hooks say now (`FilterHost`): each
   // applies to the threads that have its extension. Narrowed, the Pinned section is left out.
   const registry = useRegistry()
@@ -312,50 +288,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       by: active.map(([{ owner }, { title, footer }]) => ({ extension: owner.extension, ...(title ? { title } : {}), ...(footer ? { footer } : {}) })),
     }
   }, [filters, registry.version])
-  const sidebar = useMemo((): Sidebar => {
-    const active = [...filters].filter(([entry]) => registry.sidebarFilters.includes(entry))
-    if (active.length) {
-      const narrowed = narrowProjects(projects, (machine, thread) =>
-        active.every(([{ owner }, filter]) => !drawsFor(owner, { machine, thread }) || filter.shows(thread, machine)), selection)
-      return {
-        ...pinnedFirst(narrowed.projects, pins, folded), pinned: [],
-        narrowed: {
-          hidden: narrowed.hidden, shown: narrowed.shown,
-          by: active.map(([{ owner }, { title, footer }]) => ({ extension: owner.extension, ...(title ? { title } : {}), ...(footer ? { footer } : {}) })),
-        },
-      }
-    }
-    const all = pinnedFirst(projects, pins, folded)
-    return showPinned === false ? { ...all, pinned: [] } : all
-  }, [projects, pins, folded, showPinned, filters, selection?.machine, selection?.thread, registry.version])
-  const fold = useCallback((keys: readonly string[], on: boolean) => setFolded((all) =>
-    on ? [...all, ...keys.filter((key) => !all.includes(key))] : all.filter((key) => !keys.includes(key))), [])
   useEffect(() => {
     const kept = stillListed(pins, machines, threads)
     if (kept.length < pins.length) void setPins(kept).catch((error) => console.error('Unpinning archived threads', error))
   }, [pins, machines, threads])
-  // A fold of a thread or project no longer listed (archived) goes.
-  useEffect(() => {
-    const kept = stillFolded(folded, live, machines, threads)
-    if (kept.length < folded.length) setFolded(kept)
-  }, [folded, live, machines, threads])
-  // Each project remembers the thread last shown in it: going back to the project goes back to that thread.
-  const [lastThread, setLastThread] = useLocalState<Record<string, string>>('projects.last', {})
   const shown = selection && threads[selection.machine]?.find((t) => t.id === selection.thread)
-  const shownKey = shown && projectKey(selection!.machine, shown.project.root)
-  useEffect(() => {
-    if (shownKey && lastThread[shownKey] !== shown!.id) setLastThread((last) => ({ ...last, [shownKey]: shown!.id }))
-  }, [shownKey, shown?.id])
-  // Selecting a thread (from the sidebar, the navigator, a notification) unfolds the way to it, once: folded again
-  // after, it stays selected, out from under the fold. The one selected as the window opens is where it was left.
-  const unfoldedFor = useRef(selection && `${selection.machine}/${selection.thread}`)
-  useEffect(() => {
-    const key = selection && `${selection.machine}/${selection.thread}`
-    if (!key || unfoldedFor.current === key || !shown) return
-    unfoldedFor.current = key
-    const way = wayTo(sidebar, selection!)
-    if (way.length) fold(way, false)
-  }, [selection?.machine, selection?.thread, shown, sidebar])
   // A selected thread that isn't in its machine's list may be archived: shown from the archived list, read only.
   // Asked again when the list changes (archiving or unarchiving moves threads between the two).
   const [archived, setArchived] = useState<ThreadInfo>()
@@ -401,7 +338,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const exists = (p: Place) => 'settings' in p || ('draft' in p ? machines.some((m) => m.id === p.draft.machine)
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
-    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, heard, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll, narrowing,
+    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, heard, pins, sidebarShown: sidebarShown(sidebarMode, tight), archived, hidden, hiddenAll, narrowing,
     canBack: Boolean(step(history, -1, place, exists)),
     canForward: Boolean(step(history, 1, place, exists)),
     go: (by) => {
@@ -443,12 +380,12 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     threadSheet,
     // Closed, it keeps its thread: the sheet still shows it as it slides away.
     openThreadSheet: (open, at) => setThreadSheet((was) => open ? { open, at } : { ...was, open }),
-    showSidebar: (open) => {
-      const next = showSidebar(sidebarMode, tight, open)
-      setSidebarOpen(next.open)
-      setSidebarShownTight(next.shownTight)
+    showSidebar: (to) => {
+      const next = showSidebar(sidebarMode, tight, to)
+      setSidebarKept(next.state)
+      setSidebarOpenTight(next.openTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, editProject, projects, projectLists, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
   return (
     <Context.Provider value={value}>
       {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}

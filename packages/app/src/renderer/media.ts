@@ -10,7 +10,7 @@ import { NARROW, useMedia, useNarrow } from '@superego/ui'
  */
 export { NARROW, useMedia, useNarrow }
 
-/** A window wider than a phone, too tight for the sidebar beside the thread: hidden unless shown there (sidebar-mode.ts). */
+/** A window wider than a phone, too tight for the open sidebar beside the thread: collapsed unless opened there (sidebar-mode.ts). */
 export const TIGHT = '(min-width: 600px) and (max-width: 760px)'
 
 /** A window too small to hold a dialog: a dialog fills it (app.css). */

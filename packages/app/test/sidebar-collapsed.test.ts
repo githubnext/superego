@@ -1,0 +1,127 @@
+// @vitest-environment happy-dom
+// The sidebar collapsed (sidebar/collapsed.tsx), and the shell around it: ⌘/ and the button after the window's buttons
+// going between open and collapsed; a group per project, its icon opening its conversation and a button per thread
+// (its glyph, else a dot; past five, "+N" opening the sidebar); Superego's group over ⚙ at the foot. Settings shown,
+// no project row lit. Next and previous project going down the sidebar's rows, each at its conversation.
+import { afterEach, expect, it } from 'vitest'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
+import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
+import { defineAction, defineUiExtension } from '../src/renderer/sdk-ui.ts'
+import { BOARD } from '../src/renderer/sidebar/conversation.ts'
+import { shownThreads } from '../src/renderer/sidebar/collapsed.tsx'
+import type { At } from '../src/renderer/sidebar/model.ts'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const title = () => $('.app__titlebar .titlebar__title')?.textContent ?? ''
+const group = (id: string) => $(`.psb-col [data-project="${id}"]`)
+const buttons = (id: string) => [...group(id)?.querySelectorAll<HTMLElement>('.psb-col__thread') ?? []].map((b) => b.getAttribute('aria-label'))
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
+
+const now = Date.now()
+const lead: ProfileRef = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
+const project = (id: string, name: string, createdAt: number, conversation?: string): Project =>
+  ({ id, name, settings: {}, ...(conversation ? { conversations: { 'local-daemon': conversation } } : {}), conversationProfile: 'lead', createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
+const inside = (id: string, where: string, rest: Partial<ThreadInfo> = {}) => testThread({
+  id, title: id, cwd: `/dev/${where}`, project: { root: `/dev/${where}`, name: where, id: where }, createdAt: now - 60_000, activeAt: now - 60_000, profile: null, ...rest,
+})
+const threads = (): ThreadInfo[] => [
+  inside('site-lead', 'site', { title: 'Ship the site', profile: lead }),
+  inside('lane-a', 'site', { parent: 'site-lead', status: { state: 'working' } }),
+  inside('lane-b', 'site', { parent: 'site-lead', status: { state: 'blocked', msg: 'Which domain?' } }),
+  ...[1, 2, 3, 4, 5].map((n) => inside(`Earlier ${n}`, 'site', { createdAt: now - (16 - n) * 60_000 })),
+  inside('tuna-lead', 'tuna', { title: 'Combo mode', profile: lead, status: { state: 'done' } }),
+  testThread({ id: 'loose', title: 'Loose', cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null }),
+]
+const PROJECTS = [project('tuna', 'Tuna', 1, 'tuna-lead'), project('site', 'Site', 3, 'site-lead'), project('field', 'Field notes', 2)]
+/** Superego's agent, as superego-agent opens its conversation: a hidden thread of its own (`facts['superego-agent']`). */
+const agent = defineUiExtension({
+  name: 'superego-agent', version: '0.0.0', api: '^5.75',
+  setup(superego) {
+    superego.action(defineAction({ id: 'superego-agent.open', title: 'Open Superego', keys: 'mod+0', run: (_params, c) => c.select({ machine: 'local', thread: 'agent' }) }))
+  },
+})
+const mount = async () => {
+  const m = fakeMachine({
+    threads: threads(), features: [...FEATURES], values: { projects: PROJECTS as never, [BOARD]: {} },
+    hidden: [testThread({ id: 'agent', title: 'Superego', facts: { 'superego-agent': true }, profile: null })],
+    methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  ui = await mountUi({ window: true, extensions: [agent], machines: [m], select: { thread: 'loose' } })
+  await ui.until(() => $$('.psb-row').length >= 3, 'the sidebar')
+  return m
+}
+
+it('shows five of a group’s threads, the one shown among them, and how many more', () => {
+  const at = (id: string): At => ({ machine: 'local', thread: testThread({ id, title: id }) })
+  const list = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(at)
+  expect(shownThreads(list, undefined).shown.map((t) => t.thread.id)).toEqual(['a', 'b', 'c', 'd', 'e'])
+  expect(shownThreads(list, undefined).more).toBe(2)
+  expect(shownThreads(list, { machine: 'local', thread: 'g' }).shown.map((t) => t.thread.id)).toEqual(['a', 'b', 'c', 'd', 'g'])
+  expect(shownThreads(list.slice(0, 3), undefined)).toEqual({ shown: list.slice(0, 3), more: 0 })
+})
+
+it('collapses to a column of groups from ⌘/ and the button after the window’s buttons, and back', async () => {
+  await mount()
+  const button = () => $('.app__sidebar-button')!
+  expect(button().getAttribute('aria-label')).toBe('Collapse sidebar')
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean($('.psb-col')) && !$('.psb-row'), 'collapsed')
+  expect($('.app')!.classList.contains('is-collapsed')).toBe(true)
+  expect(button().getAttribute('aria-label')).toBe('Expand sidebar')
+  // A group per project, in the sidebar's order, the idle last.
+  expect($$('.psb-col__list .psb-col__group').map((g) => g.dataset.project)).toEqual(['site', 'tuna', 'field'])
+  expect(group('field')!.classList.contains('is-idle')).toBe(true)
+  // Its threads: the lanes, then the others; five, then how many more.
+  expect(buttons('site')).toEqual(['lane-a', 'lane-b', 'Earlier 5', 'Earlier 4', 'Earlier 3'])
+  expect(group('site')!.querySelector('.psb-col__more')?.textContent).toBe('+2')
+  // Asking and working marked by their glyph; one with nothing to say, a dot.
+  expect(group('site')!.querySelector('[data-thread="local/lane-b"] .superego-status')).not.toBeNull()
+  expect(group('site')!.querySelector('[data-thread="local/Earlier 5"] .superego-status')).toBeNull()
+  // Superego's group at the foot (its thread outside projects), over ⚙.
+  expect($$('.psb-col__foot .psb-col__superego .psb-col__thread').map((b) => b.getAttribute('aria-label'))).toEqual(['Loose'])
+  expect($('.psb-col__foot .psb-col__settings')).not.toBeNull()
+  button().click()
+  await ui!.until(() => Boolean($('.psb-row')) && !$('.psb-col'), 'open again')
+})
+
+it('opens a thread, a project’s conversation, Superego and Settings from the column; +N opens the sidebar', async () => {
+  await mount()
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean(group('site')), 'collapsed')
+  group('site')!.querySelector<HTMLElement>('[data-thread="local/lane-b"]')!.click()
+  await ui!.until(() => title().includes('lane-b'), 'the lane')
+  expect(group('site')!.querySelector('[data-thread="local/lane-b"]')!.classList.contains('is-on')).toBe(true)
+  expect(group('site')!.classList.contains('is-open')).toBe(true)
+  group('tuna')!.querySelector<HTMLElement>('.psb-col__project')!.click()
+  await ui!.until(() => title().includes('Combo mode'), "Tuna's conversation")
+  $('.psb-col__superego .psb-col__project')!.click()
+  await ui!.until(() => title().includes('Superego') && $('.psb-col__superego')!.classList.contains('is-open'), "Superego's conversation")
+  $('.psb-col__settings')!.click()
+  await ui!.until(() => Boolean($('.settings--pane')) && $('.psb-col__settings')!.classList.contains('is-on'), 'Settings')
+  expect($$('.psb-col .is-open, .psb-col .is-on').filter((el) => !el.matches('.psb-col__settings'))).toEqual([])
+  $('.psb-col__more')!.click()
+  await ui!.until(() => Boolean($('.psb-row')), 'the sidebar open')
+})
+
+it('lights no row while Settings shows beside the sidebar', async () => {
+  await mount()
+  await ui!.select({ thread: 'site-lead' })
+  await ui!.until(() => $('.psb [data-project="site"]')?.classList.contains('is-selected') === true, 'its row lit')
+  $('.psb-settings')!.click()
+  await ui!.until(() => Boolean($('.settings--pane')), 'Settings')
+  expect($$('.psb .superego-list-item.is-selected').map((el) => el.className.includes('psb-settings'))).toEqual([true])
+})
+
+it('goes to the next and previous project in the sidebar’s order, each at its conversation', async () => {
+  await mount()
+  await ui!.select({ thread: 'lane-a' })
+  await ui!.dispatch('project.next')
+  await ui!.until(() => title().includes('Combo mode'), 'Tuna, next after Site')
+  await ui!.dispatch('project.previous')
+  await ui!.until(() => title().includes('Ship the site'), 'Site again, at its conversation')
+  await ui!.dispatch('project.previous')
+  await ui!.until(() => $('.app__main')?.textContent?.includes('Field notes') === true, 'around to Field notes, its empty conversation')
+})

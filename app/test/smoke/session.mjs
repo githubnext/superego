@@ -5,7 +5,7 @@ import { BrowserWindow, app } from 'electron'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { MOD } from '../harness.mjs'
-import { asProject, clickInto, home, openRow, pageAt, row } from './common.mjs'
+import { asProject, clickInto, home, openRow, pageAt, row, sidebarCollapsed, sidebarOpen } from './common.mjs'
 
 export default async function session(t, s) {
   // The window as it was left, after a reload: the same thread selected, its unsent draft still there.
@@ -45,14 +45,19 @@ export default async function session(t, s) {
     contents.send = send
     if (stale.length) t.fail(`${stale.length} settings watches of the page before the reload still hear changes`)
   }
-  // ⌘/ hides the sidebar and shows it again; its button, after the window's, stays where it was.
+  // ⌘/ collapses the sidebar to its column and opens it again; its button, right after the window's, stays where it was.
   const toggleAt = () => t.run(`JSON.stringify(document.querySelector('.app__sidebar-button').getBoundingClientRect())`)
   const at = await toggleAt()
   t.key('/')
-  await t.until(`!document.querySelector('.app__sidebar')`, 'sidebar hidden')
+  await t.until(`${sidebarCollapsed} && document.querySelector('.app__sidebar').offsetWidth === 52`, 'sidebar collapsed')
   if (await toggleAt() !== at) t.fail('the sidebar button moved')
+  // In the column, a thread's button opens it.
+  await t.run(`document.querySelector('.psb-col__thread:not(.is-on)')?.click()`)
+  await t.until(`Boolean(document.querySelector('.psb-col__thread.is-on'))`, 'a thread opened from the column')
   t.key('/')
-  await t.until(`Boolean(document.querySelector('.app__sidebar'))`, 'sidebar shown')
+  await t.until(sidebarOpen, 'sidebar open')
+  await openRow(t, 'panes')
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'panes'`, 'panes shown again')
   // ⌃Tab: from where keyboard focus is (the prompt, in the thread), to each pane beside it, and around; ⌘W closes the
   // one it's in.
   await t.emulateFocus()

@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { nativeTheme } from 'electron'
-import { asProject, home, openRow, pageAt } from './common.mjs'
+import { asProject, home, openRow, pageAt, sidebarCollapsed, sidebarOpen } from './common.mjs'
 
 export default async function panes(t, s) {
   const repo = s.repo = `${home}/repo`
@@ -199,14 +199,14 @@ export default async function panes(t, s) {
   // The app's keys work from inside the editor: it doesn't keep ⌘/ (comment) or ⌘L (select line) for itself.
   const docBefore = await t.run(`document.querySelector('.cm-content').textContent`)
   t.key('/')
-  await t.until(`!document.querySelector('.app__sidebar')`, 'cmd+/ from the editor hides the sidebar')
+  await t.until(sidebarCollapsed, 'cmd+/ from the editor collapses the sidebar')
   t.key('/')
-  await t.until(`Boolean(document.querySelector('.app__sidebar'))`, 'and shows it')
+  await t.until(sidebarOpen, 'and opens it')
   await t.run(`document.querySelector('.cm-content').focus()`)
   t.key('l')
-  await t.until(`Boolean(document.querySelector('.navigator'))`, 'cmd+L from the editor opens the navigator')
+  await t.until(`Boolean(document.querySelector('.navigator'))`, 'cmd+L from the editor opens All threads')
   t.key('Escape', [])
-  await t.until(`!document.querySelector('.navigator')`, 'navigator closed')
+  await t.until(`!document.querySelector('.navigator')`, 'All threads closed')
   await t.check(`document.querySelector('.cm-content').textContent === ${JSON.stringify(docBefore)}`, 'the editor changed its text on app keys')
   await t.run(`[...document.querySelectorAll('.superego-list-item')].find((li) => !li.classList.contains('is-selected')).click()`)
   await t.until(`document.querySelector('.thread__title')?.textContent !== 'panes'`, 'another thread')
