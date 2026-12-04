@@ -281,11 +281,13 @@ function ProofChips({ proof, said, onClick }: { proof: Proof | undefined; said: 
     </div>
   )
 }
-/** A shortfall in a chip's few words: "smoke never ran", "typecheck stale", "tests failed". */
+/** A shortfall in a chip's few words: "smoke never ran", "typecheck stale", "tests failed", "no checks". */
 const shortLine = (said: string) => {
   const command = /`([^`]+)`/.exec(said)?.[1]
   const name = command?.split(/\s+/).find((w, i, all) => i === all.length - 1 || !/^(pnpm|npm|yarn|bun|npx|node|run)$/.test(w)) ?? command
   if (/names (\S+), which it never ran/.test(said)) return `${/names (\S+),/.exec(said)![1]} never ran`
+  if (!command) return /ran no checks/.test(said) ? 'no checks' : said
+  if (/was piped/.test(said)) return `${name} unclear`
   return /failed/.test(said) ? `${name} failed` : `${name} ran before its last edit`
 }
 
@@ -886,7 +888,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
             onClick={(e) => { e.stopPropagation(); setCursor(item.key); showContext(item) }}>Show context</button>
           {asking.kind !== 'own' && (
-            <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over with the lead: mention it in the message box (m)"
+            <button type="button" className="lead-board__inlinebtn lead-board__mention" title="Talk it over in the thread: mention it in the message box (m)"
               onClick={(e) => { e.stopPropagation(); setCursor(item.key); mention(item) }}>Mention</button>
           )}
         </Words>

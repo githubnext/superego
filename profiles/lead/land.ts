@@ -11,7 +11,7 @@
 import { bool, defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
 import { git, isAncestor, mainCheckout, onMain, someOf, uncommitted, type Remote } from './remote.ts'
 import type { Landed, LaneLanding, Proof } from './shared.ts'
-import { shortOf } from './proof.ts'
+import { shortOfRead } from './proof.ts'
 
 /** A lane as the tools read it now (lead.ts's `laneNow`): here, or on another machine through its link. */
 export type LaneAt = {
@@ -51,6 +51,7 @@ type Landing = { checkout: string; branch: string; ref: string; tip: string; lan
 
 /** lane_land's path: the tool's, and the board's Land (`lead.land`). One land at a time for each lead. */
 export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
+  const shortfallOf = async (at: LaneAt) => shortOfRead(await proof(at))
   /** A lane there: main mirrored again (the lane rebases onto what's newest), its branch fetched here. */
   async function fromRemote(leadThread: ThreadInfo, at: LaneAt & { remote: NonNullable<LaneAt['remote']> }, status: WorktreeStatus): Promise<Landing> {
     const { remote, link } = at.remote
@@ -93,9 +94,9 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
       if (dirty.length) throw new Error(`${name} has uncommitted changes in its worktree (${someOf(dirty)}), which landing would leave behind: ask it to commit, then land it`)
     }
 
-    // Its proof falls short (a check failed, ran before its last edit, or named and never run): sent back, unless the
-    // lead (or the user, from the board) lands it anyway.
-    const shortfall = anyway ? [] : shortOf(await proof(at))
+    // Its proof falls short (a check failed, ran before its last edit, or named and never run; edits and no checks; or
+    // it can't be read): sent back, unless the lead (or the user, from the board) lands it anyway.
+    const shortfall = anyway ? [] : await shortfallOf(at)
     if (shortfall.length) {
       return {
         landed: false,
@@ -164,10 +165,12 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
 
 /**
  * How a lane's work stands for landing, for Land in its own thread (`lead.landing`): its branch with commits main hasn't
- * (`ahead`), or landed (`merged`, at `tip`), and the main branch it lands on. None while it works or asks, or with no
- * worktree, or one archiving removed.
+ * (`ahead`), or landed (`merged`, at `tip`), the main branch it lands on, and where its proof falls short (`short`), for
+ * the user to see before Land, which lands it regardless. None while it works or asks, or with no worktree, or one
+ * archiving removed.
  */
-export function landingOf({ superego, laneNow }: Pick<LandDeps, 'superego' | 'laneNow'>) {
+export function landingOf({ superego, laneNow, proof }: Pick<LandDeps, 'superego' | 'laneNow' | 'proof'>) {
+  const shortfallOf = async (at: LaneAt) => shortOfRead(await proof(at))
   return async function landing(leadId: string, thread: string, machine?: string): Promise<LaneLanding | null> {
     const leadThread = await superego.threads.get(leadId)
     const at = await laneNow(leadId, thread, machine)
@@ -180,7 +183,8 @@ export function landingOf({ superego, laneNow }: Pick<LandDeps, 'superego' | 'la
     // Main as landing names it: the main checkout of the lane's repository here, or for a lane there, the lead's.
     const tree = lane.facts?.worktrees as Worktree | undefined
     const main = (await mainCheckout(at.remote || !tree ? leadThread.project.root : tree.root)).branch
-    return { branch: status.branch, ahead: status.ahead, merged: status.merged, main, ...(status.tip ? { tip: status.tip } : {}) }
+    const falls = status.merged ? [] : await shortfallOf(at)
+    return { branch: status.branch, ahead: status.ahead, merged: status.merged, main, ...(status.tip ? { tip: status.tip } : {}), ...(falls.length ? { short: falls } : {}) }
   }
 }
 

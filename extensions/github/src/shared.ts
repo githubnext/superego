@@ -7,7 +7,7 @@ import { mentionRef, type ExtensionAbout, type ThreadInfo } from '@superego/prot
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.4.0', api: '^5.35', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.5.0', api: '^5.74', title: 'GitHub', group: 'beside',
   description: "A thread's pull requests: their state in the title bar and sidebar, checks and reviews in a pane. Uses this machine's gh.",
   panes: { [PANE]: 'a GitHub pull request: its state, description, checks, reviews, conversation and unresolved review comments, and its files changed with their diffs. Params: { url }' },
 } satisfies ExtensionAbout

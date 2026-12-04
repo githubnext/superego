@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.72', title: 'Lead',
+  name: 'lead', api: '^5.74', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -53,9 +53,10 @@ export type Report = {
 
 /**
  * A check a lane ran (a command whose intent is Test or Build), as it last ended: `ok`, and `last`, a failure's last
- * line; `stale`, it ran before the lane's last edit. `at`: when it ended.
+ * line; `unknown`, piped without `pipefail` and its output saying neither, so how it ended can't be told; `stale`, it ran
+ * before the lane's last edit. `at`: when it ended.
  */
-export type ProofCheck = { command: string; ok: boolean; at: number; last?: string; stale?: true }
+export type ProofCheck = { command: string; ok: boolean; at: number; last?: string; unknown?: true; stale?: true }
 /**
  * A lane's proof (proof.ts): its checks, the screenshots it showed or looked at (paths on its machine), the checks its
  * report names that it never ran (`unrun`), and when it last edited a file.
@@ -186,9 +187,10 @@ export type Landed = { landed: boolean; text: string; main?: string; tip?: strin
 export const LANDING = 'lead.landing'
 /**
  * A lane's branch as Land in its own thread offers it: `ahead`, its commits main hasn't; `merged`, landed (at `tip`, its
- * newest commit); `main`, the branch it lands on.
+ * newest commit); `main`, the branch it lands on; `short`, where its proof falls short (proof.ts's `shortOf`), shown
+ * above Land.
  */
-export type LaneLanding = { branch: string; ahead: number; merged: boolean; main: string; tip?: string }
+export type LaneLanding = { branch: string; ahead: number; merged: boolean; main: string; tip?: string; short?: string[] }
 
 /** A lane on another machine, by its machine's daemon id and its thread there: how the lead keys it (held notes, `State.remote`). */
 export const remoteKey = (machine: string, thread: string) => `${machine}/${thread}`

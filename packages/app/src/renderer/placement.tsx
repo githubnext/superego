@@ -36,14 +36,22 @@ const whereOf = (props: object): Where | undefined => {
   return machine && thread ? { machine: machine.id, thread } : undefined
 }
 
-/** A child thread's slot: what it sees, and the components of its parent's profile that reach children. */
+/** A child thread's slot: what it sees, and the components of its parent's profile that reach children (`childSees`). */
 function ChildSlot<S extends BehaviourSlot>({ list, ...props }: SlotDrawn<S> & { list: SlotEntry<S>[] }) {
   const machines = useMachines()
   const threads = useAllThreads()
   const where = whereOf(props.props)!
+  return <Drawn {...props} entries={childSees(list, where, parentScopeOf(where, machines, threads))} />
+}
+
+/**
+ * What a child thread (`where`) sees of a slot's `list`: what it sees itself (`seenIn`), and the components of its
+ * parent's profile (`parent`, its scope) that reach children, unless the child goes without their extension (its
+ * `without`: for the child they're another's, whether or not their own profile can do without them).
+ */
+export function childSees<T extends { children?: true }>(list: Owned<T>[], where: Where, parent: string | undefined): Owned<T>[] {
   const seen = new Set(seenIn(list, where))
-  const parent = parentScopeOf(where, machines, threads)
-  return <Drawn {...props} entries={list.filter((e) => seen.has(e) || (e.children && parent !== undefined && e.owner.profile === parent))} />
+  return list.filter((e) => seen.has(e) || (e.children && parent !== undefined && e.owner.profile === parent && !where.thread.without?.includes(e.owner.extension)))
 }
 
 function Drawn<S extends BehaviourSlot>({ name, props, frame, entries }: SlotDrawn<S> & { entries: SlotEntry<S>[] }) {

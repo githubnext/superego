@@ -86,7 +86,7 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `composer.mention({ kind, title, icon?, list \| search, href? })` | (API ^5.16) things of yours `@` offers, written `@<kind>:<id>`: [Mentions](#mentions) |
 | `composer.command({ name, aliases?, detail, takes?, run })` | (API ^5.19) a command, `/<name>` opening a message: [Commands](#commands) |
 | `composer.sentWith({ read, component?, words? })` | draw what `beforeSend` added to sent messages. `read(blocks, origin)` returns `{ items, blocks }`, the indexes of the blocks found, which leave the text; `origin` (API ^5.43) says how the message came ([Messages from elsewhere](#messages-from-elsewhere)). `component` gets `{ machine, thread, items }`, drawn under the message (a `<Chip icon title>` each). `words(text, items, { machine, thread })` rewrites the message's Markdown (`mentions` turns `@thread:42` into a link). Drawn even for threads now without the extension |
-| `entry(kind, component)` | transcript entries of a kind it writes, and the daemon half's notices of that `kind` (API ^5.17: `entry.data` is the notice's `data`; [Notices](daemon.md#notices)) |
+| `entry(kind, component)` | transcript entries of a kind it writes, and the daemon half's notices of that `kind` (API ^5.17: `entry.data` is the notice's `data`; [Notices](notices.md#notices)) |
 | `codeBlock(languages, component)` | (API ^5.14) draw fenced code blocks of a language yourself: [Code blocks](#code-blocks) |
 | `settings(ui, component)` | drawn below the daemon half's settings section that names `ui` |
 | `appSetting(key)` | an app setting now, outside React (`useAppSetting` in components) |

@@ -371,8 +371,9 @@ function flatten(entries: readonly EntryRecord[], partial: Message | undefined, 
  * Routine folded away: each stretch of turns something other than the user started (another thread's report, an
  * extension's message, a notice that woke the agent) that ended without a word, with the quiet notices among them
  * (`Note.quiet`), as one item, drawn as a line saying what it did. Quiet notices with no such turn stay lines of their own. A turn the user started, one that said something
- * (or is still going), and any other notice stand as they are, between stretches. Not the message the thread was started
- * with (`opening`), which shows whole.
+ * (or is still going), one started by a failure (`Note.failed`, `MessageData.failed`: a lane errored, checks failed),
+ * and any other notice stand as they are, between stretches. Not the message the thread was started with (`opening`),
+ * which shows whole.
  */
 export function batched(items: Item[], { opening, shown = () => false, blocked = false }: { opening?: string | number; shown?: (tool: string) => boolean; blocked?: boolean } = {}): Item[] {
   type Turn = { routine: boolean }
@@ -386,13 +387,13 @@ export function batched(items: Item[], { opening, shown = () => false, blocked =
       const message = entry.model?.[0] as Message | undefined
       const input = message?.role === 'user' && (entry.kind === MESSAGE_ENTRY || Boolean(note?.wake))
       if (input) {
-        const { by, from } = entry.kind === MESSAGE_ENTRY ? (entry.data ?? {}) as MessageData : {}
-        turn = { routine: entry.id !== opening && (Boolean(note?.wake) || by !== undefined || from !== undefined) }
+        const { by, from, failed } = entry.kind === MESSAGE_ENTRY ? (entry.data ?? {}) as MessageData : { failed: note?.failed }
+        turn = { routine: entry.id !== opening && !failed && (Boolean(note?.wake) || by !== undefined || from !== undefined) }
         units.push({ items: [item], turn, input: true })
         continue
       }
       // A notice, or a new context: its own; work after it goes on with the turn it came in.
-      const quiet = Boolean(note?.by && note.quiet && !note.wake && !note.held && !note.actions?.length)
+      const quiet = Boolean(note?.by && note.quiet && !note.wake && !note.held && !note.failed && !note.actions?.length)
       units.push({ items: [item], turn: { routine: quiet } })
       continue
     }
@@ -436,7 +437,8 @@ function sameItem(a: Item, b: Item): boolean {
 /**
  * A stretch of routine turns (`batched`), folded to a line: what it did, as its tools' rows say it (`ToolRow.done`:
  * "Landed Docs, Icons · Started Tests"), else as its run's line would; how many messages and notices woke it or came
- * with it; when. Opened, the turns themselves, as they'd show unfolded.
+ * with it; how many of its steps failed ("1 failed", as a turn's end line says it), so what went wrong isn't folded
+ * out of sight; when. Opened, the turns themselves, as they'd show unfolded.
  */
 function Batch({ items, results, children }: { items: Item[]; results: Results; children: ReactNode }) {
   const here = useContext(Here)
@@ -457,9 +459,12 @@ function Batch({ items, results, children }: { items: Item[]; results: Results; 
   const messages = entries.filter((e) => e.kind === MESSAGE_ENTRY).length
   const notices = entries.filter((e) => e.kind === NOTE_ENTRY).length
   const came = [messages && (messages === 1 ? '1 message' : `${messages} messages`), notices && (notices === 1 ? '1 notice' : `${notices} notices`)].filter(Boolean).join(', ')
+  const failed = blocks.filter((b) => b.type === 'toolCall' && results.get(b.id ?? '')?.isError).length
   const times = entries.map((e) => (e.model?.[0] as Message | undefined)?.timestamp).filter((t): t is number => typeof t === 'number')
   const when = times.length ? [Math.min(...times), Math.max(...times)].map((t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : []
   const said = done.size ? undefined : blocks.some((b) => b.type === 'toolCall') ? describeRun(blocks, rowOf).join('') : undefined
+  // After what it did: what came (unless the line says it already: "Handled 2 messages"), and what failed.
+  const aside = [done.size || said ? came : '', failed ? `${failed} failed` : ''].filter(Boolean).join(' · ')
   return (
     <div className="steps msg-from transcript__batch">
       <details className="step step--from" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -470,7 +475,7 @@ function Batch({ items, results, children }: { items: Item[]; results: Results; 
               <Fragment key={verb}>{i > 0 && ' · '}<b>{verb}</b> {whats.map((what, j) => <Fragment key={j}>{j > 0 && ', '}{what}</Fragment>)}</Fragment>
             )) : said ?? `Handled ${came || 'it'}`}
           </span>
-          {done.size || said ? came && <span className="row__summary transcript__batch-came">{came}</span> : null}
+          {aside && <span className="row__summary transcript__batch-came">{aside}</span>}
           <Chevron />
           {when.length > 0 && <span className="row__meta transcript__batch-when">{when[0] === when[1] ? when[0] : `${when[0]}–${when[1]}`}</span>}
         </summary>

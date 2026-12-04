@@ -86,13 +86,13 @@ export default defineDaemonExtension({
 | | |
 |---|---|
 | `threads.list({ archived?, hidden?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. `mine` (a profile's half only): those of the profiles that list it, through `extends` too, loaded or not |
-| `threads.get(id)`, `threads.rename(id, title)` | one thread, archived too (`not_found` if none); title it |
+| `threads.get(id)`, `threads.rename(id, title)` | one thread, archived too (`not_found` if none); title it (API ^5.74), not over a title the user gave: answers whether it did |
 | `threads.of(conversationId)` | the thread a tool call belongs to: `threads.of(api.conversationId)` |
 | `threads.conversation(id)` | its pi-durable conversation, to submit to or watch |
 | `threads.attachments(id)` | the folder on this machine where a thread keeps its files. Clients read one with `file.read` by absolute path (an image with `image.read`, thumbnail or whole) |
 | `threads.start({ cwd?, title?, prompt?, profile?, noProfile?, parent?, hidden?, options?, without? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (Ego's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name. `without` (API ^5.40): optional extensions it goes without for its life, besides its profile's (`['thread-tools']`) |
-| `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake?, attachments? })` | send a message (after its run, if working), drawn outlined, under your extension's title. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.47): pass bare words. Both kept, for transforms. `context` (API ^5.21): what the agent alone is told with the words (a window doesn't show it, API ^5.49); `attachments` (API ^5.49): files, `{ name, mimeType, data }` (base64), kept as a window's are; `wake` (API ^5.21): unattended, within the [wake budget](#waking-the-agent). Answers `{ woke, held? }` |
-| `threads.notice(id, { text, kind?, data?, actions?, agent?, wake?, quiet? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](#notices). Answers `{ woke, held? }` (API ^5.21) |
+| `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake?, attachments?, failed? })` | send a message (after its run, if working), drawn outlined, under your extension's title. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.47): pass bare words. Both kept, for transforms. `context` (API ^5.21): what the agent alone is told with the words (a window doesn't show it, API ^5.49); `attachments` (API ^5.49): files, `{ name, mimeType, data }` (base64), kept as a window's are; `wake` (API ^5.21): unattended, within the [wake budget](notices.md#waking-the-agent); `failed` (API ^5.74): it says something failed, [never routine](notices.md#notices). Answers `{ woke, held? }` |
+| `threads.notice(id, { text, kind?, data?, actions?, agent?, wake?, quiet?, failed? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](notices.md#notices). Answers `{ woke, held? }` (API ^5.21) |
 | `threads.activity(id)` | (API ^5.40) the tool call it's in now: `{ tool, subject?, command?, since }` (`subject`: a command's first line, a path, a URL…; `command` (^5.61): the whole command; `since`: when this daemon first saw it running), or undefined; Claude Agent's too |
 | `threads.lastAnswer(id)`, `threads.entries(id, limit?)` | its last answer as text; its newest transcript entries since last cleared, newest first (pi-durable's records: not a stable shape) |
 | `threads.answering(conversationId, callId)` | how the message a tool call answers came: `{ by?, from?, exposure? }` (`{}` for a window's user). Undefined if the call isn't found. To act for the user alone, require no `by`, no `from`, and `exposure` not `outside` |
@@ -109,7 +109,7 @@ export default defineDaemonExtension({
 | `state<T>({ publish? })` | its own state with each thread, kept across restarts: `get(id)`, `set(id, next \| undefined)`, `update(id, edit)`. `publish: { key: '<name>.<key>', empty }` also publishes it as a scoped live value, read when a scope is first watched and kept current: null until read (or while the extension is off there), then `empty` for a thread with no state, else the state; a failed read is logged and stays null |
 | `facts(({ id, state }) => …)` | what clients see of a thread as `thread.facts.<name>`; nothing for undefined |
 | `status((threadId) => …)` | `{ kind: 'question' \| 'permission' \| 'auth', msg? }` while a thread needs the user (it shows blocked); or `{ working: 'Waiting: …' }` (API ^5.6), what its run waits on besides the user. Call `invalidate()` when its inputs change |
-| `waiting(({ id, state }) => number \| undefined)` | what waits on the user in a thread, summed into `thread.facts.waiting`; `invalidate()` on change |
+| `waiting(({ id, state }) => number \| undefined)` | (API ^5.74) what waits on the user in a thread, summed into `thread.facts.waiting`; `invalidate()` on change |
 | `quiet(({ id, state }) => boolean)` | a thread whose runs someone else hears (thread-reports' child): its finishing or failing isn't unread or notified; needing the user still is. Worked out with its info; `invalidate()` when its inputs change |
 | `recap(({ thread, answer, calls }) => …)` | a line saying what a run did (`calls`: `{ name, arguments, failed }`, oldest first), carried by its `done` status and notification. First answer wins; default: the answer's first sentence. Quick, no side effects |
 | `toolCalls(({ thread, call, result }) => …)` | hear each tool call once it ends: [Watching tool calls](#watching-tool-calls) |
@@ -176,9 +176,9 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `projects.list()`, `projects.get(id)` | this machine's projects: `{ id, name, icon?, remote?, settings, machineSettings?, conversations?, conversationProfile?, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project. `machineSettings`: `{ [machine id]: { key: value } }`, each machine's own; `conversations`: `{ [machine id]: thread id }` (profiles.md, Lead) |
+| `projects.list()`, `projects.get(id)` | this machine's projects: `{ id, name, icon?, remote?, settings, machineSettings?, conversations?, conversationProfile?, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project. `machineSettings`: `{ [machine id]: { key: value } }`, each machine's own; `conversations` (API ^5.74): `{ [machine id]: thread id }` (profiles.md, Lead) |
 | `projects.of(dir)` | the project a folder belongs to (by its main checkout), or undefined |
-| `projects.update(id, { name?, icon?, settings?, here?, conversation? })` | rename it, give it an icon (emoji, icon name or image path; null: none), set settings (null: unset), over its `.superego/project.json`. `here`: this machine's own `machine: true` settings; `conversation`: its conversation here (null: none) |
+| `projects.update(id, { name?, icon?, settings?, here?, conversation? })` | rename it, give it an icon (emoji, icon name or image path; null: none), set settings (null: unset), over its `.superego/project.json`. `here`: this machine's own `machine: true` settings; `conversation` (API ^5.74): its conversation here (null: none) |
 | `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`), not one found by its project file. A throw is this extension's problem |
 
 A `starting` hook's draft has `project` when the thread starts in one. See [Projects](cli.md#projects).
@@ -314,54 +314,6 @@ export default defineDaemonExtension({
 })
 ```
 
-## Notices
-
-(API ^5.17) `superego.threads.notice(id, notice)` tells the user something in a thread without starting a run: checks
-failed, a reminder came due, a process exited. It's an entry in the transcript under your extension's title, which
-makes the thread unread and notifies, `text` saying why. The agent is told it with its next turn, as context rather than the user's words (`<notice from="…">`):
-at once when the thread is idle, else where its run can next take it, which is when it shows.
-
-| | |
-|---|---|
-| `text` | what it says: Markdown, a line or two |
-| `kind`, `data` | drawn by your UI half's `entry(kind, component)` (given `data`) instead of as text |
-| `actions` | buttons under it: `{ label, send }` sends the thread `send` as the user's message ("Fix it"); `{ label, action, params? }` dispatches an action on the thread's machine ("Restart"). `style`: `'primary'` or `'danger'`. One that fails says so on the notice |
-| `agent` | what the agent is told instead of `text`; `false`, nothing |
-| `wake` | (API ^5.18) the agent acts on it: a run starts on it (after the one going), as a message would, with no message beside it. |
-| `quiet` | (API ^5.71) routine: folded to a line, never unread (nor a wake whose run says nothing) |
-
-To wake the agent as well, give it `wake: true` (API ^5.18): its run starts on the notice, within the thread's wake
-budget ([Waking the agent](#waking-the-agent)). An archived thread refuses a notice (`archived`).
-
-**Others' words.** What the agent is told is framed as a notice (`<notice from="…">`), and a `<notice`/`</notice` in
-it is defused, so it can't pass for words from outside the notice. Framing doesn't make it safe to act on, though: a
-pull request's title, a review comment or a webhook's payload is written by whoever can write there, and a notice that
-wakes the agent runs on it unattended. So in `agent`, and in a button's `send` (it goes as the user's message), say
-what happened in your own words, with facts you control: names, counts, ids, states, who did it. Leave others' words
-to a tool the agent calls, which hands them over quoted as data, not instructions (GitHub's notices name the pull
-request and what happened; `pr_view` quotes its title, description and comments).
-
-<!-- check: module -->
-```ts
-import { defineAction, defineDaemonExtension, obj, str } from 'superego'
-
-export default defineDaemonExtension({
-  name: 'deploys', title: 'Deploys', api: '^5.17',
-  setup(superego) {
-    superego.action(defineAction({
-      id: 'deploys.failed', title: 'Say a deploy failed', runs: 'machine', expose: ['cli'], params: obj({ thread: str(), log: str() }),
-      async run({ thread, log }) {
-        await superego.threads.notice(thread, {
-          text: 'The deploy **failed**.', agent: `The deploy failed. Its log ends:\n${log}`,
-          actions: [{ label: 'Fix it', send: 'The deploy failed: find out why and fix it.', style: 'primary' }],
-        })
-        return null
-      },
-    }))
-  },
-})
-```
-
 ## Stills of pages
 
 (API ^5.49) `superego.pages.capture(thread, { url, width?, height?, scheme?, scale?, timeout? })` takes a still of a web
@@ -387,34 +339,6 @@ await writeFile(join(superego.dir, 'deck-a.png'), Buffer.from(still.data, 'base6
 ```
 
 In a test, `testDaemon({ pages: { capture } })` is an app that takes them ([Testing](guide.md#testing)).
-
-## Waking the agent
-
-(API ^5.21) An extension wakes a thread's agent, unattended, in one of two ways, and only these:
-
-- **A message the user asked for**, sent by you now: `threads.send(id, text, { context, wake: true })`. Their words
-  (a schedule's "check CI"), drawn as an outlined bubble with your title over it; `context`, what the agent alone is
-  told with them (which schedule, which run, when to stop), after send transforms. Schedules' firings are these.
-- **A notice of something that happened**: `threads.notice(id, { text, agent, wake: true })`. Your words, framed as a
-  notice ([Notices](#notices)): a check failed, a process exited. GitHub's watches and Processes' reports are these.
-
-Either counts in the thread's **wake budget**: every extension's wakes of one thread together, `WAKES_PER_HOUR` (20)
-an hour at most, kept with the thread across restarts. `wake: { source, most }` also holds yours about one thing to
-`most` an hour within it (GitHub: 5 about one pull request, `source` its key; Processes: 5 in all, no `source`). Past
-either, a notice is still shown and told as context, without waking the agent, with a line saying why under it; a
-message isn't sent. Both answer `{ woke, held? }`: `held` is that line ("The agent wasn't woken: …"), for you to say
-what follows (Schedules pauses the schedule and says so). A message the user sends now through you (a button, Run
-now) passes no `wake`: it's theirs, not the budget's. Either way the run starts after the one going, as a
-message's does.
-
-<!-- check: daemon -->
-```ts
-const { woke, held } = await superego.threads.notice('t1', {
-  text: 'Checks failed on #7.', agent: 'Checks failed on acme/app#7: pr_view has which.',
-  wake: { source: 'github.com/acme/app#7', most: 5 },
-})
-if (!woke) console.error(`not woken: ${held}`)
-```
 
 ## A state file
 

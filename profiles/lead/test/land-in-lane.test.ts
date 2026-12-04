@@ -21,8 +21,21 @@ const commit = (cwd: string, file: string) => {
   return git(cwd, 'rev-parse', 'HEAD').trim()
 }
 
-/** What's above a lane's composer, on its machine, in the window showing its lead. */
-const above = (thread: string, machine = 'local') => t.window!.render({ slot: 'composer.above', machine, thread })
+/**
+ * What's above a lane's composer, on its machine, in the window showing its lead: once the window lists the lane (it
+ * may not yet, just mounted on a busy machine).
+ */
+async function above(thread: string, machine = 'local') {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await t.window!.render({ slot: 'composer.above', machine, thread })
+    } catch (error) {
+      if (tries >= 100 || !/^No thread /.test((error as Error).message)) throw error
+      await t.window!.settle()
+      await new Promise((done) => setTimeout(done, 20))
+    }
+  }
+}
 
 it("offers Land in a lane's own thread here once it's done with work to land, lands it, and says where", async () => {
   await t.up({ tickMs: 100 }, 'echo')
@@ -65,6 +78,26 @@ it("offers Land in a lane's own thread here once it's done with work to land, la
   expect(await said(lead.id, "In the lane's own thread, the user pressed Land: Landed")).toBe(2)
   // As it stands, asked again: landed.
   expect(await t.daemon!.call<LaneLanding | null>(LANDING, { id: lead.id, lane: fix.id })).toMatchObject({ merged: true, main: 'main', tip })
+}, 30_000)
+
+it("says above Land where a lane's proof falls short, which lane_land would refuse, and Land lands it all the same", async () => {
+  // The lane edits a file through bash and commits it, and runs no check.
+  await t.up({ tickMs: 100 }, [callTool('bash', { command: 'echo fix > fix.ts && git add -A && git -c user.email=t@t -c user.name=t commit -qm fix' }), say('Fixed.')])
+  const root = t.repo()
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix', prompt: 'Fix it', options: { worktrees: true } })
+  await t.daemon!.idle(fix.id)
+  const tree = fix.facts!.worktrees as Worktree
+  await t.showBoard(lead)
+  const drawn = await above(fix.id)
+  await t.window!.until(() => drawn.text().includes('Its proof falls short: it edited files and ran no checks.'), 'its shortfall shown', 10_000)
+  expect(drawn.find('.lead-land.is-short')).not.toBeNull()
+  expect(await t.daemon!.call<LaneLanding | null>(LANDING, { id: lead.id, lane: fix.id })).toMatchObject({ ahead: 1, short: ['it edited files and ran no checks'] })
+  // The user's Land: theirs to weigh, having seen it.
+  const tip = git(tree.path, 'rev-parse', 'HEAD').trim()
+  await drawn.click('Land')
+  await t.window!.until(() => drawn.text().includes(`Landed on main (${tip.slice(0, 8)})`), 'landed', 10_000)
+  expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
 }, 30_000)
 
 it("sends a lane here back to rebase when main moved past it, saying so in its thread while it does", async () => {

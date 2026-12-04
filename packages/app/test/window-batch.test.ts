@@ -2,7 +2,8 @@
 // Routine folded away, in the window drawn whole over a real daemon: a stretch of turns something else started (another
 // thread's report, an extension's message) that ended without a word, with the quiet notices among them, is one line
 // saying what it did (its tools' `done`: "Landed Docs, Icons"; else its run's words), what came and when; opened, the
-// turns themselves. A turn that says something, the user's own, and a notice that isn't quiet stand as they are.
+// turns themselves, and how many of its steps failed. A turn that says something, the user's own, one a failure started
+// (a lane errored, checks failed), and a notice that isn't quiet stand as they are.
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
@@ -28,7 +29,10 @@ const lanes = defineDaemonExtension({
       name: 'lanes',
       tools: [defineTool({
         name: 'land', description: 'Land a lane.', parameters: obj({ name: str() }), replay: 'safe',
-        async execute({ name }) { return { output: [{ type: 'text' as const, text: name === 'Broken' ? 'Not landed.' : `Landed ${name}.` }] } },
+        async execute({ name }) {
+          if (name === 'Broken') throw new Error('Not landed: its checks fail.')
+          return { output: [{ type: 'text' as const, text: `Landed ${name}.` }] }
+        },
       }), defineTool({
         name: 'show', description: 'Show the user something.', parameters: obj({}), replay: 'safe',
         async execute() { return { output: [{ type: 'text' as const, text: 'Shown.' }] } },
@@ -79,9 +83,10 @@ it('folds a stretch of routine turns to a line saying what it did, what came and
   await daemon.idle(thread.id)
   await ui.until(() => $$('.transcript__batch').length === 1 && $('.transcript__batch')!.textContent!.includes('Icons'), 'one line for the stretch')
   // Not what it folds away: the reports, the notice, the work.
-  expect(top()).toEqual(['msg', 'msg', `batch: Landed Docs, Icons2 messages, 1 notice${$('.transcript__batch-when')!.textContent}`])
+  expect(top()).toEqual(['msg', 'msg', `batch: Landed Docs, Icons2 messages, 1 notice · 1 failed${$('.transcript__batch-when')!.textContent}`])
   expect($('.transcript__batch-done')!.textContent).toBe('Landed Docs, Icons')
-  expect($('.transcript__batch-came')!.textContent).toBe('2 messages, 1 notice')
+  // What came, and the step that failed (Broken's land): said on the line, not folded out of sight.
+  expect($('.transcript__batch-came')!.textContent).toBe('2 messages, 1 notice · 1 failed')
   expect($('.transcript__batch-when')!.textContent).toMatch(/\d:\d\d/)
   expect($$('.transcript__batch .landed').map((a) => a.textContent)).toEqual(['Docs', 'Icons'])
 
@@ -98,8 +103,7 @@ it('folds a stretch of routine turns to a line saying what it did, what came and
   await api.threads.send(thread.id, 'Broken finished.')
   await daemon.idle(thread.id)
   await ui.until(() => $$('.transcript__batch').length === 2, 'a second line')
-  expect($$('.transcript__batch-done')[1]!.textContent).toBe('Used land')
-  expect($$('.transcript__batch-came')[1]!.textContent).toBe('1 message')
+  expect($$('.transcript__batch-came')[1]!.textContent).toBe('1 message · 1 failed')
 
   // One that shows the user something stands too, though it says nothing.
   await api.threads.send(thread.id, 'Charts ready.')
@@ -107,4 +111,22 @@ it('folds a stretch of routine turns to a line saying what it did, what came and
   await ui.until(() => Boolean($('.shown')), 'what it shows')
   expect($$('.transcript__batch')).toHaveLength(2)
   expect($('.shown')!.closest('.transcript__batch')).toBeNull()
+})
+
+it('keeps a failure standing, though the turn it started says nothing: a failed report or notice is never folded as routine', async () => {
+  const thread = await daemon.thread('hi', { title: 'Lead' })
+  ui = await mountUi({ window: true, extensions: [lanesUi], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => $$('.msg__text').length === 1, 'the answer')
+  await api.threads.send(thread.id, 'Docs finished.')
+  await daemon.idle(thread.id)
+  // A lane that errored, handled without a word: it stands, its turn with it.
+  await api.threads.send(thread.id, 'Icons errored.', { failed: true })
+  await daemon.idle(thread.id)
+  await ui.until(() => $$('.msg-from__line').some((l) => l.textContent === 'Icons errored.'), 'the failure')
+  expect($$('.transcript__batch')).toHaveLength(1)
+  expect($$('.msg-from__line').find((l) => l.textContent === 'Icons errored.')!.closest('.transcript__batch')).toBeNull()
+  // A quiet notice that's a failure stands too.
+  await api.threads.notice(thread.id, { text: 'Checks failed on main.', quiet: true, failed: true })
+  await ui.until(() => $$('.msg-from__line').some((l) => l.textContent === 'Checks failed on main.'), 'the notice')
+  expect($$('.msg-from__line').find((l) => l.textContent === 'Checks failed on main.')!.closest('.transcript__batch')).toBeNull()
 })

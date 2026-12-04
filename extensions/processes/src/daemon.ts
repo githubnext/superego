@@ -201,7 +201,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         const away = record.whileAway ? ', while Superego was stopped' : ''
         const data: ReportData = { id, title: titleOf(record), how, failed: record.state === 'failed', tail: lines, ...(record.whileAway ? { whileAway: true } : {}) }
         return {
-          text: `${linkTo(record)} ${how}${away}.`, kind: REPORT, data,
+          text: `${linkTo(record)} ${how}${away}.`, kind: REPORT, data, ...(data.failed ? { failed: true } : {}),
           agent: `From process ${linkTo(record)}: ${how}${away}.${lines ? `\n\`\`\`\n${lines.replace(/```/g, '`\u200b``')}\n\`\`\`\n(process_logs has the rest.)` : ''}`,
           ...(record.kind === 'server' ? { actions: [restartOf(record, thread)] } : {}),
         }

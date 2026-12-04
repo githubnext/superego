@@ -29,16 +29,18 @@ function host() {
   const sent: [string, string][] = []
   // Whom each message sent was from (`MessageOrigin.from`), in order.
   const from: (string | undefined)[] = []
+  // Whether each said a child errored (`MessageData.failed`), in order.
+  const failed: boolean[] = []
   const reads = readLog()
   const busy = new Set<string>()
   const h: ReportsHost = {
     busy: (t) => busy.has(t.id) || t.status.state === 'working' || stuck(t),
     info: async (id) => threads.find((t) => t.id === id),
     answer: async (id) => answers[id],
-    send: async (id, text, by) => { sent.push([id, text]); from.push(by) },
+    send: async (id, text, by, errored) => { sent.push([id, text]); from.push(by); failed.push(Boolean(errored)) },
     read: (t) => reads.read(t),
   }
-  return { threads, sent, from, reads, busy, h, find: (id: string) => threads.find((t) => t.id === id)! }
+  return { threads, sent, from, failed, reads, busy, h, find: (id: string) => threads.find((t) => t.id === id)! }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -75,8 +77,8 @@ it('batches reports that come close together into one message, a later one of a 
   expect(sent).toHaveLength(1)
 })
 
-it('says when a child errored or waits on a question', async () => {
-  const { h, sent, find } = host()
+it('says when a child errored (a failure, never routine) or waits on a question', async () => {
+  const { h, sent, failed, find } = host()
   const reports = reporter(h, { quietMs: 10, maxMs: 10 })
   await reports.report({ ...find('2'), status: { state: 'error', msg: 'provider 503\nretry later' } })
   await vi.advanceTimersByTimeAsync(10)
@@ -86,6 +88,7 @@ it('says when a child errored or waits on a question', async () => {
     ['1', 'Errored (provider 503).'],
     ['1', 'Waiting on a question:\n\nWhich icon set?'],
   ])
+  expect(failed).toEqual([true, false])
 })
 
 it("skips what the parent read already, before the report or after; not a read from before", async () => {

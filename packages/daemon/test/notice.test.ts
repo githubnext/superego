@@ -129,6 +129,31 @@ it("isn't unread for routine: a quiet notice, or a wake whose run says nothing; 
   await close()
 })
 
+it('is unread for a failure, though the run it woke says nothing: a failed notice, or a failed message', async () => {
+  const { peer, api, other, close } = await open()
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: dir, prompt: 'hello' })
+  const state = async () => (await info(peer, thread.id)).status.state
+  const settled = async (n: number) => { await until(async () => (await answers(peer, thread.id)).length === n && (await info(peer, thread.id)).status.state !== 'working') }
+  await settled(1)
+  await peer.call('thread.seen', { thread: thread.id })
+  // Checks failing wake it, and its run says nothing: unread all the same, kept a failure.
+  await api.threads.notice(thread.id, { text: 'Checks failed on #12.', agent: `Checks failed. ${SAY_NOTHING}`, wake: true, failed: true })
+  await settled(2)
+  expect(await state()).toBe('done')
+  expect((await entries(peer, thread.id)).find((e) => e.kind === NOTE_ENTRY)!.data).toMatchObject({ failed: true, wake: true })
+  await peer.call('thread.seen', { thread: thread.id })
+  // A child's report that it errored, said nothing to: unread too, the message kept a failure.
+  await other.threads.send(thread.id, `Errored (provider 503). ${SAY_NOTHING}`, { failed: true })
+  await settled(3)
+  expect(await state()).toBe('done')
+  expect((await entries(peer, thread.id)).filter((e) => e.kind === MESSAGE_ENTRY).at(-1)!.data).toMatchObject({ by: 'clock', failed: true })
+  await peer.call('thread.seen', { thread: thread.id })
+  // A quiet notice that's a failure isn't routine either.
+  await api.threads.notice(thread.id, { text: 'A lane failed.', quiet: true, failed: true })
+  await until(async () => await state() === 'done')
+  await close()
+})
+
 it('refuses a notice without words, or to an archived thread', async () => {
   const { peer, api, close } = await open()
   const thread = await peer.call<ThreadInfo>('thread.start', { cwd: dir })

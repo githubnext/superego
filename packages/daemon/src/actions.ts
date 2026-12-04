@@ -250,7 +250,8 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
   router.register(defineAction({
     id: 'thread.rename', title: 'Rename the thread', expose: ['ui', 'cli', 'outside'], ...thread,
     params: obj({ thread: str(), title: str({ minLength: 1 }) }),
-    async run({ thread: id, title }) { await threads.updateMeta(id, (meta) => { meta.title = title }); return null },
+    // The user's (not an extension's, nor an agent's from its shell): theirs from then on, an extension's `threads.rename` leaves it.
+    async run({ thread: id, title }, { by, from }) { await threads.updateMeta(id, (meta) => { meta.title = title; if (!by && !from) meta.named = true }); return null },
   }))
   router.register(defineAction({
     id: 'thread.setProfile', title: "Change the thread's profile", expose: ['ui', 'cli'], ...thread,

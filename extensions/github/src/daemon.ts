@@ -421,7 +421,9 @@ export function githubExtension(options: GithubOptions = {}) {
           ...(fix ? [{ label: 'Fix it', send: fix, style: 'primary' as const }] : []),
           { label: 'Show', action: 'pane.open', params: { thread, kind: PANE, params: { url: pr.url } } },
         ]
-        return { text, kind: NOTICE, data, agent: noticeForAgent(pr, event), actions }
+        // Checks failing: a failure, never folded away as routine.
+        const failed = all.some((ev) => ev.kind === 'checks-failed')
+        return { text, kind: NOTICE, data, agent: noticeForAgent(pr, event), actions, ...(failed ? { failed } : {}) }
       }
 
       /** Watch a thread's pull request (or stop, with none), as kept with the thread. */

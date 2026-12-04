@@ -30,9 +30,11 @@ export const NOTE_ENTRY = 'superego.note'
  * also says whose it is (`by`, the extension's name), may be drawn by that extension's entry component for `kind` (given
  * `data`) instead of as text, and has buttons (`actions`). `wake`: it started the agent's run on it, as a message does;
  * `held`: it would have, but the thread's wake budget was spent (`WAKES_PER_HOUR`): why, in a sentence the window shows
- * under it. `quiet`: routine (a lane started from a queue, a machine back): it never makes the thread unread.
+ * under it. `quiet`: routine (a lane started from a queue, a machine back): it never makes the thread unread. `failed`:
+ * it says something failed (a lane, a check, a process): never routine, so the thread is unread once its run ends,
+ * whatever the agent said, and the window never folds it away.
  */
-export type Note = { text: string; by?: string; kind?: string; data?: Json; actions?: NoticeAction[]; wake?: boolean; held?: string; quiet?: boolean }
+export type Note = { text: string; by?: string; kind?: string; data?: Json; actions?: NoticeAction[]; wake?: boolean; held?: string; quiet?: boolean; failed?: boolean }
 
 /**
  * A thread's wake budget: extensions wake its agent unattended (a notice with `wake`, a `threads.send` with `wake`) this
@@ -57,9 +59,10 @@ export const MESSAGE_ENTRY = 'superego.message'
 
 /**
  * A `MESSAGE_ENTRY`'s `data`: how it came, and `context`, how many of its last blocks the agent alone was told (what
- * `threads.send`'s `context` gave it), which a window leaves out.
+ * `threads.send`'s `context` gave it), which a window leaves out. `failed`: it says something failed (a child's report
+ * that it errored; `threads.send`'s `failed`), as a `Note`'s does.
  */
-export type MessageData = MessageOrigin & { context?: number }
+export type MessageData = MessageOrigin & { context?: number; failed?: true }
 
 /**
  * How a message to a thread came: `by` the extension that sent it (`threads.send`, `threads.start`'s prompt), `from`

@@ -49,9 +49,9 @@ export type ReportsHost = {
   answer(id: string): Promise<string | undefined>
   /**
    * Send it a message (after its run, should one have started since `busy` said it hadn't): `from`, the child it's
-   * about, when it's about one.
+   * about, when it's about one; `failed`, a child it's about errored (`MessageData.failed`: never folded away as routine).
    */
-  send(id: string, text: string, from?: string): Promise<void>
+  send(id: string, text: string, from?: string, failed?: boolean): Promise<void>
   /** Whether it's in a run, or can't take messages (`stuck`): its reports wait for `idle`. */
   busy(thread: ThreadInfo): boolean
   /** Whether its parent read it as it stands (or later): `threads.parentRead`. */
@@ -119,8 +119,9 @@ export function reporter(host: ReportsHost, { quietMs, maxMs }: Batching = BATCH
       return now && !now.archived && !host.read(r.thread) ? r : undefined
     }))).filter((r) => r !== undefined)
     // One child's: from it, as its own thread_send would be (a window says so); several's, from none of them.
-    if (going.length === 1) await host.send(parent, going[0]!.text.alone, going[0]!.thread.id)
-    else if (going.length) await host.send(parent, going.map((r) => r.text.named).join('\n\n---\n\n'))
+    const failed = going.some((r) => r.thread.status.state === 'error')
+    if (going.length === 1) await host.send(parent, going[0]!.text.alone, going[0]!.thread.id, failed)
+    else if (going.length) await host.send(parent, going.map((r) => r.text.named).join('\n\n---\n\n'), undefined, failed)
   }
   const flushing = (parent: string) => { flush(parent).catch((error) => console.error(`thread-reports: to ${parent}:`, error)) }
   /** What waits for `from` waits for `to` instead, with what waits for it already. */
@@ -179,7 +180,7 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     const reports = reporter({
       info, answer: (id) => s.threads.lastAnswer(id), read: (thread) => s.threads.parentRead(thread),
       busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || stuck(thread),
-      send: async (id, text, from) => { await s.threads.send(id, text, { whenBusy: 'followUp', ...(from ? { from } : {}) }) },
+      send: async (id, text, from, failed) => { await s.threads.send(id, text, { whenBusy: 'followUp', ...(from ? { from } : {}), ...(failed ? { failed } : {}) }) },
     }, batching)
     // The children whose run answers their parent's thread_send, so their report says "replied".
     const asked = new Set<string>()

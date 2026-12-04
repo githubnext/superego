@@ -93,12 +93,14 @@ it("keeps each machine's lead thread an older daemon named as its conversation, 
   expect((await projectOf(elsewhere.id)).conversations).toEqual({ box: 'box-lead-2', [me]: next.id })
 }, 30_000)
 
-it('titles its thread after its plan, and counts what waits on the user in it as its facts.waiting', async () => {
+it('titles its thread after its plan (not once the user titled it), and counts what waits on the user in it as its facts.waiting', async () => {
   await up({ tickMs: 100 }, [
     callTool('board_plan', { title: 'Public site', waves: [{ lanes: ['Hero', 'Docs'] }] }),
     callTool('board_ask', { question: 'Which domain?', options: ['.com', '.dev'] }),
     callTool('board_ask', { question: 'Ship it?', options: ['Yes', 'No'] }),
     say('Planned, two questions on the board.'),
+    callTool('board_plan', { title: 'Public site, again', waves: [{ lanes: ['Hero', 'Docs'] }] }),
+    say('Planned again.'),
   ])
   const dir = t.dir('lead-project-')
   await t.daemon!.dispatch<Project>('project.create', { path: dir, name: 'Site' })
@@ -106,6 +108,12 @@ it('titles its thread after its plan, and counts what waits on the user in it as
   const read = async () => (await t.daemon!.call<ThreadInfo[]>('thread.list', {})).find((x) => x.id === lead.id)!
   await t.daemon!.until(async () => (await read()).title === 'Public site', 'titled after its plan')
   await t.daemon!.until(async () => (await read()).facts?.waiting === 2, 'two open decisions waiting')
+  // The user titles it: planned again, it keeps theirs.
+  await t.daemon!.dispatch('thread.rename', { thread: lead.id, title: 'My site' })
+  await t.daemon!.send(lead.id, 'Plan it again')
+  await t.daemon!.idle(lead.id)
+  expect((await t.daemon!.toolCalls(lead.id)).at(-1)).toMatchObject({ name: 'board_plan' })
+  expect((await read()).title).toBe('My site')
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   const [domain, ship] = watched.value.decisions
   await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: domain!.id, text: '.dev' })

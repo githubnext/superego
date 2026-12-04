@@ -37,6 +37,8 @@ export const Catalog = defineDoc<{ ids: number[] }>({
 /** A thread's own metadata, next to its transcript. */
 export type ThreadMeta = {
   title: string; cwd: string; createdAt: number; seen?: { entryId?: number; failureTaskId?: number }
+  /** Titled by the user (`thread.rename` from a window, the command line or an outside agent): an extension's `threads.rename` leaves it. */
+  named?: true
   /** The thread's own model and thinking; unset follows its profile, else this machine's settings. */
   model?: string; thinking?: string
   /** The kind of agent it runs on for its whole life (an extension's `agentKind`), as its profile picked it; unset, Superego's own. */

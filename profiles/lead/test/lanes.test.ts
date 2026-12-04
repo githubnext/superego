@@ -401,8 +401,8 @@ it("lands nothing on short proof: a check run before the lane's last edit is nam
   await up({ tickMs: 100 }, [
     // The lane: its check, then an edit after it, committed; its report.
     callTool('bash', { command: 'pnpm typecheck' }),
-    callTool('write', { path: 'late.md', content: 'late\n' }),
-    callTool('bash', { command: 'git add late.md && git -c user.email=t@t -c user.name=t commit -qm late' }),
+    callTool('write', { path: 'late.ts', content: 'late\n' }),
+    callTool('bash', { command: 'git add late.ts && git -c user.email=t@t -c user.name=t commit -qm late' }),
     say('Typecheck passes.'),
     // The lead.
     callTool('lane_land', { thread: '{{thread:Fix}}' }), say('Short.'),

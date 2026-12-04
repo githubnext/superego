@@ -9,6 +9,7 @@ import { Contained } from '../src/renderer/contained.tsx'
 import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, parentScopeOf, profileScope, seenIn, speaks } from '../src/renderer/registry.tsx'
 import type { MachineEntry } from '../src/shared/bridge.ts'
+import { childSees } from '../src/renderer/placement.tsx'
 import { entryView, paneKind, fileKind, settingsView, shownPanes, toolView, urlKind } from '../src/renderer/lookups.ts'
 
 const app = defineApp({ name: 'superego', id: 'superego' })
@@ -65,6 +66,12 @@ describe('the UI registry', () => {
     expect(parentScopeOf({ machine: 'box', thread: { ...thread(false), parentAt: { machine: 'gone', thread: '7' } } }, machines, threads)).toBeUndefined()
     expect(parentScopeOf({ machine: 'local', thread: { ...thread(false), parent: '8' } }, machines, threads)).toBeUndefined()
     expect(parentScopeOf({ machine: 'local', thread: thread(false) }, machines, threads)).toBeUndefined()
+    // A child sees its lead's slot that reaches children; not one going without that extension, nor one with no lead.
+    const child = { machine: 'local', thread: { ...thread(false), parent: '7' } }
+    const above = registry.slots['composer.above']
+    expect(childSees(above, child, mine).map((e) => e.component)).toEqual([Order])
+    expect(childSees(above, { ...child, thread: { ...child.thread, without: ['leads'] } }, mine)).toEqual([])
+    expect(childSees(above, child, undefined)).toEqual([])
   })
 
   it('replaces everything a profile registered when it is installed again', () => {

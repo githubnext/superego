@@ -44,9 +44,9 @@ type Queued = { args: Start; at: number; id: string }
 /**
  * What the lead is to be told, kept until it has been (`State.outbox`); `wake`: it wakes the lead, else it's read on its
  * next turn; `quiet`: routine (a lane started from the queue, a machine back, a lane's report the lead acts on), so it
- * folds to a line in the thread and never makes it unread.
+ * folds to a line in the thread and never makes it unread; `failed`: a lane failed (`Note.failed`), never routine.
  */
-type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean }
+type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean; failed?: boolean }
 /**
  * `reported`: by lane, the activity (activeAt) its last report was of, so each is recorded once, dismissed or not.
  * `warned`: by lane, the activity (activeAt) its last stall was told of, so each stall is told once, restarts too.
@@ -217,32 +217,32 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       /** Tell a lead what happened: woken to act on it, or (`wake` false) read on its next turn. */
       let failing = failTells
-      async function tell(leadId: string, words: string, wake: boolean, quiet: boolean) {
+      async function tell(leadId: string, words: string, wake: boolean, quiet: boolean, failed: boolean) {
         if (failing > 0) {
           failing--
           throw new Error('Telling the lead failed (failTells)')
         }
-        const { held } = await superego.threads.notice(leadId, { text: words, ...(wake ? { wake: true } : {}), ...(quiet ? { quiet: true } : {}) })
+        const { held } = await superego.threads.notice(leadId, { text: words, ...(wake ? { wake: true } : {}), ...(quiet && !failed ? { quiet: true } : {}), ...(failed ? { failed: true } : {}) })
         if (held) console.error(`lead: ${leadId} not woken: ${held}`)
       }
       /**
        * Record what a lead is to be told, in its outbox, with `mark` (what says it's recorded: `reported`, `warned`…) in
        * the same write: told by `flush`, at the tick's end or the next's.
        */
-      async function post(leadId: string, words: string, { wake = true, quiet = false, mark }: { wake?: boolean; quiet?: boolean; mark?: (s: State) => State } = {}) {
+      async function post(leadId: string, words: string, { wake = true, quiet = false, failed = false, mark }: { wake?: boolean; quiet?: boolean; failed?: boolean; mark?: (s: State) => State } = {}) {
         await state.update(leadId, (s) => {
           const next = mark ? mark(s ?? {}) : s ?? {}
-          return { ...next, outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake, ...(quiet ? { quiet } : {}) }] }
+          return { ...next, outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake, ...(quiet ? { quiet } : {}), ...(failed ? { failed } : {}) }] }
         })
       }
       /**
-       * Tell a lead what its outbox holds, as one message (waking it if any of it wakes; quiet if all of it is), then
-       * drop what was told.
+       * Tell a lead what its outbox holds, as one message (waking it if any of it wakes; quiet if all of it is; a failure
+       * if any of it is), then drop what was told.
        */
       async function flush(leadId: string) {
         const out = (await state.get(leadId))?.outbox ?? []
         if (!out.length) return
-        await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake), out.every((o) => o.quiet))
+        await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake), out.every((o) => o.quiet), out.some((o) => o.failed))
         const told = new Set(out.map((o) => o.id))
         await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
       }
@@ -287,7 +287,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       /** A lane's proof now, as lane_land weighs it: here, or there. */
       async function proofNow(at: LaneAt) {
         if (!at.remote) return proofFor(at.lane.id, await answerOf(at.lane.id))
-        const said = await remoteCall<{ text: string | null }>(at.remote.link.id, 'thread.lastAnswer', { thread: at.lane.id })
+        let said: { text: string | null }
+        try {
+          said = await remoteCall<{ text: string | null }>(at.remote.link.id, 'thread.lastAnswer', { thread: at.lane.id })
+        } catch (error) {
+          console.error(`lead: reading lane ${at.lane.id}'s answer on ${at.remote.label} for its proof failed:`, error)
+          return undefined
+        }
         return proofFor(at.lane.id, said.text ?? undefined, at.remote.link)
       }
 
@@ -784,8 +790,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               // In Thread reports' words, as a lane here's report would be, naming it as a lane there.
               const report = (await describeReport(lane, async () => answer, {}, name, '(lane_read has the rest.)')).named
               const proof = await proofFor(r.thread, answer, link)
-              // Folded in the thread, as a lane's report here is: the lead's turn on it speaks if there's need.
-              await post(leadId, report, { quiet: true, mark: (s) => withRemote(s, key, (x) => ({ ...x, reported: lane.activeAt, title: lane.title, ...(proof ? { proof } : {}) })) })
+              // Folded in the thread, as a lane's report here is: the lead's turn on it speaks if there's need. One that
+              // errored is a failure, as Thread reports says a lane's here is: never folded away.
+              await post(leadId, report, { quiet: outcome !== 'error', failed: outcome === 'error', mark: (s) => withRemote(s, key, (x) => ({ ...x, reported: lane.activeAt, title: lane.title, ...(proof ? { proof } : {}) })) })
             } catch (error) {
               if (superego.signal.aborted) return
               console.error(`lead: the tick failed for ${leadId}'s lane ${key}:`, error)
@@ -1077,7 +1084,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       // Landing, lane_land's and the board's Land's: one lander, so the two take turns.
       const land = lander({ superego, laneNow, mirror, poke, proof: proofNow })
-      const landing = landingOf({ superego, laneNow })
+      const landing = landingOf({ superego, laneNow, proof: proofNow })
       superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))
 
       // The machine a project's lanes start on when lane_start names none, each machine's own: picked (Project settings)
@@ -1600,7 +1607,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           byUser(context, on === 'lane' ? 'land a lane' : 'land a lane from the board')
           await ownLead(id)
           if (!await ownLane(id, lane, there)) throw new RpcError('not_found', `Thread ${lane}${there ? ` on ${linkOf(there)?.label ?? there}` : ''} isn't one of this lead's lanes`)
-          // The user's, having seen its proof on the board or the lane itself: theirs to weigh.
+          // The user's, having seen where its proof falls short on the board or above Land in the lane: theirs to weigh.
           const landed = await land(id, lane, there, { anyway: true })
           await relay(id, `${on === 'lane' ? "In the lane's own thread" : 'On the board'}, the user pressed Land: ${landed.text}`)
           return landed
@@ -1614,8 +1621,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }, { params: obj({ id: str(), lane: str(), there: opt(str()) }) })
 
       /**
-       * Title a lead's thread after its plan (board_plan's title), so the project's row says what it's on. What went
-       * wrong, for the tool's answer (and logged); nothing when it's titled so already, or now.
+       * Title a lead's thread after its plan (board_plan's title), so the project's row says what it's on, unless the user
+       * titled it (`threads.rename` leaves theirs). What went wrong, for the tool's answer (and logged); nothing when it's
+       * titled so already, or now, or the user's title stays.
        */
       async function retitle(leadId: string, title: string): Promise<string> {
         try {

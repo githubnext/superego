@@ -166,9 +166,11 @@ export type MentionResolve = (mention: MentionTarget) => string | undefined | Pr
  * going, if one is), as a message would, without a message beside it: for what the agent should act on (a build that
  * failed). It counts in the thread's wake budget (`WakeBudget`): past it, the notice is shown without waking the agent,
  * saying why. `quiet` (API ^5.71): it's routine (a lane started from a queue, a machine back), for the agent and the
- * record: it never makes the thread unread, and a window folds it with the routine around it.
+ * record: it never makes the thread unread, and a window folds it with the routine around it. `failed` (API ^5.74): it
+ * says something failed (checks on a pull request, a process, a lane): never routine, so the thread is unread once the
+ * run it wakes ends, though the agent says nothing, and a window never folds it away.
  */
-export type ThreadNotice = { text: string; kind?: string; data?: Json; actions?: NoticeAction[]; agent?: string | false; wake?: boolean | WakeBudget; quiet?: boolean }
+export type ThreadNotice = { text: string; kind?: string; data?: Json; actions?: NoticeAction[]; agent?: string | false; wake?: boolean | WakeBudget; quiet?: boolean; failed?: boolean }
 
 /**
  * (API ^5.21) A wake, as its thread's wake budget counts it: every extension's unattended wakes of a thread together,
@@ -753,9 +755,10 @@ export type DaemonApi = {
      * words), after send transforms. `wake` (API ^5.21): it's sent unattended (by a clock, not relaying anyone's words
      * now), so it counts in the thread's wake budget (`WakeBudget`): past it, it isn't sent, and it answers why
      * (`Woken.held`) for the extension to say. `attachments` (API ^5.49): files sent with it (base64), as a window's
-     * are: each kept in the thread's folder (`attachments`), an image given to the model as an image too.
+     * are: each kept in the thread's folder (`attachments`), an image given to the model as an image too. `failed` (API
+     * ^5.74): it says something failed (a child's report that it errored), as a notice's `failed` does.
      */
-    send(id: string, text: string, options?: { whenBusy?: 'steer' | 'followUp'; exposure?: Exposure; from?: string; context?: string; wake?: boolean | WakeBudget; attachments?: Attachment[] }): Promise<Woken>
+    send(id: string, text: string, options?: { whenBusy?: 'steer' | 'followUp'; exposure?: Exposure; from?: string; context?: string; wake?: boolean | WakeBudget; attachments?: Attachment[]; failed?: boolean }): Promise<Woken>
     /**
      * (API ^5.17) Tell the user something in a thread without starting a run (`ThreadNotice`): an entry in its transcript
      * from this extension (the window names it), which makes the thread unread and notifies as a finished run does, its
@@ -808,8 +811,11 @@ export type DaemonApi = {
      * archiving itself), its notes then said in the thread as Superego's own note (`superego.note`).
      */
     archive(id: string, options?: { whenIdle?: boolean }): Promise<{ notes: ArchiveNotes }>
-    /** Title it (`thread.rename`): a project's conversation after what it's on, say. */
-    rename(id: string, title: string): Promise<void>
+    /**
+     * Title it (`thread.rename`): a project's conversation after what it's on, say. Not one the user titled (renamed
+     * from a window or the command line): theirs stays, and it answers false.
+     */
+    rename(id: string, title: string): Promise<boolean>
     /** Bring it back from the archive (its `unarchiving` hooks may refuse). */
     unarchive(id: string): Promise<void>
     /**

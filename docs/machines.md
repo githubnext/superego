@@ -94,9 +94,9 @@ under lanes at work, and no name can clash with a remote of that checkout (`orig
   which does the same and tells the lead.
 - The board draws lanes there as rows, the machine's chip after the title. A lane whose machine is out of reach stays,
   muted, saying since when.
-- A project can name the machine its lanes run on (Project settings → Lead's lanes run on): the lead starts them there
+- A project can name the machine its lanes run on (Project settings → Lanes run on): the lead starts them there
   unless it names another, or `machine: 'here'`. Once lanes may no longer run on that machine, lanes start here.
-- The lane cap is each machine's. Settings → Lead → Lanes may run on limits which machines take lanes (every machine
+- The lane cap is each machine's. Settings → Projects → Lanes may run on limits which machines take lanes (every machine
   this one reaches, unless set).
 - Machines reached through a command (`via`) don't take lanes yet: git needs ssh to reach their checkout. An ssh
   target with a port (`ssh://box:2222`) or an IPv6 address works too.

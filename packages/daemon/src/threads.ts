@@ -6,7 +6,7 @@ import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
 import { InboxDoc, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState } from '@earendil-works/pi-durable'
-import { deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superego/protocol'
+import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superego/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
@@ -209,7 +209,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       // A run starting or ending, as the extensions' hooks hear it (one resumed after a restart was running already).
       const running = Boolean(entry.live?.run)
       if (running !== wasRunning) tellLater(running ? 'turnStart' : 'turnEnd', key)
-      if (running && !wasRunning) void claimConversation(key, entry)
+      if (running && !wasRunning) void claimConversation(key, entry, 'run')
       archiveIfDone(key, entry)
     })
     mounted.set(key, entry)
@@ -361,13 +361,20 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
   /**
    * A project's conversation on this machine (`Project.conversations`): a thread at its project's top level (no parent
-   * here or on another machine, not hidden) on the project's conversation profile becomes it as it starts or runs,
-   * while this machine names none that's live (not archived, nor gone). Failing to is logged and said in the thread.
+   * here or on another machine, not hidden) on the project's conversation profile becomes it, while this machine names
+   * none that's live (not archived, nor gone). As it starts (`start`), when the user started it (a window: not an
+   * extension's, a schedule's, the command line's or an agent's) or it's on a profile picked for conversations; as it
+   * runs (`run`: one from before the project, or before the one named was archived), only on such a profile. A
+   * profile picked for them is the project's setting, or Lead: the project's default (often none) would make any
+   * thread the conversation. Failing to is logged and said in the thread.
    */
-  async function claimConversation(id: string, m: Mounted) {
+  async function claimConversation(id: string, m: Mounted, when: 'start' | 'run', byUser = false) {
     if (m.meta.parent || m.meta.parentAt || m.meta.hidden || m.meta.archived) return
     const project = host.projects.at(rootOf(m))
     if (!project || project.conversations?.[host.projects.machine] === id || m.meta.profile?.name !== project.conversationProfile) return
+    const named = project.settings[CONVERSATION_PROFILE_SETTING]
+    const picked = (typeof named === 'string' && Boolean(named)) || project.conversationProfile === DEFAULT_CONVERSATION_PROFILE
+    if (!picked && !(when === 'start' && byUser)) return
     const live = async (named: string) => {
       const other = await get(named).catch((error: unknown) => {
         if (error instanceof RpcError && error.kind === 'not_found') return undefined
@@ -629,7 +636,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * agent (`DaemonContext.exposure`); `from`, the thread it's from. Kept with it, as a `MESSAGE_ENTRY` (`answering`): every
    * input is one, a window's user's too (`{}`), so nothing else in a transcript passes for an input.
    */
-  async function submit(id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, extra?: string) {
+  async function submit(id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false }: { context?: string; failed?: boolean } = {}) {
     if (!text.trim() && !attachments.length) throw new RpcError('invalid', 'Nothing to send')
     const m = await get(id)
     await ready(id, m, 'send to it')
@@ -639,7 +646,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     // What the sending extension tells the agent alone, after what transforms made of the words.
     const told = Boolean(extra?.trim())
     const content = told ? [...typeof words === 'string' ? [{ type: 'text' as const, text: words }] : words, { type: 'text' as const, text: extra! }] : words
-    const data: MessageData = { ...said, ...(told ? { context: 1 } : {}) }
+    const data: MessageData = { ...said, ...(told ? { context: 1 } : {}), ...(failed ? { failed: true as const } : {}) }
     const submission = await m.conversation.submit({ type: 'input', content, requestId, ...(whenBusy ? { whenBusy } : {}), entry: { kind: MESSAGE_ENTRY, data } }, context)
     return String(submission.id)
   }
@@ -997,7 +1004,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),
         ...(parentAt ? { parentAt: { machine: parentAt.machine, thread: parentAt.thread } } : {}),
         ...(without.length ? { without } : {}), ...(hidden ? { hidden: true, owner: hidden } : {}),
-      })
+      }, { byUser: !by && !exposure && !from })
     } catch (error) {
       for (const hook of took.reverse()) {
         try {
@@ -1017,7 +1024,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return info(id, await get(id))
   }
   /** A new thread with `meta`: its id, once extensions were told it's there (`started`). */
-  async function createThread(meta: ThreadMeta) {
+  /** `byUser`: the user started it, from a window (see `claimConversation`). */
+  async function createThread(meta: ThreadMeta, { byUser = false }: { byUser?: boolean } = {}) {
     const { model, thinkingLevel } = await extensions.agentOf(undefined, meta)
     // Another kind of agent's thread has no model of Superego's: its runner answers.
     const runner = runnerOf(meta, new Set())
@@ -1032,7 +1040,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const m = await mount(conversation.id)
     changed()
     await tell('started', String(conversation.id))
-    await claimConversation(String(conversation.id), m)
+    // A profile made on disk since (a `lead`) may make another the conversation's.
+    host.projects.recheck()
+    await claimConversation(String(conversation.id), m, 'start', byUser)
     return String(conversation.id)
   }
   /**
@@ -1321,10 +1331,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       attachments: (id) => attachmentsDir(options.dataDir, id),
       // An extension's attachments are inline: it has no connection to upload on.
       start: ({ hidden, ...params }) => startThread({ ...params as ThreadStart, ...(hidden ? { hidden: owner } : {}), by: owner }),
-      async send(id, text, { whenBusy = 'followUp', exposure, from, context: extra, wake, attachments = [] } = {}) {
+      async send(id, text, { whenBusy = 'followUp', exposure, from, context: extra, wake, attachments = [], failed } = {}) {
         // From a thread: signed with its name for the agent, as every thread's message to another is (a window shows whose instead).
         const words = from ? `${signedBy(info(from, await get(from)))}\n\n${text.trim()}` : text
-        const send = async () => { await submit(id, words, randomUUID(), whenBusy, attachments, { by: owner, exposure, from }, extra) }
+        const send = async () => { await submit(id, words, randomUUID(), whenBusy, attachments, { by: owner, exposure, from }, { ...(extra !== undefined ? { context: extra } : {}), ...(failed ? { failed } : {}) }) }
         if (!wake) { await send(); return { woke: true } }
         return budgeted(id, { name: owner, title }, wake, send)
       },
@@ -1346,7 +1356,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       async rename(id, title) {
         const named = title.trim()
         if (!named) throw new RpcError('invalid', 'A thread needs a title')
+        // One the user titled keeps their title.
+        if ((await get(id)).meta.named) return false
         await updateMeta(id, (meta) => { meta.title = named })
+        return true
       },
     }
   }

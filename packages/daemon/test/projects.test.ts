@@ -442,6 +442,51 @@ it("names a project's conversation on this machine: a top-level thread on its co
   await close()
 })
 
+it("names as the conversation only a thread the user starts, or one on a profile picked for conversations as it runs", async () => {
+  let api: DaemonApi | undefined
+  const grab = defineDaemonExtension({ name: 'grab', version: '1.0.0', api: '^5.74', setup(superego) { api = superego } })
+  const { peer, close } = await open([grab])
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  const me = (await readFile(join(home, 'machine-id'), 'utf8')).trim()
+  const named = async () => (await run<Project>(peer, 'project.get', { id: made.id })).conversations?.[me]
+  // An extension's thread (a schedule's, say) on the project's default profile: not as it starts, nor as it runs.
+  const scheduled = await api!.threads.start({ cwd: repo, prompt: 'Nightly check' })
+  await until(async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === scheduled.id)?.status.state !== 'working')
+  expect(await named()).toBeUndefined()
+  // The user's: it.
+  const users = await peer.call<ThreadInfo>('thread.start', { cwd: repo })
+  expect(await named()).toBe(users.id)
+  // Archived, the extension's thread running again doesn't take it over: the project's default is no pick.
+  await peer.call('thread.archive', { thread: users.id })
+  await api!.threads.send(scheduled.id, 'Again')
+  await until(async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === scheduled.id)?.status.state !== 'working')
+  expect(await named()).toBe(users.id)
+  // On a profile picked for conversations (Lead, here): an extension's thread started while one's named isn't it, but
+  // runs to be once that one's archived.
+  mine('lead')
+  const lead = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'lead' })
+  expect(await named()).toBe(lead.id)
+  const other = await api!.threads.start({ cwd: repo, profile: 'lead' })
+  expect(await named()).toBe(lead.id)
+  await peer.call('thread.archive', { thread: lead.id })
+  await api!.threads.send(other.id, 'Go on')
+  await until(async () => await named() === other.id)
+  await close()
+})
+
+it("works a project's conversation profile out again as a lead profile appears on disk, when the profiles are listed or a thread starts", async () => {
+  const { peer, close } = await open()
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  const watched = await peer.call<{ sub: string; value: Project[] }>('value.watch', { key: PROJECTS })
+  let now = watched.value
+  peer.on('value.changed', (p: { sub: string; value: unknown }) => { if (p.sub === watched.sub) now = p.value as Project[] })
+  expect(made.conversationProfile).toBeUndefined()
+  mine('lead')
+  await run(peer, 'profile.list', { cwd: repo })
+  await until(async () => now[0]?.conversationProfile === 'lead')
+  await close()
+})
+
 it("moves the lead threads an older daemon kept (every machine's leadThread) to their conversations, once, and takes another machine's from its record", async () => {
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, 'projects.json'), JSON.stringify({
@@ -480,6 +525,24 @@ it("moves the lead threads an older daemon kept (every machine's leadThread) to 
   expect(await run<Project>(peer, 'project.get', { id: 'acme' })).toMatchObject({ conversations: { mac: 't1', box: 'b2', pi: 'p1' }, machineSettings: { box: { runsOn: 'pi' } } })
   await expect(run(peer, 'project.join', { project: { id: 'acme', settings: {}, createdAt: 1, updatedAt: 1, machineSettings: { box: { settings: {}, conversation: 3, updatedAt: 10 } } } }))
     .rejects.toMatchObject({ kind: 'invalid' })
+  // A machine not upgraded yet: its lead threads are moved as they come, and at the same time as ours, the side that
+  // names a conversation wins (an old daemon's copy, without, doesn't undo the move).
+  await run(peer, 'project.join', {
+    project: {
+      id: 'acme', settings: { leadThread: 'shared-again' }, createdAt: 1, updatedAt: 1, machineSettings: {
+        mac: { settings: { leadThread: 't1', runsOn: 'box' }, updatedAt: 3 },
+        old: { settings: { leadThread: 'o1' }, updatedAt: 7 },
+        gone: { settings: {}, conversation: 'g1', updatedAt: 6 },
+      },
+    },
+  })
+  const merged = await run<Project>(peer, 'project.get', { id: 'acme' })
+  expect(merged.conversations).toEqual({ mac: 't1', box: 'b2', pi: 'p1', old: 'o1', gone: 'g1' })
+  expect(merged.machineSettings).toMatchObject({ mac: { runsOn: 'box' }, old: {} })
+  expect(merged.machineSettings!.old).toEqual({})
+  // Its old shared word, newer than ours: taken, without the lead thread.
+  await run(peer, 'project.join', { project: { id: 'acme', settings: { leadThread: 'x', other: 2 }, createdAt: 1, updatedAt: 50 } })
+  expect((await run<Project>(peer, 'project.get', { id: 'acme' })).settings).toEqual({ other: 2 })
   await close()
   // Once: nothing to move the next time.
   logged.length = 0

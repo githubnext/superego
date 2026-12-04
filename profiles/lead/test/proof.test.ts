@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ThreadInfo, Worktree } from 'superego'
 import { callTool, say } from 'superego/testing'
-import { checkLabel, proofOf, shortOf, type EntryLike } from '../proof.ts'
+import { checkLabel, editsFiles, pipedBlind, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
 import { toKnow } from '../board.tsx'
 import { BOARD, PANE, type Board } from '../shared.ts'
 import { git, leadTest } from './harness.ts'
@@ -28,6 +28,8 @@ it('names a check by its command, without what only wraps it', () => {
   expect(checkLabel('env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm smoke')).toBe('pnpm smoke')
   expect(checkLabel('cd app && timeout 600 test/look.sh /tmp/x lead\necho done')).toBe('test/look.sh /tmp/x lead')
   expect(checkLabel('CI=1 pnpm test packages/cli')).toBe('pnpm test packages/cli')
+  expect(checkLabel('pnpm typecheck 2>&1 | tail -20')).toBe('pnpm typecheck')
+  expect(checkLabel('pnpm test --reporter "a|b" | head')).toBe('pnpm test --reporter "a|b"')
 })
 
 it("reads the checks a lane ran, each as it last ended, stale once it edited after; its shots; what its report names it didn't run", () => {
@@ -59,12 +61,71 @@ it("reads the checks a lane ran, each as it last ended, stale once it edited aft
   ])
 })
 
-it('holds up for checks run after the last edit, and asks nothing of a lane that ran none and names none', () => {
+it('holds up for checks run after the last edit, and asks nothing of a lane that edited no code and names no check', () => {
   const proof = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('pnpm smoke')], 'Typecheck and smoke pass.')
   expect(proof.checks.every((c) => c.ok && !c.stale)).toBe(true)
   expect(shortOf(proof)).toEqual([])
+  // Prose alone: no check reads it, so none is asked for, and a changelog line after the checks leaves them standing.
   expect(shortOf(proofOf([...ran('write', { path: 'docs/a.md' })], 'Wrote the docs page.'))).toEqual([])
+  expect(shortOf(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...ran('edit', { path: 'CHANGELOG.md' })]))).toEqual([])
+  expect(shortOf(proofOf([...bash('git log --oneline -3')], 'Nothing to change.'))).toEqual([])
   expect(shortOf(undefined)).toEqual([])
+})
+
+it('falls short for a lane that edited files and ran no checks, and for one whose proof can\'t be read', () => {
+  expect(shortOf(proofOf([...ran('edit', { path: 'src/a.ts' })], 'Fixed it.'))).toEqual(['it edited files and ran no checks'])
+  expect(shortOf(proofOf([...bash("sed -i '' 's/a/b/' src/a.ts")], 'Fixed it.'))).toEqual(['it edited files and ran no checks'])
+  expect(shortOfRead(undefined)).toEqual([UNREADABLE])
+  expect(shortOfRead(proofOf([...bash('pnpm test')]))).toEqual([])
+})
+
+it("reads a check piped into another command off its output, unless pipefail keeps its exit status", () => {
+  expect(pipedBlind('pnpm test 2>&1 | tail -20')).toBe(true)
+  expect(pipedBlind('set -o pipefail; pnpm test | tail')).toBe(false)
+  expect(pipedBlind('pnpm test || echo failed')).toBe(false)
+  expect(pipedBlind('pnpm test --reporter "a|b"')).toBe(false)
+  const one = (output: string, command = 'pnpm test 2>&1 | tail -5') => proofOf([...ran('edit', { path: 'a.ts' }), ...bash(command, { output })]).checks[0]!
+  expect(one(' Test Files  1 failed | 3 passed (4)\n      Tests  1 failed | 30 passed (31)')).toMatchObject({ ok: false, last: 'Tests  1 failed | 30 passed (31)' })
+  expect(one('src/a.ts(1,2): error TS2322: nope')).toMatchObject({ ok: false })
+  expect(one(' Test Files  4 passed (4)')).toEqual(expect.objectContaining({ ok: true }))
+  expect(one(' Test Files  4 passed (4)').unknown).toBeUndefined()
+  // Saying neither: unknown, and short.
+  const blind = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck | tail -3', { output: 'done' })])
+  expect(blind.checks[0]).toMatchObject({ ok: true, unknown: true })
+  expect(shortOf(blind)).toEqual(['`pnpm typecheck` was piped, so how it ended can\'t be told'])
+  // pipefail: its exit status speaks, whatever the output.
+  expect(one('done', 'set -o pipefail; pnpm test | tail -3')).toEqual(expect.not.objectContaining({ unknown: true }))
+})
+
+it('counts what changes files or the branch through bash as an edit, and a rebase followed by checks as fresh', () => {
+  for (const command of [
+    'git rebase main', 'cd ../x && git -C . rebase --continue', 'git merge feature', 'git cherry-pick abc123', 'git pull --rebase',
+    "sed -i '' 's/a/b/' src/a.ts", 'perl -pi -e s/a/b/ a.ts', 'echo hi > src/a.ts', 'cat >> notes.ts <<EOF\nx\nEOF', 'git reset --hard HEAD~1',
+    'git checkout -- src/a.ts', 'git stash pop', 'echo x | tee src/b.ts', 'git apply fix.patch',
+  ]) expect(editsFiles(command), command).toBe(true)
+  for (const command of [
+    'git rebase --abort', 'git merge --abort', 'git status', 'git log | head', 'git commit -qm "a > b"', 'pnpm test > /tmp/out.txt 2>&1',
+    'pnpm test 2>&1 >/dev/null', "echo 'a > b'", 'python3 - <<EOF\nif a > b:\n  print(1)\nEOF', 'git apply --check fix.patch',
+    'git restore --staged a.ts', 'git checkout -b next', 'sed -n 1,5p a.ts', 'echo note >> NOTES.md',
+  ]) expect(editsFiles(command), command).toBe(false)
+
+  // Checks, then a rebase: stale.
+  const stale = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('git rebase main')])
+  expect(shortOf(stale)).toEqual(['`pnpm typecheck` ran before its last edit'])
+  // The house way: checks, a rebase, the checks again (the pass cache saying so, through a pipe): fresh.
+  const fresh = proofOf([
+    ...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('git rebase main'),
+    ...bash('pnpm typecheck 2>&1 | tail -3', { output: 'typecheck: passed already' }),
+  ])
+  expect(fresh.checks).toEqual([expect.objectContaining({ command: 'pnpm typecheck', ok: true })])
+  expect(fresh.checks[0]!.stale).toBeUndefined()
+  expect(shortOf(fresh)).toEqual([])
+})
+
+it('says a report that says the tests pass when it ran none', () => {
+  expect(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck')], 'Typecheck clean and the tests pass.').unrun).toEqual(['tests'])
+  expect(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm test:related src/a.ts')], 'Tests pass.').unrun).toBeUndefined()
+  expect(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck')], 'Added a test for it.').unrun).toBeUndefined()
 })
 
 it('counts what a report says is worth knowing: the list under a line that says so', () => {

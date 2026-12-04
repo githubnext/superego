@@ -1,5 +1,5 @@
 // Land in a lane's own thread: above its composer, while the lane is done with committed work its lead hasn't landed,
-// a line saying so and Land, which lands it as lane_land and the board's Land do (`lead.land`, run by its lead's
+// a line saying so, where its proof falls short (lane_land would refuse it; Land lands it regardless), and Land, which lands it as lane_land and the board's Land do (`lead.land`, run by its lead's
 // daemon, on its machine: a lane on another machine reaches it through the window, which reaches both). The lead is
 // told. Drawn in the lead's lanes (`slot(…, { children: true })`), whatever they run, taken over by the user or not;
 // what stands is its lead's word (`lead.landing`), asked again as the lane or its lead moves on.
@@ -65,9 +65,16 @@ export function LandOffer({ machine, thread }: SlotProps['composer.above']) {
   }
   if (!settled || !data) return null
   const refused = pressed && 'refused' in pressed ? pressed.refused : undefined
+  // Where its proof falls short, for the user to weigh before Land, which lands it regardless.
+  const falls = data.short ?? []
   return (
-    <div className="service-notice lead-land" role="status" aria-live="polite">
+    <div className={`service-notice lead-land${falls.length ? ' is-short' : ''}`} role="status" aria-live="polite">
       <div className="service-notice__label">Ready to land: {plural(data.ahead, 'commit')} on {data.branch}</div>
+      {falls.length > 0 && (
+        <div className="service-notice__detail lead-land__short superego-selectable">
+          {falls.length === 1 ? `Its proof falls short: ${falls[0]}.` : <>Its proof falls short:<ul>{falls.map((s) => <li key={s}>{s}</li>)}</ul></>}
+        </div>
+      )}
       <div className="service-notice__actions">
         <Button variant="primary" className="lead-land__land" disabled={landing} onClick={land}>{landing ? 'Landing…' : 'Land'}</Button>
       </div>

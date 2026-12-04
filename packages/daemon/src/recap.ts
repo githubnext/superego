@@ -2,7 +2,7 @@
 // run (`superego.recap`: the tasks extension's last outcome, say), else the first sentence of its answer. Worked out
 // once the run ends, before clients hear it's done.
 import type { EntryRecord } from '@earendil-works/pi-durable'
-import { firstSentence, MESSAGE_ENTRY, NOTE_ENTRY, plainText, shorten, type Json, type MessageOrigin, type Note } from '@superego/protocol'
+import { firstSentence, MESSAGE_ENTRY, NOTE_ENTRY, plainText, shorten, type Json, type MessageData, type Note } from '@superego/protocol'
 
 /** A run that ended, as an extension's `recap` sees it: the tool calls it made, in order, and its answer, if any. */
 export type RunRecord = {
@@ -75,9 +75,10 @@ export const startsRun = (entry: EntryRecord) => entry.kind === MESSAGE_ENTRY ||
  * (`step` each, newest first) until one is or `stop` says so. Worth a look: an answer (the agent's words ending a turn);
  * a notice that didn't wake the agent and isn't quiet (`Note.quiet`), or a note of Superego's own; and the last of a run
  * the user started (their own message, from a window or the command line) that ended without a word, which they wait
- * on. A run something else started (another thread's report, an extension's message, a notice that woke it) that ended
- * without a word was routine: nothing in it is, nor is what started it. Walked a page at a time: `step` keeps where it
- * is in a run between pages.
+ * on, or one that started on a failure (a notice or a message that says something failed: `Note.failed`,
+ * `MessageData.failed`), which a quiet agent mustn't hide. Any other run something else started (another thread's
+ * report, an extension's message, a notice that woke it) that ended without a word was routine: nothing in it is, nor is
+ * what started it. Walked a page at a time: `step` keeps where it is in a run between pages.
  */
 export function newsWalk() {
   /** The newest entry of the run being walked back through, until its start says whose it was. */
@@ -86,16 +87,16 @@ export function newsWalk() {
     const id = Number(entry.id)
     if (entry.kind === NOTE_ENTRY) {
       const note = entry.data as Partial<Note> | undefined
-      // It started the run walked back through: that run speaks for it.
-      if (note?.wake) { run = undefined; return undefined }
-      return note?.quiet ? undefined : id
+      // It started the run walked back through: that run speaks for it, and a failure is news however it ended.
+      if (note?.wake) { const ran = run; run = undefined; return note.failed ? ran ?? id : undefined }
+      return note?.quiet && !note.failed ? undefined : id
     }
     if (entry.kind === MESSAGE_ENTRY) {
-      const { by, from } = (entry.data ?? {}) as MessageOrigin
+      const { by, from, failed } = (entry.data ?? {}) as MessageData
       const users = by === undefined && from === undefined
       const ran = run
       run = undefined
-      return users ? ran : undefined
+      return users ? ran : failed ? ran ?? id : undefined
     }
     const message = entry.model?.[0] as Message | undefined
     if (message?.role !== 'assistant' || !Array.isArray(message.content)) return undefined

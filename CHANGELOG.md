@@ -21,6 +21,12 @@
 - A lead is quieter: it lands, archives and puts a lane's report on the board without a message to you, and speaks for a decision, a failure, a caveat worth reading, a wave done or a push. A lane started from the queue, a machine back or a lane you took over is a folded line, not a card.
 - A thread that an extension or another thread woke (a lane's report, a schedule, a process ending) is unread only if its agent said something, not every time it handled one; and each stretch of that routine is one line ("Landed Docs, Icons"), opened to see it.
 - The lead's board keeps each lane's report on its row, with its proof: the checks it ran (and whether they came after its last edit), the screenshots it looked at, and what it says is worth knowing. A lane whose proof falls short (a failed or stale check, or one its report names that never ran) isn't landed until it runs them again, or the lead lands it anyway knowing why. Click a name on the line to see its row.
+- Fix a lead landing a lane whose proof couldn't be read, or that changed code and ran no checks: it's sent back as short, unless the lead lands it anyway. A check piped through `tail` counts only as its output says, and a rebase, merge or `sed -i` after a check makes it stale, as an edit does.
+- Land in a lane's own thread says where the lane's proof falls short before you press it.
+- Fix a schedule's thread, or one started from the command line, becoming a project's conversation when its own was archived. A `lead` profile you add is picked up for projects' conversations without a restart.
+- Fix a project's conversation going missing when one of your machines ran an older Superego.
+- Fix a quiet lead hiding a failure: a lane that errored, failing checks or a failed process stays in sight in the thread and makes it unread, though the lead said nothing. A folded line says how many of its steps failed.
+- Rename a project's conversation and it keeps your title: the lead no longer retitles it from its plan.
 - **Lanes on other machines.** A lead can run a lane on another machine you reach over ssh ("start it on workbox"): it works in the project's checkout there, from this machine's unpushed main, and the lead hears when it finishes, fails or asks, as from a lane here. The lead lands its work here with a fast-forward, or sends it back to rebase when main moved on. Set which machines take lanes in Settings → Projects → Lanes may run on; the lane cap is each machine's. Both machines need this version of Superego.
 - Wrap long lines in a message's code blocks with the button beside Copy: it sticks for every block. Plain text and Markdown blocks wrap by default, code doesn't; change either in Settings → Appearance.
 - On Linux and Windows, Alt+1–9 pick a question's options, send a suggestion, pick in a list and go to New thread's fields; Ctrl+1–9 go to the rail's tabs. On a Mac it's ⌃1–9, as before.
@@ -164,6 +170,7 @@
 - Extensions know which machine they're on (`superego.machine`: its id and hostname).
 - `project.folder` tells what a folder would be as a project (its root, its remote, the project it's in), and `project.create`'s `apart` keeps a new project separate from others of its remote; extensions and `superego do` both have them.
 - A profile that extends one of Superego's own (`extends: 'app:lead'`) loads in its tests (`testDaemon`), as it does in the app.
+- Extensions (API 5.74): a notice or message can say something failed (`threads.notice`'s and `threads.send`'s `failed`), so it's never folded away as routine and leaves the thread unread. `threads.rename` leaves a title the user gave, and answers whether it renamed.
 
 ## 0.8.0
 

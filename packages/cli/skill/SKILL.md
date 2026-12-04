@@ -71,6 +71,7 @@ Read only what the task needs: `superego --skill <topic>`, or `<topic>.md` besid
 | `cheatsheet` | what either half can register, a line each |
 | `tools` | giving an agent tools and prompt sections ([testing a tool](tools.md#testing-a-tool)) |
 | `daemon` | a daemon half: actions, methods, live values, shortcuts, blocked status, reaching threads, [watching tool calls](daemon.md#watching-tool-calls) |
+| `notices` | telling the user something in a thread from a daemon half (a notice, its buttons, a failure), and [waking the agent](notices.md#waking-the-agent) unattended |
 | `services` | using the bundled extensions from yours: [Processes](services.md#processes) (dev servers, long runs), [Worktrees](services.md#worktrees) (a thread's worktree, merged or not) |
 | `ui` | a UI half: panes, slots ([a sidebar mark](ui.md#a-mark-in-the-sidebar)), tool rows, [reading threads](window.md#reading-threads) (a board) |
 | `window` | placing views, [the sidebar](window.md#the-sidebar), [data-only views](window.md#data-only-views) (blocks, no UI code), the pane mat, links, window events |

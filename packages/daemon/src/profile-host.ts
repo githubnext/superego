@@ -263,13 +263,9 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     }
   }
   host.projects.conversationProfileBy(conversationProfile)
-  let conversationProfiles = JSON.stringify(host.projects.list().map((p) => p.conversationProfile))
-  const offConversationProfiles = settings.onChange(() => {
-    const now = JSON.stringify(host.projects.list().map((p) => conversationProfile(p)))
-    if (now === conversationProfiles) return
-    conversationProfiles = now
-    host.projects.touch()
-  })
+  // Worked out again as what it reads changes: the user's settings, the profile sources (sourcesChanged), the profiles a
+  // folder has as they're listed (profile.list: a `lead` made on disk), and as a thread starts (threads.ts).
+  const offConversationProfiles = settings.onChange(() => { host.projects.recheck() })
 
   /** The profile a new thread in `dir` starts with where it names none: refused, saying so, when that one's gone. */
   async function defaultRefFor(dir: string): Promise<ProfileRef | undefined> {
@@ -304,6 +300,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const dir = folderOf(cwd)
       const roots = profileSources.roots()
       const shadows = shadowing(roots)
+      host.projects.recheck()
       return Promise.all((user ? allUserProfiles(roots) : listProfiles(dir, roots)).map(async (ref) => {
         const loaded = profiles.get(ref.dir)
         const description = loaded?.spec.description
@@ -346,6 +343,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   const sourcesChanged = () => {
     settings.invalidate()
     changed()
+    host.projects.recheck()
     void declareSettings()
     // Their extensions come and go with them.
     void later.installed().sync()

@@ -269,7 +269,9 @@ import type { ExtensionAbout } from './app.ts'
  * 5.74: a project's conversation is the core's: `Project.conversations` (each machine's, a thread's id by the machine's
  * daemon id) and `Project.conversationProfile` (the profile one starts on there), `project.update`'s `conversation`;
  * the daemon half's `waiting(count)`, summed into a thread's `facts.waiting` (`WAITING_FACT`: what waits on the user
- * there besides its own status), and `threads.rename(id, title)`.
+ * there besides its own status), and `threads.rename(id, title)` (not over a title the user gave: it answers false); a
+ * notice's and a message's `failed` (`ThreadNotice.failed`, `threads.send`'s `failed`; `Note.failed`,
+ * `MessageData.failed`): a failure, never routine.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

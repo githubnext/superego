@@ -90,13 +90,17 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/
 const newId = () => randomBytes(6).toString('hex')
 
 /**
- * Each machine's own settings, `from`'s taken where they're newer than `into`'s: a new object when any were, else
+ * Each machine's own settings, `from`'s taken where they're newer than `into`'s, or as new and naming a conversation
+ * `into`'s doesn't (an older daemon wrote it without, keeping when it last changed): a new object when any were, else
  * `into` itself.
  */
 function mergeMachineSettings(into: Record<string, MachineSettings> | undefined, from: Record<string, MachineSettings> | undefined): Record<string, MachineSettings> | undefined {
   let merged = into
   for (const [machine, theirs] of Object.entries(from ?? {})) {
-    if (theirs.updatedAt <= (into?.[machine]?.updatedAt ?? -1)) continue
+    const mine = into?.[machine]
+    const newer = theirs.updatedAt > (mine?.updatedAt ?? -1)
+    const named = theirs.updatedAt === mine?.updatedAt && Boolean(theirs.conversation) && !mine.conversation
+    if (!newer && !named) continue
     merged = { ...merged, [machine]: { settings: { ...theirs.settings }, ...(theirs.conversation ? { conversation: theirs.conversation } : {}), updatedAt: theirs.updatedAt } }
   }
   return merged
@@ -192,6 +196,22 @@ export class Projects {
   conversationProfileBy(resolve: (project: { paths: string[]; settings: Record<string, Json> }) => string | undefined) {
     this.#conversationProfile = resolve
     this.touch()
+  }
+
+  /**
+   * Work each project's conversation profile out again, as what it reads may have changed (the profiles on disk, their
+   * sources, the user's settings): listeners told only if one did. Whether one did.
+   */
+  recheck(): boolean {
+    const resolve = this.#conversationProfile
+    if (!resolve) return false
+    const stale = this.#records.some((record) => {
+      if (!this.#resolved.has(record.id)) return false
+      const repo = this.#repoOf(record)
+      return resolve({ paths: record.paths, settings: { ...repo?.file.settings, ...record.settings } }) !== this.#resolved.get(record.id)
+    })
+    if (stale) this.touch()
+    return stale
   }
 
   /** Tell listeners the projects changed as clients see them, though nothing kept here did (what a conversation profile is worked out from). */
@@ -670,8 +690,13 @@ export class Projects {
    * remote if this one has none. Then what the user said of it (`#adoptNewer`), if that's newer. Whether anything changed.
    */
   async #adopt(record: Stored, from: ProjectRecord): Promise<boolean> {
-    const merged = this.#merge(record, from)
-    return await this.#adoptNewer(record, from) || merged
+    // What a machine not upgraded yet still says of lead threads: moved to their conversations first, as on load, so
+    // its word is weighed as the conversation it is.
+    const theirs = structuredClone(from)
+    moveLeadThreads(theirs)
+    const merged = this.#merge(record, theirs)
+    const adopted = await this.#adoptNewer(record, theirs)
+    return moveLeadThreads(record) || adopted || merged
   }
 
   /** What's taken from another machine's record whichever is newer (see `#adopt`). Whether anything changed. */
