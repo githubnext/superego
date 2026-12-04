@@ -15,11 +15,11 @@ export let home: string
 // SUPEREGO_APP: no app here, so daemons run from this checkout's source, never from whatever app/out last built.
 const env = () => ({ ...process.env, SUPEREGO_HOME: home, SUPEREGO_APP: home, SUPEREGO_HEADLESS: '1', SUPEREGO_MODEL: 'faux', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', SUPEREGO_THREAD: '' })
 
-/** Run `superego` with `args`; resolves with stdout, rejects with stderr. */
+/** Run `superego` with `args`; resolves with stdout, rejects with stderr (and the error's `stdout`, what it printed). */
 export function superego(args: string[], input?: string, cwd?: string, extraEnv: Record<string, string> = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [CLI, ...args], { env: { ...env(), ...extraEnv }, timeout: 30_000, ...(cwd ? { cwd } : {}) }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr || error.message))
+      if (error) reject(Object.assign(new Error(stderr || error.message), { stdout }))
       else resolve(stdout)
     })
     if (input !== undefined) child.stdin!.end(input)

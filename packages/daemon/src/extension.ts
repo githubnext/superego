@@ -436,8 +436,9 @@ export type DaemonApi = {
    */
   readonly dir: string
   /**
-   * (API ^5.21) Its JSON state file, `name` in its folder (`dir`): `read()` once (`empty` when there's none), then
-   * `save(data)` whole, as often as it changes. Saved atomically, one save at a time, saves made meanwhile collapsing
+   * (API ^5.21) Its JSON state file, `name` in its folder (`dir`): `read()` what it holds (`empty` when there's none;
+   * read from disk once, then the last save that landed; a copy each time, so change it and `save` it), and `save(data)`
+   * whole, as often as it changes. Saved atomically, one save at a time, saves made meanwhile collapsing
    * into the newest. A file that doesn't read (or that `check` refuses) is kept aside as `<name>.bad-<time>` and never
    * written over (`bad` has its text); `trouble` is told what's wrong, for the user to see (a live value its Settings
    * section shows), and told again once it's right. Teardown waits for the last save, after the extension's cleanup.

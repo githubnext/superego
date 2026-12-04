@@ -2,8 +2,10 @@
 // file of it), as the daemon and the window load its files. Run by the command line, on this Superego's runtime (the
 // app's Electron as Node, or a checkout's Node):
 //
-//   <runtime> main.ts [--timeout <seconds>] <profile dir> [file or folder in it]
+//   <runtime> main.ts [--tsconfig <path>] [--timeout <seconds>] <profile dir> [file or folder in it]
 //
+// Its types are checked by --tsconfig (the command line always gives one: the profile's, or one made for it when it has
+// none), else by the profile's own tsconfig.json if it has one; with neither, they aren't.
 // The tests run in a worker process of their own (this file again, with --worker), which this one stops when a file
 // runs longer than the time limit (a loop that never ends: no test's own timeout fires through one), saying which test
 // it was in, and goes on with the files after it in another. Exits 0 when the types check and every test passes.
@@ -14,10 +16,10 @@ import { parseArgs } from 'node:util'
 import { hook, provide } from './hooks.ts'
 import type { Progress, Tally } from './run.ts'
 
-const { values, positionals } = parseArgs({ options: { timeout: { type: 'string' }, worker: { type: 'boolean' } }, allowPositionals: true })
+const { values, positionals } = parseArgs({ options: { tsconfig: { type: 'string' }, timeout: { type: 'string' }, worker: { type: 'boolean' } }, allowPositionals: true })
 const [given, target] = positionals
 if (!given) {
-  console.error('Usage: main.ts [--timeout <seconds>] <profile dir> [file or folder in it]')
+  console.error('Usage: main.ts [--tsconfig <path>] [--timeout <seconds>] <profile dir> [file or folder in it]')
   process.exit(2)
 }
 // By its real path, as Node names the modules in it.
@@ -48,11 +50,11 @@ function testFiles(at: string): string[] {
 }
 
 async function main(): Promise<number> {
-  const tsconfig = join(dir, 'tsconfig.json')
-  if (existsSync(tsconfig)) {
+  const tsconfig = values.tsconfig ? resolve(values.tsconfig) : join(dir, 'tsconfig.json')
+  if (values.tsconfig || existsSync(tsconfig)) {
     console.log(`Checking types in ${dir}…`)
     const { checkTypes } = await import('./check.ts')
-    const errors = await checkTypes(tsconfig)
+    const errors = await checkTypes(tsconfig, dir)
     if (errors) { console.log(`\n${errors} type error${errors === 1 ? '' : 's'}: no tests run`); return 1 }
   }
   const where = target ? resolve(dir, target) : dir

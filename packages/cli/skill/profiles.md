@@ -185,7 +185,8 @@ existing ones (all of this project's, the one named, or yours with `--user`), an
 
 The daemon doesn't load packages from `node_modules`. The `tsconfig.json` counts toward a project profile's allowance
 (so `profile types` allows again one that was allowed); `node_modules` and `.gitignore` don't. `superego extension
-test` type-checks with the same tsconfig.
+test` type-checks with the same tsconfig, or, in a profile with none, with the same options for that run (nothing
+written in it).
 
 ## What 'superego' exports
 
@@ -247,8 +248,8 @@ An extension you want in every thread, whatever its profile, is installed rather
   UI is the app's, drawn for every thread that has it; another machine's asks to be allowed here first, as a profile's.
 - Like a bundled one it may register profile keys and views in any place.
 - Of two of one name, `~/.superego/user-extensions`' is used, then each source's in install order.
-- `superego extension test` in its folder runs its `*.test.ts` (typed by a `tsconfig.json` beside the folders, if
-  there is one): `testDaemon({ extensions: [half] })` sets its daemon half up as installed ones are.
+- `superego extension test` in its folder runs its `*.test.ts` (typed by a `tsconfig.json` beside the folders, or
+  the profile's options when there's none): `testDaemon({ extensions: [half] })` sets its daemon half up as installed ones are.
 - A new one is set up as a thread's next turn starts. An edited or removed one is loaded again then once no thread is
   mid-run (one may be using it), or at once with `superego extension reload`. What went wrong shows in
   `superego extensions`.

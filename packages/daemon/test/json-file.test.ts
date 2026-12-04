@@ -76,3 +76,41 @@ it('says a failed save, and clears it once one lands; refuses saves once closed,
   expect(JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')).items).toEqual(['last'])
   await expect(file.save(EMPTY)).rejects.toThrow(/torn down/)
 })
+
+it('reads what the last save landed, not what the file held as it opened', async () => {
+  await writeFile(join(dir, 'state.json'), '{"version":1,"items":["a"]}')
+  const file = open()
+  const first = await file.read()
+  expect(first).toEqual({ version: 1, items: ['a'] })
+  await file.save({ version: 1, items: [...first.items, 'b'] })
+  expect(await file.read()).toEqual({ version: 1, items: ['a', 'b'] })
+  // Cleared: read says so, not the old items.
+  await file.save(() => EMPTY)
+  expect(await file.read()).toEqual(EMPTY)
+})
+
+it('hands out copies: changing what read gave, or what was saved, changes nothing kept', async () => {
+  const file = open()
+  const read = await file.read()
+  read.items.push('changed, never saved')
+  expect(await file.read()).toEqual(EMPTY)
+  // Nor is `empty` itself changed.
+  expect(EMPTY).toEqual({ version: 1, items: [] })
+  const saved: State = { version: 1, items: ['saved'] }
+  await file.save(saved)
+  saved.items.push('after the save')
+  const again = await file.read()
+  expect(again).toEqual({ version: 1, items: ['saved'] })
+  expect(again).not.toBe(await file.read())
+})
+
+it('reads the last committed state after a save that failed', async () => {
+  const file = open()
+  await file.save({ version: 1, items: ['committed'] })
+  await rm(join(dir, 'state.json'))
+  await mkdir(join(dir, 'state.json'))
+  const read = await file.read()
+  read.items.push('lost')
+  await expect(file.save(read)).rejects.toThrow()
+  expect(await file.read()).toEqual({ version: 1, items: ['committed'] })
+})

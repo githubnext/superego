@@ -18,7 +18,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `settings.register({ id: 'x', settings })`, `settings.get`, `settings.snapshot`, `settings.onChange` | machine settings of its own (`x.…`); read any. Plain ones go on the half as `settings: [section]` (API ^5.45): shown before its profile loads ([Declared settings](daemon.md#declared-settings)); `type: 'profile'` picks a profile |
 | `secrets.get('x.token')`, `secrets.onChange('x.token', fn)` | a `type: 'secret'` setting the user sets; clients see only set or not ([Secrets](daemon.md#secrets)) |
 | `dir` | its folder, `<dataDir>/extensions/x` (0700): JSON, `node:sqlite`, a cache; kept through teardown |
-| `jsonFile(name, { empty, check?, trouble })` | (API ^5.21) a JSON state file in `dir`: `read()` once, `save(data)` whole; atomic, one save at a time, a bad one kept aside, never written over ([State files](daemon.md#a-state-file)) |
+| `jsonFile(name, { empty, check?, trouble })` | (API ^5.21) a JSON state file in `dir`: `read()` a copy of what it holds (as last saved), `save(data)` whole; atomic, one save at a time, a bad one kept aside, never written over ([State files](daemon.md#a-state-file)) |
 | `dispatch(id, params)`, `actions(exposure)` | run any action on the machine as this extension; list them |
 | `call(id, params)` | another extension's method on this machine (`skills.list`) |
 | `thread({ starting, abandoned, started, turnStart, turnEnd, stopped, blocked, archiving, archived, unarchiving, unarchiveAbandoned, unarchived })` | a thread's life ([A thread's life](lifecycle.md#a-threads-life)): move it, refuse to archive it, clean up after it, hear its runs |

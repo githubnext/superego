@@ -24,11 +24,14 @@ export function compiler(): string {
   return exe
 }
 
-/** Check the project `tsconfig` names; resolves to how many errors it found (one when the compiler fails some other way). */
-export async function checkTypes(tsconfig: string): Promise<number> {
+/**
+ * Check the project `tsconfig` names, its files named from `cwd` (the profile's folder, where the tsconfig may not be);
+ * resolves to how many errors it found (one when the compiler fails some other way).
+ */
+export async function checkTypes(tsconfig: string, cwd = dirname(tsconfig)): Promise<number> {
   const args = ['-p', tsconfig, '--noEmit', '--pretty', process.stdout.isTTY && !process.env.NO_COLOR ? 'true' : 'false']
   const { code, output } = await new Promise<{ code: number | null; output: string }>((done, fail) => {
-    const child = spawn(compiler(), args, { cwd: dirname(tsconfig), stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(compiler(), args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
     let output = ''
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => { output += chunk })
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => { output += chunk })
