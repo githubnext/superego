@@ -114,7 +114,7 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
     },
     { role: 'editMenu' },
     // View, as Electron's own but for Actual Size, which takes no key: ⌘0 (Ctrl+0) is the window's, Superego's
-    // conversation (`superego.open`), and the menu's would take it first.
+    // conversation (`superego-agent.open`), and the menu's would take it first.
     {
       label: 'View',
       submenu: [

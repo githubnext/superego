@@ -78,3 +78,16 @@ it("moves the Projects sidebar's state to the core sidebar's keys once, leaving 
   expect(readLocalState('sidebar.focus', null)).toBe('tuna')
   expect(Object.keys({ ...localStorage }).filter((key) => key.includes('projects-sidebar'))).toEqual([])
 })
+
+it("moves a renamed extension's stores to its new name once, as its daemon moves its settings", async () => {
+  localStorage.setItem('superego.ego.machine', '"box"')
+  localStorage.setItem('superego.window.a.ego.mode', '"do"')
+  localStorage.setItem('superego.studio.zoom', '2')
+  localStorage.setItem('superego.canvas.zoom', '3')
+  const { readLocalState } = await load('?window=a')
+  expect(readLocalState('superego-agent.machine', 'local', { shared: true })).toBe('box')
+  expect(readLocalState('superego-agent.mode', 'ask')).toBe('do')
+  // What the new name has already wins.
+  expect(readLocalState('canvas.zoom', 1, { shared: true })).toBe(3)
+  expect(Object.keys({ ...localStorage }).filter((key) => /\.(ego|studio)\./.test(key))).toEqual([])
+})

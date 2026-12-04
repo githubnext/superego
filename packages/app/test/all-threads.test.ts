@@ -3,7 +3,7 @@
 // where it lives (its project and "lane", a folder, or nothing; never "Superego") and how long ago; searching titles,
 // projects and folders; ⌃P listing the projects in the sidebar's order; ⌥A bringing in the archived; ⏎ opening one and
 // ⌘⏎ opening it beside the one shown.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
 import { dayOf, folderOf } from '../src/renderer/AllThreads.tsx'
@@ -33,7 +33,7 @@ const threads = (): ThreadInfo[] => [
   outside('mail', 'Mail', '/home/me', { activeAt: minutes(30), createdAt: minutes(400) }),
   inside('old', 'Fix the date parsing', { activeAt: now - 26 * 60 * 60_000, createdAt: now - 30 * 60 * 60_000 }),
 ]
-const mount = async () => {
+const mount = async (methods: Record<string, (params: any) => unknown> = {}) => {
   const m = fakeMachine({
     threads: threads(), features: [...FEATURES],
     values: { projects: [ledger] as never },
@@ -41,6 +41,7 @@ const mount = async () => {
       'thread.watch': () => new Promise(() => {}),
       'pane.open': () => null,
       'profile.ui': () => ({ hash: 'none', entries: [] }),
+      ...methods,
     },
     archived: [inside('gone', 'Retired idea', { archived: true, activeAt: minutes(60) })],
   })
@@ -112,4 +113,19 @@ it('opens a thread on ⏎, and beside the one shown on ⌘⏎', async () => {
   await ui!.until(() => lines()[0]?.startsWith('Deploy') === true, 'found again')
   await ui!.key('enter')
   await ui!.until(() => $('.app__titlebar')?.textContent?.includes('Deploy to GitHub Pages') === true, 'shown')
+})
+
+it('says in the window what failed once it closed: opening a thread beside the one shown', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  await mount({ 'pane.open': () => { throw new Error('No room beside it') } })
+  await ui!.press('mod+l')
+  await ui!.until(() => lines().length === 7, 'All threads')
+  await ui!.type(field, 'deploy')
+  await ui!.until(() => lines()[0]?.startsWith('Deploy') === true, 'found')
+  await ui!.key('mod+enter')
+  await ui!.until(() => !$('.all-threads') && Boolean($('.superego-dialog')?.textContent?.includes('No room beside it')), 'the failure said')
+  expect($('.superego-dialog')?.textContent).toContain('All threads')
+  expect($('.superego-dialog')?.textContent).toContain('Couldn’t open Deploy to GitHub Pages: No room beside it')
+  expect(error).toHaveBeenCalledWith('All threads: Couldn’t open Deploy to GitHub Pages', expect.any(Error))
+  error.mockRestore()
 })

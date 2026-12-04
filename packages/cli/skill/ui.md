@@ -189,7 +189,9 @@ export default defineUiExtension({ name: 'busy', setup: (superego) => superego.s
 (API ^5.62) ⌃T and Esc in the sidebar are the window's (the `focus.sidebar` action): ⌃T puts the keyboard on its
 selected row, and ⌃T or Esc there gives it back to the prompt. A window action's context has `focusSidebar()` (API
 ^5.73: no id, there's one sidebar) and `leaveSidebar()`; `projectsShown()` and `openProject(id)` (^5.73) for the
-projects it lists.
+projects it lists, and `projectShown()` (^5.75) for the one it lists the shown thread under (a lane is its
+conversation's project's). Its `sidebar`, `lastThread` and `fold()` are gone in 5.75: reading one throws, saying what to
+do instead.
 
 ### Code blocks
 

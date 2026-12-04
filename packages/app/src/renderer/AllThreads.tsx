@@ -21,6 +21,7 @@ import { focusColumn } from './focus.ts'
 import { fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
 import { Chip, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
 import { ago, homely, isLane, keyOf, type ProjectRow, type Source } from './sidebar/model.ts'
+import { sayFailure } from './sidebar/state.ts'
 
 type Kind = 'project' | 'thread' | 'pane'
 
@@ -147,7 +148,6 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
   const [only, setOnly] = useState<Kind>()
   const [withArchived, setWithArchived] = useState(archivedAtFirst)
   const [archived, setArchived] = useState<ArchivedThreads>()
-  const [problem, setProblem] = useState<string>()
   const dispatch = registry.router.dispatch
   const claimed = useClaimedKeys()
   const filters = useMemo(() => allThreadsFilters(claimed), [claimed])
@@ -162,12 +162,12 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
   const rows = useMemo(() => {
     const now = Date.now()
     const machineOf = (id: string) => machines.find((m) => m.id === id)
-    const failed = (doing: string) => (error: unknown) => {
-      console.error(`All threads: ${doing}`, error)
-      setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
+    // Picked: it closes, and goes there; a thread beside the one shown, as a thread pane in it (⌘⏎). Closed, it can't
+    // say what failed: the window does (`sayFailure`).
+    const go = (doing: string, fn: () => Promise<unknown> | void) => {
+      onClose()
+      void Promise.resolve().then(fn).catch((error: unknown) => sayFailure('All threads', doing, error))
     }
-    // Picked: it closes, and goes there; a thread beside the one shown, as a thread pane in it (⌘⏎).
-    const go = (fn: () => Promise<unknown> | void) => () => { onClose(); void Promise.resolve(fn()).catch(failed('Going there')) }
     const show = (machine: string, thread: string, beside: boolean) => {
       const params = beside && selection && !(selection.machine === machine && selection.thread === thread)
         ? threadPaneParams(machines, selection.machine, machine, thread) : undefined
@@ -188,14 +188,14 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
       day: isArchived ? 'Archived' : dayOf(thread.activeAt, now),
       unread: !isArchived && unread(thread), ...(isArchived ? { archived: true } : {}),
       path: `${placeWords(place)} ${thread.title}`, current: selection?.machine === machine && selection.thread === thread.id && !thread.pane,
-      go: (beside) => go(() => show(machine, thread.id, beside))(),
+      go: (beside) => go(`Couldn’t open ${thread.title}`, () => show(machine, thread.id, beside)),
     }))
     const projectRows = model.all.map((project): Row => {
       const on = (project.machines.find((m) => m.online) ?? project.machines[0])?.id ?? 'local'
       return {
         key: `project:${project.id}`, kind: 'project', title: project.name, glyph: <ProjectIcon machine={on} project={project} size={14} />,
         path: project.name, current: false, when: ago(project.activeAt, now),
-        go: () => go(() => openProject(project))(),
+        go: () => go(`Couldn’t open ${project.name}`, () => openProject(project)),
       }
     })
     const paneRows = listed.flatMap(({ machine, thread, place }) => {
@@ -205,11 +205,11 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
       return shownPanes(registry, at).map((pane): Row => ({
         key: `${machine}/${thread.id}/${pane.id}`, kind: 'pane', title: paneTitle(registry, pane, at), detail: <span className="all-threads__where"><span className="all-threads__place">{thread.title}</span></span>,
         path: `${placeWords(place)} ${thread.title} ${paneTitle(registry, pane, at)}`, current: selection?.machine === machine && selection.thread === thread.id && thread.pane === pane.id,
-        go: () => go(async () => {
+        go: () => go(`Couldn’t show ${paneTitle(registry, pane, at)}`, async () => {
           await dispatch('thread.select', { machine, thread: thread.id }, { source: 'all threads' })
           await dispatch('pane.focus', { thread: thread.id, pane: pane.id }, { machine, source: 'all threads' })
           focusColumn(pane.id)
-        })(),
+        }),
       }))
     })
     return { threads: threadRows, projects: projectRows, panes: paneRows }
@@ -267,7 +267,6 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
         aria-activedescendant={shown[active] ? optionId(active) : undefined}
         placeholder={only === 'project' ? 'Projects' : only === 'pane' ? 'Panes' : only === 'thread' ? 'Threads' : 'All threads: search titles, projects, folders'}
         onChange={(e) => setQuery(e.target.value)} />
-      {problem && <div className="navigator__failed superego-selectable" role="alert">{problem}</div>}
       <ul className="palette__list" role="listbox" id={listId} aria-label="All threads" ref={list}>
         {shown.map((row, index) => (
           <Fragment key={row.key}>

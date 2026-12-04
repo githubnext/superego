@@ -281,6 +281,11 @@ import type { ExtensionAbout } from './app.ts'
  * core's `superego.open` is gone. A pane kind's `conversation`: opened beside a project's conversation as its row opens
  * it (Lead's board), the core knowing no profile's panes. `thread.start`'s and a draft's `conversation`: the window's
  * empty conversation of a project, the only start that makes a thread the project's conversation (⌘N's doesn't).
+ * The Threads list's leftovers went: `useProjects()` gives `projects` and `pins` (its `sidebar`, `lastThread` and
+ * `hold` are gone), a window action's context lost `sidebar`, `lastThread` and `fold()` and has `projectShown()` (the
+ * project the sidebar lists the shown thread under), and `superego/unstable` lost `useFold`, `fold`, `shownRows`,
+ * `NarrowedFooter`, `showProject`, `SORT`, `sortOf` and `GROUP_BY_NAME`: each refuses with the word as it's read,
+ * called or imported ("useFold is gone in 5.75: the sidebar folds its own projects").
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
@@ -293,6 +298,13 @@ export type ExtensionManifest = Pick<ExtensionAbout, 'name' | 'version' | 'api' 
 
 /** The version an extension counts as when it says none (a profile's may not). */
 export const UNVERSIONED = '0.0.0'
+
+/**
+ * Bundled extensions that were renamed, old name → new: Studio is Canvas, and Ego the Superego agent, from 5.75. What
+ * was kept under the old name moves to the new: a machine's as its daemon starts (the daemon's renamed.ts), a window's
+ * own state as it loads (the app's local-state.ts).
+ */
+export const RENAMED_EXTENSIONS: Readonly<Record<string, string>> = { studio: 'canvas', ego: 'superego-agent' }
 
 type Triple = [number, number, number]
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/

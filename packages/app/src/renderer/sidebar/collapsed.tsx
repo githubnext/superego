@@ -23,6 +23,7 @@ import { ThreadCard } from './card.tsx'
 import { keyOf, rowWord, under, type At, type Picked, type ProjectRow } from './model.ts'
 import { Mark, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
+import { sayFailure } from './state.ts'
 import './collapsed.css'
 
 /** How many threads a group shows before "+3". */
@@ -75,7 +76,7 @@ function Group({ row }: { row: ProjectRow }) {
   const { shown: threads, more } = shownThreads(groupThreads(row, selection), selection)
   const lit = Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
   const badge = badgeOf(row.lead, shown)
-  const failed = (error: unknown) => console.error(`The collapsed sidebar: opening ${row.name}`, error)
+  const failed = (error: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}`, error)
   return (
     <div className={`psb-col__group ${row.open ? 'is-open' : ''} ${row.idle && !row.pinned ? 'is-idle' : ''}`} data-project={row.id}>
       <Tooltip content={word.text ? `${row.name} · ${word.text}` : row.name}>
@@ -133,7 +134,7 @@ function Foot({ outside }: { outside: readonly At[] }) {
   const settingsKeys = useShortcut('app.settings')
   const { shown, more } = shownThreads(outside, selection)
   const lit = !settings.open && isSuperego(thread)
-  const open = () => void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch((error: unknown) => console.error(`The collapsed sidebar: opening ${app.name}`, error))
+  const open = () => void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch((error: unknown) => sayFailure(app.name, `Couldn’t open ${app.name}`, error))
   return (
     <div className="psb-col__foot">
       {agent && (

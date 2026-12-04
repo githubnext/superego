@@ -22,6 +22,7 @@ import { openSetup } from './Setup.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { NARROW } from './media.ts'
 import { reveal } from './reveal.ts'
+import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 
 /** What a window action gets besides its parameters. */
 export type WindowContext = {
@@ -69,6 +70,9 @@ export type WindowContext = {
   appSetting<T extends Json>(key: string): T | undefined
   dispatch: Dispatch
 }
+
+/** A window action's context, what went from it before 5.75 (`sidebar`, `lastThread`, `fold`) refusing with a word (gone.ts). */
+const contextOf = (context: WindowContext) => withGone(context, GONE_FROM_CONTEXT, 'context')
 
 /**
  * Run an action by id, wherever it runs: a window action here; an app action in the main process; a machine action on
@@ -163,9 +167,9 @@ export function createWindowRouter() {
       const when = conditions.get(id)
       if (!when) return true
       if (!context) return false
-      try { return when(over ? { ...context, ...over } : context) } catch (error) { console.error(`${id}: when failed`, error); return false }
+      try { return when(over ? contextOf({ ...context, ...over }) : context) } catch (error) { console.error(`${id}: when failed`, error); return false }
     },
-    setContext(next: Omit<WindowContext, 'dispatch'>) { context = { ...next, dispatch } },
+    setContext(next: Omit<WindowContext, 'dispatch'>) { context = contextOf({ ...next, dispatch }) },
     /** Fetch what `target` offers (`APP`, or a connected machine's id). */
     async load(target: string) {
       const what = 'Fetching its actions'

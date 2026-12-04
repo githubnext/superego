@@ -1,7 +1,7 @@
 // The app's own settings, declared once for the desktop and a browser (shared/app-settings.ts).
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
-import { DIFF_WRAP, HIDE_DOCK, KEYMAP, MENU_BAR, registerAppSettings, retiredAppSettings, TEXT_SIZE } from '../src/shared/app-settings.ts'
+import { DIFF_WRAP, HIDE_DOCK, KEYMAP, MENU_BAR, registerAppSettings, RETIRED_SETTINGS, retiredAppSettings, TEXT_SIZE } from '../src/shared/app-settings.ts'
 
 const keys = async (settings: SettingsRegistry) => (await settings.snapshot()).sections.flatMap((s) => s.settings.map((setting) => setting.key))
 
@@ -39,4 +39,16 @@ it("takes the retired settings out once, the Projects sidebar's pins copied to t
   await settings.close()
   expect(store.load()).toEqual({ [TEXT_SIZE]: 'lg', 'projects.pins': ['site'] })
   expect(settings.get(TEXT_SIZE)).toBe('lg')
+})
+
+it("says why the retired settings couldn't be taken out, for the windows to show", async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const store = new MemorySettingsStore({ 'app.rail': ['ego'] })
+  store.save = () => Promise.reject(new Error('disk full'))
+  const settings = new SettingsRegistry(store)
+  registerAppSettings(settings)
+  await vi.waitFor(() => expect(error).toHaveBeenCalled())
+  const section = (await settings.snapshot()).sections.find((s) => s.id === RETIRED_SETTINGS)
+  expect(section?.data).toEqual({ problem: 'disk full' })
+  error.mockRestore()
 })

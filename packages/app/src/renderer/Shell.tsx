@@ -127,7 +127,7 @@ export function Shell() {
     showLog: () => setLog(true),
     toggleInspect,
     // With the panes it shows (not those of an extension it goes without), as the window has it.
-    // The selected one too while it's not among them (Ego's, hidden; an archived one).
+    // The selected one too while it's not among them (the Superego agent's, hidden; an archived one).
     threadOf: (s) => {
       const found = allThreads[s.machine]?.find((x) => x.id === s.thread) ?? (s.machine === selection?.machine && s.thread === selection.thread ? thread : undefined)
       return found?.panes ? { ...found, panes: shownPanes(registry, { machine: s.machine, thread: found }) } : found

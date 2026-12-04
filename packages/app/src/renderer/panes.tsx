@@ -65,7 +65,7 @@ export const SwipeEdgeRef = createContext<((row: HTMLElement | null) => void) | 
 /**
  * How far each thread's row was scrolled when last seen, by `machine/thread`, kept in this window, and what it showed
  * then (`view`: the focused column, the panes, whether the thread was kept in view). The row is drawn afresh each time
- * the thread shows (back from Settings, from Ego's thread, from another thread): it comes back scrolled as it was left.
+ * the thread shows (back from Settings, from the Superego agent's thread, from another thread): it comes back scrolled as it was left.
  */
 const rowScrolls = new Map<string, { left: number; view: string }>()
 

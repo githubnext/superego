@@ -5,12 +5,12 @@
 // old one (`without`, `load`) isn't rewritten: it's the profile's to say the new name (the changelog's upgrade note).
 import { rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Json } from '@superego/protocol'
+import { RENAMED_EXTENSIONS, type Json } from '@superego/protocol'
 import type { SecretStore, SettingsStore } from '@superego/settings'
 import type { ThreadMeta } from './host.ts'
 
-/** Old name → new: Studio is Canvas, and Ego the Superego agent, from 5.75. */
-export const RENAMED: Readonly<Record<string, string>> = { studio: 'canvas', ego: 'superego-agent' }
+/** Old name → new (the protocol's, which the window knows too). */
+export const RENAMED = RENAMED_EXTENSIONS
 
 /** A setting's or a secret's key under the new name, or undefined when it isn't a renamed extension's. */
 export function renamedKey(key: string, renamed: Readonly<Record<string, string>> = RENAMED): string | undefined {

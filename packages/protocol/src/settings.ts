@@ -34,7 +34,7 @@ export type SettingType =
   | { type: 'layout' }
   /** Threads pinned to the top of the sidebar, in their order: each by its machine and id (`[{ machine, thread }]`). */
   | { type: 'pins' }
-  /** Ids, in their order (`["ego.button", "threads.list"]`): the rail's buttons, say. */
+  /** Ids, in their order (`["site", "tuna"]`): the projects pinned, say. */
   | { type: 'ids' }
   /** Models, in their order, each as `provider/model` (`["anthropic/claude-opus-5-5"]`). */
   | { type: 'models' }

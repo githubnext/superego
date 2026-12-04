@@ -1,5 +1,5 @@
 // The sidebar's own state, the core's: the order of its projects (the ··· menu), the conversation last opened in each
-// project, what's folded and the project this window is focused on, and what went wrong away from it. (What the
+// project, what's folded and the project this window is focused on, and what went wrong where nothing else can say it. (What the
 // Projects sidebar kept, as an extension, is moved to these keys once: local-state.ts.)
 import { obj, opt, str } from '@superego/protocol'
 import { defineWindowAction } from '../actions.tsx'
@@ -19,8 +19,12 @@ export let recentStore: Store<Record<string, Picked>>
 export let foldStore: Store<string[]>
 /** The project this window is focused on (its id), as the window was left. */
 export let focusStore: Store<string | null>
-/** What went wrong away from the sidebar (opening a project's conversation as New project made it): said in the window. */
-export let failure: Store<string | null>
+/**
+ * What went wrong where nothing is left to say it (a project's conversation opened as New project made it, a thread
+ * opened from All threads as it closed, a rename in the title bar): said in the window, under `title`, until dismissed.
+ */
+export type Failure = { title: string; text: string }
+export let failure: Store<Failure | null>
 
 /** The stores, read afresh from what's kept: as the window's registry is made (`registerSidebar`). */
 export function readSidebarState() {
@@ -28,7 +32,13 @@ export function readSidebarState() {
   recentStore = kept<Record<string, Picked>>('sidebar.recent', {}, true)
   foldStore = kept<string[]>('sidebar.folds', [], false)
   focusStore = kept<string | null>('sidebar.focus', null, false)
-  failure = createStore<string | null>('sidebar.failure', null)
+  failure = createStore<Failure | null>('sidebar.failure', null)
+}
+
+/** Say in the window (and on the console) that `doing` failed ("Couldn’t open Ledger"), under `title`. */
+export function sayFailure(title: string, doing: string, error: unknown) {
+  console.error(`${title}: ${doing}`, error)
+  failure.set({ title, text: `${doing}: ${error instanceof Error ? error.message : String(error)}` })
 }
 
 /** Focus this window's sidebar on a project (by id), or leave it (null). */

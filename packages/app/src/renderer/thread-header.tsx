@@ -23,6 +23,7 @@ import { Contained } from './contained.tsx'
 import { OverflowBox, OverflowRow, PRIORITY, ShownText, useOverflow } from './overflow.tsx'
 import type { ViewProps } from './extension-api.ts'
 import type { Registry } from './registry.tsx'
+import { sayFailure } from './sidebar/state.ts'
 
 /**
  * Where you are, in the window's title bar: the thread's project (and machine, where it isn't this one), then its mark,
@@ -114,7 +115,8 @@ export function TitleField({ machine, thread, className = 'titlebar__field', sou
     done.current = true
     stopRename()
     const next = title?.trim()
-    if (next && next !== thread.title) void dispatch('thread.rename', { thread: thread.id, title: next }, { machine: machine.id, source }).catch((error) => console.error(error))
+    // The field's gone by the time it answers: the window says what failed.
+    if (next && next !== thread.title) void dispatch('thread.rename', { thread: thread.id, title: next }, { machine: machine.id, source }).catch((error: unknown) => sayFailure('Rename', `Couldn’t rename ${thread.title} to ${next}`, error))
   }
   return (
     <input className={className} aria-label="Thread title" defaultValue={thread.title} autoFocus spellCheck={false}

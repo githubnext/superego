@@ -10,7 +10,7 @@ it('puts the app’s sections on their tabs: Appearance and Hotkeys their own, t
   registerAppSettings(settings, { desktop: { app: { id: 'superego', name: 'Superego' }, mac: true } })
   settings.register({ id: 'orders', title: 'Orders', settings: [] })
   const tabs = Object.fromEntries((await settings.snapshot()).sections.map((s) => [s.id, sectionTab(s)]))
-  expect(tabs).toEqual({ appearance: 'appearance', hotkeys: 'hotkeys', notifications: 'general', 'menu-bar': 'general', orders: 'general' })
+  expect(tabs).toEqual({ appearance: 'appearance', hotkeys: 'hotkeys', notifications: 'general', 'menu-bar': 'general', retired: 'general', orders: 'general' })
   expect(sectionTab({ tab: 'nowhere' as never })).toBe('general')
 })
 

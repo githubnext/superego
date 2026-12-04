@@ -59,7 +59,7 @@ import {
   under, usedFolders, wordOf, type At, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type Word,
 } from './model.ts'
-import { failure, focusStore, foldStore, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
+import { failure, focusStore, sayFailure, foldStore, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
 import { Foot } from './foot.tsx'
 import { ThreadCard } from './card.tsx'
 import { swipedJustNow, useCoarse, useRowSwipe } from './swipe.tsx'
@@ -68,7 +68,7 @@ import './styles.css'
 /**
  * The sidebar's own registrations, the core's: the project focus action; the conversation last opened in each project,
  * as one is shown from anywhere (a row, ⌘L, a link); New project landing in the project's empty conversation; and a
- * failure away from the sidebar, said in the window.
+ * failure where nothing else can say it, said in the window (`sayFailure`).
  */
 export function registerSidebar(core: UiApi) {
   readSidebarState()
@@ -90,20 +90,17 @@ export function registerSidebar(core: UiApi) {
     if (daemon && conversationOn(project, daemon)) return
     const draft = leadDraft(machine, project, otherLeads(project, machine, core.window.machines, core.window.threads))
     if (!draft) return
-    void core.dispatch('thread.draft', draft).catch((error: unknown) => {
-      console.error(`The sidebar: opening ${project.name}'s conversation failed`, error)
-      failure.set(`Couldn’t open ${project.name}’s conversation: ${error instanceof Error ? error.message : String(error)}`)
-    })
+    void core.dispatch('thread.draft', draft).catch((error: unknown) => sayFailure('Projects', `Couldn’t open ${project.name}’s conversation`, error))
   })
   core.slot('overlay', Failure)
 }
 
-/** A failure away from the sidebar, said in the window until it's dismissed. */
+/** A failure where nothing else can say it (`sayFailure`), said in the window until it's dismissed. */
 function Failure() {
   const said = failure.use()
   const close = () => failure.set(null)
   if (!said) return null
-  return <Dialog title="Projects" size="small" onClose={close} footer={<Button variant="primary" onClick={close}>OK</Button>}><span className="superego-selectable">{said}</span></Dialog>
+  return <Dialog title={said.title} size="small" onClose={close} footer={<Button variant="primary" onClick={close}>OK</Button>}><span className="superego-selectable">{said.text}</span></Dialog>
 }
 
 /** The leads a project has on machines other than one, for its lead conversation's line (`otherLeads`). */

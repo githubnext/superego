@@ -6,6 +6,7 @@
 // the window's address, which a reload keeps): which thread it shows, its sidebar, shown or hidden. State
 // every window agrees on (a draft, a notice dismissed) is `shared`. The web app has one window: its state is all one.
 import { useCallback, useState, useSyncExternalStore } from 'react'
+import { RENAMED_EXTENSIONS } from '@superego/protocol'
 
 const PREFIX = 'superego.'
 
@@ -49,6 +50,15 @@ const MOVED: Record<string, string> = {
   'projects-sidebar.sort': 'sidebar.sort', 'projects-sidebar.recent': 'sidebar.recent',
   'projects-sidebar.folded': 'sidebar.folds', 'projects-sidebar.focus': 'sidebar.focus',
 }
+/**
+ * Where `own` is kept now: `MOVED`'s, or a renamed extension's stores (`<old>.<key>`, `superego.store`) under its new
+ * name (`ego.machine` → `superego-agent.machine`), as its daemon moves what a machine kept.
+ */
+export function movedKey(own: string): string | undefined {
+  if (MOVED[own]) return MOVED[own]
+  for (const [old, now] of Object.entries(RENAMED_EXTENSIONS)) if (own.startsWith(`${old}.`)) return `${now}.${own.slice(old.length + 1)}`
+  return undefined
+}
 if (typeof localStorage !== 'undefined') {
   const retired: string[] = []
   const moved: [string, string][] = []
@@ -58,7 +68,7 @@ if (typeof localStorage !== 'undefined') {
     const own = key.startsWith(`${PREFIX}window.`) ? key.slice(`${PREFIX}window.`.length).split('.').slice(1).join('.') : key.slice(PREFIX.length)
     if (own === 'sections') shownFromSections(key)
     if (RETIRED.includes(own)) retired.push(key)
-    const to = MOVED[own]
+    const to = movedKey(own)
     if (to) moved.push([key, `${key.slice(0, -own.length)}${to}`])
   }
   for (const key of retired) localStorage.removeItem(key)

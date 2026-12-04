@@ -32,7 +32,11 @@ Extensions (a profile's own UI's, on the profile's row in Settings → Profiles)
 })`), or a button in the sidebar's head (`sidebar.heading`). (API ^5.75) What went refuses with a word on what to do
 instead, said on that row too: `superego.space` throws "superego.space is gone in 5.73: make it a pane"; `RailButton`,
 `useRailShortcut`, `useSpaceTitle`, `useSpace` and `useProjectSpaces` are stubs that do so, so a profile's UI importing
-them still loads; a view's gone fields are left out, said; and a UI that fails to load or set up says why there.
+them still loads; a view's gone fields are left out, said; and a UI that fails to load or set up says why there. The
+Threads list's leftovers went in 5.75 the same way: `useProjects()`' `lastThread`, `hold` and `sidebar`, a window
+action's context's `sidebar`, `lastThread` and `fold()`, and `superego/unstable`'s `useFold`, `fold`, `shownRows`,
+`NarrowedFooter`, `showProject`, `SORT`, `sortOf` and `GROUP_BY_NAME` throw as they're read or called ("useFold is gone
+in 5.75: the sidebar folds its own projects").
 
 **Where a view ends up:** the user's choice beats the view's, and on a phone the phone's layer beats the wide one. On
 a phone: the layout's `narrow`, else its `place` (hidden is hidden everywhere; a place a phone lacks, the title bar,
@@ -254,7 +258,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
 | `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too (^5.59: across reloads, their leads in `useAllThreads()`) |
-| `useProjects()` | `{ projects, lastThread, hold }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
+| `useProjects()` | `{ projects, pins }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `pins`: the threads pinned, `{ machine, thread }` each. (^5.75) `lastThread`, `hold` and `sidebar` are gone: reading one throws, saying what to do instead |
 | `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
 | `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |

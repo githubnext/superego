@@ -23,6 +23,7 @@ import { TIGHT, useMedia } from './media.ts'
 import { GENERAL } from './settings/tabs.ts'
 import { pruneWebViews } from './kept-web-views.ts'
 import { asHeard, heardNow, readHeard, rememberHeard, type Heard } from './heard.ts'
+import { GONE_FROM_PROJECTS, withGone } from './gone.ts'
 
 /** The thread the window shows: its machine's id and its own. */
 export type Selection = { machine: string; thread: string }
@@ -89,7 +90,7 @@ type ShellState = {
   showSidebar(to?: SidebarShown): void
   /** The selected thread when it's archived (the machine's list leaves those out): fetched once it's selected. */
   archived: ThreadInfo | undefined
-  /** The selected machine's threads that no list shows (extensions' own, like Ego's): shown when selected. */
+  /** The selected machine's threads that no list shows (extensions' own, like the Superego agent's): shown when selected. */
   hidden: ThreadInfo[] | undefined
   /** Every machine's, by machine id. */
   hiddenAll: Record<string, ThreadInfo[] | undefined>
@@ -142,7 +143,7 @@ export function useAllProjects({ offline = false }: { offline?: boolean } = {}):
   return useMemo(() => Object.fromEntries(machines.filter((m) => offline ? m.state !== 'disabled' : m.state === 'connected')
     .map((m) => [m.id, m.state === 'connected' ? (has(m, 'projects') ? projectLists[m.id] : []) : projectLists[m.id] ?? heard[m.id]?.projects])), [machines, projectLists, heard, offline])
 }
-/** A machine's threads that no list shows (extensions' own, like Ego's). */
+/** A machine's threads that no list shows (extensions' own, like the Superego agent's). */
 export const useHidden = (machine: string) => useShellState().hiddenAll[machine]
 /** Each machine's providers that rejected its credentials, by machine. */
 export const useRejections = () => useShellState().rejections
@@ -154,13 +155,16 @@ export function useSelection() {
   const thread = selection && (threads[selection.machine]?.find((s) => s.id === selection.thread)
     ?? (archived?.id === selection.thread ? archived : undefined)
     ?? own)
-  /** `hidden`: the thread is one no list shows (an extension's own, like Ego's). `draft`: a thread not started yet shown instead. */
+  /** `hidden`: the thread is one no list shows (an extension's own, like the Superego agent's). `draft`: a thread not started yet shown instead. */
   return { selection, select, machine, thread, hidden: Boolean(own), draft }
 }
-/** Every machine's threads by project, newest first (projects.ts); `pins`, the threads pinned. */
+/**
+ * Every machine's threads by project, newest first (projects.ts); `pins`, the threads pinned. What it gave before 5.75
+ * (`sidebar`, `lastThread`, `hold`) refuses with a word on what to do instead (gone.ts).
+ */
 export function useProjects() {
   const { projects, pins } = useShellState()
-  return { projects, pins }
+  return withGone({ projects, pins }, GONE_FROM_PROJECTS, 'useProjects()')
 }
 /** Extensions' narrowing of the sidebar's threads (`superego.sidebarFilter`), while one is in force. */
 export const useNarrowing = () => useShellState().narrowing
@@ -243,7 +247,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const onThreads = useCallback((machine: string, list: ThreadInfo[] | undefined) => {
     setThreads((all) => all[machine] === list ? all : { ...all, [machine]: list })
   }, [])
-  // Every machine's hidden threads (extensions' own, like Ego's), followed live: one is shown while it's selected, and
+  // Every machine's hidden threads (extensions' own, like the Superego agent's), followed live: one is shown while it's selected, and
   // back and forward reach it, on whichever machine it is.
   const [hiddenAll, setHidden] = useState<Record<string, ThreadInfo[] | undefined>>({})
   const onHidden = useCallback((machine: string, list: ThreadInfo[] | undefined) => {

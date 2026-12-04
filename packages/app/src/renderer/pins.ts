@@ -1,12 +1,12 @@
-// Pinned threads: in the sidebar's Pinned section, across projects and machines, in the order they were pinned, and at
-// the top of their projects (see projects.ts's `pinnedFirst`). Pins are yours, not a thread's: an app setting (`app.pins`), the same in every window, each a thread's machine and id. A
+// Pinned threads: in the sidebar's Pinned section, across projects and machines, in the order they were pinned. Pins
+// are yours, not a thread's: an app setting (`app.pins`), the same in every window, each a thread's machine and id. A
 // thread that stops being listed (archived) leaves them.
 import type { ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /** The app setting the pins are kept in: `Pin[]`, first pinned first. */
 export const PINS = 'app.pins'
-/** App setting: whether the sidebar shows the Pinned section (on, unless turned off). Off, pinned threads still top their projects. */
+/** App setting: whether the sidebar shows the Pinned section (on, unless turned off). Off, they're listed in their projects as the rest are. */
 export const SHOW_PINNED = 'app.pins.shown'
 
 export type Pin = { machine: string; thread: string }

@@ -61,6 +61,9 @@ export const PANE_LAYOUT_SETTING: SettingSpec = {
   type: { type: 'choice', options: [{ value: 'scroll', label: 'Scroll' }, { value: 'stack', label: 'Stack' }] },
 }
 
+/** The section whose data says why the retired settings couldn't be taken out (`{ problem }`), if they couldn't. */
+export const RETIRED_SETTINGS = 'retired'
+
 /**
  * Settings no longer kept, taken out of what's stored once, as the app's settings are first registered: `app.rail` (the
  * rail's tabs), `app.sort` and `app.sort.group` (the Threads sidebar's order), all gone with the one sidebar; and
@@ -85,8 +88,15 @@ export function retiredAppSettings(values: Readonly<Record<string, Json>>): Reco
  * Notifications everywhere; on the desktop (`desktop`, with whether it's macOS), Menu bar too. `themes`: where imported themes are kept, listed as Appearance's data (none: no imports).
  */
 export function registerAppSettings(settings: SettingsRegistry, { desktop, themes }: { desktop?: { app: AppConfig; mac: boolean }; themes?: ThemeStore } = {}) {
-  // A failure leaves the old values where they were, read by nothing (the pins not yet copied): tried again as the app next starts.
-  void settings.migrate(retiredAppSettings).catch((error: unknown) => console.error('App settings: taking out the retired ones (app.rail, app.sort, the Projects sidebar\'s pins) failed; tried again next start:', error))
+  // A failure leaves the old values where they were, read by nothing (the pins not yet copied): tried again as the app
+  // next starts, and said in the windows meanwhile (its section's data, RETIRED_SETTINGS).
+  let retiring: string | undefined
+  void settings.migrate(retiredAppSettings).catch((error: unknown) => {
+    console.error('App settings: taking out the retired ones (app.rail, app.sort, the Projects sidebar\'s pins) failed; tried again next start:', error)
+    retiring = error instanceof Error ? error.message : String(error)
+    settings.invalidate()
+  })
+  settings.register({ id: RETIRED_SETTINGS, title: 'Retired settings', settings: [], data: (): Json => (retiring ? { problem: retiring } : {}) })
   settings.register({
     id: 'appearance', title: 'Appearance', order: 50, tab: 'appearance',
     data: async () => (themes ? await themes.list() : { themes: [], problems: [] }) satisfies ImportedThemes as unknown as Json,
