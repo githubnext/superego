@@ -30,9 +30,9 @@ export const NOTE_ENTRY = 'superego.note'
  * also says whose it is (`by`, the extension's name), may be drawn by that extension's entry component for `kind` (given
  * `data`) instead of as text, and has buttons (`actions`). `wake`: it started the agent's run on it, as a message does;
  * `held`: it would have, but the thread's wake budget was spent (`WAKES_PER_HOUR`): why, in a sentence the window shows
- * under it.
+ * under it. `quiet`: routine (a lane started from a queue, a machine back): it never makes the thread unread.
  */
-export type Note = { text: string; by?: string; kind?: string; data?: Json; actions?: NoticeAction[]; wake?: boolean; held?: string }
+export type Note = { text: string; by?: string; kind?: string; data?: Json; actions?: NoticeAction[]; wake?: boolean; held?: string; quiet?: boolean }
 
 /**
  * A thread's wake budget: extensions wake its agent unattended (a notice with `wake`, a `threads.send` with `wake`) this

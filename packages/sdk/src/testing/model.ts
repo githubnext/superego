@@ -1,4 +1,4 @@
-// A scripted model: what it answers each turn, in order. `say` ends a turn with text; `callTool` asks for tools to run
+// A scripted model: what it answers each turn, in order. `say` ends a turn with text, `silent` without; `callTool` asks for tools to run
 // (their results go back to the model, and its next turn is the next in the script).
 //
 //   model: [callTool('enqueue', { what: 'lint' }), say('Queued.')]
@@ -12,6 +12,9 @@ let calls = 0
 
 /** A turn that answers with `text`, ending the run. */
 export const say = (text: string): Turn => turn([{ type: 'text', text }], 'stop')
+
+/** A turn that ends the run without a word (a lead's, after routine work it needn't tell the user of). */
+export const silent = (): Turn => turn([], 'stop')
 
 /** A turn the provider refuses, saying `errorMessage` ("413 Request Entity Too Large"): the run fails with it. */
 export const fail = (errorMessage: string): Turn => {

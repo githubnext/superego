@@ -8,9 +8,10 @@
 // checkout on another branch or with uncommitted changes to files the lane's branch changes. A branch main has moved
 // past since it left is sent back to rebase. One land at a time for each lead: the tool and the board's Land
 // (`lead.land`) share one `lander`.
-import { defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
+import { bool, defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
 import { git, isAncestor, onMain, someOf, uncommitted, type Remote } from './remote.ts'
-import type { Landed } from './shared.ts'
+import type { Landed, Proof } from './shared.ts'
+import { shortOf } from './proof.ts'
 
 /** A lane as the tools read it now (lead.ts's `laneNow`): here, or on another machine through its link. */
 export type LaneAt = {
@@ -34,7 +35,12 @@ export type LandDeps = {
    */
   mirror(link: MachineEntry & { machine: { id: string } }, project: string, from: string): Promise<Mirrored>
   poke(): unknown
+  /** Its proof now (proof.ts), read off its transcript: undefined when it can't be read. */
+  proof(at: LaneAt): Promise<Proof | undefined>
 }
+
+/** `anyway`: land it though its proof falls short (the user's Land, or the lead knowing why). */
+export type LandOptions = { anyway?: boolean }
 
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
 const short = (commit: string) => commit.slice(0, 8)
@@ -44,7 +50,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 type Landing = { checkout: string; branch: string; ref: string; tip: string; lane: string; main: string; cleanup(): Promise<void> }
 
 /** lane_land's path: the tool's, and the board's Land (`lead.land`). One land at a time for each lead. */
-export function lander({ superego, laneNow, mirror, poke }: LandDeps) {
+export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
   /** A lane there: main mirrored again (the lane rebases onto what's newest), its branch fetched here. */
   async function fromRemote(leadThread: ThreadInfo, at: LaneAt & { remote: NonNullable<LaneAt['remote']> }, status: WorktreeStatus): Promise<Landing> {
     const { remote, link } = at.remote
@@ -66,7 +72,7 @@ export function lander({ superego, laneNow, mirror, poke }: LandDeps) {
     return { checkout: main.path, branch: main.branch, ref: `refs/heads/${status.branch}`, tip, lane: status.branch, main: main.branch, cleanup: async () => {} }
   }
 
-  async function landNow(leadId: string, thread: string, machine?: string): Promise<Landed> {
+  async function landNow(leadId: string, thread: string, machine?: string, { anyway = false }: LandOptions = {}): Promise<Landed> {
     const leadThread = await superego.threads.get(leadId)
     const at = await laneNow(leadId, thread, machine)
     const { lane, name } = at
@@ -85,6 +91,17 @@ export function lander({ superego, laneNow, mirror, poke }: LandDeps) {
     } else {
       const dirty = await uncommitted(status.path)
       if (dirty.length) throw new Error(`${name} has uncommitted changes in its worktree (${someOf(dirty)}), which landing would leave behind: ask it to commit, then land it`)
+    }
+
+    // Its proof falls short (a check failed, ran before its last edit, or named and never run): sent back, unless the
+    // lead (or the user, from the board) lands it anyway.
+    const shortfall = anyway ? [] : shortOf(await proof(at))
+    if (shortfall.length) {
+      return {
+        landed: false,
+        text: `Not landed: ${name}'s proof falls short: ${shortfall.join('; ')}. Ask it to run them again (lane_send), or land it anyway ` +
+          '(anyway: true) if you know why they needn\'t.',
+      }
     }
 
     const landing = at.remote ? await fromRemote(leadThread, at as LaneAt & { remote: NonNullable<LaneAt['remote']> }, status) : await fromHere(lane, status)
@@ -135,8 +152,8 @@ export function lander({ superego, laneNow, mirror, poke }: LandDeps) {
   // One at a time for each lead: two lands of one lane would fetch into one ref (and drop it under each other), and two
   // lanes' would race on one checkout.
   const locks = new Map<string, Promise<unknown>>()
-  return function land(leadId: string, thread: string, machine?: string): Promise<Landed> {
-    const run = (locks.get(leadId) ?? Promise.resolve()).then(() => landNow(leadId, thread, machine))
+  return function land(leadId: string, thread: string, machine?: string, options?: LandOptions): Promise<Landed> {
+    const run = (locks.get(leadId) ?? Promise.resolve()).then(() => landNow(leadId, thread, machine, options))
     // Only for the order: the next land waits on this one whatever it did, which its own caller hears.
     const settled = run.then(() => {}, () => {})
     locks.set(leadId, settled)
@@ -152,11 +169,15 @@ export function landTool({ leadOf, land }: { leadOf(conversationId: number): str
       "checkout. A lane on another machine's branch is fetched from there, and main mirrored there again. A branch main " +
       'has moved past since it left is sent back to the lane to rebase, and nothing lands. Nothing lands either while the ' +
       'lane has uncommitted work, or the main checkout is off main or has uncommitted changes to files the branch changes. ' +
-      'Once it has reported, not while it works.',
+      "Nor while its proof falls short, read off its transcript: a check that failed last, ran before its last edit, or that " +
+      'its report names and it never ran; `anyway: true` lands it regardless, when you know why. Once it has reported, not while it works.',
     executionMode: 'sequential',
-    parameters: obj({ thread: str({ minLength: 1 }), machine: opt(str({ description: "The lane's machine, where its id could be another's." })) }),
-    async execute({ thread, machine }, api) {
-      return text((await land(leadOf(api.conversationId), thread, machine)).text)
+    parameters: obj({
+      thread: str({ minLength: 1 }), machine: opt(str({ description: "The lane's machine, where its id could be another's." })),
+      anyway: opt(bool({ description: 'Land it though its proof falls short.' })),
+    }),
+    async execute({ thread, machine, anyway }, api) {
+      return text((await land(leadOf(api.conversationId), thread, machine, { anyway: anyway ?? false })).text)
     },
   })
 }

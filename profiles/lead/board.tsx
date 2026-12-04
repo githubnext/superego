@@ -21,9 +21,9 @@
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
 // files), c drop a held note, s stop a lane, a archive it, l land a lane on another machine, x dismiss a report or answered decision, X clear the board,
 // ? these keys, esc back to the message box.
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
-  ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
+  ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has,
   call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
   Question as AskedQuestion, Tooltip, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type AnsweredFrom, type Ask, type MachineEntry, type PaneProps, type ThreadInfo, type ToolCallProps, type ToolRow,
@@ -31,8 +31,9 @@ import {
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
   about, BOARD, decisionAsk, describe, LANES, MENTION, PANE, QUESTIONS, remoteKey, type Board, type Decision, type HeldNote, type Lane, type LaneActivity,
-  type Landed, type Option, type Question,
+  type Landed, type Option, type Proof, type Question,
 } from './shared.ts'
+import { shortOf } from './proof.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
 import { MAIN_X, RING, TRACK, wiresOf, type Placed } from './metro.ts'
@@ -243,6 +244,120 @@ function Doing({ machine, lane, call, otherwise, prefix, className = '', quiet, 
 const Changed = ({ changes }: { changes: WorktreeChanges }) => {
   const count = changes.files.length + (changes.more ?? 0)
   return <span className="lead-board__stat" title={changes.files.map((f) => `${f.path} +${f.added} −${f.removed}`).join('\n')}><DiffStat added={changes.added} removed={changes.removed} /> · {count} {count === 1 ? 'file' : 'files'}</span>
+}
+
+/**
+ * How many things a report says are worth knowing: the items of a list under a line that says so ("Worth knowing",
+ * "Some things you might not expect", "Caveats").
+ */
+export function toKnow(report: string | undefined): number {
+  const lines = (report ?? '').split('\n')
+  const at = lines.findIndex((l) => /^\W*(worth knowing|some things you might not expect|things to know|caveats?)\b/i.test(l.trim()))
+  if (at < 0) return 0
+  let n = 0
+  for (const line of lines.slice(at + 1)) {
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) n++
+    else if (line.trim() && n) break
+  }
+  return n
+}
+
+/**
+ * A lane's proof in a few chips: its checks (all holding up, or where they fall short), its shots, and what its report
+ * says is worth knowing.
+ */
+function ProofChips({ proof, said, onClick }: { proof: Proof | undefined; said: string | undefined; onClick?: (e: MouseEvent) => void }) {
+  const short = shortOf(proof)
+  const know = toKnow(said)
+  const checks = proof?.checks.length ?? 0
+  if (!checks && !proof?.shots.length && !short.length && !know) return null
+  return (
+    <div className="lead-board__chips" onClick={onClick} title="Its report and proof (space)">
+      {short.length ? <span className="lead-board__pchip is-short" title={short.join('\n')}><Glyph shape="question" />{short.length === 1 ? shortLine(short[0]!) : `${short.length} short of proof`}</span>
+        : checks ? <span className="lead-board__pchip is-held" title={proof!.checks.map((c) => c.command).join('\n')}><Glyph shape="landed" />{checks === 1 ? '1 check' : `${checks} checks`}</span> : null}
+      {proof?.shots.length ? <span className="lead-board__pchip">{proof.shots.length === 1 ? '1 shot' : `${proof.shots.length} shots`}</span> : null}
+      {know ? <span className="lead-board__pchip is-know">{know} to know</span> : null}
+    </div>
+  )
+}
+/** A shortfall in a chip's few words: "smoke never ran", "typecheck stale", "tests failed". */
+const shortLine = (said: string) => {
+  const command = /`([^`]+)`/.exec(said)?.[1]
+  const name = command?.split(/\s+/).find((w, i, all) => i === all.length - 1 || !/^(pnpm|npm|yarn|bun|npx|node|run)$/.test(w)) ?? command
+  if (/names (\S+), which it never ran/.test(said)) return `${/names (\S+),/.exec(said)![1]} never ran`
+  return /failed/.test(said) ? `${name} failed` : `${name} ran before its last edit`
+}
+
+/** A shot a lane took or looked at: a thumbnail read from its machine; a click opens it beside the lead, for one here. */
+function Shot({ machine, lane, path, open }: { machine: string; lane: string; path: string; open?: () => void }) {
+  const [src, setSrc] = useState<string>()
+  const [problem, setProblem] = useState<string>()
+  useEffect(() => {
+    let live = true
+    call<{ data: string; mimeType: string }>(machine, 'image.read', { thread: lane, image: { path }, thumbnail: true })
+      .then((image) => { if (live) setSrc(`data:${image.mimeType};base64,${image.data}`) })
+      .catch((error: unknown) => {
+        console.error(`lead board: reading the shot ${path} failed:`, error)
+        if (live) setProblem(error instanceof Error ? error.message : String(error))
+      })
+    return () => { live = false }
+  }, [machine, lane, path])
+  const name = path.split('/').at(-1)
+  return (
+    <button type="button" className="lead-board__shot" title={problem ? `${path}: ${problem}` : path} disabled={!open} onClick={(e) => { e.stopPropagation(); open?.() }}>
+      {src ? <img src={src} alt={name} /> : <span>{problem ? "Can't be read" : name}</span>}
+    </button>
+  )
+}
+
+/** A lane's proof whole: each check as it last ended, its shots, and where it falls short. */
+function ProofBlock({ proof, machine, lane, openShot }: { proof: Proof; machine: string; lane: string; openShot?: (path: string) => void }) {
+  if (!proof.checks.length && !proof.shots.length && !proof.unrun?.length) return null
+  return (
+    <div className="lead-board__proof">
+      <div className="lead-board__proofhead">Proof <span>· what it ran, read from its thread</span></div>
+      {proof.checks.map((c) => (
+        <div key={c.command} className={`lead-board__check${c.ok && !c.stale ? '' : ' is-short'}`} title={c.last}>
+          <Glyph shape={c.ok ? (c.stale ? 'question' : 'landed') : 'error'} />
+          <code>{c.command}</code>
+          <span className="lead-board__meta">{!c.ok ? 'failed' : c.stale ? 'before its last edit' : 'passed'}</span>
+        </div>
+      ))}
+      {proof.unrun?.map((name) => (
+        <div key={name} className="lead-board__check is-short"><Glyph shape="question" /><code>{name}</code><span className="lead-board__meta">named in its report, never ran</span></div>
+      ))}
+      {proof.shots.length > 0 && (
+        <div className="lead-board__shots">
+          {proof.shots.map((path) => <Shot key={path} machine={machine} lane={lane} path={path} {...(openShot ? { open: () => openShot(path) } : {})} />)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The boards in this window, each showing a lane's row when it's named elsewhere (`LaneLink`): by its lead and lane. */
+const rowsAsked = new Set<(lead: string, lane: string) => void>()
+
+/**
+ * A lane named outside the board (a batch line's "Landed Docs"): a link that opens the lead's board at its row, opened
+ * to its report. `lane`: its thread id here, or its title (a lane on another machine).
+ */
+export function LaneLink({ machine, lead, lane, children }: { machine: string; lead: string; lane: string; children: ReactNode }) {
+  const dispatch = useDispatch()
+  const [problem, setProblem] = useState<string>()
+  const open = (e: MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    dispatch('pane.open', { thread: lead, kind: PANE }, { machine }).then(() => {
+      setProblem(undefined)
+      // Once it's drawn: a board just opened hears it on its next frame.
+      requestAnimationFrame(() => { for (const show of rowsAsked) show(lead, lane) })
+    }, (error: Error) => {
+      console.error("lead: opening the board at a lane's row failed:", error)
+      setProblem(error.message)
+    })
+  }
+  return <a href={`thread:${lane}`} className="lead-board__lanelink" title={problem ? `The board couldn't open: ${problem}` : 'Show it on the board'} onClick={open}>{children}</a>
 }
 
 /** A scheduled lane's mark: a clock (Glyph has none). */
@@ -477,6 +592,22 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const at = items.find((i) => i.key === cursor) ?? items[0]
   useEffect(() => { if (cursor !== undefined && at && at.key !== cursor) setCursor(at.key) }, [cursor, at?.key])
 
+  // A lane named elsewhere in the window (a batch line's): its row, opened to its report, else the landed wave it's in.
+  const shown = useRef(items)
+  shown.current = items
+  useEffect(() => {
+    const show = (lead: string, lane: string) => {
+      if (lead !== thread.id) return
+      const its = (n: Node | undefined) => Boolean(n && (n.thread === lane || same(n.title, lane)))
+      const item = shown.current.find((i) => its(nodeOf(i))) ?? shown.current.find((i) => i.kind === 'row' && i.row.type === 'wave' && i.row.nodes.some(its))
+      if (!item) return
+      setCursor(item.key)
+      setOpened((o) => ({ ...o, [item.key]: true }))
+    }
+    rowsAsked.add(show)
+    return () => { rowsAsked.delete(show) }
+  }, [thread.id])
+
   // Keep the cursor in view within the board.
   useEffect(() => {
     const box = root.current?.querySelector<HTMLElement>('.lead-board__body')
@@ -665,6 +796,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     if (item.kind === 'section' || (item.kind === 'row' && item.row.type === 'more')) setFolded((f) => ({ ...f, [item.key]: !(f[item.key] ?? true) }))
     else setOpened((o) => ({ ...o, [item.key]: !o[item.key] }))
   }
+  /** A click that opens (or closes) a lane's report and proof, as space does. */
+  const inspect = (item: Item) => (e: MouseEvent) => { e.stopPropagation(); setCursor(item.key); toggle(item) }
   const folds = (item: Item | undefined) => item?.kind === 'section' || (item?.kind === 'row' && (item.row.type === 'more' || item.row.type === 'wave'))
 
   const asks = (item: Item) => askingOf(item) !== undefined
@@ -770,9 +903,13 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </span>
   )
 
-  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string) => opened[itemKey] && (note || changes?.files.length || said) && (
+  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined }) => opened[itemKey] && (note || changes?.files.length || said || proven) && (
     <div className="lead-board__inspect superego-selectable">
       {said && <Markdown text={said} compact />}
+      {proven && (
+        <ProofBlock proof={proven.proof} machine={proven.child?.on?.id ?? machine.id} lane={proven.child?.id ?? ''}
+          {...(!proven.child?.remote ? { openShot: (path: string) => act('pane.open', { thread: thread.id, kind: 'editor', params: { path } }) } : {})} />
+      )}
       {note && (
         <div>
           <div className="lead-board__heldhead">{note.count === 1 ? 'Held note' : `${note.count} held notes`}, sent when the lane is free</div>
@@ -893,7 +1030,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       </>, node.mark)
     }
     if (node.state === 'ready') {
-      const said = child ? node.report?.answer ?? lanes[child.key]?.answer ?? undefined : undefined
+      const said = child ? node.report?.answer ?? lanes[child.key]?.said ?? lanes[child.key]?.answer ?? undefined : undefined
+      const proof = node.report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
       const toLand = landable(node, child)
       return rowOf(item, row, cls, <>
         <div className="lead-board__l1">
@@ -909,14 +1047,17 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         <div className="lead-board__l2">
           <span>{toLand || node.toLand ? 'ready to land' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
         </div>
+        <ProofChips proof={proof} said={said} onClick={inspect(item)} />
         {sending(item)}
-        {said && !opened[item.key] && <div className="lead-board__said superego-selectable"><Markdown text={said} compact lines={1} /></div>}
+        {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
         {decided(node)}{extra}
-        {inspectBlock(item.key, undefined, changes, said)}
+        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child } : undefined)}
       </>, node.mark)
     }
     if (past) {
       const report = node.report
+      const said = report?.answer ?? (child ? lanes[child.key]?.said : undefined)
+      const proof = report?.proof ?? (child ? lanes[child.key]?.proof : undefined)
       return rowOf(item, row, cls, <>
         <div className="lead-board__l1">
           {titleOf(node)}
@@ -927,11 +1068,13 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         </div>
         {(node.state !== 'landed' || report || changes?.files.length) && (
           <div className="lead-board__l2">
-            <span>{PAST_WORDS[node.state as keyof typeof PAST_WORDS]}{report && node.state !== 'archived' ? ` ${ago(now - report.at)} ago` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+            <span>{PAST_WORDS[node.state as keyof typeof PAST_WORDS]}{report && node.state !== 'archived' ? ` ${ago(now - report.at) === 'now' ? 'just now' : `${ago(now - report.at)} ago`}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
           </div>
         )}
+        <ProofChips proof={proof} said={said} onClick={inspect(item)} />
+        {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
         {decided(node)}{extra}
-        {inspectBlock(item.key, undefined, changes, report?.answer)}
+        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child } : undefined)}
       </>, node.mark)
     }
     // Planned, queued or scheduled.
@@ -1286,6 +1429,26 @@ export function leadBoard(options: BoardOptions = {}) {
         phrase: () => 'checked lanes',
         weight: 1,
       })
+      // Landed, on the line a stretch of routine turns folds to: "Landed Docs, Icons", each opening the board at its row.
+      superego.tool('lane_land', {
+        icon: GitMergeIcon,
+        verbs: ['Landed', 'Landing', 'Land failed'],
+        verb: (c) => /^(Not landed|Nothing to land)/.test(c.result?.text ?? '') ? 'Didn\'t land' : undefined,
+        subject: refSubject,
+        phrase: (n) => `landed ${n} ${n === 1 ? 'lane' : 'lanes'}`,
+        weight: 3,
+        done: {
+          verb: 'Landed',
+          what: (c) => {
+            const said = c.result?.text ?? ''
+            const here = /^Landed \[(.+?)\]\(thread:([^)]+)\)/.exec(said)
+            const there = /^Landed "(.+?)" \(thread \S+ on [^)]+\)/.exec(said)
+            if (here) return <LaneLink machine={c.machine.id} lead={c.thread.id} lane={here[2]!}>{here[1]}</LaneLink>
+            if (there) return <LaneLink machine={c.machine.id} lead={c.thread.id} lane={there[1]!}>{there[1]}</LaneLink>
+            return undefined
+          },
+        },
+      })
       superego.tool('lane_archive', {
         icon: ArchiveIcon,
         verbs: ['Archived lane', 'Archiving lane', 'Archive lane failed'],
@@ -1370,6 +1533,24 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__decided { color: var(--superego-faint); }
         .lead-board__decided b { color: var(--superego-muted); font-weight: 500; }
         .lead-board__said { margin-top: 1px; font-size: var(--superego-text-sm); color: var(--superego-faint); min-width: 0; }
+        .lead-board__chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 1px; cursor: pointer; width: fit-content; }
+        .lead-board__row .lead-board__said { cursor: pointer; }
+        .lead-board__pchip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11.5px; color: var(--superego-muted); background: var(--superego-hover); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .lead-board__pchip .superego-status { font-size: 11px; }
+        .lead-board__pchip.is-held .superego-status { color: var(--superego-status-success); }
+        .lead-board__pchip.is-short, .lead-board__pchip.is-know { color: var(--superego-status-blocked-text); background: var(--ask-wash); }
+        .lead-board__proof { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px solid var(--superego-border); }
+        .lead-board__proofhead { font-weight: 600; font-size: var(--superego-text-sm); }
+        .lead-board__proofhead span { font-weight: 400; color: var(--superego-faint); }
+        .lead-board__check { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--superego-muted); }
+        .lead-board__check .superego-status { flex: none; font-size: 12px; color: var(--superego-status-success); }
+        .lead-board__check.is-short .superego-status { color: var(--superego-status-blocked); }
+        .lead-board__check code { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lead-board__check .lead-board__meta { margin-left: auto; flex: none; padding-left: 8px; }
+        .lead-board__shots { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px 18px; }
+        .lead-board__shot { all: unset; width: 84px; height: 54px; border-radius: 5px; border: 1px solid var(--superego-border); overflow: hidden; display: grid; place-items: center; background: var(--superego-bg); font-size: 10.5px; color: var(--superego-faint); cursor: pointer; }
+        .lead-board__shot:disabled { cursor: default; }
+        .lead-board__shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
         .lead-board__said .md { line-height: 1.45; }
         .lead-board__commits { padding-top: 2px; font-size: var(--superego-text-sm); }
         .lead-board__commits > div { display: flex; gap: 7px; align-items: center; color: var(--superego-muted); }

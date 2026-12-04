@@ -328,6 +328,11 @@ export type ToolRow = {
   meta?: (call: ToolRowCall) => ReactNode
   /** What the row opens to. Default: its output (cut to a dozen lines, or the error it ended with). */
   body?: (call: ToolRowCall) => ReactNode
+  /**
+   * (API ^5.71) What a call that went well did, for the line a stretch of routine turns folds to ("Landed Docs, Icons"):
+   * the verb calls of this tool share, and what each did it to (a name, a link). Nothing from `what`: not one to name.
+   */
+  done?: { verb: string; what: (call: ToolRowCall) => ReactNode }
   /** Said of `count` calls in a run's line ("Read 2 files and ran a command"): "read 2 files". Default: "used <name>". */
   phrase?: (count: number) => string
   /** The file a call was about: a run whose weightiest kind is one such call names it ("Edited src/a.ts", its done verb). */

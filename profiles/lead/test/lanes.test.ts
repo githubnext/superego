@@ -396,3 +396,36 @@ it("lands nothing while the lane has uncommitted work, or the main checkout is o
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(last)
   expect(git(root, 'status', '--porcelain').trim()).toBe('?? other.md')
 }, 20_000)
+
+it("lands nothing on short proof: a check run before the lane's last edit is named, and it lands anyway when told", async () => {
+  await up({ tickMs: 100 }, [
+    // The lane: its check, then an edit after it, committed; its report.
+    callTool('bash', { command: 'pnpm typecheck' }),
+    callTool('write', { path: 'late.md', content: 'late\n' }),
+    callTool('bash', { command: 'git add late.md && git -c user.email=t@t -c user.name=t commit -qm late' }),
+    say('Typecheck passes.'),
+    // The lead.
+    callTool('lane_land', { thread: '{{thread:Fix}}' }), say('Short.'),
+    callTool('lane_land', { thread: '{{thread:Fix}}', anyway: true }), say('Landed.'),
+  ])
+  const root = repo()
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fix', private: true, scripts: { typecheck: 'true' } }))
+  git(root, 'add', 'package.json')
+  git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'scripts')
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix', prompt: 'Fix it', options: { worktrees: true } })
+  await t.daemon!.idle(fix.id)
+  const tree = fix.facts!.worktrees as Worktree
+  const tip = git(tree.path, 'rev-parse', 'HEAD').trim()
+  const before = git(root, 'rev-parse', 'HEAD').trim()
+  expect(tip).not.toBe(before)
+  const answered = async () => (await t.daemon!.toolCalls(lead.id)).at(-1)?.result?.text
+
+  await t.daemon!.send(lead.id, `Land [Fix](thread:${fix.id})`)
+  expect(await answered()).toBe(`Not landed: [Fix](thread:${fix.id})'s proof falls short: \`pnpm typecheck\` ran before its last edit. ` +
+    "Ask it to run them again (lane_send), or land it anyway (anyway: true) if you know why they needn't.")
+  expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before)
+  await t.daemon!.send(lead.id, 'Land it anyway')
+  expect(await answered()).toMatch(/^Landed \[Fix\]/)
+  expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
+}, 20_000)

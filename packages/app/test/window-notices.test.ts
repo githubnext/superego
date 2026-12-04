@@ -94,6 +94,26 @@ it('draws a notice as a card naming its extension, drawn by it or as text, and i
   expect($$('.notice')[1]!.querySelector('strong')!.textContent).toBe('done')
 })
 
+it('folds a quiet notice to a line saying whose, opened to the whole; a quiet one with buttons stays a card', async () => {
+  const thread = await daemon.thread('hello', { title: 'PR' })
+  ui = await mountUi({ window: true, extensions: [checksUi], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => answers().some((a) => a?.includes('echo: hello')), 'the first answer')
+  await api.threads.notice(thread.id, { text: 'Started **Docs** from the queue.\n\nOne still queued.', quiet: true })
+  await ui.until(() => Boolean($('.msg-from')), 'the line')
+  expect($('.notice')).toBeNull()
+  const folded = $('.msg-from')!
+  expect(folded.querySelector('.msg-from__who')!.textContent).toBe('Checks')
+  expect(folded.querySelector('.msg-from__line')!.textContent).toBe('Started Docs from the queue.')
+  folded.querySelector('summary')!.click()
+  await ui.until(() => Boolean(folded.querySelector('.msg-from__said strong')), 'opened')
+  expect(folded.querySelector('.msg-from__said')!.textContent).toContain('One still queued.')
+  // Buttons are for pressing: a card.
+  await api.threads.notice(thread.id, { text: 'Rerun?', quiet: true, actions: [{ label: 'Rerun', action: 'checks.rerun', params: { pr: 1 } }] })
+  await ui.until(() => Boolean($('.notice')), 'the card')
+  // Neither makes the thread unread.
+  expect((await daemon.info(thread.id)).status.state).not.toBe('done')
+})
+
 it("folds a message an extension or another thread sent to a line saying whose, opened to the whole; a thread's first message whole", async () => {
   const thread = await daemon.thread('hello', { title: 'PR' })
   ui = await mountUi({ window: true, extensions: [checksUi], machines: [daemon], select: { thread: thread.id } })

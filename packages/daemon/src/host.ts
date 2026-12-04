@@ -113,6 +113,11 @@ export type Mounted = {
   ranWith?: string
   /** What its last run did, in a line (see recap.ts): its done status says it. */
   recap?: string
+  /**
+   * Its newest entry worth the user's look (`newsWalk`), as last worked out, and the newest entry walked back from then
+   * (`walked`): the next walk stops there. Done (unread) while it's newer than what they've seen.
+   */
+  news?: number; walked?: number
   /** Its tool calls running now (`pi.live`'s tool round), by call id: when each was first seen running (`threads.activity`). */
   calls?: Map<string, number>
   stop(): Promise<unknown>

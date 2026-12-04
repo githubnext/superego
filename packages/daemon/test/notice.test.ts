@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { defineApp, MESSAGE_ENTRY, NOTE_ENTRY, PROTOCOL_VERSION, WAKES_PER_HOUR, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '../src/index.ts'
 import { noticeForAgent } from '../src/threads.ts'
+import { SAY_NOTHING } from '../src/agent-settings.ts'
 import { until } from './until.ts'
 
 const SUPEREGO = defineApp({ name: 'superego', id: 'superego' })
@@ -88,6 +89,43 @@ it('wakes the agent with one that says so: its run starts on the notice, with no
   expect(woke.model![0]!.content[0]!.text).toBe(noticeForAgent('Checks', 'The build failed: a.ts(1,2).'))
   expect(all.filter((e) => e.kind === MESSAGE_ENTRY)).toHaveLength(1)
   await expect(api.threads.notice(thread.id, { text: 'Quiet.', agent: false, wake: true })).rejects.toMatchObject({ kind: 'invalid' })
+  await close()
+})
+
+it("isn't unread for routine: a quiet notice, or a wake whose run says nothing; a word, or the user's own run, is", async () => {
+  const { peer, api, other, close } = await open()
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: dir, prompt: 'hello' })
+  const state = async () => (await info(peer, thread.id)).status.state
+  const settled = async (n: number) => { await until(async () => (await answers(peer, thread.id)).length === n && (await info(peer, thread.id)).status.state !== 'working') }
+  await settled(1)
+  await peer.call('thread.seen', { thread: thread.id })
+  // A quiet notice: told, not unread.
+  await api.threads.notice(thread.id, { text: 'Started a lane from the queue.', quiet: true })
+  await until(async () => (await entries(peer, thread.id)).at(-1)?.kind === NOTE_ENTRY)
+  expect((await entries(peer, thread.id)).at(-1)!.data).toMatchObject({ quiet: true })
+  expect(await state()).toBe('idle')
+  // A wake (a notice, an extension's message) whose run ends without a word: not unread, nor what woke it.
+  await api.threads.notice(thread.id, { text: 'A lane finished.', agent: `A lane finished. ${SAY_NOTHING}`, wake: true })
+  await settled(2)
+  await other.threads.send(thread.id, `The tests passed. ${SAY_NOTHING}`)
+  await settled(3)
+  expect(await state()).toBe('idle')
+  // One whose run says something: unread, saying it.
+  await other.threads.send(thread.id, 'The build failed.')
+  await settled(4)
+  expect((await info(peer, thread.id)).status).toEqual({ state: 'done', msg: 'echo: The build failed.' })
+  await peer.call('thread.seen', { thread: thread.id })
+  // The user's own message: they wait on it, said or not.
+  await peer.call('thread.send', { thread: thread.id, text: `Tidy up. ${SAY_NOTHING}` })
+  await settled(5)
+  expect(await state()).toBe('done')
+  await peer.call('thread.seen', { thread: thread.id })
+  // An answer stays unread through a silent run after it, saying what it said.
+  await other.threads.send(thread.id, 'Merged.')
+  await settled(6)
+  await other.threads.send(thread.id, `Archived. ${SAY_NOTHING}`)
+  await settled(7)
+  expect((await info(peer, thread.id)).status).toEqual({ state: 'done', msg: 'echo: Merged.' })
   await close()
 })
 

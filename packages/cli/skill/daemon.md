@@ -92,7 +92,7 @@ export default defineDaemonExtension({
 | `threads.attachments(id)` | the folder on this machine where a thread keeps its files. Clients read one with `file.read` by absolute path (an image with `image.read`, thumbnail or whole) |
 | `threads.start({ cwd?, title?, prompt?, profile?, noProfile?, parent?, hidden?, options?, without? })` | start a thread as `thread.start` does, hooks too. `parent`: a child. `hidden`: in no list, no profile, an agent of the extension's own (Ego's); find it by `owner` in `list({ hidden: true })`; it takes no messages while the extension is off. `options`: for `starting` hooks, by name. `without` (API ^5.40): optional extensions it goes without for its life, besides its profile's (`['thread-tools']`) |
 | `threads.send(id, text, { whenBusy?, exposure?, from?, context?, wake?, attachments? })` | send a message (after its run, if working), drawn outlined, under your extension's title. `exposure`: whom for, from an action's context; `from`: the thread it's from, which signs it for the agent (`From [title](thread:<id>):`, API ^5.47): pass bare words. Both kept, for transforms. `context` (API ^5.21): what the agent alone is told with the words (a window doesn't show it, API ^5.49); `attachments` (API ^5.49): files, `{ name, mimeType, data }` (base64), kept as a window's are; `wake` (API ^5.21): unattended, within the [wake budget](#waking-the-agent). Answers `{ woke, held? }` |
-| `threads.notice(id, { text, kind?, data?, actions?, agent?, wake? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](#notices). Answers `{ woke, held? }` (API ^5.21) |
+| `threads.notice(id, { text, kind?, data?, actions?, agent?, wake?, quiet? })` | (API ^5.17) tell the user something in a thread without a run (`wake`, API ^5.18: and start its agent's run on it): [Notices](#notices). Answers `{ woke, held? }` (API ^5.21) |
 | `threads.activity(id)` | (API ^5.40) the tool call it's in now: `{ tool, subject?, command?, since }` (`subject`: a command's first line, a path, a URL…; `command` (^5.61): the whole command; `since`: when this daemon first saw it running), or undefined; Claude Agent's too |
 | `threads.lastAnswer(id)`, `threads.entries(id, limit?)` | its last answer as text; its newest transcript entries since last cleared, newest first (pi-durable's records: not a stable shape) |
 | `threads.answering(conversationId, callId)` | how the message a tool call answers came: `{ by?, from?, exposure? }` (`{}` for a window's user). Undefined if the call isn't found. To act for the user alone, require no `by`, no `from`, and `exposure` not `outside` |
@@ -318,21 +318,20 @@ export default defineDaemonExtension({
 
 (API ^5.17) `superego.threads.notice(id, notice)` tells the user something in a thread without starting a run: checks
 failed, a reminder came due, a process exited. It's an entry in the transcript under your extension's title, which
-makes the thread unread and notifies as a finished run does, `text` saying why (the thread's status line and the
-notification). The agent is told it with its next turn, as context rather than the user's words (`<notice from="…">`):
-at once when the thread is idle, else where its run can next take it, which is also when it shows.
+makes the thread unread and notifies, `text` saying why. The agent is told it with its next turn, as context rather than the user's words (`<notice from="…">`):
+at once when the thread is idle, else where its run can next take it, which is when it shows.
 
 | | |
 |---|---|
-| `text` | what it says: Markdown, a line or a few |
-| `kind`, `data` | drawn by your UI half's `entry(kind, component)` (its `entry.data` is `data`) instead of as text |
+| `text` | what it says: Markdown, a line or two |
+| `kind`, `data` | drawn by your UI half's `entry(kind, component)` (given `data`) instead of as text |
 | `actions` | buttons under it: `{ label, send }` sends the thread `send` as the user's message ("Fix it"); `{ label, action, params? }` dispatches an action on the thread's machine ("Restart"). `style`: `'primary'` or `'danger'`. One that fails says so on the notice |
 | `agent` | what the agent is told instead of `text`; `false`, nothing |
-| `wake` | (API ^5.18) the agent acts on it: a run starts on it (after the one going), as a message would, with no message beside it |
+| `wake` | (API ^5.18) the agent acts on it: a run starts on it (after the one going), as a message would, with no message beside it. |
+| `quiet` | (API ^5.71) routine: folded to a line, never unread (nor a wake whose run says nothing) |
 
-To wake the agent as well, give it `wake: true` (API ^5.18): its run starts on the notice (Processes' reports do),
-within the thread's wake budget ([Waking the agent](#waking-the-agent)). An archived thread refuses a notice
-(`archived`).
+To wake the agent as well, give it `wake: true` (API ^5.18): its run starts on the notice, within the thread's wake
+budget ([Waking the agent](#waking-the-agent)). An archived thread refuses a notice (`archived`).
 
 **Others' words.** What the agent is told is framed as a notice (`<notice from="…">`), and a `<notice`/`</notice` in
 it is defused, so it can't pass for words from outside the notice. Framing doesn't make it safe to act on, though: a

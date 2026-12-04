@@ -162,8 +162,11 @@ function refusedImage(messages: readonly { content?: unknown }[]) {
   return undefined
 }
 
+/** Tests: words that make the scripted model end its turn without a word. */
+export const SAY_NOTHING = '(say nothing)'
+
 /**
- * A scripted model that echoes the last user message: tests and demos, with `<ID>_MODEL=faux`. A key stored for it
+ * A scripted model that echoes the last user message (or, asked to `SAY_NOTHING`, says nothing): tests and demos, with `<ID>_MODEL=faux`. A key stored for it
  * (`faux` in auth.json) that starts with "reject" makes it answer as a provider rejecting the key; an image Anthropic
  * would refuse, it refuses as Anthropic does.
  */
@@ -177,6 +180,8 @@ function echoProvider() {
     if (refused) return fauxAssistantMessage('', { stopReason: 'error', errorMessage: refused })
     const last = [...context.messages].reverse().find((message) => message.role === 'user')
     const text = typeof last?.content === 'string' ? last.content : last?.content.map((part) => part.type === 'text' ? part.text : '').join('') ?? ''
+    // Asked to say nothing: a turn that ends without a word.
+    if (text.includes(SAY_NOTHING)) return fauxAssistantMessage('')
     return fauxAssistantMessage(`echo: ${text}`)
   }
   faux.setResponses([echo])

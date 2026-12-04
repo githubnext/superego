@@ -128,9 +128,9 @@ export const schedulesExtension = ({ clock = REAL, id }: { clock?: Clock; id?: (
       busy: (thread) => running.has(thread.id) || thread.status.state === 'working' || thread.status.state === 'blocked' || stuck(thread),
       // The words go as the message; what the agent alone needs goes with it.
       wake: (s, { message, context, budgeted }) => superego.threads.send(s.thread, message, { whenBusy: 'followUp', context, ...(budgeted ? { wake: true } : {}) }),
-      async notice(thread, text, { agent, actions, kind, data }) {
+      async notice(thread, text, { agent, actions, kind, data, quiet }) {
         await superego.threads.notice(thread, {
-          text, ...(agent === true ? {} : { agent }), ...(actions ? { actions } : {}), ...(kind ? { kind } : {}), ...(data ? { data: data as unknown as Json } : {}),
+          text, ...(agent === true ? {} : { agent }), ...(actions ? { actions } : {}), ...(kind ? { kind } : {}), ...(data ? { data: data as unknown as Json } : {}), ...(quiet ? { quiet } : {}),
         })
       },
       tz: timezone,

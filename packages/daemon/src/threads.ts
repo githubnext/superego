@@ -17,7 +17,7 @@ import { titleOf } from './names.ts'
 import type { InstalledHost } from './installed.ts'
 import type { ProfileHost } from './profile-host.ts'
 import { currentRef, findProfile, profileThere, relocated, whoseProfile, type ProfileRef } from './profiles.ts'
-import { lastRun, noteRecap, recapOf } from './recap.ts'
+import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { handoffMessage, HANDOFF_PROMPT, transcriptOf } from './handoff.ts'
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
@@ -194,13 +194,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
     absorb(watch.value)
     // Done when it's mounted (it answered while the daemon was down, or before): what it did, too.
-    if (!entry.meta.archived && lastAnswer(entry) !== undefined && lastAnswer(entry)! > (entry.meta.seen?.entryId ?? -1)) entry.recap = await runRecap(key, entry)
+    if (!entry.meta.archived && !entry.live?.run) await heedNews(key, entry)
     watch.start(async (call) => {
       if (call.kind !== 'value') return
       const wasRunning = Boolean(entry.live?.run)
       // A run ending (or an answer coming without one): what it did, worked out before clients hear it's done.
       if (!(call.value.docs['pi.live'] as LiveState | undefined)?.run && (wasRunning || call.value.entries.at(-1)?.id !== entry.lastEntryId)) {
-        entry.recap = await runRecap(key, entry)
+        await heedNews(key, entry)
       }
       absorb(call.value)
       // A run starting or ending, as the extensions' hooks hear it (one resumed after a restart was running already).
@@ -240,7 +240,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     ...(without.size ? { without: [...without].sort() } : {}),
     // A thread of another kind of agent: what it runs on, as its kind says.
     ...extensions.kindInfoOf(id, m.meta, without),
-    status: deriveStatus({ live: m.live, lastEntryId: lastAnswer(m), seen: m.meta.seen, ...extensions.blockedOf(id, without, m.meta), ...signInOf(id, m), ...(m.recap ? { recap: m.recap } : {}) }),
+    status: deriveStatus({ live: m.live, lastEntryId: m.live?.run ? undefined : m.news, seen: m.meta.seen, ...extensions.blockedOf(id, without, m.meta), ...signInOf(id, m), ...(m.recap ? { recap: m.recap } : {}) }),
   })
   /** How a thread's last run failed, while it stands so (`ThreadInfo.failure`). */
   const failureOf = (m: Mounted): { failure?: ThreadFailure } => {
@@ -249,10 +249,45 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const detail = failure.detail ?? failure.reason
     return { failure: { kind: failureKind(detail), detail, times: m.failed?.taskId === failure.taskId ? m.failed.times : 1 } }
   }
-  /** What a thread's last run did, in a line: its extensions' recap of it (those it doesn't go without), else its answer's first sentence. */
-  async function runRecap(id: string, m: Mounted) {
+  /**
+   * What's new in a thread for the user, as a run ends or an entry comes without one (and as it's mounted): its newest
+   * entry worth a look (`newsWalk`), walked back from its newest to what was walked before (or seen, or cleared), and
+   * what that run did (`recap`). A run that only went about routine (a lane's report, an extension's wake) and ended
+   * without a word leaves it as it was: not done, not unread.
+   */
+  async function heedNews(id: string, m: Mounted) {
     try {
-      const { items } = await m.conversation.entries({ order: 'descending' }, 50, undefined, context)
+      const stop = Math.max(m.walked ?? -1, m.meta.seen?.entryId ?? -1, (m.meta.cleared ?? 0) - 1)
+      const step = newsWalk()
+      let cursor: Cursor | undefined
+      let newest: number | undefined
+      let found: number | undefined
+      walk: do {
+        const page = await m.conversation.entries({ order: 'descending', minEntryId: (stop + 1) as EntryId }, 50, cursor, context)
+        for (const entry of page.items) {
+          // An input with nothing after it yet: its run is about to start, and says what's new when it ends.
+          if (newest === undefined && startsRun(entry)) return
+          newest ??= Number(entry.id)
+          found = step(entry)
+          if (found !== undefined) break walk
+        }
+        cursor = page.next
+      } while (cursor !== undefined)
+      if (newest !== undefined) m.walked = newest
+      if (found === undefined || found === m.news) return
+      m.news = found
+      m.recap = await runRecap(id, m, found)
+    } catch (error) {
+      console.error(`Thread ${id}: working out what's new in it failed:`, error)
+    }
+  }
+  /**
+   * What a thread's run did, in a line: its extensions' recap of it (those it doesn't go without), else its answer's
+   * first sentence; the run that ends with `upTo` (its news), when given.
+   */
+  async function runRecap(id: string, m: Mounted, upTo?: number) {
+    try {
+      const { items } = await m.conversation.entries({ order: 'descending', ...(upTo !== undefined ? { maxEntryId: upTo as EntryId } : {}) }, 50, undefined, context)
       const since = items.filter((entry) => Number(entry.id) >= (m.meta.cleared ?? 0))
       // A note since (an extension's notice, say) is what's new: it says it.
       const noted = noteRecap(since[0])
@@ -345,9 +380,6 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         .catch((noting: Error) => console.error(`Thread ${id}: saying so failed: ${noting.message}`))
     }
   }
-
-  /** Only an assistant answer makes a thread "done"; the user's own message does not. */
-  const lastAnswer = (m: Mounted) => m.live?.run ? undefined : m.lastEntryId
 
   /** The threads, newest first: the ones in use, or (`archived`) the ones put away; (`hidden`) those in no list instead. */
   async function list({ archived = false, hidden = false } = {}): Promise<ThreadInfo[]> {

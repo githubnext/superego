@@ -2,7 +2,7 @@
 // a small piece of work through three lanes, in the showcase project (ledger). Every turn names the thread it's for
 // (replay.ts's `thread`: text from that thread's first message), so the lead and its lanes, running at once, each take
 // their own. Tool calls run for real: the lanes write and commit in their worktrees, one waits on a question, one is
-// still at it (its tests in watch mode), and the board shows what the lead's board_plan and board_ask put there, naming the lanes
+// still at it (its tests in watch mode), one (the docs) reports, and the lead lands and archives it without a word, and the board shows what the lead's board_plan and board_ask put there, naming the lanes
 // by id as lane_start's results gave them (`{{thread:…}}`). `node lead.mjs <turns.jsonl>` writes the replay file.
 import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -102,6 +102,15 @@ pre { background: #f0eee8; padding: 1rem; border-radius: 6px; overflow-x: auto; 
 footer { color: #6e6e73; font-size: 0.85rem; }
 `
 const PAGES = ['getting-started', 'importing', 'reports']
+/** The docs lane's own check: every page links the stylesheet. */
+const DOCS_TEST = `import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+
+test('every docs page links the stylesheet', () => {
+  for (const page of readdirSync('site/docs')) assert.match(readFileSync(\`site/docs/\${page}\`, 'utf8'), /href="..\\/style.css"/)
+})
+`
 const docsPages = PAGES.map((page) => `cat > site/docs/${page}.html <<'EOF'
 <!doctype html>
 <meta charset="utf-8">
@@ -141,17 +150,22 @@ export const turns = [
     call('pane_open', { kind: 'lead-board' }),
   ]),
   turn(lead, [text('All three are running. The board has the plan, and one question for you when you have a moment: where the site lives.')]),
-  // Both reports, as one message: the docs' finding is the user's to decide before merging.
+  // The docs' report, alone: landed and archived without a word (its report and proof stay on the board), a line in
+  // the thread.
+  turn(lead, [call('lane_land', { thread: `{{thread:${docs.title}}}` })]),
+  turn(lead, [call('lane_archive', { thread: `{{thread:${docs.title}}}` })]),
+  turn(lead, []),
+  // Deploy's question: on the board already; the docs' finding is the user's to decide.
   turn(lead, [
-    text('**Docs from the README** is done, on its branch. **Deploy to GitHub Pages** asks how to publish: it\'s on the board with the domain question.'),
+    text('**Deploy to GitHub Pages** asks how to publish: it\'s on the board with the domain question.'),
     call('ask_user', {
-      question: 'Before I merge the docs: the README says to install with `npm i ledger-cli`, but the package is `ledger`. Fix the README as well, or only the docs pages?',
-      options: [{ label: 'Fix both', description: 'One commit on the docs branch' }, { label: 'Only the docs pages' }],
+      question: 'The docs landed. Their report says the README installs with `npm i ledger-cli`, but the package is `ledger`. Fix the README as well, or leave it?',
+      options: [{ label: 'Fix both', description: 'The README too, in a small lane' }, { label: 'Leave the README' }],
     }),
   ]),
   // Answered (the scene's last part): the gate asked at length.
   turn(lead, [
-    text('Fixing both on the docs branch.'),
+    text('Fixing the README in a small lane.'),
     call('board_ask', { question: LONG_GATE.question, options: LONG_GATE.options, about: [LONG_GATE.about] }),
   ]),
   turn(lead, [text('One more on the board when you have a moment: how we announce it.')]),
@@ -170,14 +184,19 @@ export const turns = [
 
   // ── Docs: done ───────────────────────────────────────────────────────────────────────────────────────────────────
   turn(docs.key, [
-    call('bash', { command: `mkdir -p site/docs\n${docsPages}\n${commit('Site: the docs, a page a README section')}` }),
+    call('bash', { command: `mkdir -p site/docs test\n${docsPages}\ncat > test/docs.test.mjs <<'EOF'\n${DOCS_TEST}EOF\n${commit('Site: the docs, a page a README section')}` }),
   ]),
-  turn(docs.key, [text(`Docs are in \`site/docs/\`: **Getting started**, **Importing** and **Reports**, one page each from the README's sections, linking the home page's stylesheet. Committed on my branch.
+  // Its proof: its check, after its last change.
+  turn(docs.key, [call('bash', { command: 'node --test test/docs.test.mjs' })]),
+  turn(docs.key, [text(`Docs are in \`site/docs/\`: **Getting started**, **Importing** and **Reports**, one page each from the README's sections, linking the home page's stylesheet. Committed on my branch; \`node --test test/docs.test.mjs\` checks every page links it.
 
-Out of date in the README: the install line says \`npm i ledger-cli\`; the package is \`ledger\`. I left the README alone.`)]),
+Worth knowing:
+- The README's install line says \`npm i ledger-cli\`; the package is \`ledger\`. I left the README alone.
+- The pages link \`site/style.css\`, which comes with the home page's lane.`)]),
 
   // ── Deploy: a question for the user, after the docs (so the lead hears them in that order) ───────────────────────────
-  turn(deploy.key, [call('bash', { command: 'sleep 2; ls -a && git log --oneline -3' })]),
+  // Long enough that the docs report alone first (Thread reports sends reports 5s apart as one).
+  turn(deploy.key, [call('bash', { command: 'sleep 12; ls -a && git log --oneline -3' })]),
   turn(deploy.key, [
     text('Two ways to publish, and it\'s your call which.'),
     call('ask_user', {

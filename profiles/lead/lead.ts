@@ -17,11 +17,12 @@ import {
 } from 'superego'
 import {
   about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LANES_MACHINE, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
-  type HeldNote, type Known, type Lane, type LaneActivity, type Plan, type Question, type Report, type RemoteLane,
+  type HeldNote, type Known, type Lane, type LaneActivity, type Plan, type Proof, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, storedPlan, type PlanArgs } from './graph.ts'
-import { lander, landTool, type Mirrored } from './land.ts'
+import { lander, landTool, type LaneAt, type Mirrored } from './land.ts'
+import { proofOf, type EntryLike } from './proof.ts'
 import {
   isRemoteKey, landingFooter, laneMachine, machineError, machineNamed, mayRunOn, named, onMain, remoteKey, git, type Remote,
 } from './remote.ts'
@@ -31,6 +32,8 @@ const MINUTE = 60_000
 const REREAD = 10 * MINUTE
 const ANSWER_CLIP = 6_000
 const REPORT_ANSWER = 4_000
+/** How many of a lane's newest transcript entries its proof is read from. */
+const PROOF_ENTRIES = 400
 /** A decision's options take a number key each on the board, and Other… (an answer in words) the next: at most eight. */
 const OPTIONS = 8
 
@@ -38,8 +41,12 @@ const OPTIONS = 8
 type Start = { prompt: string; title?: string; cwd?: string; profile?: string; worktree?: boolean; machine?: string }
 /** A start waiting for a slot, by its id (named in the plan's lanes until it starts). */
 type Queued = { args: Start; at: number; id: string }
-/** What the lead is to be told, kept until it has been (`State.outbox`); `wake`: it wakes the lead, else it's read on its next turn. */
-type Outgoing = { id: string; text: string; wake: boolean }
+/**
+ * What the lead is to be told, kept until it has been (`State.outbox`); `wake`: it wakes the lead, else it's read on its
+ * next turn; `quiet`: routine (a lane started from the queue, a machine back, a lane's report the lead acts on), so it
+ * folds to a line in the thread and never makes it unread.
+ */
+type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean }
 /**
  * `reported`: by lane, the activity (activeAt) its last report was of, so each is recorded once, dismissed or not.
  * `warned`: by lane, the activity (activeAt) its last stall was told of, so each stall is told once, restarts too.
@@ -210,29 +217,32 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       /** Tell a lead what happened: woken to act on it, or (`wake` false) read on its next turn. */
       let failing = failTells
-      async function tell(leadId: string, words: string, wake: boolean) {
+      async function tell(leadId: string, words: string, wake: boolean, quiet: boolean) {
         if (failing > 0) {
           failing--
           throw new Error('Telling the lead failed (failTells)')
         }
-        const { held } = await superego.threads.notice(leadId, { text: words, ...(wake ? { wake: true } : {}) })
+        const { held } = await superego.threads.notice(leadId, { text: words, ...(wake ? { wake: true } : {}), ...(quiet ? { quiet: true } : {}) })
         if (held) console.error(`lead: ${leadId} not woken: ${held}`)
       }
       /**
        * Record what a lead is to be told, in its outbox, with `mark` (what says it's recorded: `reported`, `warned`…) in
        * the same write: told by `flush`, at the tick's end or the next's.
        */
-      async function post(leadId: string, words: string, { wake = true, mark }: { wake?: boolean; mark?: (s: State) => State } = {}) {
+      async function post(leadId: string, words: string, { wake = true, quiet = false, mark }: { wake?: boolean; quiet?: boolean; mark?: (s: State) => State } = {}) {
         await state.update(leadId, (s) => {
           const next = mark ? mark(s ?? {}) : s ?? {}
-          return { ...next, outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake }] }
+          return { ...next, outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake, ...(quiet ? { quiet } : {}) }] }
         })
       }
-      /** Tell a lead what its outbox holds, as one message (waking it if any of it wakes), then drop what was told. */
+      /**
+       * Tell a lead what its outbox holds, as one message (waking it if any of it wakes; quiet if all of it is), then
+       * drop what was told.
+       */
       async function flush(leadId: string) {
         const out = (await state.get(leadId))?.outbox ?? []
         if (!out.length) return
-        await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake))
+        await tell(leadId, out.map((o) => o.text).join('\n\n'), out.some((o) => o.wake), out.every((o) => o.quiet))
         const told = new Set(out.map((o) => o.id))
         await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
       }
@@ -250,15 +260,47 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         if (problems) problems[t.id] = `Its worktree can't be read: ${message(error)}`
         return undefined
       })
-      /** A lane's report as it stands: what it said (its answer, error or question) and what its branch changed. */
+      /**
+       * A lane's proof (proof.ts), from its transcript's newest `PROOF_ENTRIES` (oldest first): here, or through its
+       * machine's link. Undefined when it can't be read: logged, and the report goes without.
+       */
+      async function proofFor(lane: string, answer: string | undefined, link?: MachineEntry): Promise<Proof | undefined> {
+        try {
+          let entries: EntryLike[]
+          if (!link) entries = [...await superego.threads.entries(lane, PROOF_ENTRIES)].reverse()
+          else {
+            entries = []
+            let before = Number.MAX_SAFE_INTEGER
+            while (entries.length < PROOF_ENTRIES) {
+              const page = await remoteCall<{ entries: EntryLike[]; more: boolean }>(link.id, 'thread.history', { thread: lane, before, limit: 200 })
+              entries = [...page.entries, ...entries]
+              if (!page.more || !page.entries.length) break
+              before = Number(page.entries[0]!.id)
+            }
+          }
+          return proofOf(entries, answer)
+        } catch (error) {
+          console.error(`lead: reading lane ${lane}'s proof${link ? ` on ${link.label}` : ''} failed:`, error)
+          return undefined
+        }
+      }
+      /** A lane's proof now, as lane_land weighs it: here, or there. */
+      async function proofNow(at: LaneAt) {
+        if (!at.remote) return proofFor(at.lane.id, await answerOf(at.lane.id))
+        const said = await remoteCall<{ text: string | null }>(at.remote.link.id, 'thread.lastAnswer', { thread: at.lane.id })
+        return proofFor(at.lane.id, said.text ?? undefined, at.remote.link)
+      }
+
+      /** A lane's report as it stands: what it said (its answer, error or question), what its branch changed, its proof. */
       async function reportOf(lane: ThreadInfo, outcome: Report['outcome'], at: number): Promise<Report | undefined> {
         const answer = outcome === 'done' ? await answerOf(lane.id) : lane.status.msg
         // Idle with nothing said: not started yet, more likely than finished.
         if (!answer && lane.status.state === 'idle') return undefined
-        const tree = await triedTree(lane)
+        const [tree, proof] = await Promise.all([triedTree(lane), proofFor(lane.id, answer)])
         return {
           id: lane.id, title: lane.title, at, outcome, answer: (answer ?? '').trim().slice(0, REPORT_ANSWER),
           ...(tree ? { branch: tree.branch, work: hasWork(tree), merged: tree.merged, ...(tree.changes.files.length ? { changes: tree.changes } : {}) } : {}),
+          ...(proof ? { proof } : {}),
         }
       }
 
@@ -672,8 +714,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (!link?.machine || !there) {
             if (since === undefined) await state.update(leadId, (s) => ({ ...s, unreachable: { ...s?.unreachable, [machine]: at } }))
             else if (!told && at - since >= awayMs) {
+              // The board says so too: nothing for the lead to do but wait.
               await post(leadId, `${label} is unreachable (since ${clock(since)}): ${theirs} can't be read until it's back.`,
-                { mark: (s) => ({ ...s, awayTold: [...(s.awayTold ?? []), machine] }) })
+                { wake: false, quiet: true, mark: (s) => ({ ...s, awayTold: [...(s.awayTold ?? []), machine] }) })
             }
             continue
           }
@@ -681,7 +724,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             const back = (s: State): State => ({ ...s, unreachable: withoutKey(s.unreachable, machine), awayTold: (s.awayTold ?? []).filter((m) => m !== machine) })
             // Back from an outage it was told of: said once, with what its lanes did meanwhile (below), not waking it for
             // this alone. Back from a blip: nothing to say.
-            if (told) await post(leadId, `${label} is back (unreachable since ${clock(since)}): ${theirs} ${lanes.length === 1 ? 'is' : 'are'} read again.`, { wake: false, mark: back })
+            if (told) await post(leadId, `${label} is back (unreachable since ${clock(since)}): ${theirs} ${lanes.length === 1 ? 'is' : 'are'} read again.`, { wake: false, quiet: true, mark: back })
             else await state.update(leadId, (s) => back(s ?? {}))
           }
           await remirror(leadThread, link as MachineEntry & { machine: { id: string } }, lanes.map(([, r]) => r.project))
@@ -704,7 +747,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               if (taken.has(r.thread)) {
                 if (!r.taken) {
                   await post(leadId, `${name} is the user's now (they wrote to it on ${label}): it isn't reported to you any more.`,
-                    { wake: false, mark: (s) => withRemote(s, key, (x) => ({ ...x, taken: true })) })
+                    { wake: false, quiet: true, mark: (s) => withRemote(s, key, (x) => ({ ...x, taken: true })) })
                 }
                 continue
               }
@@ -740,7 +783,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               if (!answer && now === 'idle') continue
               // In Thread reports' words, as a lane here's report would be, naming it as a lane there.
               const report = (await describeReport(lane, async () => answer, {}, name, '(lane_read has the rest.)')).named
-              await post(leadId, report, { mark: (s) => withRemote(s, key, (x) => ({ ...x, reported: lane.activeAt, title: lane.title })) })
+              const proof = await proofFor(r.thread, answer, link)
+              // Folded in the thread, as a lane's report here is: the lead's turn on it speaks if there's need.
+              await post(leadId, report, { quiet: true, mark: (s) => withRemote(s, key, (x) => ({ ...x, reported: lane.activeAt, title: lane.title, ...(proof ? { proof } : {}) })) })
             } catch (error) {
               if (superego.signal.aborted) return
               console.error(`lead: the tick failed for ${leadId}'s lane ${key}:`, error)
@@ -760,7 +805,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const name = named(r, label)
         const thread = (await archived).find((t) => t.id === r.thread)
         if (!thread) {
-          await post(leadId, `${name} is gone from ${label}: its thread isn't there any more, so it's no longer one of your lanes.`, { wake: false, mark: (s) => withoutRemote(s, key) })
+          await post(leadId, `${name} is gone from ${label}: its thread isn't there any more, so it's no longer one of your lanes.`, { wake: false, quiet: true, mark: (s) => withoutRemote(s, key) })
           return
         }
         const tree = thread.facts?.worktrees ? await remoteCall<WorktreeStatus | null>(link.id, 'worktrees.status', { thread: r.thread }) : null
@@ -771,7 +816,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           return
         }
         if (!tree || !toLand) {
-          await post(leadId, `${name} was archived on ${label}${tree?.merged ? ', its work landed' : ''}: it's no longer one of your lanes.`, { wake: false, mark: (s) => withoutRemote(s, key) })
+          await post(leadId, `${name} was archived on ${label}${tree?.merged ? ', its work landed' : ''}: it's no longer one of your lanes.`, { wake: false, quiet: true, mark: (s) => withoutRemote(s, key) })
           return
         }
         const report: Report = {
@@ -982,7 +1027,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 ...(s?.plan ? { plan: { ...s.plan, waves: s.plan.waves.map((w) => ({ ...w, lanes: w.lanes.map((l) => ({ ...l, ref: renamed(l.ref), ...(l.after ? { after: l.after.map(renamed) } : {}) })) })) } } : {}),
                 ...(s?.decisions ? { decisions: s.decisions.map((d) => ({ ...d, about: d.about.map(renamed) })) } : {}),
               }))
-              await post(leadThread.id, `Started ${link ? named(lane, link.label) : linkTo(lane)} (id ${lane.id}) from the queue${rest ? `; ${rest} still queued` : ''}.`)
+              // The board shows it started, its plan's lane renamed: the lead reads it on its next turn.
+              await post(leadThread.id, `Started ${link ? named(lane, link.label) : linkTo(lane)} (id ${lane.id}) from the queue${rest ? `; ${rest} still queued` : ''}.`, { wake: false, quiet: true })
             } catch (error) {
               await post(leadThread.id, `Couldn't start the queued "${next.args.title ?? next.id}": ${message(error)}`)
             }
@@ -1030,7 +1076,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       })
 
       // Landing, lane_land's and the board's Land's: one lander, so the two take turns.
-      const land = lander({ superego, laneNow, mirror, poke })
+      const land = lander({ superego, laneNow, mirror, poke, proof: proofNow })
       superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))
 
       // The machine a project's lanes start on when lane_start names none, each machine's own: picked (Project settings)
@@ -1388,6 +1434,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           return {
             id: key, answer: said?.text?.split('\n').find((l) => l.trim())?.slice(0, 160) ?? null,
             work: tree ? hasWork(tree) : null, merged: tree ? tree.merged : null,
+            ...(r.proof ? { proof: r.proof } : {}), ...(said?.text ? { said: said.text.trim().slice(0, REPORT_ANSWER) } : {}),
             remote: {
               ...known, title: lane.title,
               ...(call?.activity ? { activity: onBoard(call.activity) } : {}),
@@ -1541,7 +1588,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         async run({ id, lane, there }, context) {
           byUser(context, 'land a lane from the board')
           await ownLead(id)
-          const landed = await land(id, lane, there)
+          // The user's, having seen its proof on the board: theirs to weigh.
+          const landed = await land(id, lane, there, { anyway: true })
           await relay(id, `On the board, the user pressed Land: ${landed.text}`)
           return landed
         },

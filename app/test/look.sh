@@ -37,7 +37,8 @@
 # - `machines`: the sidebar with three machines' projects, each named in its colour; Settings → Machines with two other
 #   machines, one behind and needing a service, wide and narrow, a row's menu and its colour's swatches.
 # - `lead`: a thread on Superego's Lead profile at work, its lanes, its board (a gate asking, one not asked yet) and its
-#   question, light and dark (the public site's hero); then seven lanes live at once, at 420px (`lead-board-many`); then
+#   question, light and dark (the public site's hero); a lane's report handled without a word, one line in the thread
+#   (opened: `lead-batch`), its report and proof on its board row (`lead-proof`); then seven lanes live at once, at 420px (`lead-board-many`); then
 #   a gate asked at length (a long Markdown question, three long options with long descriptions), at 420px, 520px and
 #   maximized, folded and opened, each at 4× too, checked that nothing spills or is clipped (`lead-gate-*`), and its
 #   card at the end of the lead's thread, the message box left the lead's, answered there (`lead-gate-card`); then

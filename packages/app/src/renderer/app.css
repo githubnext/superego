@@ -389,6 +389,17 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .msg-from__said .md { line-height: 1.5; }
 .msg-from + .msg--user, .msg--user + .msg-from { margin-top: 18px; }
 .msg-from + .msg-from { margin-top: 0; }
+/* A stretch of routine turns, folded: what it did (its names links, cut first), what came, when; opened, the turns
+   themselves, indented under a rule. */
+.transcript__batch-done { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transcript__batch-done b { font-weight: 500; color: var(--superego-text); }
+.transcript__batch-done a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
+.transcript__batch-done a:hover { color: var(--superego-text); }
+.transcript__batch .row__icon { color: var(--superego-status-success); }
+.transcript__batch-came { color: var(--superego-faint); flex-shrink: 100; }
+.transcript__batch-done + .transcript__batch-came::before { content: '·'; margin-right: var(--superego-space-2); }
+.transcript__batch-when { margin-left: auto; padding-left: var(--superego-space-3); font-family: inherit; }
+.transcript__batch-items { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 10px 6px; padding-left: 15px; border-left: 1px solid var(--superego-border); }
 /* Bodies align under the label: alone, 21px in; inside a run (already 21px in), flush. */
 .steps:not(.steps--run) > .step > :is(.step__output, .step__thinking, .step__context) { margin-left: 21px; }
 /* One container for all code: a fill, no border. Output and answers wrap; diffs scroll; long ones stop at "Show all". */

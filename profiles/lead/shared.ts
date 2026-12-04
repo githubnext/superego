@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.69', title: 'Lead',
+  name: 'lead', api: '^5.71', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -47,7 +47,20 @@ export const SETTINGS = { cap: 'lead.cap', stalled: 'lead.stalledAfter', profile
 export type Report = {
   id: string; title: string; at: number; outcome: 'done' | 'error' | 'question'; answer: string
   branch?: string; work?: boolean; changes?: WorktreeChanges; merged?: boolean
+  /** What it ran to show its work is done, read off its transcript (proof.ts). */
+  proof?: Proof
 }
+
+/**
+ * A check a lane ran (a command whose intent is Test or Build), as it last ended: `ok`, and `last`, a failure's last
+ * line; `stale`, it ran before the lane's last edit. `at`: when it ended.
+ */
+export type ProofCheck = { command: string; ok: boolean; at: number; last?: string; stale?: true }
+/**
+ * A lane's proof (proof.ts): its checks, the screenshots it showed or looked at (paths on its machine), the checks its
+ * report names that it never ran (`unrun`), and when it last edited a file.
+ */
+export type Proof = { checks: ProofCheck[]; shots: string[]; unrun?: string[]; edited?: number }
 
 /** An answer offered to a decision, with a line about it where the label needs one. */
 export type Option = { label: string; description?: string }
@@ -144,7 +157,11 @@ export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued:
  * unknown), and whether that's merged (null: no branch, or unknown). A lane on another machine (`remote`) is by its
  * key (`remoteKey`).
  */
-export type Lane = { id: string; answer: string | null; work: boolean | null; merged: boolean | null; remote?: RemoteLane }
+export type Lane = {
+  id: string; answer: string | null; work: boolean | null; merged: boolean | null; remote?: RemoteLane
+  /** A lane there's: its report whole (`answer` is its first line), and its proof, as read when it reported. */
+  said?: string; proof?: Proof
+}
 
 /**
  * A lane on another machine, as `lead.lanes` reads it there: its machine (by its daemon id, and its name here) and thread, its title, the

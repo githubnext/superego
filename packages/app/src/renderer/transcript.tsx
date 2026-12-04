@@ -98,45 +98,51 @@ export function Transcript({ machine, thread, view, live }: { machine: MachineEn
   const working = Boolean(live?.run) && here.thread.status.state === 'working'
   // An item like the one drawn before is that one, so what didn't change (all but the run streaming in) isn't drawn again.
   const drawn = useRef(new Map<string, Item>())
-  const items = useMemo(() => {
-    const next = flatten(view.entries, partial, working).map((item) => {
-      const was = drawn.current.get(item.key)
-      return was && sameItem(was, item) ? was : item
-    })
-    drawn.current = new Map(next.map((item) => [item.key, item]))
-    return next
-  }, [view.entries, partial, working])
-  const result = (id: string) => results.get(id)
   // The message the thread was started with (its brief, from the thread that started it), once scrolled back to.
   const opening = useMemo(() => view.before === undefined ? view.entries.find((entry) => entry.kind === MESSAGE_ENTRY)?.id : undefined, [view.entries, view.before])
+  const items = useMemo(() => {
+    const reuse = (item: Item): Item => {
+      const was = drawn.current.get(item.key)
+      return was && sameItem(was, item) ? was : item
+    }
+    const flat = flatten(view.entries, partial, working).map(reuse)
+    const where = { machine: machine.id, thread }
+    const next = batched(flat, { opening, shown: (tool) => unfoldedTool(registry, tool, where), blocked: thread.status.state === 'blocked' }).map(reuse)
+    drawn.current = new Map([...flat, ...next].map((item) => [item.key, item]))
+    return next
+  }, [view.entries, partial, working, opening, registry, machine.id, thread])
+  const result = (id: string) => results.get(id)
+
+  /** An item drawn; `last`, the transcript's last (its work the run going on). */
+  const draw = (item: Item, last: boolean): ReactNode => {
+    switch (item.type) {
+      case 'batch': return <Batch key={item.key} items={item.items} results={results}>{item.items.map((inner) => draw(inner, false))}</Batch>
+      case 'entry': return <Entry key={item.key} entry={item.entry} opening={item.entry.id === opening} />
+      case 'text': return (
+        <div key={item.key} className={`msg msg__text ${item.narration ? 'msg__text--narration' : ''} ${item.streaming ? 'is-streaming' : ''}`}><Markdown text={item.text} streaming={item.streaming} /></div>
+      )
+      case 'work': {
+        // Extensions may divide a run into parts (an agent's reported tasks); the last part is the one going on, and a
+        // task still running is only ever that one (one left open when its run ends is interrupted).
+        const active = last && Boolean(live?.run)
+        const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active, result })
+        return parts.map((part, i) => part.title !== undefined
+          ? <Task key={`${item.key}:${i}`} part={part} results={results} running={running} />
+          : part.blocks.length ? <Work key={`${item.key}:${i}`} blocks={part.blocks} results={results} running={running} active={active && i === parts.length - 1} /> : null)
+      }
+      case 'end': {
+        const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active: false, result })
+        return <TurnEnd key={item.key} blocks={parts.length === 1 ? parts[0]!.blocks : parts.flatMap((part) => part.blocks)} results={results} />
+      }
+      case 'working': return <Working key={item.key} steps={item.blocks.filter((b) => b.type === 'toolCall').length} since={item.since} waiting={here.thread.status.msg} />
+    }
+  }
 
   return (
     <Here.Provider value={here}>
     <div className="transcript">
       {view.before !== undefined && <div className="transcript__more">Loading earlier messages…</div>}
-      {items.map((item, index) => {
-        const last = index === items.length - 1
-        switch (item.type) {
-          case 'entry': return <Entry key={item.key} entry={item.entry} opening={item.entry.id === opening} />
-          case 'text': return (
-            <div key={item.key} className={`msg msg__text ${item.narration ? 'msg__text--narration' : ''} ${item.streaming ? 'is-streaming' : ''}`}><Markdown text={item.text} streaming={item.streaming} /></div>
-          )
-          case 'work': {
-            // Extensions may divide a run into parts (an agent's reported tasks); the last part is the one going on, and a
-            // task still running is only ever that one (one left open when its run ends is interrupted).
-            const active = last && Boolean(live?.run)
-            const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active, result })
-            return parts.map((part, i) => part.title !== undefined
-              ? <Task key={`${item.key}:${i}`} part={part} results={results} running={running} />
-              : part.blocks.length ? <Work key={`${item.key}:${i}`} blocks={part.blocks} results={results} running={running} active={active && i === parts.length - 1} /> : null)
-          }
-          case 'end': {
-            const parts = divideWork(registry, { machine: here.machine.id, thread: here.thread }, { blocks: item.blocks, active: false, result })
-            return <TurnEnd key={item.key} blocks={parts.length === 1 ? parts[0]!.blocks : parts.flatMap((part) => part.blocks)} results={results} />
-          }
-          case 'working': return <Working key={item.key} steps={item.blocks.filter((b) => b.type === 'toolCall').length} since={item.since} waiting={here.thread.status.msg} />
-        }
-      })}
+      {items.map((item, index) => draw(item, index === items.length - 1))}
       {waitingForSignIn(here.thread.status) ? <WaitingForSignIn /> : live?.runFailure && !live.run && live.runFailure.reason !== 'aborted' && (
         <div className="transcript__error">Run failed: {here.thread.failure?.kind === 'too_large' ? 'request too large' : live.runFailure.reason}{live.runFailure.detail ? ` — ${live.runFailure.detail}` : ''}</div>
       )}
@@ -305,6 +311,7 @@ type Slots = Map<string, NonNullable<LiveState['tools']>[number]>
  * narration; the text that ends a turn is the answer.
  */
 type Item =
+  | { type: 'batch'; key: string; items: Item[] }
   | { type: 'entry'; key: string; entry: EntryRecord }
   | { type: 'text'; key: string; text: string; narration: boolean; streaming?: boolean }
   | { type: 'work'; key: string; blocks: Block[] }
@@ -360,14 +367,117 @@ function flatten(entries: readonly EntryRecord[], partial: Message | undefined, 
   return items
 }
 
+/**
+ * Routine folded away: each stretch of turns something other than the user started (another thread's report, an
+ * extension's message, a notice that woke the agent) that ended without a word, with the quiet notices among them
+ * (`Note.quiet`), as one item, drawn as a line saying what it did. Quiet notices with no such turn stay lines of their own. A turn the user started, one that said something
+ * (or is still going), and any other notice stand as they are, between stretches. Not the message the thread was started
+ * with (`opening`), which shows whole.
+ */
+export function batched(items: Item[], { opening, shown = () => false, blocked = false }: { opening?: string | number; shown?: (tool: string) => boolean; blocked?: boolean } = {}): Item[] {
+  type Turn = { routine: boolean }
+  // `input`: a turn's start (its message or waking notice), so a stretch of notices alone, with no turn, isn't folded.
+  const units: { items: Item[]; turn: Turn; input?: true }[] = []
+  let turn: Turn | undefined
+  for (const item of items) {
+    if (item.type === 'entry') {
+      const { entry } = item
+      const note = entry.kind === NOTE_ENTRY ? entry.data as Partial<Note> | undefined : undefined
+      const message = entry.model?.[0] as Message | undefined
+      const input = message?.role === 'user' && (entry.kind === MESSAGE_ENTRY || Boolean(note?.wake))
+      if (input) {
+        const { by, from } = entry.kind === MESSAGE_ENTRY ? (entry.data ?? {}) as MessageData : {}
+        turn = { routine: entry.id !== opening && (Boolean(note?.wake) || by !== undefined || from !== undefined) }
+        units.push({ items: [item], turn, input: true })
+        continue
+      }
+      // A notice, or a new context: its own; work after it goes on with the turn it came in.
+      const quiet = Boolean(note?.by && note.quiet && !note.wake && !note.held && !note.actions?.length)
+      units.push({ items: [item], turn: { routine: quiet } })
+      continue
+    }
+    // What a turn says or still does keeps it out, and so does a call it shows the user (a question, a form: one drawn unfolded).
+    if (item.type === 'text' && !item.narration || item.type === 'working') { if (turn) turn.routine = false }
+    if (item.type === 'work' && item.blocks.some((b) => b.type === 'toolCall' && shown(b.name ?? ''))) { if (turn) turn.routine = false }
+    const last = units.at(-1)
+    if (last && last.turn === turn) last.items.push(item)
+    else units.push({ items: [item], turn: turn ?? { routine: false } })
+  }
+  // The turn the thread waits on the user in (a question, a permission) is theirs to see.
+  if (blocked && turn && units.at(-1)?.turn === turn) turn.routine = false
+  const out: Item[] = []
+  let stretch: Item[] = []
+  let turns = 0
+  const close = () => {
+    if (turns) out.push({ type: 'batch', key: `batch:${stretch[0]!.key}`, items: stretch })
+    else out.push(...stretch)
+    stretch = []
+    turns = 0
+  }
+  for (const unit of units) {
+    if (unit.turn.routine) { stretch.push(...unit.items); if (unit.input) turns++ }
+    else { close(); out.push(...unit.items) }
+  }
+  close()
+  return out
+}
+
 /** Whether two items draw the same: the same entry, text or blocks (each the same object). */
 function sameItem(a: Item, b: Item): boolean {
   if (a.type !== b.type) return false
+  if (a.type === 'batch') { const t = (b as typeof a).items; return a.items.length === t.length && a.items.every((item, i) => item === t[i]) }
   if (a.type === 'entry') return a.entry === (b as typeof a).entry
   if (a.type === 'text') { const t = b as typeof a; return a.text === t.text && a.narration === t.narration && a.streaming === t.streaming }
   const blocksOf = (b as typeof a).blocks
   if (a.type === 'working' && a.since !== (b as typeof a).since) return false
   return a.blocks.length === blocksOf.length && a.blocks.every((block, i) => block === blocksOf[i])
+}
+
+/**
+ * A stretch of routine turns (`batched`), folded to a line: what it did, as its tools' rows say it (`ToolRow.done`:
+ * "Landed Docs, Icons · Started Tests"), else as its run's line would; how many messages and notices woke it or came
+ * with it; when. Opened, the turns themselves, as they'd show unfolded.
+ */
+function Batch({ items, results, children }: { items: Item[]; results: Results; children: ReactNode }) {
+  const here = useContext(Here)
+  const [open, setOpen] = useState(false)
+  const { rowOf } = useRows()
+  const blocks = items.flatMap((item) => item.type === 'work' ? item.blocks : [])
+  const done = new Map<string, ReactNode[]>()
+  for (const block of blocks) {
+    if (block.type !== 'toolCall') continue
+    const row = rowOf(block.name ?? '')
+    const result = results.get(block.id ?? '')
+    if (!row.done || !result || result.isError) continue
+    const what = row.done.what(callOf(here, block, result))
+    if (what === undefined || what === null) continue
+    done.set(row.done.verb, [...done.get(row.done.verb) ?? [], what])
+  }
+  const entries = items.flatMap((item) => item.type === 'entry' ? [item.entry] : [])
+  const messages = entries.filter((e) => e.kind === MESSAGE_ENTRY).length
+  const notices = entries.filter((e) => e.kind === NOTE_ENTRY).length
+  const came = [messages && (messages === 1 ? '1 message' : `${messages} messages`), notices && (notices === 1 ? '1 notice' : `${notices} notices`)].filter(Boolean).join(', ')
+  const times = entries.map((e) => (e.model?.[0] as Message | undefined)?.timestamp).filter((t): t is number => typeof t === 'number')
+  const when = times.length ? [Math.min(...times), Math.max(...times)].map((t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : []
+  const said = done.size ? undefined : blocks.some((b) => b.type === 'toolCall') ? describeRun(blocks, rowOf).join('') : undefined
+  return (
+    <div className="steps msg-from transcript__batch">
+      <details className="step step--from" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="row">
+          <CheckIcon className="row__icon" size={14} aria-hidden />
+          <span className="row__label transcript__batch-done">
+            {done.size ? [...done].map(([verb, whats], i) => (
+              <Fragment key={verb}>{i > 0 && ' · '}<b>{verb}</b> {whats.map((what, j) => <Fragment key={j}>{j > 0 && ', '}{what}</Fragment>)}</Fragment>
+            )) : said ?? `Handled ${came || 'it'}`}
+          </span>
+          {done.size || said ? came && <span className="row__summary transcript__batch-came">{came}</span> : null}
+          <Chevron />
+          {when.length > 0 && <span className="row__meta transcript__batch-when">{when[0] === when[1] ? when[0] : `${when[0]}–${when[1]}`}</span>}
+        </summary>
+        {open && <div className="transcript__batch-items">{children}</div>}
+      </details>
+    </div>
+  )
 }
 
 /** "Working · 5 steps · 1m 12s" at the end of the turn going on; what it waits on instead of "Working", when it does. */
@@ -453,7 +563,8 @@ const Entry = memo(function Entry({ entry, opening = false }: { entry: EntryReco
 /**
  * An extension's notice (`threads.notice`): a card with its name over it, drawn by its entry component for the notice's
  * `kind` (given its `data`), else its text as Markdown; why it didn't wake the agent, when its wake was held; its
- * buttons under it. A button that fails says so there.
+ * buttons under it. A button that fails says so there. A quiet one (routine: a lane started from a queue, a machine
+ * back) that nothing draws and that has no buttons folds to a line, as a message from an extension does.
  */
 function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
   const here = useContext(Here)
@@ -476,6 +587,9 @@ function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
     }
   }
   const Drawn = drawn?.component
+  if (note.quiet && !Drawn && !note.actions?.length && !note.held) {
+    return <FoldedMessage who={extensionTitle(registry, note.by, here.machine.id)} line={foldedLine(note.text)}><Markdown text={note.text} /></FoldedMessage>
+  }
   return (
     <div className="msg notice" data-by={note.by}>
       <div className="msg__by">{extensionTitle(registry, note.by, here.machine.id)}</div>

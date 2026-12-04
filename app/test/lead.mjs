@@ -1,7 +1,8 @@
 // Lead at work, for the public site's hero (run by `test/look.sh <dir> lead`): a thread on Superego's own Lead profile
-// with three lanes under it in the sidebar (one working, one done, one waiting on you), its transcript (the request, the
-// lanes started, their reports relayed), the Board beside it with the plan and a decision, and its own question over
-// the composer. Then the board alone and maximized, the window at 1440×900, and a gate asked at length (`lead-gate-*`),
+// with lanes under it in the sidebar (one working, one waiting on you; the docs landed and archived), its transcript
+// (the request, the lanes started, the docs' report handled without a word as one line, then its question), the Board
+// beside it with the plan, a decision and the docs' report with its proof, and its own question over the composer. Then
+// the line opened (`lead-batch`), its name opening the board at the docs' row, its proof (`lead-proof`); the board alone and maximized, the window at 1440×900, and a gate asked at length (`lead-gate-*`),
 // its card in the lead's thread answered there.
 // Light and dark, into $SUPEREGO_SHOWCASE_OUT. Nothing
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
@@ -79,7 +80,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await t.resize(width, height)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const list = () => t.call('thread.list', {})
-  const byTitle = (title) => `window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.title === ${JSON.stringify(title)}))`
+  // Archived ones too: the docs lane is landed and archived as the scene goes.
+  const byTitle = (title) => `Promise.all([window.superego.call('local', 'thread.list', {}), window.superego.call('local', 'thread.list', { archived: true })]).then(([l, a]) => [...l, ...a].find((t) => t.title === ${JSON.stringify(title)}))`
 
   // The project's history: threads from before, done with.
   for (const title of EARLIER) {
@@ -95,9 +97,10 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
     const child = await until(byTitle(title), `${title} started`, 60_000)
     if (child.parent !== lead.id) t.fail(`${title} is under ${child.parent}, not the lead (${lead.id})`)
   }
-  // Each where the scene wants it: home working, docs done, deploy and the lead each waiting on a question.
+  // Each where the scene wants it: home working, docs landed and archived by the lead without a word, deploy and the
+  // lead each waiting on a question.
   const state = (title) => `${byTitle(title)}.then((t) => t?.status.state)`
-  await until(`${state(CHILDREN.docs.title)}.then((s) => s === 'done')`, 'the docs done', 60_000)
+  await until(`${byTitle(CHILDREN.docs.title)}.then((t) => t?.archived)`, 'the docs landed and archived', 60_000)
   await until(`${state(CHILDREN.deploy.title)}.then((s) => s === 'blocked')`, 'deploy asking', 60_000)
   await until(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === ${JSON.stringify(lead.id)})?.status.state === 'blocked')`, 'the lead asking', 60_000)
   // Titled after its plan, as it planned.
@@ -114,6 +117,12 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should the site live?') && b.includes('Public site') && b.includes('Publish with') })()`, 'the board filled in')
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')
   await until(`document.querySelectorAll('.transcript .msg, .transcript .msg-from').length >= 3`, 'the transcript in')
+  // The docs' report handled without a word: one line in the thread, its report and proof on the board.
+  await until(`document.querySelector('.transcript__batch-done')?.textContent === 'Landed Docs from the README'`, 'the batch line')
+  const loose = await run(`[...document.querySelectorAll('.transcript > .msg-from:not(.transcript__batch)')].map((m) => m.textContent)`)
+  if (loose.some((m) => m.includes(CHILDREN.docs.title))) t.fail(`the docs' report not folded into the line: ${JSON.stringify(loose)}`)
+  const docsRow = `[...document.querySelectorAll('.lead-board__row')].find((r) => r.querySelector('.lead-board__title')?.textContent === ${JSON.stringify(CHILDREN.docs.title)})`
+  await until(`[...(${docsRow}?.querySelectorAll('.lead-board__pchip') ?? [])].map((c) => c.textContent).join() === '1 check,2 to know'`, "the docs' proof on its row", 60_000)
   // What the children's branches changed: the board's tick works it out every 30s.
   await until(`document.querySelectorAll('.lead-board .lead-board__stat').length >= 2`, 'the branches\' changes on the board', 60_000)
   // What the working lane is at: its tests, a Test badge on its row.
@@ -121,6 +130,22 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
   await t.both('lead', end)
+  // The batch line opened, and its name opening the board at the docs' row: its report and proof.
+  await run(`document.querySelector('.transcript__batch summary').click()`)
+  await until(`Boolean(document.querySelector('.transcript__batch-items .msg-from'))`, 'the batch opened')
+  await t.both('lead-batch', `document.querySelector('.transcript__batch').scrollIntoView({ block: 'center' })`)
+  await run(`document.querySelector('.transcript__batch summary').click()`)
+  await run(`document.querySelector('.transcript__batch-done a').click()`)
+  await until(`Boolean(${docsRow}?.querySelector('.lead-board__proof'))`, "the docs' row opened to its proof")
+  await t.check(`${docsRow}.querySelector('.lead-board__check')?.textContent === 'node --test test/docs.test.mjspassed'`, 'its check, passed')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-proof-${theme}`, `${docsRow}`)
+  }
+  // Closed again for the board's own shots.
+  await run(`${docsRow}.querySelector('.lead-board__chips').click()`)
+  await until(`!${docsRow}.querySelector('.lead-board__proof')`, "the docs' row closed")
+  await run(`document.activeElement?.blur()`)
   // The board alone, then the window roomier.
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
@@ -295,9 +320,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   const watched = boards.get(lead.id)
   if (!watched) t.fail("the board's value isn't watched")
   t.contents().send('superego:event', { machine: 'local', method: 'value.changed', params: { sub: watched.sub, key: 'lead.board', value: watched.value } })
-  // workbox's lane to land, folded past the last track: opened.
-  await until(`Boolean(document.querySelector('.lead-board [data-key="more"]'))`, 'the lanes past the last track')
-  await run(`document.querySelector('.lead-board [data-key="more"]').click()`)
+  // workbox's lane to land, opened where it's folded past the last track.
+  await run(`document.querySelector('.lead-board [data-key="more"]')?.click()`)
   const board = `document.querySelector('.lead-board')`
   await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__land')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
   await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__land').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)

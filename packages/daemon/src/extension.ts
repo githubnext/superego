@@ -165,9 +165,10 @@ export type MentionResolve = (mention: MentionTarget) => string | undefined | Pr
  * is told of it, else `text`; false, nothing. `wake` (API ^5.18): it also starts the agent's run on it (after the run
  * going, if one is), as a message would, without a message beside it: for what the agent should act on (a build that
  * failed). It counts in the thread's wake budget (`WakeBudget`): past it, the notice is shown without waking the agent,
- * saying why.
+ * saying why. `quiet` (API ^5.71): it's routine (a lane started from a queue, a machine back), for the agent and the
+ * record: it never makes the thread unread, and a window folds it with the routine around it.
  */
-export type ThreadNotice = { text: string; kind?: string; data?: Json; actions?: NoticeAction[]; agent?: string | false; wake?: boolean | WakeBudget }
+export type ThreadNotice = { text: string; kind?: string; data?: Json; actions?: NoticeAction[]; agent?: string | false; wake?: boolean | WakeBudget; quiet?: boolean }
 
 /**
  * (API ^5.21) A wake, as its thread's wake budget counts it: every extension's unattended wakes of a thread together,

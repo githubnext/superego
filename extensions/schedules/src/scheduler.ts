@@ -37,6 +37,8 @@ export type NoticeOptions = {
   /** Drawn by the window as this kind (a reminder), given `data`. */
   kind?: string
   data?: Reminder
+  /** Routine (the agent's own doing, said for the record): it doesn't make the thread unread. */
+  quiet?: boolean
 }
 
 /** What the scheduler needs of the daemon. */
@@ -697,7 +699,8 @@ export function scheduler(host: SchedulerHost) {
       end(s, 'cancelled', reason)
       await commit()
       const why = reason ? `: ${reason.replace(/\.$/, '')}` : who === 'user' ? ': cancelled by you' : ''
-      await tell(s.thread, `${s.label} stopped${why}.`, { agent: who !== 'agent' })
+      // The agent's own: said for the record, its turn tells the user what matters.
+      await tell(s.thread, `${s.label} stopped${why}.`, { agent: who !== 'agent', ...(who === 'agent' ? { quiet: true } : {}) })
       return s
     }),
     pause: (id: string) => serial(async () => {

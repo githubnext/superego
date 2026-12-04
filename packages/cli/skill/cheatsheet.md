@@ -33,7 +33,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `auth.flow(context, async (flow) => …)` → `{ flow }` | a sign-in flow for the client running an action: `flow.emit({ type: 'auth_url', url, callback })`, `await flow.prompt({ type: 'manual_code', message })`, `flow.signal`. Drawn with `SignInFlow` |
 | `threads.list({ archived, hidden })`, `get(id)`, `of(conversationId)`, `conversation(id)`, `attachments(id)` | reach threads, and the folder a thread keeps files in |
 | `threads.start({ …, parent, hidden, options })`, `send(id, text, { context?, wake?, attachments? })`, `lastAnswer(id)`, `idle(id)`, `entries(id, limit)`, `archive(id, { whenIdle })`, `unarchive(id)`, `clear(id)` | run threads as the thread tools do. `hidden`: an agent of its own, in no list (find it by `owner`); `entries`: not a stable shape; `clear`: start over. A message `send` sends shows your title over it |
-| `threads.notice(id, { text, kind?, data?, actions?, agent?, wake? })` | (API ^5.17) tell the user in a thread, no run (`wake`, API ^5.18: start one): unread and notified, the agent told as context; buttons send a message or dispatch an action ([Notices](daemon.md#notices)). Waking: [Waking the agent](daemon.md#waking-the-agent) |
+| `threads.notice(id, { text, kind?, data?, actions?, agent?, wake?, quiet? })` | (API ^5.17) tell the user in a thread, no run (`wake`, API ^5.18: start one): unread and notified, the agent told as context; buttons send a message or dispatch an action ([Notices](daemon.md#notices)). Waking: [Waking the agent](daemon.md#waking-the-agent) |
 | `pages.capture(thread, { url, width?, height?, scheme?, scale?, timeout? })` | (API ^5.49) a still of a web page as the thread's agent may see it: a PNG, taken off-screen by the user's app ([Stills of pages](daemon.md#stills-of-pages)) |
 | `machines.list()`, `machines.call(machine, method, params)` | the other machines this daemon reaches, and a call to one (no consent actions) |
 | `agentsDir`, `dataDir` | `~/.agents` (skills, `AGENTS.md`); `~/.superego` |
@@ -53,7 +53,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `appSetting(key)` | an app setting now, outside React |
 | `pane(kind, { title, component, icon, file, menu, opens, fallback, folders, urls, defaultWidth, preload })` | a pane kind; `opens`, `folders`, `urls`: what a thread names opens in it; `fallback`: any file; `defaultWidth` (API ^5.29): how wide it starts, px or `(room) => px` ([widths](window.md#pane-widths)); `preload` (API ^5.34): fetch ahead as the pane picker points at it |
 | `space(kind, { title, component, icon, match, params, about, profile, agent })` | fills the main area, a thread docked beside ([Spaces](window.md#spaces)); app extensions, bundled or installed |
-| `tool(name, { icon, verbs, subject, stat, meta, body, phrase, file, weight }, { fold })` | how a tool's calls look, described ([Tool rows](ui.md#tool-rows)) |
+| `tool(name, { icon, verbs, subject, stat, meta, body, phrase, file, weight, done }, { fold })` | how a tool's calls look, described ([Tool rows](ui.md#tool-rows)) |
 | `tool(name, Component, { fold, group })` | drawn whole; `fold: false` shows them outside the run's fold; `group` (API ^5.24) draws a run's calls together past a count |
 | `tool('mcp__*', …)` | a prefix: tools without their own row; longest wins |
 | `entry(kind, Component)` | transcript entries of a kind it writes; also draws the daemon half's notices of that `kind` (API ^5.17) |

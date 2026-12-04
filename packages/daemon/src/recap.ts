@@ -2,7 +2,7 @@
 // run (`superego.recap`: the tasks extension's last outcome, say), else the first sentence of its answer. Worked out
 // once the run ends, before clients hear it's done.
 import type { EntryRecord } from '@earendil-works/pi-durable'
-import { firstSentence, NOTE_ENTRY, plainText, shorten, type Json, type Note } from '@superego/protocol'
+import { firstSentence, MESSAGE_ENTRY, NOTE_ENTRY, plainText, shorten, type Json, type MessageOrigin, type Note } from '@superego/protocol'
 
 /** A run that ended, as an extension's `recap` sees it: the tool calls it made, in order, and its answer, if any. */
 export type RunRecord = {
@@ -65,4 +65,43 @@ export function noteRecap(newest: EntryRecord | undefined): string | undefined {
   if (newest?.kind !== NOTE_ENTRY) return undefined
   const text = (newest.data as Note | undefined)?.text
   return typeof text === 'string' && text.trim() ? shorten(plainText(text)) : undefined
+}
+
+/** Whether an entry is an input a run starts on: a message, or a notice that wakes the agent. */
+export const startsRun = (entry: EntryRecord) => entry.kind === MESSAGE_ENTRY || (entry.kind === NOTE_ENTRY && Boolean((entry.data as Partial<Note> | undefined)?.wake))
+
+/**
+ * What's new in a thread for the user (`news`): its newest entry worth a look, found walking back from its newest
+ * (`step` each, newest first) until one is or `stop` says so. Worth a look: an answer (the agent's words ending a turn);
+ * a notice that didn't wake the agent and isn't quiet (`Note.quiet`), or a note of Superego's own; and the last of a run
+ * the user started (their own message, from a window or the command line) that ended without a word, which they wait
+ * on. A run something else started (another thread's report, an extension's message, a notice that woke it) that ended
+ * without a word was routine: nothing in it is, nor is what started it. Walked a page at a time: `step` keeps where it
+ * is in a run between pages.
+ */
+export function newsWalk() {
+  /** The newest entry of the run being walked back through, until its start says whose it was. */
+  let run: number | undefined
+  return (entry: EntryRecord): number | undefined => {
+    const id = Number(entry.id)
+    if (entry.kind === NOTE_ENTRY) {
+      const note = entry.data as Partial<Note> | undefined
+      // It started the run walked back through: that run speaks for it.
+      if (note?.wake) { run = undefined; return undefined }
+      return note?.quiet ? undefined : id
+    }
+    if (entry.kind === MESSAGE_ENTRY) {
+      const { by, from } = (entry.data ?? {}) as MessageOrigin
+      const users = by === undefined && from === undefined
+      const ran = run
+      run = undefined
+      return users ? ran : undefined
+    }
+    const message = entry.model?.[0] as Message | undefined
+    if (message?.role !== 'assistant' || !Array.isArray(message.content)) return undefined
+    const blocks = message.content as Block[]
+    if (!blocks.some((b) => b.type === 'toolCall') && blocks.some((b) => b.type === 'text' && b.text?.trim())) return id
+    run ??= id
+    return undefined
+  }
 }

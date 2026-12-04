@@ -247,11 +247,16 @@ import type { ExtensionAbout } from './app.ts'
  * thread to say so.
  * 5.70: extensions loaded on request (`ExtensionAbout.load`): a non-core one's tools and prompt sections reach a thread's
  * agent once it loads them (`load_extension`), unless it says `load: 'always'`.
+ * 5.71: a quiet notice (`ThreadNotice.quiet`, `Note.quiet`: routine, it never makes its thread unread); a thread is
+ * done (unread) only for what's worth a look: an answer, a notice that isn't quiet and didn't wake the agent, or the end
+ * of a run the user started. A run that something else started (a report, an extension's wake) and that ended without
+ * a word leaves it as it was; a window folds a stretch of such runs to one line, which a tool row's `done` names
+ * (`ToolRow.done`: "Landed Docs, Icons").
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.70.0'
+export const EXTENSION_API = '5.71.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

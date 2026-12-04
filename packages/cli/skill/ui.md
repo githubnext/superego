@@ -110,7 +110,7 @@ extensions only ([bundled](bundled.md)). A window action (`defineAction` with `k
 
 ### Tool rows
 
-`tool(name, { icon?, verbs?, verb?, subject?, stat?, meta?, body?, phrase?, file?, weight? }, { fold? })` describes a
+`tool(name, { icon?, verbs?, verb?, subject?, stat?, meta?, body?, phrase?, file?, weight?, done? }, { fold? })` describes a
 row; what's left out (or returns `undefined`) is the default: its name, its `command`/`path`/`pattern`, its output.
 
 | | |
@@ -123,7 +123,8 @@ row; what's left out (or returns `undefined`) is the default: its name, its `com
 | `phrase(count)` | what `count` calls did (`read 2 files`) |
 | `file(args)` | the file a lone call was about |
 | `weight` | which kind leads a run's line |
-| `fold: false` | show calls open under their run, not folded in (as `images` does) |
+| `done: { verb, what(call) }` | (API ^5.71) a call that went well on the line a stretch of routine turns folds to (`Landed Docs, Icons`): its verb, and what (a name, a link); `undefined`: not named |
+| `fold: false` | show calls open under their run, not folded in (as `images` does); a turn with one is never folded as routine |
 | `group: { after, component }` | (API ^5.24; with `fold: false`) once a run shows more than `after` such calls, `component` draws them together (`{ machine, thread, calls }`), as the browser's filmstrip does |
 
 The functions get the call and its `state` (`idle`, `working`, `done`, `error`).

@@ -1,0 +1,112 @@
+// A lane's proof, read off its transcript (proof.ts): the checks it ran and how each last ended, stale once it edited
+// after; the shots it showed or looked at; a check its report names that it never ran; and where that falls short.
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import type { ThreadInfo, Worktree } from 'superego'
+import { callTool, say } from 'superego/testing'
+import { checkLabel, proofOf, shortOf, type EntryLike } from '../proof.ts'
+import { toKnow } from '../board.tsx'
+import { BOARD, PANE, type Board } from '../shared.ts'
+import { git, leadTest } from './harness.ts'
+
+const t = leadTest()
+
+let at = 0
+let ids = 0
+/** A tool call and its result, as two entries. */
+const ran = (name: string, args: Record<string, unknown>, { error = false, output = '' } = {}): EntryLike[] => {
+  const id = `c${++ids}`
+  return [
+    { id: ++at, model: [{ role: 'assistant', content: [{ type: 'toolCall', id, name, arguments: args }], timestamp: at }] },
+    { id: ++at, model: [{ role: 'toolResult', toolCallId: id, toolName: name, isError: error, content: [{ type: 'text', text: output }], timestamp: at }] },
+  ]
+}
+const bash = (command: string, options?: { error?: boolean; output?: string }) => ran('bash', { command }, options)
+
+it('names a check by its command, without what only wraps it', () => {
+  expect(checkLabel('env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm smoke')).toBe('pnpm smoke')
+  expect(checkLabel('cd app && timeout 600 test/look.sh /tmp/x lead\necho done')).toBe('test/look.sh /tmp/x lead')
+  expect(checkLabel('CI=1 pnpm test packages/cli')).toBe('pnpm test packages/cli')
+})
+
+it("reads the checks a lane ran, each as it last ended, stale once it edited after; its shots; what its report names it didn't run", () => {
+  const entries = [
+    ...bash('pnpm typecheck', { error: true, output: 'src/a.ts(1,2): error TS2322\nCommand exited with code 2' }),
+    ...ran('edit', { path: 'src/a.ts' }),
+    ...bash('pnpm typecheck'),
+    ...bash('git status'),
+    ...bash('env -u X pnpm test packages/cli', { error: true, output: '1 failed' }),
+    ...ran('show_images', { images: [{ path: '/tmp/look/a.png' }, { url: 'https://x.test/b.png' }] }),
+    ...ran('read', { path: '/tmp/look/c.png' }),
+    ...ran('read', { path: 'src/a.ts' }),
+    ...bash('pnpm build'),
+    ...ran('write', { path: 'src/b.ts' }),
+  ]
+  const proof = proofOf(entries, 'Typecheck, the tests and smoke pass.')
+  expect(proof.checks.map(({ command, ok, stale, last }) => ({ command, ok, ...(stale ? { stale } : {}), ...(last ? { last } : {}) }))).toEqual([
+    { command: 'pnpm typecheck', ok: true, stale: true },
+    { command: 'pnpm test packages/cli', ok: false, stale: true, last: '1 failed' },
+    { command: 'pnpm build', ok: true, stale: true },
+  ])
+  expect(proof.shots).toEqual(['/tmp/look/a.png', '/tmp/look/c.png'])
+  expect(proof.unrun).toEqual(['smoke'])
+  expect(shortOf(proof)).toEqual([
+    '`pnpm test packages/cli` failed the last time it ran',
+    '`pnpm typecheck` ran before its last edit',
+    '`pnpm build` ran before its last edit',
+    'its report names smoke, which it never ran',
+  ])
+})
+
+it('holds up for checks run after the last edit, and asks nothing of a lane that ran none and names none', () => {
+  const proof = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('pnpm smoke')], 'Typecheck and smoke pass.')
+  expect(proof.checks.every((c) => c.ok && !c.stale)).toBe(true)
+  expect(shortOf(proof)).toEqual([])
+  expect(shortOf(proofOf([...ran('write', { path: 'docs/a.md' })], 'Wrote the docs page.'))).toEqual([])
+  expect(shortOf(undefined)).toEqual([])
+})
+
+it('counts what a report says is worth knowing: the list under a line that says so', () => {
+  expect(toKnow('Done.\n\n**Worth knowing**\n- one\n- two\n\nThat is all.')).toBe(2)
+  expect(toKnow('Some things you might not expect:\n1. a\n2. b\n3. c')).toBe(3)
+  expect(toKnow('Done, nothing to add.\n- a list, but not of that')).toBe(0)
+  expect(toKnow(undefined)).toBe(0)
+})
+
+it("keeps a lane's proof with its report on the board: chips for its checks, shots and what's worth knowing, opened to each", async () => {
+  // The lane: a check, a shot it looked at, a commit, and its report.
+  await t.up({ tickMs: 100 }, [
+    callTool('bash', { command: 'pnpm typecheck' }),
+    callTool('read', { path: 'shot.png' }),
+    callTool('bash', { command: 'git add -A && git -c user.email=t@t -c user.name=t commit -qm fix' }),
+    say('Fixed the totals.\n\nWorth knowing:\n- The CSV keeps its old header.\n- Totals round down.'),
+  ])
+  const root = t.repo()
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fix', private: true, scripts: { typecheck: 'true' } }))
+  git(root, 'add', 'package.json')
+  git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'scripts')
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  const fix = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Fix', options: { worktrees: true } })
+  // A real PNG for it to look at, one pixel.
+  const tree = fix.facts!.worktrees as Worktree
+  writeFileSync(join(tree.path, 'shot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+  await t.daemon!.send(fix.id, 'Fix the totals')
+  await watched.until((b) => Boolean(b.reports.find((r) => r.id === fix.id)?.proof), 'its report, with its proof')
+  const proof = watched.value.reports.find((r) => r.id === fix.id)!.proof!
+  expect(proof.checks.map((c) => [c.command, c.ok, c.stale ?? false])).toEqual([['pnpm typecheck', true, false]])
+  expect(proof.shots).toEqual(['shot.png'])
+
+  const pane = await (await t.showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  const row = () => [...pane.container.querySelectorAll<HTMLElement>('.lead-board__row')].find((r) => r.textContent?.includes('Fix'))
+  await t.window!.until(() => Boolean(row()?.querySelector('.lead-board__chips')), 'its chips')
+  expect([...row()!.querySelectorAll('.lead-board__pchip')].map((c) => c.textContent)).toEqual(['1 check', '1 shot', '2 to know'])
+  expect(row()!.querySelector('.lead-board__said')!.textContent).toMatch(/^Fixed the totals./)
+  // Opened: the report whole, and its proof.
+  row()!.querySelector<HTMLElement>('.lead-board__chips')!.click()
+  await t.window!.until(() => Boolean(row()?.querySelector('.lead-board__proof')), 'its proof')
+  expect(row()!.querySelector('.lead-board__inspect')!.textContent).toContain('Totals round down.')
+  expect([...row()!.querySelectorAll('.lead-board__check')].map((c) => c.textContent)).toEqual(['pnpm typecheckpassed'])
+  expect(row()!.querySelectorAll('.lead-board__shot')).toHaveLength(1)
+}, 20_000)
