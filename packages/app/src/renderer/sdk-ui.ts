@@ -12,14 +12,13 @@ export { defineUiExtension, type UiExtension, type UiApi } from './extension-api
 export { defineWindowAction as defineAction, type WindowAction, type WindowContext } from './actions.tsx'
 export type { Dispatch } from './actions.tsx'
 export type {
-  Ask, AskOption, AnsweredFrom, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SpaceKind, SpaceProps, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, SidebarRailProps, SidebarSteps, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
+  Ask, AskOption, AnsweredFrom, View, ViewContext, ViewProps, PaneKind, PaneProps, PaneSuggestion, SlotProps, BehaviourSlot, EditorSlotProps, SidebarFilter, ToolCallProps, ToolGroup, ToolGroupProps, ToolNote, ToolRow,
   ToolRowCall, ToolState, EntryProps, CodeBlockProps, LinkHandler, LinkProps, LinkWhere, LinkAttributes, NewThreadField, NewThreadFieldProps, SettingsComponentProps,
   WindowEvent, WindowEvents, WindowState, WorkRun, WorkPart, WorkBlock, WorkStatus,
 } from './extension-api.ts'
 export type { Place, Placement } from '../shared/layout.ts'
 export type { Store } from './local-state.ts'
 export { useLocalState } from './local-state.ts'
-export { useSpaceTitle } from './spaces.tsx'
 export { TextEditor, TEXT_MODES, type TextEditorProps, type TextMode } from './text-editor.tsx'
 export type { Completion, CompletionAsk, CompletionProvider, CompletionWord, ComposerCommand, ComposerWhere, MentionItem, MentionSource, SentBlock, SentWhere, SentWith } from './composer.ts'
 export type { ImageItem } from './images.tsx'
@@ -34,7 +33,7 @@ export { useDispatch } from './Shell.tsx'
 export { useApp } from './registry.tsx'
 export { usePlacement } from './placement.tsx'
 export { useNarrow } from './media.ts'
-export { useShortcut, useRailShortcut, keyLabel, choiceKeys } from './keys.ts'
+export { useShortcut, keyLabel, choiceKeys } from './keys.ts'
 export { useComposer, useComposerClaim, type Composer, type ComposerClaim } from './composer-view.tsx'
 export { addToComposer, insertInComposer, type ComposerItem } from './composer-items.ts'
 export { EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superego/protocol'
@@ -54,7 +53,7 @@ export { PaneHeader, PaneNote, PaneButton, PaneAction, PaneItem, PaneTabs, PaneT
 export { PaneMessage, usePaneMention, useTabGlyph, useTabNote, type PaneMention } from './panes.tsx'
 export { WebView, hasWebViews, OVERLAYS, type WebViewHandle, type WebViewProps } from './web-view.tsx'
 export type { Driving, PageDialog, PageDialogAnswer, PermissionAsk, SitePermission, WebViewEvent, WebViewState, WebViewPartition } from '../shared/bridge.ts'
-export { HeaderChip, ThreadBadge, Chip, RailButton, factsOf } from './marks.tsx'
+export { HeaderChip, ThreadBadge, Chip, factsOf } from './marks.tsx'
 export { HomeSection, HomeRow, useHomeAsk, type HomeAsk } from './Home.tsx'
 export { ThreadMenuItem } from './thread-menu.tsx'
 export { DiffSizeStat, DiffStat } from './diff.tsx'

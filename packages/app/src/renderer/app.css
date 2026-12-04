@@ -1,5 +1,5 @@
-/* The window: the thread and its panes on sheets, on the window's ground; down the left, the side (the rail and the
-   sidebar), flush to the window's edges and square, on that same ground, the window's buttons in it. The title bar runs
+/* The window: the thread and its panes on sheets, on the window's ground; down the left, the side (the sidebar),
+   flush to the window's edges and square, on that same ground, the window's buttons in it. The title bar runs
    on across the window with no line under it: the sheets are the only things raised. */
 /* What holds the app (index.tsx): what steps back behind a phone's sheet. */
 .app__indent { height: 100%; }
@@ -11,18 +11,17 @@
    start. None in a browser, nor full screen. */
 .app { --lights: 84px; }
 .app:is(.is-web, .is-full-screen) { --lights: 12px; }
-/* The side: drawn once behind the rail and the sidebar (and the title bar over them, the window's buttons in its
-   corner), as wide as they are, flush to the window's top, left and bottom. Its fill is the window's ground, as the
-   title bar's and the sheets' gutters are beside a thread, so the side and the title bar are one chrome; always the
-   ground (not --behind), so in Settings or Home, where the page is the sheet's white, the side still steps off it.
-   Folded to the rail it's too narrow for the buttons: it starts where the sheets do, under the title bar.
+/* The side: drawn once behind the sidebar (and the title bar over it, the window's buttons in its corner), as wide as
+   it is, flush to the window's top, left and bottom. Its fill is the window's ground, as the title bar's and the
+   sheets' gutters are beside a thread, so the side and the title bar are one chrome; always the ground (not --behind),
+   so in Settings or Home, where the page is the sheet's white, the side still steps off it. Hidden, it's none.
    The sheets (a thread's columns, a space) start --sheet-top under the title bar, room for the focus's ring, inset
    --side-inset from the window's edges, their corners concentric with the window's (--side-radius). */
 .app:not(.is-narrow) {
   --side-inset: 8px; --side-radius: calc(var(--superego-window-radius) - var(--side-inset)); --sheet-top: 4px;
-  --side-width: var(--superego-rail); --side-top: calc(var(--superego-titlebar) + env(safe-area-inset-top, 0px) + var(--sheet-top));
+  --side-width: 0px; --side-top: 0px;
 }
-.app:not(.is-narrow):is(:has(.app__sidebar > :not(template)), :has(.settings--pane)) { --side-width: calc(var(--superego-rail) + var(--superego-sidebar)); --side-top: 0px; }
+.app:not(.is-narrow):is(:has(.app__sidebar > :not(template)), :has(.settings--pane)) { --side-width: var(--superego-sidebar); }
 .app:not(.is-narrow)::before {
   content: ''; position: absolute; z-index: 0; top: var(--side-top); left: 0; bottom: 0; width: var(--side-width); pointer-events: none;
   background: var(--superego-ground); box-shadow: var(--side-ring, 0 0 #0000); transition: box-shadow .15s;
@@ -32,54 +31,22 @@
    the surface they're on (`--on`), in OKLCH: a step toward the middle grey, its hue and chroma kept, so a row lit on a
    tinted theme's side is the side's tint, not a grey wash over it. The same step either way, darker on a light ground
    and lighter on a dark one. */
-.app:not(.is-narrow) :is(.app__rail, .app__sidebar) { --on: var(--superego-ground); --superego-text: var(--superego-chrome-text); color: var(--superego-text); }
+.app:not(.is-narrow) .app__sidebar { --on: var(--superego-ground); --superego-text: var(--superego-chrome-text); color: var(--superego-text); }
 .app:not(.is-narrow) :is(.app__titlebar, .app__history) { --on: var(--behind); }
 .app.has-sidebar:not(.is-narrow):has(.app__sidebar > :not(template)) .app__history { --on: var(--superego-ground); }
-.app:not(.is-narrow) :is(.app__rail, .app__sidebar, .app__titlebar, .app__history) {
+.app:not(.is-narrow) :is(.app__sidebar, .app__titlebar, .app__history) {
   --superego-hover: oklch(from var(--on) calc(l + clamp(-.028, (.5 - l) * .2, .028)) c h);
   --superego-fill: oklch(from var(--on) calc(l + clamp(-.036, (.5 - l) * .2, .036)) c h);
   --superego-selected: oklch(from var(--on) calc(l + clamp(-.048, (.5 - l) * .3, .048)) c h);
 }
-.app__rail { position: relative; flex: none; width: var(--superego-rail); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0 18px var(--side-inset); -webkit-app-region: drag; }
-/* Its groups --side-inset from the window's edge, as the sheets are from the rail with no sidebar beside it: the same
-   room either side, and nothing moves as the sidebar shows or hides. */
-/* Its groups (the sidebars, their threads' dots; the notices and Settings), each in a hairline round it: the frame's
-   grey in light, where the window's line all but vanishes on the ground; the line in dark. */
-.app__rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px; border-radius: 13px; box-shadow: inset 0 0 0 1px light-dark(var(--superego-border), var(--superego-line)); -webkit-app-region: no-drag; }
-/* Each button in it, dragged into the user's order: the one dragged faint, a line where it would land, in the gap. */
-.app__rail-item { position: relative; display: flex; flex-direction: column; align-items: center; }
-.app__rail-item.is-dragged { opacity: .4; }
-.app__rail-item:is(.is-drop-before, .is-drop-after)::before { content: ''; position: absolute; left: 4px; right: 4px; height: 2px; border-radius: 1px; background: var(--superego-accent); pointer-events: none; }
-.app__rail-item.is-drop-before::before { top: -4px; }
-.app__rail-item.is-drop-after::before { bottom: -4px; }
-/* In the rail: the sidebars and Settings (RailButton), the open one raised, as the selected row in a sidebar is, its
-   icon in the accent. A sidebar's button is on whatever is shown in the window (its own `on`): with Settings shown,
-   Settings is. */
-.app__rail-button { position: relative; width: 34px; height: 34px; min-height: 34px; border-radius: 10px; color: var(--superego-muted); box-shadow: none; background: none; }
-.app__rail-button:hover { color: var(--superego-text); background: var(--superego-hover); }
-.app__rail-button.is-on { color: var(--superego-accent); background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
-.app__rail[data-tab="settings"] .app__rail-button.is-on:not(.app__settings) { color: var(--superego-muted); background: none; box-shadow: none; }
-.app__rail .app__rail-button svg { width: 17px; height: 17px; }
-/* The project you're in, its spaces: a group of their own after the app's, between lines (spaces.tsx). */
-/* The notices, wide (rail-notice.tsx): above Settings, a quiet icon with a dot in its tone; quiet (put off), no dot.
-   Opened, all it says in a popover beside the rail. */
-.rail-notice { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--superego-muted); -webkit-app-region: no-drag; }
-.rail-notice:hover, .rail-notice.is-open { color: var(--superego-text); background: var(--superego-hover); }
-.rail-notice::after { content: ''; position: absolute; top: 3px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 2px var(--on, var(--superego-chrome)); }
-.rail-notice--accent { --tone: var(--superego-accent); }
-.rail-notice--blocked { --tone: var(--superego-status-blocked); }
-.rail-notice--error { --tone: var(--superego-status-error); }
-.rail-notice.is-quiet { color: var(--superego-faint); }
-.rail-notice.is-quiet::after { display: none; }
-.rail-notice__popup { width: 260px; padding: 4px; }
-.rail-notice__popup .service-notice { margin: 0; background: none; box-shadow: none; }
-/* The sidebar: in the side beside the rail. Hidden while what's in it shows nothing. A region (its ring: see the end).
-   Its rows are steps of the ground pointed at; the selected one raised, a sheet of its own, as the thread it opens. */
-.app__sidebar { position: relative; width: var(--superego-sidebar); flex: none; min-height: 0; overflow: auto; padding: 7px 10px 18px 6px; display: flex; flex-direction: column; }
+/* The sidebar: the side, under the title bar. A region (its ring: see the end). Its rows are steps of the ground
+   pointed at; the selected one raised, a sheet of its own, as the thread it opens. It scrolls its projects itself,
+   its head and foot kept in sight (sidebar/styles.css). */
+.app__sidebar { position: relative; width: var(--superego-sidebar); flex: none; min-height: 0; overflow: hidden; padding: 0 10px; display: flex; flex-direction: column; }
 .app__sidebar:not(:has(> :not(template))) { display: none; }
 .app:not(.is-narrow) .app__sidebar .superego-list-item:hover { background: var(--superego-fill); }
 .app:not(.is-narrow) .app__sidebar .superego-list-item.is-selected { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); }
-/* Its edge (sidebar-edge.tsx), at the panel's (with it hidden, the rail's): a strip to drag, quiet until it's pointed
+/* Its edge (sidebar-edge.tsx), at the panel's (with it hidden, the window's): a strip to drag, quiet until it's pointed
    at or dragged, when a line and a grip show on it, as on the panes' handles.
    Dragged short enough to hide it, the sidebar dims. */
 .app__edge { position: relative; z-index: 5; flex: none; width: 0; -webkit-app-region: no-drag; }
@@ -95,13 +62,18 @@
 .app__tools .superego-icon-button:hover { color: var(--superego-text); }
 /* The thread and its panes (or Settings), beside the side. */
 .app__main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
-/* The title bar: past the window's buttons (or, with the list open, past the side), where you are; the
-   thread's columns and what it says about itself at the right. With the list open, the panel runs up behind the
-   window's buttons, with back and forward at its right edge. */
+/* The title bar: past the window's buttons and the sidebar's (or, with the sidebar open, past the side), where you
+   are; the thread's columns and what it says about itself at the right. With the sidebar open, the side runs up behind
+   the window's buttons, the sidebar's button after them, back and forward at its right edge. */
 .app__titlebar { position: relative; height: var(--superego-titlebar); display: flex; align-items: center; gap: var(--superego-space-3); min-width: 0; padding: 0 12px 0 var(--lights); container-type: inline-size; overflow: hidden; }
 /* On a tablet's home screen the page runs up under the status bar: the bar starts below it, its ground running up. */
 .app.is-web .app__titlebar { height: calc(var(--superego-titlebar) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__titlebar { padding-left: calc(var(--side-width) + var(--superego-space-3)); }
+/* The sidebar's button: right after the window's buttons, shown or hidden; with the sidebar open, over the side. */
+.app__sidebar-button { flex: none; width: 26px; height: 26px; min-height: 26px; margin-right: -4px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
+.app__sidebar-button:hover { background: var(--superego-hover); color: var(--superego-text); }
+.app.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { position: absolute; top: 50%; left: var(--lights); margin: 0; translate: 0 -50%; }
+.app.is-web.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { top: calc(50% + env(safe-area-inset-top) / 2); }
 /* Short of room, the bar gives way in one order (overflow.tsx): its items keep their size and go, in turn, to the ···
    at its end; the title takes what's left, truncating. Nothing in it shrinks, wraps or overlaps another, nor makes the
    window wider; nor does anything come and go with the pointer: what fits shows. */
@@ -130,7 +102,7 @@
 .titlebar__field:focus { box-shadow: var(--superego-focus); }
 .titlebar__archived { flex: none; padding: 1px 6px; border-radius: 4px; background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); font-weight: 500; }
 .thread__unarchive { height: 26px; gap: 5px; }
-/* Back and forward: past the window's buttons, quiet. */
+/* Back and forward: past the sidebar's button, quiet. */
 .app__history { flex: none; display: flex; align-items: center; gap: 2px; margin-right: -4px; }
 /* With the sidebar open, the title starts over the sheet; back and forward stay over the list, at its right edge. */
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__history { position: absolute; top: 0; bottom: 0; margin: 0; right: calc(100% - var(--side-width) + 10px); }
@@ -224,10 +196,6 @@
 .home-chip__count { font-weight: 600; font-variant-numeric: tabular-nums; }
 .home-section__popover { width: min(440px, calc(100vw - 32px)); padding: 6px; }
 .thread-picker { display: flex; gap: var(--superego-space-2); align-items: center; }
-.app__footer { position: sticky; bottom: 0; margin-top: auto; padding: var(--superego-space-2) 0 0; background: inherit; }
-.app__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 4px; }
-.app__footer:empty { display: none; }
-.app__footer > .service-notice { flex: 1 0 100%; }
 
 /* The thread: a crumb, a title and a reading column; the composer floats at the bottom. */
 .thread { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }

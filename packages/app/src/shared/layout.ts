@@ -5,22 +5,23 @@
 import type { Json } from '@superego/protocol'
 
 /**
- * A kind of place in the window:
- * - `sidebar`: a button in the rail, and the sidebar while it's the open one (on a phone, the drawer)
- * - `rail`: a button in the rail that isn't a sidebar (Ego's)
- * - `drawer`: at the foot of a phone's drawer, beside Settings, where there's no rail
- * - `titlebar`: at the title bar's start, after back and forward (the core's thread picker, with no sidebar)
+ * A kind of place in the window. The sidebar is the core's own (its projects, Superego and Settings), not a place:
+ * - `titlebar`: at the title bar's start, after back and forward
  * - `beside`: a column beside the thread
  * - `pane`: in the thread's pane menu, opened as a pane beside it
  * - `header`: right of the thread's title: a button, a badge
  */
-export type Place = 'sidebar' | 'rail' | 'drawer' | 'titlebar' | 'beside' | 'pane' | 'header'
-export const PLACES: Place[] = ['sidebar', 'rail', 'drawer', 'titlebar', 'beside', 'pane', 'header']
-/** The places a wide window draws, and a phone's (the column beside the thread in its sheet; its title bar only while there's no sidebar). */
-export const WIDE_PLACES: Place[] = ['sidebar', 'rail', 'titlebar', 'beside', 'pane', 'header']
-export const NARROW_PLACES: Place[] = ['sidebar', 'drawer', 'beside', 'pane', 'header']
+export type Place = 'titlebar' | 'beside' | 'pane' | 'header'
+export const PLACES: Place[] = ['titlebar', 'beside', 'pane', 'header']
+/** The places a phone draws (the column beside the thread in its sheet): no title bar. */
+export const NARROW_PLACES: Place[] = ['beside', 'pane', 'header']
 /** The places that show a thread: a view drawn there gets it. */
 export const THREAD_PLACES: Place[] = ['beside', 'pane', 'header']
+/**
+ * The places that went with the rail and the extensions' sidebars: a layout naming them (an old layout.json) has them
+ * dropped as it's read (`withoutGone`), and a view that fits only those is refused.
+ */
+export const GONE_PLACES: readonly string[] = ['sidebar', 'rail', 'drawer']
 
 /** Where a view goes: a place, several, or none (`false`, `null`: offered, not placed). */
 export type Placement = Place | Place[] | false | null
@@ -43,8 +44,6 @@ export type Placeable = {
   default?: Placement
   /** On a phone or narrow window, where it goes by default instead. Unset: as wide. */
   narrow?: Placement
-  /** Where it goes by default while no view is in `sidebar` (a window with no sidebar). */
-  withoutSidebar?: Placement
   /** Order within a place, where nothing says otherwise (100 when unset; then as registered). */
   order?: number
 }
@@ -68,7 +67,7 @@ function placesOf(view: Placeable, layout: Layout | undefined, narrow: boolean, 
   if (view.id in small) return { places: list(small[view.id]), chosen: true }
   if (view.id in user) {
     const places = list(user[view.id])
-    // Put where a phone has no room (the rail), it goes where the view goes on a phone instead.
+    // Put where a phone has no room (the title bar), it goes where the view goes on a phone instead.
     if (!narrow || !places.length || view.narrow === undefined || places.some((p) => NARROW_PLACES.includes(p))) return { places, chosen: true }
   }
   if (narrow && view.narrow !== undefined) return { places: list(view.narrow), chosen: false }
@@ -90,10 +89,6 @@ export function resolveLayout(views: readonly Placeable[], layout: Layout | unde
     const { places, chosen } = placesOf(view, layout, narrow)
     return { view, chosen, places: [...new Set(places)].filter((place) => view.fits.includes(place)) }
   })
-  // With no sidebar placed, the views that stand in for one go where they say (unless the user placed them).
-  if (!resolved.some((r) => r.places.includes('sidebar'))) {
-    for (const r of resolved) if (!r.chosen && r.view.withoutSidebar) r.places = [...new Set([...r.places, ...list(r.view.withoutSidebar).filter((p) => r.view.fits.includes(p))])]
-  }
   const order = { ...layout?.order, ...(narrow ? layout?.narrow?.order : {}) }
   const placed = Object.fromEntries(PLACES.map((place) => [place, [] as string[]])) as Placed
   for (const place of PLACES) {
@@ -140,8 +135,8 @@ export function placeView(views: readonly Placeable[], layout: Layout | undefine
   // Where it goes with this layer saying nothing of it: the default wide, the wide layout's on a phone.
   const base = (narrow ? placesOf(found, layout, true, false).places : list(found.default)).filter((p) => found.fits.includes(p))
   const same = next.length === base.length && next.every((p) => base.includes(p))
-  // Back where it goes anyway, nothing is kept; but a view standing in for a sidebar is kept where it's put, sidebar or not.
-  const kept = same && !found.withoutSidebar ? others : { ...others, [view]: next.length === 0 ? null : next.length === 1 ? next[0]! : next }
+  // Back where it goes anyway, nothing is kept.
+  const kept = same ? others : { ...others, [view]: next.length === 0 ? null : next.length === 1 ? next[0]! : next }
   return withLayer(layout, { ...layer, place: kept }, narrow)
 }
 
@@ -164,7 +159,32 @@ export type LayoutView = { id: string; title: string; fits: Place[]; default?: P
 export const isComment = (line: string) => line.trim().startsWith('//')
 
 /**
- * The layout `text` holds (its comment lines left out), or what's wrong with it. With `views`, the places it puts the
+ * `layout` without the places that went with the rail (`GONE_PLACES`): a view put there is left where it goes by
+ * default; an order of one is dropped. What it dropped, by view id or place, is in `dropped`.
+ */
+export function withoutGone(layout: Layout): { layout: Layout; dropped: string[] } {
+  const dropped: string[] = []
+  const layer = (l: Omit<Layout, 'narrow'>): Omit<Layout, 'narrow'> => {
+    const place = Object.fromEntries(Object.entries(l.place ?? {}).flatMap(([id, placed]): [string, Place | Place[] | null][] => {
+      if (placed === null) return [[id, null]]
+      const all = Array.isArray(placed) ? placed : [placed]
+      const kept = all.filter((p) => !GONE_PLACES.includes(p))
+      if (kept.length === all.length) return [[id, placed]]
+      dropped.push(id)
+      return kept.length ? [[id, kept.length === 1 ? kept[0]! : kept]] : []
+    }))
+    const order = Object.fromEntries(Object.entries(l.order ?? {}).filter(([p]) => !GONE_PLACES.includes(p) || void dropped.push(p)))
+    return { ...(Object.keys(place).length ? { place } : {}), ...(Object.keys(order).length ? { order } : {}) }
+  }
+  const { narrow, ...wide } = layout
+  const small = narrow && layer(narrow)
+  const out: Layout = { ...layer(wide), ...(small && Object.keys(small).length ? { narrow: small } : {}) }
+  return { layout: out, dropped: [...new Set(dropped)] }
+}
+
+/**
+ * The layout `text` holds (its comment lines left out), or what's wrong with it. The places that went with the rail
+ * (`GONE_PLACES`) are dropped from it, not a problem (`withoutGone`). With `views`, the places it puts the
  * views it knows are checked against where they fit, and the ids it names that aren't among them are noted
  * (`missing`): applied all the same, as an extension switched off or a machine away comes back.
  */
@@ -174,12 +194,13 @@ export function parseLayout(text: string, views?: readonly LayoutView[]): { layo
   let value: Json
   try { value = JSON.parse(json) } catch (error) { return { problem: `Not JSON: ${(error as Error).message}` } }
   if (!isLayout(value)) return { problem: 'Not a layout: an object of "place", "order" and "narrow", with view ids and place names' }
+  const layout = withoutGone(value).layout
   const problems: string[] = []
   const missing = new Set<string>()
   const byId = new Map(views?.map((v) => [v.id, v]))
   const known = (id: string) => !views || byId.has(id) || void missing.add(id)
   const knownPlace = (place: string) => (PLACES as string[]).includes(place) || void problems.push(`no place "${place}"`)
-  for (const layer of [value, value.narrow ?? {}]) {
+  for (const layer of [layout, layout.narrow ?? {}]) {
     for (const [id, placed] of Object.entries(layer.place ?? {})) {
       const places = placed === null ? [] : Array.isArray(placed) ? placed : [placed]
       const view = known(id) ? byId.get(id) : undefined
@@ -191,5 +212,5 @@ export function parseLayout(text: string, views?: readonly LayoutView[]): { layo
     }
   }
   if (problems.length) return { problem: [...new Set(problems)].join('; ') }
-  return { layout: value, ...(missing.size ? { missing: [...missing] } : {}) }
+  return { layout, ...(missing.size ? { missing: [...missing] } : {}) }
 }

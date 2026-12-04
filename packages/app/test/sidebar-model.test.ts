@@ -1,16 +1,16 @@
-// The sidebar's rows from what machines say: one row a project across machines, each machine's lead (the one it names
+// The sidebar's rows (renderer/sidebar/model.ts) from what machines say: one row a project across machines, each machine's lead (the one it names
 // as its own), the one the row shows (last opened, else this computer's), lanes and other threads, a stable order;
-// machines offline kept, marked; what ⌘⇧[ and ⌘⇧] step through; the foot's count, words and unread, and the empty
+// machines offline kept, marked; what ⌘⇧[ and ⌘⇧] step through; Superego's row's count, words and unread, and the empty
 // state's folders; a row's word, from the project's unread and its boards.
 import { expect, it } from 'vitest'
-import { testThread } from '@superego/sdk/testing'
+import { testThread } from '../../sdk/src/testing.ts'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { focusOn, foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/model.ts'
+import { focusOn, foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/renderer/sidebar/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
   id, name, settings, createdAt, updatedAt: createdAt, paths: [path],
-  ...(Object.keys(leads).length ? { conversations: leads } : {}),
+  ...(Object.keys(leads).length ? { conversations: leads } : {}), conversationProfile: 'lead',
 })
 const lead = { name: 'lead', scope: 'app' as const, dir: '/app/lead' }
 const t = (id: string, rest: Partial<ThreadInfo> & { in?: string } = {}): ThreadInfo => {
@@ -183,7 +183,7 @@ it("says a project whose leads are all on machines offline is there, not new", (
   // Back online: its lead's word; no lead anywhere: new.
   const back = projectRows([sources[0]!, { ...sources[1]!, machine: box }], undefined, 'created').rows[0]!
   expect(rowWord(back, () => undefined)).toEqual({ tone: 'idle', text: '' })
-  expect(rowWord(projectRows([{ ...sources[0]!, projects: [project('site', 'Site', 1)] }], undefined, 'created').rows[0]!, () => undefined)).toEqual({ tone: 'none', text: 'No lead yet' })
+  expect(rowWord(projectRows([{ ...sources[0]!, projects: [project('site', 'Site', 1)] }], undefined, 'created').rows[0]!, () => undefined)).toEqual({ tone: 'none', text: 'Not started' })
 })
 
 it('offers the folders threads outside any project ran in, newest first, once each', () => {
@@ -204,7 +204,7 @@ it("says what a project's row says: its unread and its board, else what its lead
     wordOf({ leads: lead ? [lead] : [], threads: [...(lead ? [lead] : []), ...rest.map((r) => at(r))] }, boards, shown).text
   // A lane is quiet: its lead hears how it ends.
   const lane = (state: Status['state'], id = 'lane') => t(id, { parent: 'l', quiet: true, status: status(state) })
-  expect(wordOf({ leads: [], threads: [] }, [])).toEqual({ tone: 'none', text: 'No lead yet' })
+  expect(wordOf({ leads: [], threads: [] }, [])).toEqual({ tone: 'none', text: 'Not started' })
   // Needs you: the lead asks or failed, a lane asks, the board has an open decision or a stall.
   expect(word(leadThread('blocked'))).toBe('needs you')
   expect(word(leadThread('error'))).toBe('needs you')
@@ -213,14 +213,14 @@ it("says what a project's row says: its unread and its board, else what its lead
   expect(word(leadThread('idle'), [], [{ stalled: { x: {} } }])).toBe('needs you')
   expect(word(leadThread('idle'), [], [{ decisions: [{ answer: 'yes' }] }])).toBe('')
   // Has news: the lead finished, or a side thread did, unseen; before lanes at work.
-  expect(word(leadThread('done'))).toBe('has news')
-  expect(word(leadThread('idle'), [t('side', { status: status('done') })])).toBe('has news')
+  expect(word(leadThread('done'))).toBe('unread')
+  expect(word(leadThread('idle'), [t('side', { status: status('done') })])).toBe('unread')
   expect(word(leadThread('idle'), [t('side', { status: status('error') })])).toBe('needs you')
-  expect(word(leadThread('done'), [lane('working')])).toBe('has news')
+  expect(word(leadThread('done'), [lane('working')])).toBe('unread')
   // Seen (the one shown), it's not news.
   expect(word(leadThread('done'), [], [], { machine: 'local', thread: 'l' })).toBe('')
-  // A side thread unread in a project without a lead says so over "No lead yet".
-  expect(wordOf({ leads: [], threads: [at(t('side', { status: status('done') }))] }, []).text).toBe('has news')
+  // A side thread unread in a project not started says so over "Not started".
+  expect(wordOf({ leads: [], threads: [at(t('side', { status: status('done') }))] }, []).text).toBe('unread')
   // At work: lanes, then the lead.
   expect(word(leadThread('idle'), [lane('working', 'a'), lane('working', 'b'), lane('working', 'c')])).toBe('3 lanes working')
   expect(word(leadThread('idle'), [lane('working')])).toBe('1 lane working')
@@ -236,7 +236,7 @@ it("doesn't say needs you for a quiet lane's failure, which is its lead's to rep
   expect(wordOf({ leads: [lead], threads: [lead, failed] }, [null])).toEqual({ tone: 'idle', text: '' })
   // The lead heard and reported: its answer is the news.
   const told = at(t('l', { status: status('done') }))
-  expect(wordOf({ leads: [told], threads: [told, failed] }, [null])).toEqual({ tone: 'done', text: 'has news' })
+  expect(wordOf({ leads: [told], threads: [told, failed] }, [null])).toEqual({ tone: 'done', text: 'unread' })
 })
 
 it('counts the threads outside projects and their unread, marked as the most pressing one', () => {
@@ -248,7 +248,7 @@ it('counts the threads outside projects and their unread, marked as the most pre
   // The one shown is being seen.
   expect(footOf(outside, { machine: 'local', thread: 'c' })).toEqual({ count: 3, unread: 1, shape: 'done' })
   // Waiting for sign-in isn't unread.
-  expect([outsideWords(1), outsideWords(8)]).toEqual(['1 thread outside projects', '8 outside projects'])
+  expect([outsideWords(1), outsideWords(8)]).toEqual(['1 thread', '8 threads'])
   expect(footOf([at(t('s', { status: { state: 'blocked', kind: 'auth' } }))])).toEqual({ count: 1, unread: 0 })
 })
 

@@ -1,6 +1,6 @@
 // Starting a thread over (`/clear` in its composer, or Clear thread in ⌘K): a new thread like it takes its place, and
 // it's archived. Started first, so a thread that can't start (its profile gone, no model) leaves this one as it was;
-// then shown where this one was (selected, or docked to a space), pinned where it was pinned; then this one archived.
+// then shown, pinned where it was pinned; then this one archived.
 import { arr, obj, opt, str, unknown, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
@@ -50,10 +50,7 @@ export async function clearThread(registry: Registry, c: WindowContext, at: { ma
     ...start, ...first.prompt ? { prompt: first.prompt } : {}, ...first.attachments?.length ? { attachments: first.attachments } : {},
   }, { machine: at.machine, source: 'clear' }) as ThreadInfo
   const next = { machine: at.machine, thread: created.id }
-  // Where it was: docked to the space open, it stays there; otherwise it's shown. Docked to other spaces, there too.
-  const docked = c.docked?.machine === at.machine && c.docked.thread === at.thread
-  c.redock(at, next)
-  if (!(c.space && docked)) c.select(next)
+  c.select(next)
   try {
     const pins = pinsOf(c.appSetting(PINS))
     if (isPinned(pins, at)) {
@@ -72,7 +69,7 @@ export const clearThreadAction = (registry: () => Registry) => defineWindowActio
   description: 'Start over in a new thread like this one (its folder, profile, model and thinking), and archive this one; `prompt` and `attachments` go to the new one',
   params: obj({ machine: opt(str()), thread: opt(str()), prompt: opt(str()), attachments: opt(arr(unknown())) }),
   thread: true,
-  when: (c) => Boolean(c.selection && !c.space && takes('clear', c.threadOf(c.selection))),
+  when: (c) => Boolean(c.selection && takes('clear', c.threadOf(c.selection))),
   run: ({ machine, thread, prompt, attachments }, c) => {
     const at = machine && thread ? { machine, thread } : c.selection
     if (!at) throw new Error('No thread to clear')

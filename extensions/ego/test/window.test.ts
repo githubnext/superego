@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Ego in the window, over a real daemon: its word on first-run setup (what to ask it for, where it is, a way in), the
-// rail's button breathing meanwhile; gone when Ego is switched off there.
+// Ego in the window, over a real daemon: its word on first-run setup (what to ask it for, where it is, a way in), opened
+// from the sidebar's Superego row; gone when Ego is switched off there.
 import { afterEach, expect, it } from 'vitest'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, useSelection, type SlotProps } from '@superego/app/ui'
@@ -20,20 +20,18 @@ afterEach(async () => {
   daemon = undefined
 })
 
-it('says on setup what to ask Ego for and where it is, beckons from the rail, and opens it', async () => {
+it('says on setup what to ask Ego for and where it is, and opens it', async () => {
   daemon = await testDaemon({ model: 'echo', extensions: [ego()] })
   ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi] })
   await ui.registry.router.dispatch('app.setup')
   // On the model that works, with the welcome and the extensions' switches after it (there while it looks, too).
   await ui.until(() => Boolean($('.setup__bubble')) && Boolean($('.ego__welcome')), 'the model saying hi, and the welcome')
-  expect($('.ego__welcome p')!.textContent).toBe('Tell Superego test what you want — a tool, a pane, a board — and it builds it for you. It lives at the top of the rail.')
+  expect($('.ego__welcome p')!.textContent).toBe('Tell Superego test what you want — a tool, a pane, a board — and it builds it for you. It lives at the foot of the sidebar.')
   expect($('.setup__extensions')).not.toBeNull()
-  expect($('.ego__button')!.classList.contains('ego__button--beckon')).toBe(true)
 
   $$('.ego__welcome button').find((b) => b.textContent === 'Open Superego test')!.click()
   await ui.until(() => !$('.setup'), 'setup put away for Ego')
-  expect($('.ego__button')!.classList).toContain('is-on')
-  expect($('.ego__button')!.classList.contains('ego__button--beckon')).toBe(false)
+  await ui.until(() => $('.psb-superego')?.classList.contains('is-selected') === true, "the sidebar's Superego row lit")
 })
 
 it('goes from setup when Ego is switched off there', async () => {
@@ -80,8 +78,8 @@ it("is Home: the briefing while its conversation is empty, a row's ask in its co
   await daemon.call('settings.set', { key: ONBOARDED, value: true })
   const other = await daemon.thread(undefined, { title: 'Other work' })
   ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi, listing] })
-  await ui.until(() => Boolean($('.ego__button')), "Ego's button")
-  $('.ego__button')!.click()
+  await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
+  $('.psb-superego')!.click()
   await ui.until(() => Boolean($('.thread .home .home-section')), 'Home on its page')
   expect($$('.thread .home-row__title').map((r) => r.textContent)).toEqual(['Other work'])
   expect($$('[role="progressbar"], [aria-busy="true"]')).toEqual([])
@@ -98,8 +96,8 @@ it('folds Home into a strip once you talk to it, and starts a thread of its own 
   await daemon.call('settings.set', { key: ONBOARDED, value: true })
   await daemon.thread(undefined, { title: 'Other work' })
   ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi, listing] })
-  await ui.until(() => Boolean($('.ego__button')), "Ego's button")
-  $('.ego__button')!.click()
+  await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
+  $('.psb-superego')!.click()
   await ui.until(() => Boolean($('.thread .home')), 'the briefing')
   await ui.type('.dock .composer textarea', 'Hello')
   await ui.key('enter')
@@ -119,8 +117,8 @@ it('starts a thread of its own with ⌘⏎ from Ask, leaving Ego its conversatio
   daemon = await testDaemon({ model: 'echo', extensions: [ego()] })
   await daemon.call('settings.set', { key: ONBOARDED, value: true })
   ui = await mountUi({ window: true, machines: [daemon], extensions: [egoUi] })
-  await ui.until(() => Boolean($('.ego__button')), "Ego's button")
-  $('.ego__button')!.click()
+  await ui.until(() => Boolean($('.psb-superego')), "the sidebar's Superego row")
+  $('.psb-superego')!.click()
   await ui.until(() => Boolean($('.ego-modes')), "Ego's composer")
   await ui.type('.dock .composer textarea', 'Write the release notes')
   await ui.key('mod+enter')

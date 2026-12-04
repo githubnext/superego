@@ -2,11 +2,10 @@
 // draws one: the app's shell, and a test's (`superego/testing`'s `mountUi`).
 import type { WindowContext } from './actions.tsx'
 import { focusPrompt } from './focus.ts'
-import { spaceFor } from './lookups.ts'
 import { useRegistry } from './registry.tsx'
-import { useMachines, useSelection, useSpace } from './state.tsx'
+import { useMachines, useSelection } from './state.tsx'
 
-/** What only the window's shell gives its actions: its dialogs, sidebar, history and rail, and the threads it shows. */
+/** What only the window's shell gives its actions: its dialogs, sidebar and history, and the threads it shows. */
 export type ShellContext = Omit<WindowContext, keyof ReturnType<typeof useStateContext> | 'dispatch'>
 
 /**
@@ -18,21 +17,18 @@ export function useWindowContext(shell: ShellContext): void {
   registry.router.setContext({ ...useStateContext(), ...shell })
 }
 
-/** The app, machines, selection and space as the shell's state has them, and the spaces registered. */
+/** The app, machines and selection as the shell's state has them. */
 function useStateContext() {
   const registry = useRegistry()
   const machines = useMachines()
   const { selection, select } = useSelection()
-  const { space, open: openSpace, docked, redock } = useSpace()
-  return {
-    app: registry.app, machines, selection, select, space, openSpace, docked, redock,
-    hasSpace: (kind: string, at?: { machine?: string; project?: string }) => Boolean(spaceFor(registry, { kind, ...at })),
-  }
+  return { app: registry.app, machines, selection, select }
 }
 
-/** A window without the shell (a test's): no dialogs, sidebar, history or rail, and no thread or app setting known. */
+/** A window without the shell (a test's): no dialogs, sidebar or history, and no thread or app setting known. */
 export const NO_SHELL: ShellContext = {
-  openSettings() {}, newThread() {}, draftThread() {}, newProject() {}, editProject() {}, showSection(id) { throw new Error(`${id} isn't a section in this window`) }, togglePalette() {}, toggleNavigator() {}, togglePanePicker() {}, showLog() {}, toggleInspect() {},
+  openSettings() {}, newThread() {}, draftThread() {}, newProject() {}, editProject() {}, togglePalette() {}, toggleNavigator() {}, togglePanePicker() {}, showLog() {}, toggleInspect() {},
   threadOf: () => undefined, projects: [], sidebar: { pinned: [], projects: [], folded: [] }, steps: undefined, lastThread: {}, fold() {},
-  appSetting: () => undefined, toggleSidebar() {}, focusSidebar(id) { throw new Error(`${id ?? 'No sidebar'} isn't a sidebar in this window`) }, sidebars: () => [], leaveSidebar: () => focusPrompt(), back() {}, forward() {}, railTabs: () => [],
+  projectsShown: () => [], openProject(id) { throw new Error(`No project ${id} in this window`) },
+  appSetting: () => undefined, toggleSidebar() {}, focusSidebar() { throw new Error('This window has no sidebar') }, leaveSidebar: () => focusPrompt(), back() {}, forward() {},
 }

@@ -4,7 +4,7 @@
 import { app, BrowserWindow, net } from 'electron'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { home, openNotice, openRow, rebuilt, restartOntoNewCode, row, STRAY } from './common.mjs'
+import { home, notice, openNotice, openRow, rebuilt, restartOntoNewCode, row, STRAY } from './common.mjs'
 
 export default async function reopen(t) {
   await t.until(`Boolean(${row('hello from smoke')})`, 'thread after reopen')
@@ -29,8 +29,8 @@ export default async function reopen(t) {
   globalThis.superegoNotifications = []
   await t.run(`window.dispatchEvent(new Event('blur'))`)
   for (const prompt of ['keyed one', 'keyed two']) await t.call('thread.start', { title: prompt, prompt }, second)
-  await t.until(`document.querySelectorAll('.app__rail .rail-notice--auth').length === 1 && document.querySelector('.rail-notice--auth').getAttribute('aria-label') === 'faux rejected the API key on Second'`, 'one notice for the rejected key, naming the machine')
-  await t.until(`[...document.querySelectorAll('.superego-list-item')].filter((li) => /keyed (one|two)/.test(li.textContent) && li.querySelector('.superego-status-word--signin')).length === 2`, 'the threads waiting quietly')
+  await t.until(`document.querySelectorAll('${notice('auth')}').length === 1 && document.querySelector('${notice('auth')} .service-notice__label')?.textContent === 'faux rejected the API key on Second.'`, 'one notice for the rejected key, naming the machine')
+  await t.until(`[...document.querySelectorAll('.superego-list-item')].filter((li) => /keyed (one|two)/.test(li.textContent) && li.querySelector('.superego-status--signin')).length === 2`, 'the threads waiting quietly')
   // Both rejections are in (the window shows both waiting): a notification for the second would be in by now.
   await t.until(() => globalThis.superegoNotifications.some((n) => n.machine === second), 'a notification for the rejected key')
   await t.settled()
@@ -41,14 +41,14 @@ export default async function reopen(t) {
   await openRow(t, 'keyed one')
   await t.until(`document.querySelector('.transcript__waiting')?.textContent.startsWith('faux rejected the API key. It goes on once you sign in again.') && !document.querySelector('.transcript__error')`, 'the thread waiting, not failed')
   await openNotice(t, 'auth', 'the rejected key')
-  await t.until(`document.querySelector('.rail-notice__popup .auth-notice')?.textContent.startsWith('faux rejected the API key on Second.2 threads are waiting.')`, 'the rejected key, in full')
-  await t.click('.rail-notice__popup .auth-notice button', 'Sign in again')
+  await t.until(`document.querySelector('${notice('auth')}')?.textContent.startsWith('faux rejected the API key on Second.2 threads are waiting.')`, 'the rejected key, in full')
+  await t.click(`${notice('auth')} button`, 'Sign in again')
   await t.until(`document.querySelector('.settings__nav-machine[data-active]')?.textContent.includes('Second') && document.querySelector('.settings')?.textContent.includes('Providers')`, "sign in again: that machine's Providers")
-  await t.click('.app__rail [aria-label="Threads"]')
-  await t.until(`!document.querySelector('.settings')`, 'Settings left for Threads')
+  t.key('Escape', [])
+  await t.until(`!document.querySelector('.settings')`, 'Settings left')
   writeFileSync(secondAuth, JSON.stringify({}))
   // The one shown is seen as it answers; the other is done.
-  await t.until(`!document.querySelector('.rail-notice--auth') && !document.querySelector('.transcript__waiting') && document.querySelector('.transcript')?.textContent.includes('echo: keyed one')
+  await t.until(`!document.querySelector('.auth-notice') && !document.querySelector('.transcript__waiting') && document.querySelector('.transcript')?.textContent.includes('echo: keyed one')
     && Boolean(${row('keyed two')}?.querySelector('.superego-status--done'))`, 'a new key: the threads went on and answered', 20_000)
 
   // `superego <dir> -p ...` from a terminal: a new thread there, shown in this (already running) app.
@@ -68,7 +68,7 @@ export default async function reopen(t) {
  * built again, a reload finds them alike.
  */
 async function windowOfAnotherBuild(t) {
-  await t.check(`!document.querySelector('.rail-notice--build')`, 'app updated, though built together')
+  await t.check(`!document.querySelector('.build-notice')`, 'app updated, though built together')
   const { build } = JSON.parse(readFileSync(new URL('../../out/main/build.json', import.meta.url), 'utf8'))
   const contents = t.contents()
   const renderer = new URL('../../out/renderer/', import.meta.url).href
@@ -79,15 +79,15 @@ async function windowOfAnotherBuild(t) {
   })
   contents.reload()
   await openNotice(t, 'build', 'app updated')
-  await t.until(`document.querySelector('.rail-notice--build')?.getAttribute('aria-label') === 'App updated' && document.querySelector('.rail-notice__popup .build-notice')?.textContent.includes('The app was updated: restart to use it.')`, 'app updated, in full')
+  await t.until(`document.querySelector('${notice('build')} .service-notice__label')?.textContent === 'App updated' && document.querySelector('${notice('build')}')?.textContent.includes('The app was updated: restart to use it.')`, 'app updated, in full')
   const held = { relaunch: app.relaunch, quit: app.quit }
   const asked = []
   app.relaunch = () => asked.push('relaunch')
   app.quit = () => asked.push('quit')
-  await t.click('.rail-notice__popup .build-notice button', 'Restart')
+  await t.click(`${notice('build')} button`, 'Restart')
   await t.until(() => asked.length >= 2, 'the restart to relaunch and quit', 5000).finally(() => Object.assign(app, held))
   if (asked.join() !== 'relaunch,quit') t.fail(`restart asked for ${asked.join() || 'nothing'}`)
   contents.session.protocol.unhandle('file')
   contents.reload()
-  await t.until(`Boolean(document.querySelector('.threads.is-ready')) && !document.querySelector('.rail-notice--build')`, 'built together again, after a reload')
+  await t.until(`Boolean(document.querySelector('.psb.is-ready')) && !document.querySelector('.build-notice')`, 'built together again, after a reload')
 }

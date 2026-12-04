@@ -1,4 +1,4 @@
-// Inspect mode: every view, slot, pane and space drawn gets an outline in its extension's colour; hovering one reads what
+// Inspect mode: every view, slot and pane drawn gets an outline in its extension's colour; hovering one reads what
 // it is, clicking pastes its identifier into the thread's composer (⌥Click, or with no thread: onto the clipboard).
 //
 // Each place the window draws one of them wraps it in `Inspected`. Off, that is nothing: no element, no work. On, it
@@ -27,14 +27,14 @@ export function toggleInspect(to = !on) {
 export const useInspecting = () => useSyncExternalStore(subscribe, () => on)
 
 // ── What's drawn, as each place says.
-export type InspectKind = 'view' | 'slot' | 'pane' | 'space'
+export type InspectKind = 'view' | 'slot' | 'pane'
 export type InspectInfo = {
   kind: InspectKind
-  /** A view's id, a pane's or space's kind, a slot's name. */
+  /** A view's id, a pane's kind, a slot's name. */
   id: string
   title: string
   owner: Owner
-  /** Where it's drawn now: a view's place, `main` for a space. */
+  /** Where it's drawn now: a view's place. */
   place?: string
   /** The places a view fits. */
   fits?: readonly string[]
@@ -55,10 +55,6 @@ export function paneInfo(registry: Registry, pane: Pane, title: string, where: W
   const kind = paneKind(registry, pane.kind, where)
   return { kind: 'pane', id: pane.kind, title, owner: kind?.owner ?? CORE, place: 'pane', params: pane.params }
 }
-
-/** The info of a space of `entry`'s kind, `title` now, drawn at `place`. */
-export const spaceInfo = (entry: Registry['spaces'][number], title: string, params: unknown, place: string): InspectInfo =>
-  ({ kind: 'space', id: entry.kind, title, owner: entry.owner, place, params })
 
 const CORE: Owner = { extension: 'core', optional: false }
 
@@ -149,7 +145,7 @@ export function measure(): Box[] {
 }
 
 // ── What the sheet says.
-const KINDS: Record<InspectKind, string> = { view: 'View', slot: 'Slot', pane: 'Pane', space: 'Space' }
+const KINDS: Record<InspectKind, string> = { view: 'View', slot: 'Slot', pane: 'Pane' }
 
 /** Where it came from, when that says something: an installed extension's or a profile's. */
 function originOf(owner: Owner): string | undefined {

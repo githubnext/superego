@@ -2,25 +2,21 @@
 
 ## Views and the layout
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="guide/places-dark.svg"><img src="guide/places.svg" alt="The window: the rail and the open sidebar beside it, the thread with its header, transcript and composer.above, the column beside it, panes from the pane menu with the editor's bar and side; the title bar's stand-in, a phone's drawer and an overlay over everything"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="guide/places-dark.svg"><img src="guide/places.svg" alt="The window: the core's sidebar (its projects, Superego and Settings, extensions' buttons in its head), the thread with its header, transcript and composer.above, the column beside it, panes from the pane menu with the editor's bar and side; the title bar's start and an overlay over everything"></picture>
 
 An extension declares **views** and the places each fits. The window has **places** and knows no extension. The
 **layout** decides what goes where: each view's `default`, then the user's changes, kept in the app setting
-`app.layout`.
+`app.layout`. The sidebar isn't a place: it's the core's ([The sidebar](#the-sidebar)).
 
-<!-- check: ui; import { ChatsIcon, CircleIcon, type SidebarRailProps } from 'superego/ui'; declare const Threads: (props: ViewProps<'window'>) => null, DetailsPane: (props: ViewProps<'thread'>) => null, EgoButton: (props: ViewProps<'window'>) => null, ThreadsRail: (props: SidebarRailProps) => null -->
+<!-- check: ui; import { SparkleIcon } from 'superego/ui'; declare const DetailsPane: (props: ViewProps<'thread'>) => null, ModelButton: (props: ViewProps<'thread'>) => null -->
 ```ts
-superego.view('threads.list', { title: 'Threads', icon: ChatsIcon, context: 'window', fits: ['sidebar'], default: 'sidebar', component: Threads, railButton: ThreadsRail })
 superego.view('threads.details', { title: 'Thread details', context: 'thread', fits: ['beside', 'pane'], component: DetailsPane })
-superego.view('ego.button', { title: 'Ask Ego', icon: CircleIcon, context: 'window', fits: ['rail', 'drawer'], default: 'rail', narrow: 'drawer', order: 10, component: EgoButton })
+superego.view('threads.model', { title: 'Model', icon: SparkleIcon, context: 'thread', fits: ['header'], default: 'header', component: ModelButton })
 ```
 
 | Place | What it is | A view there gets |
 |---|---|---|
-| `sidebar` | a **section**: a rail button (its `icon`, or its own `railButton` component), the sidebar while it's the one shown, and what the main area shows from it ([Sections](#sections)); on a phone, the drawer. Hidden with ⌘/, its button, dragging its edge narrow, or a tight window: `railButton` is told (`sidebarHidden`) and can draw more in the rail meanwhile (Threads' status dots). `window` views only | `{ place }` |
-| `rail` | a rail button that isn't a sidebar (Ego's): it shows something alone, with no sidebar (Ego's thread, a space) | `{ place }` |
-| `drawer` | on a phone, at the drawer's foot beside Settings | `{ place }` |
-| `titlebar` | the title bar's start, standing in for a sidebar while there's none (the thread picker) | `{ place }` |
+| `titlebar` | the title bar's start, after back and forward; none on a phone | `{ place }` |
 | `beside` | a column beside the thread | `{ place, machine, thread }` |
 | `pane` | the thread's pane menu: a `thread` view that fits `pane` is a pane kind of its id | `{ place, machine, thread }` |
 | `header` | right of the thread's title: a button, a badge | `{ place, machine, thread }` |
@@ -29,14 +25,18 @@ superego.view('ego.button', { title: 'Ask Ego', icon: CircleIcon, context: 'wind
 |---|---|
 | `default` | a place, several, or none (offered only, for the user to place) |
 | `narrow` | where it goes on a phone instead |
-| `withoutSidebar` | where it goes while no view is in `sidebar` (Unread's bell in the rail, the picker in the title bar) |
+
+(API ^5.73) The places `sidebar`, `rail` and `drawer` are gone, with a view's `railButton`, `useSteps`, `useCovers`,
+`action` and `withoutSidebar`: a view that fits only those is refused, said on its extension's row in Settings →
+Extensions. Make it a pane (`pane(kind, { menu: true })`), or a button in the sidebar's head (`sidebar.heading`).
 
 **Where a view ends up:** the user's choice beats the view's, and on a phone the phone's layer beats the wide one. On
-a phone: the layout's `narrow`, else its `place` (hidden is hidden everywhere; a place a phone lacks, like the rail,
+a phone: the layout's `narrow`, else its `place` (hidden is hidden everywhere; a place a phone lacks, the title bar,
 gives way to the view's `narrow`), else the view's `narrow`, else its `default`. A view can be in two places.
 
-**`app.layout`** holds only the user's changes: `{ place: { 'threads.details': 'beside', 'ego.button': null }, order:
-{ pane: ['git.changes'] }, narrow: { place: { … } } }`. A view or place in it that doesn't exist or fit is ignored.
+**`app.layout`** holds only the user's changes: `{ place: { 'threads.details': 'beside', 'ego.clear': null }, order:
+{ pane: ['git.changes'] }, narrow: { place: { … } } }`. A view or place in it that doesn't exist or fit is ignored; one
+put in a place gone with the rail is left where it goes by default.
 Views are named by id whatever declares them: a profile's view on two machines is one entry. A thread's places are
 resolved from the views that thread sees, its profile's over the app's.
 
@@ -55,20 +55,16 @@ now is kept, for when it's back. Its head of `//` comments lists the views and t
 
 ```jsonc
 {
-  "place": { "threads.details": "beside", "files.folder": ["beside", "pane"], "ego.button": null },
+  "place": { "threads.details": "beside", "files.folder": ["beside", "pane"], "ego.clear": null },
   "order": { "pane": ["files.folder", "git.changes"] },
   "narrow": { "place": { "threads.details": "pane" } }
 }
 ```
 
-The rail is one column, the rail's views and the sidebars' buttons together, in the app setting `app.rail` (their ids,
-of either kind), not the layout: the user drags them into place, a button new to the rail is added at its end, and
-⌘1–⌘9 go to them as they stand.
-
 Also: right-click a view (its ··· beside the thread, its pane-menu entry) for *Move to*, *Remove from here* and *Edit
 layout…*; a pane's ··· has *Move to*, *Maximize*, *Close*. ⌘K offers each view in each place it fits (*Show Files
-beside the thread*) and *Reset layout*; so does Settings → Appearance → Layout. Settings can't be laid out away (the
-rail, a phone's drawer, or its top bar). A browser keeps its own layout; *Edit layout…* opens it in a dialog.
+beside the thread*) and *Reset layout*; so does Settings → Appearance → Layout. Settings can't be laid out away: it's
+the sidebar's foot. A browser keeps its own layout; *Edit layout…* opens it in a dialog.
 
 So `default` is only where a view starts:
 
@@ -94,7 +90,7 @@ one of the extension's own actions (`action`: `<extension>.<name>`, exposed to `
 
 <!-- check: daemon; type Order = { id: string; customer: string; late: boolean }; declare function ship(id: string): Promise<Order[]> -->
 ```ts
-// orders.ts, a daemon half: the open orders, as a sidebar, with a button on each
+// orders.ts, a daemon half: the open orders, beside every thread, with a button on each
 const open = superego.value<Block[]>('orders.open', [{ type: 'markdown', text: 'No open orders.' }])
 const show = (orders: Order[]) => open.set([
   { type: 'markdown', text: `${orders.length} open` },
@@ -102,7 +98,7 @@ const show = (orders: Order[]) => open.set([
     buttons: [{ id: `ship-${o.id}`, label: 'Ship', action: 'orders.ship', params: { id: o.id } }] })) },
 ])
 superego.action(defineAction({ id: 'orders.ship', title: 'Ship an order', params: obj({ id: str() }), run: async ({ id }) => show(await ship(id)) }))
-superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window', fits: ['sidebar', 'beside'], default: 'sidebar', value: 'orders.open' })
+superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window', fits: ['beside'], default: 'beside', value: 'orders.open' })
 ```
 
 - **Source:** a live value (`value`) or a method (`method`), read again as the thread moves on and after a button ran.
@@ -111,59 +107,30 @@ superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window',
   `params`.
 - To change it, set the value again. Inputs keep what the user typed, by id.
 - **Places:** `thread` views fit `beside` and `pane` (a pane kind of its id; with `about`, the agent is told it can
-  open it); `window` views, `sidebar` and `beside`. A profile's fit only its own threads' `beside` and `pane`, except a
-  `window` view of one of the user's own profiles, which can be a sidebar while the profile is loaded (a thread of it
-  in use or starting).
+  open it); `window` views, `beside`. A profile's show only in its own threads, except a `window` view of one of the
+  user's own profiles, the window's while the profile is loaded (a thread of it in use or starting). (API ^5.73) No
+  view fits `sidebar`: one that says so is refused as it's declared.
 - A view a machine declares shows that machine's threads only; a `window` view gathers every machine's, each under
   its name. A UI half declaring a view of the same id draws it instead. The window hears of them as each daemon's
   `view.list` value.
 - **Checked on arrival.** A declaration must belong to one of that machine's extensions that's on, be named for it (id
-  and source `<extension>.<name>`), name places that exist (one carrying a profile's folders is never a sidebar), and
+  and source `<extension>.<name>`), name places that exist, and
   stay in bounds; else it's left out, with a console warning. Blocks are checked whole
   (`blockErrors(blocks, { by: 'extension', extension, thread })`): a button running another's action or none, a params
   key that's also an input id, inputs with no button, a `window` view's `open` link or image by path, or anything over
   the limits refuses the view, which shows its first error.
 - Example: the `skills` extension's *Skills* (`extensions/skills/src/daemon.ts`).
 
-### Sections
+### The sidebar
 
-The rail picks what the whole window is about. Each `sidebar` view is a **section**: its sidebar is where you pick,
-the main area what you picked there, and exactly one rail button is lit. Picking one shows its section as it was left:
-
-- a sidebar whose extension declares spaces holds those: Notes' list, the note last opened from it;
-  until one is, the main area says nothing's open;
-- any other sidebar holds threads: Threads, Staff's board of leads, each with the thread last picked in it and its panes.
-
-What's shown from elsewhere takes its section with it: a `note:` link lights Notes, a thread from ⌘L or a notification
-stays in the thread section shown (else goes to the last one), a project's space is the Threads section's (a row in its
-list). A rail button that opens something no sidebar holds (Ego's thread, a space of its own) shows it alone, with no
-sidebar and only that button lit: `<RailButton on>` while it's shown. A view about the thread shown isn't a section: it
-goes beside the thread or in a pane.
-
-(API ^5.48) Show one from code as its rail button does (as it was left, the sidebar shown if hidden):
-`useShell().showSection('threads.list')` in a component, or the window action `section.show` (`{ id }`) from anywhere
-(`superego.dispatch`). Both throw for an id that isn't one of the window's sections: the user may have laid that view
-elsewhere, so catch it and say so.
-
-(API ^5.50) ⌘⇧] and ⌘⇧[ go down and up the window's sidebar, shown or hidden, as it shows its threads. A sidebar that
-lists them its own way says what to step through with `useSteps`, a hook drawn for as long as it's the window's sidebar:
-`{ threads, at? }`, the `{ machine, thread }` its rows go to, top to bottom as shown (a row that starts something, or
-one out of sight, left out); `at`, the index of the one the selected thread is under when it isn't listed itself (a
-lane drawn as part of its lead's row): down goes past that one, up to it. Work it out with what draws the list, so the
-two can't differ (the Projects sidebar's `sidebarSteps`). Without it, the steps follow the Threads list.
-
-<!-- check: ui; import { useMemo } from 'react'; declare const Mine: (props: ViewProps<'window'>) => null, useMyRows: () => { machine: string; id: string }[] -->
-```ts
-superego.view('mine.list', { title: 'Mine', context: 'window', fits: ['sidebar'], component: Mine, useSteps: () => {
-  const rows = useMyRows() // what Mine draws, too
-  return useMemo(() => ({ threads: rows.map((r) => ({ machine: r.machine, thread: r.id })) }), [rows])
-} })
-```
-
-(API ^5.52) A sidebar that marks threads' unread itself, in rows of its own or rolled into one (a project's), says which
-with `useCovers`, a hook drawn the same way that answers their `{ machine, thread }`. While it shows, other sidebars'
-rail buttons leave those out of their marks: a `railButton` gets `covered(machine, thread)` and marks only what's
-unread and not covered (Threads' dot, beside Projects, counts only what's outside projects).
+(API ^5.73) The window has one sidebar, the core's: its head (*Projects*, extensions' buttons from the `sidebar.heading`
+slot, ⌕ for All threads ⌘L, ··· and + for New project), the pinned threads, the projects (each row its conversation,
+its lanes and other threads under it, extensions' marks after a thread's title from `thread.badge`, their actions in
+its right-click from `thread.menu`), and its foot (the notices, Superego's row ⌘0, Settings). Its button sits after the
+window's buttons (⌘/); back and forward at its right edge. ⌘1–⌘9 open its projects in order (`project.goto`, `{
+index }` from 1, or `{ project }`), ⌘⇧] and ⌘⇧[ step through its threads as it shows them, ⌃T puts the keyboard on its
+selected row, and `project.focus` narrows it to one project. An extension doesn't draw it; it narrows what it lists of
+the projects' threads with `superego.sidebarFilter` (Focus mode), each project's conversation kept at its row's head.
 
 ### Pane widths
 
@@ -252,59 +219,11 @@ A pane's own bar under its tab gives way the same with `<PaneToolbar className?>
 `PaneAction`s and `PaneItem`s, and `data-keep` on what keeps its room (the Browser pane's address keeps 120px).
 Outside a pane (a view beside the thread), a `PaneHeader` is a bar of its own whose items stay as they are.
 
-### Spaces
-
-A **space** fills the main area where a thread otherwise shows: a notes page, a canvas. An app extension's UI half
-(bundled, or [installed](profiles.md#installed-extensions)) or a project's profile's registers it (where it lives says
-how far it reaches); your profiles can't.
-
-<!-- check: ui; import { NotebookIcon, type SpaceProps } from 'superego/ui'; declare const NotePage: (props: SpaceProps) => null -->
-```tsx
-superego.space('notes.page', {
-  title: (params) => String(params.name),          // the title bar, history; or a string
-  icon: NotebookIcon,
-  component: NotePage,                             // { machine, kind, params, thread, open(params) }
-  match: 'note:',                                  // links of this scheme open it, in any Markdown (an agent's answer too)…
-  params: (href) => ({ name: href.slice(5) }),     // …with these params (default { href })
-  about: (params) => `The user has the note "${params.name}" open.`,  // a thread started on it is told this first
-  profile: 'notes',                                // the profile that thread runs (default: the machine's)
-  agent: 'docked',                                 // its thread as a column beside it, or 'floating': a card over it
-  entry: { name: 'Index' },                        // a project's: the params it opens with from its row (default {})
-})
-```
-
-- **Open one** with the window action `space.open` (`{ kind, params, machine?, project? }`, default this computer):
-  `superego.dispatch('space.open', { kind: 'notes.page', params: { name } })`. Another client can ask a window to
-  (`client.perform`). In the component, `open(params)` replaces it with another of its kind.
-- It opens in its section ([Sections](#sections)): the sidebar of its extension, if it has one; else alone. The title
-  bar shows its title and a button to show or hide its thread. Back and forward go through spaces as through threads;
-  selecting a thread leaves the space.
-- **Its thread:** one per space (kind, machine, params), remembered by the window. With none, sending in the column
-  starts one on the space's `profile`, its first message `about(params)` then yours, and docks it. It's listed in the
-  sidebar; ↗ opens it as the thread, ✕ undocks it. The component gets it as `thread`. The profile's daemon half gives
-  the agent tools to work on what the space shows, and live values the component watches.
-- **Its title:** `useSpaceTitle(title)` (`superego/ui`) says what it's called now (a note's heading): the title bar
-  and a thread started on it take that, remembered; until then, `title(params)`.
-- `inset.right` (also `--space-inset-right`) is how much a floating thread covers, to keep controls clear.
-- An installed extension's window views get `machine`, the one it's installed on.
-- **Testing:** `mountUi({ extensions: [ui] })`; `render({ space: { kind, params } })` draws
-  one with its thread; `window.space()` says what the main area shows.
-- On a phone, a space is the whole screen; its thread opens as the thread, from the title.
-- **A project's:** a project's profile's spaces are that project's, on its machine (its root: the folder whose
-  `.superego/profiles` holds the profile). Each kind is a row under the project's heading in Threads (▦ and its title,
-  above its threads), opened in the Threads section, Threads lit. They open with `entry`
-  (`space.open` with `project: <root>`). Their links open them only from the project's threads and spaces. Of two of
-  the project's profiles declaring one kind, its `default`'s wins. A thread started on one starts in the project's
-  folder, on its `profile` or the project's default. Testing: `mountUi({ profile: { ref: { scope: 'project', name,
-  dir: '<root>/.superego/profiles/<name>' }, extensions } })`; `render({ space: { kind, params, project: root } })`.
-- While a space is open, only it is lit: its row, not a thread's.
-
 ### On a phone
 
-Below 600px wide there's no rail and no title bar. The section shown's sidebar is the drawer, the other sections to
-switch to at its foot (the main area with them) with `drawer` views (Ego, Unread) and Settings. The thread's title opens its **sheet**: `header` views, where it
-runs, archiving, the pane menu and `beside` views. With no sidebar there's no drawer: `titlebar` views and Settings
-go in the top bar. `narrow` moves a view elsewhere on a phone.
+Below 600px wide there's no title bar: the sidebar is a drawer, out from ☰ or a swipe from the left edge, Commands (⌘)
+at its Settings row's end. The thread's title opens its **sheet**: `header` views, where it runs, archiving, the pane
+menu and `beside` views. `narrow` moves a view elsewhere on a phone.
 
 ## Home
 
@@ -324,7 +243,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useThreads(machine.id)` | that machine's `ThreadInfo[]`, newest first; `undefined` until it answers |
 | `useAllThreads()` | `Record<machineId, ThreadInfo[] \| undefined>` |
 | `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too (^5.59: across reloads, their leads in `useAllThreads()`) |
-| `useProjects()` | `{ projects, lastThread, hold }`: `projects` in sidebar order, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
+| `useProjects()` | `{ projects, lastThread, hold }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `lastThread[key]`: the thread last shown there |
 | `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
 | `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
 | `useThreadAsks(machine.id, id)` | (API ^5.43) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |
@@ -464,8 +383,8 @@ they're all removed, nor in another window. To take the user somewhere then:
 
 <!-- check: ui -->
 ```ts
-superego.on('project.created', ({ first }) => {
-  if (first) void superego.dispatch('section.show', { id: 'projects.list' }).catch((error) => console.error(error))
+superego.on('project.created', ({ first, project }) => {
+  if (first) void superego.dispatch('project.goto', { project: project.id }).catch((error) => console.error(error))
 })
 ```
 
@@ -481,8 +400,8 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
   `project` is anything with `id` and `icon`: a `ProjectInfo`, `thread.project`, a `useProjects()` entry.
 - **New project:** `useShell().newProject({ machine?, path?, name?, icon? })`, or the window action `project.new`,
   opens the dialog: a folder on a machine, its name (the folder's unless given) and its icon (an emoji, a name, or an
-  image file, sent whole: `project.create`'s `image`, `{ name, data }` in base64). The Threads sidebar's Make it a
-  project opens it on the heading's folder. A folder whose repository (its remote) is a project already on any
+  image file, sent whole: `project.create`'s `image`, `{ name, data }` in base64). The sidebar's empty state offers
+  the folders you've used, each opening it there. A folder whose repository (its remote) is a project already on any
   connected machine is offered to it: Add to … (the folder joins that project here), or Make a separate project (kept
   apart from all of them). Either way the window hears `project.made` (API ^5.54, `{ machine, project, joined }`), in that
   window only.

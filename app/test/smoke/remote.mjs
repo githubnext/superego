@@ -3,9 +3,11 @@
 // here, its width kept there. Then Ego on each machine.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { home, openNotice, openRow, pageAt } from './common.mjs'
+import { asProject, home, notice, openNotice, openRow, pageAt } from './common.mjs'
 
 export default async function remote(t, s) {
+  // Its threads start in its home folder too: a project there, so the sidebar lists them.
+  await asProject(t, home, s.second)
   const onSecond = (await t.call('thread.start', { title: '' }, s.second)).id
   await t.call('thread.send', { thread: onSecond, text: 'over on second' }, s.second)
   await t.until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('over on second'))`, 'the remote thread in the sidebar', 30_000)
@@ -68,31 +70,29 @@ export default async function remote(t, s) {
   t.key('Escape', [])
   await t.until(`!document.querySelector('.settings')`, 'settings closed')
   await t.until(`Boolean(document.querySelector('.profile-ui-notice')) && !document.querySelector('.profile-ui-marker')`, 'revoked: asked again')
-  await openNotice(t, 'revoked', 'revoked UI')
-  await t.until(`[...document.querySelectorAll('.rail-notice__popup .revoked-ui-notice button')].some((b) => b.textContent === 'Reload')`, 'revoked: a reload offered in the window')
-  await t.click('.rail-notice__popup .revoked-ui-notice button', 'Later')
-  await t.until(`!document.querySelector('.rail-notice--revoked') && !document.querySelector('.rail-notice__popup')`, 'revoked: the reload put off')
+  await openNotice(t, 'revoked-ui', 'revoked UI')
+  await t.until(`[...document.querySelectorAll('${notice('revoked-ui')} button')].some((b) => b.textContent === 'Reload')`, 'revoked: a reload offered in the window')
+  await t.click(`${notice('revoked-ui')} button`, 'Later')
+  await t.until(`!document.querySelector('.revoked-ui-notice')`, 'revoked: the reload put off')
 
-  // Ego on each machine: its title bar says whose, and switches to another's; the rail opens the one last chosen.
+  // Ego on each machine: its title bar says whose, and switches to another's; the Superego row opens the one last chosen.
   const pickEgo = (machine) => t.run(`(() => {
     const select = document.querySelector('.ego__machine')
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(machine)})
     select.dispatchEvent(new Event('change', { bubbles: true }))
   })()`)
-  await t.click('.ego__button')
+  await t.click('.psb-superego')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego' && document.querySelector('.ego__machine')?.value === 'local' && document.querySelectorAll('.ego__machine option').length === 2`, 'Ego, with a machine switch')
   await pickEgo(s.second)
-  await t.until(`document.querySelector('.ego__machine')?.value === '${s.second}' && document.querySelector('.thread__title')?.textContent === 'Ego' && document.querySelector('.ego__button').classList.contains('is-on')`, "the second machine's Ego")
+  await t.until(`document.querySelector('.ego__machine')?.value === '${s.second}' && document.querySelector('.thread__title')?.textContent === 'Ego' && document.querySelector('.psb-superego').classList.contains('is-selected')`, "the second machine's Ego")
   if ((await t.call('thread.list', {}, s.second)).some((x) => x.facts?.ego)) t.fail('Ego listed on the second machine')
-  await t.click('.app__rail [aria-label="Threads"]')
-  await t.until(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].some((li) => li.textContent.includes('over on second'))`, 'the sidebar, from Ego')
   await openRow(t, 'over on second')
-  await t.until(`!document.querySelector('.ego__machine') && !document.querySelector('.ego__button').classList.contains('is-on')`, 'away from Ego')
-  await t.click('.ego__button')
-  await t.until(`document.querySelector('.ego__machine')?.value === '${s.second}'`, 'the rail opens the Ego last chosen')
+  await t.until(`!document.querySelector('.ego__machine') && !document.querySelector('.psb-superego').classList.contains('is-selected')`, 'away from Ego')
+  await t.click('.psb-superego')
+  await t.until(`document.querySelector('.ego__machine')?.value === '${s.second}'`, 'the Superego row opens the Ego last chosen')
   await pickEgo('local')
   await t.until(`document.querySelector('.ego__machine')?.value === 'local'`, "back to this computer's Ego")
-  // Left on Threads: the window reopens as it was left, and reopening starts from the sidebar.
-  await t.click('.app__rail [aria-label="Threads"]')
-  await t.until(`Boolean(document.querySelector('.app__sidebar .threads'))`, 'back on Threads')
+  // Left on a listed thread: the window reopens as it was left, and reopening starts from the sidebar.
+  await openRow(t, 'over on second')
+  await t.until(`!document.querySelector('.ego__machine')`, 'back on a listed thread')
 }

@@ -1,11 +1,8 @@
-// Back and forward, as a browser has them: the places this window has shown (a thread, a space, Settings), in memory. Going
+// Back and forward, as a browser has them: the places this window has shown (a thread, a draft, Settings), in memory. Going
 // somewhere new after going back drops what was ahead; going back or forward moves along without adding a place.
 // Places that are gone by then (a thread archived or deleted) are stepped over.
 
 import type { Json } from '@superego/protocol'
-
-/** A space open in the main area: its kind, on a machine, with its params; a project's, with the project's root. */
-export type SpaceAt = { machine: string; kind: string; params: Record<string, Json>; project?: string }
 
 /**
  * A thread not started yet, open in the main area as an empty conversation: on a machine, in a folder, with what it's
@@ -18,16 +15,12 @@ export type ThreadDraft = {
   heading?: string; note?: string
 }
 
-export type Place = { thread: { machine: string; thread: string } } | { space: SpaceAt } | { draft: ThreadDraft } | { settings: true }
+export type Place = { thread: { machine: string; thread: string } } | { draft: ThreadDraft } | { settings: true }
 
 /** Whether two drafts are the same one: on a machine, in a folder, to start the same way (however they're shown). */
 export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined) => !a || !b ? a === b : draftId(a) === draftId(b)
 /** Which draft it is, as a string: its machine, folder and what it starts with; not its heading or note. */
 export const draftId = (d: ThreadDraft) => JSON.stringify([d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {})])
-
-/** Whether two spaces are the same one: of a kind, on a machine (in a project), with the same params. */
-export const sameSpace = (a: SpaceAt | undefined, b: SpaceAt | undefined) =>
-  !a || !b ? a === b : a.machine === b.machine && a.kind === b.kind && a.project === b.project && JSON.stringify(a.params) === JSON.stringify(b.params)
 
 export type History = { places: Place[]; at: number }
 
@@ -39,7 +32,6 @@ export const emptyHistory: History = { places: [], at: -1 }
 export function samePlace(a: Place | undefined, b: Place | undefined): boolean {
   if (!a || !b) return a === b
   if ('settings' in a || 'settings' in b) return 'settings' in a && 'settings' in b
-  if ('space' in a || 'space' in b) return 'space' in a && 'space' in b && sameSpace(a.space, b.space)
   if ('draft' in a || 'draft' in b) return 'draft' in a && 'draft' in b && sameDraft(a.draft, b.draft)
   return a.thread.machine === b.thread.machine && a.thread.thread === b.thread.thread
 }

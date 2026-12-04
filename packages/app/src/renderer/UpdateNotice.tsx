@@ -1,14 +1,13 @@
 // "Superego 0.1.9 is ready": an update of the app downloaded (main/updates.ts), and a restart onto it. Never a modal.
 // It shows a download someone asked for too, and a download or an install that failed; a check that failed only says
-// so in Settings → About. Wide, in the rail (`rail`). A browser's page has no app to update.
+// so in Settings → About. At the sidebar's foot. A browser's page has no app to update.
 import { useEffect, useState } from 'react'
-import { ArrowCircleUpIcon, Button } from '@superego/ui'
+import { Button } from '@superego/ui'
 import { useApp, useRegistry } from './registry.tsx'
-import { RailNotice } from './rail-notice.tsx'
 import type { UpdateState } from '../shared/updates.ts'
 import { APP } from '../shared/app-settings.ts'
 
-export function UpdateNotice({ rail = false }: { rail?: boolean }) {
+export function UpdateNotice() {
   const { name } = useApp()
   const [state, setState] = useState<UpdateState>()
   const [error, setError] = useState<string>()
@@ -40,7 +39,7 @@ export function UpdateNotice({ rail = false }: { rail?: boolean }) {
     : phase === 'downloading' ? 'Downloading an update…'
     : 'Update failed'
   const failure = error ?? state?.error
-  const notice = (
+  return (
     <div className="service-notice update-notice" role="status" aria-live="polite">
       <div className="service-notice__label">{label}</div>
       {failure && <div className="service-notice__detail">{failure}</div>}
@@ -53,7 +52,4 @@ export function UpdateNotice({ rail = false }: { rail?: boolean }) {
       )}
     </div>
   )
-  return rail
-    ? <RailNotice kind="update" label={label} tone={failure ? 'error' : 'accent'} icon={ArrowCircleUpIcon}>{notice}</RailNotice>
-    : notice
 }

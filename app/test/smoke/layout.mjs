@@ -2,17 +2,17 @@
 // view that draws nothing taking no room, the layout as text in layout.json (written, read back, its mistakes noted), and
 // ⌘N's dialog with what bundled extensions add to it; a thread whose profile is gone, offering another as you send.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { home, openNotice, openRow } from './common.mjs'
+import { home, notice, openNotice, openRow } from './common.mjs'
 
 export default async function layout(t) {
-  // Unread results elsewhere: a dot on Threads in the rail, and the thread's own in the list, to go to.
+  // Unread results elsewhere: its project says so, and the thread's own line, to go to.
   await t.call('thread.start', { title: 'unread elsewhere', prompt: 'finish elsewhere' })
-  await t.until(`Boolean(document.querySelector('.threads-rail__button .threads-rail__badge--done'))`, 'unread dot on Threads')
+  await t.until(`[...document.querySelectorAll('.psb-row .psb-word--done')].some((w) => w.textContent === 'unread')`, 'unread on its project')
   await openRow(t, 'unread elsewhere')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'unread elsewhere'`, 'went to the unread thread')
 
   // The sidebar's edge: dragged, a width kept for every window; let go short, hidden, then ⌘/ brings it back as wide as
-  // it was; dragged out from the rail, the list again; a double click puts its width back; a click hides and shows it.
+  // it was; dragged out from the window's edge, the sidebar again; a double click puts its width back; a click hides and shows it.
   const edge = (dx) => t.run(`(() => { const h = document.querySelector('.app__edge'); const r = h.getBoundingClientRect(); const x = r.left, y = r.top + r.height / 2
     h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + ${dx}, clientY: y }))
@@ -21,18 +21,18 @@ export default async function layout(t) {
   await edge(300 - await t.run(`document.querySelector('.app__sidebar').offsetWidth`))
   await t.until(sidebarIs(300), 'sidebar dragged to 300')
   await edge(-200)
-  await t.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('.threads-rail'))`, 'dragged short, hidden')
+  await t.until(`!document.querySelector('.app__sidebar')`, 'dragged short, hidden')
   t.key('/')
   await t.until(sidebarIs(300), 'shown as wide as it was')
   await edge(-200)
-  await t.until(`Boolean(document.querySelector('.threads-rail'))`, 'hidden again')
+  await t.until(`!document.querySelector('.app__sidebar')`, 'hidden again')
   await edge(250)
-  await t.until(`Boolean(document.querySelector('.threads-project')) && ${sidebarIs(250)}`, 'dragged out from the rail')
+  await t.until(`Boolean(document.querySelector('.psb-project')) && ${sidebarIs(250)}`, "dragged out from the window's edge")
   await t.run(`document.querySelector('.app__edge').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await t.until(sidebarIs(232), 'width put back')
   // Clicked (let go where it was pressed), the edge hides the sidebar, and clicked again shows it, as wide as it was.
   await edge(0)
-  await t.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('.threads-rail'))`, 'clicked, hidden')
+  await t.until(`!document.querySelector('.app__sidebar')`, 'clicked, hidden')
   await edge(0)
   await t.until(sidebarIs(232), 'clicked again, shown')
 
@@ -68,21 +68,19 @@ export default async function layout(t) {
   await t.until(`document.querySelector('.layout-note')?.textContent === 'Applied as you save'`, 'layout.json in the editor beside the thread')
   // A mistake is noted, and the last good layout stays; fixed, it applies.
   writeFileSync(layoutFile, '{ "place": { "threads.details": ')
-  await t.until(`document.querySelector('.layout-note.is-problem')?.textContent.includes('Not JSON') && Boolean(document.querySelector('.app__rail .rail-notice--layout')) && Boolean(document.querySelector('.app__beside .threads-details'))`, 'bad JSON noted, the details kept')
-  // A notice up doesn't hold the sidebar open: hidden, it's gone and the threads are dots; the notice is in the rail.
+  await t.until(`document.querySelector('.layout-note.is-problem')?.textContent.includes('Not JSON') && Boolean(document.querySelector('${notice('layout')}')) && Boolean(document.querySelector('.app__beside .threads-details'))`, 'bad JSON noted, the details kept')
+  // A notice up doesn't hold the sidebar open: hidden, it goes with it; shown, it's there again, saying why.
   t.key('/')
-  await t.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('.threads-rail .threads-rail__dot')) && Boolean(document.querySelector('.app__rail .rail-notice--layout'))`, 'hidden with the layout notice up')
+  await t.until(`!document.querySelector('.app__sidebar')`, 'hidden with the layout notice up')
+  t.key('/')
+  await t.until(`Boolean(document.querySelector('.app__sidebar .psb-project'))`, 'shown with the layout notice up')
   await openNotice(t, 'layout', 'the layout notice')
-  await t.until(`document.querySelector('.rail-notice__popup .layout-notice')?.textContent.includes('Not JSON')`, 'the layout notice, in full')
-  t.key('Escape', [])
-  await t.until(`!document.querySelector('.rail-notice__popup')`, 'the layout notice closed')
-  t.key('/')
-  await t.until(`Boolean(document.querySelector('.app__sidebar .threads-project'))`, 'shown with the layout notice up')
+  await t.until(`document.querySelector('${notice('layout')}')?.textContent.includes('Not JSON')`, 'the layout notice, in full')
   writeFileSync(layoutFile, '{ "place": { "threads.detail": "beside" } }')
-  await t.until(`document.querySelector('.layout-note:not(.is-problem)')?.textContent.includes('not here now, kept for when they\\'re back: threads.detail') && !document.querySelector('.rail-notice--layout')`, 'a view not here applied, and noted')
+  await t.until(`document.querySelector('.layout-note:not(.is-problem)')?.textContent.includes('not here now, kept for when they\\'re back: threads.detail') && !document.querySelector('.layout-notice')`, 'a view not here applied, and noted')
   writeFileSync(layoutFile, '{}')
   // The whole check inside the promise: one before `&&` is truthy as it is, and wouldn't be waited for.
-  await t.until(`${layoutNow}.then((l) => l === '{}' && !document.querySelector('.app__beside') && !document.querySelector('.rail-notice--layout'))`, 'the layout reset from the file')
+  await t.until(`${layoutNow}.then((l) => l === '{}' && !document.querySelector('.app__beside') && !document.querySelector('.layout-notice'))`, 'the layout reset from the file')
   await t.run(`window.superego.call('local', 'thread.list', {}).then((list) => Promise.all(list.flatMap((t) => (t.panes ?? []).filter((p) => p.params?.path === ${JSON.stringify(layoutFile)}).map((p) => window.superego.call('local', 'pane.close', { thread: t.id, pane: p.id })))))`)
   await t.until(`!document.querySelector('.layout-note')`, 'layout.json closed')
 

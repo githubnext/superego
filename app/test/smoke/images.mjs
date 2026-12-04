@@ -3,11 +3,12 @@
 // own images, inline. (What they look like: `look.sh <dir> images`.)
 import { nativeImage } from 'electron'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { fitted, home, openRow, picture } from './common.mjs'
+import { asProject, fitted, home, openRow, picture } from './common.mjs'
 
 export default async function images(t, s) {
   const shots = `${home}/shots`
   mkdirSync(shots, { recursive: true })
+  await asProject(t, shots)
   const draw = (name, width, height, hue) => writeFileSync(`${shots}/${name}.png`, picture(nativeImage, width, height, hue))
   draw('wide', 1280, 720, 40)
   draw('tall', 400, 3000, 160); draw('panorama', 3000, 400, 90)

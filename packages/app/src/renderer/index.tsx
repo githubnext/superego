@@ -24,10 +24,10 @@ import { About } from './about.tsx'
 import { SitePermissions } from './site-permissions.tsx'
 import { WebAccess } from './web-access.tsx'
 import { ConnectedClients } from './connected.tsx'
-import { Shell, ThreadPicker } from './Shell.tsx'
-import { GROUP_BY_NAME, SORT } from './projects.ts'
+import { Shell } from './Shell.tsx'
 import { PINS, SHOW_PINNED } from './pins.ts'
-import { RAIL_ORDER } from './rail-tabs.ts'
+import { OLD_PROJECT_PINS, PROJECT_PINS } from './sidebar/state.ts'
+import { registerSidebar } from './sidebar/Sidebar.tsx'
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH, SIDEBAR_WIDTH } from './sidebar-width.ts'
 import { ShellStateProvider } from './state.tsx'
 import { coreActions, defineWindowAction } from './actions.tsx'
@@ -58,7 +58,7 @@ export function mountApp(app: AppConfig, { extensions = [], root = document.getE
             swiped down, by the Indent's `--drawer-swipe-progress` (app.css). */}
         <BaseUI.Drawer.Provider>
           <BaseUI.Drawer.Indent className="app__indent">
-            {/* One group for the window's tooltips: once one shows, the next along a bar or the rail shows at once. */}
+            {/* One group for the window's tooltips: once one shows, the next along a bar or the sidebar shows at once. */}
             <TooltipProvider><ShellStateProvider><Shell /></ShellStateProvider></TooltipProvider>
           </BaseUI.Drawer.Indent>
         </BaseUI.Drawer.Provider>
@@ -91,7 +91,7 @@ function registeredIn(registry: Registry): Registered {
   }
 }
 
-/** The window's registry: the core's own (its panes, rows, links, actions, the thread picker), then `extensions`. */
+/** The window's registry: the core's own (its panes, rows, links, actions, the sidebar's), then `extensions`. */
 export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
   // The Providers settings section is the core's own custom component.
   const registry = createRegistry(app, extensions, (core) => {
@@ -107,10 +107,6 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
     core.appSettings({
       id: 'navigation', title: 'Navigation', order: 60,
       settings: [
-        { key: SORT, title: 'Sort projects and threads', default: 'created', type: 'choice', options: [
-          { value: 'created', label: 'Newest first' }, { value: 'name', label: 'Alphabetical' },
-        ] },
-        { key: GROUP_BY_NAME, title: 'Group projects by name', description: 'Keeps a project on several machines together.', default: false, type: 'boolean' },
         { key: SHOW_PINNED, title: 'Show pinned', default: true, type: 'boolean' },
       ],
     })
@@ -121,13 +117,15 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
           description: "Offers By intent in Changes and a pull request's Files: its changes grouped by what each part is for, by the thread's model." },
       ],
     })
-    // Changed by dragging the sidebar's edge, and by pinning threads, not in Settings.
+    // Changed by dragging the sidebar's edge, and by pinning threads and projects, not in Settings.
     core.appSettings({
       id: 'sidebar', title: 'Sidebar', order: 61,
       settings: [
         { key: SIDEBAR_WIDTH, title: 'Sidebar width', default: DEFAULT_WIDTH, type: 'number', min: MIN_WIDTH, max: MAX_WIDTH, step: 1, hidden: true },
         { key: PINS, title: 'Pinned threads', default: [], type: 'pins', hidden: true },
-        { key: RAIL_ORDER, title: 'Rail', default: [], type: 'ids', hidden: true },
+        { key: PROJECT_PINS, title: 'Pinned projects', default: [], type: 'ids', hidden: true },
+        // Where the Projects sidebar kept them, while it was an extension: copied to PROJECT_PINS once.
+        { key: OLD_PROJECT_PINS, title: 'Pinned projects (before)', default: [], type: 'ids', hidden: true },
       ],
     })
     registerBuiltInPanes(core)
@@ -141,8 +139,6 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
     core.action(clearThreadAction(() => registry))
     // Its own commands, `/clear`, and extensions', completed before the skills a `/` also names.
     core.composer.complete(commandCompletions((machine, thread) => extensionCommands(registry, machine, thread)))
-    // Every thread in a menu, and a new one: at the title bar's start while there's no sidebar.
-    core.view('core.picker', { title: 'Threads', context: 'window', fits: ['titlebar'], withoutSidebar: 'titlebar', component: ThreadPicker })
     // A view put in a place, or taken out (toggled, unless `on` says); `from`: taken out of that one too, moved there.
     // The user's layout keeps it; `narrow`, the phone's layer of it. Worked out from the view as the place is drawn
     // for `machine` and `thread` (else the selected thread): its declaration there, where it is there now.
@@ -169,6 +165,7 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
       run: (_params, c) => c.dispatch('app.settings.set', { key: LAYOUT, value: {} }, { machine: APP, source: 'layout' }),
     }))
     registerLayoutText(core)
+    registerSidebar(core)
   })
   return registry
 }

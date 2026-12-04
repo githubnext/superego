@@ -1,4 +1,4 @@
-// Screenshots of Home on Ego's page (run by `test/look.sh <dir> home`): Ego with its conversation empty, Home's briefing
+// Screenshots of Home on Ego's page (run by `test/look.sh <dir> home`), opened from the sidebar's Superego row: Ego with its conversation empty, Home's briefing
 // leading it (a failed thread needing you, what runs next, a worktree left with uncommitted changes); the composer set to
 // New thread; then talking to Ego, the sections folded into a strip and one chip opened. Light and dark, into
 // $SUPEREGO_SHOWCASE_OUT.
@@ -18,7 +18,7 @@ await openApp({ name: 'home', timeout: 240_000 }, async (t) => {
   await call('schedules.add', { thread: other.id, when: 'every 6h', message: 'Look at the nightly import log.', label: 'Import health' })
 
   // Ego, its conversation empty: the briefing.
-  await run(`document.querySelector('.app__rail .ego__button').click()`)
+  await run(`document.querySelector('.psb-superego').click()`)
   await until(`Boolean(document.querySelector('.thread .home'))`, "Home on Ego's page")
   await until(`document.querySelectorAll('.thread .home-section').length >= 2`, 'sections on Home', 60_000)
   await t.settled()

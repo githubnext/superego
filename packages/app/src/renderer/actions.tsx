@@ -8,9 +8,7 @@ import type { ReturnedMessage, ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
-import type { SpaceAt } from './history.ts'
-import { stepBeside, threadBeside, type Project, type Sidebar } from './projects.ts'
-import type { SidebarSteps } from './extension-api.ts'
+import { stepBeside, threadBeside, type Project, type Sidebar, type SidebarSteps } from './projects.ts'
 import { isPinned, pinAt, PINS, pinsOf, unpin, type Pin } from './pins.ts'
 import { focusBeside, focusColumn, focusPrompt, focusThread } from './focus.ts'
 import { scrollHalfPage } from './scroll.ts'
@@ -23,7 +21,7 @@ import { clearProblem, reportProblem } from './machine-problems.ts'
 import { openSetup } from './Setup.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { NARROW } from './media.ts'
-import { RAIL_TABS, tabAction, type RailTab } from './rail-tabs.ts'
+import { SUPEREGO_AGENT_OPEN } from './sidebar/superego.ts'
 import { reveal } from './reveal.ts'
 
 /** What a window action gets besides its parameters. */
@@ -32,15 +30,6 @@ export type WindowContext = {
   machines: MachineEntry[]
   selection: Selection | undefined
   select(selection: Selection | undefined): void
-  /** The space the main area shows, if one is open (then no thread is selected); and opening one, in its section. */
-  space: SpaceAt | undefined
-  openSpace(space: SpaceAt): void
-  /** Whether a space of `kind` is registered in this window: the app's, or (`project`, its root on `machine`) a project's. */
-  hasSpace(kind: string, at?: { machine?: string; project?: string }): boolean
-  /** The thread docked to the space open, if one is. */
-  docked: Selection | undefined
-  /** Dock `to` to every space `from` is docked to: a thread that takes another's place (`thread.clear`). */
-  redock(from: Selection, to: Selection): void
   /** Settings: at a tab (its target, see settings/tabs.ts), or as it was left. */
   openSettings(at?: string): void
   newThread(start?: NewThreadStart): void
@@ -50,8 +39,6 @@ export type WindowContext = {
   newProject(start?: NewProjectStart): void
   /** The Edit project dialog, for a project on a machine. */
   editProject(at: ProjectAt): void
-  /** Show a section (a sidebar view's id), as its rail button does; throws when it isn't one of the window's. */
-  showSection(id: string): void
   togglePalette(): void
   showLog(): void
   toggleInspect(): void
@@ -61,28 +48,24 @@ export type WindowContext = {
   projects: Project[]
   /** What the sidebar lists, top to bottom: the pinned threads, then the projects with the rest. */
   sidebar: Sidebar
-  /** What the window's sidebar steps through (its view's `useSteps`), if it says: else the Threads list's order (`sidebar`). */
+  /** What the sidebar steps through, as it shows them now (⌘⇧[ and ⌘⇧]). */
   steps: SidebarSteps | undefined
+  /** The projects the sidebar lists, by id, in its order (⌘1–⌘9 go to them). */
+  projectsShown(): string[]
+  /** Open a project the sidebar lists, as a click on its row does: its conversation. Throws when it isn't listed. */
+  openProject(id: string): Promise<void>
   lastThread: Record<string, string>
   /** Fold sections or threads in the sidebar, by key (projects.ts's `fold`), or unfold them. */
   fold(keys: readonly string[], folded: boolean): void
   toggleSidebar(): void
-  /**
-   * Show the sidebar `id` (none: the one the window shows, or last showed; shown if it was hidden; on a phone, its
-   * drawer opened) and focus what's used there: its selected row, else its first. Throws when `id` isn't one of the
-   * window's sidebars, or it has none.
-   */
-  focusSidebar(id?: string): void
-  /** The window's sidebars (its sidebar views' ids), whether shown or not: none, nothing for `focusSidebar` to show. */
-  sidebars(): string[]
+  /** Show the sidebar (shown if it was hidden; on a phone, its drawer opened) and focus its selected row, else its first. */
+  focusSidebar(): void
   /** The keyboard from the sidebar back to the prompt; on a phone, its drawer closed first (the prompt is behind it). */
   leaveSidebar(): void
   /** Open or close ⌘L's navigator; `archived`, opened (open still, if it was) with the archived threads listed too. */
   toggleNavigator(options?: { archived?: boolean }): void
   /** The picker of panes to open beside the selected thread (⌘⇧P). */
   togglePanePicker(): void
-  /** The rail's tabs that ⌘1–⌘9 go to, as the rail is now (none on a phone, which has no rail). */
-  railTabs(): RailTab[]
   /** Back and forward through the threads (and Settings) this window has shown. */
   back(): void
   forward(): void
@@ -247,12 +230,28 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     run: (_p, c) => { if (c.selection && c.threadOf(c.selection)) c.togglePanePicker() },
   }),
   defineWindowAction({ id: 'app.sidebar', title: 'Show or hide sidebar', keys: 'mod+/', run: (_p, c) => c.toggleSidebar() }),
-  // ⌘1–⌘9: the rail's tabs in its order (see rail-tabs.ts).
-  ...Array.from({ length: RAIL_TABS }, (_, i) => defineWindowAction({
-    id: tabAction(i + 1), title: `Go to rail tab ${i + 1}`, keys: `mod+${i + 1}`,
-    when: (c) => c.railTabs().length > i,
-    run: (_p, c) => c.railTabs()[i]?.open(),
+  // A project the sidebar lists, by its place there (`index`, from 1) or its id: its conversation, as its row opens it.
+  defineWindowAction({
+    id: 'project.goto', title: 'Go to a project',
+    description: '`index`: its place in the sidebar, from 1; or `project`: its id',
+    params: obj({ index: opt(int()), project: opt(str()) }),
+    run: ({ index, project }, c) => {
+      const id = project ?? (index !== undefined ? c.projectsShown()[index - 1] : undefined)
+      if (!id) throw new Error(project === undefined && index !== undefined ? `The sidebar lists no project ${index}` : 'Name a project, by `index` or `project`')
+      return c.openProject(id)
+    },
+  }),
+  // ⌘1–⌘9: the projects in the sidebar's order.
+  ...Array.from({ length: PROJECT_KEYS }, (_, i) => defineWindowAction({
+    id: `project.goto${i + 1}`, title: `Go to project ${i + 1}`, keys: `mod+${i + 1}`,
+    when: (c) => c.projectsShown().length > i,
+    run: (_p, c) => c.dispatch('project.goto', { index: i + 1 }, { source: 'keys' }),
   })),
+  // ⌘0: Superego's own conversation, as the sidebar's Superego row opens it.
+  defineWindowAction({
+    id: 'superego.open', title: `Open ${app.name}`, keys: 'mod+0',
+    run: (_p, c) => c.dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'keys' }),
+  }),
   // Through the threads the window's sidebar lists, as it shows them (Threads': every thread, across projects); and
   // between projects, at the thread last shown in each.
   defineWindowAction({ id: 'thread.next', title: 'Next thread', keys: 'mod+shift+]', run: (_p, c) => stepThread(c, 1) }),
@@ -266,11 +265,10 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'focus.left', title: 'Focus the region to the left', keys: 'mod+alt+arrowleft', run: () => focusBeside(-1) }),
   defineWindowAction({ id: 'focus.right', title: 'Focus the region to the right', keys: 'mod+alt+arrowright', run: () => focusBeside(1) }),
   defineWindowAction({ id: 'focus.prompt', title: 'Focus the prompt', keys: 'ctrl+i', run: () => focusPrompt() }),
-  // ⌃T: the keyboard in the sidebar shown (Threads, Projects: whichever), on its selected row (shown first, if it was
-  // hidden); pressed there, back to the prompt (a phone's drawer closed first). Esc there goes back too (Shell.tsx).
+  // ⌃T: the keyboard in the sidebar, on its selected row (shown first, if it was hidden); pressed there, back to the
+  // prompt (a phone's drawer closed first). Esc there goes back too (Shell.tsx).
   defineWindowAction({
     id: 'focus.sidebar', title: 'Focus the sidebar', keys: 'ctrl+t',
-    when: (c) => c.sidebars().length > 0,
     run: (_p, c) => { if (document.activeElement?.closest('.app__sidebar')) c.leaveSidebar(); else c.focusSidebar() },
   }),
   defineWindowAction({ id: 'focus.thread', title: 'Focus the thread', run: () => focusThread() }),
@@ -405,13 +403,6 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     params: obj({ id: str(), machine: opt(str()) }),
     run: ({ id, machine }, c) => c.editProject({ machine: machine ?? 'local', id }),
   }),
-  // A section of the window (a sidebar view's), as its rail button shows it.
-  defineWindowAction({
-    id: 'section.show', title: 'Show a section',
-    description: '`id`: a sidebar view\'s id (`threads.list`)',
-    params: obj({ id: str() }),
-    run: ({ id }, c) => c.showSection(id),
-  }),
   // A thread, at a place in it if asked: a tool call (`call`, its id) or a question it asks (`ask`, its id), scrolled
   // into view and lit once drawn. Settles once it's shown; fails saying why it can't be.
   defineWindowAction({
@@ -423,18 +414,6 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       const shown = call !== undefined ? reveal(machine, thread, { call }) : ask !== undefined ? reveal(machine, thread, { ask }) : undefined
       c.select({ machine, thread })
       await shown
-    },
-  }),
-  // A space in the main area (extensions' and projects' `superego.space`): `kind` with `params`, on
-  // `machine` (this computer unless given); a project's, in `project` (its root).
-  defineWindowAction({
-    id: 'space.open', title: 'Open a space',
-    description: "`kind`: a space kind (`notes.page`); `params`: what it shows; `machine`: where (this computer unless given); `project`: a project's space, that project's root",
-    params: obj({ kind: str(), params: opt(obj({}, { open: true })), machine: opt(str()), project: opt(str()) }),
-    run: ({ kind, params, machine, project }, c) => {
-      const at = { machine: machine ?? 'local', ...(project ? { project } : {}) }
-      if (!c.hasSpace(kind, at)) throw new Error(project ? `No space ${kind} in ${project} in this window` : `No space ${kind} in this window`)
-      c.openSpace({ ...at, kind, params: (params ?? {}) as Record<string, Json> })
     },
   }),
 ]
@@ -480,6 +459,9 @@ function pinOf(c: WindowContext, { machine, thread }: { machine?: string; thread
   if (!pinnable(c, at)) throw new Error(`Only a thread the sidebar lists can be pinned, not ${at.thread} on ${at.machine}`)
   return at
 }
+
+/** How many projects ⌘1–⌘9 reach. */
+const PROJECT_KEYS = 9
 
 /** The thread `by` from the selected one in the window's sidebar, as it shows them. */
 function stepThread(c: WindowContext, by: number) {

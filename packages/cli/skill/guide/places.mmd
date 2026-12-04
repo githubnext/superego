@@ -1,7 +1,6 @@
 flowchart LR
-  rail["rail: Ego's button · each sidebar's button"] --- sidebar["sidebar: the open one"]
-  sidebar --- thread
-  subgraph thread["The thread, or a space"]
+  sidebar["the sidebar, the core's: projects · Superego · Settings · sidebar.heading"] --- thread
+  subgraph thread["The thread"]
     header["header: badges, buttons · header.chips: where it runs"]
     transcript["transcript: tool, entry, work"]
     above["composer.above: what waits on you"]
@@ -14,6 +13,5 @@ flowchart LR
     bar["editor.bar: small buttons"]
     side["editor.side: a tree, an outline"]
   end
-  titlebar["titlebar: what stands in for a sidebar (the picker)"]
-  drawer["drawer (phone): beside Settings"]
+  titlebar["titlebar: after back and forward"]
   overlay["overlay: dialogs, over everything"]

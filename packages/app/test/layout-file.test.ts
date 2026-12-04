@@ -18,7 +18,7 @@ vi.mock('node:fs/promises', async (original) => {
 
 const views: LayoutView[] = [
   { id: 'threads.details', title: 'Thread details', fits: ['beside', 'pane'] },
-  { id: 'ego.button', title: 'Ask Ego', fits: ['rail', 'drawer'], default: 'rail', narrow: 'drawer' },
+  { id: 'clock.time', title: 'Clock', fits: ['titlebar', 'header'], default: 'titlebar', narrow: 'header' },
 ]
 
 describe('reading a layout', () => {
@@ -31,7 +31,9 @@ describe('reading a layout', () => {
     expect(parseLayout('{ "place": ', views)).toMatchObject({ problem: expect.stringMatching(/^Not JSON/) })
     expect(parseLayout('{ "rail": [] }', views)).toMatchObject({ problem: expect.stringMatching(/^Not a layout/) })
     expect(parseLayout('{ "order": { "dock": [] } }', views)).toEqual({ problem: 'no place "dock"' })
-    expect(parseLayout('{ "narrow": { "place": { "ego.button": "beside" } } }', views)).toEqual({ problem: `ego.button doesn't fit "beside" (only rail, drawer)` })
+    expect(parseLayout('{ "narrow": { "place": { "clock.time": "beside" } } }', views)).toEqual({ problem: `clock.time doesn't fit "beside" (only titlebar, header)` })
+    // The places gone with the rail aren't a problem: dropped.
+    expect(parseLayout('{ "place": { "clock.time": "rail" }, "order": { "drawer": ["clock.time"] } }', views)).toEqual({ layout: {} })
     // Not knowing the views yet, any id goes.
     expect(parseLayout('{ "place": { "nope.view": "beside" } }')).toEqual({ layout: { place: { 'nope.view': 'beside' } } })
   })
@@ -43,14 +45,14 @@ describe('reading a layout', () => {
 
   it('keeps the comments typed in the body, by the line they were above', () => {
     const body = '// mine\n{\n  "place": {\n    // the details beside\n    "threads.details": "beside"\n  }\n}\n// the end\n'
-    expect(withComments(body, { place: { 'threads.details': 'pane', 'ego.button': null } }))
-      .toBe('// mine\n{\n  "place": {\n    // the details beside\n    "threads.details": "pane",\n    "ego.button": null\n  }\n}\n// the end\n')
+    expect(withComments(body, { place: { 'threads.details': 'pane', 'clock.time': null } }))
+      .toBe('// mine\n{\n  "place": {\n    // the details beside\n    "threads.details": "pane",\n    "clock.time": null\n  }\n}\n// the end\n')
     expect(bodyOf(`${layoutHead(views)}\n// mine\n{}`)).toBe('// mine\n{}')
   })
 
   it('lists the views and the places each fits at the head', () => {
     const head = layoutHead(views)
-    expect(head).toContain('//   ego.button       rail, drawer; rail, on a phone drawer  (Ask Ego)')
+    expect(head).toContain('//   clock.time       titlebar, header; titlebar, on a phone header  (Clock)')
     expect(head).toContain('//   threads.details  beside, pane; none  (Thread details)')
     expect(head.split('\n').filter(Boolean).every((line) => line.startsWith('//'))).toBe(true)
   })
@@ -87,7 +89,7 @@ describe('the layout file', () => {
     writeFileSync(file.path, '{ "place": { "threads.details": "asid')
     await wait(() => file.problem?.startsWith('Not JSON') ?? false)
     expect(layout()).toBe('{"place":{"threads.details":"beside"}}')
-    writeFileSync(file.path, '{ "place": { "threads.details": "rail" } }')
+    writeFileSync(file.path, '{ "place": { "threads.details": "header" } }')
     await wait(() => file.problem?.startsWith(`threads.details doesn't fit`) ?? false)
     expect(layout()).toBe('{"place":{"threads.details":"beside"}}')
     // A view no window has now: applied, and noted.
@@ -132,7 +134,7 @@ describe('the layout file', () => {
   it("keeps the window's change made as the views change", async () => {
     // The views change (a window lays itself out anew) and, while the file is put right for them, the window moves a
     // view: the file as it was read then is older than that, and mustn't undo it.
-    const viewed = file.setViews('w1', [...views, { id: 'files.folder', title: 'Files', fits: ['sidebar', 'beside', 'pane'] }])
+    const viewed = file.setViews('w1', [...views, { id: 'files.folder', title: 'Files', fits: ['beside', 'pane'] }])
     await new Promise((resolve) => setImmediate(resolve))
     await Promise.all([viewed, settings.set('app.layout', { place: { 'threads.details': 'pane' } })])
     await wait(() => readFileSync(file.path, 'utf8').includes('"threads.details": "pane"'))
@@ -149,7 +151,7 @@ describe('the layout file', () => {
   })
 
   it('keeps comments typed in the file when the window changes the layout', async () => {
-    writeFileSync(file.path, `${layoutHead(views)}\n// mine\n{ "place": { "ego.button": null } }\n`)
+    writeFileSync(file.path, `${layoutHead(views)}\n// mine\n{ "place": { "clock.time": null } }\n`)
     // Read as saved (what the watcher does once it hears of it): a change from the window before then finds the file
     // saved since, and takes the file's side.
     await file.read()
@@ -161,7 +163,7 @@ describe('the layout file', () => {
   it('keeps what was typed when the views change, putting only the head anew', async () => {
     writeFileSync(file.path, '// mine\n{ "place": { "threads.details": "beside" } }  ')
     await wait(() => layout() === '{"place":{"threads.details":"beside"}}')
-    await file.setViews('w1', [...views, { id: 'files.folder', title: 'Files', fits: ['sidebar', 'beside', 'pane'] }])
+    await file.setViews('w1', [...views, { id: 'files.folder', title: 'Files', fits: ['beside', 'pane'] }])
     const text = readFileSync(file.path, 'utf8')
     expect(text).toContain('//   files.folder')
     expect(text.endsWith('{ "place": { "threads.details": "beside" } }  ')).toBe(true)

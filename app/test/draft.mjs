@@ -44,10 +44,9 @@ await openApp({ name: 'draft', timeout: 180_000 }, async (t) => {
   WORKBOX.projects = [{ ...project, paths: ['/home/me/ledger'], settings: {} }]
   workbox.state = 'connected'
   t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
-  await until(`document.querySelector('.app__sidebar')?.dataset.sidebar === 'projects-sidebar.list'`, 'the Projects sidebar')
   await until(`Boolean(document.querySelector('.psb [data-project="${project.id}"]'))`, 'its row')
   await run(`document.querySelector('.psb [data-project="${project.id}"]').click()`)
-  await until(`document.querySelector('.thread-draft__title')?.textContent === 'Lead Ledger'`, 'the lead conversation')
+  await until(`document.querySelector('.thread-draft__title')?.textContent === 'Ledger'`, 'its conversation')
   await until(`Boolean(document.querySelector('.thread-draft [aria-label="Machine"]')) && Boolean(document.querySelector('.thread-draft [aria-label="Profile"]')) && document.querySelector('.thread-draft [aria-label="Model"]')?.textContent !== 'Loading…'`, 'its chips')
   await until(`document.querySelectorAll('.thread-draft .suggestions__item').length === ${OPENERS.length}`, 'its openers')
   await run(`document.activeElement?.blur()`)

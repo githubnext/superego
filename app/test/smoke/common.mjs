@@ -1,4 +1,5 @@
-// What smoke's areas share: the sidebar's rows, the rail's notices, a pane's web page, and a restart onto new code.
+// What smoke's areas share: the sidebar's rows, its notices, a folder made a project, a pane's web page, and a restart
+// onto new code.
 import { webContents } from 'electron'
 import { writeBuild } from '../../../packages/daemon/src/build.ts'
 
@@ -18,8 +19,21 @@ const MAIN = new URL('../../out/main', import.meta.url).pathname
 /** The build changed by `change` (STRAY added or taken away), its build written in again, as building writes it. */
 export const rebuilt = (change) => () => { change(); writeBuild(MAIN) }
 
-/** The sidebar's row whose text has `text` (an expression). */
-export const row = (text) => `[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(text)}))`
+/**
+ * A folder made a project on `machine` (this computer unless given): the sidebar lists the threads in it (one outside
+ * any project is Superego's, not listed there yet).
+ */
+export const asProject = (t, path, machine) => t.call('action.run', { id: 'project.create', params: { path } }, machine)
+
+/**
+ * The sidebar's line of the thread titled `text` (an expression): one titled so, else one whose text has it; else any
+ * row (a project's, a dialog's list) whose text has it.
+ */
+export const row = (text) => `(() => {
+  const lines = [...document.querySelectorAll('.app__sidebar .psb-other')]
+  return lines.find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(text)}) ?? lines.find((li) => li.textContent.includes(${JSON.stringify(text)}))
+    ?? [...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(text)}))
+})()`
 
 /** Show the thread whose row has `text`, once it's listed. */
 export async function openRow(t, text) {
@@ -27,41 +41,41 @@ export async function openRow(t, text) {
   await t.run(`${row(text)}.click()`)
 }
 
-/** Over the rail, the notice of `kind` (rail-notice.tsx), opened: all it says, in its popover. */
+/** The notice of `kind` (`restart`, `build`, `update`, `auth`, `layout`, `revoked-ui`) at the sidebar's foot: its card's selector. */
+export const notice = (kind) => `.psb-foot__notices .${kind}-notice`
+
+/** At the sidebar's foot, the notice of `kind` (see `notice`), all it says; put off (a restart's), reviewed again. */
 export async function openNotice(t, kind, label) {
-  await t.until(`Boolean(document.querySelector('.app__rail .rail-notice--${kind}'))`, `${label} in the rail`)
-  if (!await t.run(`Boolean(document.querySelector('.rail-notice__popup'))`)) await t.click(`.app__rail .rail-notice--${kind}`)
-  await t.until(`Boolean(document.querySelector('.rail-notice__popup'))`, `${label} opened`)
+  await t.until(`Boolean(document.querySelector('${notice(kind)}'))`, `${label} at the sidebar's foot`)
+  if (await t.run(`Boolean(document.querySelector('${notice(kind)}.is-deferred'))`)) await t.click(`${notice(kind)} button`)
+  await t.until(`Boolean(document.querySelector('${notice(kind)}:not(.is-deferred)'))`, `${label}, in full`)
 }
 
 /**
  * New daemon code on disk (`change` makes it) shows "Restart required"; restarting brings up a daemon of that build, with
- * the threads still there. `atRest`: before restarting, with the window at rest on Threads, hide the sidebar: the notice
- * stays in the rail.
+ * the threads still there. `atRest`: before restarting, hide the sidebar, and show it again: the notice is still there.
  */
 export async function restartOntoNewCode(t, change, { atRest = false } = {}) {
   const before = await t.run(`window.superego.machines().then((list) => list.find((m) => m.id === 'local'))`)
   change()
-  await t.until(`document.querySelector('.app__rail .rail-notice--service')?.getAttribute('aria-label') === 'Restart required'`, 'restart required shown in the rail')
+  await t.until(`Boolean(document.querySelector('${notice('restart')}'))`, "restart required shown at the sidebar's foot")
   if (atRest) {
-    // The sidebar hides with the notice up (it lived in the sidebar's foot, and held it open): the threads go to dots,
-    // the notice stays in the rail.
+    // The sidebar hides with the notice up (it doesn't hold it open), and comes back with it there still.
     t.key('/')
-    await t.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('.threads-rail .threads-rail__dot')) && Boolean(document.querySelector('.app__rail .rail-notice--service'))`, 'hidden with the restart notice up')
+    await t.until(`!document.querySelector('.app__sidebar')`, 'hidden with the restart notice up')
+    t.key('/')
+    await t.until(`Boolean(document.querySelector('${notice('restart')}'))`, 'shown again, the notice there')
   }
-  await openNotice(t, 'service', 'restart required')
-  await t.until(`document.querySelector('.rail-notice__popup .service-notice')?.textContent.includes('Restart required')`, 'restart required, in full')
-  await t.click('.rail-notice__popup .service-notice button', 'Restart now')
+  await openNotice(t, 'restart', 'restart required')
+  await t.until(`document.querySelector('${notice('restart')}')?.textContent.includes('Restart required')`, 'restart required, in full')
+  await t.click(`${notice('restart')} button`, 'Restart now')
   // Done once this computer is connected again, to a daemon of the new build: the notice goes as the old daemon does,
   // before the new one listens (seconds on a busy machine; a daemon may take two minutes to start).
   await t.until(`window.superego.machines().then((list) => {
     const local = list.find((m) => m.id === 'local')
-    return local?.state === 'connected' && local.version?.build !== ${JSON.stringify(before.version?.build)} && !document.querySelector('.rail-notice--service') && !document.querySelector('.rail-notice__popup')
+    return local?.state === 'connected' && local.version?.build !== ${JSON.stringify(before.version?.build)} && !document.querySelector('.restart-notice')
   })`, 'restart done', 120_000)
-  if (atRest) {
-    t.key('/')
-    await t.until(`Boolean(document.querySelector('.app__sidebar .threads-project'))`, 'the list again after the restart')
-  }
+  if (atRest) await t.until(`Boolean(document.querySelector('.app__sidebar .psb-project'))`, 'the projects after the restart')
   const after = await t.run(`window.superego.call('local', 'hello', { client: 'smoke', version: 2 })`)
   if (after.machine.id !== before.machine.id || !(await t.call('thread.list')).length) t.fail('restart lost the machine or its threads')
   return after

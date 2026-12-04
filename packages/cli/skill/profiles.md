@@ -158,17 +158,17 @@ they said would reach this machine's model.
 
 ## How far a profile's UI reaches
 
-A profile's UI is its threads': views beside them, slots and tool rows in them. What's part of the app (a sidebar in
-the rail, **spaces** filling the main area with a thread docked beside them, [window](window.md#spaces)) is an
-[installed extension](#installed-extensions)'s, whose space can name the profile its thread starts on (`profile`).
+A profile's UI is its threads': views beside them, slots and tool rows in them, panes. What's part of the app (a view
+in the title bar, a button in the sidebar's head) is an [installed extension](#installed-extensions)'s. The sidebar is
+the core's ([window](window.md#the-sidebar)); there are no spaces (API ^5.73): what filled the main area is a pane in a
+thread.
 
-**A project's spaces.** A project's profile (`.superego/profiles/<name>` in the repo) may add spaces too, with no
-key to set: they're its project's, on its machine, under its heading in Threads (opened in the Threads section);
-their links open them only from its threads and spaces. Of two of its profiles declaring one kind, its `default` wins.
-Its other UI stays its own threads', and nothing of it runs until it's allowed ([Allowing](#allowing)).
+**A project's mention sources.** A project's profile (`.superego/profiles/<name>` in the repo) adds what `@` offers to
+that project's threads, whatever profile they run. Its other UI stays its own threads', and nothing of it runs until
+it's allowed ([Allowing](#allowing)).
 
-A profile of yours can still add a sidebar from its daemon half: a data view (`superego.view`,
-`context: 'window'`) that fits `sidebar`, shown while the profile is loaded. A project's can't.
+A profile of yours can still add a view beside every thread from its daemon half: a data view (`superego.view`,
+`context: 'window'`) that fits `beside`, shown while the profile is loaded. A project's can't.
 
 ## Types
 
@@ -240,7 +240,7 @@ An extension you want in every thread, whatever its profile, is installed rather
 - It's set up as a bundled one is, for the daemon's life: Settings → Extensions lists it with a switch, a profile's
   `without` leaves it out, and its agent parts reach a thread on request (`about.load`, [bundled.md](bundled.md)). Its
   UI is the app's, drawn for every thread that has it; another machine's asks to be allowed here first, as a profile's.
-- Like a bundled one it may register profile keys, views in any place and spaces.
+- Like a bundled one it may register profile keys and views in any place.
 - Of two of one name, `~/.superego/user-extensions`' is used, then each source's in install order.
 - `superego extension test` in its folder runs its `*.test.ts` (typed by a `tsconfig.json` beside the folders, if
   there is one): `testDaemon({ extensions: [half] })` sets its daemon half up as installed ones are.

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Inspect mode (⌘⇧I): every view, slot, pane and space drawn is outlined; hovering one says what it is; clicking
+// Inspect mode (⌘⇧I): every view, slot and pane drawn is outlined; hovering one says what it is; clicking
 // pastes its identifier into the thread's composer, or ⌥Click, or with no thread, copies it. Over a real daemon.
 import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,14 +11,14 @@ const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 const boxes = () => $$('.inspect-box').map((b) => `${b.dataset.inspectKind}:${b.dataset.inspectId}`)
 
-/** A view beside the thread, a slot above the composer, a pane kind and a space. */
+/** A view beside the thread, a slot above the composer and one in the sidebar's head, and a pane kind. */
 const notes = defineUiExtension({
   name: 'notes',
   setup(superego) {
     superego.view('notes.view', { title: 'Notes', context: 'thread', fits: ['beside', 'pane'], component: () => 'the notes' })
     superego.slot('composer.above', () => createElement('span', null, 'a hint'))
+    superego.slot('sidebar.heading', () => createElement('span', null, 'a button'))
     superego.pane('notes.pane', { title: 'A pane', component: () => 'in a pane' })
-    superego.space('notes.board', { title: 'Board', component: () => createElement('div', null, 'a board') })
   },
 })
 
@@ -63,25 +63,18 @@ it('outlines the views and slots drawn, each by its extension', async () => {
   await ui.until(() => boxes().length > 0, 'the outlines')
   expect(boxes()).toContain('view:notes.view')
   expect(boxes()).toContain('slot:composer.above')
-  expect(boxes()).toContain('view:core.picker')
   const view = measure().find((b) => b.info.id === 'notes.view')!.info
   expect(view).toMatchObject({ kind: 'view', place: 'beside', fits: ['beside', 'pane'], context: 'thread', owner: { extension: 'notes' } })
   expect(measure().find((b) => b.info.id === 'composer.above')!.info).toMatchObject({ id: 'composer.above', owner: { extension: 'notes' } })
 })
 
-it('outlines a pane by its kind and a space by its own', async () => {
+it('outlines a pane by its kind', async () => {
   const machine = fakeMachine({ threads: [testThread({ id: 'paned', title: 'paned', panes: [{ id: 'p1', kind: 'notes.pane', params: { page: 3 } }] })] })
   ui = await mountUi({ window: true, extensions: [notes], machines: [machine], select: { thread: 'paned' } })
   await ui.until(() => $('.thread__title')?.textContent === 'paned' && $$('.panes__column').length === 2, 'the pane')
   await ui.key('mod+shift+i')
   await ui.until(() => boxes().includes('pane:notes.pane'), 'the pane outlined')
   expect(measure().find((b) => b.info.kind === 'pane')!.info).toMatchObject({ id: 'notes.pane', title: 'A pane', place: 'pane', params: { page: 3 }, owner: { extension: 'notes' } })
-  toggleInspect(false)
-  await ui.dispatch('space.open', { kind: 'notes.board', machine: 'local' })
-  await ui.until(() => ui.space()?.kind === 'notes.board' && Boolean($('.space')), 'the space')
-  await ui.key('mod+shift+i')
-  await ui.until(() => boxes().includes('space:notes.board'), 'the space outlined')
-  expect(measure().find((b) => b.info.kind === 'space')!.info).toMatchObject({ id: 'notes.board', title: 'Board', place: 'main', owner: { extension: 'notes' } })
 })
 
 it('says what a region is when the pointer is over it', async () => {

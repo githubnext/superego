@@ -1,8 +1,6 @@
 // unread, UI half: what agents have for you that you haven't seen (a result, a failure, a question). ⌘U lists them, the
 // most pressing first, each saying what it wants in a word (Question, Permission, Failed, Done), to type a few letters of one and go there (after Fut's); with none, it says so and lists
-// nothing. A bell with how many, coloured by the most pressing (as Fut shows its waiting agents), opens the same list:
-// a view (`unread.bell`), in the rail while there's no sidebar (a sidebar shows its own), and beside Settings in a
-// phone's drawer. ⌘. goes to the next one, in every project or the one you're in. On Home (Ego's page), Needs you: the
+// nothing. ⌘. goes to the next one, in every project or the one you're in. On Home (Ego's page), Needs you: the
 // threads waiting on you (a question, a permission, sign-in) or whose run failed, to go straight to.
 import { useEffect } from 'react'
 import { defineAction, defineUiExtension, HomeRow, HomeSection, Picker, unreadList, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store, type ViewProps } from '@superego/app/ui'
@@ -29,9 +27,6 @@ export default defineUiExtension({
         { value: 'all', label: 'In every project' }, { value: 'project', label: 'In this project' },
       ] }],
     })
-    superego.view('unread.bell', {
-      title: 'Unread', icon: BellIcon, context: 'window', fits: ['rail', 'drawer'], withoutSidebar: 'rail', narrow: 'drawer', component: UnreadButton,
-    })
     superego.action(defineAction({
       id: 'unread.list', title: 'Unread threads…', keys: 'mod+u',
       run: (_params, c) => shown.set((was) => was === 'open' ? 'closed' : unreadList(c.projects, c.selection).length ? 'open' : 'none'),
@@ -45,22 +40,6 @@ export default defineUiExtension({
     }))
   },
 })
-
-function UnreadButton({ place }: ViewProps<'window'>) {
-  const { projects } = useProjects()
-  const { selection } = useSelection()
-  const list = unreadList(projects, selection)
-  if (!list.length) return null
-  const top = rollup(list.map((w) => w.thread.status))
-  const label = `${list.length} unread`
-  return (
-    <Button className={`unread-button unread-button--${top.state} ${place === 'rail' ? 'unread-button--rail' : ''}`} aria-label={label} title={label}
-      onClick={() => shown.set((was) => was === 'open' ? 'closed' : 'open')}>
-      <BellIcon size={15} aria-hidden />
-      <span className="unread-button__count">{list.length}</span>
-    </Button>
-  )
-}
 
 function UnreadOverlay() {
   const state = shown.use()

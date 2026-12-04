@@ -1,5 +1,5 @@
 // A view's menu where it's shown: move it to another place it fits, take it out of this one, or edit the layout's text.
-// A right-click (or a long press) on a view in the rail, the title bar, the drawer, the thread's header or the menu
+// A right-click (or a long press) on a view in the title bar, the thread's header or the menu
 // that opens panes (an item there: `ViewContextPopup` as its `contextPopup`); the ··· of a view beside the thread. A
 // pane's tab has a menu of its own (panes.tsx), with Move to from here. All of it through `layout.place`, as the user's layout keeps it.
 import type { ReactNode } from 'react'
@@ -7,15 +7,15 @@ import type { ThreadInfo } from '@superego/protocol'
 import { ContextMenu, DotsThreeIcon, IconButton, Menu } from '@superego/ui'
 import { useRegistry } from './registry.tsx'
 import { placeScope, placingIn, scopedViews, usePlaced } from './placement.tsx'
-import { NARROW_PLACES, WIDE_PLACES, type Place } from '../shared/layout.ts'
+import { NARROW_PLACES, PLACES, type Place } from '../shared/layout.ts'
 
 /** What each place is called, wherever the user moves views. */
 export const PLACE_TITLES: Record<Place, string> = {
-  sidebar: 'Sidebars', rail: 'Rail buttons', drawer: 'Drawer buttons', titlebar: 'Title bar', beside: 'Beside the thread', pane: 'Pane menu', header: 'Thread header',
+  titlebar: 'Title bar', beside: 'Beside the thread', pane: 'Pane menu', header: 'Thread header',
 }
 /** Where a view goes, to say so: "Show Files beside the thread". */
 export const PLACE_PHRASES: Record<Place, string> = {
-  sidebar: 'in the sidebar', rail: 'in the rail', drawer: 'in the drawer', titlebar: 'in the title bar', beside: 'beside the thread', pane: 'in the pane menu', header: 'in the thread header',
+  titlebar: 'in the title bar', beside: 'beside the thread', pane: 'in the pane menu', header: 'in the thread header',
 }
 
 export type ViewMenuProps = {
@@ -39,7 +39,7 @@ function usePlacing({ view, place, machine, thread, pane }: ViewMenuProps) {
   // The layout keeps a view by id: declared in more than one scope (a profile's on two machines), it moves in each.
   const shared = registry.views.filter((v) => v.id === view).length > 1
   const dispatch = registry.router.dispatch
-  const targets = found.fits.filter((p) => (narrow ? NARROW_PLACES : WIDE_PLACES).includes(p) && !placed[p].includes(view))
+  const targets = found.fits.filter((p) => (narrow ? NARROW_PLACES : PLACES).includes(p) && !placed[p].includes(view))
   const change = async (params: { place: Place; on?: boolean; from?: Place }) => {
     await dispatch('layout.place', { view, ...params, ...(narrow ? { narrow } : {}), ...placingIn(where) }, { source: 'layout' })
     if (!machine || !thread) return

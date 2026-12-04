@@ -28,7 +28,7 @@ nothing (with one warning), so they can't overwrite the next version's; `get` re
 **Limits.** A daemon half's `setup` over 15s is torn down (signal aborted) and its profile fails to load, saying so, so
 profiles behind it load. A profile whose modules hang while loading is given up on the same way.
 
-**A UI half's failures are contained:** each view, slot, space, pane, tool row, entry, settings component, New thread
+**A UI half's failures are contained:** each view, slot, pane, tool row, entry, settings component, New thread
 field and link `render` draws in its own boundary. One that throws shows "<extension> failed to draw", its error and
 Retry; the rest of the window carries on.
 
@@ -145,8 +145,8 @@ Required: the sidebar (`threads`), `worktrees` (archiving removes a folder and u
 off in between), and the core's `markdown`. Everything else is optional, `ego` and the core's `coding-tools`, `panes`
 and `agents-md` included.
 
-Where a window part and a machine part should differ, they're two extensions: `threads` (the required sidebar) and
-`thread-tools` (the agent's optional tools), so switching the tools off keeps the sidebar and thread rows and links.
+Where a window part and a machine part should differ, they're two extensions: `threads` (the required thread details and rows) and
+`thread-tools` (the agent's optional tools), so switching the tools off keeps the thread rows and links.
 The core's `panes` is the agent's `pane_open`: off, the agent can't open panes, but the window's own pane kinds stay.
 A UI-only extension needs no daemon half: the window declares it to each machine, which lists it and lets profiles go
 without it.

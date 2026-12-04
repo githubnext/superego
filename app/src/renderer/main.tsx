@@ -1,5 +1,5 @@
 // Every bundled extension's UI half. Whether each is required or optional is its own declaration (`about`), not decided
-// here; the sidebar's, required, comes first.
+// here; Threads, required, comes first.
 import { mountApp } from '@superego/app/ui'
 import agentUi from '@superego/agent-ui/ui'
 import claudeAgent from '@superego/claude-agent/ui'
@@ -12,7 +12,6 @@ import studio from '@superego/studio/ui'
 import links from '@superego/links/ui'
 import mermaid from '@superego/mermaid/ui'
 import processes from '@superego/processes/ui'
-import projectsSidebar from '@superego/projects-sidebar/ui'
 import mcpServers from '@superego/mcp-servers/ui'
 import mentions from '@superego/mentions/ui'
 import schedules from '@superego/schedules/ui'
@@ -27,4 +26,4 @@ import browser from '@superego/browser/ui'
 import worktrees from '@superego/worktrees/ui'
 import app from '../../superego.config.ts'
 
-mountApp(app, { extensions: [threads, projectsSidebar, worktrees, agentUi, claudeAgent, ego, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, studio, suggestions, tasks, terminal, unread, focus, browser] })
+mountApp(app, { extensions: [threads, worktrees, agentUi, claudeAgent, ego, files, git, github, images, links, mcpServers, mentions, mermaid, processes, schedules, skills, studio, suggestions, tasks, terminal, unread, focus, browser] })

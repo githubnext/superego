@@ -8,7 +8,7 @@
 // - the form (Edit, New schedule…, "Schedule…" in the thread's menu and ⌘K): what it says, when (and what that comes to,
 //   as it's typed), until, and what it does: wake the agent, remind you, or both; and a command to run first, doing
 //   that only when it fails, succeeds, its output changes, or shows (or lacks) a pattern
-// - every schedule on the machine, by thread (⌘K "All schedules", or a view placed in the rail)
+// - every schedule on the machine, by thread (⌘K "All schedules")
 // - `/schedule in 30m check the deploy` in the composer; what it can't find a time in goes to the agent
 // - on Home, Next up: each machine's soonest runs, watched only while Home shows
 // - a reminder's notice (a bell, the words, which schedule and run), and the agent's calls as rows
@@ -44,11 +44,6 @@ export default defineUiExtension({
     superego.view('schedules.chip', {
       title: 'Schedules', icon: ClockIcon, context: 'thread', fits: ['header'], default: 'header',
       component: (props: ViewProps<'thread'>) => <ClockChip {...props} open={open} />, menuItem: MenuItem,
-    })
-    // Every schedule on the machine: a button where it's put (the rail, a phone's drawer), opening them by thread.
-    superego.view('schedules.all', {
-      title: 'All schedules', icon: ClockIcon, context: 'window', fits: ['rail', 'drawer'],
-      component: () => <AllButton open={open} />,
     })
     superego.slot('thread.badge', Mark)
     superego.slot('thread.menu', (props: SlotProps['thread.menu']) => <ThreadItems {...props} open={open} />)

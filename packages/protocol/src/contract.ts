@@ -254,11 +254,23 @@ import type { ExtensionAbout } from './app.ts'
  * (`ToolRow.done`: "Landed Docs, Icons").
  * 5.72: a profile's slot drawn in the threads its threads started too (`slot(…, { children: true })`): a lead's Land in
  * its lanes, here or on another machine.
+ * 5.73: one sidebar, the core's: its projects, Superego's conversation and Settings, with no rail. Gone without a major,
+ * as everything in the extension API is experimental for now: the places `sidebar`, `rail` and `drawer` (a view that
+ * fits only those is refused, said on its extension's row in Settings; a layout naming them has them dropped), with a
+ * view's `railButton`, `useSteps`, `useCovers`, `action` and `withoutSidebar`, `SidebarRailProps`, `SidebarSteps`,
+ * `RailButton`, `useRailShortcut` and the `app.tab1`–`app.tab9` actions (⌘1–⌘9 go to the sidebar's projects:
+ * `project.goto`, `project.goto1`–`project.goto9`; ⌘0 to Superego: `superego.open`); spaces (`superego.space`, `SpaceKind`, `SpaceProps`,
+ * `useSpaceTitle`, the `space.open` action, `LinkWhere.project`: a pane instead); sections (`section.show`,
+ * `useShell().showSection`); the core's `core.picker`; a window action's context's `space`, `openSpace`, `hasSpace`,
+ * `docked`, `redock`, `showSection`, `sidebars()` and `railTabs()` (`focusSidebar()` takes no id; `projectsShown()`
+ * and `openProject(id)` are new); a data view's `sidebar` place (`DataPlace`). `superego.sidebarFilter` narrows the
+ * sidebar's projects' threads; the `sidebar.heading` slot is its head's; `thread.badge` and `thread.menu` its threads'
+ * lines'. The project focus is the core's `project.focus` (was `projects-sidebar.focus`).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.72.0'
+export const EXTENSION_API = '5.73.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

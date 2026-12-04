@@ -898,11 +898,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         const source = view.value ?? view.method!
         if (!source.startsWith(`${extension.name}.`)) throw new Error(`View ${name} must read a value or method of ${extension.name}'s, not ${source}`)
         if (dataViews.some((v) => v.info.id === name)) throw new Error(`View ${name} is already declared`)
-        // A profile's show only in its threads, in the places that show one; but a `window` view of the user's own
-        // profile's is the window's, as a bundled extension's is (data, so no code of the profile's runs there): a sidebar too.
+        // A profile's show only in its threads; but a `window` view of the user's own profile's is the window's, as a
+        // bundled extension's is (data, so no code of the profile's runs there).
         const windows = !profiles || (from.scope === 'user' && view.context === 'window')
-        const fits = windows ? view.fits : view.fits.filter((p) => p !== 'sidebar')
-        if (!fits.length) throw new Error(`View ${name} fits no place a profile's view is drawn in (beside, pane)`)
+        const fits = view.fits
         const entry = { info: { ...view, fits, id: name, extension: extension.name }, ...(windows ? {} : { profiles }) }
         dataViews.push(entry)
         publishViews()

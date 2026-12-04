@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // ⌘U: the unread threads, the most pressing first and the one shown left out, narrowed as you type; ⏎ goes to one.
-// With nothing unread it says so instead of listing nothing. The bell opens the same list.
+// With nothing unread it says so instead of listing nothing.
 import { afterEach, expect, it } from 'vitest'
 import { groupProjects, unreadList, type MachineEntry } from '@superego/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
@@ -103,10 +103,3 @@ it('says there is nothing unread instead of opening an empty list', async () => 
   await ui.until(() => !$('.unread-none'), 'gone by itself', 3000)
 })
 
-it('opens the same list from the bell', async () => {
-  ui = await mountUi({ window: true, extensions: [unread], machines: [machineWith(threads())], select: { thread: 'shown' } })
-  const bell = await ui.render({ view: 'unread.bell', place: 'rail' })
-  expect(bell.text()).toBe('3')
-  await bell.click('3 unread')
-  await ui.until(() => titles().length === 3, 'the list')
-})

@@ -1,51 +1,39 @@
-// Where views go: the views' defaults, the user's layout (`app.layout`) on top, the narrow layout on a phone; what
-// stands in for a sidebar while there's none; placing and taking out; settings from before the layout read into it.
+// Where views go: the views' defaults, the user's layout (`app.layout`) on top, the narrow layout on a phone; the places
+// that went with the rail dropped from a layout, and a view that fits only those refused; placing and taking out.
 import { describe, expect, it, vi } from 'vitest'
 import { defineApp, type Json, type ThreadInfo } from '@superego/protocol'
 import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry } from '../src/renderer/registry.tsx'
 import { paneMenu, placedFor, viewsIn } from '../src/renderer/placement.tsx'
-import { isLayout, placesNow, placeView, resolveLayout, type Layout, type Placeable } from '../src/shared/layout.ts'
+import { isLayout, parseLayout, placesNow, placeView, resolveLayout, withoutGone, type Layout, type Placeable } from '../src/shared/layout.ts'
+import { layoutOf } from '../src/renderer/placement.tsx'
 
 const app = defineApp({ name: 'superego', id: 'superego' })
 const None = () => null
 
 /** The bundled app's views, as they declare their places. */
 const bundled: Placeable[] = [
-  { id: 'core.picker', fits: ['titlebar'], withoutSidebar: 'titlebar' },
-  { id: 'threads.list', fits: ['sidebar'], default: 'sidebar' },
   { id: 'threads.details', fits: ['beside', 'pane'] },
   { id: 'threads.model', fits: ['header'], default: 'header' },
-  { id: 'ego.button', fits: ['rail', 'drawer'], default: 'rail', narrow: 'drawer', order: 10 },
   { id: 'ego.clear', fits: ['header'], default: 'header' },
+  { id: 'ego.machine', fits: ['header'], default: 'header', order: 10 },
   { id: 'files.folder', fits: ['beside', 'pane'] },
   { id: 'git.changes', fits: ['pane'], default: 'pane' },
-  { id: 'unread.bell', fits: ['rail', 'drawer'], withoutSidebar: 'rail', narrow: 'drawer' },
+  { id: 'clock.time', fits: ['titlebar', 'header'], default: 'titlebar', narrow: 'header' },
 ]
 
 describe('resolving the layout', () => {
-  it("puts the bundled app's views where they were before there was a layout", () => {
+  it("puts the bundled app's views where they go by default", () => {
     expect(resolveLayout(bundled, undefined)).toEqual({
-      sidebar: ['threads.list'], rail: ['ego.button'], drawer: [], titlebar: [], beside: [], pane: ['git.changes'], header: ['threads.model', 'ego.clear'],
+      titlebar: ['clock.time'], beside: [], pane: ['git.changes'], header: ['ego.machine', 'threads.model', 'ego.clear'],
     })
   })
 
-  it('stands the picker and the bell in for a sidebar while there is none', () => {
-    const placed = resolveLayout(bundled, { place: { 'threads.list': null } })
-    expect(placed.sidebar).toEqual([])
-    expect(placed.titlebar).toEqual(['core.picker'])
-    // Ego first, as its order says.
-    expect(placed.rail).toEqual(['ego.button', 'unread.bell'])
-    // Without the threads extension at all, the same.
-    expect(resolveLayout(bundled.filter((v) => v.id !== 'threads.list'), undefined).rail).toEqual(['ego.button', 'unread.bell'])
-  })
-
   it("takes the user's changes over the defaults, and keeps a view out of places it doesn't fit", () => {
-    const placed = resolveLayout(bundled, { place: { 'threads.details': 'beside', 'ego.button': null, 'threads.model': 'sidebar' } })
+    const placed = resolveLayout(bundled, { place: { 'threads.details': 'beside', 'ego.clear': null, 'threads.model': 'titlebar' } })
     expect(placed.beside).toEqual(['threads.details'])
-    expect(placed.rail).toEqual([])
-    expect(placed.header).toEqual(['ego.clear'])
-    expect(placed.sidebar).toEqual(['threads.list'])
+    expect(placed.header).toEqual(['ego.machine'])
+    expect(placed.titlebar).toEqual(['clock.time'])
   })
 
   it('ignores views it does not know, so a removed extension drops out', () => {
@@ -65,28 +53,43 @@ describe('resolving the layout', () => {
     expect(placed.pane).toEqual(['git.changes', 'files.folder'])
   })
 
-  it('narrow: the views\' own narrow places, then the user\'s narrow changes', () => {
+  it("narrow: the views' own narrow places, then the user's narrow changes", () => {
     const narrow = resolveLayout(bundled, undefined, { narrow: true })
-    expect(narrow.drawer).toEqual(['ego.button', 'unread.bell'])
-    expect(narrow.rail).toEqual([])
-    expect(narrow.sidebar).toEqual(['threads.list'])
-    // The wide changes apply narrow too, unless the view has narrow places of its own or the narrow layout says; a view
-    // hidden wide is hidden there too.
-    const layout: Layout = { place: { 'threads.details': 'beside', 'ego.button': 'rail' }, narrow: { place: { 'unread.bell': null }, order: { drawer: [] } } }
+    expect(narrow.header).toEqual(['ego.machine', 'threads.model', 'ego.clear', 'clock.time'])
+    expect(narrow.titlebar).toEqual([])
+    const layout: Layout = { place: { 'threads.details': 'beside' }, narrow: { place: { 'clock.time': null } } }
     const changed = resolveLayout(bundled, layout, { narrow: true })
     expect(changed.beside).toEqual(['threads.details'])
-    expect(changed.drawer).toEqual(['ego.button'])
+    expect(changed.header).not.toContain('clock.time')
   })
 
   it("narrow: what the user says beats what the view says, hidden included", () => {
-    // Hidden wide is hidden on a phone, though Ego goes in the drawer there by default.
-    expect(resolveLayout(bundled, { place: { 'ego.button': null } }, { narrow: true }).drawer).not.toContain('ego.button')
-    // Put in a place a phone draws, it's there on a phone too; in one it doesn't (the rail), where the view goes on a phone.
-    expect(resolveLayout(bundled, { place: { 'unread.bell': 'drawer' } }, { narrow: false }).drawer).toEqual(['unread.bell'])
+    expect(resolveLayout(bundled, { place: { 'clock.time': null } }, { narrow: true }).header).not.toContain('clock.time')
+    // Put where a phone has no room (the title bar), it goes where the view goes on a phone instead.
+    expect(resolveLayout(bundled, { place: { 'clock.time': 'titlebar' } }, { narrow: true }).header).toContain('clock.time')
     expect(resolveLayout(bundled, { place: { 'files.folder': 'beside' } }, { narrow: true }).beside).toEqual(['files.folder'])
-    expect(resolveLayout(bundled, { place: { 'ego.button': 'rail' } }, { narrow: true }).drawer).toEqual(['ego.button', 'unread.bell'])
     // The phone's own layer beats the wide one.
-    expect(resolveLayout(bundled, { place: { 'ego.button': null }, narrow: { place: { 'ego.button': 'drawer' } } }, { narrow: true }).drawer).toContain('ego.button')
+    expect(resolveLayout(bundled, { place: { 'clock.time': null }, narrow: { place: { 'clock.time': 'header' } } }, { narrow: true }).header).toContain('clock.time')
+  })
+})
+
+describe('the places gone with the rail', () => {
+  it('drops them from a layout, leaving a view put there where it goes by default', () => {
+    const old: Layout = JSON.parse(JSON.stringify({
+      place: { 'threads.list': 'sidebar', 'ego.button': ['rail', 'drawer'], 'files.folder': ['sidebar', 'beside'], 'git.changes': null },
+      order: { rail: ['ego.button'], pane: ['git.changes'] },
+      narrow: { place: { 'unread.bell': 'drawer' }, order: { drawer: ['unread.bell'] } },
+    }))
+    const { layout, dropped } = withoutGone(old)
+    expect(layout).toEqual({ place: { 'files.folder': 'beside', 'git.changes': null }, order: { pane: ['git.changes'] } })
+    expect(dropped.sort()).toEqual(['drawer', 'ego.button', 'files.folder', 'rail', 'threads.list', 'unread.bell'])
+    // As stored (said once on the console) and as layout.json reads: no problem made of them.
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    expect(layoutOf(old as never)).toEqual(layout)
+    expect(layoutOf(old as never)).toEqual(layout)
+    expect(info).toHaveBeenCalledTimes(1)
+    info.mockRestore()
+    expect(parseLayout(JSON.stringify(old), bundled.map((v) => ({ ...v, title: v.id })))).toEqual({ layout })
   })
 })
 
@@ -118,9 +121,8 @@ describe('placing a view', () => {
 // Moving a view, as `layout.place` does for ⌘I and the views' "Move to…" menus: in, out, from one place to another,
 // wide and on a phone, keeping only what differs from the views' defaults.
 const moving: Placeable[] = [
-  { id: 'threads.list', fits: ['sidebar'], default: 'sidebar' },
   { id: 'threads.details', fits: ['beside', 'pane'] },
-  { id: 'ego.button', fits: ['rail', 'drawer'], default: 'rail', narrow: 'drawer', order: 10 },
+  { id: 'clock.time', fits: ['titlebar', 'header'], default: 'titlebar', narrow: 'header' },
   { id: 'files.folder', fits: ['beside', 'pane'] },
   { id: 'git.changes', fits: ['pane'], default: 'pane' },
 ]
@@ -148,17 +150,17 @@ describe('moving a view', () => {
   })
 
   it('moves a view back where it was by default, leaving nothing stored', () => {
-    const moved = placeView(moving, {}, 'ego.button', 'drawer', { from: 'rail' })
-    expect(moved).toEqual({ place: { 'ego.button': 'drawer' } })
-    expect(placeView(moving, moved, 'ego.button', 'rail', { from: 'drawer' })).toEqual({})
+    const moved = placeView(moving, {}, 'clock.time', 'header', { from: 'titlebar' })
+    expect(moved).toEqual({ place: { 'clock.time': 'header' } })
+    expect(placeView(moving, moved, 'clock.time', 'titlebar', { from: 'header' })).toEqual({})
   })
 
   it("changes the phone's layer when narrow, leaving the wide one", () => {
     const layout: Layout = { place: { 'threads.details': 'beside' } }
-    const moved = placeView(moving, layout, 'ego.button', 'rail', { from: 'drawer', narrow: true })
-    expect(moved).toEqual({ place: { 'threads.details': 'beside' }, narrow: { place: { 'ego.button': 'rail' } } })
-    expect(resolvedMoving(moved, true).rail).toEqual(['ego.button'])
-    expect(placeView(moving, moved, 'ego.button', 'drawer', { from: 'rail', narrow: true })).toEqual(layout)
+    const moved = placeView(moving, layout, 'clock.time', 'titlebar', { from: 'header', narrow: true })
+    expect(moved).toEqual({ place: { 'threads.details': 'beside' }, narrow: { place: { 'clock.time': 'titlebar' } } })
+    expect(resolvedMoving(moved, true).titlebar).toEqual(['clock.time'])
+    expect(placeView(moving, moved, 'clock.time', 'header', { from: 'titlebar', narrow: true })).toEqual(layout)
     const off = placeView(moving, layout, 'threads.details', 'beside', { on: false, narrow: true })
     expect(off.narrow).toEqual({ place: { 'threads.details': null } })
     expect(resolvedMoving(off).beside).toEqual(['threads.details'])
@@ -169,7 +171,7 @@ describe('views in the registry', () => {
   const orders: UiExtension = defineUiExtension({
     name: 'orders',
     setup(superego) {
-      superego.view('orders.recent', { title: 'Recent orders', context: 'window', fits: ['sidebar', 'rail'], default: 'sidebar', component: None })
+      superego.view('orders.recent', { title: 'Recent orders', context: 'window', fits: ['titlebar'], default: 'titlebar', component: None })
       superego.view('orders.order', { title: 'Order', context: 'thread', fits: ['beside', 'pane'], default: 'pane', component: None })
       superego.pane('orders.log', { title: 'Log', component: None, menu: true })
     },
@@ -187,17 +189,30 @@ describe('views in the registry', () => {
     expect(registry.panes.map((p) => p.kind)).toEqual(['orders.order', 'orders.log'])
   })
 
-  it("keeps a thread's view out of the sidebar, a window's section, saying so", () => {
+  it('refuses a view that fits only the places gone with the rail, saying so on its row; keeps the rest of one that fits others too', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const tree = defineUiExtension({ name: 'tree', setup(superego) { superego.view('tree.files', { title: 'Files', context: 'thread', fits: ['sidebar', 'beside'], component: None }) } })
+    const tree = defineUiExtension({
+      name: 'tree',
+      setup(superego) {
+        superego.view('tree.list', { title: 'Tree', context: 'window', fits: ['sidebar' as never], default: 'sidebar' as never, component: None })
+        superego.view('tree.button', { title: 'Tree', context: 'window', fits: ['rail', 'drawer'] as never, component: None })
+        superego.view('tree.files', { title: 'Files', context: 'thread', fits: ['sidebar', 'beside'] as never, component: None })
+      },
+    })
     const registry = createRegistry(app, [tree], () => {})
+    expect(registry.views.map((v) => v.id)).toEqual(['tree.files'])
     expect(registry.views.find((v) => v.id === 'tree.files')?.fits).toEqual(['beside'])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("a sidebar is the window's"))
+    expect(registry.problems.tree).toEqual([
+      'Its view tree.list fits only sidebar, which are gone: make it a pane',
+      'Its view tree.button fits only rail, drawer, which are gone: make it a pane',
+    ])
+    registry.teardown()
+    expect(registry.problems).toEqual({})
     warn.mockRestore()
   })
 
   it('names views after their extension', () => {
-    const bad = defineUiExtension({ name: 'bad', setup(superego) { superego.view('other.view', { title: 'x', context: 'window', fits: ['sidebar'], component: None }) } })
+    const bad = defineUiExtension({ name: 'bad', setup(superego) { superego.view('other.view', { title: 'x', context: 'window', fits: ['beside'], component: None }) } })
     expect(() => createRegistry(app, [bad], () => {})).toThrow(/bad\.<name>/)
   })
 
@@ -216,26 +231,21 @@ describe('views in the registry', () => {
     expect(registry.views).toEqual([])
   })
 
-  it("installs an installed extension's UI as the app's: in any place, its spaces and their links; a thread-bound profile can't add a space", () => {
+  it("installs an installed extension's UI as the app's: in any place, a window's view too", () => {
     const notes = defineUiExtension({
       name: 'notes',
       setup(superego) {
-        superego.view('notes.list', { title: 'Notes', context: 'window', fits: ['sidebar'], default: 'sidebar', component: None })
-        superego.space('notes.page', { title: (p) => String(p.name), component: None, match: 'note:', params: (href) => ({ name: href.slice(5) }) })
+        superego.view('notes.list', { title: 'Notes', context: 'window', fits: ['titlebar'], default: 'titlebar', component: None })
       },
     })
     const profile = { scope: 'user' as const, name: 'notes', dir: '/home/me/.superego/profiles/notes' }
     const registry = createRegistry(app, [], () => {})
     registry.installProfile('local', profile, [notes], { installed: true })
-    expect(registry.views.find((v) => v.id === 'notes.list')?.fits).toEqual(['sidebar'])
-    expect(viewsIn(registry, resolveLayout(registry.views, undefined), 'sidebar').map((v) => v.id)).toEqual(['notes.list'])
-    expect(registry.spaces.map((s) => [s.kind, s.machine])).toEqual([['notes.page', 'local']])
-    expect(registry.links.some((l) => l.match === 'note:')).toBe(true)
-    // Set up again as a profile's: its sidebar and space go, and its links with them.
+    expect(registry.views.find((v) => v.id === 'notes.list')?.fits).toEqual(['titlebar'])
+    expect(viewsIn(registry, resolveLayout(registry.views, undefined), 'titlebar').map((v) => v.id)).toEqual(['notes.list'])
+    // Set up again as a profile's: its window view goes.
     registry.installProfile('local', profile, [notes])
     expect(registry.views.find((v) => v.id === 'notes.list')).toBeUndefined()
-    expect(registry.spaces).toEqual([])
-    expect(registry.links.some((l) => l.match === 'note:')).toBe(false)
   })
 
   it('resolves a view declared in several scopes from the scope a thread is in, once', () => {

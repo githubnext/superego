@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A project profile allowed while the window is open (from the command line, say): the window hears it from the
-// machine (PROFILES_ALLOWED), lists the project's profiles again and loads the one now allowed, so its spaces show at
-// once, without a thread of it shown or the window reloaded.
+// machine (PROFILES_ALLOWED), lists the project's profiles again and loads the one now allowed, so what it adds to its
+// project (its mention sources) is there at once, without a thread of it shown or the window reloaded.
 import { afterEach, expect, it } from 'vitest'
 import { PROFILES_ALLOWED, type Json } from '@superego/protocol'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
@@ -14,7 +14,7 @@ const ref = { scope: 'project' as const, name: 'default', dir: `${root}/.supereg
 let ui: TestWindow
 afterEach(async () => { await ui?.unmount() })
 
-it("loads a project's profile as it's allowed, its spaces there at once", async () => {
+it("loads a project's profile as it's allowed, what it adds there at once", async () => {
   let allowed = false
   const listed: unknown[] = []
   const machine = fakeMachine({
@@ -32,19 +32,19 @@ it("loads a project's profile as it's allowed, its spaces there at once", async 
   const loaded: string[] = []
   setLoader(async (profile) => {
     loaded.push(profile.dir)
-    return [defineUiExtension({ name: 'shop', setup(superego) { superego.space('shop.board', { title: 'Board', component: () => null }) } })]
+    return [defineUiExtension({ name: 'shop', setup(superego) { superego.composer.mention({ kind: 'shop', title: 'Shop', list: () => [] }) } })]
   })
   await ui.until(() => listed.length > 0, "the project's profiles listed")
   // Not allowed yet: nothing of it runs.
   expect(loaded).toEqual([])
-  const open = () => ui.dispatch('space.open', { kind: 'shop.board', machine: 'local', project: root })
-  await expect(open()).rejects.toThrow('No space shop.board in /src/shop')
-  // Allowed on the machine (as `superego profile allow` does), which says so: its board shows.
+  const mentions = () => ui.registry.mentions.filter((m) => m.kind === 'shop').map((m) => m.owner.project?.root)
+  expect(mentions()).toEqual([])
+  // Allowed on the machine (as `superego profile allow` does), which says so: its mention source is its project's.
   allowed = true
   machine.setValue(PROFILES_ALLOWED, [{ dir: ref.dir, hash: 'h1' }] as Json)
   await ui.until(() => loaded.length > 0, "the project's profile loaded")
-  await open()
-  expect(ui.space()).toEqual({ machine: 'local', kind: 'shop.board', params: {}, project: root })
+  await ui.until(() => mentions().length > 0, 'its mention source')
+  expect(mentions()).toEqual([root])
   expect(loaded).toEqual([ref.dir])
   expect(listed.every((cwd) => cwd === root)).toBe(true)
 })

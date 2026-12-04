@@ -1,14 +1,13 @@
 // One notice for each provider that rejected a machine's credentials, however many threads it stopped: what happened,
 // how many wait, and signing in again (or retrying now). The threads go on by themselves once it's signed in again.
-// Dismissed, it stays away until the provider rejects them again. Wide, each in the rail (`rail`).
-import { Button, IconButton, KeyIcon, XIcon } from '@superego/ui'
+// Dismissed, it stays away until the provider rejects them again. At the sidebar's foot.
+import { Button, IconButton, XIcon } from '@superego/ui'
 import { waitingPhrase } from '../shared/notifications.ts'
 import { useRegistry } from './registry.tsx'
 import { useLocalState } from './local-state.ts'
-import { RailNotice } from './rail-notice.tsx'
 import { useMachines, useRejections, useShell } from './state.tsx'
 
-export function AuthNotice({ rail = false }: { rail?: boolean }) {
+export function AuthNotice() {
   const machines = useMachines()
   const rejections = useRejections()
   const { signIn } = useShell()
@@ -26,7 +25,7 @@ export function AuthNotice({ rail = false }: { rail?: boolean }) {
     <>
       {shown.map(({ machine, rejection, key }) => {
         const label = `${rejection.summary}${machine.remote ? ` on ${machine.label}` : ''}`
-        const notice = (
+        return (
           <div key={key} className="service-notice auth-notice" role="status" aria-live="polite">
             <div className="auth-notice__head">
               <div className="service-notice__label" title={rejection.detail}>{label}.</div>
@@ -41,7 +40,6 @@ export function AuthNotice({ rail = false }: { rail?: boolean }) {
             </div>
           </div>
         )
-        return rail ? <RailNotice key={key} kind="auth" label={label} tone="blocked" icon={KeyIcon}>{notice}</RailNotice> : notice
       })}
     </>
   )

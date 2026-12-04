@@ -291,11 +291,11 @@ check it's gone.
 | `extensions` | set up as the app's |
 | `profile: { extensions, global? }` | set up as that profile's, drawn only in its threads: the test daemon's profile when the machine is one, else the profile `extension test` runs (`ref` for another) |
 | `machines` | test daemons (`daemonMachine(daemon, id)`) or fakes (below) |
-| `narrow` | a phone, with no sidebars |
-| `window: true` | the whole window as the app draws it (rail, sidebar, thread, ⌘K, Settings), with the app's own settings |
+| `narrow` | a phone: the narrow layout, no title bar |
+| `window: true` | the whole window as the app draws it (the sidebar, the thread, ⌘K, Settings), with the app's own settings |
 
-`fakeMachine({ threads, values, methods, extensions, features })`: by default `local`, connected, this build's
-features, no extensions. `threads.watch` and `thread.list` answer `threads` (none archived or hidden); `value.watch`
+`fakeMachine({ threads, hidden, values, methods, extensions, features })`: by default `local`, connected, this build's
+features, no extensions. `threads.watch` and `thread.list` answer `threads` (none archived; `hidden`, the hidden ones); `value.watch`
 answers from `values` (`null` if absent; scoped as `{ [scope]: value }`); `action.list` answers `actions`; settings are
 empty; any other method or action runs `methods[name]`, else fails `not_found`. `setValue(key, value, scope)` changes a
 value; `calls` records what the window asked (watches aside).
@@ -304,7 +304,6 @@ value; `calls` records what the window asked (watches aside).
 |---|---|
 | `render({ view, place, thread })` | draw a view: `text()`, `find(selector)`, `click(text)` (a button, link, tab, menu item, row or element by text or `aria-label`, else a selector; fails naming what's clickable) |
 | `render({ pane: { kind, params } })`, `render({ slot, props })` | a pane kind or slot as the window draws it, for `thread`: an id, or a `ThreadInfo` (`testThread({ cwd, without })`: of the mounted profile, else the one under test; `profile: null` for none). Default: the selected thread, the machine's first, or a made-up one. One the thread wouldn't see throws |
-| `render({ space: { kind, params } })`, `space()` | a space with its thread beside it; what the main area shows now |
 | `render({ tool: { name, arguments, state, result }, thread })` | a tool call's row, from your `superego.tool` |
 | `toolRow(name, { thread })`, `describeRun([...names], { thread })`, `mainKind` | a row's description; a run's folded line, and the tool it's shown as |
 | `linkHandler(href, 'link' \| 'code', { thread })`, `urlKind({ thread })` | what claims a link there (no thread: outside any); the pane kind web pages open in |
@@ -363,13 +362,13 @@ The build queue is in [`examples/`](examples). The bundled extensions are in Sup
 | `mentions` | a `beforeSend` transform (with `mentionResolver`); `composer.complete` (with `superego.window`'s threads, `files.list` and `composer.mentionSources`) and `composer.sentWith`'s `words` |
 | `files` | a `method`, a `pane` the agent is told of, an `overlay`, `store`s, `when` |
 | `links` | UI only: the window declares it to the machine; a `Picker` over `transcriptLinks`, the links handlers drew |
-| `unread` | UI only: a view in the rail `withoutSidebar` and in a phone's `drawer`, an action with keys reading projects, an app setting |
-| `threads` | the required one, UI only: views (the list a `sidebar` with a `rail` button of its own, details in the `beside` with ⌘I, the model in the `header`), app settings, tool rows and a `link` |
+| `unread` | UI only: an `overlay` list, actions with keys reading projects, a `home.section`, an app setting |
+| `threads` | the required one, UI only: views (details in the `beside` with ⌘I, the model in the `header`), tool rows and a `link` |
 | `thread-tools` | daemon only: the agent's thread tools, on `superego.threads` (`send` with `from`, `noteRead` for what a thread read, `idle` for thread_read's wait); it exports `readTool` and `listTool` for reuse (Ego) |
 | `thread-reports` | daemon only: report-back through `turnEnd` and `blocked` hooks, for the runs the parent asked for (told by `beforeSend`'s `by` and `from`), not what the parent has read (`threads.parentRead`); `quiet` for a child whose parent hears it |
 | `worktrees` | `thread` hooks (`starting` moves a thread, `archived` cleans up, `unarchiving` puts back), `state` and `facts`; a `header.chips` chip, a `thread.badge` mark and a `newThreadField` |
 | `mcp-servers` | a key of its own in profiles (`profileKey('mcpServers', …)`); a settings section drawn by a component of its own (`settings(ui, …)`) from a live value (the section's `value`), with dialogs and `SignInFlow`; tool rows by prefix (`mcp__*`) with a call's own `verb` and images; a `header` view, a `details.section` slot and a `composer.above` notice, all from the thread's facts |
-| `ego` | an agent of its own: a `hidden` thread, `agentFor` with `agent(part, { always: false })`, an `archiving` refusal, a `beforeSend` transform marking an outside agent's message and `threads.answering` to tell a call that answers one; the machines list through `machines.add`/`update`/`remove`; a view in the `rail`, and in a phone's `drawer` |
+| `ego` | an agent of its own: a `hidden` thread, `agentFor` with `agent(part, { always: false })`, an `archiving` refusal, a `beforeSend` transform marking an outside agent's message and `threads.answering` to tell a call that answers one; the machines list through `machines.add`/`update`/`remove`; the action the sidebar's Superego row runs |
 | `terminal` | bytes on a `channel` (the window's half with `channel` from `superego/unstable`), a `pane` in the pane menu, an action with keys, a `method` for its size, OSC 7501 status as a `scopedValue` and the thread's `status`, OSC 7577 resume records kept in `superego.dir`, `thread` hooks to end its shells |
 
 Diagram sources are the `.mmd` files in [guide/](guide/); re-render with the `diagram` skill

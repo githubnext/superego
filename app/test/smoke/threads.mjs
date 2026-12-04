@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { openRow, pageAt, row } from './common.mjs'
+import { asProject, home, openRow, pageAt, row } from './common.mjs'
 
 /**
  * Files from disk dropped on the message box: with ⌥ held, their paths typed (the preload's `pathForFile`, which only a
@@ -68,6 +68,8 @@ export default async function threads(t, s) {
   // the reopen).
   await t.until(`window.superego.call('local', 'settings.watch', {}).then((r) => r.value.values['onboarding.seen'] === true)`, 'setup done on a fresh home with a model')
   await t.until(`!document.querySelector('.setup') && Boolean(document.querySelector('.app__empty'))`, 'no setup page')
+  // Threads start in the home folder (smoke.sh): a project, so the sidebar lists them.
+  await asProject(t, home)
 
   s.hello = (await t.call('thread.start', { title: '' })).id
   await t.call('thread.send', { thread: s.hello, text: 'hello from smoke' })
@@ -85,7 +87,7 @@ export default async function threads(t, s) {
   await t.until(`document.querySelector('.transcript')?.textContent.includes('echo: typed message')`, 'typed answer rendered')
   // The native menu is for content, as selection is (the preload's): a right-click on a message or in the composer goes
   // through to it; one on the chrome around them is cancelled, so it never shows there.
-  const menu = await t.run(`['.msg--user', '.composer textarea', '.transcript', '.app__rail'].map((selector) => {
+  const menu = await t.run(`['.msg--user', '.composer textarea', '.transcript', '.app__sidebar'].map((selector) => {
     const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
     document.querySelector(selector).dispatchEvent(event)
     return event.defaultPrevented

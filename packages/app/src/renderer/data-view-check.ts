@@ -62,9 +62,7 @@ export function checkDataViews(raw: unknown, has: (extension: string) => boolean
     if (!Array.isArray(value.fits) || !value.fits.length || value.fits.length > DATA_PLACES.length) { problem('fits no place'); continue }
     const bad = value.fits.find((p) => !place(p) || (context === 'window' && p === 'pane'))
     if (bad !== undefined) { problem(`can’t be drawn in ${String(bad).slice(0, 40)}`); continue }
-    // A profile's show only in its threads: never a sidebar.
-    const fits = profiles ? (value.fits as DataPlace[]).filter((p) => p !== 'sidebar') : value.fits as DataPlace[]
-    if (!fits.length) { problem('fits no place a profile’s view is drawn in'); continue }
+    const fits = value.fits as DataPlace[]
     const source = value.value !== undefined ? 'value' : 'method'
     if ((value.value === undefined) === (value.method === undefined)) { problem('needs one source: a value or a method'); continue }
     const from = owned(value[source], extension)

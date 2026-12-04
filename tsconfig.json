@@ -31,7 +31,6 @@
     { "path": "extensions/skills" },
     { "path": "extensions/browser" },
     { "path": "extensions/unread" },
-    { "path": "extensions/projects-sidebar" },
     { "path": "extensions/focus" },
     { "path": "extensions/worktrees" },
     { "path": "extensions/ego" },

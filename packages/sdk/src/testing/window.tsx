@@ -9,9 +9,9 @@ import {
 } from '@superego/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superego/app/shared'
 import {
-  bindings, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi, spaceFor,
-  scopedViews, seenIn, setLocalState, NO_SECTIONS, startingWith, Shell as Window, ShellStateProvider, Slot, SpaceMain, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useSpace, useWindowContext, windowRegistry,
-  type BehaviourSlot, type SpaceAt, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
+  bindings, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi,
+  scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
+  type BehaviourSlot, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superego/app/internals'
 import type { LinkHandler, LinkWhere, ToolRow, ToolRowCall } from '@superego/app/ui'
 import { onRestart, type TestDaemon } from './daemon.ts'
@@ -75,6 +75,8 @@ export type FakeMachineOptions = {
   extensions?: (ExtensionManifest | string)[]
   /** Its threads. */
   threads?: ThreadInfo[]
+  /** Its threads no list shows, an extension's own (Ego's): shown while selected. */
+  hidden?: ThreadInfo[]
   /**
    * Its archived threads, as `thread.list` with `archived` answers them; and `thread.archived` (newest put away first),
    * when its `features` have `thread-archived`.
@@ -173,7 +175,7 @@ export function fakeMachine(options: FakeMachineOptions = {}): TestMachine & { c
         return { sub, value }
       }
       if (method === 'unwatch') { watches.delete(params.sub); return null }
-      if (method === 'threads.watch') return { sub: `t${++subs}`, value: params.hidden ? [] : options.threads ?? [] }
+      if (method === 'threads.watch') return { sub: `t${++subs}`, value: params.hidden ? options.hidden ?? [] : options.threads ?? [] }
       if (method === 'thread.list') return params.archived ? options.archived ?? [] : options.threads ?? []
       if (method === 'thread.archived' && features.includes('thread-archived')) {
         const away = [...options.archived ?? []].sort((a, b) => (b.archivedAt ?? b.activeAt) - (a.archivedAt ?? a.activeAt))
@@ -260,22 +262,22 @@ export type MountOptions = {
    * UI halves set up as a profile's: drawn only in threads of that profile, on that machine (the first, unless given).
    * One that fails to start throws. `ref`, the profile as its threads name it: unless given, the test daemon's that
    * machine is (`daemon.profile`), else the profile under test. `testThread()` makes threads of it while it's mounted.
-   * A project's profile (`ref` of `scope: 'project'`, in `<root>/.superego/profiles`) adds its project's spaces. The window
-   * doesn't fetch this profile's UI from the daemon: these are it.
+   * A project's profile (`ref` of `scope: 'project'`, in `<root>/.superego/profiles`) adds its project's mention sources.
+   * The window doesn't fetch this profile's UI from the daemon: these are it.
    */
   profile?: { ref?: ProfileRef; machine?: string; extensions: UiExtension[] }
   /** The machines it reaches: fakes, or test daemons (`daemonMachine`, or the daemon itself as `local`). */
   machines?: (TestMachine | TestDaemon)[]
   /** The user's layout (`app.layout`). */
   layout?: Layout
-  /** Phone-narrow: the narrow layout, no rail. */
+  /** Phone-narrow: the narrow layout, the sidebar a drawer. */
   narrow?: boolean
   /** The thread shown, to start with. */
   select?: { machine?: string; thread: string }
   /** The app the window is: a test one unless given. */
   app?: AppConfig
   /**
-   * Draw the whole window, as the app does (`ui.window`): the rail, the sidebar, the title bar, the thread shown and what's
+   * Draw the whole window, as the app does (`ui.window`): the sidebar, the title bar, the thread shown and what's
    * beside it, the palette (⌘K), Settings. Keys pressed on it (`ui.key`) go where the app's would.
    */
   window?: boolean
@@ -295,12 +297,6 @@ export type RenderWhat<S extends BehaviourSlot = BehaviourSlot> = { machine?: st
   | { slot: S; props?: Partial<SlotProps[S]> }
   /** A tool call's row in the transcript, as the extension that describes the tool says (`superego.tool`): `state` done unless given. */
   | { tool: { name: string; arguments?: Record<string, unknown>; id?: string } & Partial<Pick<ToolRowCall, 'state' | 'result' | 'live'>> }
-  /**
-   * A space of a kind (`superego.space`), opened with its params on `machine`, as the main area draws it, its
-   * thread beside it: what it opens next (its `open`, a link it claims) shows here, as `space()` says. A project's
-   * profile's: `project`, its root (the folder whose `.superego/profiles` holds it).
-   */
-  | { space: { kind: string; params?: Record<string, Json>; project?: string } }
 )
 
 /** Where in the window a lookup is for: a machine (the first, unless given) and a thread, as `render` takes them. */
@@ -358,8 +354,6 @@ export type TestWindow = {
   render<S extends BehaviourSlot>(what: RenderWhat<S>): Promise<Rendered>
   /** The views the layout puts in `place` (a thread's: give the thread), as ids. */
   placed(place: Place, where?: { machine?: string; thread: string }): string[]
-  /** The space the main area shows now (opened by `space.open`, a link, `render({ space })`), if one: kind, machine, params. */
-  space(): SpaceAt | undefined
   /**
    * How the transcript reads calls to the tool `name` in a thread (`where`: as `render`'s), as the extension that
    * describes them said (`superego.tool`, a prefix's like `mcp__*`); `{}`, the core's defaults. Draw one with
@@ -500,11 +494,9 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       throw error
     }
   })()
-  // The thread asked for, shown as the window opens: as one left there is, in its sidebar's section (sections.ts).
+  // The thread asked for, shown as the window opens: as one left there is.
   if (options.select) {
-    const sidebars = placedFor(registry, undefined, { narrow }).sidebar.map((id) => ({ id }))
-    const held = { thread: { machine: options.select.machine ?? machines[0]!.id, thread: options.select.thread } }
-    setLocalState('sections', startingWith(held, sidebars), NO_SECTIONS)
+    setLocalState('shown', { thread: { machine: options.select.machine ?? machines[0]!.id, thread: options.select.thread } }, null)
   }
   // As the app sets a window up: the app's own actions fetched, and the app settings its extensions declare registered.
   await registry.router.load('app')
@@ -513,12 +505,10 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
   // The shell's state as the window has it, for the router's context and for `select`.
   let shell: {
     select(selection: { machine: string; thread: string } | undefined): void; selection?: { machine: string; thread: string }; threads: Record<string, ThreadInfo[] | undefined>
-    space?: SpaceAt; openSpace(space: SpaceAt): void
-  } = { select() {}, threads: {}, openSpace() {} }
+  } = { select() {}, threads: {} }
   function Shell({ children }: { children: ReactNode }) {
     const { selection, select } = useSelection()
-    const { space, open: openSpace } = useSpace()
-    shell = { select, ...(selection ? { selection } : {}), threads: useAllThreads(), ...(space ? { space } : {}), openSpace }
+    shell = { select, ...(selection ? { selection } : {}), threads: useAllThreads() }
     // The whole window drawn: its shell says what actions see, as the app's does.
     return options.window ? <>{children}</> : <WithContext>{children}</WithContext>
   }
@@ -603,14 +593,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       const given = what.thread
       if (typeof given === 'string' && !threadOf(at, given)) throw new Error(`No thread ${given} on ${at}: give it to the machine (threads), or give a ThreadInfo`)
       let node: ReactNode
-      if ('space' in what) {
-        const { kind, params = {}, project } = what.space
-        if (!spaceFor(registry, { kind, machine: at, ...(project ? { project } : {}) })) {
-          const theirs = registry.spaces.map((s) => s.owner.project ? `${s.kind} (in ${s.owner.project.root})` : s.kind)
-          throw new Error(`No space ${kind}${project ? ` in ${project}` : ''} in the window (a profile's are there only for a project's profile; an extension's, bundled or installed: mountUi({ extensions: [ui] })): ${theirs.join(', ') || 'none'}`)
-        }
-        node = <DrawSpace at={{ machine: at, kind, params, ...(project ? { project } : {}) }} narrow={narrow} />
-      } else if ('tool' in what) {
+      if ('tool' in what) {
         const { name, arguments: args = {}, id = 'call-1', state = 'done', ...rest } = what.tool
         const thread = given ?? defaultThread(at)
         node = <InThread machine={at} thread={thread} draw={(machine, info) =>
@@ -658,7 +641,6 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       const { container, root } = await draw(node)
       return rendered(container, async () => { await inAct(async () => root.unmount()); roots.delete(root); container.remove() })
     },
-    space: () => shell.space,
     placed(place, where) {
       const thread = where && threadOf(machineOf(where.machine), where.thread)
       const scope = thread ? { machine: machineOf(where!.machine), thread } : undefined
@@ -808,15 +790,6 @@ const KEY_NAMES: Record<string, string> = {
 const CODES: Record<string, string> = {
   '[': 'BracketLeft', ']': 'BracketRight', '/': 'Slash', '.': 'Period', ',': 'Comma', '`': 'Backquote', '\\': 'Backslash',
   ';': 'Semicolon', "'": 'Quote', '-': 'Minus', '=': 'Equal',
-}
-
-/** A space opened as `at`, then whatever the main area shows next of it, as the window draws it. */
-function DrawSpace({ at, narrow }: { at: SpaceAt; narrow: boolean }) {
-  const { space, open } = useSpace()
-  // Opened once, as drawn: what it opens after is the window's.
-  const [opened, setOpened] = useState(false)
-  useEffect(() => { open(at); setOpened(true) }, [])
-  return opened && space ? <SpaceMain at={space} narrow={narrow} /> : null
 }
 
 /** A view (or a place's views) as the window draws it, for the thread given, looked up live. */

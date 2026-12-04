@@ -986,13 +986,13 @@ export default defineDaemonExtension({
   await close()
 })
 
-it("lets a user profile's window data view be a sidebar, the window's as a bundled one's is, but not a project profile's", async () => {
+it("lets a user profile's window data view be the window's, as a bundled one's is, but not a project profile's", async () => {
   const staff = (name: string) => `import { defineDaemonExtension } from 'superego'
 export default defineDaemonExtension({
   name: '${name}',
   setup(superego) {
     superego.value('${name}.sidebar', [])
-    superego.view('${name}.sidebar', { title: 'Staff', context: 'window', fits: ['sidebar', 'beside'], default: 'sidebar', value: '${name}.sidebar' })
+    superego.view('${name}.sidebar', { title: 'Staff', context: 'window', fits: ['beside'], default: 'beside', value: '${name}.sidebar' })
     superego.view('${name}.mine', { title: 'Mine', context: 'thread', fits: ['beside'], value: '${name}.sidebar' })
   },
 })
@@ -1010,8 +1010,8 @@ export default defineDaemonExtension({
   await peer.call('profile.ui', { scope: 'project', name: 'shop', dir: shop })
   await until(async () => views.length === 4)
   const of = (id: string) => views.find((v) => v.id === id)
-  // The user's window view: every place it fits, no profile's folders, so the window gathers it as any machine's.
-  expect(of('staff.sidebar')).toEqual({ id: 'staff.sidebar', extension: 'staff', title: 'Staff', context: 'window', fits: ['sidebar', 'beside'], default: 'sidebar', value: 'staff.sidebar' })
+  // The user's window view: no profile's folders, so the window gathers it as any machine's.
+  expect(of('staff.sidebar')).toEqual({ id: 'staff.sidebar', extension: 'staff', title: 'Staff', context: 'window', fits: ['beside'], default: 'beside', value: 'staff.sidebar' })
   // Its thread view, and anything of a project's, stay in the profile's own threads.
   expect(of('staff.mine')).toMatchObject({ fits: ['beside'], profiles: [user] })
   expect(of('shop.sidebar')).toMatchObject({ fits: ['beside'], profiles: [shop] })

@@ -7,7 +7,7 @@ import { useAllThreads, useMachines, useSelection } from './state.tsx'
 import { useSettings } from './client.ts'
 import { useNarrow } from './media.ts'
 import { APP, LAYOUT } from '../shared/app-settings.ts'
-import { isLayout, PLACES, resolveLayout, THREAD_PLACES, type Layout, type Place, type Placed } from '../shared/layout.ts'
+import { isLayout, PLACES, resolveLayout, THREAD_PLACES, withoutGone, type Layout, type Place, type Placed } from '../shared/layout.ts'
 import { Inspected, viewInfo } from './inspect.tsx'
 import { Contained } from './contained.tsx'
 import type { BehaviourSlot, SlotProps, View, ViewProps } from './extension-api.ts'
@@ -54,8 +54,21 @@ function Drawn<S extends BehaviourSlot>({ name, props, frame, entries }: SlotDra
   })}</>
 }
 
-/** The user's layout (`app.layout`), as stored; anything not shaped as one is none. */
-export const layoutOf = (value: Json | undefined): Layout | undefined => isLayout(value) ? value : undefined
+/**
+ * The user's layout (`app.layout`), as stored; anything not shaped as one is none. What it says of the places that went
+ * with the rail (`sidebar`, `rail`, `drawer`) is dropped, said once on the console.
+ */
+export function layoutOf(value: Json | undefined): Layout | undefined {
+  if (!isLayout(value)) return undefined
+  const { layout, dropped } = withoutGone(value)
+  const said = dropped.join(', ')
+  if (dropped.length && !droppedSaid.has(said)) {
+    droppedSaid.add(said)
+    console.info(`The layout's rail and sidebar places are gone: left out for ${said}`)
+  }
+  return layout
+}
+const droppedSaid = new Set<string>()
 
 /**
  * The views `where` sees (a thread's places), one of each id, as its own scope declares it: its profile's (that profile
@@ -121,7 +134,7 @@ export function PlacedView({ view, place, machine, thread, frame }: {
 }) {
   const where = machine && thread ? { machine: machine.id, thread } : undefined
   const Component = view.component as ComponentType<ViewProps>
-  const drawn = <ViewScope.Provider value={where}><Contained name={view.owner.extension} scope={view.owner.profile} inline={place === 'header' || place === 'titlebar' || place === 'rail'}><Component place={place} {...(machine && thread ? { machine, thread } : {})} /></Contained></ViewScope.Provider>
+  const drawn = <ViewScope.Provider value={where}><Contained name={view.owner.extension} scope={view.owner.profile} inline={place === 'header' || place === 'titlebar'}><Component place={place} {...(machine && thread ? { machine, thread } : {})} /></Contained></ViewScope.Provider>
   return <Inspected info={() => viewInfo(view, place)}>{frame ? frame(view, drawn) : drawn}</Inspected>
 }
 

@@ -1,7 +1,6 @@
 // What the shell knows and shares: the machines, every connected machine's threads (one subscription each, whatever
-// number of components show them), the section shown and what each holds (the selected thread or the space open: see
-// sections.ts), and the Settings dialog; those kept in the window across reloads; and where the window has been, to go
-// back and forward.
+// number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
+// dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -10,13 +9,9 @@ import { checkDataViews, warnDropped } from './data-view-check.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import { drawsFor, useRegistry, useRegistryVersion, type Owned } from './registry.tsx'
 import type { SidebarFilter } from './extension-api.ts'
-import { spaceFor } from './lookups.ts'
 import { useImageRechecks } from './images.tsx'
 import { useInstalledUis, useListedProfileUis } from './profile-ui.ts'
-import { emptyHistory, replace, step, visit, type History, type Place, type SpaceAt, type ThreadDraft } from './history.ts'
-import { clear, keep, NO_SECTIONS, show, showSection as toSection, shownHeld as shownHeldIn, shownSection, type Section, type Sections } from './sections.ts'
-import { useLayout, viewsIn } from './placement.tsx'
-import type { Owner } from './registry.tsx'
+import { emptyHistory, replace, step, visit, type History, type Place, type ThreadDraft } from './history.ts'
 import { useLocalState } from './local-state.ts'
 import { focusProvider } from './provider-focus.ts'
 import { useWindowEvents } from './window-events.ts'
@@ -46,6 +41,15 @@ export type ProjectAt = { machine: string; id: string }
  */
 export type NewThreadStart = { machine?: string; cwd?: string; profile?: string; model?: string; thinking?: string; title?: string; options?: Record<string, Json> }
 export type { ThreadDraft } from './history.ts'
+
+/** What the main area shows: a thread (with its panes), or a thread not started yet (a draft). Kept as the window was left. */
+export type Held = { thread: Selection } | { draft: ThreadDraft }
+
+/**
+ * The narrowing of the sidebar's threads in force now (extensions' `superego.sidebarFilter`, each applying to the
+ * threads that have its extension): whether a thread shows, and who narrows it, by what they call it.
+ */
+export type Narrowing = { shows(machine: string, thread: ThreadInfo): boolean; by: { extension: string; title?: string; footer?: SidebarFilter['footer'] }[] }
 
 type ShellState = {
   machines: MachineEntry[]
@@ -97,36 +101,16 @@ type ShellState = {
   hidden: ThreadInfo[] | undefined
   /** Every machine's, by machine id. */
   hiddenAll: Record<string, ThreadInfo[] | undefined>
-  /** The section shown (sections.ts): a sidebar's id, or none (`ALONE`); and showing one, as it was left. */
-  section: string
-  showSection(id: string): void
-  /** The window's sections, in the rail's order. */
-  sections: Section[]
-  /** The sidebar a phone's drawer shows while the section shown has none: the last one shown. */
-  lastSidebar: string | undefined
-  /** The space the main area shows, if the section shown holds one (then no thread is selected). */
-  space: SpaceAt | undefined
-  /** Open a space, in its section. */
-  openSpace(space: SpaceAt): void
-  /** The thread not started yet the main area shows, if the section shown holds one (then no thread is selected). */
+  /** Extensions' narrowing of the sidebar's threads, while one is in force. */
+  narrowing: Narrowing | undefined
+  /** The thread not started yet the main area shows, if one is (then no thread is selected). */
   draft: ThreadDraft | undefined
-  /** Show a draft (an empty conversation), in the thread section. */
+  /** Show a draft (an empty conversation). */
   openDraft(draft: ThreadDraft): void
   /** The draft shown started its thread: show that, in the draft's place (back doesn't go to the draft again). */
   draftStarted(selection: Selection): void
   /** The draft shown is `draft` now (moved to another machine): shown in its place (back doesn't go to the one it was). */
   draftMoved(draft: ThreadDraft): void
-  /** The thread docked to each space, by `spaceKey`. */
-  docked: Record<string, Selection>
-  dock(space: SpaceAt, thread: Selection | undefined): void
-  /** Dock `to` to every space `from` is docked to. */
-  redock(from: Selection, to: Selection): void
-  /** What each space says it's called now (`useSpaceTitle`), by `spaceKey`. */
-  spaceTitles: Record<string, string>
-  titleSpace(space: SpaceAt, title: string | undefined): void
-  /** Whether spaces show their thread (docked or floating), or hide it. */
-  spaceAgent: boolean
-  showSpaceAgent(shown?: boolean): void
   canBack: boolean
   canForward: boolean
   go(by: -1 | 1): void
@@ -189,6 +173,8 @@ export function useProjects() {
   const { projects, sidebar, pins, lastThread, hold } = useShellState()
   return { projects, sidebar, pins, lastThread, hold }
 }
+/** Extensions' narrowing of the sidebar's threads (`superego.sidebarFilter`), while one is in force. */
+export const useNarrowing = () => useShellState().narrowing
 /** Fold sections or threads in the sidebar, by their keys (projects.ts's `fold`), or unfold them; `useProjects().sidebar.folded` has what's folded. */
 export const useFold = () => useShellState().fold
 /** Whether the sidebar is hidden, and a way to show or hide it (`show()` the other way). */
@@ -196,36 +182,6 @@ export function useSidebar() {
   const { sidebarHidden, showSidebar } = useShellState()
   return { hidden: sidebarHidden, show: showSidebar }
 }
-/** What a space is known by, for the thread docked to it. */
-export const spaceKey = (space: SpaceAt) => `${space.machine}\u0000${space.project ? `${space.project}\u0000` : ''}${space.kind}\u0000${JSON.stringify(space.params)}`
-
-/**
- * The space the main area shows, if one is open; how to open one; the thread docked to it, and whether its thread
- * shows.
- */
-export function useSpace() {
-  const { space, openSpace, docked, dock, redock, spaceAgent, showSpaceAgent, spaceTitles, titleSpace } = useShellState()
-  return {
-    space, open: openSpace,
-    /** What `at` (the open one, unless given) says it's called, if it has said. */
-    titleOf: (at = space) => at ? spaceTitles[spaceKey(at)] : undefined,
-    setTitle: titleSpace,
-    docked: space ? docked[spaceKey(space)] : undefined,
-    dock: (thread: Selection | undefined) => { if (space) dock(space, thread) },
-    redock,
-    agentShown: spaceAgent, showAgent: showSpaceAgent,
-  }
-}
-
-/**
- * The rail's sections (sections.ts): the one shown (a sidebar's id, or none: `ALONE`), showing one as it was left, the
- * window's sections in order, and the one with a sidebar last shown (a phone's drawer shows it while there's none).
- */
-export function useSections() {
-  const { section, showSection, sections, lastSidebar } = useShellState()
-  return { section, show: showSection, list: sections, lastSidebar }
-}
-
 /** Back and forward through the threads (and Settings) this window has shown. */
 export function useHistory() {
   const { canBack, canForward, go } = useShellState()
@@ -238,17 +194,8 @@ export function useThreadSheet() {
 }
 /** The shell's own actions. */
 export function useShell() {
-  const { openSettings, openNewThread, openNewProject, openEditProject, openDraft, setSettingsTarget, openThreadSheet, sections, showSection, sidebarHidden, showSidebar } = useShellState()
+  const { openSettings, openNewThread, openNewProject, openEditProject, openDraft, setSettingsTarget, openThreadSheet } = useShellState()
   return {
-    /**
-     * Show the section `id` (a `sidebar` view's id: `threads.list`), as its rail button does: as it was left, the sidebar
-     * shown if it was hidden. Throws when it isn't one of this window's sections (the user may have laid it elsewhere).
-     */
-    showSection: (id: string) => {
-      if (!sections.some((s) => s.id === id)) throw new Error(`${id} isn't a section in this window (${sections.map((s) => s.id).join(', ') || 'it has none'})`)
-      showSection(id)
-      if (sidebarHidden) showSidebar(true)
-    },
     /** The New project dialog, optionally starting on a machine, a folder there, a name and an icon. */
     newProject: (start: NewProjectStart = {}) => openNewProject(start),
     /** The Edit project dialog, for a project (`id`) on a machine: its name and icon. */
@@ -289,20 +236,12 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const listed = useMachineList()
   const machines = useMemo(() => listed.map((m) => asHeard(m, heard[m.id])), [listed])
   const [threads, setThreads] = useState<Record<string, ThreadInfo[] | undefined>>({})
-  // The section shown and what each holds (the selected thread, the space open), and whether Settings is open: as the
-  // window was left, after a reload too.
-  const sectionList = useSectionList()
-  const [sectionState, setSections] = useLocalState<Sections>('sections', NO_SECTIONS)
-  const section = shownSection(sectionState, sectionList)
-  const heldNow = shownHeldIn(sectionState, sectionList)
-  const selection = heldNow && 'thread' in heldNow ? heldNow.thread : undefined
-  const space = heldNow && 'space' in heldNow ? heldNow.space : undefined
-  const draft = heldNow && 'draft' in heldNow ? heldNow.draft : undefined
+  // What the main area shows (the selected thread, or a draft), and whether Settings is open: as the window was left,
+  // after a reload too.
+  const [shownHeld, setHeld] = useLocalState<Held | null>('shown', null)
+  const selection = shownHeld && 'thread' in shownHeld ? shownHeld.thread : undefined
+  const draft = shownHeld && 'draft' in shownHeld ? shownHeld.draft : undefined
   const [settingsOpen, setSettingsOpen] = useLocalState('settings.open', false)
-  // The thread docked to each space, and whether their threads show.
-  const [docked, setDocked] = useLocalState<Record<string, Selection>>('space.docked', {})
-  const [spaceAgent, setSpaceAgent] = useLocalState('space.agent', true)
-  const [spaceTitles, setSpaceTitles] = useLocalState<Record<string, string>>('space.titles', {})
   const [settingsTarget, setSettingsTarget] = useLocalState('settings.target', GENERAL)
   const [settingsAtTab, setSettingsAtTab] = useState(false)
   const [newThread, setNewThread] = useState<NewThreadStart>()
@@ -365,6 +304,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     else next.delete(entry)
     return next
   }), [])
+  const narrowing = useMemo((): Narrowing | undefined => {
+    const active = [...filters].filter(([entry]) => registry.sidebarFilters.includes(entry))
+    if (!active.length) return undefined
+    return {
+      shows: (machine, thread) => active.every(([{ owner }, filter]) => !drawsFor(owner, { machine, thread }) || filter.shows(thread, machine)),
+      by: active.map(([{ owner }, { title, footer }]) => ({ extension: owner.extension, ...(title ? { title } : {}), ...(footer ? { footer } : {}) })),
+    }
+  }, [filters, registry.version])
   const sidebar = useMemo((): Sidebar => {
     const active = [...filters].filter(([entry]) => registry.sidebarFilters.includes(entry))
     if (active.length) {
@@ -399,11 +346,6 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (shownKey && lastThread[shownKey] !== shown!.id) setLastThread((last) => ({ ...last, [shownKey]: shown!.id }))
   }, [shownKey, shown?.id])
-  // What the section shown holds of its own (a space, or a thread its sidebar lists: not Ego's, shown there from
-  // elsewhere) is what coming back to it shows.
-  useEffect(() => {
-    setSections((state) => keep(state, sectionList, (h) => !('thread' in h) || Boolean(threads[h.thread.machine]?.some((t) => t.id === h.thread.thread))))
-  }, [section, heldNow && JSON.stringify(heldNow), threads, sectionList])
   // Selecting a thread (from the sidebar, the navigator, a notification) unfolds the way to it, once: folded again
   // after, it stays selected, out from under the fold. The one selected as the window opens is where it was left.
   const unfoldedFor = useRef(selection && `${selection.machine}/${selection.thread}`)
@@ -446,7 +388,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     shown: shown ?? (archived?.id === selection?.thread ? archived : undefined) ?? hidden?.find((t) => t.id === selection?.thread),
   })
   const [history, setHistory] = useState<History>(emptyHistory)
-  const place: Place | undefined = settingsOpen ? { settings: true } : space ? { space } : draft ? { draft }
+  const place: Place | undefined = settingsOpen ? { settings: true } : draft ? { draft }
     : selection ? { thread: { machine: selection.machine, thread: selection.thread } } : undefined
   // A draft that started its thread: that thread takes its place in history.
   const replacing = useRef(false)
@@ -455,13 +397,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     const instead = replacing.current
     replacing.current = false
     setHistory((h) => instead ? replace(h, place) : visit(h, place))
-  }, [settingsOpen, selection?.machine, selection?.thread, space && JSON.stringify(space), draft && JSON.stringify(draft)])
-  const exists = (p: Place) => 'settings' in p || ('draft' in p ? machines.some((m) => m.id === p.draft.machine) : 'space' in p ? Boolean(spaceFor(registry, p.space))
+  }, [settingsOpen, selection?.machine, selection?.thread, draft && JSON.stringify(draft)])
+  const exists = (p: Place) => 'settings' in p || ('draft' in p ? machines.some((m) => m.id === p.draft.machine)
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
-    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, heard, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll,
-    section, sections: sectionList, lastSidebar: sectionState.sidebar && sectionList.some((s) => s.id === sectionState.sidebar) ? sectionState.sidebar : sectionList[0]?.id,
-    showSection: (id) => { setSettingsOpen(false); setNewThread(undefined); setSections((state) => toSection(state, id, sectionList)) },
+    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, heard, sidebar, pins, hold, fold, lastThread, sidebarHidden: sidebarIsHidden(sidebarMode, tight), archived, hidden, hiddenAll, narrowing,
     canBack: Boolean(step(history, -1, place, exists)),
     canForward: Boolean(step(history, 1, place, exists)),
     go: (by) => {
@@ -471,51 +411,29 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setNewThread(undefined)
       if ('settings' in to.place) return setSettingsOpen(true)
       setSettingsOpen(false)
-      const held = to.place
-      setSections((state) => show(state, held, sectionList))
+      setHeld(to.place)
     },
     select: (next) => {
       setSettingsOpen(false)
       setNewThread(undefined)
-      setSections((state) => next ? show(state, { thread: next }, sectionList) : clear(state, sectionList))
-    },
-    space, docked, spaceAgent,
-    openSpace: (next) => {
-      setSettingsOpen(false)
-      setNewThread(undefined)
-      setSections((state) => show(state, { space: next }, sectionList))
+      setHeld(next ? { thread: next } : null)
     },
     draft,
     openDraft: (next) => {
       setSettingsOpen(false)
       setNewThread(undefined)
-      setSections((state) => show(state, { draft: next }, sectionList))
+      setHeld({ draft: next })
     },
     draftStarted: (next) => {
       replacing.current = true
       setSettingsOpen(false)
-      setSections((state) => show(state, { thread: next }, sectionList))
+      setHeld({ thread: next })
     },
     draftMoved: (next) => {
       replacing.current = true
       setSettingsOpen(false)
-      setSections((state) => show(state, { draft: next }, sectionList))
+      setHeld({ draft: next })
     },
-    dock: (at, thread) => setDocked((all) => {
-      const { [spaceKey(at)]: _, ...rest } = all
-      return thread ? { ...rest, [spaceKey(at)]: thread } : rest
-    }),
-    redock: (from, to) => setDocked((all) => Object.values(all).some((at) => at.machine === from.machine && at.thread === from.thread)
-      ? Object.fromEntries(Object.entries(all).map(([key, at]) => [key, at.machine === from.machine && at.thread === from.thread ? to : at]))
-      : all),
-    showSpaceAgent: (shown) => setSpaceAgent((was) => shown ?? !was),
-    spaceTitles,
-    titleSpace: (at, title) => setSpaceTitles((all) => {
-      const key = spaceKey(at)
-      if (all[key] === title) return all
-      const { [key]: _, ...rest } = all
-      return title ? { ...rest, [key]: title } : rest
-    }),
     openSettings: (open = true, atTab = false) => { setSettingsOpen(open); setSettingsAtTab(open && atTab) },
     settingsTarget,
     setSettingsTarget,
@@ -530,7 +448,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSidebarOpen(next.open)
       setSidebarShownTight(next.shownTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, editProject, projects, projectLists, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, history, threadSheet, sectionState, sectionList, space, draft, docked, spaceAgent, spaceTitles, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, editProject, projects, projectLists, sidebar, pins, lastThread, sidebarOpen, sidebarShownTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
   return (
     <Context.Provider value={value}>
       {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}
@@ -540,24 +458,6 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     </Context.Provider>
   )
 }
-
-/**
- * The window's sections (sections.ts): its sidebars, in the rail's order; one whose extension (or profile) declares
- * spaces holds those, any other holds threads.
- */
-function useSectionList(): Section[] {
-  const registry = useRegistry()
-  const { placed } = useLayout()
-  const sidebars = viewsIn(registry, placed, 'sidebar')
-  const key = sidebars.map((view) => view.id).join('\u0000')
-  return useMemo(() => sidebars.map((view) => {
-    const kinds = registry.spaces.filter((space) => sameOwner(space.owner, view.owner)).map((space) => space.kind)
-    return kinds.length ? { id: view.id, owns: (at: SpaceAt) => kinds.includes(at.kind) } : { id: view.id }
-  }), [key, registry.version])
-}
-
-/** Whether two things are the same extension's: of one profile, if a profile's. */
-const sameOwner = (a: Owner, b: Owner) => a.extension === b.extension && a.profile === b.profile && a.installed === b.installed && !a.data && !b.data
 
 type FilterEntry = Owned<{ use: () => SidebarFilter | undefined }>
 /** Each narrowing's own key: one set up again (its extension reloaded) is another, its hook drawn afresh. */
@@ -611,7 +511,7 @@ function MachineThreads({ machine, onThreads, onHidden, onRejections, onProjects
   useEffect(() => { if (threads) onThreads(machine.id, threads) }, [threads])
   // Its listed threads' profiles' UI, loaded before any of them is shown: their marks in the sidebar, say.
   useListedProfileUis(machine.id, connected, threads, useValue<unknown>(machine, PROFILES_ALLOWED))
-  // Its installed extensions' UI, as the app's: their sidebars and spaces are there whatever threads there are.
+  // Its installed extensions' UI, as the app's: their views and panes are there whatever threads there are.
   useInstalledUis(machine.id, connected, useValue<ProfileRef[]>(machine, INSTALLED_UIS))
   // The window's extensions, told to the machine: one whose work is all here is known there too (Settings, `without`).
   useEffect(() => {

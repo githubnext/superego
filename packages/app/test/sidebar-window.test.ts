@@ -1,28 +1,27 @@
 // @vitest-environment happy-dom
-// The Projects sidebar in the window, beside Threads: a row a project, newest first or by name, saying what its lead
-// does; a row opening its lead (this machine's) with the board beside it, or its empty lead
-// conversation where there's none, whose first message starts it; the open project's other threads under it,
-// every one, in the order they started, unread ones marked; the foot, the threads outside projects and their unread, to Threads; the
-// Threads rail dot, beside it, only for those; a row's right-click, to edit the project or its settings; and, before
-// any project, the folders you've used to make one of; and New project landing in the lead conversation. Running on
-// several machines: a lead each, the one last opened shown, a line per machine's lead, each named by a chip after its
-// title; on one, read as on one (its machine's chip where it isn't this computer); a machine offline kept, muted.
-// Folding a project to its row and word, kept, and skipped by stepping.
+// The window's sidebar (renderer/sidebar): a row a project, newest first or by name, saying what its conversation
+// does; a row opening its conversation (this machine's) with the board beside it, or its empty conversation where
+// there's none, whose first message starts it; the open project's other threads under it, every one, in the order they
+// started, unread ones marked; Superego's row at the foot, its threads outside projects and their unread, opening its
+// conversation; Settings under it; a row's right-click, to edit the project or its settings; and, before any project,
+// the folders you've used to make one of; and New project landing in the empty conversation. Running on several
+// machines: a conversation each, the one last opened shown, a line per machine named after it, its chip after; on one,
+// read as on one (its machine's chip where it isn't this computer); a machine offline kept, muted. Folding a project
+// to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects in its order.
 import { afterEach, expect, it } from 'vitest'
-import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
+import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superego/protocol'
-import { defineUiExtension, type SidebarFilter } from '@superego/app/ui'
-import threads from '@superego/threads/ui'
-import sidebar from '../src/ui.tsx'
-import { BOARD, LIST } from '../src/shared.ts'
+import { defineAction, defineUiExtension, type SidebarFilter } from '../src/renderer/sdk-ui.ts'
+import { BOARD } from '../src/renderer/sidebar/conversation.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
-const rail = (label: string) => $(`.app__rail [aria-label="${label}"]`)!
-const shownSidebar = () => $('.app__sidebar')?.getAttribute('data-sidebar')
+/** The sidebar, while it shows. */
+const LIST = 'sidebar'
+const shownSidebar = () => $('.app__sidebar .psb') ? LIST : undefined
 const title = () => $('.app__titlebar .titlebar__title')?.textContent ?? ''
 const row = (id: string) => $(`.psb [data-project="${id}"]`)
-const names = () => $$('.psb-row .psb-row__title').map((el) => el.textContent)
+const names = () => $$('.psb-project .psb-row .psb-row__title').map((el) => el.textContent)
 const line = (id: string) => row(id)?.querySelector('.psb-row__line')?.textContent
 const others = () => $$('.psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent ?? el.textContent)
 const menuItem = (text: string) => $$('.superego-menu .superego-menu__item').find((i) => i.textContent?.includes(text))
@@ -34,7 +33,7 @@ const now = Date.now()
 const lead: ProfileRef = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
 /** A project, with this machine's lead (`lead`: its thread's id; the fake machine's daemon is `local-daemon`). */
 const project = (id: string, name: string, createdAt: number, lead?: string): Project =>
-  ({ id, name, settings: {}, ...(lead ? { conversations: { 'local-daemon': lead } } : {}), createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
+  ({ id, name, settings: {}, ...(lead ? { conversations: { 'local-daemon': lead } } : {}), conversationProfile: 'lead', createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
 const inside = (id: string, where: string, rest: Partial<ThreadInfo> & { profile?: ProfileRef | null } = {}) => testThread({
   id, title: id, cwd: `/dev/${where}`, project: { root: `/dev/${where}`, name: where, id: where }, createdAt: now - 60_000, activeAt: now - 60_000, profile: null, ...rest,
 })
@@ -48,7 +47,7 @@ const listed = (): ThreadInfo[] => [
   testThread({ id: 'loose', title: 'Loose', cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null }),
 ]
 const machine = (projects: Project[], threadList = listed()) => fakeMachine({
-  threads: threadList, extensions: ['projects-sidebar'], features: [...FEATURES],
+  threads: threadList, features: [...FEATURES],
   values: { projects: projects as never, [BOARD]: {}, 'project.settings': [{ key: 'tone', title: 'Tone', schema: { type: 'string' } }] as never },
   methods: {
     'thread.watch': () => new Promise(() => {}),
@@ -61,15 +60,13 @@ const machine = (projects: Project[], threadList = listed()) => fakeMachine({
   },
 })
 const PROJECTS = [project('tuna', 'Tuna', 1, 'tuna-lead'), project('site', 'Site', 3, 'site-lead'), project('field', 'Field notes', 2)]
-const mount = async (m = machine(PROJECTS)) => {
-  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [m], select: { thread: 'loose' } })
-  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
-  rail('Projects').click()
-  await ui.until(() => shownSidebar() === LIST, 'the Projects sidebar')
+const mount = async (m = machine(PROJECTS), extensions: NonNullable<Parameters<typeof mountUi>[0]>['extensions'] = []) => {
+  ui = await mountUi({ window: true, extensions, machines: [m], select: { thread: 'loose' } })
+  await ui.until(() => shownSidebar() === LIST, 'the sidebar')
   return m
 }
 
-it('lists projects in a stable order, each saying what its lead does', async () => {
+it('lists projects in a stable order, each saying what its conversation does', async () => {
   const m = await mount()
   await ui!.until(() => names().length === 3, 'the projects')
   // Field notes has no thread: idle, after the rest, in a group of its own, dimmed.
@@ -77,16 +74,17 @@ it('lists projects in a stable order, each saying what its lead does', async () 
   expect($$('.psb-idle .psb-row').map((el) => el.dataset.project)).toEqual(['field'])
   expect(row('site')?.querySelector('.psb-row__work')?.textContent).toBe('Ship the site')
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
-  expect(line('field')).toBe('No lead yet')
-  expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('has news')
+  expect(line('field')).toBe('Not started')
+  expect(row('tuna')?.querySelector('.psb-word')?.textContent).toBe('unread')
   // Its lead's lanes under it, newest first, before its other threads (set apart); unread and at work as Threads marks them.
   expect(others()).toEqual(['lane-a', 'lane-b', 'Earlier 5', 'Earlier 4', 'Earlier 3', 'Earlier 2', 'Earlier 1'])
   expect($$('.psb-lane').map((el) => el.dataset.thread)).toEqual(['local/lane-a', 'local/lane-b'])
   expect($$('.psb-lane .superego-status')).toHaveLength(2)
   expect($$('.psb-other.is-after-lanes').map((el) => el.dataset.thread)).toEqual(['local/Earlier 5'])
+  expect($$('.psb-project[data-of="site"] .psb-label').map((el) => el.textContent)).toEqual(['Threads'])
   // Not this computer's: no chip.
   expect($$('.psb-lane .psb-chip')).toHaveLength(0)
-  expect($('.psb-foot')?.textContent).toBe('1 thread outside projects')
+  expect($('.psb-superego .psb-row__line')?.textContent).toBe('1 thread')
 
   // A decision open on the board: it needs you.
   m.setValue(BOARD, { decisions: [{ id: 'd', question: 'Where?', options: [], about: [], at: now }] }, 'site-lead')
@@ -114,7 +112,7 @@ it("opens a project's lead with the board beside, its other threads under it; an
   // No lead here: its lead conversation, empty, and nothing started until its first message.
   row('field')!.click()
   await ui!.until(() => Boolean($('.thread-draft')), 'the lead conversation')
-  expect($('.thread-draft__title')?.textContent).toBe('Lead Field notes')
+  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
   expect(title()).toBe('Field notes')
   expect(row('field')?.classList.contains('is-selected')).toBe(true)
   expect(m.calls.some((c) => c.method === 'thread.start' || c.params?.id === 'thread.start')).toBe(false)
@@ -130,23 +128,36 @@ it("ignores another machine's lead", async () => {
   const projects = [{ ...project('site', 'Site', 3), conversations: { 'box-daemon': 'site-lead' } }]
   await mount(machine(projects))
   await ui!.until(() => Boolean(row('site')), "Site's row")
-  expect(line('site')).toBe('No lead yet')
+  expect(line('site')).toBe('Not started')
 })
 
-it('lands a project made in New project in its empty lead conversation', async () => {
-  const m = machine([])
-  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [m], select: { thread: 'loose' } })
-  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
-  ui.registry.emit('project.made', { machine: 'local', project: project('field', 'Field notes', 2), joined: false })
-  await ui.until(() => Boolean($('.thread-draft')), 'the lead conversation')
-  expect($('.thread-draft__title')?.textContent).toBe('Lead Field notes')
-  // A machine with a lead of it already: none.
-  ui.registry.emit('project.made', { machine: 'local', project: project('tuna', 'Tuna', 1, 'tuna-lead'), joined: true })
+
+it('lands a project made in New project in its empty conversation', async () => {
+  await mount(machine([]))
+  ui!.registry.emit('project.made', { machine: 'local', project: project('field', 'Field notes', 2), joined: false })
+  await ui!.until(() => Boolean($('.thread-draft')), 'the conversation')
+  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
+  // A machine with a conversation of it already: none.
+  ui!.registry.emit('project.made', { machine: 'local', project: project('tuna', 'Tuna', 1, 'tuna-lead'), joined: true })
   await new Promise((resolve) => setTimeout(resolve, 100))
-  expect($('.thread-draft__title')?.textContent).toBe('Lead Field notes')
+  expect($('.thread-draft__title')?.textContent).toBe('Field notes')
 })
 
-it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden; Threads by its own order', async () => {
+it('opens the projects in its order with ⌘1–⌘9', async () => {
+  await mount()
+  await ui!.until(() => names().length === 3, 'the projects')
+  await ui!.press('mod+2')
+  await ui!.until(() => title().includes('Combo mode'), "the second, Tuna's conversation")
+  await ui!.press('mod+1')
+  await ui!.until(() => title().includes('Ship the site'), "the first, Site's")
+  await ui!.press('mod+3')
+  await ui!.until(() => $('.thread-draft__title')?.textContent === 'Field notes', "the third, Field notes' empty conversation")
+  // No fourth: not offered, nothing runs.
+  expect(await ui!.press('mod+4')).toBeUndefined()
+  await expect(ui!.dispatch('project.goto', { index: 4 })).rejects.toThrow('The sidebar lists no project 4')
+})
+
+it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden', async () => {
   await mount()
   await ui!.until(() => names().length === 3, 'the projects')
   const titled: Record<string, string> = { 'site-lead': 'Ship the site', 'tuna-lead': 'Combo mode' }
@@ -175,18 +186,13 @@ it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden;
   await step('mod+shift+[', 'tuna-lead')
   await ui!.press('mod+/')
   await ui!.until(() => shownSidebar() === LIST, 'the sidebar shown')
-  // Threads: its own rows, the lanes under their lead too.
-  rail('Threads').click()
-  await ui!.until(() => shownSidebar() === 'threads.list', 'Threads')
-  await ui!.select({ thread: 'site-lead' })
-  await step('mod+shift+]', 'lane-')
 })
 
-it("marks the open project's unread threads as the Threads list does", async () => {
+it("marks the open project's unread threads", async () => {
   const threadList = listed().map((t) => t.id === 'Earlier 2' ? { ...t, status: { state: 'done' as const } } : t)
   await mount(machine(PROJECTS, threadList))
   await ui!.until(() => Boolean(row('site')), "Site's row")
-  expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('has news')
+  expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('unread')
   row('site')!.click()
   await ui!.until(() => others().length === 7, 'its lanes and other threads')
   const unreadRows = $$('.psb-other').filter((el) => el.querySelector('.psb-other__title.is-unread'))
@@ -198,35 +204,39 @@ it("marks the open project's unread threads as the Threads list does", async () 
 
 const stray = (id: string, state: 'done' | 'error' | 'idle', parent?: string) =>
   testThread({ id, title: id, cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null, status: { state }, ...(parent ? { parent } : {}) })
-const badge = () => $('.app__rail .threads-rail__badge')?.className.match(/threads-rail__badge--(\w+)/)?.[1]
 
-it("leaves the projects' unread out of the Threads dot while it shows", async () => {
-  // Tuna's lead has news; outside, nothing unread but the thread shown.
-  await mount()
-  await ui!.until(() => row('tuna')?.querySelector('.psb-word')?.textContent === 'has news', "Tuna's news")
-  expect($('.psb-foot')?.textContent).toBe('1 thread outside projects')
-  expect(badge()).toBeUndefined()
-  // The sidebar hidden: the dot marks everything unread again.
-  rail('Projects').click()
-  await ui!.until(() => badge() === 'done', 'the dot for Tuna')
-  rail('Projects').click()
-  await ui!.until(() => badge() === undefined, 'no dot beside Projects')
-})
-
-it('counts the unread outside projects in the foot, marked as the most pressing, and the Threads dot for them', async () => {
+it("counts the unread outside projects on Superego's row, marked as the most pressing", async () => {
   // Outside: a finished one and a failed one, and a failed one under it (counted with its parent).
   await mount(machine(PROJECTS, [...listed(), stray('stray', 'done'), stray('broke', 'error'), stray('broke-child', 'error', 'broke')]))
-  await ui!.until(() => $('.psb-foot__unread')?.textContent === '2 unread', 'the foot with unread')
-  expect($('.psb-foot__count')?.textContent).toBe('3 outside projects')
-  expect($('.psb-foot .psb-foot__unread--error .superego-status--error')).toBeTruthy()
-  await ui!.until(() => badge() === 'error', 'the dot for what is outside')
+  await ui!.until(() => $('.psb-superego .psb-foot__unread')?.textContent === '2 unread', 'Superego with unread')
+  expect($('.psb-superego .psb-row__work')?.textContent).toBe('3 threads')
+  expect($('.psb-superego .psb-foot__unread--error .superego-status--error')).toBeTruthy()
 })
 
-it('goes to Threads from the foot', async () => {
-  await mount()
-  await ui!.until(() => Boolean($('.psb-foot__button')), 'the foot')
-  $('.psb-foot__button')!.click()
-  await ui!.until(() => shownSidebar() === 'threads.list', 'Threads')
+/** Superego's agent, as Ego opens its conversation: a hidden thread of its own (`facts.ego`). */
+const agent = defineUiExtension({
+  name: 'ego', version: '0.0.0', api: '^5.71',
+  setup(superego) {
+    superego.action(defineAction({ id: 'ego.open', title: 'Ask', run: (_params, c) => c.select({ machine: 'local', thread: 'ego' }) }))
+  },
+})
+
+it("opens Superego's conversation from its row at the foot, or ⌘0, its row lit while it shows; Settings under it", async () => {
+  const m = fakeMachine({
+    threads: listed(), features: [...FEATURES], values: { projects: PROJECTS as never },
+    hidden: [testThread({ id: 'ego', title: 'Superego', facts: { ego: true }, profile: null })],
+    methods: { 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  await mount(m, [agent])
+  $('.psb-superego')!.click()
+  await ui!.until(() => $('.psb-superego')?.classList.contains('is-selected') === true && title().includes('Superego'), "Superego's conversation")
+  await ui!.select({ thread: 'loose' })
+  await ui!.until(() => !$('.psb-superego')?.classList.contains('is-selected'), 'another shown')
+  await ui!.press('mod+0')
+  await ui!.until(() => $('.psb-superego')?.classList.contains('is-selected') === true, 'again, by ⌘0')
+  // Settings: the foot's row, lit while it shows.
+  $('.psb-settings')!.click()
+  await ui!.until(() => Boolean($('.settings--pane')), 'Settings')
 })
 
 it("edits a project's name and icon, or its settings, from its row's right-click", async () => {
@@ -256,7 +266,7 @@ it("edits a project's name and icon, or its settings, from its row's right-click
 it('says what a project is before there is one, and makes one of a folder used', async () => {
   const m = await mount(machine([], [testThread({ id: 'loose', title: 'Loose', cwd: '/Users/me/scratch', project: { root: '/Users/me/scratch', name: 'scratch' }, profile: null })]))
   await ui!.until(() => Boolean($('.psb-empty')), 'the empty state')
-  expect($('.psb-empty p')?.textContent).toContain('A project is a folder with a lead')
+  expect($('.psb-empty p')?.textContent).toContain('A project is a folder you talk to')
   const folder = $('.psb-folder')!
   expect(folder.querySelector('.psb-folder__name')?.textContent).toBe('scratch')
   expect(folder.querySelector('.psb-folder__where')?.textContent).toBe('~')
@@ -264,20 +274,6 @@ it('says what a project is before there is one, and makes one of a folder used',
   await ui!.until(() => Boolean($('.new-project')), 'New project, on the folder')
   expect(($('.new-project .folder-field input') as HTMLInputElement).value).toBe('/Users/me/scratch')
   expect(m.calls.some((c) => c.params?.id === 'project.create')).toBe(false)
-})
-
-it('comes up the first time a project is made, and only then', async () => {
-  const m = machine([])
-  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [m], select: { thread: 'loose' } })
-  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
-  expect(shownSidebar()).toBe('threads.list')
-  m.setValue('projects', [project('site', 'Site', 1)] as never)
-  await ui.until(() => shownSidebar() === LIST, 'the Projects sidebar, on the first project')
-  rail('Threads').click()
-  await ui.until(() => shownSidebar() === 'threads.list', 'Threads again')
-  m.setValue('projects', [project('site', 'Site', 1), project('app', 'App', 2)] as never)
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  expect(shownSidebar()).toBe('threads.list')
 })
 
 /**
@@ -292,7 +288,7 @@ const twoMachines = (more: ThreadInfo[] = []) => {
     ...listed(), inside('site-lead-2', 'site', { title: 'Older lead', profile: lead }),
   ])
   const box = fakeMachine({
-    id: 'workbox', label: 'workbox', colour: 4, extensions: ['projects-sidebar'], features: [...FEATURES],
+    id: 'workbox', label: 'workbox', colour: 4, features: [...FEATURES],
     threads: [
       inside('box-lead', 'site', { title: 'Load tests', profile: lead, status: { state: 'blocked', kind: 'question' } }),
       inside('box-side', 'site', { title: 'Profile the daemon' }),
@@ -310,11 +306,8 @@ const twoMachines = (more: ThreadInfo[] = []) => {
 }
 const mountTwo = async (more: ThreadInfo[] = []) => {
   const { here, box } = twoMachines(more)
-  ui = await mountUi({ window: true, extensions: [threads, sidebar], machines: [here, box], select: { thread: 'loose' } })
-  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
-  rail('Projects').click()
-  await ui.until(() => shownSidebar() === LIST, 'the Projects sidebar')
-  await ui.until(() => names().length === 4, 'the projects')
+  ui = await mountUi({ window: true, machines: [here, box], select: { thread: 'loose' } })
+  await ui.until(() => shownSidebar() === LIST && names().length === 4, 'the projects')
   return { here, box }
 }
 /** A project's lines per machine, as `machine: text`. */
@@ -323,12 +316,12 @@ const leadLine = (project: string, machine: string) => $(`.psb-lead[data-of="${p
 /** The machines' chips within, as `name (letters)`. */
 const chips = (within: Element | null | undefined) => [...within?.querySelectorAll('.psb-chip') ?? []].map((el) => `${el.getAttribute('aria-label')} (${el.textContent})`)
 
-it("lists each machine's lead under a project running on several, opens the one last opened, and says the most pressing word", async () => {
+it("lists each machine's conversation under a project running on several, opens the one last opened, and says the most pressing word", async () => {
   await mountTwo()
-  // A line per machine's lead, this computer's first, each with its own word, the machine after the title; workbox's
-  // asks, so the project needs you.
-  await ui!.until(() => leadLines('site').length === 2, 'a line per lead')
-  expect(leadLines('site')).toEqual(['local: Ship the site2 lanes', 'workbox: Load testswoneeds you'])
+  // A line per machine, this computer's first, each named after its machine with its own word, its chip after it;
+  // workbox's asks, so the project needs you.
+  await ui!.until(() => leadLines('site').length === 2, 'a line per machine')
+  expect(leadLines('site')).toEqual(['local: local2 lanes', 'workbox: workboxwoneeds you'])
   // The chip: two letters in the machine's colour, its whole name the tooltip's (and its label).
   const chip = leadLine('site', 'workbox')!.querySelector<HTMLElement>('.psb-chip')!
   expect(chip.style.color).toBe('var(--superego-machine-4)')
@@ -349,7 +342,7 @@ it("lists each machine's lead under a project running on several, opens the one 
   row('site')!.click()
   await ui!.until(() => title().includes('Load tests'), "workbox's lead, opened by the row")
   // Kept for every window of the app, across reloads.
-  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.recent'))!) ?? '{}')).toMatchObject({ site: { machine: 'workbox', thread: 'box-lead' } })
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('sidebar.recent'))!) ?? '{}')).toMatchObject({ site: { machine: 'workbox', thread: 'box-lead' } })
 })
 
 it('reads a project with a folder on several machines but running on one as on one: its machine named only where it isn\'t this computer', async () => {
@@ -372,54 +365,54 @@ it('reads a project with a folder on several machines but running on one as on o
   expect(box.calls.some((c) => c.params?.id === 'thread.start')).toBe(false)
 })
 
-/** The row's New lead on ▸, opened from its right-click: its items, each `machine: text` (disabled, marked so). */
-const newLeadOn = async (project: string) => {
+/** The row's Open on ▸ or Start on ▸, opened from its right-click: its items, each `machine: text` (disabled, marked so). */
+const newLeadOn = async (project: string, menu: 'Open on' | 'Start on') => {
   rightClick(row(project)!)
-  await ui!.until(() => Boolean(exactItem('New lead on')), `${project}'s menu`)
-  exactItem('New lead on')!.click()
+  await ui!.until(() => Boolean(exactItem(menu)), `${project}'s menu`)
+  exactItem(menu)!.click()
   await ui!.until(() => $$('.psb-lead-menu .superego-menu__item').length > 0, 'the machines')
   return $$('.psb-lead-menu .superego-menu__item').map((el) => `${el.dataset.machine}: ${el.textContent}${el.hasAttribute('data-disabled') ? ' (disabled)' : ''}`)
 }
 const leadOnItem = (machine: string) => $(`.psb-lead-menu .superego-menu__item[data-machine="${machine}"]`)!
 
-it("starts a lead on a machine from a project's right-click (New lead on ▸), or opens the one there", async () => {
+it("starts a project's conversation on a machine from its right-click (Start on ▸), or opens the one there (Open on ▸)", async () => {
   await mountTwo()
   await ui!.until(() => Boolean(row('tuna')?.querySelector('.psb-row__work')), "Tuna's row")
-  // Tuna: a folder here (its lead) and on workbox (none), each in its colour, the one with a lead saying so.
-  expect(await newLeadOn('tuna')).toEqual(['local: localhas a lead✓', 'workbox: workbox'])
+  // Tuna: a folder here (its conversation) and on workbox (none), each in its colour.
+  expect(await newLeadOn('tuna', 'Start on')).toEqual(['workbox: workbox'])
   expect(leadOnItem('workbox').querySelector<HTMLElement>('.psb-dot')!.style.color).toBe('var(--superego-machine-4)')
-  // workbox: its empty lead conversation there, in its folder, naming this computer's lead.
+  // workbox: its empty conversation there, in its folder, naming this computer's.
   leadOnItem('workbox').click()
-  await ui!.until(() => Boolean($('.thread-draft')), "Tuna's lead conversation on workbox")
-  expect($('.thread-draft')?.textContent).toContain('Lead Tuna on workbox')
-  expect($('.thread-draft')?.textContent).toContain("local's lead: “Combo mode”")
+  await ui!.until(() => Boolean($('.thread-draft')), "Tuna's conversation on workbox")
+  expect($('.thread-draft')?.textContent).toContain('Tuna on workbox')
+  expect($('.thread-draft')?.textContent).toContain('On local: “Combo mode”')
   expect($('.thread-draft .start-chip')?.textContent).toBe('workbox')
-  // This computer has one: that lead, not another.
-  await newLeadOn('tuna')
+  // This computer has one: that, not another.
+  expect(await newLeadOn('tuna', 'Open on')).toEqual(['local: local'])
   leadOnItem('local').click()
-  await ui!.until(() => title().includes('Combo mode'), "this computer's lead")
-  // Site has a lead on both: each opens its own.
-  expect(await newLeadOn('site')).toEqual(['local: localhas a lead✓', 'workbox: workboxhas a lead✓'])
+  await ui!.until(() => title().includes('Combo mode'), "this computer's")
+  // Site has one on both: each opens its own.
+  expect(await newLeadOn('site', 'Open on')).toEqual(['local: local', 'workbox: workbox'])
   leadOnItem('workbox').click()
-  await ui!.until(() => title().includes('Load tests'), "workbox's lead")
+  await ui!.until(() => title().includes('Load tests'), "workbox's")
   // workbox out of reach: listed, not to be picked.
   await ui!.setMachine('workbox', { state: 'disconnected' })
   await ui!.until(() => leadLine('site', 'workbox')?.classList.contains('is-stale') === true, 'workbox offline')
-  expect(await newLeadOn('tuna')).toEqual(['local: localhas a lead✓', 'workbox: workboxoffline (disabled)'])
+  expect(await newLeadOn('tuna', 'Start on')).toEqual(['workbox: workboxoffline (disabled)'])
 })
 
-it("has one New lead (or Open lead) in a project's right-click where it's on one machine", async () => {
+it("has one Start conversation (or Open conversation) in a project's right-click where it's on one machine", async () => {
   await mount()
   await ui!.until(() => names().length === 3, 'the projects')
   rightClick(row('field')!)
-  await ui!.until(() => Boolean(exactItem('New lead')), "Field notes' menu")
-  expect(exactItem('New lead on')).toBeUndefined()
-  exactItem('New lead')!.click()
-  await ui!.until(() => $('.thread-draft__title')?.textContent === 'Lead Field notes', 'its lead conversation')
+  await ui!.until(() => Boolean(exactItem('Start conversation')), "Field notes' menu")
+  expect(exactItem('Start on')).toBeUndefined()
+  exactItem('Start conversation')!.click()
+  await ui!.until(() => $('.thread-draft__title')?.textContent === 'Field notes', 'its conversation')
   rightClick(row('tuna')!)
-  await ui!.until(() => Boolean(exactItem('Open lead')), "Tuna's menu")
-  exactItem('Open lead')!.click()
-  await ui!.until(() => title().includes('Combo mode'), 'its lead')
+  await ui!.until(() => Boolean(exactItem('Open conversation')), "Tuna's menu")
+  exactItem('Open conversation')!.click()
+  await ui!.until(() => title().includes('Combo mode'), 'its conversation')
 })
 
 it('keeps a machine offline listed, muted, and a project only there greyed, in its place', async () => {
@@ -431,7 +424,7 @@ it('keeps a machine offline listed, muted, and a project only there greyed, in i
   expect(idle).toEqual(['field'])
   await ui!.setMachine('workbox', { state: 'disconnected' })
   await ui!.until(() => leadLine('site', 'workbox')?.classList.contains('is-stale') === true, "workbox's lead muted")
-  expect(leadLines('site')[1]).toBe('workbox: Load testswooffline')
+  expect(leadLines('site')[1]).toBe('workbox: workboxwooffline')
   // What it last said (its lead asking) isn't what the project's doing now: this computer's lead's lanes are.
   expect(row('site')?.querySelector('.psb-word')?.textContent).toBe('2 lanes working')
   expect(row('notes')?.classList.contains('is-stale')).toBe(true)
@@ -460,7 +453,7 @@ it("folds a project to its row and word by its caret, as Threads does, skips wha
   expect($$('.psb-other[data-of="site"], .psb-project[data-of="site"] .psb-other')).toHaveLength(0)
   expect(title()).not.toContain('Ship the site')
   // Kept for this window, across reloads.
-  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.folded'))!) ?? '[]')).toEqual(['site'])
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('sidebar.folds'))!) ?? '[]')).toEqual(['site'])
 
   // Stepping: the folded row's lead (the one it opens), none of what's folded; on to Tuna's lead.
   await ui!.press('mod+shift+]')
@@ -483,9 +476,9 @@ it("lists each machine's lanes under that machine's lead, its chip after them, f
   await ui!.until(() => leadLines('site').length === 2, 'a line per lead')
   const site = $('.psb-project[data-of="site"]')!
   const lines = () => [...site.querySelectorAll<HTMLElement>('.psb-other')].map((el) => `${el.dataset.depth} ${el.querySelector('.psb-other__title')?.textContent}${el.querySelector('.psb-chip') ? ` (${el.querySelector('.psb-chip')!.textContent})` : ''}`)
-  // This computer's lead, its lanes a step in; workbox's, its lane and what that started a step further, chipped.
+  // This computer's conversation, its lanes a step in; workbox's, its lane and what that started a step further, chipped.
   expect(lines()).toEqual([
-    '0 Ship the site', '1 lane-a', '1 lane-b', '0 Load tests (wo)', '1 Soak the daemon (wo)', '2 Bench one run (wo)',
+    '0 local', '1 lane-a', '1 lane-b', '0 workbox (wo)', '1 Soak the daemon (wo)', '2 Bench one run (wo)',
     '0 Profile the daemon (wo)', '0 Older lead', '0 Earlier 5', '0 Earlier 4', '0 Earlier 3', '0 Earlier 2', '0 Earlier 1',
   ])
   expect($$('.psb-lane').map((el) => el.dataset.thread)).toEqual(['local/lane-a', 'local/lane-b', 'workbox/lane-a'])
@@ -502,9 +495,9 @@ it("lists each machine's lanes under that machine's lead, its chip after them, f
   expect(caret.getAttribute('aria-label')).toBe('Collapse Load tests')
   caret.click()
   await ui!.until(() => leadLine('site', 'workbox')?.getAttribute('aria-expanded') === 'false', 'its lanes folded')
-  expect(lines().slice(3, 5)).toEqual(['0 Load tests (wo)', '1 Bench one run (wo)'])
+  expect(lines().slice(3, 5)).toEqual(['0 workbox (wo)', '1 Bench one run (wo)'])
   expect(title()).toContain('Bench one run')
-  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.folded'))!) ?? '[]')).toEqual(['thread:workbox/box-lead'])
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('sidebar.folds'))!) ?? '[]')).toEqual(['thread:workbox/box-lead'])
   // Stepping skips what it hides: from workbox's lead, past its lanes.
   leadLine('site', 'workbox')!.click()
   await ui!.until(() => title().includes('Load tests') && lines().length === 11, "workbox's lead, its lanes out of sight")
@@ -532,7 +525,7 @@ const otherLine = (title: string) => $$('.psb-project .psb-other').find((el) => 
 const rightClick = (el: Element) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
 const exactItem = (text: string) => $$('.superego-menu .superego-menu__item').find((i) => i.textContent?.trim() === text)
 
-it('lists the pinned threads above the projects, pins and unpins from a row, shares them with Threads, and steps through them first', async () => {
+it('lists the pinned threads above the projects, pins and unpins from a row, and steps through them first', async () => {
   await mount()
   await ui!.until(() => names().length === 3 && Boolean(otherLine('Earlier 3')), 'the projects')
   expect($('.psb-pinned')).toBeNull()
@@ -551,18 +544,10 @@ it('lists the pinned threads above the projects, pins and unpins from a row, sha
   await ui!.dispatch('thread.pin', { machine: 'local', thread: 'loose' })
   await ui!.until(() => pinnedTitles().join() === 'Earlier 3,Loose', 'pinned from elsewhere, last')
   expect($$('.psb-pin-row .psb-other__where').map((el) => el.textContent)).toEqual(['Site', 'scratch'])
-  // A project's row on one machine is its lead: Pin lead.
-  rightClick(row('tuna')!)
-  await ui!.until(() => Boolean(exactItem('Pin lead')), "the row's menu")
-  exactItem('Pin lead')!.click()
-  await ui!.until(() => pinnedTitles().join() === 'Earlier 3,Loose,Combo mode', 'its lead pinned')
+  // A project's conversation, pinned from the title bar (its row has Pin project, not this).
+  await ui!.dispatch('thread.pin', { machine: 'local', thread: 'tuna-lead' })
+  await ui!.until(() => pinnedTitles().join() === 'Earlier 3,Loose,Combo mode', 'its conversation pinned')
   expect(row('tuna')!.querySelector('.psb-pin')).not.toBeNull()
-
-  // Threads' Pinned: the same.
-  rail('Threads').click()
-  await ui!.until(() => shownSidebar() === 'threads.list' && $$('.threads-pinned .threads__title').map((el) => el.textContent).join() === 'Earlier 3,Loose,Combo mode', "Threads' Pinned the same")
-  rail('Projects').click()
-  await ui!.until(() => shownSidebar() === LIST && pinnedTitles().length === 3, 'back')
 
   // Stepping: the pinned first, then the projects', a pinned one not again.
   const step = async (to: string) => {
@@ -576,7 +561,7 @@ it('lists the pinned threads above the projects, pins and unpins from a row, sha
   // Pinned folds by its heading, as a project does: only the thread shown stays; kept as projects' folds are.
   $('.psb-pinned__head')!.click()
   await ui!.until(() => $('.psb-pinned__head')?.getAttribute('aria-expanded') === 'false' && pinnedTitles().join() === 'Earlier 3', 'folded, the one shown in sight')
-  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.folded'))!) ?? '[]')).toEqual(['pinned'])
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('sidebar.folds'))!) ?? '[]')).toEqual(['pinned'])
   await step('Ship the site')
   await ui!.until(() => pinnedTitles().length === 0, 'none in sight, folded')
   $('.psb-pinned__head')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
@@ -589,7 +574,7 @@ it('lists the pinned threads above the projects, pins and unpins from a row, sha
   await ui!.until(() => pinnedTitles().join() === 'Loose,Combo mode' && !otherLine('Earlier 3')!.querySelector('.psb-pin'), 'unpinned')
   expect(await appSetting('app.pins')).toEqual([{ machine: 'local', thread: 'loose' }, { machine: 'local', thread: 'tuna-lead' }])
 
-  // Show pinned, from the ··· menu: the app's, Threads' too.
+  // Show pinned, from the ··· menu: the app's.
   $('.psb__actions [aria-label="Projects options"]')!.click()
   await ui!.until(() => Boolean(menuItem('Show pinned')), 'the ··· menu')
   menuItem('Show pinned')!.click()
@@ -597,29 +582,35 @@ it('lists the pinned threads above the projects, pins and unpins from a row, sha
   expect(await appSetting('app.pins.shown')).toBe(false)
 })
 
-/** A narrowing of Threads' list, always on (as Focus's): Threads' Pinned is left out meanwhile. */
-const BUSY: SidebarFilter = { title: 'Busy', shows: (thread) => thread.status.state === 'working' }
+/** A narrowing of the sidebar, always on (as Focus's): Pinned is left out meanwhile. */
+const BUSY: SidebarFilter = { title: 'Busy', shows: (thread) => thread.status.state === 'working', footer: () => 'Busy only' }
 const narrowing = defineUiExtension({ name: 'narrowing', version: '0.0.0', api: '^5.13', setup: (superego) => superego.sidebarFilter(() => BUSY) })
 
-it("keeps Pinned whatever narrows Threads' list, and a pin on a machine offline as last heard, muted", async () => {
-  const { here, box } = twoMachines()
-  ui = await mountUi({ window: true, extensions: [threads, sidebar, narrowing], machines: [here, box], select: { thread: 'loose' } })
-  await ui.until(() => Boolean(rail('Projects')), 'the Projects rail button')
-  rail('Projects').click()
-  await ui.until(() => shownSidebar() === LIST && names().length === 4, 'the Projects sidebar')
-  await ui.dispatch('thread.pin', { machine: 'workbox', thread: 'box-side' })
-  await ui.dispatch('thread.pin', { machine: 'local', thread: 'Earlier 3' })
-  // Threads' list is narrowed (no Pinned there); Projects' Pinned has both, in the order they were pinned.
-  await ui.until(() => pinnedTitles().join() === 'Profile the daemon,Earlier 3', 'Pinned, narrowed or not')
+it("narrows the projects' threads by what an extension lets through, its conversation kept; Pinned left out", async () => {
+  await mount(machine(PROJECTS), [narrowing])
+  await ui!.until(() => names().length === 3 && $('.psb__title')?.textContent === 'Busy', 'narrowed, saying so')
+  await ui!.dispatch('thread.pin', { machine: 'local', thread: 'Earlier 3' })
+  // Site's conversation heads its row; only its lanes at work under it; Tuna's conversation, though it's done.
+  expect(others()).toEqual(['lane-a', 'lane-b'])
+  expect(row('tuna')?.querySelector('.psb-row__work')?.textContent).toBe('Combo mode')
+  expect($('.psb-pinned')).toBeNull()
+  expect($('.psb__narrowed')?.textContent).toBe('Busy only')
+})
+
+it('keeps a pin on a machine offline as last heard, muted', async () => {
+  await mountTwo()
+  await ui!.dispatch('thread.pin', { machine: 'workbox', thread: 'box-side' })
+  await ui!.dispatch('thread.pin', { machine: 'local', thread: 'Earlier 3' })
+  await ui!.until(() => pinnedTitles().join() === 'Profile the daemon,Earlier 3', 'Pinned, in the order pinned')
   // Workbox offline: its pin stays, as last heard, muted; stepping passes it by.
-  await ui.setMachine('workbox', { state: 'disconnected' })
+  await ui!.setMachine('workbox', { state: 'disconnected' })
   const pinRow = (title: string) => $$('.psb-pin-row').find((el) => el.querySelector('.psb-other__title')?.textContent === title)
-  await ui.until(() => pinRow('Profile the daemon')?.classList.contains('is-stale') === true, 'muted, offline')
+  await ui!.until(() => pinRow('Profile the daemon')?.classList.contains('is-stale') === true, 'muted, offline')
   expect(pinnedTitles()).toEqual(['Profile the daemon', 'Earlier 3'])
   expect(pinRow('Earlier 3')?.classList.contains('is-stale')).toBe(false)
   // Show pinned off: none.
   await window.superego.call('app', 'app.settings.set', { key: 'app.pins.shown', value: false })
-  await ui.until(() => !$('.psb-pinned'), 'Pinned hidden')
+  await ui!.until(() => !$('.psb-pinned'), 'Pinned hidden')
 })
 
 it("pins a project from its row's right-click: first, in the order pinned, a pin after its name; kept as an app setting", async () => {
@@ -638,15 +629,15 @@ it("pins a project from its row's right-click: first, in the order pinned, a pin
   await pinProject('field', 'Pin project')
   await ui!.until(() => names().join() === 'Tuna,Field notes,Site', 'Field notes pinned, second')
   expect($$('.psb-idle .psb-row')).toHaveLength(0)
-  expect(await appSetting('projects-sidebar.pins')).toEqual(['tuna', 'field'])
+  expect(await appSetting('projects.pins')).toEqual(['tuna', 'field'])
   // The thread pins are another list: Pinned (threads) has none.
   expect($('.psb-pinned')).toBeNull()
   await pinProject('tuna', 'Unpin project')
   await ui!.until(() => names().join() === 'Field notes,Site,Tuna', 'Tuna unpinned, in its place again')
-  expect(await appSetting('projects-sidebar.pins')).toEqual(['field'])
+  expect(await appSetting('projects.pins')).toEqual(['field'])
 })
 
-it('focuses on a project: only it and its pinned threads, a bar saying so, stepping inside it, Threads narrowed too; × or Esc out', async () => {
+it('focuses on a project: only it and its pinned threads, a bar saying so, stepping inside it; × or Esc out', async () => {
   await mount()
   await ui!.until(() => names().length === 3, 'the projects')
   await ui!.dispatch('thread.pin', { machine: 'local', thread: 'Earlier 3' })
@@ -658,27 +649,18 @@ it('focuses on a project: only it and its pinned threads, a bar saying so, stepp
   await ui!.until(() => names().join() === 'Site', 'only Site')
   expect($('.psb-focus__text')?.textContent).toBe('Focused on Site')
   expect(pinnedTitles()).toEqual(['Earlier 3'])
-  // The foot (threads outside projects) is out of it.
-  expect($('.psb-foot')).toBeNull()
   // ⌘⇧] stays in it: from its last thread around to its first (Pinned's).
   await ui!.select({ thread: 'Earlier 1' })
   await ui!.press('mod+shift+]')
   await ui!.until(() => title().includes('Earlier 3'), 'around, inside the project')
-  // Threads: narrowed to it too, saying so.
-  rail('Threads').click()
-  await ui!.until(() => shownSidebar() === 'threads.list' && $('.threads__head > span')?.textContent === 'Site', 'Threads focused too')
-  expect($$('.threads-row .threads__title').map((el) => el.textContent)).not.toContain('Combo mode')
-  expect($('.psb-focus-foot')?.textContent).toContain('Show all projects')
-  rail('Projects').click()
-  await ui!.until(() => shownSidebar() === LIST, 'Projects again')
   // Kept for this window, across reloads.
-  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('projects-sidebar.focus'))!) ?? 'null')).toBe('site')
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('sidebar.focus'))!) ?? 'null')).toBe('site')
   // ×: every project again.
   $('.psb-focus [aria-label="Show all projects"]')!.click()
   await ui!.until(() => names().length === 3 && !$('.psb-focus'), 'every project')
   // The action: the shown thread's project; Esc in the sidebar leaves it, the keyboard staying there.
   await ui!.select({ thread: 'tuna-lead' })
-  await ui!.dispatch('projects-sidebar.focus', {})
+  await ui!.dispatch('project.focus', {})
   await ui!.until(() => names().join() === 'Tuna', 'focused on Tuna, by the action')
   row('tuna')!.focus()
   row('tuna')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
@@ -692,7 +674,7 @@ it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the 
   await ui!.select({ thread: 'Earlier 2' })
   await ui!.until(() => title().includes('Earlier 2') && Boolean($('.app__main .composer textarea')), 'the thread shown, its prompt')
   const prompt = () => $('.app__main .composer textarea')
-  const inList = () => document.activeElement?.closest('.app__sidebar')?.getAttribute('data-sidebar') === LIST
+  const inList = () => Boolean(document.activeElement?.closest('.app__sidebar .psb'))
   prompt()!.focus()
   await ui!.key('ctrl+t')
   await ui!.until(() => inList() && document.activeElement === otherLine('Earlier 2'), 'the selected row focused, in Projects')
@@ -719,7 +701,7 @@ it('puts the keyboard in it from ⌃T, on the selected row: arrows go along the 
   await ui!.until(() => inList() && document.activeElement === otherLine('Earlier 1'), 'in again')
   await ui!.key('ctrl+t')
   await ui!.until(() => document.activeElement === prompt(), '⌃T: back to the prompt')
-  // Hidden, shown first: Projects, the sidebar the window shows, not Threads.
+  // Hidden, shown first.
   await ui!.key('mod+/')
   await ui!.until(() => !shownSidebar(), 'hidden')
   await ui!.key('ctrl+t')
@@ -740,10 +722,10 @@ it("nests a lead's lanes on another machine under it, that machine's chip after 
   expect(lines('tuna')).toEqual(['0 Build on workbox (wo)'])
   expect(otherLine('Build on workbox')!.classList.contains('psb-lane')).toBe(true)
   // Site: under this computer's lead, not workbox's, nor among its other threads.
-  expect(lines('site').slice(0, 7)).toEqual(['0 Ship the site', '1 Soak far away (wo)', '1 lane-a', '1 lane-b', '0 Load tests (wo)', '1 Soak the daemon (wo)', '2 Bench one run (wo)'])
+  expect(lines('site').slice(0, 7)).toEqual(['0 local', '1 Soak far away (wo)', '1 lane-a', '1 lane-b', '0 workbox (wo)', '1 Soak the daemon (wo)', '2 Bench one run (wo)'])
   expect(lines('site').filter((l) => l.includes('Soak far away'))).toHaveLength(1)
   // Counted as its lead's lanes, and not as workbox's.
-  expect(leadLines('site')).toEqual(['local: Ship the site3 lanes', 'workbox: Load testswoneeds you'])
+  expect(leadLines('site')).toEqual(['local: local3 lanes', 'workbox: workboxwoneeds you'])
   // Opened, it's workbox's thread; ⌘⇧[ goes up to its lead, here.
   otherLine('Build on workbox')!.click()
   await ui!.until(() => title().includes('Build on workbox'), 'the lane shown')

@@ -19,14 +19,11 @@ const other = testThread({ id: 'other', cwd: '/box/site', project: { root: '/box
 const probe = defineUiExtension({
   name: 'probe',
   setup(superego) {
-    superego.view('probe.list', {
-      title: 'Probe', context: 'window', fits: ['sidebar'], default: 'sidebar',
-      component: function Probe() {
-        const projects = useAllProjects({ offline: true }).box
-        const threads = useAllThreads().box
-        const box = useMachines().find((m) => m.id === 'box')
-        return h('pre', { className: 'probe' }, JSON.stringify({ projects: projects?.map((p) => p.id), threads: threads?.map((t) => t.id), daemon: box?.machine?.id }))
-      },
+    superego.slot('overlay', function Probe() {
+      const projects = useAllProjects({ offline: true }).box
+      const threads = useAllThreads().box
+      const box = useMachines().find((m) => m.id === 'box')
+      return h('pre', { className: 'probe' }, JSON.stringify({ projects: projects?.map((p) => p.id), threads: threads?.map((t) => t.id), daemon: box?.machine?.id }))
     })
   },
 })
@@ -43,7 +40,6 @@ it('names the threads a machine\'s projects name as its own', () => {
 it('keeps a machine offline since the window loaded as it was last heard', async () => {
   const box = fakeMachine({ id: 'box', features: [...FEATURES], threads: [lead, other], values: { projects: [site] as never } })
   ui = await mountUi({ window: true, machines: [fakeMachine(), box], extensions: [probe] })
-  await ui.registry.router.dispatch('section.show', { id: 'probe.list' })
   await ui.until(() => said()?.threads?.length === 2 && said()?.projects?.length === 1, 'box heard')
   await ui.unmount()
 
@@ -61,7 +57,6 @@ it('keeps a machine offline since the window loaded as it was last heard', async
   } finally {
     spy.mockRestore()
   }
-  await ui.registry.router.dispatch('section.show', { id: 'probe.list' })
   await ui.until(() => Boolean(said()?.daemon), 'box, as last heard')
   expect(said()).toEqual({ projects: ['site'], threads: ['site-lead'], daemon: 'box-daemon' })
 })

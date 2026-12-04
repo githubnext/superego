@@ -8,12 +8,12 @@ thread, slots, and how its tool calls look. List modules in the profile's `ui`; 
 
 ## When the UI loads
 
-The window loads a profile's UI as soon as it lists one of its threads (sidebar or navigator), not when one is opened,
+The window loads a profile's UI as soon as it lists one of its threads (sidebar or All threads), not when one is opened,
 so its marks, slots, tool rows and pane kinds are there from the start.
 
 - Archived and hidden threads don't count.
-- A project's own allowed profiles load as soon as the project is listed, whatever its threads run, so its
-  [spaces](window.md#spaces) are there; and again when one of them is allowed (`profile.allow`).
+- A project's own allowed profiles load as soon as the project is listed, whatever its threads run, so its mention
+  sources are there; and again when one of them is allowed (`profile.allow`).
 - It loads once per profile per machine, and loads the profile's daemon half too.
 - Another machine's profile loads this way only if its UI was allowed here before; otherwise when a thread of it is
   opened, which asks.
@@ -71,7 +71,6 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | | |
 |---|---|
 | `pane(kind, { title, component, icon?, file?, menu?, opens?, fallback?, folders?, urls?, defaultWidth?, preload? })` | a kind of pane. `title`: a string or `(pane) => string`. `component` gets `{ machine, thread, pane }` (`pane.params`: what it was opened with). `icon`: a Phosphor icon for its tab. `file: true`: its title is a file name. `menu: true`: in the pane menu (needs no params). `opens: (path) => boolean`: files named in a thread open in it, ahead of the editor (`/\.csv$/.test(path)`); `fallback: true`: any file no kind `opens`; `folders: true`: folders (`params.path`, `''` for the thread's own); `urls: true`: web pages opened beside (`params.url`). `defaultWidth` (API ^5.29): how wide its panes start ([Pane widths](window.md#pane-widths)). `preload({ machine, thread })` (API ^5.34): as the pane picker points at it, fetch what it shows without params (`preloadMethod`). |
-| `space(kind, { title, component, icon?, match?, params?, about?, profile?, agent? })` | a view filling the main area, with a thread docked beside it: an app extension's (bundled or installed), or a project's profile's (its project's); not your profiles' ([window.md](window.md#spaces)) |
 | `view(id, { title, icon?, context, fits, default?, component, order? })` | a view `<name>.<view>` the layout places. A profile's fits `beside`, `pane` (the pane menu; also a pane kind of its id) or `header`. `context: 'thread'`: `component` gets `{ place, machine, thread }`. `default`: a place, several, or none (offered only). The user can move or hide it, so don't assume where it is ([window.md](window.md#views-and-the-layout)) |
 | `slot(slot, component, { order?, children? })` | a component in a [slot](#slots); `children` (API ^5.72), in the threads your threads started too |
 | `asks(useAsks)` | (API ^5.30) what waits on the user in a thread: [Asking the user](asks.md#asking-the-user) |
@@ -103,8 +102,8 @@ the extension `by`. Sent with `from`, the `From [its title](thread:<id>):` it st
 way, `composer.sentWith`'s `read(blocks, origin)` (`origin`: `{}` for the user's own) takes every text block: the
 message then shows as your `component` draws it, not folded.
 
-Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. Window places (sidebars,
-the rail) are for bundled and installed extensions; work dividers, app settings and New thread fields for bundled
+Each component draws apart: one that throws shows "<name> failed to draw" with Retry, in its place. Window places (the
+title bar) are for bundled and installed extensions; work dividers, app settings and New thread fields for bundled
 extensions only ([bundled](bundled.md)). A window action (`defineAction` with `keys`) is in the
 [cheat sheet](cheatsheet.md).
 
@@ -156,7 +155,7 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 | `header.chips` | among the chips saying where a thread works (a branch): a `<HeaderChip title menu?>`. `menu` (API ^5.17): `<ThreadMenuItem>` items, a menu from the chip, and on a phone rows of the thread's sheet under the chip's |
 | `thread.badge` | after a thread's title in the sidebar: a `<ThreadBadge label>` around a 12px icon, or nothing ([below](#a-mark-in-the-sidebar)) |
 | `thread.menu` | (API ^5.13) a thread's row menu in the sidebar (right-click), and on a phone its sheet: `<ThreadMenuItem icon keys onClick>` items, which take either shape (`keys`: an action's id, for its shortcut) |
-| `sidebar.heading` | (API ^5.13; the app's, no thread: `{}`) in the Threads sidebar's heading, before ··· and +: a small `<IconButton>`. The phone's drawer has it too |
+| `sidebar.heading` | (API ^5.13; the app's, no thread: `{}`) in the sidebar's head, before ⌕, ··· and +: a small `<IconButton>`. The phone's drawer has it too |
 | `composer.above` | above the message box: notices, suggestions (it may claim the composer: `useComposerClaim`). For what waits on the user, ask instead ([Asking the user](asks.md#asking-the-user)) |
 | `draft.below` | (API ^5.55) under the composer of a thread not started yet ([Drafts](window.md#drafts)): `{ machine, draft }`, no thread. `useComposer()` is the draft's: `send` starts the thread with it |
 | `details.section` | in thread details (⌘I), after the core's: an `<h5>` and what you know of the thread |
@@ -170,10 +169,10 @@ offer, above a lane's composer. `{ machine, thread }` are the child's; find the 
 
 (API ^5.13) `superego.sidebarFilter(useFilter)`: `useFilter` is a hook, drawn for as long as the extension is set up,
 that returns the narrowing in force now, or `undefined` for none: `{ shows(thread, machine), title?, footer? }`. The
-list shows only the threads each narrowing lets through (of those that have your extension), under their projects;
-the thread shown always stays. ⌘⇧[ and ⌘⇧], ⌃T and the rail's dots follow it. Meanwhile the heading says `title`, the
-Pinned section and Archived are left out, and the list ends with your `footer` (`{ hidden, shown }`, counts of
-threads), or a quiet "N hidden". The bundled `focus` extension is one.
+sidebar shows only the projects' threads each narrowing lets through (of those that have your extension); a project's
+conversation still heads its row, and the thread shown always stays. ⌘⇧[ and ⌘⇧] and ⌃T follow it. Meanwhile the head
+says `title`, the Pinned section is left out, and the projects end with your `footer` (`{ hidden, shown }`, counts of
+their threads), or a quiet "N hidden". The bundled `focus` extension is one.
 
 ```tsx
 import { defineUiExtension, useAppSetting, type SidebarFilter } from 'superego/ui'
@@ -185,12 +184,12 @@ const useBusy = () => useAppSetting<boolean>('busy.on')[0] ? BUSY : undefined
 export default defineUiExtension({ name: 'busy', setup: (superego) => superego.sidebarFilter(useBusy) })
 ```
 
-### Keys in a sidebar
+### Keys in the sidebar
 
-(API ^5.62) ⌃T and Esc in a sidebar are the window's (the `focus.sidebar` action): ⌃T puts the keyboard on the selected
-row of whichever sidebar shows, and ⌃T or Esc there gives it back to the prompt. A view that wants Esc (to clear a
-selection of its own) handles it and calls `preventDefault`. A window action's context has `focusSidebar(id?)`,
-`sidebars()` and `leaveSidebar()`.
+(API ^5.62) ⌃T and Esc in the sidebar are the window's (the `focus.sidebar` action): ⌃T puts the keyboard on its
+selected row, and ⌃T or Esc there gives it back to the prompt. A window action's context has `focusSidebar()` (API
+^5.73: no id, there's one sidebar) and `leaveSidebar()`; `projectsShown()` and `openProject(id)` (^5.73) for the
+projects it lists.
 
 ### Code blocks
 
@@ -227,7 +226,7 @@ changes or after 800ms: a slow source offers nothing for that word and never hol
 
 Once sent, your daemon half says what each one names (`superego.mention`, [daemon.md](daemon.md#mentions)), and the
 transcript draws the mentions it named as links: `href(id)`, by default `<kind>:<id>` with the id URI-encoded
-(`mentionHref`), which a space's `match: '<kind>:'` or your `link` opens. `href: false` leaves them as text. A
+(`mentionHref`), which your `link` opens (a pane, say). `href: false` leaves them as text. A
 mention your daemon half didn't name stays as typed. An app extension's sources (bundled or installed) are offered in
 every thread (not one that goes without it); a project's profile's in that project's threads; any other profile's in
 its own threads.
@@ -398,11 +397,11 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `Picker` | a narrowing list, like ⌘K: `<Picker label placeholder items={list} filter={(items, query) => …} row={(item) => ({ key, title, glyph?, detail?, keys? })} onPick={(item, { beside }) => …} onClose digits? empty? footer? />`. ↑↓, ⏎ picks, ⌘⏎ beside, `digits`: ⌃1–⌃9 |
 | `ThreadRef` | a thread named as itself, kept current, with its status glyph: `<ThreadRef machine={id} id={thread} />`; `glyph={false}` (API ^5.45): without it, where the row draws its own |
 | `SignInFlow` | a sign-in flow as Settings → Providers draws one, for an action answering `auth.flow`'s `{ flow }`: `<SignInFlow machine={id} title="Signing in to Linear" start={() => dispatch('x.signIn', { … }, { machine: id })} onClose={…} />`. Starts on mount, opens the browser, asks what the flow asks, has Cancel. On the desktop, a remote flow's loopback `callback` is caught here |
-| `HeaderChip`, `ThreadBadge`, `Chip`, `RailButton` | for slots (`RailButton`: bundled extensions' rail) |
+| `HeaderChip`, `ThreadBadge`, `Chip` | for slots |
 | `ProjectIcon` | (API ^5.48) a project's icon, any kind: `<ProjectIcon machine={id} project={project} size={14} />` ([Projects](window.md#projects)) |
 | Phosphor icons | `ArchiveIcon`, … |
 
-**Others:** `useShell()` (API ^5.48: `showSection(id)`, `newProject(start)`, `newThread(start)`, `openSettings(at)`; API ^5.53: `editProject({ machine, id })`; API ^5.54: `draftThread(draft)`, [Drafts](window.md#drafts); [Sections](window.md#sections)); `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
+**Others:** `useShell()` (API ^5.48: `newProject(start)`, `newThread(start)`, `openSettings(at)`; API ^5.53: `editProject({ machine, id })`; API ^5.54: `draftThread(draft)`, [Drafts](window.md#drafts); `showSection` went in 5.73, with the rail); `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while
 something waits on the user); `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go
 with the next message; takes the keyboard); `insertInComposer({ machine, thread }, text)` (API ^5.64: words, such as
 `mentionRef(kind, id)`, put in a thread's draft where its caret was, from anywhere: a pane's button; takes the keyboard); `useLocalState(key, initial, { shared? })` (window state across reloads;

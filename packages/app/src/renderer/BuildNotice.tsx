@@ -1,16 +1,15 @@
 // "App updated": the window runs another build than the main process (see ../main-build.ts), and may call what it
-// doesn't know. Restarting the app brings both onto the build on disk. Wide, in the rail (`rail`). A packaged app's
+// doesn't know. Restarting the app brings both onto the build on disk. At the sidebar's foot. A packaged app's
 // never differ; a browser's page has no main process.
 import { useEffect, useState } from 'react'
-import { ArrowClockwiseIcon, Button } from '@superego/ui'
+import { Button } from '@superego/ui'
 import { build, onBuild } from './window-build.ts'
 import { useRegistry } from './registry.tsx'
-import { RailNotice } from './rail-notice.tsx'
 import { APP } from '../shared/app-settings.ts'
 
 type Drift = { differs: boolean; error?: string }
 
-export function BuildNotice({ rail = false }: { rail?: boolean }) {
+export function BuildNotice() {
   const [drift, setDrift] = useState<Drift>({ differs: false })
   const [restarting, setRestarting] = useState(false)
   useEffect(() => {
@@ -41,7 +40,7 @@ export function BuildNotice({ rail = false }: { rail?: boolean }) {
     })
   }
   const label = drift.differs ? (restarting ? 'Restarting…' : 'App updated') : 'Build check failed'
-  const notice = (
+  return (
     <div className="service-notice build-notice" role="status" aria-live="polite">
       <div className="service-notice__label">{label}</div>
       {drift.differs && <div className="service-notice__note">The app was updated: restart to use it.</div>}
@@ -53,7 +52,4 @@ export function BuildNotice({ rail = false }: { rail?: boolean }) {
       )}
     </div>
   )
-  return rail
-    ? <RailNotice kind="build" label={label} tone={drift.error ? 'error' : 'accent'} icon={ArrowClockwiseIcon}>{notice}</RailNotice>
-    : notice
 }

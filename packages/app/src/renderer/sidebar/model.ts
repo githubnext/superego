@@ -1,13 +1,14 @@
-// The Projects sidebar's rows, worked out from what the machines say: each project (by id, across the machines that
-// have a folder of it, this computer first), each machine's lead of it, the one the row shows (the one last used), the
-// leads' lanes and the project's other threads, each thread with those it started under it (in the project of the one
-// that started it, wherever it works: a lane in a folder of no project, or another's, is its lead's); the top-level
-// threads outside any project, for the foot; and the
-// folders those ran in, for the empty state. A machine not connected keeps what the window last heard of it, marked
+// The sidebar's rows, worked out from what the machines say: each project (by id, across the machines that have a
+// folder of it, this computer first), each machine's conversation of it (its lead, in the code: the thread the row
+// opens), the one the row shows (the one last used), the leads' lanes and the project's other threads, each thread
+// with those it started under it (in the project of the one that started it, wherever it works: a lane in a folder of
+// no project, or another's, is its lead's); the top-level threads outside any project, Superego's, for the foot; and
+// the folders those ran in, for the empty state. A machine not connected keeps what the window last heard of it, marked
 // offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and its boards, else
-// what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in test/model.test.ts).
+// what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in
+// test/sidebar-model.test.ts).
 import { rollup, statusShape, unreadThreads, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
-import { LEAD_PROFILE } from './shared.ts'
+import { conversationOn } from './conversation.ts'
 
 /**
  * A machine's say: its id, label and colour (and its daemon's id, `machine.id`, as projects name machines), whether
@@ -37,6 +38,8 @@ export type Seat = {
   colour?: number
   path: string
   online: boolean
+  /** The profile a conversation of it starts on there, as that machine works it out; none: the project's default. */
+  conversationProfile?: string
   lead?: At
   /** The lead and every thread under it (its lanes and theirs, on any machine: a lane it started on another, too). */
   family: At[]
@@ -93,12 +96,12 @@ export type Recent = Readonly<Record<string, Picked>>
 const reachable = (machine: Source['machine']) => (machine.state ?? 'connected') === 'connected'
 
 /**
- * A project's lead on a machine (`at`, the window's id for it): the project's conversation there
- * (`conversations[<its daemon's id>]`), among the project's threads on it. None: no lead there yet.
+ * A project's lead on a machine (`at`, the window's id for it): the thread that machine names as the project's
+ * conversation there (`conversationOn`, by its daemon's id), among the project's threads on it. None: not started there.
  */
 export function leadOf(project: Project, at: Source['machine'], threads: readonly At[]): At | undefined {
-  const named = at.machine ? project.conversations?.[at.machine.id] : undefined
-  if (typeof named !== 'string' || !named) return undefined
+  const named = at.machine ? conversationOn(project, at.machine.id) : undefined
+  if (!named) return undefined
   return threads.find(({ machine, thread }) => machine === at.id && thread.id === named)
 }
 
@@ -198,12 +201,12 @@ export const isLane = (at: At, leads: readonly At[]) => {
 }
 
 /**
- * A machine's lead as it starts: the thread shown, top-level on the Lead profile in the project there, while that
- * machine names no lead yet. Lead's claim names it a moment after it starts; meanwhile it's no other thread.
+ * A machine's conversation as it starts: the thread shown, top-level on the project's conversation profile there, while
+ * that machine names none yet. The core names it a moment after it starts; meanwhile it's no other thread.
  */
-function starting(at: Source['machine'], threads: readonly At[], selection: Picked | undefined): At | undefined {
-  if (selection?.machine !== at.id) return undefined
-  return threads.find((t) => isAt(selection, t) && !t.thread.parent && !t.thread.parentAt && t.thread.profile?.name === LEAD_PROFILE)
+function starting(project: Project, at: Source['machine'], threads: readonly At[], selection: Picked | undefined): At | undefined {
+  if (selection?.machine !== at.id || !project.conversationProfile) return undefined
+  return threads.find((t) => isAt(selection, t) && !t.thread.parent && !t.thread.parentAt && t.thread.profile?.name === project.conversationProfile)
 }
 
 /**
@@ -229,9 +232,10 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     on.sort((a, b) => Number(b.machine.id === 'local') - Number(a.machine.id === 'local'))
     // Each machine's lead, as that machine's own record of the project names it.
     const machines = on.map(({ project, machine }): Seat => {
-      const lead = leadOf(project, machine, mine) ?? starting(machine, mine, selection)
+      const lead = leadOf(project, machine, mine) ?? starting(project, machine, mine, selection)
       return {
         id: machine.id, label: machine.label, ...(machine.colour ? { colour: machine.colour } : {}), path: project.paths[0] ?? '',
+        ...(project.conversationProfile ? { conversationProfile: project.conversationProfile } : {}),
         online: reachable(machine), ...(lead ? { lead } : {}), family: lead ? family(mine, lead) : [],
       }
     })
@@ -434,8 +438,8 @@ export function usedFolders(sources: readonly Source[], most = 5): { machine: st
 export type BoardSays = { decisions?: { answer?: unknown }[]; stalled?: Record<string, unknown> }
 
 /**
- * What a row says of its project: it needs you, it has news, its lanes are at work, its lead is, it's quiet, or it's
- * new (no lead anywhere yet).
+ * What a row says of its project: it needs you, something's unread, its lanes are at work, its conversation is, it's
+ * quiet, or it's new (not started anywhere yet).
  */
 export type Tone = 'blocked' | 'working' | 'done' | 'idle' | 'none'
 export type Word = { tone: Tone; text: string }
@@ -448,16 +452,16 @@ const waits = (board: BoardSays | null | undefined) => (board?.decisions ?? []).
 /**
  * What a row says, by the one rule for unread (protocol's `unreadThreads`) over the project's threads (`threads`: its
  * leads, their lanes, its others), the one shown aside: it needs you when anything unread asks or failed, or a lead's
- * board waits on you (`boards`); it has news when anything unread is done. Else its leads' lanes at work, a lead at
- * work, quiet; or, no lead anywhere yet, "No lead yet". A lane is quiet (its lead hears how it ends), so its result or failure is the lead's to
- * report: only its question counts. What's unread stays so until it's seen, wherever: nothing to keep here.
+ * board waits on you (`boards`); "unread" when anything unread is done. Else its leads' lanes at work, a lead at work,
+ * quiet; or, not started anywhere yet, "Not started". A lane is quiet (its lead hears how it ends), so its result or
+ * failure is the lead's to report: only its question counts. What's unread stays so until it's seen, wherever.
  */
 export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }, boards: readonly (BoardSays | null | undefined)[], shown?: Picked): Word {
   const unread = unreadThreads(project.threads, shown)
   if (unread.some(({ thread }) => thread.status.state === 'blocked' || thread.status.state === 'error') || boards.some(waits)) return { tone: 'blocked', text: 'needs you' }
-  if (unread.length) return { tone: 'done', text: 'has news' }
+  if (unread.length) return { tone: 'done', text: 'unread' }
   const { leads } = project
-  if (!leads.length) return { tone: 'none', text: 'No lead yet' }
+  if (!leads.length) return { tone: 'none', text: 'Not started' }
   const lanes = project.threads.filter((at) => at.thread.status.state === 'working' && isLane(at, leads)).length
   if (lanes) return { tone: 'working', text: `${plural(lanes, 'lane')} working` }
   if (leads.some(({ thread }) => thread.status.state === 'working')) return { tone: 'working', text: 'working' }
@@ -477,8 +481,8 @@ export function rowWord(row: ProjectRow, boards: (lead: At) => BoardSays | null 
 }
 
 /**
- * The foot: how many top-level threads are outside any project, how many of those are unread (the one shown aside), and
- * the most pressing one's shape (a question, then a failure, then news).
+ * Superego's row at the foot: how many top-level threads are outside any project (Superego's), how many of those are
+ * unread (the one shown aside), and the most pressing one's shape (a question, then a failure, then news).
  */
 export function footOf(outside: readonly At[], shown?: Picked): { count: number; unread: number; shape?: StatusShape } {
   const unread = unreadThreads(outside, shown)
@@ -487,8 +491,8 @@ export function footOf(outside: readonly At[], shown?: Picked): { count: number;
     : { count: outside.length, unread: 0 }
 }
 
-/** The foot's words for the threads outside projects, short for a narrow sidebar: "1 thread outside projects", "8 outside projects". */
-export const outsideWords = (count: number) => count === 1 ? '1 thread outside projects' : `${count} outside projects`
+/** Superego's row's words for its threads: "1 thread", "8 threads". */
+export const outsideWords = (count: number) => count === 1 ? '1 thread' : `${count} threads`
 
 /** How long ago, briefly (as the Threads sidebar says it): now, 5m, 2h, then the weekday, then the date. */
 export function ago(at: number, now = Date.now()): string {

@@ -7,7 +7,7 @@
 // instead, and restarts it. Run by test/smoke.sh.
 import { app } from 'electron'
 import { openApp } from './harness.mjs'
-import { openNotice } from './smoke/common.mjs'
+import { notice, openNotice } from './smoke/common.mjs'
 
 // A camera and microphone of Chromium's own, so a page asking for them is asked about (permissions.mjs) on a machine
 // with none, where it would be refused before anyone is asked. Whether it's allowed is still the app's to ask.
@@ -22,14 +22,14 @@ await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], sh
   if (phase === 'generation') {
     // smoke.sh put a daemon of another protocol generation in place: it refuses the link, which gives up on it, so the
     // app can't ask it anything. It's restarted onto this build all the same, and the threads are there again.
-    await openNotice(t, 'service', 'restart required, refused by another generation')
-    await t.until(`document.querySelector('.rail-notice__popup .service-notice')?.textContent.includes('Restart required')`, 'restart required, in full')
-    await t.click('.rail-notice__popup .service-notice button', 'Restart when idle')
-    await t.until(`!document.querySelector('.rail-notice--service') && Boolean(document.querySelector('.threads.is-ready'))`, 'restarted onto this generation', 40_000)
+    await openNotice(t, 'restart', 'restart required, refused by another generation')
+    await t.until(`document.querySelector('${notice('restart')}')?.textContent.includes('Restart required')`, 'restart required, in full')
+    await t.click(`${notice('restart')} button`, 'Restart when idle')
+    await t.until(`!document.querySelector('.restart-notice') && Boolean(document.querySelector('.psb.is-ready'))`, 'restarted onto this generation', 40_000)
     if (!(await t.call('thread.list')).length) t.fail('the restart lost the threads')
     return
   }
-  await t.until(`Boolean(document.querySelector('.threads.is-ready'))`, 'local machine connected')
+  await t.until(`Boolean(document.querySelector('.psb.is-ready'))`, 'local machine connected')
   // What one area leaves (threads, folders, the second machine) the next takes up.
   const shared = {}
   for (const [name, area] of Object.entries(areas)) {

@@ -35,7 +35,7 @@ export type BehaviourSlot =
    * `ThreadMenuItem`s, which take the shape of either.
    */
   | 'thread.menu'
-  /** In the Threads sidebar's heading, before its ··· and +: small buttons (an `IconButton`). The phone's drawer has it too. */
+  /** In the sidebar's head, before its ⌕, ··· and +: small buttons (an `IconButton`). The phone's drawer has it too. */
   | 'sidebar.heading'
   /** Above the composer: things waiting on the user, suggestions. */
   | 'composer.above'
@@ -99,38 +99,10 @@ export type SlotProps = {
 /** What a view needs to be drawn: nothing but the window, or a thread. */
 export type ViewContext = 'window' | 'thread'
 
-/**
- * What a view is drawn with: the place it's in, and for a thread view the thread (in a pane, the pane's; in a sidebar,
- * the one shown).
- */
+/** What a view is drawn with: the place it's in, and for a thread view the thread (in a pane, the pane's). */
 export type ViewProps<C extends ViewContext = ViewContext> = C extends 'thread'
   ? { place: Place; machine: MachineEntry; thread: ThreadInfo }
   : { place: Place; /** An installed extension's view: the machine it's installed on. */ machine?: MachineEntry }
-
-/**
- * What a sidebar draws in the rail instead of the button that opens it: whether it's the open one; whether the sidebar is
- * hidden, the open one then shown in the rail alone (with what it draws there while hidden, if anything: a list as
- * dots); and a way to show the sidebar (`show()`) or hide it (`show(false)`).
- */
-export type SidebarRailProps = {
-  open: boolean
-  sidebarHidden: boolean
-  show(open?: boolean): void
-  /**
-   * (API ^5.52) Whether the window's sidebar, while it shows, marks thread `thread` on machine `machine` unread itself
-   * (its view's `useCovers`; never this sidebar's own): a mark on this button for what's unread out of sight leaves
-   * those out (Threads' dot, beside Projects).
-   */
-  covered(machine: string, thread: string): boolean
-}
-
-/**
- * What a sidebar steps through (`View.useSteps`): the threads its rows go to, top to bottom as it shows them now (a row
- * that starts something rather than showing a thread, or one out of sight, left out). `at`: where the selected thread
- * stands when it isn't listed itself, the index of the one it's under (a project's lane, drawn as part of its lead's
- * row): down goes past that one, up to it.
- */
-export type SidebarSteps = { threads: readonly Selection[]; at?: number }
 
 /**
  * A view: UI an extension offers, which the layout puts in places. `fits` says which places it can be
@@ -142,16 +114,13 @@ export type View<C extends ViewContext = ViewContext> = {
   /** `thread`: drawn only where there's a thread (beside, pane, header). */
   context: C
   /**
-   * The places it can be drawn in. A `thread` view that fits `pane` is a pane kind too, of its id. A sidebar is a
-   * `window` view's only: it's a section of the window (where you pick what the main area shows), the same whatever
-   * thread is shown. Its section holds the spaces its extension declares (Notes' notes), else threads.
+   * The places it can be drawn in. A `thread` view that fits `pane` is a pane kind too, of its id. The sidebar is the
+   * core's, not a place: a view that fits only places there aren't (`sidebar`, `rail`, `drawer`, gone in 5.73) is refused.
    */
   fits: Place[]
   default?: Placement
   /** On a phone or narrow window, where it goes by default instead (unset: as wide). */
   narrow?: Placement
-  /** Where it goes by default while no view is in `sidebar`: what stands in for a sidebar (the core's thread picker). */
-  withoutSidebar?: Placement
   /** Order among the views in a place (100 when unset; then as registered); the user's layout comes first. */
   order?: number
   component: ComponentType<ViewProps<C>>
@@ -161,27 +130,6 @@ export type View<C extends ViewContext = ViewContext> = {
    * the ···). Unset: its title, and the text it shows.
    */
   menuItem?: ComponentType<ViewProps<C>>
-  /** As a `sidebar`: what it draws in the rail instead of a button with its icon (the sidebar hidden, a list as dots, say). */
-  railButton?: ComponentType<SidebarRailProps>
-  /**
-   * (API ^5.50) As a `sidebar`: what ⌘⇧] and ⌘⇧[ step through while it's the window's sidebar (shown or hidden), the
-   * threads it lists as it shows them (`SidebarSteps`). A hook, drawn for as long as it's the window's sidebar (it may
-   * use any other); work the list out with what draws the sidebar, so the two can't differ. Unset: the Threads list's
-   * order.
-   */
-  useSteps?: () => SidebarSteps | undefined
-  /**
-   * (API ^5.52) As a `sidebar`: the threads whose unread it shows itself (in a row of theirs, or rolled into one: a
-   * project's), so other sidebars' rail buttons leave them out of their marks while it shows
-   * (`SidebarRailProps.covered`). A hook, drawn for as long as it's the window's sidebar, as `useSteps` is. Unset: none.
-   */
-  useCovers?: () => readonly Selection[] | undefined
-  /**
-   * In the rail: the action pressing its button runs (Ego's: open its thread). ⌘1–⌘9 go to the rail's buttons as they
-   * stand (the sidebars' among them): this one's number runs it, offered only while the action is; with none, its
-   * number presses its button. Its tooltip says its number (`useRailShortcut`).
-   */
-  action?: string
 }
 
 /** What a pane is drawn with: where it is, and its own params. */
@@ -217,48 +165,6 @@ export type PaneKind = {
    * it. (API ^5.34)
    */
   preload?: (where: { machine: MachineEntry; thread: ThreadInfo }) => void
-}
-
-/** What a space gets: where and what it was opened with, the thread docked to it, and a way to show another of its kind. */
-export type SpaceProps = {
-  machine: MachineEntry
-  kind: string
-  params: Record<string, Json>
-  /** The thread docked to it, if one is. */
-  thread: ThreadInfo | undefined
-  /** Show another of this kind in its place (a link from one note to another): back returns here. */
-  open(params: Record<string, Json>): void
-  /**
-   * How much of its right side its thread covers, in px (a floating card's; 0 docked or hidden): keep controls clear
-   * of it. Also the CSS variable `--space-inset-right` on its box.
-   */
-  inset: { right: number }
-}
-
-/**
- * A kind of space: a view that fills the window's main area, where a thread otherwise shows (a notes page, a canvas),
- * opened with params of its own (`space.open`, or a link its `match` claims), with a thread docked beside it.
- */
-export type SpaceKind = {
-  /** In the title bar, history and ⌘K: fixed, or from its params. */
-  title: string | ((params: Record<string, Json>) => string)
-  icon?: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
-  component: ComponentType<SpaceProps>
-  /** Links of this scheme (`'note:'`) open it, anywhere Markdown is drawn (an agent's answer too). */
-  match?: string
-  /** The params a link it claims opens it with; default `{ href }`. */
-  params?(href: string): Record<string, Json>
-  /** What a thread started on it is told first: what the user has open. */
-  about?(params: Record<string, Json>): string
-  /**
-   * The profile a thread started on it runs, by name: one of the user's; for a project's space, one of that project's
-   * too. Default: the machine's (a project's space: the project's default, in its folder).
-   */
-  profile?: string
-  /** Its thread as a column beside it (`docked`, the default), or as a card over its right side (`floating`). */
-  agent?: 'docked' | 'floating'
-  /** The params it opens with from the rail or the Threads sidebar (a project's space); default `{}`. */
-  entry?: Record<string, Json>
 }
 
 /**
@@ -348,8 +254,6 @@ export type ToolRow = {
 export type LinkWhere = {
   machine?: string
   thread?: ThreadInfo
-  /** The project it's in, by its root on `machine`, where there's no thread: a project's space. A thread's is its own. */
-  project?: string
   /**
    * Open a file or folder by the name the text gives it (from the thread's folder, or beside the file it's in); resolves
    * to why it couldn't. A link's name is looked up as Obsidian's are, by name too; `exact`, only as the path it is.
@@ -446,10 +350,10 @@ export type WorkStatus = 'running' | 'success' | 'failure' | 'inconclusive' | 'i
 export type WorkPart = { blocks: WorkBlock[]; title?: string; status?: WorkStatus; outcome?: string }
 
 /**
- * A narrowing of the sidebar's list (`superego.sidebarFilter`): the rows it lets through, of the threads it applies to
- * (its extension's, as with everything it draws: not those that go without it). Every walk of the list follows it: ⌘⇧[
- * and ⌘⇧], the rail's dots, ⌃T. The selected thread always shows; a thread shown under one it hides stands on its
- * own. While one narrows the list, the Pinned section is left out (pinned threads still top their projects).
+ * A narrowing of the sidebar's projects' threads (`superego.sidebarFilter`): the threads it lets through, of those it
+ * applies to (its extension's, as with everything it draws: not those that go without it). Every walk of the sidebar
+ * follows it: ⌘⇧[ and ⌘⇧], ⌃T. The selected thread always shows; a project's conversation always heads its row. While
+ * one narrows the sidebar, the Pinned section is left out.
  */
 export type SidebarFilter = {
   /** Whether `thread`'s row shows. */
@@ -610,14 +514,14 @@ export type UiApi = {
    */
   signal: AbortSignal
   /**
-   * A view, `<extension>.<name>`: UI that the layout puts in the places it fits (a sidebar in the rail, beside the thread,
-   * the pane menu, the title bar), by default where `default` says. The user's layout (`app.layout`) can move or hide
+   * A view, `<extension>.<name>`: UI that the layout puts in the places it fits (beside the thread, the pane menu, the
+   * title bar, the thread's header), by default where `default` says. The user's layout (`app.layout`) can move or hide
    * it. A profile's views fit only the places that show a thread, and only its own threads; an installed extension's
    * go in any place, as an app extension's do.
    */
   view<C extends ViewContext>(id: string, view: View<C>): void
   /**
-   * Narrow the sidebar's list: `useFilter`, a hook drawn for as long as the extension is set up (it may use any other),
+   * Narrow the sidebar's projects' threads: `useFilter`, a hook drawn for as long as the extension is set up (it may use any other),
    * returns the narrowing in force now (`SidebarFilter`), or undefined while there's none. With several, a row shows
    * only if each lets it through.
    */
@@ -690,14 +594,6 @@ export type UiApi = {
    * A profile's pane kinds exist in that profile's threads only.
    */
   pane(kind: string, pane: PaneKind): void
-  /**
-   * A kind of space, `<extension>.<name>`: a view that fills the main area, opened by `space.open` (`{ kind,
-   * params, machine?, project? }`) or a link its `match` claims, with a thread docked beside it. An app extension's, an
-   * installed one's, or a project's profile's: that project's, shown in the rail while you're in it and
-   * under its heading in the Threads sidebar, its links opening it only from that project's threads and spaces. Not
-   * one of your other profiles'.
-   */
-  space(kind: string, space: SpaceKind): void
   /**
    * An action of this extension: dispatched by its keys, from the palette, from other code (`useDispatch`). Ids start
    * with the extension's name. `run` gets its parameters and the window's context.

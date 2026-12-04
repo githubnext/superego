@@ -65,13 +65,6 @@ it('takes leaving Settings for where it was opened as going back', () => {
 })
 
 
-it('tells spaces apart by kind, machine and params', () => {
-  const note = (name: string, machine = 'local'): Place => ({ space: { machine, kind: 'notes.page', params: { name } } })
-  const h = through(t('a'), note('x'), note('x'), note('y'), note('y', 'box'))
-  expect(h.places).toEqual([t('a'), note('x'), note('y'), note('y', 'box')])
-  expect(back(h)?.place).toEqual(note('y'))
-})
-
 it('takes a draft as a place, and the thread it started in its place', () => {
   const draft: Place = { draft: { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Site' } }
   let h = through(t('a'), draft)

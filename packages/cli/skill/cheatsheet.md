@@ -40,10 +40,10 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 
 | UI half (`superego.` in `setup`) | For |
 |---|---|
-| `view('x.y', { title, icon, context, fits, default, narrow, withoutSidebar, order, component, railButton, useSteps, useCovers })` | UI the layout places ([Views and the layout](window.md#views-and-the-layout)) |
+| `view('x.y', { title, icon, context, fits, default, narrow, order, component })` | UI the layout places, in `titlebar`, `beside`, `pane`, `header` ([Views and the layout](window.md#views-and-the-layout)); the sidebar is the core's |
 | `slot(name, Component, { order })` | `header.chips`, `thread.badge`, `thread.menu`, `sidebar.heading`, `composer.above`, `draft.below`, `thread.lead`, `details.section`, `editor.side`, `editor.bar`, `overlay`, `home.section`, `onboarding`, `welcome` ([slots](ui.md#slots)) |
 | `asks(useAsks)` | (API ^5.30) what waits on the user in a thread, drawn at the transcript's end with a line above the composer: a hook returning `Ask[]` (`{ id, at, kind?, aside?, context?, question?, detail?, line?, options?, safe?, pick?(index, from?), reply }`; ^5.69: `aside`, `from`); `<Question … picked>` draws one answered ([asking](asks.md#asking-the-user)) |
-| `sidebarFilter(useFilter)` | narrow the sidebar's list: a hook returning `{ shows, title?, footer? }` or undefined ([narrowing](ui.md#narrowing-the-sidebar)) |
+| `sidebarFilter(useFilter)` | narrow the sidebar's projects' threads: a hook returning `{ shows, title?, footer? }` or undefined ([narrowing](ui.md#narrowing-the-sidebar)) |
 | `paneSuggestion(useSuggestion, { order })` | a pane to lead with on the mat beside a thread with none open: a hook returning `{ kind, params?, title, detail?, icon? }` or undefined ([suggesting](window.md#suggesting-a-pane)) |
 | `newThreadField({ component, from })` | a New thread field, sent as `options.<name>` for `starting`; `from(thread)` its value for one started like `thread`. Bundled only |
 | `signal` | aborted at teardown (UI reloaded or revoked) |
@@ -52,7 +52,6 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `theme({ id, name, appearance, syntax, terminal, ui, accent })` | a theme in Settings → Appearance ([Themes](ui.md#themes)) |
 | `appSetting(key)` | an app setting now, outside React |
 | `pane(kind, { title, component, icon, file, menu, opens, fallback, folders, urls, defaultWidth, preload })` | a pane kind; `opens`, `folders`, `urls`: what a thread names opens in it; `fallback`: any file; `defaultWidth` (API ^5.29): how wide it starts, px or `(room) => px` ([widths](window.md#pane-widths)); `preload` (API ^5.34): fetch ahead as the pane picker points at it |
-| `space(kind, { title, component, icon, match, params, about, profile, agent })` | fills the main area, a thread docked beside ([Spaces](window.md#spaces)); app extensions, bundled or installed |
 | `tool(name, { icon, verbs, subject, stat, meta, body, phrase, file, weight, done }, { fold })` | how a tool's calls look, described ([Tool rows](ui.md#tool-rows)) |
 | `tool(name, Component, { fold, group })` | drawn whole; `fold: false` shows them outside the run's fold; `group` (API ^5.24) draws a run's calls together past a count |
 | `tool('mcp__*', …)` | a prefix: tools without their own row; longest wins |
@@ -77,7 +76,7 @@ In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useA
 `useMethod(machine.id, method, params, { enabled, refresh, throttleMs })`, `preloadMethod(machine.id, method, params)` (API ^5.34), `useDispatch`, `call`, `has(machine, 'ext:x@^1.2')`
 (set up and on there, at a version; UI-only extensions never appear), `version(machine, 'x')`; `<PaneHeader>`,
 `<PaneNote>`, `<PaneButton>`, `<PaneAction>`, `<PaneItem>`, `<PaneTabs>`, `<PaneToolbar>` (API ^5.31: a header's items giving way to its ···, [window.md](window.md#a-panes-header)), `<PaneMessage>`, `useTabNote`, `useTabGlyph`, `usePaneMention` (API ^5.23: Add to message in its header); `<HeaderChip menu?>` (API ^5.17 `menu`: `<ThreadMenuItem>`s), `<ThreadBadge>`, `<Chip>`,
-`<RailButton>`, `factsOf(thread, name)`; `<ThreadRef machine id>`; `transcriptLinks(machine, thread)`; `<Picker>`;
+`factsOf(thread, name)`; `<ThreadRef machine id>`; `transcriptLinks(machine, thread)`; `<Picker>`;
 `FileEditor`, `TextEditor`, `Markdown`, `Question` (API ^5.30), `Diff`, `SignInFlow`; `<ConfirmDialog>` and `<PromptDialog>` to ask (API ^5.15;
 [Dialogs](ui.md#dialogs)), `<Dialog footer flush>`, `<Button variant="danger">`.
 

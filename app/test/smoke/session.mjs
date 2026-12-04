@@ -5,7 +5,7 @@ import { BrowserWindow, app } from 'electron'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { MOD } from '../harness.mjs'
-import { clickInto, home, openRow, pageAt, row } from './common.mjs'
+import { asProject, clickInto, home, openRow, pageAt, row } from './common.mjs'
 
 export default async function session(t, s) {
   // The window as it was left, after a reload: the same thread selected, its unsent draft still there.
@@ -45,8 +45,8 @@ export default async function session(t, s) {
     contents.send = send
     if (stale.length) t.fail(`${stale.length} settings watches of the page before the reload still hear changes`)
   }
-  // ⌘/ hides the sidebar and shows it again; Threads in the rail stays where it was.
-  const toggleAt = () => t.run(`JSON.stringify(document.querySelector('.threads-rail__button').getBoundingClientRect())`)
+  // ⌘/ hides the sidebar and shows it again; its button, after the window's, stays where it was.
+  const toggleAt = () => t.run(`JSON.stringify(document.querySelector('.app__sidebar-button').getBoundingClientRect())`)
   const at = await toggleAt()
   t.key('/')
   await t.until(`!document.querySelector('.app__sidebar')`, 'sidebar hidden')
@@ -68,14 +68,15 @@ export default async function session(t, s) {
   t.key('w')
   await t.until(`!document.querySelector('.panes__tab')`, 'diff closed')
 
-  // Projects: the panes repository is one, the home folder another. With no window in front (headless, none ever is), a
-  // thread finishing is a notification from the app (collected here, not shown).
+  // Projects: the panes repository is one, the home folder another, a folder made one a third. With no window in front
+  // (headless, none ever is), a thread finishing is a notification from the app (collected here, not shown).
   const elsewhere = s.elsewhere = `${home}/elsewhere`
   mkdirSync(elsewhere, { recursive: true })
+  await asProject(t, elsewhere)
   globalThis.superegoNotifications = []
   await t.run(`window.dispatchEvent(new Event('blur'))`)
   const other = s.other = (await t.call('thread.start', { cwd: elsewhere, title: 'elsewhere', prompt: 'hi' })).id
-  await t.until(`[...document.querySelectorAll('.threads-project__name')].some((n) => n.textContent.startsWith('elsewhere'))`, 'a project per folder')
+  await t.until(`[...document.querySelectorAll('.psb-row__title')].some((n) => n.textContent === 'elsewhere')`, 'a project of the folder')
   await t.until(`Boolean(${row('elsewhere')}?.querySelector('.superego-status--done'))`, 'other thread done, in the window')
   // What it did, too: its answer's first sentence (the daemon's recap).
   await t.until(() => globalThis.superegoNotifications.some((n) => n.title === 'elsewhere' && n.thread === other && n.status === 'Done' && n.text === 'echo: hi'), 'a notification of the thread finishing')
@@ -136,16 +137,15 @@ export default async function session(t, s) {
     await m.until(titled('elsewhere'), 'the first window as it was')
   }
 
-  // Superego's own agent: from the rail, one thread in Superego's data folder, the same one each time, in no list. Its
-  // tab is in front while it shows, alone: no sidebar. The Threads tab goes back to the listed thread it left.
-  const threadsTab = `document.querySelector('.app__rail [aria-label="Threads"]')`
-  await t.click('.ego__button')
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego' && document.querySelector('.ego__button').classList.contains('is-on') && !document.querySelector('.app__sidebar .superego-list-item.is-selected')`, 'Ego opened, not in the sidebar')
-  await t.until(`!document.querySelector('.app__sidebar') && !${threadsTab}.classList.contains('is-on') && document.querySelector('.app__rail').dataset.tab === 'alone'`, 'Ego alone, its tab in front')
+  // Superego's own agent: from the sidebar's Superego row, one thread in Superego's data folder, the same one each time,
+  // in no list; the row lit while it shows. Back goes to the listed thread it left.
+  const superego = `document.querySelector('.psb-superego')`
+  await t.click('.psb-superego')
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego' && ${superego}.classList.contains('is-selected') && !document.querySelector('.app__sidebar .psb-project .superego-list-item.is-selected')`, 'Ego opened, its row lit, no project')
   const ego = (await t.call('ego.ask')).id
-  await t.run(`${threadsTab}.click()`)
+  t.key('[')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'elsewhere'`, 'away from it')
-  await t.click('.ego__button')
+  await t.click('.psb-superego')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego'`, 'the same one again')
   if ((await t.call('ego.ask')).id !== ego) t.fail('a second Ego')
   if ((await t.call('thread.list')).some((x) => x.facts?.ego)) t.fail('Ego listed')
@@ -159,9 +159,9 @@ export default async function session(t, s) {
   await t.until(`(document.querySelector('.transcript')?.textContent.split('echo:').length ?? 0) > 2`, 'Ego answered both')
   await t.click('.ego__clear')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'Ego' && !document.querySelector('.msg--user')`, 'Ego cleared')
-  await t.run(`${threadsTab}.click()`)
+  await openRow(t, 'elsewhere')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'elsewhere'`, 'back to a listed thread')
-  await t.until(`Boolean(document.querySelector('.app__sidebar .superego-list-item.is-selected')) && ${threadsTab}.classList.contains('is-on')`, 'the sidebar back, Threads in front')
+  await t.until(`Boolean(document.querySelector('.app__sidebar .psb-project .superego-list-item.is-selected')) && !${superego}.classList.contains('is-selected')`, 'its line lit, not Superego')
 
   // A thread's row pressed with the mouse: the sidebar takes the focus, and hands it on to the thread opened, without
   // wearing its ring in between.
@@ -173,7 +173,7 @@ export default async function session(t, s) {
     if (await t.run(sideRing)) t.fail('a row pressed with the mouse: the sidebar ringed')
     t.contents().sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...at })
     await t.until(`document.activeElement?.matches('.composer textarea') && document.querySelector('.thread__title')?.textContent !== 'elsewhere'`, 'a row clicked: the focus on to its thread')
-    await t.run(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].find((li) => li.textContent.includes('elsewhere')).click()`)
+    await openRow(t, 'elsewhere')
     await t.until(`document.querySelector('.thread__title')?.textContent === 'elsewhere'`, 'back to the thread before')
   }
 

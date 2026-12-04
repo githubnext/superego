@@ -3,9 +3,8 @@
 // `Lifetime`: its signal aborts, its setup's cleanup runs, and what it registers after is refused). What it draws is
 // drawn apart (`Contained`): a component that throws takes only its own place. A profile's UI is owned by that profile
 // on its machine too, and draws only in that profile's threads there (`seenIn`); its styles reach only what it draws
-// (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's spaces (and their links)
-// are its project's (`Owner.project`), seen in that project's threads and spaces only; any other profile of the user's
-// adds none. An extension the user installed on a machine (`Owner.installed`) is the app's, as a bundled one is.
+// (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's mention sources are its
+// project's (`Owner.project`), seen in that project's threads only. An extension the user installed on a machine (`Owner.installed`) is the app's, as a bundled one is.
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { contractProblem, Lifetime, mentionKindProblem, parseVersion, UNVERSIONED } from '@superego/protocol'
 import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superego/protocol'
@@ -13,7 +12,7 @@ import { createWindowRouter, type WindowAction, type WindowContext, type WindowR
 import { watched } from './client.ts'
 import { createStore } from './local-state.ts'
 import { APP } from '../shared/app-settings.ts'
-import { PLACES, THREAD_PLACES } from '../shared/layout.ts'
+import { GONE_PLACES, PLACES, THREAD_PLACES, type Place } from '../shared/layout.ts'
 import type { CompletionProvider, ComposerCommand, MentionSource, SentWith } from './composer.ts'
 import { COMMAND_NAME, OWN_NAMES } from './slash-commands.ts'
 import { dataIcon, DataViewBody } from './data-views.tsx'
@@ -22,7 +21,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { onMachine } from './machine-view.tsx'
 import { checkTheme, type Theme } from '@superego/ui/themes'
 import type {
-  Ask, BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, SettingsComponentProps, SidebarFilter, SlotProps, SpaceKind, ToolCallProps, ToolGroup, ToolRow, UiApi,
+  Ask, BehaviourSlot, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,
 } from './extension-api.ts'
 
@@ -39,9 +38,9 @@ export type Owner = {
    */
   installed?: string
   /**
-   * A project's profile's spaces and the links that open them: its project's, seen in that project's threads and spaces
-   * only (`seenIn`), whichever profile those run. `profile`: which of the project's profiles it is, by name (its default
-   * wins a kind two of them declare: `spaceFor`). Its other registrations are its threads' alone, as any profile's.
+   * A project's profile's mention sources: its project's, seen in that project's threads only (`seenIn`), whichever
+   * profile those run. `profile`: which of the project's profiles it is, by name. Its other registrations are its
+   * threads' alone, as any profile's.
    */
   project?: InProject & { profile: string }
 }
@@ -114,10 +113,10 @@ export type Registry = {
   codeBlocks: Owned<{ languages: string[]; component: ComponentType<CodeBlockProps> }>[]
   panes: Owned<PaneKind & { kind: string }>[]
   /**
-   * Spaces (`superego.space`), by kind, each with the machine it opens on (an installed extension's or a project profile's, its own). A
-   * project's (`owner.project`) are that project's: the same kind in two projects is two (`spaceFor`, `projectSpaces`).
+   * What the window refused of each extension's UI, by its name (a view that fits only places there aren't): said on
+   * its row in Settings → Extensions.
    */
-  spaces: Owned<SpaceKind & { kind: string; machine?: string }>[]
+  problems: Record<string, string[]>
   work: Owned<{ divide: (run: WorkRun) => WorkPart[] | undefined }>[]
   settings: Owned<{ ui: string; component: ComponentType<SettingsComponentProps> }>[]
   /** The New thread dialog's fields, by the extension each is of (its `options` key). */
@@ -150,7 +149,7 @@ export type Registry = {
    * Set up a profile's UI halves on `machine`, after tearing down what that profile set up before. One that fails
    * to start is logged and left out, the rest set up; the failures are returned. `installed`: an installed extension's
    * (`ProfileRef.extension`), set up as the app's: in any place, for every thread that has it. Otherwise its threads'
-   * own, but for a project's profile (`scope: 'project'`), whose spaces are its project's (`Owner.project`).
+   * own, but for a project's profile (`scope: 'project'`), whose mention sources are its project's (`Owner.project`).
    */
   installProfile(machine: string, profile: ProfileRef, extensions: UiExtension[], options?: { installed?: boolean }): { extension: string; error: unknown }[]
   /** Tear down every extension set up, the core's last: as the window closing would (a test's end). */
@@ -171,7 +170,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], spaces: [], work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], asks: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -263,7 +262,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   /** Set up one extension: everything it adds is owned by it, and its teardown takes all of it away again. */
   function setUp(extension: UiExtension, scope?: string, reach?: 'installed' | Owner['project']) {
     // An installed extension's is the app's in all but its teardown (by its scope): `profile` is a thread-bound
-    // profile's (a project's too, but for its spaces: `project`).
+    // profile's (a project's too, but for its mention sources: `project`).
     const installed = reach === 'installed'
     const project = typeof reach === 'object' ? reach : undefined
     const profile = installed ? undefined : scope
@@ -315,16 +314,35 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       if (taken) return console.warn(`Extension ${extension.name}: ${what} ${item[key]} is already drawn by ${taken.owner.extension}; keeping that one`)
       add(list, item, by)
     }
-    /** A view, checked: a profile's fit only the places that show one of its threads; a thread's, no sidebar (a window's section). */
+    /**
+     * A view, checked: in the places there are (one that fits only those gone with the rail, `sidebar`, `rail` and
+     * `drawer`, is refused, said on its extension's row in Settings); a profile's in only those that show one of its threads.
+     */
     const declare = (id: string, view: View) => {
-      if (view.fits.some((place) => !PLACES.includes(place))) console.warn(`Extension ${extension.name}: view ${id} fits a place there isn't (${view.fits.join(', ')})`)
-      if (view.context === 'thread' && view.fits.includes('sidebar')) console.warn(`Extension ${extension.name}: view ${id} is a thread's, and a sidebar is the window's: it goes beside the thread or in a pane`)
-      const fits = (profile ? view.fits.filter((place) => THREAD_PLACES.includes(place)) : view.fits).filter((place) => view.context === 'window' || place !== 'sidebar')
-      if (!fits.length) return console.warn(`Profile extension ${extension.name}: view ${id} fits no place a profile's UI draws in`)
+      const given = view.fits as readonly string[]
+      const there = given.filter((place): place is Place => PLACES.includes(place as Place))
+      if (!there.length && given.some((place) => GONE_PLACES.includes(place))) {
+        const problem = `Its view ${id} fits only ${given.join(', ')}, which are gone: make it a pane`
+        console.warn(`Extension ${extension.name}: ${problem}`)
+        return refuse(problem)
+      }
+      if (there.length < given.length) console.warn(`Extension ${extension.name}: view ${id} fits a place there isn't (${given.join(', ')})`)
+      const fits = profile ? there.filter((place) => THREAD_PLACES.includes(place)) : there
+      if (!fits.length) return console.warn(`${profile ? 'Profile extension' : 'Extension'} ${extension.name}: view ${id} fits no place ${profile ? "a profile's UI draws in" : 'there is'}`)
       // An installed extension's window view is told the machine it's installed on.
       const on = installed && scope && view.context === 'window' ? scope.slice(0, scope.indexOf('\u0000')) : undefined
       const component = on ? onMachine(on, view.component as ComponentType<ViewProps>) : view.component
       unique(registry.views, 'id', { ...view, fits, id, component }, 'view')
+    }
+    /** Say what was refused on the extension's row in Settings, for as long as it's set up. */
+    const refuse = (problem: string) => {
+      const name = extension.name
+      registry.problems = { ...registry.problems, [name]: [...registry.problems[name] ?? [], problem] }
+      life.add(() => {
+        const left = (registry.problems[name] ?? []).filter((p) => p !== problem)
+        const { [name]: _, ...rest } = registry.problems
+        registry.problems = left.length ? { ...rest, [name]: left } : rest
+      })
     }
     const api: UiApi = {
       app,
@@ -393,26 +411,6 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         own(ui, 'settings sections', true)
         unique(registry.settings, 'ui', { ui, component }, 'settings section')
       },
-      space(kind, space) {
-        own(kind, 'spaces')
-        // Bound to a profile's threads, it'd have nowhere to open: only the app's, an installed extension's (the app's)
-        // and a project's profile's (its project's, `Owner.project`).
-        if (profile && !project) return console.warn(`Profile extension ${extension.name}: space ${kind} is for an installed extension or a project's profile, not a profile of yours`)
-        const machine = scope?.slice(0, scope.indexOf('\u0000'))
-        // A project's, and its links, are seen in its project only.
-        const by: Owner = project ? { ...owner, project } : owner
-        unique(registry.spaces, 'kind', { ...space, kind, ...(machine ? { machine } : {}) }, 'space', by)
-        // Its links open it.
-        if (space.match) {
-          const scheme = space.match
-          add(registry.links, {
-            match: scheme,
-            open: (href) => registry.router.dispatch('space.open', {
-              kind, params: space.params?.(href) ?? { href }, ...(machine ? { machine } : {}), ...(project ? { project: project.root } : {}),
-            }, { source: 'link' }).then(() => undefined, (error: Error) => error.message),
-          }, by)
-        }
-      },
       pane(kind, pane) {
         const width = pane.defaultWidth
         if (width !== undefined && typeof width !== 'function' && !(typeof width === 'number' && Number.isFinite(width) && width > 0)) {
@@ -476,7 +474,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
           const problem = mentionKindProblem(source.kind)
           if (problem) throw new Error(`Extension ${extension.name}: ${problem}`)
           if (Boolean(source.list) === Boolean(source.search)) throw new Error(`Extension ${extension.name}: mention source ${source.kind} needs a list or a search (one of them)`)
-          // A project's profile's are its project's, as its spaces are.
+          // A project's profile's are its project's.
           unique(registry.mentions, 'kind', { ...source }, 'mention kind', project ? { ...owner, project } : owner)
         },
         mentionSources: (where) => mentionSourcesIn(registry, { machine: where.machine.id, ...(where.thread ? { thread: where.thread } : {}) }),
@@ -583,9 +581,8 @@ export const projectOf = (where: Where | undefined): InProject | undefined =>
 
 /**
  * What `where` sees of `list`: the app's, but not those of optional extensions its thread goes without; its own
- * profile's (only that profile's, on that machine); and its project's (`Owner.project`: a project's spaces and their
- * links), whatever profile it runs. `project`: the project it's in, without a thread (a project's space); default, its
- * thread's.
+ * profile's (only that profile's, on that machine); and its project's (`Owner.project`: a project's mention sources),
+ * whatever profile it runs. `project`: the project it's in; default, its thread's.
  */
 /**
  * The scope (`profileScope`) of the profile of the thread that started `thread`, a child: on its machine (`parent`), or

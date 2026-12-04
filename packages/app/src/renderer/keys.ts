@@ -1,11 +1,10 @@
 // The hooks over shortcuts.ts: the user's keymap and what runs on which keys now.
-import { createContext, useContext, useMemo, useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { ActionInfo } from '@superego/protocol'
 import { useAppSetting } from './client.ts'
 import { useRegistry } from './registry.tsx'
 import { KEYMAP } from '../shared/app-settings.ts'
 import { bindings, claimed, keyLabel, type Keymap } from '../shared/shortcuts.ts'
-import { tabAction } from './rail-tabs.ts'
 
 export * from '../shared/shortcuts.ts'
 
@@ -45,13 +44,4 @@ export function useClaimedKeys(machine?: string): Set<string> {
 export function useShortcut(id: string, machine?: string): string | undefined {
   const keys = useBindings(machine).get(id)
   return keys ? keyLabel(keys) : undefined
-}
-
-/** The rail's tab drawn inside, by its number (from 1): the shell says, around each tab's button. */
-export const RailTabNumber = createContext<number | undefined>(undefined)
-
-/** In the rail: the label of the shortcut that goes to this tab (⌘1…), for its tooltip; undefined without one. */
-export function useRailShortcut(): string | undefined {
-  const n = useContext(RailTabNumber)
-  return useShortcut(n ? tabAction(n) : '')
 }

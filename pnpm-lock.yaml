@@ -258,9 +258,6 @@ importers:
       '@superego/profiles':
         specifier: workspace:*
         version: link:../profiles
-      '@superego/projects-sidebar':
-        specifier: workspace:*
-        version: link:../extensions/projects-sidebar
       '@superego/protocol':
         specifier: workspace:*
         version: link:../packages/protocol
@@ -780,31 +777,6 @@ importers:
       '@superego/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@types/react':
-        specifier: ^19
-        version: 19.3.0
-      react:
-        specifier: ^19
-        version: 19.3.1
-
-  extensions/projects-sidebar:
-    dependencies:
-      '@superego/app':
-        specifier: workspace:*
-        version: link:../../packages/app
-      '@superego/protocol':
-        specifier: workspace:*
-        version: link:../../packages/protocol
-      '@superego/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-    devDependencies:
-      '@superego/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
-      '@superego/threads':
-        specifier: workspace:*
-        version: link:../threads
       '@types/react':
         specifier: ^19
         version: 19.3.0

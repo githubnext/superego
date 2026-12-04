@@ -6,7 +6,7 @@ import { inPreset, type ExtensionPreset, type Json, type SectionInfo } from '@su
 import { CheckIcon, SegmentedControl, Switch } from '@superego/ui'
 import { useSettings } from './client.ts'
 import { changes, customLine, extensionsOf, grouped, picked, PRESET_TITLES, presetLine, type ExtensionRow, type Extensions, type Picked } from './extension-presets.ts'
-import { useRegistry } from './registry.tsx'
+import { useRegistry, useRegistryVersion } from './registry.tsx'
 import mikkel2x from './assets/mikkel@2x.png?url'
 import mikkel3x from './assets/mikkel@3x.png?url'
 import './extensions.css'
@@ -129,11 +129,18 @@ const SEGMENTS: { value: Picked; label: string }[] = [{ value: 'core', label: 'C
 
 /**
  * Settings → a machine → Extensions: what it starts from (Core, Full, or Custom while a switch differs), what that turns
- * on, and the switches with their ids, each that differs from the preset marked.
+ * on, and the switches with their ids, each that differs from the preset marked; on each, what's wrong with it, the
+ * machine's word and the window's (a view it refused: `Registry.problems`).
  */
 export function ExtensionsSettings({ target }: { target: string; section: SectionInfo }) {
   const snapshot = useSettings(target, true)
-  const extensions = extensionsOf(snapshot)
+  const registry = useRegistry()
+  useRegistryVersion(registry)
+  const found = extensionsOf(snapshot)
+  const extensions = found && { ...found, rows: found.rows.map((row) => {
+    const here = registry.problems[row.name]
+    return here?.length ? { ...row, problems: [...row.problems ?? [], ...here] } : row
+  }) }
   const [error, run] = useFailure()
   const change = useChange(target, 'settings')
   if (!extensions) return null

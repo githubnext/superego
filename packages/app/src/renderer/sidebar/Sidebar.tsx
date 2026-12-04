@@ -1,138 +1,105 @@
-// projects-sidebar, UI half: a sidebar of projects, a section beside Threads (a rail button of its own). You don't think
-// in threads here: a project a row, in a stable order (newest first, or by name: the ··· menu). Its first line is its
-// icon and name; its second, its lead's title (on several machines, how many: the lines under it name the leads) and
-// the project's word, from its unread and its leads' boards: needs you, has news, 3 lanes working, No lead yet (no lead
-// anywhere), "workbox · offline" (its leads only on machines the window doesn't reach), or, quiet, when it was last active. Each machine
-// with a folder of a project may have a lead of it. A row opens the lead you last opened of the project (`recentStore`),
-// else this computer's, with Lead's board beside it; where there's none, an empty lead conversation (a draft on the
-// Lead profile, named after the project) whose first message starts it. A project running on several machines (a lead
-// or a thread on each, not a folder alone) lists a line per machine's lead under it, this computer first, each its
-// machine's chip after its title; on one, the row is that machine's, its chip after the name where it isn't this
-// computer. A chip is two letters in the machine's colour (two machines' told apart), its name the tooltip. A project made in this window's New
-// project lands in its draft too. Nothing starts a lead for you. A lead's lanes sit under its line, a step further in
-// (on one machine, the row is the lead: a step in, before its other threads), those it started on another machine too
-// (`parentAt`) or in a folder of no project or another's, that machine's chip after their titles, and not among that machine's own; every project's other threads under it,
-// a step in, all of them, newest first by when they started (so they don't move); a thread another started under that
-// one, a step further, as Threads nests them. Unread ones as the Threads list has them. A project folds by its caret
-// (or ← and →), as Threads' do: the row and its word alone, the thread shown kept in sight; so does a thread with others
-// under it (a lead its lanes); folds are this window's, kept across reloads (`foldStore`).
-// A machine the window doesn't reach keeps what was last heard of it: its lead line muted, "offline"; a project only
-// there, greyed. + is New project; the foot, kept in view, counts the top-level threads outside any project and their
-// unread, and goes to Threads; while this shows, the Threads rail button's dot marks only those (`useCovers`). Pinned,
-// above the projects, lists the pinned threads (the app's pins, Threads' the same, whatever narrows Threads' list; a
-// machine offline's as last heard, muted; none while Show pinned is off), each saying where it is; they stay under their projects too, in their places (a project's threads keep the order they
-// started in), a pin after them. A thread's line pins or unpins from its right-click, a project's row its lead; Pinned
-// folds as a project does. ⌘⇧] and ⌘⇧[ go down and up it as shown: the pinned, then each project's leads and their
-// lanes, then its threads, each once; never a draft, nor a machine offline's, nor what's folded away. ⌃T (the shell's) puts the keyboard
-// on the selected row: ↑ ↓ go along the rows, ⏎ opens, ← → fold (← on a thread's line goes to its heading), Esc or ⌃T
-// back to the prompt. A Lead thread just started and shown is its machine's lead until Lead names it so. Before any
-// project: what one is, New project, and the folders you've used, each to make a project of. The first project made
-// brings the sidebar up. A row's right-click: New lead on ▸ a machine with a folder of it (its lead there, where it has
-// one: on one machine, New lead or Open lead), Edit project (its name and icon), and Project settings… where extensions
-// declared some. Opening a project's lead conversation as New project made it, if it fails, says so in the window.
-// Projects with no threads (on any machine, as last heard: not moving as a machine comes and goes) are idle: a group of
-// their own after the rest, dimmed, still opened (their empty lead conversation) and stepped through as any.
-// A project pins from its row's right-click (Pin project: yours, every window's, `PROJECT_PINS`): the pinned first, in
-// the order pinned, a pin after the name. Focus on project (its right-click, or the `FOCUS` action) narrows this
-// window to it: its row and its pinned threads, a "Focused on" bar above them, ⌘⇧[ ⌘⇧] inside it, and Threads narrowed
-// to its threads too (a `sidebarFilter`); × on the bar, Esc in the sidebar, or the action again, out of it.
-// The spacing is the sidebar's custom properties (styles.css): between projects, a row's padding, the indent, a thread's line.
-import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+// The window's sidebar, the core's own: its projects, Superego's conversation and Settings. You don't think in threads
+// here: a project a row, in a stable order (newest first, or by name: the ··· menu). Its first line is its icon and
+// name; its second, its conversation's title (on several machines, how many: the lines under it name the machines) and
+// the project's word, from its unread and its conversations' boards: needs you, unread, 3 lanes working, Not started
+// (no conversation anywhere), "workbox · offline" (only on machines the window doesn't reach), or, quiet, when it was
+// last active. Each machine with a folder of a project may have a conversation of it (its lead, in the code). A row
+// opens the one you last opened of the project (`recentStore`), else this computer's, with its board beside it; where
+// there's none, an empty conversation (a draft on the conversation's profile, named after the project) whose first
+// message starts it. A project running on several machines (a conversation or a thread on each, not a folder alone)
+// lists a line per machine under it, named after the machine (this computer first); on one, the row is that
+// machine's, its chip after the name where it isn't this computer. A chip is two letters in the machine's colour (two
+// machines' told apart), its name the tooltip. A project made in this window's New project lands in its empty
+// conversation too. Nothing starts one for you. Its lanes sit under its line, a step further in (on one machine, the
+// row is the conversation: a step in, before its other threads), those started on another machine too (`parentAt`) or
+// in a folder of no project or another's, that machine's chip after their titles; every project's other threads under
+// it, a step in, newest first by when they started (so they don't move); a thread another started under that one, a
+// step further. A thread's line has extensions' marks after its title (`thread.badge`) and its right-click their
+// actions (`thread.menu`), Pin and Archive. A project folds by its caret (or ← and →): the row and its word alone, the
+// thread shown kept in sight; so does a thread with others under it; folds are this window's, kept across reloads.
+// A machine the window doesn't reach keeps what was last heard of it, muted, "offline"; a project only there, greyed.
+// The head: "Projects" (or what narrows it, `superego.sidebarFilter`), extensions' buttons (`sidebar.heading`), ⌕ (All
+// threads, ⌘L), ··· (the order, Show pinned) and + (New project). Pinned, above the projects, lists the pinned
+// threads (the app's pins; none while Show pinned is off, or while something narrows the sidebar), each saying where
+// it is. The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
+// project, counted, and their unread), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
+// and up it as shown; ⌘1–⌘9 open the projects in its order. ⌃T (the shell's) puts the keyboard on the selected row: ↑ ↓
+// go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
+// machine's until its profile names it so. Before any project: what one is, New project, and the folders you've used,
+// each to make a project of. A row's right-click: Start on ▸ (or Open on ▸) a machine with a folder of it, Pin
+// project, Focus on project, Edit project, and Project settings… where extensions declared some. Projects with no
+// threads anywhere (as last heard) are idle: a group of their own after the rest, dimmed. Focus on project (its
+// right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
+// bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
+// The spacing is the sidebar's custom properties (styles.css).
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { PROJECT_SETTINGS, statusShape, unread, type Project, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
 import {
-  defineAction, defineUiExtension, Dialog, isPinned, ProjectIcon, ProjectSettingsDialog, SHOW_PINNED, useAllProjects, useAllThreads, useAppSetting, useDispatch, useMachines,
-  useNarrow, useProjects, useSelection, useShell, useValue, type SidebarFilter, type SidebarSteps, type Store,
-} from '@superego/app/ui'
-import { obj, opt, PROJECT_SETTINGS, statusShape, str, unread, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
-import {
-  ArrowRightIcon, Button, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, List, ListItem, machineStyle, Menu,
-  PlusIcon, PushPinIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
+  Button, CaretRightIcon, CommandIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, GearSixIcon, Glyph, IconButton, List, ListItem, machineStyle,
+  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
-import { about, BOARD, BOARD_PANE, FOCUS, LEAD_PROFILE, LIST, PROJECT_PINS } from './shared.ts'
-import { leadDraft, otherLeads } from './draft.ts'
+import { useAppSetting, useValue } from '../client.ts'
+import { useNarrow } from '../media.ts'
+import { useShortcut } from '../keys.ts'
+import { isPinned, SHOW_PINNED } from '../pins.ts'
+import { ProjectIcon } from '../project-icon.tsx'
+import { ProjectSettingsDialog } from '../project-settings.tsx'
+import { Slot } from '../placement.tsx'
+import { useApp, useRegistry } from '../registry.tsx'
+import type { UiApi } from '../extension-api.ts'
+import type { SidebarSteps } from '../projects.ts'
+import {
+  useAllProjects, useAllThreads, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
+} from '../state.tsx'
+import { AuthNotice } from '../AuthNotice.tsx'
+import { ServiceNotice } from '../ServiceNotice.tsx'
+import { BuildNotice } from '../BuildNotice.tsx'
+import { UpdateNotice } from '../UpdateNotice.tsx'
+import { LayoutNotice } from '../layout-text.tsx'
+import { RevokedUiNotice } from '../profile-ui-notice.tsx'
+import { BOARD, BOARD_PANE, conversationOn, LEAD_PROFILE } from './conversation.ts'
+import { leadDraft, machineName, otherLeads } from './draft.ts'
 import {
   ago, focusOn, foldable, footOf, homely, initials, isLane, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
-  under, usedFolders, wordOf, type At, type BoardSays, type Folded, type Line, type Picked, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
+  under, usedFolders, wordOf, type At, type BoardSays, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type Word,
 } from './model.ts'
+import { failure, focusStore, foldStore, OLD_PROJECT_PINS, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
+import { isSuperego, SUPEREGO_AGENT_OPEN } from './superego.ts'
 import './styles.css'
 
-/** The Threads sidebar, which the foot goes to. */
-const THREADS = 'threads.list'
-
 /**
- * The order (the ··· menu), for every window; and the lead last opened in each project (by its id), which its row
- * opens: kept across reloads and shared by this computer's windows, not synced to other devices.
+ * The sidebar's own registrations, the core's: the project focus action; the conversation last opened in each project,
+ * as one is shown from anywhere (a row, ⌘L, a link); New project landing in the project's empty conversation; and a
+ * failure away from the sidebar, said in the window.
  */
-let sortStore: Store<Sort>
-let recentStore: Store<Record<string, Picked>>
-/** The projects folded (by id), and the threads (`threadFold`), as this window was left: kept across reloads, each window its own, as Threads' folds are. */
-let foldStore: Store<string[]>
-/** The project this window's sidebars are focused on (its id), as the window was left: kept across reloads, each window its own. */
-let focusStore: Store<string | null>
-/** What went wrong away from the sidebar (opening a project's lead conversation as New project made it): said in the window. */
-let failure: Store<string | null>
-
-export default defineUiExtension({
-  ...about,
-  setup(superego) {
-    sortStore = superego.store<Sort>('sort', 'created', { persist: true, shared: true })
-    recentStore = superego.store<Record<string, Picked>>('recent', {}, { persist: true, shared: true })
-    foldStore = superego.store<string[]>('folded', [], { persist: true })
-    focusStore = superego.store<string | null>('focus', null, { persist: true })
-    // Changed from a project's right-click, not in Settings.
-    superego.appSettings({
-      id: 'projects-sidebar', title: 'Projects sidebar', order: 63,
-      settings: [{ key: PROJECT_PINS, title: 'Pinned projects', default: [], type: 'ids', hidden: true }],
+export function registerSidebar(core: UiApi) {
+  readSidebarState()
+  core.action(projectFocusAction)
+  // A conversation opened, from here or anywhere: the one its project's row shows and opens next. Any thread at a
+  // project's top level is kept, but the row only opens one its machine names as the project's.
+  core.on('select', ({ selection }) => {
+    const thread = core.window.thread
+    if (!selection || thread?.id !== selection.thread || !thread.project.id || thread.parent || thread.parentAt) return
+    const project = thread.project.id
+    const recent = recentStore.get()
+    if (recent[project]?.machine === selection.machine && recent[project]?.thread === selection.thread) return
+    recentStore.set({ ...recent, [project]: { machine: selection.machine, thread: selection.thread } })
+  })
+  // A project made (or a folder added to one) in this window's New project: its empty conversation there, unless that
+  // machine has one of it already.
+  core.on('project.made', ({ machine, project }) => {
+    const daemon = core.window.machines.find((m) => m.id === machine)?.machine?.id
+    if (daemon && conversationOn(project, daemon)) return
+    const draft = leadDraft(machine, project, otherLeads(project, machine, core.window.machines, core.window.threads))
+    if (!draft) return
+    void core.dispatch('thread.draft', draft).catch((error: unknown) => {
+      console.error(`The sidebar: opening ${project.name}'s conversation failed`, error)
+      failure.set(`Couldn’t open ${project.name}’s conversation: ${error instanceof Error ? error.message : String(error)}`)
     })
-    // Focused on a project, Threads narrows to it too: the one narrowing, whichever sidebar shows.
-    superego.sidebarFilter(useProjectFocus)
-    // Focus on a project (by id; unsaid, the shown thread's), or leave it: focused on that one already, or unsaid while focused.
-    superego.action(defineAction({
-      id: FOCUS, title: 'Focus on project', params: obj({ project: opt(str()) }),
-      when: (c) => Boolean(focusStore.get() || (c.selection && c.threadOf(c.selection)?.project.id)),
-      run: ({ project }, c) => {
-        const shown = c.selection && c.threadOf(c.selection)?.project.id
-        const focused = focusStore.get()
-        const to = project ?? (focused ? undefined : shown)
-        if (!to && !focused) throw new Error('The thread shown isn’t in a project')
-        focusStore.set(!to || to === focused ? null : to)
-        return null
-      },
-    }))
-    failure = superego.store<string | null>('failure', null)
-    superego.view(LIST, {
-      title: 'Projects', icon: FolderSimpleIcon, context: 'window', fits: ['sidebar'], default: 'sidebar',
-      component: ProjectsSidebar, useSteps, useCovers,
-    })
-    // A lead opened, from here or anywhere (Threads, ⌘L, a link): the one its project's row shows and opens next. A
-    // Lead thread its machine doesn't name as the project's lead is kept too, but the row only shows one that is.
-    superego.on('select', ({ selection }) => {
-      const thread = superego.window.thread
-      if (!selection || thread?.id !== selection.thread || !thread.project.id || thread.parent || thread.parentAt || thread.profile?.name !== LEAD_PROFILE) return
-      const project = thread.project.id
-      const recent = recentStore.get()
-      if (recent[project]?.machine === selection.machine && recent[project]?.thread === selection.thread) return
-      recentStore.set({ ...recent, [project]: { machine: selection.machine, thread: selection.thread } })
-    })
-    // The first project made (here or on another machine, in any window): the sidebar comes up.
-    superego.on('project.created', ({ first }) => {
-      if (first) void superego.dispatch('section.show', { id: LIST }).catch((error) => console.error('projects-sidebar: showing the sidebar failed', error))
-    })
-    // A project made (or a folder added to one) in this window's New project: its empty lead conversation there, unless
-    // that machine has a lead of it already.
-    superego.on('project.made', ({ machine, project }) => {
-      const daemon = superego.window.machines.find((m) => m.id === machine)?.machine?.id
-      if (daemon && project.conversations?.[daemon]) return
-      const draft = leadDraft(machine, project, otherLeads(project, machine, superego.window.machines, superego.window.threads))
-      if (!draft) return
-      void superego.dispatch('thread.draft', draft).catch((error: unknown) => {
-        console.error(`projects-sidebar: opening ${project.name}'s lead conversation failed`, error)
-        failure.set(`Couldn’t open ${project.name}’s lead conversation: ${error instanceof Error ? error.message : String(error)}`)
-      })
-    })
-    superego.slot('overlay', Failure)
-  },
-})
+  })
+  core.slot('overlay', Failure)
+}
 
 /** A failure away from the sidebar, said in the window until it's dismissed. */
 function Failure() {
@@ -155,11 +122,13 @@ function useOtherLeads() {
 
 /**
  * The model: `all`, every project's row; `rows` and `pinned`, what shows (focused on a project, its row and its pinned
- * threads: `focusOn`); `focus`, the project focused on, if it's listed.
+ * threads: `focusOn`); `focus`, the project focused on, if it's listed; `steps`, what ⌘⇧[ and ⌘⇧] step through.
  */
-type Model = {
+export type SidebarModel = {
   sources: Source[]; ready: boolean; all: ProjectRow[]; rows: ProjectRow[]; pinned: PinnedAt[]; outside: At[]; folded: Folded; focus?: ProjectRow
-  steps: SidebarSteps; covers: Picked[]
+  steps: SidebarSteps
+  /** While something narrows it: how many of the projects' threads it hides and shows. */
+  narrowed: { hidden: number; shown: number }
 }
 
 /** Whether two records hold the same values, by identity (each machine's list, as the window keeps it). */
@@ -171,15 +140,36 @@ const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 /** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
 let last: {
   machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
-  projectPins: unknown; focus: string | null; model: Model
+  projectPins: unknown; focus: string | null; narrowing: Narrowing | undefined; model: SidebarModel
 } | undefined
 
 /**
- * The sidebar's model, one for every part of it (the list drawn, what ⌘⇧[ and ⌘⇧] step through, the threads it
- * covers): the machines' projects and threads as sources, a machine the window doesn't reach with what it last heard;
- * the rows; the steps; the covers. Worked out once per change, whichever part asks first.
+ * Each machine's threads as the sidebar takes them: while something narrows it (`superego.sidebarFilter`), those it
+ * lets through, the one shown and each project's conversations (a row's head) kept; and how many of the projects'
+ * threads it hides and shows, for its footer.
  */
-function useModel(): Model {
+function narrowed(sources: Source[], narrowing: Narrowing | undefined, selection: { machine: string; thread: string } | undefined): { sources: Source[]; hidden: number; shown: number } {
+  if (!narrowing) return { sources, hidden: 0, shown: 0 }
+  let hidden = 0, shown = 0
+  const list = sources.map((source) => {
+    const daemon = source.machine.machine?.id
+    const heads = new Set((source.projects ?? []).flatMap((p) => { const id = daemon && conversationOn(p, daemon); return id ? [id] : [] }))
+    const threads = source.threads?.filter((thread) => {
+      const kept = heads.has(thread.id) || (selection?.machine === source.machine.id && selection.thread === thread.id) || narrowing.shows(source.machine.id, thread)
+      if (thread.project.id && !heads.has(thread.id)) { if (kept) shown++; else hidden++ }
+      return kept
+    })
+    return { ...source, threads }
+  })
+  return { sources: list, hidden, shown }
+}
+
+/**
+ * The sidebar's model, one for every part of it (the list drawn, what ⌘⇧[ and ⌘⇧] step through, what ⌘1–⌘9 open):
+ * the machines' projects and threads as sources, a machine the window doesn't reach with what it last heard; the rows;
+ * the steps. Worked out once per change, whichever part asks first.
+ */
+export function useSidebarModel(): SidebarModel {
   const machines = useMachines()
   const projects = useAllProjects({ offline: true })
   const threads = useAllThreads()
@@ -187,72 +177,78 @@ function useModel(): Model {
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
-  // The pins (the app's, Threads' the same), as they were pinned, whatever narrows Threads' list: none while Show pinned is off.
+  // The pins (the app's), as they were pinned: none while Show pinned is off, or while something narrows the sidebar.
   const { pins: threadPins } = useProjects()
   const [showPinned] = useAppSetting<boolean>(SHOW_PINNED)
-  const shownPins = showPinned === false ? [] : threadPins
+  const narrowing = useNarrowing()
+  const shownPins = showPinned === false || narrowing ? [] : threadPins
   const pins = shownPins.map((pin) => `${pin.machine}/${pin.thread}`).join(' ')
   const picked = selection ? `${selection.machine}/${selection.thread}` : ''
   // The projects pinned (yours, every window's), first pinned first; and the one this window is focused on.
-  const [projectPins] = useAppSetting<string[]>(PROJECT_PINS)
+  const projectPins = useProjectPins()
   const focus = focusStore.use()
   if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
-    && last.projectPins === projectPins && last.focus === focus) return last.model
-  const sources = machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] }))
-  const { rows: all, outside } = projectRows(sources, selection, sort, recent, Array.isArray(projectPins) ? projectPins : [])
+    && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing) return last.model
+  const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] })), narrowing, selection)
+  const { rows: all, outside } = projectRows(sources, selection, sort, recent, projectPins)
   const folded: Folded = new Set(folds)
   const { rows, pinned: pinnedAt } = focusOn(all, pinnedRows(sources, all, shownPins), focus)
   const focused = all.find((row) => row.id === focus)
-  const model: Model = {
+  const model: SidebarModel = {
     sources, ready: projects.local !== undefined, all, rows, pinned: pinnedAt, outside, folded, ...(focused ? { focus: focused } : {}),
-    steps: sidebarSteps(rows, selection, folded, pinnedAt),
-    covers: rows.flatMap((row) => row.threads.map(({ machine, thread }) => ({ machine, thread: thread.id }))),
+    steps: sidebarSteps(rows, selection, folded, pinnedAt), narrowed: { hidden, shown },
   }
-  last = { machines, projects, threads, selection: picked, sort, recent, folds, pins, projectPins, focus, model }
+  last = { machines, projects, threads, selection: picked, sort, recent, folds, pins, projectPins, focus, narrowing, model }
   return model
 }
 
-/** What ⌘⇧[ and ⌘⇧] step through while this is the window's sidebar: the pinned, then each project's leads and threads (focused, its own). */
-const useSteps = (): SidebarSteps => useModel().steps
-
-/** The threads whose unread this marks itself, while it shows: every project's shown (its row's word), not those outside nor another's while focused. */
-const useCovers = () => useModel().covers
-
-/** Focus this window's sidebars on a project (by id), or leave it (null). */
-const setFocus = (project: string | null) => focusStore.set(project)
+const NO_PINS: string[] = []
 
 /**
- * The narrowing while this window is focused on a project (`superego.sidebarFilter`): Threads shows only that project's
- * threads, its heading the project's name (the sidebar's is narrow: "Focused on" would wrap), and at its end how many it hides and a way out. It lets a focus on a project that's
- * gone (deleted, on every machine heard) go.
+ * The projects pinned (yours, every window's), first pinned first. What the Projects sidebar kept (`OLD_PROJECT_PINS`)
+ * is copied once, the first time they're read with none pinned here yet.
  */
-function useProjectFocus(): SidebarFilter | undefined {
-  const focus = focusStore.use()
-  const projects = useAllProjects()
-  const machines = useMachines()
-  const known = Object.values(projects).flatMap((list) => list ?? [])
-  const name = known.find((p) => p.id === focus)?.name
-  const heard = machines.filter((m) => m.state === 'connected').every((m) => projects[m.id] !== undefined)
-  useEffect(() => { if (focus && heard && !name) setFocus(null) }, [focus, heard, name])
-  return useMemo(() => focus ? { title: name ?? 'A project', shows: (thread) => thread.project.id === focus, footer: FocusFooter } : undefined, [focus, name])
+function useProjectPins(): string[] {
+  const [pins, setPins] = useAppSetting<string[]>(PROJECT_PINS)
+  const [old, setOld] = useAppSetting<string[]>(OLD_PROJECT_PINS)
+  const copying = Array.isArray(old) && old.length > 0 && Array.isArray(pins) && pins.length === 0
+  useEffect(() => {
+    if (!copying) return
+    void setPins(old).then(() => setOld([])).catch((error: unknown) => console.error('The sidebar: copying the pinned projects failed', error))
+  }, [copying])
+  return Array.isArray(pins) ? pins : NO_PINS
 }
 
-/** The end of Threads' list while focused on a project: how many threads it hides, and a way back to all of them. */
-function FocusFooter({ hidden }: { hidden: number; shown: number }) {
-  return (
-    <button type="button" className="psb-focus-foot" onClick={() => setFocus(null)}>
-      {hidden > 0 ? `${hidden} hidden · ` : ''}Show all projects
-    </button>
-  )
+/**
+ * Open a project as its row does: the conversation last opened of it (`ProjectRow.lead`), its board beside it; else
+ * its empty conversation where it runs (on several machines, the first the window reaches).
+ */
+export function useOpenProject() {
+  const { select } = useSelection()
+  const { draftThread } = useShell()
+  const dispatch = useRegistry().router.dispatch
+  const otherLeadsOf = useOtherLeads()
+  return async (row: ProjectRow, on?: Seat) => {
+    const lead = on ? on.lead : row.lead
+    if (lead) {
+      select({ machine: lead.machine, thread: lead.thread.id })
+      const online = row.machines.find((m) => m.id === lead.machine)?.online
+      if (online && lead.thread.profile?.name === LEAD_PROFILE && !lead.thread.panes?.some((p) => p.kind === BOARD_PANE)) {
+        await dispatch('pane.open', { thread: lead.thread.id, kind: BOARD_PANE }, { machine: lead.machine, source: 'sidebar' })
+      }
+      return
+    }
+    const seat = on ?? (several(row) ? row.machines.find((m) => m.online) : seatOf(row)?.online ? seatOf(row) : undefined)
+    if (!seat) throw new Error(`${row.name} isn't on a machine this window reaches now`)
+    const draft = leadDraft(seat.id, { name: row.name, paths: [seat.path], ...(seat.conversationProfile ? { conversationProfile: seat.conversationProfile } : {}) }, otherLeadsOf(row.id, seat.id))
+    if (!draft) throw new Error(`${row.name} has no folder on ${seat.label}`)
+    draftThread(draft)
+  }
 }
 
-/** Fold projects (by id) or threads (`threadFold`), or unfold them. */
-const setFold = (ids: readonly string[], on: boolean) => foldStore.set(on
-  ? [...foldStore.get(), ...ids.filter((id) => !foldStore.get().includes(id))]
-  : foldStore.get().filter((id) => !ids.includes(id)))
-
-function ProjectsSidebar() {
-  const { sources, ready, all, rows, pinned, outside, folded, focus } = useModel()
+/** The sidebar. `onCommands`: on a phone, ⌘ at the Settings row's end opens Commands (there's no ⌘K to press). */
+export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands?: () => void }) {
+  const { sources, ready, all, rows, pinned, outside, folded, focus } = model
   const focusing = focusStore.use()
   // A fold of a project no longer listed (deleted), or a thread (archived), goes, once every machine has said what it has.
   const heard = ready && sources.every((s) => s.projects !== undefined && s.threads !== undefined)
@@ -265,19 +261,21 @@ function ProjectsSidebar() {
   const sort = sortStore.use()
   const [problem, setProblem] = useState<string>()
   const failed = (doing: string) => (error: unknown) => {
-    console.error(`projects-sidebar: ${doing}`, error)
+    console.error(`The sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
   }
-  // On a phone, in the drawer: its own sizes (styles.css), as Threads has there.
+  // On a phone, in the drawer: its own sizes (styles.css).
   const narrow = useNarrow()
+  const narrowing = useNarrowing()
   return (
     // Esc, focused on a project: out of it first (the shell's Esc, back to the prompt, the next one).
-    <div className={`psb ${narrow ? 'is-narrow' : ''}`} data-focus-scope onKeyDown={(event) => {
+    <div className={`psb ${narrow ? 'is-narrow' : ''} ${ready ? 'is-ready' : ''}`} data-focus-scope onKeyDown={(event) => {
       if (event.key !== 'Escape' || !focusing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       event.preventDefault()
       setFocus(null)
     }}>
-      <Head sort={sort} onSort={(next) => sortStore.set(next)} onProblem={setProblem} />
+      <Head sort={sort} onSort={(next) => sortStore.set(next)} onProblem={setProblem} title={narrowing?.by.find((n) => n.title)?.title} />
+      <div className="psb__body">
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
       {focusing && <FocusBar row={focus} />}
       {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={all} folded={folded.has(PINNED)} />}
@@ -295,9 +293,21 @@ function ProjectsSidebar() {
           )}
         </div>
       )}
-      {!focusing && <Foot outside={outside} />}
+      {narrowing && <Narrowed narrowing={narrowing} counts={model.narrowed} />}
+      </div>
+      <Foot outside={outside} onCommands={onCommands} />
     </div>
   )
+}
+
+/**
+ * At the end of the projects while something narrows them: its own word (`SidebarFilter.footer`), else, while it hides
+ * any, how many.
+ */
+function Narrowed({ narrowing, counts }: { narrowing: Narrowing; counts: { hidden: number; shown: number } }) {
+  const Footer = narrowing.by.find((n) => n.footer)?.footer
+  if (Footer) return <div className="psb__narrowed"><Footer hidden={counts.hidden} shown={counts.shown} /></div>
+  return counts.hidden > 0 ? <div className="psb__narrowed psb__narrowed--count">{counts.hidden} hidden</div> : null
 }
 
 /**
@@ -314,15 +324,22 @@ function FocusBar({ row }: { row: ProjectRow | undefined }) {
   )
 }
 
-/** "Projects", the ··· menu (the order, Show pinned) and + (New project). */
-function Head({ sort, onSort, onProblem }: { sort: Sort; onSort(sort: Sort): void; onProblem(problem: string): void }) {
+/** "Projects" (or what narrows it), extensions' buttons, ⌕ (All threads), the ··· menu (the order, Show pinned) and + (New project). */
+function Head({ sort, onSort, onProblem, title }: { sort: Sort; onSort(sort: Sort): void; onProblem(problem: string): void; title?: string | undefined }) {
   const { newProject } = useShell()
+  const dispatch = useRegistry().router.dispatch
+  const findKeys = useShortcut('app.navigator')
   // Show pinned: the app's setting, as Threads' menu has it (the same, both ways).
   const [showPinned, setShowPinned] = useAppSetting<boolean>(SHOW_PINNED)
   return (
     <div className="psb__head">
-      <span>Projects</span>
+      <span className="psb__title">{title ?? 'Projects'}</span>
       <span className="psb__actions">
+        <Slot name="sidebar.heading" props={{}} />
+        <IconButton label="All threads" keys={findKeys} className="psb__find"
+          onClick={() => void dispatch('app.navigator', {}, { source: 'sidebar' }).catch((error: unknown) => onProblem(`Couldn’t open All threads: ${error instanceof Error ? error.message : String(error)}`))}>
+          <MagnifyingGlassIcon size={14} aria-hidden />
+        </IconButton>
         <Menu.Root>
           <Menu.Trigger render={<IconButton label="Projects options" />}><DotsThreeIcon size={16} weight="bold" aria-hidden /></Menu.Trigger>
           <Menu.Popup>
@@ -335,7 +352,7 @@ function Head({ sort, onSort, onProblem }: { sort: Sort; onSort(sort: Sort): voi
             </Menu.Group>
             <Menu.Separator />
             <Menu.CheckboxItem checked={showPinned !== false} onCheckedChange={(checked) => void setShowPinned(checked).catch((error: unknown) => {
-              console.error('projects-sidebar: turning Show pinned', checked ? 'on' : 'off', 'failed', error)
+              console.error('The sidebar: turning Show pinned', checked ? 'on' : 'off', 'failed', error)
               onProblem(`Couldn’t ${checked ? 'show' : 'hide'} the pinned: ${error instanceof Error ? error.message : String(error)}`)
             })}>Show pinned</Menu.CheckboxItem>
           </Menu.Popup>
@@ -385,7 +402,7 @@ function LeadBoard({ lead, onBoard }: { lead: At; onBoard(board: BoardSays | nul
 const SHAPE: Partial<Record<Tone, GlyphShape>> = { blocked: 'question', working: 'working', done: 'done' }
 
 /** The shapes an other thread's row marks before its title, as the Threads list does: those that want a look, and working. */
-const MARKED = new Set(['working', 'done', 'question', 'permission', 'error'])
+const MARKED = new Set(['working', 'done', 'question', 'permission', 'signin', 'error'])
 
 /**
  * What a thread's line marks before its title (`MARKED`), in a column every line keeps, marked or not (a lead's too),
@@ -421,13 +438,12 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
  */
 function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowProps & { word: Word; boards: Boards }) {
   const { selection, select, draft: drafted } = useSelection()
-  const { draftThread } = useShell()
   const narrow = useNarrow()
-  const dispatch = useDispatch()
+  const openProject = useOpenProject()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
   const otherLeadsOf = useOtherLeads()
-  const draftOn = (seat: Seat) => leadDraft(seat.id, { name: given.name, paths: [seat.path] }, otherLeadsOf(given.id, seat.id))
-  // Its lead conversation on one of its machines shown, not started yet: the project is open, its row selected.
+  const draftOn = (seat: Seat) => leadDraft(seat.id, { name: given.name, paths: [seat.path], ...(seat.conversationProfile ? { conversationProfile: seat.conversationProfile } : {}) }, otherLeadsOf(given.id, seat.id))
+  // Its conversation on one of its machines shown, not started yet: the project is open, its row selected.
   const drafting = given.machines.find((seat) => {
     const draft = draftOn(seat)
     return Boolean(draft && drafted && drafted.machine === draft.machine && drafted.cwd === draft.cwd && drafted.profile === draft.profile)
@@ -437,26 +453,6 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
   const lead = row.lead
   const seat = seatOf(row)
   const machineOf = (machine: string) => row.machines.find((m) => m.id === machine)
-  // Where there's no lead: the empty lead conversation where the row runs (on several, the first machine the window reaches).
-  const home = lines ? row.machines.find((m) => m.online) : seat?.online ? seat : undefined
-  const openLead = async (at: At) => {
-    select({ machine: at.machine, thread: at.thread.id })
-    if (machineOf(at.machine)?.online && at.thread.profile?.name === LEAD_PROFILE && !at.thread.panes?.some((p) => p.kind === BOARD_PANE)) {
-      await dispatch('pane.open', { thread: at.thread.id, kind: BOARD_PANE }, { machine: at.machine, source: 'projects-sidebar' })
-    }
-  }
-  const open = async () => {
-    if (lead) return openLead(lead)
-    const draft = home && draftOn(home)
-    if (draft) draftThread(draft)
-  }
-  // New lead on a machine (the row's menu): its lead there, if it has one; else its empty lead conversation there.
-  const leadOn = async (seat: Seat) => {
-    if (seat.lead) return openLead(seat.lead)
-    const draft = draftOn(seat)
-    if (!draft) throw new Error(`${row.name} has no folder on ${seat.label}`)
-    draftThread(draft)
-  }
   const shown = under(row, folds, selection)
   const canFold = foldable(row)
   // ← and → on the row: fold it, unfold it.
@@ -468,12 +464,12 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
   return (
     <section className={`psb-project ${folded ? 'is-folded' : ''} ${row.open ? 'is-open' : ''}`} data-of={row.id}>
       <List>
-        <RowMenu row={row} failed={failed} onLead={(seat) => void leadOn(seat).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))}>
+        <RowMenu row={row} failed={failed} onLead={(seat) => void openProject(row, seat).catch(failed(`Opening ${row.name} on ${seat.label}`))}>
           <ListItem data-project={row.id} className={`psb-row ${row.open ? 'is-open' : ''} ${row.offline ? 'is-stale' : ''} ${folded ? 'is-folded' : ''}`}
             selected={Boolean(drafting) || (!lines && Boolean(lead && lit(lead)))}
             {...(canFold ? { 'aria-expanded': !folded } : {})} onKeyDown={foldKeys}
             leading={<ProjectIcon machine={(row.machines.find((m) => m.online) ?? row.machines[0])?.id ?? 'local'} project={row} size={narrow ? 22 : 16} />}
-            onClick={() => void open().catch(failed(`Opening ${row.name}`))}>
+            onClick={() => void openProject(row).catch(failed(`Opening ${row.name}`))}>
             <span className="psb-row__name">
               <span className="psb-row__title">{row.name}</span>
               {row.pinned && <PushPinIcon className="psb-pin" size={10} weight="fill" aria-label="Pinned project" />}
@@ -497,17 +493,21 @@ function ProjectLines({ row: given, folds, folded, word, boards, failed }: RowPr
         {shown.map((line) => {
           // A machine whose projects aren't heard yet has no seat: its thread's line is drawn without one.
           const seat = machineOf(line.at.machine)
-          // On one machine the row names it; a lane its lead started on another says where it runs.
+          // On one machine the row names it; a lane its lead started on another says where it runs. The project's
+          // other threads, after its lanes, under a faint word of their own.
+          const after = line.at === row.others[0] && shown[0]?.at !== line.at
           return (
-            <ThreadMenu key={keyOf(line.at)} at={line.at} failed={failed}>
-              {line.lead && seat
-                ? <LeadLine project={row.id} seat={seat} line={line} board={boards[keyOf(line.at)]} selected={lit(line.at)}
-                    onOpen={() => void openLead(line.at).catch(failed(`Opening ${row.name}'s lead on ${seat.label}`))} />
-                : <ThreadLine line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
-                    lane={isLane(line.at, row.leads)}
-                    after={!lines && line.at === row.others[0] && shown[0]?.at !== line.at}
-                    onOpen={() => select({ machine: line.at.machine, thread: line.at.thread.id })} />}
-            </ThreadMenu>
+            <Fragment key={keyOf(line.at)}>
+              {after && <li className="psb-label" role="presentation">Threads</li>}
+              <ThreadMenu at={line.at} failed={failed}>
+                {line.lead && seat
+                  ? <LeadLine project={row.id} seat={seat} line={line} board={boards[keyOf(line.at)]} selected={lit(line.at)}
+                      onOpen={() => void openProject(row, seat).catch(failed(`Opening ${row.name} on ${seat.label}`))} />
+                  : <ThreadLine line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
+                      lane={isLane(line.at, row.leads)} after={after}
+                      onOpen={() => select({ machine: line.at.machine, thread: line.at.thread.id })} />}
+              </ThreadMenu>
+            </Fragment>
           )
         })}
       </List>
@@ -521,7 +521,10 @@ const placed = (line: Line) => ({
   ...(line.fold ? { 'aria-expanded': !line.folded } : {}),
 })
 
-/** A machine's lead, a line of its project's on several: its title, its machine and its word; offline, muted. Its lanes under it fold by its caret. */
+/**
+ * A machine's conversation, a line of its project's on several: named after its machine ("This computer", "workbox"),
+ * its chip and its word; offline, muted. Its lanes under it fold by its caret.
+ */
 function LeadLine({ project, seat, line, board, selected, onOpen }: { project: string; seat: Seat; line: Line; board: BoardSays | null | undefined; selected: boolean; onOpen(): void }) {
   const { selection } = useSelection()
   const lead = line.at
@@ -530,8 +533,8 @@ function LeadLine({ project, seat, line, board, selected, onOpen }: { project: s
     <ListItem data-of={project} data-machine={seat.id} leading={<Mark />} className={`psb-other psb-lead ${seat.online ? '' : 'is-stale'} ${line.folded ? 'is-folded' : ''}`} selected={selected} onClick={onOpen}
       onKeyDown={(event) => lineKeys(event, line)} {...placed(line)}
       trailing={seat.online ? <Said word={word} at={lead.thread.activeAt} short /> : <span className="psb-word psb-word--none">offline</span>}>
-      <span className="psb-other__name">
-        <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{lead.thread.title}</span>
+      <span className="psb-other__name" title={lead.thread.title}>
+        <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{seat.label}</span>
         <PinMark at={lead} />
         <Chip seat={seat} />
       </span>
@@ -541,11 +544,11 @@ function LeadLine({ project, seat, line, board, selected, onOpen }: { project: s
 }
 
 /**
- * A thread's line under its project: a lead's lane, another thread, or one either started, a step in for each it's
- * under. Marked before its title as the Threads list marks a row (working, or what wants a look), its title semibold
- * while unread; its machine's chip on a project on several (on one, the row names it, but for a lane its lead started on
+ * A thread's line under its project: a lane, another thread, or one either started, a step in for each it's under.
+ * Marked before its title (working, or what wants a look), its title semibold while unread, extensions' marks after it
+ * (`thread.badge`); its machine's chip on a project on several (on one, the row names it, but for a lane started on
  * another machine). Muted on a machine offline.
- * `after`: the first of a project's other threads after its lead's lanes, on one machine, set apart from them.
+ * `after`: the first of a project's other threads after its lanes, set apart from them.
  */
 function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean; onOpen(): void }) {
   const { thread } = line.at
@@ -560,6 +563,7 @@ function ThreadLine({ line, seat, chip, lane, after, selected, onOpen }: { line:
       <span className="psb-other__name">
         <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
         <PinMark at={line.at} />
+        {machine && <Slot name="thread.badge" props={{ machine, thread }} />}
         {chip && <Chip seat={named} />}
       </span>
       <LineCaret line={line} />
@@ -580,12 +584,12 @@ function LineCaret({ line }: { line: Line }) {
 }
 
 /**
- * A row's right-click (a long press): New lead on ▸, each machine with a folder of the project (as a draft's machine chip
- * lists them), in its colour, those out of reach not to be picked; one that has a lead says so, and opens it (`onLead`).
- * On one machine, the one item: New lead, or Open lead. Then Pin project (or Unpin: yours, every window's, `PROJECT_PINS`), Focus on project
- * (or Show all projects: this window's); on one machine, the row is its lead: Pin lead (or Unpin), as its line's would on
- * several. Then Edit project (its name and icon) and, where extensions declared some, Project settings…, on its first
- * machine the window reaches (this computer, if it's here); machines keep the project in step from there.
+ * A row's right-click (a long press): Open on ▸ the machines with a conversation of the project, Start on ▸ those with a
+ * folder of it and none yet, each in its colour, those out of reach not to be picked (`onLead`). On one machine, the
+ * one item: Open conversation, or Start conversation. Then Pin project (or Unpin: yours, every window's,
+ * `PROJECT_PINS`), Focus on project (or Show all projects: this window's). Then Edit project (its name and icon) and,
+ * where extensions declared some, Project settings…, on its first machine the window reaches (this computer, if it's
+ * here); machines keep the project in step from there.
  */
 function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; onLead(seat: Seat): void; children: ReactNode }) {
   const { editProject } = useShell()
@@ -594,8 +598,6 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
   const declared = useValue<ProjectSettingInfo[]>(machine, PROJECT_SETTINGS)
   const [settings, setSettings] = useState(false)
-  const lead = several(row) ? undefined : row.lead
-  const pin = usePin(lead, failed)
   const focused = focusStore.use() === row.id
   const [projectPins, setProjectPins] = useAppSetting<string[]>(PROJECT_PINS)
   const togglePin = () => {
@@ -608,11 +610,10 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="psb-row-menu">
-          <NewLead seats={row.machines} onLead={onLead} />
+          <Conversations seats={row.machines} onLead={onLead} />
           {row.machines.length > 0 && <Menu.Separator />}
           <Menu.Item onClick={togglePin}>{row.pinned ? 'Unpin project' : 'Pin project'}</Menu.Item>
           <Menu.Item onClick={() => setFocus(focused ? null : row.id)}>{focused ? 'Show all projects' : 'Focus on project'}</Menu.Item>
-          {lead && <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin lead' : 'Pin lead'}</Menu.Item>}
           {home && <Menu.Separator />}
           {home && <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>}
           {home && Array.isArray(declared) && declared.length > 0 && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
@@ -623,49 +624,56 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
   )
 }
 
-/** The row menu's New lead: on several machines a submenu of them (`RowMenu`); on one, its item alone. */
-function NewLead({ seats, onLead }: { seats: readonly Seat[]; onLead(seat: Seat): void }) {
+/** The row menu's conversations: on several machines, Open on ▸ and Start on ▸ (`RowMenu`); on one, its item alone. */
+function Conversations({ seats, onLead }: { seats: readonly Seat[]; onLead(seat: Seat): void }) {
   const [only] = seats
   if (!only) return null
   if (seats.length === 1) {
-    return <Menu.Item disabled={!only.online} hint={only.online ? undefined : 'offline'} onClick={() => onLead(only)}>{only.lead ? 'Open lead' : 'New lead'}</Menu.Item>
+    return <Menu.Item disabled={!only.online} hint={only.online ? undefined : 'offline'} onClick={() => onLead(only)}>{only.lead ? 'Open conversation' : 'Start conversation'}</Menu.Item>
   }
-  return (
+  const menu = (label: string, list: readonly Seat[]) => list.length > 0 && (
     <Menu.SubmenuRoot>
-      <Menu.SubmenuTrigger>New lead on</Menu.SubmenuTrigger>
+      <Menu.SubmenuTrigger>{label}</Menu.SubmenuTrigger>
       <Menu.SubmenuPopup className="psb-lead-menu">
-        {seats.map((seat) => (
-          <Menu.Item key={seat.id} data-machine={seat.id} disabled={!seat.online} onClick={() => onLead(seat)}
-            hint={!seat.online ? 'offline' : seat.lead ? <>has a lead<span className="superego-menu__check" aria-hidden>✓</span></> : undefined}>
+        {list.map((seat) => (
+          <Menu.Item key={seat.id} data-machine={seat.id} disabled={!seat.online} onClick={() => onLead(seat)} hint={seat.online ? undefined : 'offline'}>
             <span className="psb-dot" style={machineStyle(seat.colour)} aria-hidden />{seat.label}
           </Menu.Item>
         ))}
       </Menu.SubmenuPopup>
     </Menu.SubmenuRoot>
   )
+  return <>{menu('Open on', seats.filter((seat) => seat.lead))}{menu('Start on', seats.filter((seat) => !seat.lead))}</>
 }
 
 /** Whether a thread is pinned (the app's pins, the same as Threads'), and the way to pin or unpin it. */
 function usePin(at: At | undefined, failed: (doing: string) => (error: unknown) => void) {
   const { pins } = useProjects()
-  const dispatch = useDispatch()
+  const dispatch = useRegistry().router.dispatch
   const pick = at && { machine: at.machine, thread: at.thread.id }
   const on = Boolean(pick && isPinned(pins, pick))
   const toggle = () => {
     if (!pick) return
-    void dispatch(on ? 'thread.unpin' : 'thread.pin', pick, { source: 'projects-sidebar' }).catch(failed(`${on ? 'Unpinning' : 'Pinning'} ${at.thread.title}`))
+    void dispatch(on ? 'thread.unpin' : 'thread.pin', pick, { source: 'sidebar' }).catch(failed(`${on ? 'Unpinning' : 'Pinning'} ${at.thread.title}`))
   }
   return { on, toggle }
 }
 
-/** A thread line's right-click (a long press): Pin, or Unpin. */
+/** A thread line's right-click (a long press): Pin (or Unpin), what extensions add (`thread.menu`), and Archive. */
 function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
   const pin = usePin(at, failed)
+  const machine = useMachines().find((m) => m.id === at.machine)
+  const dispatch = useRegistry().router.dispatch
+  const archiveKeys = useShortcut('thread.archive', at.machine)
+  const archive = () => void dispatch('thread.archive', { thread: at.thread.id }, { machine: at.machine, source: 'sidebar' }).catch(failed(`Archiving ${at.thread.title}`))
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
       <ContextMenu.Popup className="psb-thread-menu">
         <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin' : 'Pin'}</Menu.Item>
+        {machine && <Slot name="thread.menu" props={{ machine, thread: at.thread }} />}
+        <Menu.Separator />
+        <Menu.Item onClick={archive} hint={archiveKeys}>Archive</Menu.Item>
       </ContextMenu.Popup>
     </ContextMenu.Root>
   )
@@ -762,7 +770,7 @@ function Empty({ sources }: { sources: readonly Source[] }) {
   const make = (at?: { machine: string; path: string }) => newProject(at)
   return (
     <div className="psb-empty">
-      <p>A project is a folder with a lead: you say what you want, it runs the threads.</p>
+      <p>A project is a folder you talk to: you say what you want, it runs the threads.</p>
       <Button className="psb-empty__new" onClick={() => make()}><PlusIcon size={13} aria-hidden /> New project…</Button>
       {folders.length > 0 && (
         <>
@@ -783,24 +791,60 @@ function Empty({ sources }: { sources: readonly Source[] }) {
 }
 
 /**
- * The foot, kept in view: the top-level threads outside any project and how many of them are unread, marked as the
- * most pressing one is; and a way to them (Threads).
+ * The foot, kept in sight: the notices; Superego's row (its conversation; its threads outside any project, counted, and
+ * how many of those are unread, marked as the most pressing one is); Settings (on a phone, ⌘ at its end for Commands).
  */
-function Foot({ outside }: { outside: readonly At[] }) {
-  const { showSection } = useShell()
-  const { selection } = useSelection()
+function Foot({ outside, onCommands }: { outside: readonly At[]; onCommands?: (() => void) | undefined }) {
+  const app = useApp()
+  const { openSettings } = useShell()
+  const settings = useSettingsDialog()
+  const { selection, thread } = useSelection()
+  const dispatch = useRegistry().router.dispatch
+  const superegoKeys = useShortcut('superego.open')
+  const settingsKeys = useShortcut('app.settings')
+  const commandsKeys = useShortcut('app.palette')
+  const [problem, setProblem] = useState<string>()
   const { count, unread, shape } = footOf(outside, selection)
-  if (!count) return null
+  const open = () => {
+    setProblem(undefined)
+    void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch((error: unknown) => {
+      console.error(`The sidebar: opening ${app.name} failed`, error)
+      setProblem(`Couldn’t open ${app.name}: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
   return (
     <div className="psb-foot">
-      <button type="button" className="psb-foot__button" title={outsideWords(count)} onClick={() => showSection(THREADS)}>
-        <ChatsIcon size={14} aria-hidden />
-        <span className="psb-foot__text">
-          <span className="psb-foot__count">{outsideWords(count)}</span>
-          {shape && <span className={`psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
-        </span>
-        <ArrowRightIcon className="psb-foot__arrow" size={12} aria-hidden />
-      </button>
+      <div className="psb-foot__notices"><AuthNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
+      {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
+      <List className="psb-foot__rows">
+        <ListItem className="psb-row psb-superego" selected={!settings.open && isSuperego(thread)} onClick={open}
+          title={superegoKeys ? `${app.name} (${superegoKeys})` : app.name} leading={<SuperegoMark />}>
+          <span className="psb-row__name"><span className="psb-row__title">{app.name}</span></span>
+          <span className="psb-row__line">
+            <span className="psb-row__work">{outsideWords(count)}</span>
+            {shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
+          </span>
+        </ListItem>
+        <ListItem className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}
+          leading={<GearSixIcon size={15} aria-hidden />}
+          trailing={onCommands && (
+            <IconButton label="Commands" keys={commandsKeys} className="psb-commands" onClick={(event) => { event.stopPropagation(); onCommands() }}>
+              <CommandIcon size={15} aria-hidden />
+            </IconButton>
+          )}>
+          Settings
+        </ListItem>
+      </List>
     </div>
+  )
+}
+
+/** Superego's mark: the halo over the head (app/resources/superego.svg), in the text's colour. */
+function SuperegoMark() {
+  return (
+    <svg className="psb-superego__mark" viewBox="27.45 19.6 51.1 58.4" width="15" height="15" aria-hidden>
+      <path transform="rotate(-14 53 31)" fill="currentColor" fillRule="evenodd" d="M28.5 31 a24.5 9.5 0 1 0 49.0 0 a24.5 9.5 0 1 0 -49.0 0 Z M33.5 31 a19.5 4.5 0 1 0 39.0 0 a19.5 4.5 0 1 0 -39.0 0 Z" />
+      <circle cx="50" cy="62" r="16" fill="currentColor" />
+    </svg>
   )
 }

@@ -35,18 +35,37 @@ if (windowId && address?.has('seed')) {
 /**
  * State no longer kept, dropped from every window's as one loads: `pane.widths`, the columns' shares of the row that
  * 0.1.10 kept per window (their widths are factors of the window's width now, see panes.tsx); the thread selected, the
- * space open and the sidebar shown, each on its own (one `sections` now, see sections.ts).
+ * space open and the sidebar shown, each on its own (kept as `sections` after); the rail's sections, its spaces docked,
+ * titled and their threads shown (one sidebar now: what the window shows is `shown`, taken from `sections` once).
  */
-const RETIRED = ['pane.widths', 'selection', 'selection.listed', 'space.open', 'sidebar.view']
+const RETIRED = ['pane.widths', 'selection', 'selection.listed', 'space.open', 'sidebar.view', 'sections', 'space.docked', 'space.agent', 'space.titles']
 if (typeof localStorage !== 'undefined') {
   const retired: string[] = []
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
     if (!key?.startsWith(PREFIX)) continue
     const own = key.startsWith(`${PREFIX}window.`) ? key.slice(`${PREFIX}window.`.length).split('.').slice(1).join('.') : key.slice(PREFIX.length)
+    if (own === 'sections') shownFromSections(key)
     if (RETIRED.includes(own)) retired.push(key)
   }
   for (const key of retired) localStorage.removeItem(key)
+}
+
+/**
+ * A window's thread or draft shown as its rail's sections kept it (`sections`, under `key`): kept as what it shows
+ * (`shown`), if it doesn't say already. A space shown is dropped: spaces are gone.
+ */
+function shownFromSections(key: string) {
+  const shownKey = `${key.slice(0, -'sections'.length)}shown`
+  try {
+    if (localStorage.getItem(shownKey) !== null) return
+    const sections = JSON.parse(localStorage.getItem(key) ?? 'null') as { at?: string; held?: Record<string, unknown> } | null
+    const held = sections?.held?.[sections.at ?? Object.keys(sections.held ?? {})[0] ?? ''] as Record<string, unknown> | undefined
+    if (held && ('thread' in held || 'draft' in held)) localStorage.setItem(shownKey, JSON.stringify(held))
+  } catch (error) {
+    // A window's state that doesn't read is left: it opens on nothing, as a new one does.
+    console.warn('The window shown before the one sidebar didn\'t read', error)
+  }
 }
 
 /** This window's own state, for a new window to start as a copy of it. */

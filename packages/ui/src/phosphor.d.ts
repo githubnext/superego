@@ -73,6 +73,7 @@ declare module '@phosphor-icons/react/dist/csr/GitDiff' { export const GitDiffIc
 declare module '@phosphor-icons/react/dist/csr/FileText' { export const FileTextIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/FolderSimple' { export const FolderSimpleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/GearSix' { export const GearSixIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/SidebarSimple' { export const SidebarSimpleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/GitBranch' { export const GitBranchIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ArrowsOutLineHorizontal' { export const ArrowsOutLineHorizontalIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/DeviceMobile' { export const DeviceMobileIcon: import('@phosphor-icons/react').Icon }

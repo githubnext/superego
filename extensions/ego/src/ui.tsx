@@ -1,5 +1,5 @@
-// ego, UI half: Ego's button (`ego.button`: at the top of the rail, and at the foot of a phone's drawer) and "Ask Ego"
-// in ⌘K, which open its thread on the machine last chosen (this computer to start with; made the first time); and in
+// ego, UI half: "Ask Ego" (`ego.open`: ⌘K, and the sidebar's Superego row at its foot, ⌘0), which opens its thread on
+// the machine last chosen (this computer to start with; made the first time); and in
 // its thread's title bar, Clear instead of archiving and, where more than one machine has an Ego, which one's this is,
 // to switch to another's. Its thread is a hidden one: the window shows it while it's selected, as any. A message an
 // outside agent sent it shows a chip saying so. On first-run setup, a word on what to ask it for, and where it is.
@@ -7,8 +7,8 @@
 // it; once you're talking, a strip of chips does, each opening its rows. A row's button (Fix, Commit…) puts the ask in
 // its composer. The composer asks Ego, or starts a thread of its own (New thread, or ⌘⏎ while Ego isn't busy).
 import {
-  Chip, defineAction, defineUiExtension, factsOf, has, HomeBriefing, mentionRef, RailButton, useApp, useComposer, useComposerClaim, useDispatch, useMachines, useNarrow, useRailShortcut,
-  useSelection, useStartThread, type HomeAsk, type SlotProps, type Store, type ViewProps,
+  Chip, defineAction, defineUiExtension, factsOf, has, HomeBriefing, mentionRef, useApp, useComposer, useComposerClaim, useDispatch, useMachines,
+  useStartThread, type HomeAsk, type SlotProps, type Store, type ViewProps,
 } from '@superego/app/ui'
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import { agentName, type ThreadInfo } from '@superego/protocol'
@@ -33,14 +33,8 @@ export default defineUiExtension({
   ...about,
   setup(superego) {
     const chosen = superego.store<string>('machine', 'local', { persist: true })
-    // Whether first-run setup shows its word on Ego: meanwhile the button in the rail breathes, to be found.
+    // Whether first-run setup shows its word on Ego.
     const welcoming = superego.store<boolean>('welcoming', false)
-    // A button, not a sidebar: it shows its thread alone, no sidebar, the Threads section keeping what it showed. First
-    // in the rail, its tab ⌘1.
-    superego.view('ego.button', {
-      title: `Ask ${agentName(superego.app)}`, icon: CircleIcon, context: 'window', fits: ['rail', 'drawer'], default: 'rail', narrow: 'drawer', order: 10, action: OPEN,
-      component: (props) => <EgoButton {...props} chosen={chosen.use()} beckon={welcoming.use()} />,
-    })
     superego.view('ego.machine', { title: 'Machine', context: 'thread', fits: ['header'], default: 'header', component: MachineSwitch })
     superego.view('ego.clear', { title: 'Clear', icon: BroomIcon, context: 'thread', fits: ['header'], default: 'header', component: ClearButton })
     superego.slot('welcome', (props) => <Welcome {...props} welcoming={welcoming} />)
@@ -69,29 +63,10 @@ export default defineUiExtension({
   },
 })
 
-function EgoButton({ place, chosen, beckon }: ViewProps<'window'> & { chosen: string; beckon: boolean }) {
-  const app = useApp()
-  const dispatch = useDispatch()
-  const machines = useMachines()
-  const { thread } = useSelection()
-  const keys = useRailShortcut()
-  const at = egoMachine(machines, chosen)
-  if (!at) return null
-  const elsewhere = at !== 'local' && withEgo(machines).length > 1 ? machines.find((m) => m.id === at)?.label : undefined
-  const label = `Ask ${agentName(app)}${elsewhere ? ` on ${elsewhere}` : ''}`
-  return (
-    <RailButton label={label} keys={keys} on={isEgo(thread)} className={`ego__button ${beckon && place === 'rail' ? 'ego__button--beckon' : ''}`}
-      onClick={() => void dispatch(OPEN, {}, { source: place }).catch((error) => console.error(error))}>
-      <CircleIcon size={18} aria-hidden />
-    </RailButton>
-  )
-}
-
-/** On first-run setup: what to ask Ego for, where its button is (lit up there meanwhile), and a way in, on that machine. */
+/** On first-run setup: what to ask Ego for, where it is (the sidebar's foot), and a way in, on that machine. */
 function Welcome({ machine, welcoming }: SlotProps['welcome'] & { welcoming: Store<boolean> }) {
   const app = useApp()
   const dispatch = useDispatch()
-  const narrow = useNarrow()
   const shown = withEgo([machine]).length > 0
   useEffect(() => {
     if (!shown) return
@@ -105,7 +80,7 @@ function Welcome({ machine, welcoming }: SlotProps['welcome'] & { welcoming: Sto
       <span className="ego__welcome-mark" aria-hidden><CircleIcon size={17} /></span>
       <p>
         Tell <strong>{name}</strong> what you want — a tool, a pane, a board — and it builds it for you.
-        {' '}It lives {narrow ? 'at the foot of the side menu' : 'at the top of the rail'}.
+        {' '}It lives at the foot of the sidebar.
       </p>
       <Button onClick={() => void dispatch(OPEN, { machine: machine.id }, { source: 'setup' }).catch((error) => console.error(error))}>Open {name}</Button>
     </section>

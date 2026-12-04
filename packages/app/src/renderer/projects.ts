@@ -14,14 +14,17 @@ import { rollup, unreadThreads, type Status, type ThreadInfo } from '@superego/p
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useAppSetting } from './client.ts'
 import type { Pin } from './pins.ts'
-import type { SidebarSteps } from './extension-api.ts'
+
+/**
+ * What the sidebar steps through (⌘⇧] and ⌘⇧[): the threads its rows go to, top to bottom as it shows them now (a row
+ * that starts something rather than showing a thread, or one out of sight, left out). `at`: where the selected thread
+ * stands when it isn't listed itself, the index of the one it's under (a project's lane, drawn as part of its
+ * conversation's row): down goes past that one, up to it.
+ */
+export type SidebarSteps = { threads: readonly { machine: string; thread: string }[]; at?: number }
 
 /** Newest first (`created`): threads by when they were started, projects by their first thread; or alphabetical. */
 export type Sort = 'created' | 'name'
-/** App setting: the order of projects, and of the threads in each. */
-export const SORT = 'app.sort'
-/** App setting: projects of one name together, wherever the sort puts the first of them. */
-export const GROUP_BY_NAME = 'app.sort.group'
 /** The sort a stored value says: one an older Superego stored (by activity, by status) reads as newest first. */
 export const sortOf = (value: unknown): Sort => value === 'name' ? 'name' : 'created'
 
@@ -313,11 +316,11 @@ export function stepBeside(steps: SidebarSteps, from: { machine: string; thread:
   return order[by > 0 ? 0 : n - 1]
 }
 
-/** The projects as the sidebar orders them, and that order's name (it changes as the sort or the grouping does). */
+/**
+ * Each machine's threads by project, newest first: what ⌘L, ⌘U and stepping between projects walk, and that order's
+ * name.
+ */
 export function useProjectList(machines: MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>): { projects: Project[]; order: string } {
-  const [sort] = useAppSetting<Sort>(SORT)
-  const [group] = useAppSetting<boolean>(GROUP_BY_NAME)
-  const order = `${sortOf(sort)}${group === true ? ', grouped' : ''}`
-  const projects = useMemo(() => groupProjects(machines.filter((m) => m.state !== 'disabled'), threads, sortOf(sort), group === true), [machines, threads, sort, group])
-  return { projects, order }
+  const projects = useMemo(() => groupProjects(machines.filter((m) => m.state !== 'disabled'), threads), [machines, threads])
+  return { projects, order: 'created' }
 }

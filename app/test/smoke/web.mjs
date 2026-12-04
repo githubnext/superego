@@ -36,12 +36,16 @@ export default async function web(t, s) {
   await b.until(`Boolean(document.querySelector('.app__drawer > .app__sidebar'))`, 'drawer open')
   await b.run(`${helloRow}.click()`)
   await b.until(`!document.querySelector('.app__sidebar')`, 'drawer closes on picking a thread')
-  // A thread finishing while another is shown: Unread, beside Settings in the drawer, has it, and goes there.
+  // A thread finishing while another is shown: Commands, from ⌘ at the drawer's Settings row (no ⌘K on a phone), has
+  // Unread threads, which has it, and goes there.
   await b.call('thread.start', { title: 'unread on the phone', prompt: 'finish while away' })
   await b.click('.app__mobilebar button')
-  await b.until(`Boolean(document.querySelector('.app__footer .unread-button'))`, 'Unread beside Settings on a phone')
-  await b.until(`Boolean(document.querySelector('.app__footer .ego__button'))`, 'Ego beside Settings on a phone')
-  await b.click('.app__footer .unread-button')
+  await b.until(`Boolean(document.querySelector('.app__drawer .psb-settings .psb-commands')) && Boolean(document.querySelector('.app__drawer .psb-superego'))`, 'Superego and Settings, ⌘ at its end, at the foot of the drawer on a phone')
+  await b.click('.app__drawer .psb-commands')
+  await b.until(`Boolean(document.querySelector('.palette .palette__input'))`, 'Commands on a phone')
+  await b.type('.palette .palette__input', 'Unread threads')
+  await b.until(`[...document.querySelectorAll('.palette .palette__title')].some((i) => i.textContent === 'Unread threads…')`, 'Unread threads in Commands')
+  await b.run(`[...document.querySelectorAll('.palette .palette__list li')].find((i) => i.querySelector('.palette__title')?.textContent === 'Unread threads…').click()`)
   await b.until(`[...document.querySelectorAll('.unread-list .palette__list li')].some((i) => i.textContent.includes('unread on the phone'))`, 'the finished thread in Unread')
   await b.run(`[...document.querySelectorAll('.unread-list .palette__list li')].find((i) => i.textContent.includes('unread on the phone')).click()`)
   await b.until(`document.querySelector('.app__mobilebar')?.textContent.includes('unread on the phone') && !document.querySelector('.app__sidebar')`, 'Unread went to the thread')
@@ -54,8 +58,8 @@ export default async function web(t, s) {
   await b.until(`!document.querySelector('.thread-sheet')`, 'the sheet closed')
   await b.click('.app__mobilebar button')
   await b.until(`Boolean(document.querySelector('.app__drawer > .app__sidebar'))`, 'drawer open again')
-  // Ego from the drawer: its thread shown, and its Clear in the thread's sheet (the title bar's, on a phone).
-  await b.click('.app__footer .ego__button')
+  // Ego from the drawer's Superego row: its thread shown, and its Clear in the thread's sheet (the title bar's, on a phone).
+  await b.click('.app__drawer .psb-superego')
   await b.until(`!document.querySelector('.app__sidebar') && Boolean(document.querySelector('button.app__mobiletitle'))`, "Ego's thread shown on a phone")
   await b.click('button.app__mobiletitle')
   await b.until(`Boolean(document.querySelector('.thread-sheet .thread-sheet__hosted:not([hidden]) [data-item="view:ego.clear"]')) && !document.querySelector('.thread-sheet [data-item="archive"]')`, "Ego's Clear in the thread's sheet")
@@ -65,23 +69,22 @@ export default async function web(t, s) {
   await b.click('.thread-sheet [data-item="view:threads.model"]')
   await b.click('.app__scrim--sheet')
   await b.until(`!document.querySelector('.thread-sheet')`, 'the sheet closed')
-  // No sidebar and no picker on a phone: the bar stays, with the thread's sheet and Settings, and Settings has the layout
-  // to edit (in a browser, in a dialog) back to the defaults.
-  await b.call('app.settings.set', { key: 'app.layout', value: { place: { 'threads.list': null, 'projects-sidebar.list': null, 'core.picker': null } } }, 'app')
-  await b.until(`Boolean(document.querySelector('.app__mobilebar .app__settings')) && Boolean(document.querySelector('.app__mobilebar button.app__mobiletitle')) && !document.querySelector('.app__mobilebar [aria-label="Threads"]')`, 'a phone with no sidebar keeps its bar and Settings')
-  await b.click('.app__mobilebar .app__settings')
+  // Settings, from the drawer's foot, has the layout to edit (in a browser, in a dialog) back to the defaults.
+  await b.click('.app__mobilebar button')
+  await b.until(`Boolean(document.querySelector('.app__drawer .app__settings'))`, 'Settings at the foot of the drawer')
+  await b.click('.app__drawer .app__settings')
   // As iOS's Settings: a list of its tabs, a row opening its page.
   await b.until(`Boolean(document.querySelector('.settings__groups .settings__row'))`, 'Settings on a phone, its list')
   await b.click('.settings__row', 'Appearance')
   await b.until(`[...document.querySelectorAll('.setting[data-key="app.layout"] button')].some((b) => b.textContent === 'Edit layout…')`, 'the layout in Settings')
   await b.click('.setting[data-key="app.layout"] button', 'Edit layout…')
   await b.until(`Boolean(document.querySelector('.layout-editor__text')) && !document.querySelector('.settings')`, "the browser's layout in a dialog")
-  await b.type('.layout-editor__text', '{ "place": { "threads.list": "dock" } }')
+  await b.type('.layout-editor__text', '{ "place": { "threads.details": "dock" } }')
   await b.click('.layout-editor button', 'Save')
   await b.until(`document.querySelector('.layout-editor .layout-note.is-problem')?.textContent.includes('no place "dock"')`, 'a layout that does not read, noted')
   await b.type('.layout-editor__text', '{}')
   await b.click('.layout-editor button', 'Save')
-  await b.until(`!document.querySelector('.layout-editor') && Boolean(document.querySelector('.app__mobilebar [aria-label="Threads"]'))`, 'the layout back from the dialog')
+  await b.until(`!document.querySelector('.layout-editor') && Boolean(document.querySelector('.app__mobilebar [aria-label="Projects"]'))`, 'the layout back from the dialog')
   await b.call('app.settings.set', { key: 'app.layout', value: {} }, 'app')
 
   // Images over the WebSocket, on a phone: the thread's images load, and the lightbox fills the screen.

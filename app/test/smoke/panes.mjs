@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { nativeTheme } from 'electron'
-import { home, openRow, pageAt } from './common.mjs'
+import { asProject, home, openRow, pageAt } from './common.mjs'
 
 export default async function panes(t, s) {
   const repo = s.repo = `${home}/repo`
@@ -12,6 +12,7 @@ export default async function panes(t, s) {
   execFileSync('git', ['init', '-q', repo])
   writeFileSync(`${repo}/notes.md`, 'one\n')
   git('add', '.'); git('-c', 'user.email=s@s', '-c', 'user.name=s', 'commit', '-q', '-m', 'start')
+  await asProject(t, repo)
   const paned = s.paned = (await t.call('thread.start', { cwd: repo, title: 'panes' })).id
   const write = (path, content) => t.call('file.write', { thread: paned, path, content })
   const panesOf = async () => (await t.call('thread.list')).find((x) => x.id === paned).panes

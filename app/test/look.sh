@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|studio|work-folds]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|studio|work-folds]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' General, Appearance and Hotkeys (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -98,19 +98,21 @@
 #   making it a project and picking its own, and New thread there; light and dark.
 # - `projects`: the sidebar's headings with each kind of project icon (an image, an emoji, a named icon, a folder's), and
 #   New project from a folder's Make it a project: an icon named, a name Phosphor lacks, an emoji; light and dark.
-# - `projects-sidebar`: the Projects sidebar before any project (the folders used), then six projects and their leads
-#   (needs you, lanes working, has news, quiet, none): the window with Ledger's lead and board open, the sidebar alone
-#   (three threads pinned above the projects, Field notes idle at the bottom, dimmed; leads' lanes under them, however deep, one on workbox under this computer's lead, one in a folder of no project), a project on two machines open (`several`), that lane shown, its title bar naming its lead (`remote-lane`), a thread's right-click
-#   (`thread-menu`), a project's with New lead on ▸ open (`menu`), the keyboard in it from ⌃T (`keyboard`), a lead's lanes folded (`lead-folded`), two folded (`folded`), a project pinned (`pinned-project`), focused on one
-#   (`focused`, and Threads narrowed to it: `focused-threads`), workbox gone (its lead muted, a project only
-#   there greyed in its place, its pinned thread muted: `offline`), on a phone, workbox there too (`phone`, `phone-end`), and its foot pressed (Threads); light and dark (projects-sidebar.mjs).
+# - `projects-sidebar`: the sidebar before any project (the folders used; Superego and Settings at its foot), then six
+#   projects and their conversations (needs you, lanes working, unread, quiet, not started): the window with Ledger's
+#   conversation and board open, the sidebar alone (three threads pinned above the projects, Field notes idle at the
+#   bottom, dimmed; lanes under their conversations, however deep, one on workbox under this computer's, one in a
+#   folder of no project), a project on two machines open (`several`), that lane shown, its title bar naming its lead
+#   (`remote-lane`), a thread's right-click (`thread-menu`), a project's with Start on ▸ open (`menu`), the keyboard in
+#   it (`keyboard`), a conversation's lanes folded (`lead-folded`), two folded (`folded`), a project pinned
+#   (`pinned-project`), focused on one (`focused`), workbox gone (its conversation muted, a project only there greyed
+#   in its place, its pinned thread muted: `offline`), on a phone, workbox there too (`phone`, `phone-end`), Superego's
+#   row pressed (`superego`) and Settings beside it (`settings`); light and dark (projects-sidebar.mjs).
 # - `draft`: a project's empty lead conversation, its machine, profile, model and thinking beside Attach and its openers
 #   under the composer (`suggestions.opening` stubbed), the machine's menu (workbox has a folder of it too), the profile's
 #   and the model's open; light and dark (draft.mjs).
 # - `join`: New project on a folder whose repository is a project already (Add to …, or a separate project), then one
 #   whose repository is two projects, picked between; light and dark (join.mjs).
-# - `rail`: the rail picking the whole window: a thread and its pane in Threads, a profile's Pages empty then a page
-#   open, Threads again as it was, a rail button's board alone; one button lit in each, light and dark.
 # - `studio`: the Studio pane an agent's round of five pages opened, its cards and frames checked in view; opened again
 #   on a kept view that shows none of them, fitted again (studio.mjs).
 # - `work-folds`: a thread's task group, its fold's chevron after its title on its line (nothing in the gutter), at a
@@ -121,7 +123,7 @@ cd "$(dirname "$0")/.."
 # seconds), and builds the app first if its sources changed.
 [ "$SUPEREGO_CHECK_COMMAND" = test/look.sh ] || exec node ../scripts/check.ts --timeout SUPEREGO_SHOWCASE_TIMEOUT=480 test/look.sh "$@"
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|rail|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|studio|work-folds]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|studio|work-folds]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -181,11 +183,6 @@ if [ "$2" = processes ]; then
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/processes-turns.jsonl"
   mkdir -p "$SUPEREGO_HOME/zdot"
   [ -x /bin/zsh ] && export SHELL=/bin/zsh ZDOTDIR="$SUPEREGO_HOME/zdot"
-fi
-# `rail`: extensions installed of its own (test/showcase/rail/extensions): a sidebar of pages, and a rail button's board.
-if [ "$2" = rail ]; then
-  mkdir -p "$SUPEREGO_HOME/user-extensions"
-  cp -R test/showcase/rail/extensions/. "$SUPEREGO_HOME/user-extensions/"
 fi
 # `panes`: a repository with a huge diff, for Changes.
 if [ "$2" = panes ]; then

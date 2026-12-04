@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { score } from './score.ts'
 import { useRegistry } from './registry.tsx'
 import { placingIn, scopedViews, usePlaced } from './placement.tsx'
-import { NARROW_PLACES, WIDE_PLACES } from '../shared/layout.ts'
+import { NARROW_PLACES, PLACES } from '../shared/layout.ts'
 import { PLACE_PHRASES } from './view-menu.tsx'
 import { useSelection } from './state.tsx'
 import { runsBare } from './actions.tsx'
@@ -32,7 +32,7 @@ export function Palette({ onClose }: { onClose(): void }) {
   const { placed, narrow } = usePlaced(where)
   const placings = useMemo<Item[]>(() => {
     return scopedViews(registry, where).flatMap((view) =>
-      view.fits.filter((place) => (narrow ? NARROW_PLACES : WIDE_PLACES).includes(place) && !placed[place].includes(view.id)).map((place): Item => ({
+      view.fits.filter((place) => (narrow ? NARROW_PLACES : PLACES).includes(place) && !placed[place].includes(view.id)).map((place): Item => ({
         id: `layout.place:${view.id}:${place}`, title: `Show ${view.title} ${PLACE_PHRASES[place]}`, group: 'Views',
         run: () => void registry.router.dispatch('layout.place', { view: view.id, place, on: true, ...(narrow ? { narrow } : {}), ...placingIn(where) }, { source: 'palette' }).catch((error) => console.error(error)),
       })))

@@ -1,9 +1,10 @@
-// The Projects sidebar (run by `test/look.sh <dir> projects-sidebar`), on real projects and threads. Before any
-// project: what one is, New project, and the folders threads ran in. Then five projects made with `project.create` (an
-// emoji, brnbw.com's icon by name, Tuna's an image; Field notes with no lead), their leads: Ledger's a Lead at work as the lead
-// scene has it (lanes working, done and asking, a decision on its board, its own question), Superego's with three lanes
-// working, Garden planner's asking, brnbw.com's having answered, Tuna's quiet. Ledger has two earlier threads, and
-// three threads run outside any project, one answered and unread (the foot says so). The first project made brings the sidebar up from Threads.
+// The sidebar (run by `test/look.sh <dir> projects-sidebar`), on real projects and threads. Before any project: what one
+// is, New project, and the folders threads ran in, Superego and Settings at its foot. Then five projects made with
+// `project.create` (an emoji, brnbw.com's icon by name, Tuna's an image; Field notes not started), their conversations:
+// Ledger's a Lead at work as the lead scene has it (lanes working, done and asking, a decision on its board, its own
+// question), Superego's with three lanes working, Garden planner's asking, brnbw.com's having answered, Tuna's quiet.
+// Ledger has two earlier threads, and three threads run outside any project, one answered and unread (Superego's row
+// says so).
 // A second machine, workbox, made up on its way to the window (as states.mjs makes up its own): Superego there too, with
 // a lead of its own at work and a side thread; Tuna's folder there, nothing running (so Tuna reads as on this computer);
 // Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
@@ -16,14 +17,13 @@
 // with its lead, workbox with a folder), `keyboard` (⌃T: the keyboard a row down from the selected one,
 // its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
-// `focused-threads` (Threads narrowed to it too), `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
-// `phone-end` (on a phone, paired by Web access, workbox there too: the drawer on Projects, Superego's lead open, its leads' lanes under them, then scrolled to its end;
-// each thread's line checked to be one line, 44 high), and `threads-after-foot` (the foot pressed: Threads, a
-// thread outside any project opened there).
+// `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
+// `phone-end` (on a phone, paired by Web access, workbox there too: the drawer, Superego's lead open, its leads' lanes under them, then scrolled to its end;
+// each thread's line checked to be one line, 44 high), and `superego` (its row pressed: its conversation, the row lit).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
-import { openApp } from './harness.mjs'
+import { MOD, openApp } from './harness.mjs'
 import { openPhone } from './phone.mjs'
 import { CHILDREN, EARLIER, LEAD, PLAN, REQUEST } from './showcase/lead.mjs'
 import { BRNBW, FRIDAY, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
@@ -94,9 +94,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.call('thread.seen', { thread: id })
   }
 
-  // The Projects sidebar, before any project.
-  await run(`document.querySelector('.app__rail [data-rail-item="projects-sidebar.list"] :is(button, [role="button"])').click()`)
-  await until(`${sidebar}?.dataset.sidebar === 'projects-sidebar.list'`, 'the Projects sidebar')
+  // The sidebar, before any project.
+  await until(`Boolean(${sidebar}?.querySelector('.psb'))`, 'the sidebar')
   await until(`document.querySelectorAll('.psb-folder').length === 3`, 'the folders used')
   await run(`document.activeElement?.blur()`)
   for (const theme of ['light', 'dark']) {
@@ -104,14 +103,10 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.shot(`empty-${theme}`, sidebar)
   }
 
-  // Threads again: the first project made brings the Projects sidebar back.
-  await run(`document.querySelector('.app__rail [data-rail-item="threads.list"] :is(button, [role="button"])').click()`)
-  await until(`${sidebar}?.dataset.sidebar === 'threads.list'`, 'Threads')
-
   // The projects, in the order they were made (newest first in the sidebar): Tuna's icon an image.
   const projects = {}
   projects.tuna = await t.call('action.run', { id: 'project.create', params: { path: folder('tuna'), name: 'Tuna', image: { name: 'tuna.svg', data: Buffer.from(TUNA).toString('base64') } } })
-  await until(`${sidebar}?.dataset.sidebar === 'projects-sidebar.list'`, 'the Projects sidebar, on the first project')
+  await until(`Boolean(document.querySelector('.psb [data-project="${projects.tuna.id}"]'))`, 'the first project')
   for (const [key, path, name, icon] of [
     ['fieldnotes', folder('fieldnotes'), 'Field notes', '📓'], ['brnbw', folder('brnbw'), 'brnbw.com', 'globe'],
     ['garden', folder('garden'), 'Garden planner', '🌱'], ['superego', folder('superego'), 'Superego', '🪐'], ['ledger', ledger, 'Ledger', '🧾'],
@@ -143,8 +138,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
 
   await until(`${word(projects.superego.id)} === '3 lanes working'`, "Superego's lanes at work", 60_000)
   await until(`${word(projects.garden.id)} === 'needs you'`, 'Garden planner asking', 60_000)
-  await until(`${word(projects.brnbw.id)} === 'has news'`, "brnbw.com's news", 60_000)
-  await until(`document.querySelector('.psb [data-project="${projects.fieldnotes.id}"] .psb-word')?.textContent === 'No lead yet'`, 'Field notes, no lead yet')
+  await until(`${word(projects.brnbw.id)} === 'unread'`, "brnbw.com's news", 60_000)
+  await until(`document.querySelector('.psb [data-project="${projects.fieldnotes.id}"] .psb-word')?.textContent === 'Not started'`, 'Field notes, not started')
 
   // Ledger opened: its lead, the board beside, its earlier threads under it.
   await run(`document.querySelector('.psb [data-project="${projects.ledger.id}"]').click()`)
@@ -223,14 +218,16 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await t.shot('thread-menu', sidebar)
   t.key('Escape', [])
   await until(`!document.querySelector('.psb-thread-menu')`, 'the menu closed')
-  // Tuna's right-click, New lead on ▸: this computer (its lead there) and workbox (a folder, no lead yet), in their colours.
+  // Tuna's right-click, Start on ▸: workbox (a folder, not started there), in its colour; Open on ▸ this computer.
   await run(`document.querySelector('.psb [data-project="${projects.tuna.id}"]').scrollIntoView({ block: 'center' })`)
   await t.mouse(`.psb [data-project="${projects.tuna.id}"]`, { button: 'right' })
   await until(`Boolean(document.querySelector('.psb-row-menu'))`, "Tuna's menu")
-  await t.mouse(`.psb-row-menu [aria-haspopup="menu"]`)
-  await until(`document.querySelector('.psb-row-menu [aria-haspopup="menu"]')?.hasAttribute('data-highlighted')`, 'New lead on ▸ highlighted')
+  const startOn = `[...document.querySelectorAll('.psb-row-menu [aria-haspopup="menu"]')].find((el) => el.textContent.trim() === 'Start on')`
+  await run(`${startOn}.setAttribute('data-look', 'start-on')`)
+  await t.mouse(`.psb-row-menu [data-look="start-on"]`)
+  await until(`${startOn}?.hasAttribute('data-highlighted')`, 'Start on ▸ highlighted')
   if (!await run(`Boolean(document.querySelector('.psb-lead-menu'))`)) t.key('Right', [])
-  await until(`document.querySelectorAll('.psb-lead-menu .superego-menu__item').length === 2`, 'New lead on ▸, its machines')
+  await until(`document.querySelectorAll('.psb-lead-menu .superego-menu__item').length === 1`, 'Start on ▸, its machine')
   await t.settled()
   // The sidebar and the menus beside it.
   const withMenus = `({ getBoundingClientRect: () => { const boxes = [${sidebar}, document.querySelector('.psb-row-menu'), document.querySelector('.psb-lead-menu')].map((el) => el.getBoundingClientRect()); const x = Math.min(...boxes.map((b) => b.left)), y = Math.min(...boxes.map((b) => b.top)); return { x, y, width: Math.max(...boxes.map((b) => b.right)) - x, height: Math.max(...boxes.map((b) => b.bottom)) - y } } })`
@@ -242,10 +239,11 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   t.key('Escape', [])
   t.key('Escape', [])
   await until(`!document.querySelector('.psb-row-menu')`, 'the menus closed')
-  await run(`${sidebar}.querySelector('.psb').parentElement.scrollTop = 0`)
-  // ⌃T: the keyboard on the selected row, then a row down.
+  await run(`${sidebar}.querySelector('.psb__body').scrollTop = 0`)
+  // ⌃T: the keyboard on the selected row, then a row down. Off a Mac ⌃T is New browser there: ⌘⌥← from the prompt does it.
   await run(`document.querySelector('.composer textarea')?.focus()`)
-  t.key('t', ['control'])
+  if (process.platform === 'darwin') t.key('t', ['control'])
+  else t.key('Left', [MOD, 'alt'])
   await until(`document.activeElement?.matches('.app__sidebar .psb-lead.is-selected')`, 'the selected row focused')
   t.key('Down', [])
   await until(`document.activeElement?.matches('.app__sidebar .psb-lane')`, 'a row down, its first lane')
@@ -274,13 +272,13 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-row.is-folded').length === 0`, 'unfolded')
   // Garden planner pinned (yours, every window's): first, a pin after its name.
-  const pinProjects = (ids) => run(`window.superego.call('app', 'app.settings.set', { key: 'projects-sidebar.pins', value: ${JSON.stringify(ids)} })`)
+  const pinProjects = (ids) => run(`window.superego.call('app', 'app.settings.set', { key: 'projects.pins', value: ${JSON.stringify(ids)} })`)
   await pinProjects([projects.garden.id])
   await until(`document.querySelector('.psb-list .psb-row')?.dataset.project === ${JSON.stringify(projects.garden.id)}`, 'Garden planner pinned, first')
   await run(`document.activeElement?.blur()`)
   await t.settled()
   await t.shot('pinned-project', sidebar)
-  // Focused on Superego (from its row's right-click): its row, its pinned thread, the bar; then Threads narrowed to it.
+  // Focused on Superego (from its row's right-click): its row, its pinned thread, the bar.
   await t.mouse(`.psb [data-project="${projects.superego.id}"]`, { button: 'right' })
   await until(`Boolean(document.querySelector('.psb-row-menu'))`, "the row's menu")
   await run(`[...document.querySelectorAll('.psb-row-menu .superego-menu__item')].find((i) => i.textContent.trim() === 'Focus on project').click()`)
@@ -292,13 +290,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.shot(`focused-${theme}`, sidebar)
   }
   await t.theme('light')
-  await run(`document.querySelector('.app__rail [data-rail-item="threads.list"] :is(button, [role="button"])').click()`)
-  await until(`${sidebar}?.dataset.sidebar === 'threads.list' && document.querySelector('.threads__head > span')?.textContent === 'Superego'`, 'Threads focused too')
-  await t.settled()
-  await t.shot('focused-threads', sidebar)
-  await run(`document.querySelector('.psb-focus-foot').click()`)
-  await run(`document.querySelector('.app__rail [data-rail-item="projects-sidebar.list"] :is(button, [role="button"])').click()`)
-  await until(`${sidebar}?.dataset.sidebar === 'projects-sidebar.list' && !document.querySelector('.psb-focus')`, 'every project again')
+  await run(`document.querySelector('.psb-focus [aria-label="Show all projects"]').click()`)
+  await until(`!document.querySelector('.psb-focus')`, 'every project again')
   await pinProjects([])
   // workbox gone: Superego's lead there muted, Notebook greyed (in its place: not idle, its thread as last heard), the
   // pinned thread there kept, muted.
@@ -350,16 +343,14 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   })()` })
   await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, "the phone's bar")
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`Boolean(document.querySelector('.app__drawer-bar [aria-label="Projects"]'))`, 'the drawer')
-  await p.run(`document.querySelector('.app__drawer-bar [aria-label="Projects"]').click()`)
-  await p.until(`Boolean(document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]'))`, 'the drawer on Projects')
+  await p.until(`Boolean(document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]'))`, 'the drawer')
   await p.run(`document.querySelector('.app__drawer .psb [data-project="${projects.superego.id}"]').click()`)
   await p.until(`!document.querySelector('.app__drawer') && document.querySelector('.app__mobiletitle')?.textContent.includes(${JSON.stringify(superego.title)})`, "Superego's lead on the phone")
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
   await p.until(`Boolean(document.querySelector('.app__drawer .psb :is(.psb-row, .psb-lead).is-selected'))`, 'the drawer again, the lead selected')
   await p.until(`document.querySelectorAll('.app__drawer .psb-other').length >= 8`, "the projects' threads")
   await both('phone')
-  await both('phone-end', `document.querySelector('.app__drawer > .app__sidebar').scrollTop = 1e6`)
+  await both('phone-end', `document.querySelector('.app__drawer .psb__body').scrollTop = 1e6`)
   const lines = await p.run(`[...document.querySelectorAll('.app__drawer .psb-other:not(.psb-pin-row)')].map((li) => {
     const title = li.querySelector('.psb-other__title').getBoundingClientRect(), end = li.querySelector('.superego-list-item__trailing')?.getBoundingClientRect()
     return { text: li.textContent, height: Math.round(li.getBoundingClientRect().height), oneLine: !end || Math.abs((title.top + title.bottom) - (end.top + end.bottom)) < 4, apart: !end || end.left >= title.right }
@@ -369,13 +360,16 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   phone.destroy()
   await run(`window.superego.call('local', 'settings.set', { key: 'web.access', value: 'off' })`)
 
-  // The foot pressed: Threads, as it stays; one of the threads outside any project opened there.
-  await until(`document.querySelector('.psb-foot__count')?.textContent === '3 outside projects' && document.querySelector('.psb-foot__unread--done')?.textContent === '1 unread'`, 'the foot, its unread', 60_000)
-  await run(`document.querySelector('.psb-foot__button').click()`)
-  await until(`${sidebar}?.dataset.sidebar === 'threads.list'`, 'the Threads sidebar')
-  const row = `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.textContent.includes('Draft the Friday update'))`
-  await until(`Boolean(${row})`, 'the threads outside any project listed')
-  await run(`${row}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Draft the Friday update'`, 'a thread outside any project shown')
-  await t.both('threads-after-foot', end)
+  // Superego's row: its threads outside any project and their unread; pressed, its conversation, the row lit.
+  await until(`document.querySelector('.psb-superego .psb-row__work')?.textContent === '3 threads' && document.querySelector('.psb-superego .psb-foot__unread--done')?.textContent === '1 unread'`, "Superego's row, its unread", 60_000)
+  await run(`document.querySelector('.psb-superego').click()`)
+  await until(`document.querySelector('.psb-superego')?.classList.contains('is-selected')`, "Superego's conversation")
+  await run(`document.activeElement?.blur()`)
+  await t.settled()
+  await t.both('superego')
+  // Settings from the foot: beside the sidebar, its row lit.
+  await run(`document.querySelector('.app__settings').click()`)
+  await until(`Boolean(document.querySelector('.settings--pane')) && document.querySelector('.app__settings')?.classList.contains('is-selected')`, 'Settings beside the sidebar')
+  await t.settled()
+  await t.both('settings')
 })

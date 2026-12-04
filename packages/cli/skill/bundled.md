@@ -65,7 +65,7 @@ export const about = {
 Optional is the default, and almost always right: a machine can turn it off (Settings → Extensions lists it with its
 `title` and `description`), a profile can leave it out (`without: ['orders']`), and the app works without it. A thread
 that goes without it gets none of its agent parts or pane kinds, and the window draws none of its UI for that thread
-(`ThreadInfo.without`): its panes already open are kept with the thread but not shown, its actions not offered. `required: true` is for what the app is (the sidebar): never listed, never left out. Nothing
+(`ThreadInfo.without`): its panes already open are kept with the thread but not shown, its actions not offered. `required: true` is for what the app is (thread rows, worktrees): never listed, never left out. Nothing
 else decides this. An extension whose work is all in the window needs no daemon half (`links` and `browser` have none):
 the daemon lists its `about` alone (from its `shared.ts`, which has no UI code), so every machine knows it from the
 start, window or not: lists it in Settings, tells the agent of its `panes`, and lets profiles do without it. A window
@@ -94,7 +94,8 @@ thread from its first turn: `load: 'always'` is for one whose instructions shape
 `testDaemon({ onRequest: true })` keeps them on request, to test that.
 
 Where a window part and a machine part should differ, make them two extensions, a folder and an `about` each:
-`threads` is the required sidebar (UI only), and `thread-tools`, the agent's thread tools, is optional (daemon only).
+`threads` is the required thread details and rows (UI only), and `thread-tools`, the agent's thread tools, is optional
+(daemon only).
 
 Then wire it in:
 
@@ -112,14 +113,11 @@ export.
 Bundled extensions get more than a profile's:
 
 - **Views in the window's places**, not only a thread's: `superego.view(id, { title, icon, context, fits, default,
-  narrow, withoutSidebar, order, component })` (see [Views and the layout](window.md#views-and-the-layout)). A `sidebar`
-  is a section ([Sections](window.md#sections)): a rail button (its `icon`, or its own `railButton` component, told
-  `sidebarHidden`), the sidebar while shown and what the main area shows from it; `rail` is a button there that
-  isn't a sidebar (Ego's, `order: 10`), showing what it opens alone; `drawer` the foot of a phone's drawer, beside Settings; `titlebar` the title
-  bar's start. `default` is where it starts (none: offered, the user places it), `narrow` where it goes on a phone,
-  `withoutSidebar` where it goes while no view is in `sidebar` (Unread's bell in the rail). A button of its own in the rail
-  is a `<RailButton label on>`, lit while `on`, as the rail's own are. The user's layout decides in
-  the end: read where it is with `usePlacement(id, place)`, never keep a setting of your own for it. And
+  narrow, order, component })` (see [Views and the layout](window.md#views-and-the-layout)): `titlebar`, the title
+  bar's start, as well as `beside`, `pane` and `header`. `default` is where it starts (none: offered, the user places
+  it), `narrow` where it goes on a phone. The sidebar is the core's ([The sidebar](window.md#the-sidebar)): a button in
+  its head is the `sidebar.heading` slot; a narrowing of its threads, `superego.sidebarFilter`. The user's layout
+  decides in the end: read where it is with `usePlacement(id, place)`, never keep a setting of your own for it. And
   **`superego.work(divide)`** to group a run of
   work in the transcript (as `tasks` does).
 - **A Browser pane's page** (API ^5.24), from the daemon half: `superego.pages.attach({ thread, pane })` attaches to it
@@ -194,6 +192,6 @@ Pure logic (parsing, dividing work, a composer provider's `word`, a `sentWith` r
 - Comments explain why and what something is for, in plain words, at the top of each file.
 - Name things after what the user sees: thread, pane, project, machine.
 - Name your CSS classes after the extension (`.orders-list`, `.orders-list__row`). The window's own look comes through
-  its components (`PaneMessage`, `PaneNote`, `PaneAction`, `PaneItem`, `PaneTabs`, `PaneButton`, `HeaderChip`, `ThreadBadge`, `Chip`, `RailButton`, `DiffStat`), never its
+  its components (`PaneMessage`, `PaneNote`, `PaneAction`, `PaneItem`, `PaneTabs`, `PaneButton`, `HeaderChip`, `ThreadBadge`, `Chip`, `DiffStat`), never its
   class names, and a fact through `factsOf<T>(thread, about)`.
 - Keep this skill (`packages/cli/skill/`) and `docs/` in step when the extension API, profiles or commands change.

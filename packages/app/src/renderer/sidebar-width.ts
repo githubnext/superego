@@ -1,5 +1,5 @@
 // The sidebar's width, as its edge is dragged (see sidebar-edge.tsx): kept as an app setting, so it's the same in every
-// window and after a restart. Dragged past its least, it hides: the open sidebar shows in the rail alone.
+// window and after a restart. Dragged past its least, it hides.
 
 /** The app setting the width is kept in, in pixels. */
 export const SIDEBAR_WIDTH = 'app.sidebar.width'
@@ -10,7 +10,7 @@ export const MIN_WIDTH = 180
 export const MAX_WIDTH = 420
 /** Nor wider than this share of the window, while that's at least MIN_WIDTH: what's kept comes back as it widens. */
 export const MAX_SHARE = 0.4
-/** Let go with its edge short of this and it hides; dragged out from the rail past it, it shows. */
+/** Let go with its edge short of this and it hides; dragged out from the window's edge past it, it shows. */
 export const HIDE_AT = 140
 
 /** Let go of its edge before moving it further than this, in pixels either way, and it's a click: it hides or shows. */
@@ -33,14 +33,14 @@ export const sidebarWidth = (kept: unknown, windowWidth?: number) =>
 
 /**
  * Its edge dragged to `width` from the sidebar's start, in a window `windowWidth` wide: how wide it shows (never past its
- * bounds), and whether letting go there hides it. Dragged out from the rail, `hides` is it staying hidden.
+ * bounds), and whether letting go there hides it. Dragged out from the window's edge, `hides` is it staying hidden.
  */
 export function dragSidebar(width: number, windowWidth?: number): { width: number; hides: boolean } {
   return { width: clamp(width, windowWidth), hides: width < HIDE_AT }
 }
 
 /**
- * Let go after dragging to `last` (none: it never came out of the rail): hide, keep a width other than the one `kept`
+ * Let go after dragging to `last` (none: it never came out from the window's edge): hide, keep a width other than the one `kept`
  * (as kept, not as shown: let go at the window's cap, that's kept), or neither.
  */
 export function release(last: { width: number; hides: boolean } | undefined, kept: number): 'hide' | number | undefined {

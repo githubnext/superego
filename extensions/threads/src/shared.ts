@@ -2,10 +2,9 @@
 import type { ExtensionAbout } from '@superego/protocol'
 
 /**
- * Required. The sidebar is how the window goes between projects and threads, for every thread on every
- * machine at once, and a thread's rows and links name other threads whatever its agent can do, so neither a machine's
- * switch nor a profile's `without` could mean anything for it.
+ * Required. A thread's rows and links name other threads whatever its agent can do, so neither a machine's switch nor
+ * a profile's `without` could mean anything for it.
  */
 export const about = {
-  name: 'threads', version: '1.0.0', api: '^5.53', title: 'Threads', description: 'Projects and their threads in the sidebar, sorted, as a list or dots in the rail, with thread details.', required: true,
+  name: 'threads', version: '2.0.0', api: '^5.73', title: 'Threads', description: "A thread's details and model, and the thread tools' rows.", required: true,
 } satisfies ExtensionAbout
