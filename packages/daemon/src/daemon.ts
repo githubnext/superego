@@ -29,6 +29,7 @@ import { threadFiles } from './files.ts'
 import { createWindowImages } from './window-images.ts'
 import { serveClient } from './handlers.ts'
 import { context, type DaemonContext, type Host } from './host.ts'
+import { createInstalledHost } from './installed.ts'
 import { createProfileHost } from './profile-host.ts'
 import { registerProjects } from './project-actions.ts'
 import { syncProjects } from './project-sync.ts'
@@ -203,7 +204,9 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
 
   // The parts, each reaching those made after it as it needs them.
   const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages })
-  const profiles = createProfileHost(host, extensions, { threads: () => threads })
+  const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
+  // The user's installed extensions: set up once the bundled ones are, and again as their files change.
+  const installed = createInstalledHost(host, extensions, () => profiles.publishGlobals())
   const storage = options.storage ?? await openNodeSqliteStorage(join(options.dataDir, `${options.app.id}.sqlite`))
   const harness = await Harness.open(storage, {
     models: agent.models,
@@ -215,7 +218,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     // A thread without a profile selects the built-ins only: profiles' extensions are installed too, but are theirs.
     settings: () => ({ extensions: extensions.partsFor(extensions.withoutFor()) }),
   }, context)
-  const threads = createThreads(host, { harness, extensions, profiles })
+  const threads = createThreads(host, { harness, extensions, profiles, installed })
   const files = threadFiles({ cwdOf: async (id) => (await threads.get(id)).meta.cwd })
   const images = createWindowImages({ dataDir: options.dataDir, processor: agent.images.processor, file: files.resolve, block: threads.imageBlock })
 
@@ -270,6 +273,9 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const core = coreExtensions({ agentsDir: host.agentsDir, where: () => whereYouRun(clients.windows(), remote() ? tailnets() : []), panesOf: extensions.panesOf, leftOut: extensions.leftOutOf, loadable: extensions.loadable, openPane: threads.openPane, images: agent.images.processor, note: threads.note, lean: (thread) => Boolean(mounted.get(thread)?.meta.lean) })
   for (const extension of core) daemonLife.add(await extensions.setUpBuiltin(extension, 'core'))
   for (const extension of options.extensions ?? []) daemonLife.add(await extensions.setUpBuiltin(extension, 'bundled'))
+  // Before any profile loads: an installed extension's profile key is there for it to use.
+  await installed.sync({ force: true })
+  daemonLife.add(() => installed.close())
   extensions.registerSwitches()
   // The default model may be another kind of agent's (Claude Agent's): its models listed once now, for the Model setting.
   agent.useKinds({ menus: extensions.menusSeen, known: extensions.kindModel, unavailable: extensions.kindUnavailable })

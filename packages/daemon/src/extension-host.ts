@@ -44,11 +44,12 @@ export const RESERVED = new Set([
 export type Installed = { installed: Extension; undo(): void; replace(next: Extension): Extension }
 
 /**
- * Where a daemon half is from: the core's own, the app's bundled ones, or a profile's (by its file). A profile's is the
+ * Where a daemon half is from: the core's own, the app's bundled ones, one the user installed (installed.ts, by its
+ * file: set up as a bundled one is), or a profile's (by its file). A profile's is the
  * user's (`scope: 'user'`) when it's one of their own profiles' or the app's (see ProfileHost's `share`): its `window` data views
  * may then be sidebars.
  */
-export type Source = { source: 'core' | 'bundled' | 'profile'; file?: string; scope?: 'user' | 'project' }
+export type Source = { source: 'core' | 'bundled' | 'installed' | 'profile'; file?: string; scope?: 'user' | 'project' }
 
 /**
  * An extension known here: a daemon half set up (or being set up) for the daemon's life or a profile's, or one a window
@@ -149,7 +150,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   /** Whether an extension's agent parts are loaded on request. */
   const onRequest = (owner: string) => {
     const record = records.get(owner)
-    return !loadAll && record?.source === 'bundled' && !record.about.core && !record.about.required && record.about.load !== 'always'
+    return !loadAll && (record?.source === 'bundled' || record?.source === 'installed') && !record.about.core && !record.about.required && record.about.load !== 'always'
   }
   /** The tools an extension's built-in agent parts give, by name. */
   const toolsOf = (owner: string) => new Set(builtins.filter((b) => b.owner === owner).flatMap((b) => b.part.tools?.map((tool) => tool.name) ?? []))
@@ -1165,10 +1166,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   /**
-   * Set up one of the core's or the bundled daemon halves, for the daemon's life: each giving every thread its agent
-   * parts unless the thread goes without it.
+   * Set up one of the core's or the bundled daemon halves, for the daemon's life, or one the user installed (`file`),
+   * until it's loaded again: each giving every thread its agent parts unless the thread goes without it.
    */
-  function setUpBuiltin(extension: DaemonExtension, source: 'core' | 'bundled') {
+  function setUpBuiltin(extension: DaemonExtension, source: 'core' | 'bundled' | 'installed', file?: string) {
     return setUp(extension, (given, always) => {
       // Given to every thread: as it's loaded, on request or from the start. A part an agentFor or agentParts gives is as it is.
       const part = always ? lazy(given, extension.name) : given
@@ -1181,7 +1182,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         undo: () => { registry.uninstall(entry.part); builtins.splice(builtins.indexOf(entry), 1) },
         replace: (next) => { const made = lazy(next, extension.name); registry.install(made); entry.part = made; return made },
       }
-    }, undefined, { source })
+    }, undefined, { source, ...(file ? { file } : {}) })
+  }
+  /**
+   * An installed extension that didn't get as far as being set up (its module didn't load, or exports no extension of
+   * its name): told as a failure of it, by its file, until it sets up (`undefined`, it did).
+   */
+  function installFailed(file: string, name: string, error: string | undefined) {
+    if (error === undefined) return void failures.delete(file)
+    failures.set(file, { name, source: 'installed', file, state: 'failed', error, registered: {}, watches: [] })
   }
 
   // Starting from a preset again: it, and none of the user's changes but to experimental extensions', which are apart.
@@ -1327,7 +1336,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
 
   return {
-    setUp, setUpBuiltin, registerSwitches, declare, declareSettings, inspect, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
+    setUp, setUpBuiltin, installFailed, registerSwitches, declare, declareSettings, inspect, known, offer, problemsOfProfile, problemsOf: (name: string) => problems.get(name) ?? [], offered: (name: string) => offered().some((e) => e.name === name),
     runnerOf,
     publishViews, agentOf, modelOf, agentMenus, menusSeen: () => menusSeen, kindModel, kindUnavailable, kindCompact, kindInfoOf, kindOfModel, kindProfile, kindTitle, modelFromOf, partsFor, switchedOff, withoutFor, leftOutOf, loadable, panesOf, factsOf, quietOf, blockedOf, appliesTo,
     /** The daemon closing: switches turned meanwhile change nothing. */

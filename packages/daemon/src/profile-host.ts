@@ -4,7 +4,7 @@
 // Also the `profile.*` actions, the window's reads of a profile's UI, and Settings → Profiles.
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
 import { bool, DEFAULT_PROFILE_SETTING, GLOBAL_PROFILES, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
 import { describeProfile } from './extension-settings.ts'
@@ -16,6 +16,7 @@ import {
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
+import type { InstalledHost } from './installed.ts'
 import type { Threads } from './threads.ts'
 
 /**
@@ -28,7 +29,7 @@ type Shared = { key: string; file: string; profiles: Set<string>; parts: Extensi
 /** Just a profile's ref, of anything carrying one (a loaded profile, a method's params). */
 const refOf = ({ scope, name, dir, source }: ProfileRef): ProfileRef => ({ scope, name, dir, ...(source ? { source } : {}) })
 
-export function createProfileHost(host: Host, extensions: ExtensionHost, later: { threads(): Threads }) {
+export function createProfileHost(host: Host, extensions: ExtensionHost, later: { threads(): Threads; installed(): InstalledHost }) {
   const { registry, mounted, changed, profileSources, allowances, profileKeys, settings, router, folderOf } = host
   /** The profiles loaded, by folder. */
   const profiles = new Map<string, LoadedProfile>()
@@ -105,11 +106,12 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     if (profiles.delete(dir)) changed()
     publishGlobals()
   }
-  // The global profiles loaded now, for the window (GLOBAL_PROFILES).
+  // The global profiles loaded now, and the installed extensions with a UI, for the window (GLOBAL_PROFILES): their UI
+  // is the app's.
   const setGlobals = host.values.core(GLOBAL_PROFILES, [] as Ref[])
   let globalsNow = '[]'
   function publishGlobals() {
-    const now = [...profiles.values()].filter((p) => p.spec.global).map(refOf).sort((a, b) => a.dir.localeCompare(b.dir))
+    const now = [...[...profiles.values()].filter((p) => p.spec.global).map(refOf), ...later.installed().uis()].sort((a, b) => a.dir.localeCompare(b.dir))
     if (JSON.stringify(now) === globalsNow) return
     globalsNow = JSON.stringify(now)
     setGlobals(now as unknown as Json)
@@ -330,6 +332,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const dir = folderOf(cwd)
       const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
       if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to load.' })
+      // The installed extensions as their files are now too: a profile's threads have them.
+      await later.installed().sync()
       await profileOf(ref)
       return ref
     },
@@ -339,6 +343,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     settings.invalidate()
     changed()
     void declareSettings()
+    // Their extensions come and go with them.
+    void later.installed().sync()
   }
   router.register(defineAction({
     id: 'profile.sources', title: 'List profile sources', expose: ['ui', 'cli'],
@@ -427,7 +433,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }
 
   return {
-    profileOf, partsOf, loadGlobals, declareSettings, defaultFor, defaultRefFor, lists,
+    profileOf, partsOf, loadGlobals, declareSettings, defaultFor, defaultRefFor, lists, publishGlobals,
     /** A thread's profile, if it's loaded yet. */
     loaded: (meta: ThreadMeta) => meta.profile && profiles.get(meta.profile.dir),
     all: () => [...profiles.values()],
@@ -443,6 +449,12 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     unloadAll() { for (const dir of [...holds.keys()]) unload(dir) },
     /** A profile's UI, as the window loads it: its code too, so served only for a real profile folder, once it's allowed. */
     async ui(asked: ProfileRef) {
+      // An installed extension's: its ui.tsx, as its files are now.
+      const extension = later.installed().at(asked.dir)
+      if (extension) {
+        if (!extension.ref.ui) throw new RpcError('not_found', `The extension ${extension.ref.name} has no UI`)
+        return { hash: await hashProfile(extension.ref.dir), entries: [{ dir: extension.ref.dir, path: relative(extension.ref.dir, extension.ref.ui) }] }
+      }
       // The app's own where it is now, though a thread still names the folder of the build before.
       const ref = currentRef(asked, profileSources.roots())
       // One that was loaded and is gone now is let go of (profileOf), and the window's UI of it with it.
@@ -458,6 +470,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
      * asks) or that of a profile it extends that has UI (`from`).
      */
     async module(asked: ProfileRef, given: string | undefined, path: string) {
+      const extension = later.installed().at(asked.dir)
+      if (extension) return profileModule(extension.ref.dir, path)
       const ref = currentRef(asked, profileSources.roots())
       if (!isProfileDir(ref, profileSources.roots())) throw new RpcError('not_found', `No profile at ${ref.dir}`)
       const loaded = await profileOf(refOf(ref))

@@ -318,7 +318,12 @@ export type Pane = {
  * its name hides), and its folder. `source`: the profile source a user's profile comes from, as it was installed
  * (`git:github.com/mikker/superego-profiles`, `~/dev/superego-profiles`); unset, `~/.superego/profiles`.
  */
-export type ProfileRef = { name: string; scope: 'user' | 'project' | 'app'; dir: string; source?: string }
+/**
+ * A profile: its name, whose it is, its folder, and (one of the user's from a profile source) that source. `extension`:
+ * not a profile but an extension the user installed (installed.ts), whose UI a window loads as a global profile's,
+ * through `profile.ui` and `profile.module`: as the app's, drawn for the threads that have it.
+ */
+export type ProfileRef = { name: string; scope: 'user' | 'project' | 'app'; dir: string; source?: string; extension?: true }
 
 /** Whether a profile is the app's own (`scope: 'app'`): one that ships with it, read-only. */
 export const shipsWithApp = (ref: Pick<ProfileRef, 'scope'>) => ref.scope === 'app'
@@ -725,8 +730,11 @@ export type ExtensionReport = {
   api?: string
   title?: string
   required?: boolean
-  /** Where it's from: the core's, the app's own (bundled), a profile's (its file, and the profiles that have it), or a window's (no daemon half). */
-  source: 'core' | 'bundled' | 'profile' | 'window'
+  /**
+   * Where it's from: the core's, the app's own (bundled), one the user installed (its file), a profile's (its file, and
+   * the profiles that have it), or a window's (no daemon half).
+   */
+  source: 'core' | 'bundled' | 'installed' | 'profile' | 'window'
   file?: string
   profiles?: string[]
   /** `set up` and running; `off` (switched off here); or why it isn't: it threw (`failed`), was refused before it ran, or its setup took too long. */

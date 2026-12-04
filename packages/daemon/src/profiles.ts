@@ -460,6 +460,9 @@ function realSpecifier(specifier: string, parent: string | undefined): string {
  */
 const fresh = versionedUrl
 
+/** A module of the user's (an installed extension's, say), loaded as a profile's are: fresh as its files are now, 'superego' given. */
+export const loadModule = (file: string) => load(fresh(file))
+
 /** What a profile's profile.ts says, as it is now. */
 /** Whether one of the user's profiles says it's `global`, by its profile.ts alone (nothing of it set up). */
 export async function isGlobal(ref: ProfileRef): Promise<boolean> {

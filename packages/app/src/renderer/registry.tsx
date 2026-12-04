@@ -145,7 +145,7 @@ export type Registry = {
    * (`global: true`), set up as the app's: in any place, for every thread. Otherwise its threads' own, but for a
    * project's profile (`scope: 'project'`), whose spaces are its project's (`Owner.project`).
    */
-  installProfile(machine: string, profile: ProfileRef, extensions: UiExtension[], options?: { global?: boolean }): { extension: string; error: unknown }[]
+  installProfile(machine: string, profile: ProfileRef, extensions: UiExtension[], options?: { global?: boolean; installed?: boolean }): { extension: string; error: unknown }[]
   /** Tear down every extension set up, the core's last: as the window closing would (a test's end). */
   teardown(): void
   /** Changes whenever extensions are added or removed at runtime; `subscribe` to hear it. */
@@ -206,7 +206,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       for (const [key, teardown] of [...teardowns]) if (key.startsWith(`${scope}/`)) teardown()
       const failed: { extension: string; error: unknown }[] = []
       for (const extension of list) {
-        try { setUp(extension, scope, options.global ? 'global' : projectOfProfile(machine, profile)) } catch (error) {
+        try { setUp(extension, scope, options.installed ? 'installed' : options.global ? 'global' : projectOfProfile(machine, profile)) } catch (error) {
           console.error(`Profile extension ${extension.name} failed to start`, error)
           failed.push({ extension: extension.name, error })
         }
@@ -254,10 +254,12 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   }
 
   /** Set up one extension: everything it adds is owned by it, and its teardown takes all of it away again. */
-  function setUp(extension: UiExtension, scope?: string, reach?: 'global' | Owner['project']) {
+  function setUp(extension: UiExtension, scope?: string, reach?: 'global' | 'installed' | Owner['project']) {
     // A global profile's is the app's in all but its teardown (by its scope): `profile` is a thread-bound profile's
-    // (a project's too, but for its spaces: `project`).
-    const global = reach === 'global'
+    // (a project's too, but for its spaces: `project`). An installed extension's is a global one that a thread can go
+    // without, as a bundled one's.
+    const installed = reach === 'installed'
+    const global = reach === 'global' || installed
     const project = typeof reach === 'object' ? reach : undefined
     const profile = global ? undefined : scope
     if (!/^[a-z][a-z0-9-]*$/.test(extension.name)) throw new Error(`Extension name "${extension.name}" must be lowercase letters, digits and dashes`)
@@ -266,7 +268,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     if (problem) throw new Error(problem)
     // The core's and a profile's own aren't the machine's to turn off; a bundled extension is, unless it's required.
     const owner: Owner = {
-      extension: extension.name, optional: !scope && extension.name !== 'core' && !extension.required,
+      extension: extension.name, optional: (!scope || installed) && extension.name !== 'core' && !extension.required,
       ...(profile ? { profile } : {}), ...(global && scope ? { global: scope } : {}),
     }
     // An app's UI half draws for a machine's threads only where it speaks with that machine's half (a profile's comes

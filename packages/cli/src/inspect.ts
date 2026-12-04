@@ -3,7 +3,8 @@
 // its values, each profile's load, and with `--thread`, what that thread goes without and why.
 import type { ExtensionReport, ExtensionsReport } from '@superego/protocol'
 
-const from = (e: ExtensionReport) => e.source === 'profile' ? `profile ${e.profiles?.join(', ') || '(none now)'}${e.file ? ` · ${e.file}` : ''}` : e.source === 'window' ? 'a window (no daemon half)' : e.source
+const from = (e: ExtensionReport) => e.source === 'profile' ? `profile ${e.profiles?.join(', ') || '(none now)'}${e.file ? ` · ${e.file}` : ''}`
+  : e.source === 'installed' ? `installed${e.file ? ` · ${e.file}` : ''}` : e.source === 'window' ? 'a window (no daemon half)' : e.source
 
 /** The report, as lines to read. */
 export function formatReport(report: ExtensionsReport, machine: string, id: string): string {

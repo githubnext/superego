@@ -119,6 +119,14 @@ export class ProfileSources {
     return [this.#own, ...this.list().map((s) => ({ dir: join(s.dir, 'profiles'), source: s.spec })), ...this.#app ? [this.#app] : []]
   }
 
+  /**
+   * Where the user's installed extensions are (installed.ts): `~/.superego/user-extensions`, then each source's
+   * `extensions`, in order. Of two of one name, the first is used.
+   */
+  extensionRoots(): { dir: string; source?: string }[] {
+    return [{ dir: join(this.#dataDir, 'user-extensions') }, ...this.list().map((s) => ({ dir: join(s.dir, 'extensions'), source: s.spec }))]
+  }
+
   /** Each source, its state and its profiles (which ones an earlier root shadows). */
   async describe(): Promise<ProfileSourceInfo[]> {
     const roots = this.roots()

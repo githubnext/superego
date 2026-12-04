@@ -228,6 +228,28 @@ superego profile remove <source>                                    # drop it; a
   clones a listed git source that isn't cloned yet.
 - Edits (or a pull) apply from each thread's next turn.
 
+## Installed extensions
+
+An extension you want in every thread, whatever its profile, is installed rather than listed by a profile: a folder
+`extensions/<name>/` of a profile source, or `~/.superego/user-extensions/<name>/`.
+
+```text
+~/dev/superego-profiles/
+  profiles/default/profile.ts
+  extensions/tickets/
+    daemon.ts     export default defineDaemonExtension({ name: 'tickets', … })   (or defineExtension: an agent part)
+    ui.tsx        export default defineUiExtension({ name: 'tickets', … })
+```
+
+- Its name is its folder's; both halves are named so. Either half may be left out.
+- It's set up as a bundled one is, for the daemon's life: Settings → Extensions lists it with a switch, a profile's
+  `without` leaves it out, and its agent parts reach a thread on request (`about.load`, [bundled.md](bundled.md)). Its
+  UI is the app's, drawn for every thread that has it; another machine's asks to be allowed here first, as a profile's.
+- Like a bundled one it may register profile keys, views in any place and spaces.
+- Of two of one name, `~/.superego/user-extensions`' is used, then each source's in install order.
+- An edit loads it again as a thread's next turn starts (not while a thread is mid-run), or with `superego extension
+  reload`. What went wrong shows in `superego extensions`.
+
 ## Allowing
 
 A project's profile runs that repository's code, so the daemon refuses it until it's allowed, and again whenever any

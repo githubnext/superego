@@ -14,6 +14,7 @@ import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessag
 import { checkoutOf } from './git.ts'
 import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { titleOf } from './names.ts'
+import type { InstalledHost } from './installed.ts'
 import type { ProfileHost } from './profile-host.ts'
 import { currentRef, findProfile, profileThere, relocated, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, noteRecap, recapOf } from './recap.ts'
@@ -102,7 +103,7 @@ export function commandOf(args: unknown): string | undefined {
  */
 export type ThreadStart = Omit<NewThread, 'attachments'> & { attachments?: Attachment[]; hidden?: string; by?: string; exposure?: Exposure; from?: string }
 
-export function createThreads(host: Host, { harness, extensions, profiles }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost }) {
+export function createThreads(host: Host, { harness, extensions, profiles, installed }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost; installed: InstalledHost }) {
   const { options, agent, mounted, changed, defaultCwd, profileSources, folderOf } = host
   /** The threads being archived now that their run ended (see archiveWhenDone). */
   const archiving = new Set<string>()
@@ -590,6 +591,8 @@ export function createThreads(host: Host, { harness, extensions, profiles }: { h
   async function ready(id: string, m: Mounted, doing: string) {
     // Put away: it can be read, not written to, until it's brought back.
     if (m.meta.archived) throw new RpcError('archived', 'This thread is archived', { hint: `Unarchive it to ${doing}.` })
+    // The user's installed extensions as their files are now (not loaded again under another thread's run).
+    await installed.sync()
     await profileFor(id)
     const { model, thinkingLevel, without, ...rest } = await extensions.agentOf(id, m.meta)
     // An extension's own thread runs as that extension makes it, or not at all: not while it's off here, or the thread

@@ -6,7 +6,8 @@
 //   './other.ts'                          → that module of the profile, loaded the same way
 // A profile that `extends` another has the other's UI too: each module is fetched from its own profile's folder.
 // Their default exports are UI halves, installed for that profile's threads only (see Registry.installProfile); a global
-// profile's (`global: true`, the machine's GLOBAL_PROFILES) as the app's, from the moment the machine says it has it; a
+// profile's (`global: true`, the machine's GLOBAL_PROFILES) as the app's, from the moment the machine says it has it, and
+// so is an installed extension's (`ProfileRef.extension`, in the same list), which a thread can go without; a
 // project's profile's spaces as its project's, from the moment the project is listed (`useListedProfileUis`).
 //
 // The window runs with the user's full access to every machine, so a machine other than this computer gets no say in
@@ -152,7 +153,7 @@ async function install(entry: Known) {
   const extensions = entry.sources.entries.length ? await load(entry.profile, entry.sources).catch((error: Error & { kind?: string }) => {
     throw Object.assign(error, { kind: error.kind ?? 'invalid' })
   }) : []
-  if (globals.has(keyOf(entry.machine, entry.profile.dir))) entry.registry.installProfile(entry.machine, entry.profile, extensions, { global: true })
+  if (globals.has(keyOf(entry.machine, entry.profile.dir))) entry.registry.installProfile(entry.machine, entry.profile, extensions, { global: true, ...(entry.profile.extension ? { installed: true } : {}) })
   else entry.registry.installProfile(entry.machine, entry.profile, extensions)
   entry.installed = true
   if (revokedRan.delete(keyOf(entry.machine, entry.profile.dir))) revokedList = [...revokedRan.values()]
