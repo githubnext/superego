@@ -822,6 +822,9 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* The icon as it'll be, a tile the height of the name's field: a little nod to the choice as it's made. */
 .new-project__tile { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--superego-radius-lg); background: var(--superego-hover); color: var(--superego-muted); }
 .new-project__tile img { border-radius: 4px; object-fit: contain; }
+/* An image to the tile's edges, its corners as the sidebar's (3px at 16 across: 8px at 44). */
+.new-project__tile--image { background: none; }
+.new-project__tile--image :is(img, .project-icon--image) { width: 44px; height: 44px; border-radius: 8px; }
 .new-project__image { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; padding: 0 2px 0 10px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-ui); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .new-project__note { color: var(--superego-muted); margin: 0; }
 .new-project__problem { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-sm); }

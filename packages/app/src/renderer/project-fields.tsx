@@ -76,8 +76,9 @@ export function ProjectFields({ machine, name, onName, namePlaceholder, autoFocu
   return (
     <>
       <div className="new-project__identity">
-        <span className="new-project__tile" aria-hidden>
-          {image ? <img src={image.url} alt="" width={28} height={28} /> : <ProjectIcon machine={machine.id} project={shown} size={28} />}
+        {/* An image fills the tile, rounded as the sidebar rounds it; an emoji or an icon's name sits in it. */}
+        <span className={`new-project__tile${image || kept ? ' new-project__tile--image' : ''}`} aria-hidden>
+          {image ? <img src={image.url} alt="" width={44} height={44} /> : <ProjectIcon machine={machine.id} project={shown} size={kept ? 44 : 28} />}
         </span>
         <label className="new-project__field">
           <span className="new-project__label">Name</span>
