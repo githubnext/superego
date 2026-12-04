@@ -16,12 +16,12 @@ import {
   type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LANES_MACHINE, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
-  type HeldNote, type Known, type Lane, type LaneActivity, type Plan, type Proof, type Question, type Report, type RemoteLane,
+  about, BOARD, describe, EMPTY_BOARD, hasWork, LANDING, LANE_KINDS, LANES, LANES_MACHINE, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
+  type HeldNote, type Known, type Lane, type LaneActivity, type LaneLanding, type Plan, type Proof, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, storedPlan, type PlanArgs } from './graph.ts'
-import { lander, landTool, type LaneAt, type Mirrored } from './land.ts'
+import { landingOf, lander, landTool, type LaneAt, type Mirrored } from './land.ts'
 import { proofOf, type EntryLike } from './proof.ts'
 import {
   isRemoteKey, landingFooter, laneMachine, machineError, machineNamed, mayRunOn, named, onMain, remoteKey, git, type Remote,
@@ -1077,6 +1077,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       // Landing, lane_land's and the board's Land's: one lander, so the two take turns.
       const land = lander({ superego, laneNow, mirror, poke, proof: proofNow })
+      const landing = landingOf({ superego, laneNow })
       superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))
 
       // The machine a project's lanes start on when lane_start names none, each machine's own: picked (Project settings)
@@ -1580,20 +1581,37 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         },
       }))
 
-      // The board's Land, for a lane on another machine that's done: lane_land's path, the lead told how it went.
+      /**
+       * Whether `lane` is one of `leadId`'s lanes: a thread here it started, or (`there`, by its machine's daemon id) one
+       * it keeps on another machine. Land reaches no other thread.
+       */
+      async function ownLane(leadId: string, lane: string, there: string | undefined) {
+        if (there) return Boolean((await state.get(leadId))?.remote?.[remoteKey(there, lane)])
+        return (await live(lane, true))?.parent === leadId
+      }
+
+      // Land, the board's (a lane on another machine that's done) or in the lane's own thread (`on: 'lane'`, a lane here
+      // or there, the user's in it): lane_land's path, the lead told how it went.
       superego.action(defineAction({
         id: 'lead.land', title: "Land a lane's work", expose: ['ui'],
         // `there`: the lane's machine (its daemon id), as `lead.relay`'s.
-        params: obj({ id: str(), lane: str(), there: opt(str()) }),
-        async run({ id, lane, there }, context) {
-          byUser(context, 'land a lane from the board')
+        params: obj({ id: str(), lane: str(), there: opt(str()), on: opt(union([lit('board'), lit('lane')])) }),
+        async run({ id, lane, there, on = 'board' }, context) {
+          byUser(context, on === 'lane' ? 'land a lane' : 'land a lane from the board')
           await ownLead(id)
-          // The user's, having seen its proof on the board: theirs to weigh.
+          if (!await ownLane(id, lane, there)) throw new RpcError('not_found', `Thread ${lane}${there ? ` on ${linkOf(there)?.label ?? there}` : ''} isn't one of this lead's lanes`)
+          // The user's, having seen its proof on the board or the lane itself: theirs to weigh.
           const landed = await land(id, lane, there, { anyway: true })
-          await relay(id, `On the board, the user pressed Land: ${landed.text}`)
+          await relay(id, `${on === 'lane' ? "In the lane's own thread" : 'On the board'}, the user pressed Land: ${landed.text}`)
           return landed
         },
       }))
+      // How a lane's work stands for landing, for Land in its own thread: none for a thread that isn't one of its lanes.
+      superego.method(LANDING, async ({ id, lane, there }): Promise<LaneLanding | null> => {
+        await ownLead(id)
+        if (!await ownLane(id, lane, there)) return null
+        return landing(id, lane, there)
+      }, { params: obj({ id: str(), lane: str(), there: opt(str()) }) })
 
       /**
        * Title a lead's thread after its plan (board_plan's title), so the project's row says what it's on. What went

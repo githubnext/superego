@@ -6,11 +6,11 @@
 // main fast-forwarded onto it, and the mirror pushed again, so the lane's worktree there counts as merged and archiving
 // it deletes its branch. Refused, nothing moved: a lane with uncommitted work in its worktree (it commits first), a main
 // checkout on another branch or with uncommitted changes to files the lane's branch changes. A branch main has moved
-// past since it left is sent back to rebase. One land at a time for each lead: the tool and the board's Land
-// (`lead.land`) share one `lander`.
+// past since it left is sent back to rebase. One land at a time for each lead: the tool, the board's Land and Land in
+// a lane's own thread (`lead.land`; landing.tsx, offered while `landingOf` says there's work to land) share one `lander`.
 import { bool, defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
-import { git, isAncestor, onMain, someOf, uncommitted, type Remote } from './remote.ts'
-import type { Landed, Proof } from './shared.ts'
+import { git, isAncestor, mainCheckout, onMain, someOf, uncommitted, type Remote } from './remote.ts'
+import type { Landed, LaneLanding, Proof } from './shared.ts'
 import { shortOf } from './proof.ts'
 
 /** A lane as the tools read it now (lead.ts's `laneNow`): here, or on another machine through its link. */
@@ -109,13 +109,13 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
     let landed!: { from: string; count: number }
     try {
       const head = await git(checkout, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`)
-      if (await isAncestor(checkout, tip, head)) return { landed: true, text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is already in ${branch}.` }
+      if (await isAncestor(checkout, tip, head)) return { landed: true, text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is already in ${branch}.`, main: branch, tip }
       if (!await isAncestor(checkout, head, tip)) {
         await at.send(leadThread, `${branch} has moved on since your branch left it, so it can't land as it is. Rebase ${landing.lane} onto \`${main}\`` +
           `${at.remote ? ' (just updated)' : ''}, run the checks again, commit, and report.`)
         poke()
         return {
-          landed: false,
+          landed: false, main: branch,
           text: `Not landed: ${branch} (${short(head)}) has moved past where ${name}'s ${landing.lane} left it. Sent it back to rebase onto ${main}; ` +
             'land it again once it reports.',
         }
@@ -143,7 +143,7 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
     ) : ''
     poke()
     return {
-      landed: true,
+      landed: true, main: branch, tip,
       text: `Landed ${name}: ${branch} ${short(landed.from)} → ${short(tip)}, ${plural(landed.count, 'commit')} from ${landing.lane}. ` +
         `lane_archive it when you're done with it.${mirrored}`,
     }
@@ -159,6 +159,28 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
     locks.set(leadId, settled)
     void settled.then(() => { if (locks.get(leadId) === settled) locks.delete(leadId) })
     return run
+  }
+}
+
+/**
+ * How a lane's work stands for landing, for Land in its own thread (`lead.landing`): its branch with commits main hasn't
+ * (`ahead`), or landed (`merged`, at `tip`), and the main branch it lands on. None while it works or asks, or with no
+ * worktree, or one archiving removed.
+ */
+export function landingOf({ superego, laneNow }: Pick<LandDeps, 'superego' | 'laneNow'>) {
+  return async function landing(leadId: string, thread: string, machine?: string): Promise<LaneLanding | null> {
+    const leadThread = await superego.threads.get(leadId)
+    const at = await laneNow(leadId, thread, machine)
+    const { lane } = at
+    if (lane.archived || lane.status.state === 'working' || lane.status.state === 'blocked') return null
+    const status = (at.remote
+      ? await superego.machines.call(at.remote.link.id, 'worktrees.status', { thread: lane.id })
+      : await superego.call('worktrees.status', { thread: lane.id })) as WorktreeStatus | null
+    if (!status || status.removed || (!status.merged && status.ahead === 0)) return null
+    // Main as landing names it: the main checkout of the lane's repository here, or for a lane there, the lead's.
+    const tree = lane.facts?.worktrees as Worktree | undefined
+    const main = (await mainCheckout(at.remote || !tree ? leadThread.project.root : tree.root)).branch
+    return { branch: status.branch, ahead: status.ahead, merged: status.merged, main, ...(status.tip ? { tip: status.tip } : {}) }
   }
 }
 

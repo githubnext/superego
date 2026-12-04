@@ -88,7 +88,11 @@ export type Registry = {
   app: AppConfig
   /** What the app's extensions are, as each declares itself: told to every machine, so UI-only ones are known there. */
   extensions: ExtensionAbout[]
-  slots: { [S in BehaviourSlot]: Owned<{ component: ComponentType<SlotProps[S]>; order: number }>[] }
+  /**
+   * Each slot's components, in order. `children`: a profile's, drawn in the threads its threads started too (`Slot`,
+   * `childrenOf`).
+   */
+  slots: { [S in BehaviourSlot]: Owned<{ component: ComponentType<SlotProps[S]>; order: number; children?: true }>[] }
   /**
    * The views declared, by id (`<extension>.<name>`): where each goes is the layout's. A machine's data view
    * (`dataViews`) is one too, drawn by the core, with the machines that have it (`machines`).
@@ -337,11 +341,13 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
           }, 'pane kind')
         }
       },
-      slot(slot: BehaviourSlot, component: ComponentType<any>, options?: { order?: number }) {
+      slot(slot: BehaviourSlot, component: ComponentType<any>, options?: { order?: number; children?: boolean }) {
         // A profile's UI draws in its threads' slots; the overlay, the sidebar's heading and setup's are the app's, with no thread.
         if (profile && (slot === 'overlay' || slot === 'sidebar.heading' || slot === 'onboarding' || slot === 'welcome')) return console.warn(`Profile extension ${extension.name} can't fill the ${slot}`)
-        const list = registry.slots[slot as BehaviourSlot] as Owned<{ component: ComponentType<never>; order: number }>[]
-        add(list, { component: component as never, order: options?.order ?? 100 })
+        // Only a profile's reaches further: the app's draw in every thread already.
+        if (options?.children && !profile) console.warn(`Extension ${extension.name}: \`children\` is for a profile's slots; the app's draw in every thread already`)
+        const list = registry.slots[slot as BehaviourSlot] as Owned<{ component: ComponentType<never>; order: number; children?: true }>[]
+        add(list, { component: component as never, order: options?.order ?? 100, ...(options?.children && profile ? { children: true as const } : {}) })
         list.sort((a, b) => a.order - b.order)
       },
       sidebarFilter(use) {
@@ -581,6 +587,19 @@ export const projectOf = (where: Where | undefined): InProject | undefined =>
  * links), whatever profile it runs. `project`: the project it's in, without a thread (a project's space); default, its
  * thread's.
  */
+/**
+ * The scope (`profileScope`) of the profile of the thread that started `thread`, a child: on its machine (`parent`), or
+ * on another the window reaches (`parentAt`, by that machine's daemon id). None for a thread no thread started, or one
+ * whose parent isn't listed here (or runs no profile).
+ */
+export function parentScopeOf(where: Where, machines: readonly MachineEntry[], threads: Readonly<Record<string, readonly ThreadInfo[] | undefined>>) {
+  const { thread } = where
+  const machine = thread.parent ? where.machine : thread.parentAt ? machines.find((m) => m.machine?.id === thread.parentAt!.machine)?.id : undefined
+  const id = thread.parent ?? thread.parentAt?.thread
+  const parent = machine ? threads[machine]?.find((t) => t.id === id) : undefined
+  return parent?.profile ? profileScope(machine!, parent.profile) : undefined
+}
+
 export const seenIn = <T,>(list: Owned<T>[], where: Where | undefined, project: InProject | undefined = projectOf(where)) => {
   const scope = scopeOf(where)
   return list.filter(({ owner }) => owner.project ? sameProject(owner.project, project)

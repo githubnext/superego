@@ -636,8 +636,12 @@ export type UiApi = {
    * the oldest. A profile's asks in its own threads.
    */
   asks(useAsks: (props: { machine: MachineEntry; thread: ThreadInfo }) => readonly Ask[] | undefined): void
-  /** A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in `order`. */
-  slot<S extends BehaviourSlot>(slot: S, component: ComponentType<SlotProps[S]>, options?: { order?: number }): void
+  /**
+   * A component in a slot whose place behaviour decides (`header.chips`, `composer.above`, the editor's, `overlay`), in
+   * `order`. A profile's draws in its own threads; (API ^5.72) with `children`, in the threads they started too (their
+   * `parent`, or `parentAt` on another machine the window reaches), whatever those run: a lead's offer in its lanes.
+   */
+  slot<S extends BehaviourSlot>(slot: S, component: ComponentType<SlotProps[S]>, options?: { order?: number; children?: boolean }): void
   /**
    * Hear what happens in the window (see `WindowEvents`): a thread's status changing, the thread shown changing, the
    * window's focus and visibility. Listening stops at teardown, or with the function returned. `window` is how things

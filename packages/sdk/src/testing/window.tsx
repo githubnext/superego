@@ -634,7 +634,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
           node = <InThread machine={at} thread={thread} draw={(machine, info) => <PaneBody machine={machine} thread={info} pane={pane} />} />
         } else {
           const slot = slotNamed(what.slot)
-          if (!seenIn(registry.slots[slot], where).length) {
+          // A child thread's may be filled by its parent's profile (`children`), which the window tells as it draws it.
+          if (!seenIn(registry.slots[slot], where).length && !(Boolean(info.parent || info.parentAt) && registry.slots[slot].some((e) => e.children))) {
             const theirs = registry.slots[slot].length
             throw new Error(`Nothing fills ${slot} in thread ${info.id}${theirs ? ` (${theirs} elsewhere: a profile's fill its threads' slots, ${ofProfile(info)}; and a thread goes without an optional extension it names in without)` : ''}`)
           }

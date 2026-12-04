@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.71', title: 'Lead',
+  name: 'lead', api: '^5.72', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -176,8 +176,19 @@ export type RemoteLane = {
   archived?: true
 }
 
-/** What the board's Land (`lead.land`) did: landed (main moved, or had it already), or sent back to rebase; in words. */
-export type Landed = { landed: boolean; text: string }
+/**
+ * What Land (`lead.land`, the board's or a lane's own) did: landed (main moved, or had it already; `tip`, the lane's
+ * commit main is at now), or sent back to rebase; in words. `main`: the branch it lands on.
+ */
+export type Landed = { landed: boolean; text: string; main?: string; tip?: string }
+
+/** The method: how a lane's work stands for landing (`LaneLanding`, or null: nothing to land), for Land in its own thread. */
+export const LANDING = 'lead.landing'
+/**
+ * A lane's branch as Land in its own thread offers it: `ahead`, its commits main hasn't; `merged`, landed (at `tip`, its
+ * newest commit); `main`, the branch it lands on.
+ */
+export type LaneLanding = { branch: string; ahead: number; merged: boolean; main: string; tip?: string }
 
 /** A lane on another machine, by its machine's daemon id and its thread there: how the lead keys it (held notes, `State.remote`). */
 export const remoteKey = (machine: string, thread: string) => `${machine}/${thread}`

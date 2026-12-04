@@ -37,6 +37,7 @@ import { shortOf } from './proof.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
 import { graphOf, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
 import { MAIN_X, RING, TRACK, wiresOf, type Placed } from './metro.ts'
+import { LandOffer } from './landing.tsx'
 
 /** How long a picked answer waits before it's sent, for `z` to take it back. */
 const UNDO_MS = 3_000
@@ -1374,6 +1375,8 @@ export function leadBoard(options: BoardOptions = {}) {
       superego.pane(PANE, { title: 'Board', component: pane, menu: true })
       // Its open decisions, a card each at the end of its thread: the same ones the board draws.
       superego.asks(useDecisionAsks)
+      // Land, in a lane's own thread: above its composer, while it's done with work to land.
+      superego.slot('composer.above', LandOffer, { children: true })
 
       // What the board asks, offered by @ in the lead's message box (the board's Mention puts one there): a decision, or a
       // lane's question, which links to the lane.

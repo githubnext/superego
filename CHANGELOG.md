@@ -31,6 +31,7 @@
 - Name the machine a project's lanes run on in its Project settings (Lanes run on): the lead starts them there unless told otherwise.
 - Name this machine in Settings → This machine: it's what a lead calls it to its lanes on other machines, instead of a hostname that may mean nothing. Renaming it doesn't disturb lanes at work.
 - Write to a lead's lane on its own machine and it's yours: the lead is told once and stops hearing from it.
+- Land a lane from its own thread: once it's done with work its lead hasn't landed, Land is above its message box, here or on another machine, and also once you've taken it over. It lands on the lead's machine as the board's Land does, says where it landed (or why not), and the lead is told.
 - A lane on another machine whose lead is gone (archived, or its machine gone for good) becomes an ordinary thread there after three days, unread once it finishes.
 - A machine whose Superego data folder was copied from this one (a cloned VM, a restored backup) is refused with how to give it its own, rather than taken for this machine.
 - The lead's board shows its lanes on other machines as rows like any other, the machine's chip after the title, with what each is doing there; answer a lane's question, Show context or Mention it as for a lane here. A lane whose machine is out of reach stays on the board, muted, saying since when. One that's done with work to land has Land (l).
@@ -147,6 +148,7 @@
 - Extensions (API 5.67): `machines.git.mirror` writes `refs/superego/mirrors/<this machine's id>/main` (`ref`), the same whatever the machine is named, and `machines.git.fetch` fetches into a ref of each fetch's own. Thread reports 1.1's `thread-reports.claim` keeps a thread started from another machine its parent's and says which the user took over; Worktrees 1.4's `WorktreeStatus.problem` says when the ref a worktree started from is gone.
 - Extensions (API 5.69): an ask can stand beside the conversation (`Ask.aside`): its card answers it and the composer stays the thread's; an ask answered elsewhere is told where (`pick(index, from)`, `reply.send(text, from)`), and Agent UI's questions and forms say so where they were asked.
 - Extensions (API 5.71): a quiet notice (`threads.notice(…, { quiet: true })`) is routine: folded to a line, never unread. A tool row's `done` names what a call did on a routine stretch's line. `silent()` in `superego/testing` scripts a turn that ends without a word.
+- Extensions (API 5.72): a profile's slot can draw in the threads its threads started too (`slot(…, { children: true })`), here or on another machine.
 - Extensions know which machine they're on (`superego.machine`: its id and hostname).
 - `project.folder` tells what a folder would be as a project (its root, its remote, the project it's in), and `project.create`'s `apart` keeps a new project separate from others of its remote; extensions and `superego do` both have them.
 - A profile that extends one of Superego's own (`extends: 'app:lead'`) loads in its tests (`testDaemon`), as it does in the app.

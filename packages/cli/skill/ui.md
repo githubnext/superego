@@ -73,7 +73,7 @@ Nothing else: no npm packages, no CSS imports. The daemon compiles TSX and TS wi
 | `pane(kind, { title, component, icon?, file?, menu?, opens?, fallback?, folders?, urls?, defaultWidth?, preload? })` | a kind of pane. `title`: a string or `(pane) => string`. `component` gets `{ machine, thread, pane }` (`pane.params`: what it was opened with). `icon`: a Phosphor icon for its tab. `file: true`: its title is a file name. `menu: true`: in the pane menu (needs no params). `opens: (path) => boolean`: files named in a thread open in it, ahead of the editor (`/\.csv$/.test(path)`); `fallback: true`: any file no kind `opens`; `folders: true`: folders (`params.path`, `''` for the thread's own); `urls: true`: web pages opened beside (`params.url`). `defaultWidth` (API ^5.29): how wide its panes start ([Pane widths](window.md#pane-widths)). `preload({ machine, thread })` (API ^5.34): as the pane picker points at it, fetch what it shows without params (`preloadMethod`). |
 | `space(kind, { title, component, icon?, match?, params?, about?, profile?, agent? })` | a view filling the main area, with a thread docked beside it: an app extension's (bundled or installed), or a project's profile's (its project's); not your profiles' ([window.md](window.md#spaces)) |
 | `view(id, { title, icon?, context, fits, default?, component, order? })` | a view `<name>.<view>` the layout places. A profile's fits `beside`, `pane` (the pane menu; also a pane kind of its id) or `header`. `context: 'thread'`: `component` gets `{ place, machine, thread }`. `default`: a place, several, or none (offered only). The user can move or hide it, so don't assume where it is ([window.md](window.md#views-and-the-layout)) |
-| `slot(slot, component, { order? })` | a component in a [slot](#slots) |
+| `slot(slot, component, { order?, children? })` | a component in a [slot](#slots); `children` (API ^5.72), in the threads your threads started too |
 | `asks(useAsks)` | (API ^5.30) what waits on the user in a thread: [Asking the user](asks.md#asking-the-user) |
 | `paneSuggestion(useSuggestion, { order? })` | (API ^5.28) a pane to lead with on the mat: [Suggesting a pane](window.md#suggesting-a-pane) |
 | `tool(name, row, { fold? })` | how a tool's calls look: [Tool rows](#tool-rows) |
@@ -145,6 +145,11 @@ extension's in its threads.
 ### Slots
 
 Each gets `{ machine, thread }`; the editor's also `path` and `open(path)`.
+
+A profile's slots draw in its own threads. With `children: true` (API ^5.72) one draws in the threads they started too
+(a child's `parent`, or its `parentAt` on another machine the window reaches), whatever profile those run: Lead's Land
+offer, above a lane's composer. `{ machine, thread }` are the child's; find the parent's machine by its daemon id
+(`useMachines().find((m) => m.machine?.id === thread.parentAt.machine)`) to call your daemon half there.
 
 | Slot | |
 |---|---|

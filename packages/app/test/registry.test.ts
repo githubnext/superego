@@ -7,7 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
 import { Contained } from '../src/renderer/contained.tsx'
 import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
-import { createRegistry, seenIn, speaks } from '../src/renderer/registry.tsx'
+import { createRegistry, parentScopeOf, profileScope, seenIn, speaks } from '../src/renderer/registry.tsx'
+import type { MachineEntry } from '../src/shared/bridge.ts'
 import { entryView, paneKind, fileKind, settingsView, shownPanes, toolView, urlKind } from '../src/renderer/lookups.ts'
 
 const app = defineApp({ name: 'superego', id: 'superego' })
@@ -45,6 +46,27 @@ describe('the UI registry', () => {
     expect(settingsView(registry, 'orders', 'local')).toBeUndefined()
   })
 
+  it("marks a profile's slot that reaches its threads' children, and finds a child's parent's profile here or on another machine", () => {
+    const registry = createRegistry(app, [], () => {})
+    registry.installProfile('local', profile, [defineUiExtension({ name: 'leads', setup(superego) {
+      superego.slot('composer.above', Order, { children: true })
+      superego.slot('header.chips', Other)
+    } })])
+    expect(registry.slots['composer.above'].map((s) => s.children)).toEqual([true])
+    expect(registry.slots['header.chips'].map((s) => s.children)).toEqual([undefined])
+    const lead = { ...thread(true), id: '7' }
+    const machines = [{ id: 'local', machine: { id: 'mac-daemon' } }, { id: 'box', machine: { id: 'box-daemon' } }] as MachineEntry[]
+    const threads = { local: [lead] }
+    const mine = profileScope('local', profile)
+    // A child here (`parent`), and one on another machine (`parentAt`, by this machine's daemon id): the lead's profile.
+    expect(parentScopeOf({ machine: 'local', thread: { ...thread(false), parent: '7' } }, machines, threads)).toBe(mine)
+    expect(parentScopeOf({ machine: 'box', thread: { ...thread(false), parentAt: { machine: 'mac-daemon', thread: '7' } } }, machines, threads)).toBe(mine)
+    // A machine the window doesn't reach, a parent it doesn't list, or no parent: none.
+    expect(parentScopeOf({ machine: 'box', thread: { ...thread(false), parentAt: { machine: 'gone', thread: '7' } } }, machines, threads)).toBeUndefined()
+    expect(parentScopeOf({ machine: 'local', thread: { ...thread(false), parent: '8' } }, machines, threads)).toBeUndefined()
+    expect(parentScopeOf({ machine: 'local', thread: thread(false) }, machines, threads)).toBeUndefined()
+  })
+
   it('replaces everything a profile registered when it is installed again', () => {
     const registry = createRegistry(app, [], () => {})
     registry.installProfile('box', profile, [orders(Order)])
@@ -77,7 +99,7 @@ describe('the UI registry', () => {
   it("refuses an extension that needs an extension API this window isn't, before it runs, and tells machines each one's version", () => {
     let ran = false
     const future = defineUiExtension({ name: 'future', version: '6.0.0', api: '^6', setup() { ran = true } })
-    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.71.0: update Superego')
+    expect(() => createRegistry(app, [future], () => {})).toThrow('Extension future needs extension API ^6, and this Superego has 5.72.0: update Superego')
     // A profile's is left out, and the rest of the profile set up.
     const registry = createRegistry(app, [defineUiExtension({ name: 'mine', version: '1.2.0', api: '^5', setup() {} })], () => {})
     const errors = console.error
