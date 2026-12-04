@@ -245,7 +245,10 @@
 /* A board a phone wide: the prompt across its foot, the zoom under the top bar, the focused frame's bar down to what
    matters, the Send box inside the board. */
 @container sc (max-width: 599px) {
-  .sc-gen { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; min-width: 0; transform: none; }
+  .sc-gen { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; min-width: 0; transform: none; padding: 4px; border-radius: 16px; }
+  .sc-gen__head { min-height: 22px; padding: 0 2px 4px 8px; }
+  .sc-prompt { padding: 6px 10px 4px; }
+  .sc-prompt textarea { padding-bottom: 4px; }
   .sc__zoom { left: auto; right: 12px; bottom: auto; top: 52px; }
   .sc-sendwrap { position: static; }
   .canvas-sendbox { width: auto; left: 0; right: 0; }
@@ -277,4 +280,5 @@
   .sc-reader__comment { height: 36px; padding: 0 14px; }
   :is(.sc-prompt textarea, .sc-field, .canvas-sendbox textarea) { font-size: 16px; }
 }
+/* No keys to press under a finger: on a touch device from the start, until a hardware keyboard's key is pressed. */
 :root[data-finger] .sc__key { display: none; }

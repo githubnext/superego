@@ -70,6 +70,8 @@ function PlainSend({ label, disabled, onClick }: { label: string; disabled?: boo
 /** Room kept around what's fitted into view, and at the foot for the prompt bar. */
 const FIT_PAD = 80
 const FIT_FOOT = 60
+/** Narrower, a board is a phone's: what's over it hugs its edges (see styles.css), and fitting keeps clear of that instead. */
+const NARROW = 600
 /** The reading drawer's width, and the narrowest board it opens beside (narrower, the note covers the board). */
 const DRAWER_W = 480
 const DRAWER_MIN = 800
@@ -182,12 +184,24 @@ export function Board(props: BoardProps) {
   }, [view, onView])
 
   // A box with no room past the padding (not laid out yet, or squeezed to nothing) has nothing to fit things into.
-  const roomy = size.w > FIT_PAD * 2 && size.h > FIT_PAD * 2 + FIT_FOOT
+  /**
+   * The part of the board nothing's over, to fit things into. On a phone's board, right of the tools, under the top bar
+   * and the zoom, over the prompt bar (as tall as it's drawn, its field a finger's size); else padded all round, with
+   * room at the foot for the prompt bar.
+   */
+  const clear = useCallback((): Rect => {
+    if (size.w >= NARROW) return { x: FIT_PAD, y: FIT_PAD, w: size.w - FIT_PAD * 2, h: size.h - FIT_PAD * 2 - FIT_FOOT }
+    const foot = box.current?.querySelector<HTMLElement>('.sc-gen')?.offsetHeight ?? 0
+    const [left, top, right, bottom] = [76, 112, 16, foot + 24]
+    return { x: left, y: top, w: size.w - left - right, h: size.h - top - bottom }
+  }, [size])
+  const roomy = (() => { const c = clear(); return c.w > 40 && c.h > 40 })()
   const fitTo = useCallback((r: Rect, most = 1) => {
-    if (!r.w || !roomy) return
-    const z = clampZ(Math.min((size.w - FIT_PAD * 2) / r.w, (size.h - FIT_PAD * 2 - FIT_FOOT) / Math.max(r.h, 1), most))
-    setView({ z, x: (size.w - r.w * z) / 2 - r.x * z, y: (size.h - FIT_FOOT - r.h * z) / 2 - r.y * z })
-  }, [size, roomy, setView])
+    const c = clear()
+    if (!r.w || c.w <= 40 || c.h <= 40) return
+    const z = clampZ(Math.min(c.w / r.w, c.h / Math.max(r.h, 1), most))
+    setView({ z, x: c.x + (c.w - r.w * z) / 2 - r.x * z, y: c.y + (c.h - r.h * z) / 2 - r.y * z })
+  }, [clear, setView])
   const fit = useCallback(() => fitTo(a.bounds), [fitTo, a.bounds])
 
   const notes = a.items.filter((i): i is Extract<Item, { kind: 'card' }> => i.kind === 'card')
