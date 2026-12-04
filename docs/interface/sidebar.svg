@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 190" role="img" aria-label="The sidebar, top to bottom: its head; Pinned; the projects, each its conversation with its lanes and threads under it; the idle ones; the foot with notices, Superego and Settings">
+<style>
+  .display { fill: #eeeeee; stroke: #c9c9c9; }
+  .tile { fill: #f7f7f7; stroke: #1b1b1b; vector-effect: non-scaling-stroke; }
+  .soft { fill: #f7f7f7; stroke: #9a9a9a; vector-effect: non-scaling-stroke; }
+  .focus { stroke: #007aff; stroke-width: 2; }
+  .fill { fill: #dbe9fb; }
+  .empty { fill: none; stroke: #9a9a9a; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .line { stroke: #b5b5b5; stroke-width: 2; stroke-linecap: round; }
+  .bubble { fill: #dbe9fb; stroke: none; }
+  .arrow { stroke: #1b1b1b; fill: none; vector-effect: non-scaling-stroke; }
+  text { fill: #1b1b1b; font: 7px ui-monospace, "SF Mono", Menlo, monospace; text-anchor: middle; dominant-baseline: central; }
+  text.small { font-size: 5.5px; fill: #6b6b6b; }
+  text.mark { fill: #007aff; }
+  text.big { font-size: 10px; font-weight: 600; }
+  @media (prefers-color-scheme: dark) {
+    .display { fill: #222222; stroke: #333333; }
+    .tile, .soft { fill: #1b1b1b; stroke: #d8d8d8; }
+    .soft { stroke: #6b6b6b; }
+    .focus { stroke: #4ea1ff; }
+    .fill, .bubble { fill: #1d3350; }
+    .empty { stroke: #6b6b6b; }
+    .line { stroke: #4a4a4a; }
+    .arrow { stroke: #d8d8d8; }
+    text { fill: #f7f7f7; }
+    text.small { fill: #9a9a9a; }
+    text.mark { fill: #4ea1ff; }
+  }
+</style>
+<rect class="display" x="0.5" y="0.5" width="209" height="189" rx="4" />
+<rect class="tile" x="8" y="8" width="96" height="174" rx="2" /><text class="small" x="13" y="15" style="text-anchor: start">Projects</text><text class="small" x="82" y="15">⌕ ··· +</text><line class="arrow" x1="108" y1="15" x2="116" y2="15" /><text class="small mark" x="119" y="15" style="text-anchor: start">head</text><text class="small" x="13" y="27" style="text-anchor: start">Pinned</text><line class="line" x1="16" y1="34" x2="66" y2="34" /><line class="line" x1="16" y1="40" x2="56" y2="40" /><line class="arrow" x1="108" y1="32" x2="116" y2="32" /><text class="small mark" x="119" y="32" style="text-anchor: start">pinned threads</text><rect class="tile focus" x="12" y="48" width="88" height="15" rx="2" /><rect class="soft" x="15" y="51" width="5" height="5" rx="1" /><text class="small" x="23" y="53.5" style="text-anchor: start">Ledger</text><line class="line" x1="23" y1="59" x2="68" y2="59" /><line class="arrow" x1="108" y1="55" x2="116" y2="55" /><text class="small mark" x="119" y="55" style="text-anchor: start">a project</text><line class="line" x1="23" y1="70" x2="69" y2="70" /><line class="line" x1="23" y1="76" x2="63" y2="76" /><text class="small" x="23" y="83" style="text-anchor: start">Threads</text><line class="line" x1="23" y1="89" x2="67" y2="89" /><line class="arrow" x1="108" y1="76" x2="116" y2="76" /><text class="small mark" x="119" y="76" style="text-anchor: start">its lanes, its threads</text><rect class="soft" x="12" y="97" width="88" height="15" rx="2" /><rect class="soft" x="15" y="100" width="5" height="5" rx="1" /><text class="small" x="23" y="102.5" style="text-anchor: start">Public site</text><line class="line" x1="23" y1="108" x2="68" y2="108" /><line class="line" x1="16" y1="122" x2="52" y2="122" /><line class="line" x1="16" y1="128" x2="46" y2="128" /><line class="arrow" x1="108" y1="125" x2="116" y2="125" /><text class="small mark" x="119" y="125" style="text-anchor: start">idle projects</text><line class="empty" x1="8" y1="138" x2="104" y2="138" /><line class="line" x1="16" y1="145" x2="66" y2="145" /><rect class="soft" x="12" y="152" width="88" height="11" rx="2" /><circle class="soft" cx="18" cy="157.5" r="2.5" /><text class="small" x="24" y="157.5" style="text-anchor: start">Superego</text><text class="small" x="94" y="157.5">›</text><text class="small" x="16" y="171" style="text-anchor: start">⚙ Settings</text><line class="arrow" x1="108" y1="145" x2="116" y2="145" /><text class="small mark" x="119" y="145" style="text-anchor: start">notices</text><line class="arrow" x1="108" y1="157.5" x2="116" y2="157.5" /><text class="small mark" x="119" y="157.5" style="text-anchor: start">Superego (⌘0)</text><line class="arrow" x1="108" y1="171" x2="116" y2="171" /><text class="small mark" x="119" y="171" style="text-anchor: start">Settings (⌘,)</text>
+</svg>

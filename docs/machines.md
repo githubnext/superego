@@ -141,7 +141,7 @@ A checkout on another machine joins a project by itself when:
   `https://github.com/acme/web` are the same). A fork, another owner's, never matches. A checkout joins once a thread
   has worked in it there; two projects made apart with one remote become the one made first.
 
-Undo a join by remote from the heading's right-click (Undo joining by remote), or
+Undo a join by remote with
 `superego project unjoin <project> -m <machine>`: the checkout is in no project again (or its own project again, if it was one), and stays apart.
 
 Add a path on another machine yourself:

@@ -21,7 +21,7 @@ machine    this computer, or one reached over ssh
 - **Worktrees.** Tick the New thread checkbox (or `superego -w`) and the thread works in
   `~/.superego/worktrees/<project id>/<slug>` (outside a project, `<repo>`) on branch `superego/<slug>`. Archiving removes a clean worktree and keeps its
   branch.
-- **Archived** threads are in the sidebar's Archived list, readable, and take no messages until unarchived.
+- **Archived** threads are in All threads with `⌥A`, readable, and take no messages until unarchived.
 - **Threads start threads.** An agent can start, read, message and archive threads of its own
   ([thread tools](../packages/cli/skill/thread-tools.md)). A child is nested under its parent and reports back when it
   finishes, fails or waits on a question.
@@ -36,8 +36,8 @@ machine    this computer, or one reached over ssh
   [Projects](../packages/cli/skill/cli.md#projects).
 - **One project on several machines**: its checkouts there join it by that id, or by the same remote, and a rename,
   icon or setting reaches them all ([Machines](machines.md#projects-on-several-machines)).
-- **Its settings**: the profile its new threads start with (right-click its heading → Default profile), and what
-  extensions add (Project settings…).
+- **Its settings**: the profile its new threads start with, and what extensions add: right-click it in the sidebar →
+  Project settings….
 
 ## Profiles
 
@@ -123,13 +123,15 @@ Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine 
 
 | Keys | |
 |---|---|
+| `⌘1`–`⌘9` | Open the projects in the sidebar's order |
+| `⌘0` | Superego |
 | `⌘L` | All threads, newest first (`⌃P`, `⌃T`, `⌃G`: projects, threads or panes; `⌥A`: the archived too) |
 | `⌘K` | Commands |
 | `⌘N` | New thread: `⌃1`–`⌃7` go to its machine, folder, profile, model, thinking, prompt and name; `⌘⏎` starts it |
 | `⌘⇧N` | New window |
 | `⌘P` | Open a file in the thread's folder |
 | `⌘⇧P` | Open a pane |
-| `⌘⇧I` | Inspect views: outline every view, slot, pane and space; click one to paste its identifier into the message |
+| `⌘⇧I` | Inspect views: outline every view, slot and pane; click one to paste its identifier into the message |
 | `⌘U` | Unread threads: what needs you, then what failed, then what finished |
 | `⌘.` | Next unread thread |
 | `⌘⌥F` | Focus or unfocus the thread shown |

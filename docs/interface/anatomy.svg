@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150" role="img" aria-label="The window: a title bar across the top; down the left a rail and a sidebar; the main area; a column beside it">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150" role="img" aria-label="The window: a title bar across the top; the sidebar down the left; the thread; its panes beside it">
 <style>
   .display { fill: #eeeeee; stroke: #c9c9c9; }
   .tile { fill: #f7f7f7; stroke: #1b1b1b; vector-effect: non-scaling-stroke; }
@@ -28,5 +28,5 @@
   }
 </style>
 <rect class="display" x="0.5" y="0.5" width="239" height="149" rx="4" />
-<rect class="tile" x="6" y="6" width="228" height="11" rx="2" /><text x="42" y="11.5">title bar</text><rect class="tile" x="6" y="21" width="13" height="123" rx="2" /><rect class="soft" x="8.5" y="25" width="8" height="8" rx="1.5" /><rect class="soft" x="8.5" y="36" width="8" height="8" rx="1.5" /><rect class="soft" x="8.5" y="47" width="8" height="8" rx="1.5" /><rect class="soft" x="8.5" y="58" width="8" height="8" rx="1.5" /><rect class="tile" x="23" y="21" width="50" height="123" rx="2" /><text x="48" y="82.5">sidebar</text><rect class="tile" x="77" y="21" width="109" height="123" rx="2" /><text x="131.5" y="82.5">main area</text><text class="small" x="131.5" y="92.5">a thread, or a space</text><rect class="tile" x="190" y="21" width="44" height="123" rx="2" /><text x="212" y="82.5">beside</text><text class="small" x="12.5" y="110" transform="rotate(-90 12.5 110)">rail</text>
+<rect class="tile" x="6" y="6" width="228" height="11" rx="2" /><text x="120" y="11.5">title bar</text><rect class="tile" x="6" y="21" width="56" height="123" rx="2" /><text x="34" y="82.5">sidebar</text><rect class="tile" x="66" y="21" width="112" height="123" rx="2" /><text x="122" y="82.5">thread</text><text class="small" x="122" y="92.5">the one shown</text><rect class="tile" x="182" y="21" width="52" height="123" rx="2" /><text x="208" y="82.5">panes</text>
 </svg>

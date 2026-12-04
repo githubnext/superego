@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" role="img" aria-label="The main area shows note:a">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" role="img" aria-label="The sidebar collapsed to a column: a group per project, a dot per thread">
 <style>
   .display { fill: #eeeeee; stroke: #c9c9c9; }
   .tile { fill: #f7f7f7; stroke: #1b1b1b; vector-effect: non-scaling-stroke; }
@@ -28,5 +28,5 @@
   }
 </style>
 <rect class="display" x="0.5" y="0.5" width="159" height="99" rx="4" />
-<rect class="soft" x="5" y="5" width="150" height="7" rx="2" /><rect class="soft" x="5" y="15" width="9" height="80" rx="2" /><rect class="soft" x="6.5" y="18" width="6" height="6" rx="1" /><rect class="soft" x="6.5" y="26" width="6" height="6" rx="1" /><rect class="tile focus" x="6.5" y="34" width="6" height="6" rx="1" /><rect class="soft" x="6.5" y="42" width="6" height="6" rx="1" /><rect class="soft" x="17" y="15" width="34" height="80" rx="2" /><line class="line" x1="21" y1="24" x2="43" y2="24" /><line class="line" x1="21" y1="31" x2="47" y2="31" /><line class="line" x1="21" y1="38" x2="39" y2="38" /><rect class="tile focus" x="54" y="15" width="101" height="80" rx="2" /><text class="mark" x="104.5" y="55">note:a</text><line class="line" x1="64" y1="29" x2="104" y2="29" /><line class="line" x1="64" y1="35" x2="94" y2="35" />
+<rect class="soft" x="5" y="5" width="150" height="7" rx="2" /><rect class="tile focus" x="5" y="15" width="14" height="80" rx="2" /><rect class="soft" x="7.5" y="19" width="9" height="20" rx="1.5" /><circle class="soft" cx="12" cy="26" r="1.2" /><circle class="soft" cx="12" cy="31" r="1.2" /><circle class="soft" cx="12" cy="36" r="1.2" /><rect class="soft" x="7.5" y="41" width="9" height="15" rx="1.5" /><circle class="soft" cx="12" cy="48" r="1.2" /><circle class="soft" cx="12" cy="53" r="1.2" /><rect class="soft" x="7.5" y="58" width="9" height="10" rx="1.5" /><circle class="soft" cx="12" cy="65" r="1.2" /><circle class="soft" cx="12" cy="89" r="2" /><rect class="soft" x="22" y="15" width="133" height="80" rx="2" /><text class="small" x="88.5" y="23">thread</text><line class="line" x1="30" y1="37" x2="109.8" y2="37" /><line class="line" x1="30" y1="43" x2="123.1" y2="43" /><line class="line" x1="30" y1="49" x2="89.85" y2="49" /><text class="mark big" x="88.5" y="80">collapsed</text>
 </svg>

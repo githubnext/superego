@@ -32,7 +32,7 @@ The released app updates itself with Electron's `autoUpdater` (Squirrel.Mac), in
   `SUPEREGO_UPDATE_FEED=<url>` sets another feed for a packaged app, for a test.
 - **When:** 10 seconds after launch, then every 4 hours, until an update is downloaded. A check the app makes on its
   own while offline fails quietly; any other failure shows in Settings → About, and a failed download or install in the
-  notice in the rail too. Check for Updates… (the app menu, Settings → About) checks now.
+  notice at the sidebar's foot too. Check for Updates… (the app menu, Settings → About) checks now.
 - **Installing:** Restart (in the notice, or Settings → About) stops this computer's daemon, which runs from inside the
   app, asking first while agents work (they resume after), then quits, installs and opens the new app, which starts
   the daemon again. Quitting with an update downloaded installs it too, without reopening; the daemon is left running,
@@ -61,7 +61,7 @@ ditto dist/mac-arm64/Superego.app $T/apps/Superego.app
 SUPEREGO_HOME=$T/home $T/apps/Superego.app/Contents/MacOS/Superego
 ```
 
-About 10 seconds in, the server logs `GET /update.json` and the zip, and the rail shows "Superego 0.0.2-test is
+About 10 seconds in, the server logs `GET /update.json` and the zip, and the sidebar's foot shows "Superego 0.0.2-test is
 ready". Restart: the daemon stops, ShipIt installs (its log: `~/Library/Caches/com.githubnext.superego.ShipIt/`) and
 opens the new app. It opens without `SUPEREGO_HOME`, so on your own data dir, where your running app takes it over:
 start it again as above, and `superego daemon status` (the app's CLI, with `SUPEREGO_HOME`) shows a new daemon on the

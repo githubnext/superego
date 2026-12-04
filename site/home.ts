@@ -121,7 +121,7 @@ export function homeBody(o: { base: string; download: string; repo: string }) {
 <p class="byline">An experimental project by <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></p>
 
 <figure class="shot">
-<picture><source media="(prefers-color-scheme: dark)" srcset="${o.base}screenshot-dark.webp"><img src="${o.base}screenshot-light.webp" alt="The Superego window: a lead thread with its child threads in the sidebar, a question in the thread, and a board of the work beside it" width="2880" height="1800"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="${o.base}screenshot-dark.webp"><img src="${o.base}screenshot-light.webp" alt="The Superego window: a project's conversation with its lanes in the sidebar, a question in the thread, and a board of the work beside it" width="2880" height="1800"></picture>
 <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${rings}</svg>
 ${numbers}
 </figure>
@@ -153,7 +153,7 @@ ${profileHas.map((a) => `<li>${a}</li>`).join('\n')}
 <ul class="adds">
 ${extensionHas.map((a) => `<li>${a}</li>`).join('\n')}
 </ul>
-<p>The sidebar, worktrees and the terminal are extensions too. <a href="${o.base}docs/extensions/">Extensions</a></p>
+<p>Worktrees, the terminal and the Superego agent are extensions too. <a href="${o.base}docs/extensions/">Extensions</a></p>
 </div>
 </div>
 <p class="where-intro">Share one with your team, or build your own dream house.</p>

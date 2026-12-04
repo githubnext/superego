@@ -50,7 +50,7 @@ Extensions) or per profile (`without`).
 
 | | |
 |---|---|
-| `threads` | the sidebar: projects and their threads; the thread tools' rows and `thread:` links (UI; required) |
+| `threads` | a thread's details and model, the thread tools' rows and `thread:` links (UI; required) |
 | `worktrees` | a git worktree of its own for a thread that asks; the branch in the title bar (required) |
 | `thread-tools` | the agent's `thread_*` tools |
 | `thread-reports` | a thread started by another tells it when it finishes, fails or waits on a question |

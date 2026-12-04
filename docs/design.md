@@ -7,7 +7,7 @@ harness it needs. What it does for the user is in [overview.md](overview.md); ho
 
 ## Principles
 
-1. **The core is a runtime plus a shell, not a product.** The sidebar, terminals, the diff view, the Superego agent: all extensions,
+1. **The core is a runtime plus a shell, not a product.** Terminals, the diff view, the Superego agent: all extensions,
    most of them optional. The test: *if it only makes sense with a particular layout, it's not core.*
 2. **Headless daemon, UI as client.** Closing the window never stops an agent.
 3. **One method table.** `packages/protocol/src/methods.ts` types the daemon's dispatch and every client; a test holds
