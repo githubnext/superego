@@ -2,11 +2,12 @@
 // ⌘U: the unread threads, the most pressing first and the one shown left out, narrowed as you type; ⏎ goes to one.
 // With nothing unread it says so instead of listing nothing.
 import { afterEach, expect, it } from 'vitest'
-import { groupProjects, unreadList, type MachineEntry } from '@superego/app/ui'
+import type { MachineEntry } from '@superego/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superego/sdk/testing'
 import type { Status, ThreadInfo } from '@superego/protocol'
 import unread from '../src/ui.tsx'
-import { filterUnread, shorten } from '../src/unread.ts'
+import { filterUnread, shorten, unreadList } from '../src/unread.ts'
+import { projectsOf } from './projects.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -16,7 +17,7 @@ const machine = (id: string): MachineEntry => ({ id, label: id, state: 'connecte
 const thread = (id: string, root: string, createdAt: number, status: Status): ThreadInfo =>
   ({ id, title: id, cwd: root, createdAt, activeAt: createdAt, project: { root, name: root.slice(1) }, status })
 
-const projects = groupProjects([machine('local'), machine('box')], {
+const projects = projectsOf([machine('local'), machine('box')], {
   local: [
     thread('done-new', '/app', 50, { state: 'done', msg: 'Shipped the **login** fix' }),
     thread('working', '/app', 45, { state: 'working' }),

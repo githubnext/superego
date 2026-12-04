@@ -14,7 +14,7 @@ afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear(
 it('stubs every export that went, none that is still there', () => {
   expect(Object.keys(goneExports('superego/ui'))).toEqual(['RailButton', 'useRailShortcut', 'useSpaceTitle'])
   expect(Object.keys(goneExports('superego/unstable'))).toEqual([
-    'useSpace', 'useProjectSpaces', 'SORT', 'GROUP_BY_NAME', 'sortOf', 'useFold', 'fold', 'shownRows', 'NarrowedFooter', 'showProject',
+    'useSpace', 'useProjectSpaces', 'SORT', 'GROUP_BY_NAME', 'sortOf', 'useFold', 'fold', 'shownRows', 'NarrowedFooter', 'showProject', 'groupProjects', 'unreadList',
   ])
   expect(() => goneExports('superego/ui').RailButton!()).toThrow('RailButton is gone in 5.73: make it a pane')
   expect(() => goneExports('superego/unstable').useSpace!()).toThrow('useSpace is gone in 5.73: make it a pane')

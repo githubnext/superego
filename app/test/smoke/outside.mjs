@@ -1,6 +1,7 @@
 // Threads outside any project: Superego's, at the sidebar's foot. Folded, its row counts them; its caret unfolds them
 // over it, the most recently active first, as many as fit, then "N more · All threads", which opens All threads. One
-// opened stays in sight folded. Left as found: archived, folded.
+// opened stays in sight folded. With the Superego agent switched off, they stay: a plain Threads heading in its row's
+// place folds and unfolds them. Left as found: the agent on, archived, folded.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { home, sidebarOpen } from './common.mjs'
@@ -10,7 +11,7 @@ const footLines = `[...document.querySelectorAll('.app__sidebar .psb-foot__threa
 /** How many threads Superego's row counts ("18 threads"): an expression. */
 const counted = `Number(/^(\\d+) threads?$/.exec(document.querySelector('.app__sidebar .psb-superego .psb-row__work')?.textContent ?? '')?.[1] ?? 0)`
 
-export default async function outside(t) {
+export default async function outside(t, s) {
   // The sidebar in sight, as the areas before may have left it.
   await t.leaveSettings()
   if (!await t.run(sidebarOpen)) {
@@ -45,6 +46,23 @@ export default async function outside(t) {
   await t.until(`document.querySelector('.app__sidebar .psb-foot__threads .psb-other.is-selected .psb-other__title')?.textContent === 'Loose 15'`, 'a thread outside projects opened from the foot')
   await t.click('.app__sidebar .psb-foot .psb-caret')
   await t.until(`JSON.stringify(${footLines}) === '["Loose 15"]' && !document.querySelector('.app__sidebar .psb-foot__more')`, 'folded, the one shown kept in sight')
+
+  // The agent off on every machine the window reaches (the row is there while any has it): its row goes, its threads
+  // stay under a plain Threads heading, which unfolds them as its caret did.
+  const machines = [undefined, ...(s?.second ? [s.second] : [])]
+  const agent = async (on) => { for (const machine of machines) await t.call('settings.set', { key: 'extensions.superego-agent', value: on }, machine) }
+  await agent(false)
+  try {
+    await t.until(`!document.querySelector('.app__sidebar .psb-superego') && Boolean(document.querySelector('.app__sidebar .psb-foot__head'))`, "a Threads heading in Superego's row's place, its agent off")
+    await t.check(`JSON.stringify(${footLines}) === '["Loose 15"]'`, 'the thread shown gone from the foot with the agent off')
+    await t.click('.app__sidebar .psb-foot .psb-caret')
+    await t.until(`${footLines}[0] === 'Loose 16' && Boolean(document.querySelector('.app__sidebar .psb-foot__more'))`, 'the threads unfolded under Threads, then N more')
+    await t.click('.app__sidebar .psb-foot__head')
+    await t.until(`JSON.stringify(${footLines}) === '["Loose 15"]'`, 'folded again by a click on Threads')
+  } finally {
+    await agent(true)
+  }
+  await t.until(`Boolean(document.querySelector('.app__sidebar .psb-superego')) && !document.querySelector('.app__sidebar .psb-foot__head')`, "Superego's row back, its agent on")
 
   for (const thread of loose) await t.call('thread.archive', { thread })
   await t.until(`${counted} === ${before}`, "Superego's row counting as before")

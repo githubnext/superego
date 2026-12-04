@@ -16,6 +16,8 @@ const FOLDS: Went = { in: '5.75', instead: 'the sidebar folds its own projects' 
 const NARROWED: Went = { in: '5.75', instead: 'the sidebar says what a narrowing hides' }
 const OPEN: Went = { in: '5.75', instead: 'a window action\'s openProject(id) opens a project as its row does' }
 const LISTED: Went = { in: '5.75', instead: 'a window action\'s projectsShown() lists the sidebar\'s projects' }
+const GROUPED: Went = { in: '5.75', instead: 'useProjects().projects (a window action\'s c.projects) has every machine\'s threads by project' }
+const UNREAD: Went = { in: '5.75', instead: 'the protocol\'s unreadThreads (then waitingThreads) over useProjects().projects' }
 const HELD: Went = { in: '5.75', instead: 'the sidebar\'s order doesn\'t move as threads work' }
 
 /** What calling or reading one says. */
@@ -33,6 +35,7 @@ export const GONE_EXPORTS: Record<'superego/ui' | 'superego/unstable', Readonly<
   'superego/unstable': {
     useSpace: PANE, useProjectSpaces: PANE, SORT: ORDER, GROUP_BY_NAME: ORDER, sortOf: SORTED,
     useFold: FOLDS, fold: FOLDS, shownRows: FOLDS, NarrowedFooter: NARROWED, showProject: OPEN,
+    groupProjects: GROUPED, unreadList: UNREAD,
   },
 }
 

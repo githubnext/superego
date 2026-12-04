@@ -2,9 +2,7 @@
 // ⌘., the app icon's count, notifications and `<id> unread`.
 import { expect, it } from 'vitest'
 import { unread, unreadThreads, type Status, type ThreadInfo } from '@superego/protocol'
-import type { MachineEntry } from '../src/shared/bridge.ts'
 import { threadNotification } from '../src/shared/notifications.ts'
-import { groupProjects, unreadList } from '../src/renderer/projects.ts'
 
 const thread = (id: string, status: Status, more: Partial<ThreadInfo> = {}): ThreadInfo =>
   ({ id, title: id, cwd: '/', createdAt: 0, activeAt: 0, project: { root: '/', name: '/' }, status, ...more })
@@ -50,15 +48,4 @@ it("lists every machine's but the one being looked at, a question first, then fa
   // The same id on another machine is another thread.
   expect(unreadThreads(threads, { machine: 'studio', thread: 'b' })).toHaveLength(4)
   expect(unreadThreads([])).toEqual([])
-})
-
-it("lists the window's projects the same way, each thread with its project", () => {
-  const machine = (id: string): MachineEntry => ({ id, label: id, state: 'connected' })
-  const at = (id: string, root: string, activeAt: number, state: Status['state']) => thread(id, { state }, { cwd: root, activeAt, project: { root, name: root } })
-  const projects = groupProjects([machine('local'), machine('box')], {
-    local: [at('a1', '/a', 50, 'done'), at('a2', '/a', 40, 'idle'), at('b1', '/b', 30, 'error'), at('b2', '/b', 20, 'blocked')],
-    box: [at('far', '/a', 60, 'done')],
-  })
-  expect(unreadList(projects, { machine: 'local', thread: 'b1' }).map((w) => w.thread.id)).toEqual(['b2', 'far', 'a1'])
-  expect(unreadList(projects).map((w) => [w.project.root, w.thread.id])).toEqual([['/b', 'b2'], ['/b', 'b1'], ['/a', 'far'], ['/a', 'a1']])
 })

@@ -9,7 +9,6 @@ export { Slot } from './placement.tsx'
 export { MONO_FONT } from '../shared/app-settings.ts'
 export { SendButton } from './composer-box.tsx'
 export { useNarrowing, type Narrowing as SidebarNarrowing } from './state.tsx'
-export { groupProjects, unreadList, type Project } from './projects.ts'
 export { isPinned, SHOW_PINNED, type Pin } from './pins.ts'
 export { useLocalState } from './local-state.ts'
 export { score } from './score.ts'
@@ -30,7 +29,6 @@ export { DiffFilesView, DiffWrapToggle, type DiffAnnotation, type DiffFilesViewP
 // Changes by intent (the `diff.intents` setting): a diff's hunks grouped by the thread's model, drawn as cards or an outline.
 export { hunkFiles, IntentCards, IntentDiff, IntentOutline, IntentToggle, INTENTS_SETTING, useIntents, useIntentsMode, type DiffView, type HunkFile, type IntentsMode } from './intents.tsx'
 export { ToolSteps } from './transcript.tsx'
-// What's unread: one rule for the bell, notifications and the counts (see @superego/protocol's status.ts); in the
-// window, as `unreadList` (projects.ts).
+// What's unread: one rule for the bell, notifications and the counts (see @superego/protocol's status.ts).
 export { unread } from '@superego/protocol'
 export { HomeBriefing, useStartThread } from './Home.tsx'

@@ -284,7 +284,8 @@ import type { ExtensionAbout } from './app.ts'
  * The Threads list's leftovers went: `useProjects()` gives `projects` and `pins` (its `sidebar`, `lastThread` and
  * `hold` are gone), a window action's context lost `sidebar`, `lastThread` and `fold()` and has `projectShown()` (the
  * project the sidebar lists the shown thread under), and `superego/unstable` lost `useFold`, `fold`, `shownRows`,
- * `NarrowedFooter`, `showProject`, `SORT`, `sortOf` and `GROUP_BY_NAME`: each refuses with the word as it's read,
+ * `NarrowedFooter`, `showProject`, `SORT`, `sortOf`, `GROUP_BY_NAME`, `groupProjects` and `unreadList` (`useProjects().projects`
+ * and the protocol's `unreadThreads` instead): each refuses with the word as it's read,
  * called or imported ("useFold is gone in 5.75: the sidebar folds its own projects").
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused

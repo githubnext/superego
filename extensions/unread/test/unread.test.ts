@@ -1,14 +1,15 @@
 import { expect, it } from 'vitest'
-import { groupProjects, unreadList, type MachineEntry } from '@superego/app/ui'
+import type { MachineEntry } from '@superego/app/ui'
 import type { Status, ThreadInfo } from '@superego/protocol'
-import { nextUnread } from '../src/unread.ts'
+import { nextUnread, unreadList } from '../src/unread.ts'
+import { projectsOf } from './projects.ts'
 
 const machine = (id: string): MachineEntry => ({ id, label: id, state: 'connected' })
 const thread = (id: string, root: string, createdAt: number, state: Status['state']): ThreadInfo =>
   ({ id, title: id, cwd: root, createdAt, activeAt: createdAt, project: { root, name: root }, status: { state } })
 
 // Newest first: box's project first (far), then local's /a (a1, a2), then /b (b1, b2).
-const projects = groupProjects([machine('local'), machine('box')], {
+const projects = projectsOf([machine('box'), machine('local')], {
   local: [thread('a1', '/a', 50, 'done'), thread('a2', '/a', 40, 'idle'), thread('b1', '/b', 30, 'error'), thread('b2', '/b', 20, 'blocked')],
   box: [thread('far', '/a', 60, 'done')],
 })
@@ -28,7 +29,7 @@ it('stays in the project shown when asked to, and finds nothing when only the th
 })
 
 it('goes on to the threads where something else waits on you, seen or not, after the unread', () => {
-  const waiting = groupProjects([machine('local')], {
+  const waiting = projectsOf([machine('local')], {
     local: [thread('u', '/a', 50, 'done'), { ...thread('w', '/a', 40, 'idle'), facts: { waiting: 1 } }, thread('i', '/a', 30, 'idle')],
   })
   expect(unreadList(waiting).map(({ thread }) => thread.id)).toEqual(['u', 'w'])

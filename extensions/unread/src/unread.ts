@@ -1,7 +1,18 @@
-// Where ⌘. goes: the next thread in the unread list (the window's `unreadList`, the one rule), in the sidebar's order;
-// and what ⌘U's list of them shows and matches.
-import { score, unreadList, type MachineEntry, type Selection, type Project, type ThreadInfo } from '@superego/app/ui'
-import { statusRank, waitingIn } from '@superego/protocol'
+// What ⌘U lists (`unreadList`: the one rule for unread, then what else waits on you), where ⌘. goes (the next of
+// them, in the sidebar's order), and what the list shows and matches.
+import { score, type MachineEntry, type Selection, type Project, type ThreadInfo } from '@superego/app/ui'
+import { statusRank, unreadThreads, waitingIn, waitingThreads } from '@superego/protocol'
+
+/**
+ * Every unread thread in the window's `projects` but the one shown (`selection`: it's being seen), the most pressing
+ * first, by the one rule the app icon's count and `<id> unread` use too (the protocol's `unreadThreads`); then those
+ * that wait on the user otherwise, seen or not (a decision put to them, a stalled lane: `waitingThreads`), the latest
+ * first. Each with its project: what ⌘U lists and ⌘. goes through.
+ */
+export function unreadList(projects: readonly Project[], selection?: Selection) {
+  const all = projects.flatMap((project) => project.threads.map((thread) => ({ machine: project.machine.id, project, thread })))
+  return [...unreadThreads(all, selection), ...waitingThreads(all, selection)]
+}
 import type { Scope } from './shared.ts'
 
 /**

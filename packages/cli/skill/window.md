@@ -35,7 +35,7 @@ instead, said on that row too: `superego.space` throws "superego.space is gone i
 them still loads; a view's gone fields are left out, said; and a UI that fails to load or set up says why there. The
 Threads list's leftovers went in 5.75 the same way: `useProjects()`' `lastThread`, `hold` and `sidebar`, a window
 action's context's `sidebar`, `lastThread` and `fold()`, and `superego/unstable`'s `useFold`, `fold`, `shownRows`,
-`NarrowedFooter`, `showProject`, `SORT`, `sortOf` and `GROUP_BY_NAME` throw as they're read or called ("useFold is gone
+`NarrowedFooter`, `showProject`, `SORT`, `sortOf`, `GROUP_BY_NAME`, `groupProjects` and `unreadList` throw as they're read or called ("useFold is gone
 in 5.75: the sidebar folds its own projects").
 
 **Where a view ends up:** the user's choice beats the view's, and on a phone the phone's layer beats the wide one. On
