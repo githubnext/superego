@@ -782,7 +782,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     setLanding(item.key)
     dispatch('lead.land', { id: thread.id, lane: child!.id, there: child!.remote!.daemon }, on).then((result) => {
       const landed = result as Landed
-      // Sent back to rebase: said on its row, as the lead is told.
+      // Sent back to rebase (it conflicts with main): said on its row, as the lead is told.
       setFailed(({ [item.key]: _, ...rest }) => landed.landed ? rest : { ...rest, [item.key]: landed.text })
     }, (error: Error) => {
       console.error('lead: landing failed:', error)

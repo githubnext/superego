@@ -86,10 +86,11 @@ under lanes at work, and no name can clash with a remote of that checkout (`orig
 - `lane_send`, `lane_read`, `lane_list` and `lane_archive` reach it there. Archiving removes its worktree, and its
   branch once landed. Archived there (or from the board) with work not landed, the lead is told, with its branch, and
   the board keeps it ("archived, not merged") until it's unarchived and landed, or let go with `lane_archive`.
-- It doesn't merge: it rebases onto that copy of main, runs the checks there, commits and reports. The lead lands
-  it with `lane_land`, which fetches its branch and fast-forwards main in the main checkout here (the first `git
-  worktree list` names). If main moved past it meanwhile, the lane is sent back to rebase, and nothing moves. Nothing
-  lands either while the lane has uncommitted work, or while the main checkout is on another branch (main isn't
+- It doesn't merge: it rebases onto that copy of main once, right before it reports, runs the checks there, commits
+  and reports. The lead lands it with `lane_land`, which fetches its branch and fast-forwards main in the main checkout
+  here (the first `git worktree list` names). If main moved past it meanwhile, its branch is rebased onto main here,
+  in a scratch worktree, and landed so; its branch there counts as merged, and archiving deletes it. Only a rebase that
+  conflicts sends the lane back, the files named, and nothing moves. Nothing lands while the lane has uncommitted work, or while the main checkout is on another branch (main isn't
   mirrored then either) or has uncommitted changes to files the branch changes. On the board, a lane there that's done with work to land has Land (l),
   which does the same and tells the lead.
 - The board draws lanes there as rows, the machine's chip after the title. A lane whose machine is out of reach stays,

@@ -54,10 +54,10 @@ export function LandOffer({ machine, thread }: SlotProps['composer.above']) {
     const tip = landed?.tip ?? data?.tip
     return <div className="service-notice lead-land is-landed" role="status">Landed on {main}{tip ? ` (${short(tip)})` : ''}</div>
   }
-  // Sent back to rebase: said while it rebases, until it's done again.
+  // Sent back to rebase (its branch conflicts with main): said while it rebases, until it's done again.
   const sentBack = pressed && 'landed' in pressed && !pressed.landed.landed
   if (sentBack) {
-    return <div className="service-notice lead-land is-back" role="status">Main moved: rebasing first. Land it once it’s done.</div>
+    return <div className="service-notice lead-land is-back" role="status">Conflicts with main: rebasing first. Land it once it’s done.</div>
   }
   if (error) {
     console.error('lead: reading how the lane stands for landing failed:', error)

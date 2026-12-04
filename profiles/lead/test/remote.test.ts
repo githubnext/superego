@@ -4,7 +4,7 @@
 //   brief saying how it lands; the cap is each machine's;
 // - the tick: the lead woken once for each report (finished, failed, asking), a machine gone away said once;
 // - lane_send, lane_read and lane_list reach it there;
-// - lane_land: its branch fetched and main fast-forwarded here, or sent back to rebase; lane_archive cleans up there.
+// - lane_land: its branch fetched and main fast-forwarded here, rebased onto main first when main moved; lane_archive cleans up there.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
@@ -295,29 +295,38 @@ it('lands a lane there by fast-forwarding main here, and archiving it cleans up 
   expect(await result(lead.id)).toBe('No lanes running or queued.')
 }, 30_000)
 
-it('sends a lane there whose branch main moved past back to rebase onto the mirror, and lands nothing', async () => {
+it('rebases a lane there whose branch main moved past onto main here and lands it; archiving it cleans up there', async () => {
   await t.upWithBox({ tickMs: 100 }, [
     callTool('lane_start', { prompt: 'Do B', title: 'B', machine: 'box', worktree: true }), say('Started B.'),
     say('Noted B.'),
-    callTool('lane_land', { thread: '2' }), say('Sent back.'),
-    say('Noted B again.'),
-  ], [commitIn('b.md'), say('B done.'), say('Rebased.')])
+    callTool('lane_land', { thread: '2' }), say('Landed B.'),
+    callTool('lane_archive', { thread: '2' }), say('Archived B.'),
+  ], [commitIn('b.md'), say('B done.')])
   const { here, there } = await project()
   const lead = await t.daemon!.thread('Start B', { cwd: here, title: 'Lead' })
   await t.daemon!.until(async () => (await said(lead.id, 'Noted B.')) > 0, 'B reported')
   const [b] = await boxLanes()
   const tree = b!.facts!.worktrees as Worktree
+  const tip = git(tree.path, 'rev-parse', 'HEAD').trim()
   // Main moves on here after B left it.
   const moved = commit(here, 'moved.md')
   await t.daemon!.send(lead.id, 'Land B')
-  expect(await result(lead.id)).toBe(`Not landed: main (${moved.slice(0, 8)}) has moved past where "B" (thread 2 on box)'s ${tree.branch} left it. ` +
-    `Sent it back to rebase onto ${await mirror()}; land it again once it reports.`)
-  expect(git(here, 'rev-parse', 'HEAD').trim()).toBe(moved)
+  const landed = git(here, 'rev-parse', 'HEAD').trim()
+  expect(await result(lead.id)).toBe(`Landed "B" (thread 2 on box): rebased 1 commit of ${tree.branch} onto main ${moved.slice(0, 8)} → ${landed.slice(0, 8)}. ` +
+    "lane_archive it when you're done with it.")
+  expect(git(here, 'log', '--format=%s', `${moved}..main`).trim()).toBe('b.md')
   expect(git(here, 'for-each-ref', 'refs/superego').trim()).toBe('')
-  // The mirror there is main as it is now, for the lane to rebase onto; it's told so, and works on it.
-  expect(git(there, 'rev-parse', await mirror()).trim()).toBe(moved)
-  await t.box!.until(async () => (await t.box!.transcript(b!.id)).includes('Rebased.'), 'B told to rebase')
-  expect(await t.box!.transcript(b!.id)).toContain(`Rebase ${tree.branch} onto \`${await mirror()}\` (just updated), run the checks again, commit, and report.`)
+  // The mirror there is main as it is now; the lane's branch there as it was, said merged, and the lane not woken.
+  expect(git(there, 'rev-parse', await mirror()).trim()).toBe(landed)
+  expect(git(tree.path, 'rev-parse', 'HEAD').trim()).toBe(tip)
+  expect(await t.box!.call('worktrees.status', { thread: b!.id })).toMatchObject({ merged: true, tip })
+  expect(await t.box!.transcript(b!.id)).not.toContain('Rebase')
+
+  // Archived there: its worktree removed and its branch deleted.
+  await t.daemon!.send(lead.id, 'Archive B')
+  expect((await t.box!.info(b!.id)).archived).toBe(true)
+  expect(existsSync(tree.path)).toBe(false)
+  expect(git(there, 'branch', '--list', tree.branch).trim()).toBe('')
 }, 30_000)
 
 it('keeps the lane cap for each machine: a full machine queues its lanes, another still starts them', async () => {

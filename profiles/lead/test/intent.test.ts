@@ -16,6 +16,7 @@ describe('a command line', () => {
     'vitest run',
     'pnpm typecheck',
     'pnpm smoke',
+    'pnpm showcase lead',
     'env -u ELECTRON_RUN_AS_NODE -u ELECTRON_RENDERER_URL pnpm smoke 2>&1 | tail -40',
     'app/test/look.sh /tmp/look lead',
     'bash app/test/look.sh /tmp/look lead',

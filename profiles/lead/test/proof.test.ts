@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ThreadInfo, Worktree } from 'superego'
 import { callTool, say } from 'superego/testing'
-import { checkLabel, editsFiles, pipedBlind, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
+import { checkLabel, editOf, editsFiles, pipedBlind, proofOf, shortOf, shortOfRead, UNREADABLE, type EntryLike } from '../proof.ts'
 import { toKnow } from '../board.tsx'
 import { BOARD, PANE, type Board } from '../shared.ts'
 import { git, leadTest } from './harness.ts'
@@ -30,6 +30,14 @@ it('names a check by its command, without what only wraps it', () => {
   expect(checkLabel('CI=1 pnpm test packages/cli')).toBe('pnpm test packages/cli')
   expect(checkLabel('pnpm typecheck 2>&1 | tail -20')).toBe('pnpm typecheck')
   expect(checkLabel('pnpm test --reporter "a|b" | head')).toBe('pnpm test --reporter "a|b"')
+  // Only the commands that run a check: not what leads up to it, nor a heredoc before it.
+  expect(checkLabel("cd /x && python3 - <<'EOF'\nprint('a && b')\nEOF\npnpm test foo 2>&1 | tail -5")).toBe('pnpm test foo')
+  expect(checkLabel('git add -A && pnpm typecheck && pnpm test:related a.ts; echo done')).toBe('pnpm typecheck && pnpm test:related a.ts')
+  expect(checkLabel('env -u X pnpm showcase lead')).toBe('pnpm showcase lead')
+  // No check: undefined.
+  for (const command of ["python3 - <<'EOF'\nimport subprocess\nEOF", 'pnpm build', 'ls test/', 'git log -- test', 'pnpm vitest --help', 'node scripts/try.ts']) {
+    expect(checkLabel(command), command).toBeUndefined()
+  }
 })
 
 it("reads the checks a lane ran, each as it last ended, stale once it edited after; its shots; what its report names it didn't run", () => {
@@ -43,20 +51,19 @@ it("reads the checks a lane ran, each as it last ended, stale once it edited aft
     ...ran('read', { path: '/tmp/look/c.png' }),
     ...ran('read', { path: 'src/a.ts' }),
     ...bash('pnpm build'),
+    ...bash("python3 - <<'EOF'\nraise SystemExit(1)\nEOF", { error: true }),
     ...ran('write', { path: 'src/b.ts' }),
   ]
   const proof = proofOf(entries, 'Typecheck, the tests and smoke pass.')
   expect(proof.checks.map(({ command, ok, stale, last }) => ({ command, ok, ...(stale ? { stale } : {}), ...(last ? { last } : {}) }))).toEqual([
     { command: 'pnpm typecheck', ok: true, stale: true },
     { command: 'pnpm test packages/cli', ok: false, stale: true, last: '1 failed' },
-    { command: 'pnpm build', ok: true, stale: true },
   ])
   expect(proof.shots).toEqual(['/tmp/look/a.png', '/tmp/look/c.png'])
   expect(proof.unrun).toEqual(['smoke'])
   expect(shortOf(proof)).toEqual([
     '`pnpm test packages/cli` failed the last time it ran',
     '`pnpm typecheck` ran before its last edit',
-    '`pnpm build` ran before its last edit',
     'its report names smoke, which it never ran',
   ])
 })
@@ -109,9 +116,19 @@ it('counts what changes files or the branch through bash as an edit, and a rebas
     'git restore --staged a.ts', 'git checkout -b next', 'sed -n 1,5p a.ts', 'echo note >> NOTES.md',
   ]) expect(editsFiles(command), command).toBe(false)
 
-  // Checks, then a rebase: stale.
-  const stale = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('git rebase main')])
+  // Checks, then a clean rebase: they stand, as AGENTS.md asks no checks again after one.
+  expect(editOf('git rebase main')).toBe('catch-up')
+  expect(editOf('git rebase --continue')).toBe('edit')
+  const clean = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('git rebase main', { output: 'Successfully rebased and updated refs/heads/x.' })])
+  expect(shortOf(clean)).toEqual([])
+  // One that stopped on a conflict, resolved and gone on with: stale.
+  const stale = proofOf([
+    ...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'),
+    ...bash('git rebase main', { error: true, output: 'CONFLICT (content): Merge conflict in a.ts\nerror: could not apply abc123... a' }),
+  ])
   expect(shortOf(stale)).toEqual(['`pnpm typecheck` ran before its last edit'])
+  expect(shortOf(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('git add a.ts && GIT_EDITOR=true git rebase --continue')])))
+    .toEqual(['`pnpm typecheck` ran before its last edit'])
   // The house way: checks, a rebase, the checks again (the pass cache saying so, through a pipe): fresh.
   const fresh = proofOf([
     ...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck'), ...bash('git rebase main'),
@@ -120,6 +137,24 @@ it('counts what changes files or the branch through bash as an edit, and a rebas
   expect(fresh.checks).toEqual([expect.objectContaining({ command: 'pnpm typecheck', ok: true })])
   expect(fresh.checks[0]!.stale).toBeUndefined()
   expect(shortOf(fresh)).toEqual([])
+})
+
+it('lets a narrow check run before the last edit stand down for one of its kind that passed after it', () => {
+  const proof = proofOf([
+    ...ran('edit', { path: 'a.ts' }),
+    ...bash('pnpm test packages/a/test/a.test.ts', { error: true, output: '1 failed' }),
+    ...bash('pnpm typecheck'),
+    ...ran('edit', { path: 'a.ts' }),
+    ...bash('pnpm test packages/a/test/a.test.ts'),
+    ...ran('edit', { path: 'b.ts' }),
+    ...bash('pnpm test:related a.ts b.ts'),
+  ])
+  // The narrow runs stand down for test:related; the typecheck has none of its kind after the edit, so it's said.
+  expect(proof.checks.map((c) => c.command)).toEqual(['pnpm typecheck', 'pnpm test:related a.ts b.ts'])
+  expect(shortOf(proof)).toEqual(['`pnpm typecheck` ran before its last edit'])
+  // A failure since the last edit stands, whatever else of its kind passed.
+  const failed = proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm test a.test.ts', { error: true, output: '1 failed' }), ...bash('pnpm test b.test.ts')])
+  expect(shortOf(failed)).toEqual(['`pnpm test a.test.ts` failed the last time it ran'])
 })
 
 it('says a report that says the tests pass when it ran none', () => {

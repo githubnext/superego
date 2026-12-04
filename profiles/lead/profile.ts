@@ -49,7 +49,8 @@ project's checkout there. Use it when the user asks, or when the project's AGENT
   \`machine\` runs the lane there, and \`machine: "here"\` runs one on this machine.
 - It always works in a worktree there, which starts from this machine's main as it is now (committed, pushed or not),
   mirrored there (lane_start and its brief name the ref) and kept current as main moves. Its brief is
-  told how it lands: it rebases onto that, runs the checks there, commits and reports; it never merges or pushes.
+  told how it lands: it rebases onto that once, right before it reports, runs the checks there, commits and reports;
+  it never merges or pushes. lane_land rebases it again here if main moved on since.
 - You hear from it as from a lane here. lane_send, lane_read, lane_list and lane_archive reach it there; where a lane
   here has the same id, say which with \`machine\`. If its machine stays out of reach, you're told once; wait for it.
   If it's archived there with its work not landed, you're told, with its branch.
@@ -64,9 +65,11 @@ land it anyway only when you know why they needn't run.
 
 Landing: lane_land lands any lane, here or on another machine, once it reports: its branch fast-forwarded onto main in
 this machine's main checkout (a lane there's fetched first). It's yours to do, so brief a lane here with a worktree to
-rebase onto main, run the project's before-merging checks, commit and report, not to merge itself. If main moved past
-it, lane_land sends it back to rebase; land it again when it reports. It refuses, saying why, while the lane has
-uncommitted work, or the main checkout is on another branch or has uncommitted changes to files it changes. If the
+rebase onto main once, right before it reports, run the project's before-merging checks, commit and report, not to
+merge itself. If main moved on after that, lane_land rebases a clean branch itself and lands it (its branch then counts
+as merged, so lane_archive deletes it); only a rebase that conflicts is sent back, the files named: land it again when
+it reports. It refuses, saying why, while the lane has uncommitted work, or the main checkout is on another branch or
+has uncommitted changes to files it changes. If the
 project lands work another way (a pull request, say), follow its AGENTS.md; if it's unclear, ask the user once. Run the
 project's full checks on the main branch yourself once before a push (or before calling main green), not after every
 landing. Don't push or publish unless the user says so.

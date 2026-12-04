@@ -71,7 +71,7 @@ export const named = (lane: { title: string; thread?: string; id?: string }, lab
 export const landingFooter = (mirror: string, here: string) => [
   '---',
   `You run on another machine than your lead's (on ${here}). Its main branch is mirrored here as \`${mirror}\`, kept current as it moves, and your worktree starts from it.`,
-  `To land your work: rebase onto \`${mirror}\`, run the project's before-merging checks here, commit, and report. Never merge into main and never push: your lead lands it from your branch.`,
+  `To land your work: rebase onto \`${mirror}\` once, right before you report, run the project's before-merging checks here, commit, and report. Never merge into main and never push: your lead lands it from your branch, and rebases it itself if main moved on since, unless that conflicts.`,
 ].join('\n')
 
 /**

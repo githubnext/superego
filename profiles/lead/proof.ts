@@ -1,17 +1,25 @@
 // A lane's proof: what it did to show its work is done, read off its own transcript rather than taken from its report.
-// The checks it ran (a command whose intent is Test or Build: typecheck, tests, smoke, a build, look.sh) and how each
-// last ended, and whether it edited a file after (then that check no longer speaks for the work); the screenshots it
-// showed or looked at; and a check its report names that it never ran here. By rule, as intent.ts reads commands: no
-// model, nothing the lane declares. Kept with its report on the board (`Report.proof`), and lane_land won't land a lane
-// whose proof falls short (`shortOf`) unless told to.
+// The checks it ran and how each last ended, and whether it edited a file after (then that check no longer speaks for
+// the work); the screenshots it showed or looked at; and a check its report names that it never ran here. By rule, as
+// intent.ts reads commands: no model, nothing the lane declares. Kept with its report on the board (`Report.proof`),
+// and lane_land won't land a lane whose proof falls short (`shortOf`) unless told to.
 //
-// An edit is an edit tool's call, or a shell command that changes files or the branch: a rebase, merge, cherry-pick or
-// pull, `sed -i`, a redirection into a file (`> src/a.ts`; not into /dev or /tmp). Not one that only writes a Markdown
-// or text file (a changelog line after the checks): no check reads those. A check piped into another command
-// (`pnpm test | tail`) without `pipefail` ends as the pipe's last command does, so how it went is read off its output:
-// failed where it says so, passed where it says that, else unknown (`ProofCheck.unknown`), which falls short too.
+// A check is a command that runs one, as intent.ts reads it (Test): the tests (`test`, `test:related`, vitest…), a
+// type check, smoke, look.sh or showcase, a lint, or a script the project names so (`check`, `verify`). Nothing else
+// a lane ran counts, failed or not (a build, a script it tried something with). It's named by the line that runs it,
+// without what only leads up to it (`cd x &&`) or wraps it. As AGENTS.md has lanes iterate on narrow checks and run the
+// wide ones once at the end, a check that ran before the last edit stands down for one of its kind (`kindOf`: tests,
+// typecheck, smoke, look, lint) that passed after it.
+//
+// An edit is an edit tool's call, or a shell command that changes files or the branch: a cherry-pick, `sed -i`, a
+// redirection into a file (`> src/a.ts`; not into /dev or /tmp), a rebase it resolved conflicts in. Not one that only
+// writes a Markdown or text file (a changelog line after the checks): no check reads those. Nor a rebase, merge or pull
+// that went through clean: AGENTS.md asks no checks again after one (the lead's full check on main catches what two
+// lanes break together), while one that stopped on a conflict is an edit. A check piped into another command (`pnpm
+// test | tail`) without `pipefail` ends as the pipe's last command does, so how it went is read off its output: failed
+// where it says so, passed where it says that, else unknown (`ProofCheck.unknown`), which falls short too.
 import type { Proof, ProofCheck } from './shared.ts'
-import { commandsOf, intentOf } from './intent.ts'
+import { commandsOf, intentOfCommand } from './intent.ts'
 
 type Block = { type: string; id?: string; name?: string; arguments?: Record<string, unknown>; text?: string }
 type Message = { role?: string; content?: unknown; toolCallId?: string; isError?: boolean; timestamp?: number }
@@ -56,31 +64,43 @@ export function pipedBlind(command: string): boolean {
 
 /** A command line with what its quotes hold blanked and its heredocs' bodies taken out: what's left is the shell's own. */
 function unquoted(command: string) {
-  const lines: string[] = []
+  return shellLines(command).map(({ blanked }) => blanked).join('\n')
+}
+
+/**
+ * A command line's own lines, without its heredocs' bodies: each as it is (`line`), and with what its quotes hold
+ * blanked (`blanked`), its length kept, so a place in one is that place in the other.
+ */
+function shellLines(command: string) {
+  const lines: { line: string; blanked: string }[] = []
   let ending: string | undefined
   for (const line of command.split('\n')) {
     if (ending !== undefined) { if (line.trim() === ending) ending = undefined; continue }
-    // Each quote's insides blanked, its length kept: a place in what's left is that place in the line.
-    const kept = line.replace(/'[^']*'|"(\\.|[^"\\])*"/g, (quoted) => `${quoted[0]}${' '.repeat(quoted.length - 2)}${quoted.at(-1)}`)
-    lines.push(kept)
+    const blanked = line.replace(/'[^']*'|"(\\.|[^"\\])*"/g, (quoted) => `${quoted[0]}${' '.repeat(quoted.length - 2)}${quoted.at(-1)}`)
+    lines.push({ line, blanked })
     const heredoc = /<<-?\s*(['"]?)([\w.-]+)\1/.exec(line)
     if (heredoc) ending = heredoc[2]
   }
-  return lines.join('\n')
+  return lines
 }
 
 const GIT_EDITS = new Set(['rebase', 'merge', 'cherry-pick', 'am', 'apply', 'pull', 'revert', 'restore'])
+/** What only catches the branch up with another: an edit only when it stops on a conflict (`Edit`). */
+const CATCH_UP = new Set(['rebase', 'merge', 'pull'])
 const GIT_VALUED = ['-C', '-c', '--git-dir', '--work-tree', '--namespace']
 const WRAPPED = /^(env|timeout|gtimeout|nice|nohup|time|command|exec|sudo)$/
 
 /**
- * Whether a shell command changes files or the branch the lane works on: git's rebase, merge, cherry-pick, am, apply,
- * pull, revert or restore (not to abort one, nor `apply --check`), `reset --hard`, `checkout -- <file>`, `stash
- * pop|apply`; `sed -i`, `perl -i`; a redirection or `tee` into a file outside /dev and /tmp.
+ * How a shell command changes files or the branch the lane works on: `catch-up`, a git rebase, merge or pull that only
+ * brings in another branch (an edit only if it stops on a conflict); `edit`, anything else that does: git's
+ * cherry-pick, am, apply, revert or restore, a rebase or merge going on after a conflict (`--continue`), an interactive
+ * rebase (not to abort one, nor `apply --check`), `reset --hard`, `checkout -- <file>`, `stash pop|apply`; `sed -i`,
+ * `perl -i`; a redirection or `tee` into a file outside /dev and /tmp. The weightier where it does both.
  */
-export function editsFiles(command: string): boolean {
+export function editOf(command: string): 'edit' | 'catch-up' | undefined {
   const shell = unquoted(command)
-  for (const [, target] of shell.matchAll(/(?<![&<>])>{1,2}\|?\s*([^\s;&|()<>]+)/g)) if (written(target!)) return true
+  for (const [, target] of shell.matchAll(/(?<![&<>])>{1,2}\|?\s*([^\s;&|()<>]+)/g)) if (written(target!)) return 'edit'
+  let found: 'catch-up' | undefined
   for (const words of commandsOf(command)) {
     let at = 0
     while (at < words.length && (/^[A-Za-z_]\w*=/.test(words[at]!) || WRAPPED.test(words[at]!) || /^-/.test(words[at]!) || /^\d+[smh]?$/.test(words[at]!))) at++
@@ -96,34 +116,71 @@ export function editsFiles(command: string): boolean {
       if (GIT_EDITS.has(sub)) {
         // Only the index: the files stay as they are.
         if (sub === 'restore' && rest.some((a) => a === '--staged' || a === '-S') && !rest.some((a) => a === '-W' || a === '--worktree')) continue
-        return true
+        const resolved = rest.some((a) => a === '--continue' || a === '--skip' || a === '-i' || a === '--interactive' || a === '-x' || a === '--exec' || a === '--edit-todo')
+        if (CATCH_UP.has(sub) && !resolved) { found = 'catch-up'; continue }
+        return 'edit'
       }
-      if (sub === 'reset' && rest.includes('--hard')) return true
-      if (sub === 'checkout' && rest.includes('--')) return true
-      if (sub === 'stash' && (rest[0] === 'pop' || rest[0] === 'apply')) return true
+      if (sub === 'reset' && rest.includes('--hard')) return 'edit'
+      if (sub === 'checkout' && rest.includes('--')) return 'edit'
+      if (sub === 'stash' && (rest[0] === 'pop' || rest[0] === 'apply')) return 'edit'
       continue
     }
-    if ((tool === 'sed' || tool === 'gsed' || tool === 'perl') && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) return true
-    if (tool === 'tee' && args.some((a) => !a.startsWith('-') && written(a))) return true
+    if ((tool === 'sed' || tool === 'gsed' || tool === 'perl') && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) return 'edit'
+    if (tool === 'tee' && args.some((a) => !a.startsWith('-') && written(a))) return 'edit'
   }
-  return false
+  return found
 }
+
+/** Whether a shell command changes files or the branch, cleanly or not (`editOf`). */
+export const editsFiles = (command: string): boolean => editOf(command) !== undefined
+
+/** What a catch-up (a rebase, merge or pull) says when it stopped on a conflict, which the lane then resolved. */
+const CONFLICTED = /\bCONFLICT\b|\bcould not apply\b|\bResolve all conflicts\b|\bAutomatic merge failed\b/i
 
 /** Whether writing to `target` changes the lane's work: not the null device, a descriptor, a temporary file or prose. */
 const written = (target: string) => !/^(\/dev\/|\/tmp\/|\/private\/tmp\/|\/var\/folders\/|\$\{?TMPDIR|&)/.test(target) && !PROSE.test(target)
 
 
+/** What a check run only to look at it (its help, its version, the tests it would run) isn't: a check. */
+const NOT_A_RUN = new Set(['--help', '-h', '--version', '-v', '--list', 'list', '--listTests'])
+
+/** Whether one simple command runs a check (intent.ts's Test), and not only to say how it would. */
+const isCheck = (words: string[]) => intentOfCommand(words) === 'test' && !words.some((w) => NOT_A_RUN.has(w))
+
+/** Where a line splits into commands run one after another (`&&`, `||`, `;`), in its blanked form (`shellLines`). */
+const SEQUENCE = /&&|\|\||;/g
+
 /**
- * A command as a check is named by: its first line, without what only wraps it (`env -u X`, `timeout N`) or only trims
- * its output (`2>&1 | tail -20`), so the same check run again, piped or not, is one.
+ * The check a command line runs, as it's named: the line of it that runs one (or each, where several do), without the
+ * commands before and after it that run none (`cd app &&`, `; echo done`) and without what only wraps it (`env -u X`,
+ * `timeout N`) or only trims its output (`2>&1 | tail -20`), so the same check run again, piped or not, is one.
+ * Undefined for a line that runs no check (`ls`, `python3 - <<EOF`, `pnpm build`).
  */
-export function checkLabel(command: string): string {
-  let line = command.trim().split('\n')[0]!.trim().replace(/\s+\d?>&\d\b/g, '')
-  const pipe = /(^|[^|])\|(?![|&])/.exec(unquoted(line))
-  if (pipe) line = line.slice(0, pipe.index + pipe[1]!.length).trim()
+export function checkLabel(command: string): string | undefined {
+  const labels: string[] = []
+  for (const { line, blanked } of shellLines(command)) {
+    // Its commands one after another, each by where it is in the line.
+    const parts: { start: number; end: number }[] = []
+    let start = 0
+    for (const match of blanked.matchAll(SEQUENCE)) { parts.push({ start, end: match.index }); start = match.index + match[0].length }
+    parts.push({ start, end: line.length })
+    const checks = parts.map(({ start, end }) => commandsOf(line.slice(start, end)).some(isCheck))
+    const first = checks.indexOf(true)
+    if (first < 0) continue
+    const last = checks.lastIndexOf(true)
+    labels.push(trimmed(line.slice(parts[first]!.start, parts[last]!.end), blanked.slice(parts[first]!.start, parts[last]!.end)))
+  }
+  return labels.length ? labels.join('; ') : undefined
+}
+
+/** A check's commands without what only wraps them or trims their output. */
+function trimmed(part: string, blanked: string) {
+  let line = part
+  const pipe = /(^|[^|])\|(?![|&])/.exec(blanked)
+  if (pipe) line = line.slice(0, pipe.index + pipe[1]!.length)
+  line = line.trim().replace(/\s+\d?>&\d\b/g, '')
   for (;;) {
     const next = line
-      .replace(/^cd\s+\S+\s*(&&|;)\s*/, '')
       .replace(/^env(\s+-u\s+\S+|\s+\w+=\S*)+\s+/, '')
       .replace(/^timeout\s+\S+\s+/, '')
       .replace(/^(\w+=\S*\s+)+/, '')
@@ -131,6 +188,21 @@ export function checkLabel(command: string): string {
     line = next
   }
 }
+
+/**
+ * What kind of check it is, for a later one to stand in for an earlier one of its kind: smoke, look (look.sh,
+ * showcase), typecheck, lint, else tests.
+ */
+export function kindOf(label: string): string {
+  if (/\bsmoke\b/.test(label)) return 'smoke'
+  if (/\blook(\.sh)?\b|\bshowcase\b/.test(label)) return 'look'
+  if (/\btype ?check\b|\btsc\b|\btsgo\b|\bvue-tsc\b|\bsvelte-check\b|\bmypy\b|\bpyright\b/.test(label)) return 'typecheck'
+  if (/\blint\b|\beslint\b|\boxlint\b|\bbiome\b|\bruff\b|\bclippy\b|\brubocop\b|\bshellcheck\b/.test(label)) return 'lint'
+  return 'tests'
+}
+
+/** The kinds of check a label runs: each of its commands' (`a && b`, or several lines'). */
+const kindsOf = (label: string) => new Set(label.split(/&&|\|\||;/).map((part) => kindOf(part)))
 
 const textOf = (content: unknown) => Array.isArray(content)
   ? (content as Block[]).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
@@ -173,12 +245,12 @@ export function proofOf(entries: readonly EntryLike[], answer = ''): Proof {
       }
       if (!BASH.test(call.name) || typeof call.args.command !== 'string') continue
       const command = call.args.command
-      // A command that failed may have changed files before it did (a rebase stopped on a conflict).
-      if (editsFiles(command)) edited = at
-      const intent = intentOf(command)
-      if (intent !== 'test' && intent !== 'build') continue
-      const label = checkLabel(command)
       const output = textOf(message.content)
+      // A command that failed may have changed files before it did; a rebase stopped on a conflict has.
+      const edit = editOf(command)
+      if (edit === 'edit' || (edit === 'catch-up' && (message.isError || CONFLICTED.test(output)))) edited = at
+      const label = checkLabel(command)
+      if (!label) continue
       const ended: Pick<ProofCheck, 'ok' | 'unknown'> = message.isError ? { ok: false }
         : !pipedBlind(command) ? { ok: true }
         : FAILED.test(output) ? { ok: false }
@@ -188,7 +260,11 @@ export function proofOf(entries: readonly EntryLike[], answer = ''): Proof {
       checks.set(label, { command: label, ...ended, at, ...(!ended.ok ? { last: lastLine(output) } : {}) })
     }
   }
-  const list = [...checks.values()].map((c): ProofCheck => edited !== undefined && edited > c.at ? { ...c, stale: true as const } : c)
+  const marked = [...checks.values()].map((c): ProofCheck => edited !== undefined && edited > c.at ? { ...c, stale: true as const } : c)
+  // A check run before the last edit stands down where each of its kinds passed since (`pnpm test a.test.ts` while
+  // iterating, `pnpm test:related` at the end).
+  const passed = new Set(marked.filter((c) => c.ok && !c.stale && !c.unknown).flatMap((c) => [...kindsOf(c.command)]))
+  const list = marked.filter((c) => !c.stale || ![...kindsOf(c.command)].every((kind) => passed.has(kind)))
   const unrun = NAMED.filter(({ said, ran }) => said.test(answer) && !list.some((c) => ran.test(c.command))).map(({ name }) => name)
   return {
     checks: list,

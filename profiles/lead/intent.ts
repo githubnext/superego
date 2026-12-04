@@ -32,6 +32,9 @@ export function intentOf(line: string, depth = 0): Intent | undefined {
   return weightiest(commandsOf(line).map((words) => intentOfWords(words, depth)))
 }
 
+/** What one simple command (its words, as `commandsOf` splits a line) is at, past what wraps it. */
+export const intentOfCommand = (words: string[]) => intentOfWords(words, 0)
+
 /** A process as the processes extension lists it: what it runs, its name, its kind, how it stands. */
 export type ProcessLike = { command: string; name?: string; kind: string; state: string }
 
@@ -234,7 +237,7 @@ export function scriptIntent(name: string): Intent | undefined {
   // Deploying only as the whole name or before a `:` (`release`, `release:prod`): `release-notes` writes notes.
   if (/^(deploy|release|publish|ship)(:|$)/.test(whole)) return 'deploy'
   const head = whole.split(/[:._\-/ ]/)[0] ?? ''
-  if (['test', 'tests', 'spec', 'specs', 'e2e', 'smoke', 'look', 'typecheck', 'check', 'checks', 'lint', 'verify'].includes(head)) return 'test'
+  if (['test', 'tests', 'spec', 'specs', 'e2e', 'smoke', 'look', 'showcase', 'typecheck', 'check', 'checks', 'lint', 'verify'].includes(head)) return 'test'
   if (['build', 'compile', 'bundle', 'dist', 'package'].includes(head)) return 'build'
   if (['install', 'deps'].includes(head)) return 'install'
   return undefined

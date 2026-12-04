@@ -5,9 +5,20 @@
 // machine's main mirrored there (`refs/superego/mirrors/<its id>/main`), checks and commits there, and reports; its branch is fetched here,
 // main fast-forwarded onto it, and the mirror pushed again, so the lane's worktree there counts as merged and archiving
 // it deletes its branch. Refused, nothing moved: a lane with uncommitted work in its worktree (it commits first), a main
-// checkout on another branch or with uncommitted changes to files the lane's branch changes. A branch main has moved
-// past since it left is sent back to rebase. One land at a time for each lead: the tool, the board's Land and Land in
-// a lane's own thread (`lead.land`; landing.tsx, offered while `landingOf` says there's work to land) share one `lander`.
+// checkout on another branch or with uncommitted changes to files the lane's branch changes.
+//
+// A branch main has moved past since it left is rebased here, onto main as it is now, in a scratch worktree of its own
+// (never the main checkout, nor the lane's worktree, which may be at work), its commits and their authors kept; clean,
+// main is fast-forwarded onto the result. Its proof still holds: the lead's full check on main before a push catches
+// what two lanes break together. The lane's branch itself stays as it was, said merged as it is (`worktrees.merged`,
+// with its tip, here or on its machine), so archiving it deletes its branch and worktree as for any landed one. Only a
+// rebase that conflicts sends it back, the files named, nothing moved.
+//
+// One land at a time for each lead: the tool, the board's Land and Land in a lane's own thread (`lead.land`;
+// landing.tsx, offered while `landingOf` says there's work to land) share one `lander`.
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { bool, defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
 import { git, isAncestor, mainCheckout, onMain, someOf, uncommitted, type Remote } from './remote.ts'
 import type { Landed, LaneLanding, Proof } from './shared.ts'
@@ -45,6 +56,40 @@ export type LandOptions = { anyway?: boolean }
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
 const short = (commit: string) => commit.slice(0, 8)
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/** The worktrees extension's action: a thread's branch merged elsewhere, at a commit (its `MERGED`). */
+const MERGED = 'worktrees.merged'
+
+/**
+ * `tip`'s commits that `onto` hasn't, rebased onto it in a scratch worktree of `repo`'s, detached (no branch moves,
+ * no hook runs), their authors kept: the new tip (`onto` itself when each was in it already), or the files the first
+ * commit that conflicts conflicts in, the rebase aborted and nothing left behind.
+ */
+export async function rebased(repo: string, onto: string, tip: string): Promise<{ commit: string } | { conflicts: string[] }> {
+  const dir = await mkdtemp(join(tmpdir(), 'lead-land-'))
+  const scratch = join(dir, 'rebase')
+  // No hooks (the user's post-checkout, pre-rebase), and no other branch moved along (`rebase.updateRefs`).
+  const quiet = ['-c', 'core.hooksPath=/dev/null', '-c', 'rebase.updateRefs=false', '-c', 'rebase.autoSquash=false', '-c', 'rebase.autoStash=false']
+  try {
+    await git(repo, ...quiet, 'worktree', 'add', '--detach', '-q', scratch, tip)
+    try {
+      await git(scratch, ...quiet, 'rebase', '-q', onto)
+    } catch (error) {
+      const conflicts = (await git(scratch, 'diff', '--name-only', '--diff-filter=U')).split('\n').filter(Boolean)
+      await git(scratch, 'rebase', '--abort').catch((abort: unknown) => console.error(`lead: aborting the rebase in ${scratch} failed:`, abort))
+      if (conflicts.length) return { conflicts }
+      throw new Error(`Rebasing onto ${short(onto)} failed, so nothing moved: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    return { commit: await git(scratch, 'rev-parse', '--verify', 'HEAD^{commit}') }
+  } finally {
+    await git(repo, 'worktree', 'remove', '--force', scratch).catch(async (error: unknown) => {
+      console.error(`lead: removing the scratch worktree ${scratch} failed:`, error)
+      await rm(dir, { recursive: true, force: true })
+      await git(repo, 'worktree', 'prune').catch((prune: unknown) => console.error(`lead: pruning worktrees in ${repo} failed:`, prune))
+    })
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
 /** Where a lane's work is to land: the main checkout here and its branch, the lane's tip as a ref here, and how to say main. */
 type Landing = { checkout: string; branch: string; ref: string; tip: string; lane: string; main: string; cleanup(): Promise<void> }
@@ -107,46 +152,77 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
 
     const landing = at.remote ? await fromRemote(leadThread, at as LaneAt & { remote: NonNullable<LaneAt['remote']> }, status) : await fromHere(lane, status)
     const { checkout, branch, ref, tip, main } = landing
-    let landed!: { from: string; count: number }
+    let landed!: { from: string; to: string; count: number; rebased?: boolean }
     try {
       const head = await git(checkout, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`)
       if (await isAncestor(checkout, tip, head)) return { landed: true, text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is already in ${branch}.`, main: branch, tip }
+      let to = tip
       if (!await isAncestor(checkout, head, tip)) {
-        await at.send(leadThread, `${branch} has moved on since your branch left it, so it can't land as it is. Rebase ${landing.lane} onto \`${main}\`` +
-          `${at.remote ? ' (just updated)' : ''}, run the checks again, commit, and report.`)
-        poke()
-        return {
-          landed: false, main: branch,
-          text: `Not landed: ${branch} (${short(head)}) has moved past where ${name}'s ${landing.lane} left it. Sent it back to rebase onto ${main}; ` +
-            'land it again once it reports.',
+        const rebase = await rebased(checkout, head, tip)
+        if ('conflicts' in rebase) {
+          await at.send(leadThread, `${branch} has moved on since your branch left it, and rebasing ${landing.lane} onto it conflicts in ${someOf(rebase.conflicts)}. ` +
+            `Rebase it onto \`${main}\`${at.remote ? ' (just updated)' : ''} yourself, resolve them, run the checks for what you resolved, commit, and report.`)
+          poke()
+          return {
+            landed: false, main: branch,
+            text: `Not landed: ${name}'s ${landing.lane} conflicts with ${branch} (${short(head)}) in ${someOf(rebase.conflicts)}, so it can't be rebased here. ` +
+              `Sent it back to rebase onto ${main}; land it again once it reports.`,
+          }
         }
+        // Every commit of its is in main already (the same changes, landed another way): nothing to land, its branch merged.
+        if (rebase.commit === head) {
+          const said = await saidMerged(at, tip)
+          return { landed: true, text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is in ${branch} already, as other commits.${said}`, main: branch, tip: head }
+        }
+        to = rebase.commit
       }
       // Uncommitted changes in the main checkout to what the branch changes: the fast-forward would refuse, or carry
       // them along. Said, nothing moved.
-      const touched = new Set((await git(checkout, 'diff', '--name-only', head, tip)).split('\n').filter(Boolean))
+      const touched = new Set((await git(checkout, 'diff', '--name-only', head, to)).split('\n').filter(Boolean))
       const inTheWay = (await uncommitted(checkout)).filter((path) => touched.has(path))
       if (inTheWay.length) {
         throw new Error(`Not landed: the main checkout ${checkout} has uncommitted changes to ${someOf(inTheWay)}, which ${name}'s ${landing.lane} changes too. ` +
           'Commit them or put them aside, then land it again')
       }
-      const count = Number(await git(checkout, 'rev-list', '--count', `${head}..${tip}`))
-      await git(checkout, 'merge', '--ff-only', '--quiet', ref).catch((error: Error) => {
+      const count = Number(await git(checkout, 'rev-list', '--count', `${head}..${to}`))
+      await git(checkout, 'merge', '--ff-only', '--quiet', to === tip ? ref : to).catch((error: Error) => {
         throw new Error(`Couldn't fast-forward ${branch} in ${checkout} onto ${name}'s ${landing.lane}, so nothing moved: ${error.message}`)
       })
-      landed = { from: head, count }
+      landed = { from: head, to, count, ...(to !== tip ? { rebased: true } : {}) }
     } finally {
       await landing.cleanup().catch((error: unknown) => console.error(`lead: dropping ${ref} in ${checkout} failed:`, error))
     }
+    // Rebased: its branch as it was is all in main now, as other commits, which its worktree is told so archiving
+    // deletes it.
+    const said = landed.rebased ? await saidMerged(at, tip) : ''
     // Mirrored again: the lane's worktree there starts from it, so its branch now counts as merged there.
     const mirrored = at.remote ? await mirror(at.remote.link as MachineEntry & { machine: { id: string } }, at.remote.remote.project, leadThread.project.root).then(
       () => '',
       (error: unknown) => ` Mirroring ${branch} into ${at.remote!.label} again failed, so its branch there doesn't show merged yet: ${error instanceof Error ? error.message : String(error)}`,
     ) : ''
     poke()
+    const how = landed.rebased
+      ? `rebased ${plural(landed.count, 'commit')} of ${landing.lane} onto ${branch} ${short(landed.from)} → ${short(landed.to)}`
+      : `${branch} ${short(landed.from)} → ${short(landed.to)}, ${plural(landed.count, 'commit')} from ${landing.lane}`
     return {
-      landed: true, main: branch, tip,
-      text: `Landed ${name}: ${branch} ${short(landed.from)} → ${short(tip)}, ${plural(landed.count, 'commit')} from ${landing.lane}. ` +
-        `lane_archive it when you're done with it.${mirrored}`,
+      landed: true, main: branch, tip: landed.to,
+      text: `Landed ${name}: ${how}. lane_archive it when you're done with it.${said}${mirrored}`,
+    }
+  }
+
+  /**
+   * A lane's branch at `tip` said merged where its worktree is (`worktrees.merged`, here or on its machine): landed as
+   * other commits (rebased), so archiving deletes it. '' once said, else why it couldn't be, for the lead to read.
+   */
+  async function saidMerged(at: LaneAt, tip: string): Promise<string> {
+    const params = { thread: at.lane.id, commit: tip }
+    try {
+      if (at.remote) await superego.machines.call(at.remote.link.id, MERGED, params)
+      else await superego.dispatch(MERGED, params)
+      return ''
+    } catch (error) {
+      console.error(`lead: saying ${at.lane.id}'s branch merged at ${tip} failed:`, error)
+      return ` Saying its branch merged failed, so archiving it keeps the branch: ${error instanceof Error ? error.message : String(error)}`
     }
   }
 
@@ -193,7 +269,8 @@ export function landTool({ leadOf, land }: { leadOf(conversationId: number): str
     name: 'lane_land',
     description: "Land a lane's work, here or on another machine: its branch fast-forwarded onto main in this machine's main " +
       "checkout. A lane on another machine's branch is fetched from there, and main mirrored there again. A branch main " +
-      'has moved past since it left is sent back to the lane to rebase, and nothing lands. Nothing lands either while the ' +
+      'has moved past since it left is rebased onto main here and landed so, its branch then counting as merged for ' +
+      'lane_archive; only one whose rebase conflicts is sent back to the lane, the files named, and nothing lands. Nothing lands while the ' +
       'lane has uncommitted work, or the main checkout is off main or has uncommitted changes to files the branch changes. ' +
       "Nor while its proof falls short, read off its transcript: a check that failed last, ran before its last edit, or that " +
       'its report names and it never ran; `anyway: true` lands it regardless, when you know why. Once it has reported, not while it works.',

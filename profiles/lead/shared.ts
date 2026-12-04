@@ -52,7 +52,7 @@ export type Report = {
 }
 
 /**
- * A check a lane ran (a command whose intent is Test or Build), as it last ended: `ok`, and `last`, a failure's last
+ * A check a lane ran (a test, a type check, smoke, look or another check the project names: proof.ts), as it last ended: `ok`, and `last`, a failure's last
  * line; `unknown`, piped without `pipefail` and its output saying neither, so how it ended can't be told; `stale`, it ran
  * before the lane's last edit. `at`: when it ended.
  */
@@ -178,8 +178,9 @@ export type RemoteLane = {
 }
 
 /**
- * What Land (`lead.land`, the board's or a lane's own) did: landed (main moved, or had it already; `tip`, the lane's
- * commit main is at now), or sent back to rebase; in words. `main`: the branch it lands on.
+ * What Land (`lead.land`, the board's or a lane's own) did: landed (main moved, or had it already; `tip`, the commit
+ * main is at now: the lane's own, or its rebased onto main), or sent back to rebase (it conflicts); in words. `main`:
+ * the branch it lands on.
  */
 export type Landed = { landed: boolean; text: string; main?: string; tip?: string }
 

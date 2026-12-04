@@ -3,7 +3,7 @@
 // - lane_start: lanes without the thread tools, never as a Lead; beyond the cap, queued and started as one finishes;
 // - lane_send: one held note per working lane, delivered when it's free, or dropped on the board;
 // - reports with the lane's worktree changes and merge, kept past the archive until dismissed or cleared.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { DaemonExtension, Json, ThreadInfo, Worktree } from 'superego'
@@ -318,18 +318,19 @@ it('takes a later report over an earlier one, and dismisses all at once', async 
   expect(watched.value.reports).toEqual([])
 })
 
-it("lands a lane here by fast-forwarding main onto its branch, or sends it back to rebase once main moved past it", async () => {
+it("lands a lane here by fast-forwarding main onto its branch, or rebasing it onto main once main moved past it", async () => {
   await up({ tickMs: 100 }, [
     callTool('lane_land', { thread: '{{thread:Fix}}' }), say('Landed.'),
-    callTool('lane_land', { thread: '{{thread:More}}' }), say('Sent back.'),
+    callTool('lane_land', { thread: '{{thread:More}}' }), say('Rebased.'),
+    callTool('lane_archive', { thread: '{{thread:More}}' }), say('Archived.'),
   ])
   const root = repo()
   const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
   const start = (title: string) => t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title, options: { worktrees: true } })
-  const commit = (cwd: string, file: string) => {
+  const commit = (cwd: string, file: string, email = 't@t') => {
     writeFileSync(join(cwd, file), `${file}\n`)
     git(cwd, 'add', file)
-    git(cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', file)
+    git(cwd, '-c', `user.email=${email}`, '-c', 'user.name=t', 'commit', '-qm', file)
     return git(cwd, 'rev-parse', 'HEAD').trim()
   }
   const answered = async () => (await t.daemon!.toolCalls(lead.id)).at(-1)?.result?.text
@@ -340,14 +341,51 @@ it("lands a lane here by fast-forwarding main onto its branch, or sends it back 
   expect(await answered()).toMatch(new RegExp(`^Landed \\[Fix\\]\\(thread:${fix.id}\\): main \\w{8} → ${tip.slice(0, 8)}, 1 commit from ${fixTree.branch}\\.`))
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
 
+  // Main moved on since More left it, in other files: More's two commits rebased onto it, by their author, and landed.
   const more = await start('More')
   const moreTree = more.facts!.worktrees as Worktree
-  commit(moreTree.path, 'more.md')
+  commit(moreTree.path, 'more.md', 'lane@t')
+  const moreTip = commit(moreTree.path, 'more2.md', 'lane@t')
   const moved = commit(root, 'moved.md')
   await t.daemon!.send(lead.id, `Land [More](thread:${more.id})`)
-  expect(await answered()).toMatch(/^Not landed: main \(\w{8}\) has moved past where \[More\]/)
+  const landed = git(root, 'rev-parse', 'HEAD').trim()
+  expect(await answered()).toBe(`Landed [More](thread:${more.id}): rebased 2 commits of ${moreTree.branch} onto main ${moved.slice(0, 8)} → ${landed.slice(0, 8)}. lane_archive it when you're done with it.`)
+  expect(git(root, 'log', '--format=%s %ae', `${moved}..main`).trim().split('\n')).toEqual(['more2.md lane@t', 'more.md lane@t'])
+  expect(git(root, 'status', '--porcelain').trim()).toBe('')
+  // Nothing of the rebase left behind, and the lane's own branch and worktree as they were; its branch counts as merged.
+  expect(git(root, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(3)
+  expect(git(moreTree.path, 'rev-parse', 'HEAD').trim()).toBe(moreTip)
+  expect(await t.daemon!.call('worktrees.status', { thread: more.id })).toMatchObject({ merged: true, tip: moreTip })
+  expect(await said(more.id, 'Rebase')).toBe(0)
+
+  // Archived: its worktree removed and its branch deleted, as for any landed lane.
+  await t.daemon!.send(lead.id, `Archive [More](thread:${more.id})`)
+  await t.daemon!.until(async () => !existsSync(moreTree.path), 'its worktree removed')
+  expect(git(root, 'branch', '--list', moreTree.branch).trim()).toBe('')
+}, 20_000)
+
+it('sends a lane here back to rebase when its branch conflicts with main, naming the files, and moves nothing', async () => {
+  await up({ tickMs: 100 }, [callTool('lane_land', { thread: '{{thread:Clash}}' }), say('Sent back.')])
+  const root = repo()
+  const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
+  const clash = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'Clash', options: { worktrees: true } })
+  const tree = clash.facts!.worktrees as Worktree
+  const change = (cwd: string, text: string) => {
+    writeFileSync(join(cwd, 'a.txt'), text)
+    git(cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', text.trim())
+    return git(cwd, 'rev-parse', 'HEAD').trim()
+  }
+  const tip = change(tree.path, 'lane\n')
+  const moved = change(root, 'main\n')
+  const trees = git(root, 'worktree', 'list').trim()
+  await t.daemon!.send(lead.id, `Land [Clash](thread:${clash.id})`)
+  expect((await t.daemon!.toolCalls(lead.id)).at(-1)?.result?.text).toBe(`Not landed: [Clash](thread:${clash.id})'s ${tree.branch} conflicts with main (${moved.slice(0, 8)}) ` +
+    'in `a.txt`, so it can\'t be rebased here. Sent it back to rebase onto main; land it again once it reports.')
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(moved)
-  expect(await said(more.id, `Rebase ${moreTree.branch} onto \`main\`, run the checks again`)).toBeGreaterThan(0)
+  expect(git(root, 'status', '--porcelain').trim()).toBe('')
+  expect(git(root, 'worktree', 'list').trim()).toBe(trees)
+  expect(git(tree.path, 'rev-parse', 'HEAD').trim()).toBe(tip)
+  expect(await said(clash.id, `rebasing ${tree.branch} onto it conflicts in \`a.txt\`. Rebase it onto \`main\` yourself`)).toBeGreaterThan(0)
 }, 20_000)
 
 it("lands nothing while the lane has uncommitted work, or the main checkout is off main or has changes to what it changes", async () => {

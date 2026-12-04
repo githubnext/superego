@@ -100,7 +100,7 @@ it("says above Land where a lane's proof falls short, which lane_land would refu
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(tip)
 }, 30_000)
 
-it("sends a lane here back to rebase when main moved past it, saying so in its thread while it does", async () => {
+it("sends a lane here back to rebase when its branch conflicts with main, saying so in its thread while it does", async () => {
   // The lane's rebase and the lead's hearing of it each hold in a bash call until let go: the lane works meanwhile.
   const holds = [t.hold('one'), t.hold('two')]
   await t.up({ tickMs: 100 }, [...holds.map((h) => callTool('bash', { command: h.command })), say('Ok.'), say('Ok.')])
@@ -108,17 +108,23 @@ it("sends a lane here back to rebase when main moved past it, saying so in its t
   const lead = await t.daemon!.thread(undefined, { cwd: root, title: 'Lead' })
   const more = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, cwd: root, title: 'More', options: { worktrees: true } })
   const tree = more.facts!.worktrees as Worktree
-  commit(tree.path, 'more.md')
-  const moved = commit(root, 'moved.md')
+  // Both change a.txt: the rebase here conflicts.
+  const change = (cwd: string, text: string) => {
+    writeFileSync(join(cwd, 'a.txt'), text)
+    git(cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', text.trim())
+    return git(cwd, 'rev-parse', 'HEAD').trim()
+  }
+  change(tree.path, 'lane\n')
+  const moved = change(root, 'main\n')
   await t.showBoard(lead)
   const drawn = await above(more.id)
   await t.window!.until(() => drawn.text().includes('Ready to land'), 'Land offered', 10_000)
   await drawn.click('Land')
-  await t.window!.until(() => drawn.text().includes('Main moved: rebasing first'), 'sent back, said', 10_000)
+  await t.window!.until(() => drawn.text().includes('Conflicts with main: rebasing first'), 'sent back, said', 10_000)
   expect(drawn.find('.lead-land__land')).toBeNull()
   expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(moved)
-  expect(await said(more.id, `Rebase ${tree.branch} onto \`main\``)).toBeGreaterThan(0)
-  await t.daemon!.until(async () => (await said(lead.id, "In the lane's own thread, the user pressed Land: Not landed: main")) > 0, 'the lead told')
+  expect(await said(more.id, 'conflicts in `a.txt`. Rebase it onto `main` yourself')).toBeGreaterThan(0)
+  await t.daemon!.until(async () => (await said(lead.id, "In the lane's own thread, the user pressed Land: Not landed: [More]")) > 0, 'the lead told')
   for (const h of holds) h.release()
   await t.daemon!.idle(more.id)
   // Done again, not rebased: offered again.
