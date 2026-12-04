@@ -10,7 +10,7 @@ import { focusOn, foldable, footOf, initials, outsideWords, PINNED, pinnedRows, 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
   id, name, settings, createdAt, updatedAt: createdAt, paths: [path],
-  ...(Object.keys(leads).length ? { machineSettings: Object.fromEntries(Object.entries(leads).map(([machine, thread]) => [machine, { leadThread: thread }])) } : {}),
+  ...(Object.keys(leads).length ? { conversations: leads } : {}),
 })
 const lead = { name: 'lead', scope: 'app' as const, dir: '/app/lead' }
 const t = (id: string, rest: Partial<ThreadInfo> & { in?: string } = {}): ThreadInfo => {

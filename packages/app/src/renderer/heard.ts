@@ -1,6 +1,7 @@
 // What the window last heard of each machine, kept across reloads (in the window's storage, shared by the app's
 // windows, by machine id): who answered (its daemon's id, which projects name machines by), its projects, and the
-// threads they name as that machine's own (`machineSettings[<its daemon's id>]`: a project's lead there, say), not its
+// threads they name as that machine's own (`conversations[<its daemon's id>]`, a project's conversation there; or a
+// `machineSettings[<its daemon's id>]` value), not its
 // whole list. A machine offline since before the window loaded still shows what it had then (`useMachines`' `machine`,
 // `useAllProjects({ offline })`, `useAllThreads`), greyed by whoever lists it.
 import type { Project, ThreadInfo } from '@superego/protocol'
@@ -35,7 +36,10 @@ export const asHeard = (machine: MachineEntry, heard: Heard | undefined): Machin
 /** The threads among `threads` that `projects` name as the machine's own (`daemon`: its daemon's id). */
 export function namedThreads(projects: readonly Project[], daemon: string | undefined, threads: readonly ThreadInfo[]): ThreadInfo[] {
   if (!daemon) return []
-  const named = new Set(projects.flatMap((p) => Object.values(p.machineSettings?.[daemon] ?? {}).filter((v): v is string => typeof v === 'string')))
+  const named = new Set(projects.flatMap((p) => [
+    ...p.conversations?.[daemon] ? [p.conversations[daemon]] : [],
+    ...Object.values(p.machineSettings?.[daemon] ?? {}).filter((v): v is string => typeof v === 'string'),
+  ]))
   return threads.filter((t) => named.has(t.id))
 }
 

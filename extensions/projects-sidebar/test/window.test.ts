@@ -34,7 +34,7 @@ const now = Date.now()
 const lead: ProfileRef = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
 /** A project, with this machine's lead (`lead`: its thread's id; the fake machine's daemon is `local-daemon`). */
 const project = (id: string, name: string, createdAt: number, lead?: string): Project =>
-  ({ id, name, settings: {}, ...(lead ? { machineSettings: { 'local-daemon': { leadThread: lead } } } : {}), createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
+  ({ id, name, settings: {}, ...(lead ? { conversations: { 'local-daemon': lead } } : {}), createdAt, updatedAt: createdAt, paths: [`/dev/${id}`], icon: '🧾' })
 const inside = (id: string, where: string, rest: Partial<ThreadInfo> & { profile?: ProfileRef | null } = {}) => testThread({
   id, title: id, cwd: `/dev/${where}`, project: { root: `/dev/${where}`, name: where, id: where }, createdAt: now - 60_000, activeAt: now - 60_000, profile: null, ...rest,
 })
@@ -126,8 +126,8 @@ it("opens a project's lead with the board beside, its other threads under it; an
   await ui!.until(() => $('.thread-draft__starting')?.textContent === 'Starting…', 'starting')
 })
 
-it("ignores another machine's lead and a lead from before leads were each machine's", async () => {
-  const projects = [{ ...project('site', 'Site', 3), settings: { leadThread: 'site-lead' }, machineSettings: { 'box-daemon': { leadThread: 'site-lead' } } }]
+it("ignores another machine's lead", async () => {
+  const projects = [{ ...project('site', 'Site', 3), conversations: { 'box-daemon': 'site-lead' } }]
   await mount(machine(projects))
   await ui!.until(() => Boolean(row('site')), "Site's row")
   expect(line('site')).toBe('No lead yet')
@@ -285,8 +285,8 @@ it('comes up the first time a project is made, and only then', async () => {
  * running only here; Notes only on workbox.
  */
 const twoMachines = (more: ThreadInfo[] = []) => {
-  const leads = { 'local-daemon': { leadThread: 'site-lead' }, 'workbox-daemon': { leadThread: 'box-lead' } }
-  const site = { ...project('site', 'Site', 3), machineSettings: leads }
+  const leads = { 'local-daemon': 'site-lead', 'workbox-daemon': 'box-lead' }
+  const site = { ...project('site', 'Site', 3), conversations: leads }
   const tuna = project('tuna', 'Tuna', 1, 'tuna-lead')
   const here = machine([site, tuna, project('field', 'Field notes', 2)], [
     ...listed(), inside('site-lead-2', 'site', { title: 'Older lead', profile: lead }),
@@ -303,7 +303,7 @@ const twoMachines = (more: ThreadInfo[] = []) => {
       inside('notes-side', 'notes', { title: 'Tag the notes' }),
       ...more,
     ],
-    values: { projects: [{ ...site, paths: ['/home/site'] }, { ...tuna, paths: ['/home/tuna'] }, { ...project('notes', 'Notes', 0), paths: ['/home/notes'], machineSettings: { 'workbox-daemon': { leadThread: 'notes-lead' } } }] as never, [BOARD]: {} },
+    values: { projects: [{ ...site, paths: ['/home/site'] }, { ...tuna, paths: ['/home/tuna'] }, { ...project('notes', 'Notes', 0), paths: ['/home/notes'], conversations: { 'workbox-daemon': 'notes-lead' } }] as never, [BOARD]: {} },
     methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
   return { here, box }

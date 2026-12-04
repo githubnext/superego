@@ -29,14 +29,8 @@ export const QUESTIONS = 'lead.questions'
 export type Question = { kind: (typeof MENTION)[keyof typeof MENTION]; id: string; label: string; detail?: string }
 
 /**
- * The project setting naming the thread that leads a project on a machine (its id), each machine's own
- * (`Project.machineSettings[<machine id>]`): a Lead thread sets its machine's (lead.ts).
- */
-export const LEAD_THREAD = 'leadThread'
-
-/**
  * The project setting naming the machine a lead starts the project's lanes on when lane_start names none (its daemon
- * id), each machine's own: one of those it reaches and lanes may run on (Settings → Lead). Unset: the lead's own.
+ * id), each machine's own: one of those it reaches and lanes may run on (Settings → Projects). Unset: the lead's own.
  */
 export const LANES_MACHINE = 'leadLanesMachine'
 

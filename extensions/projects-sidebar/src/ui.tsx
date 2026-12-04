@@ -47,7 +47,7 @@ import {
   ArrowRightIcon, Button, CaretRightIcon, ChatsIcon, ContextMenu, DotsThreeIcon, FolderSimpleIcon, Glyph, IconButton, List, ListItem, machineStyle, Menu,
   PlusIcon, PushPinIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
-import { about, BOARD, BOARD_PANE, FOCUS, LEAD_PROFILE, LEAD_THREAD, LIST, PROJECT_PINS } from './shared.ts'
+import { about, BOARD, BOARD_PANE, FOCUS, LEAD_PROFILE, LIST, PROJECT_PINS } from './shared.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
   ago, focusOn, foldable, footOf, homely, initials, isLane, keyOf, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
@@ -122,7 +122,7 @@ export default defineUiExtension({
     // that machine has a lead of it already.
     superego.on('project.made', ({ machine, project }) => {
       const daemon = superego.window.machines.find((m) => m.id === machine)?.machine?.id
-      if (daemon && project.machineSettings?.[daemon]?.[LEAD_THREAD]) return
+      if (daemon && project.conversations?.[daemon]) return
       const draft = leadDraft(machine, project, otherLeads(project, machine, superego.window.machines, superego.window.threads))
       if (!draft) return
       void superego.dispatch('thread.draft', draft).catch((error: unknown) => {

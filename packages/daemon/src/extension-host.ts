@@ -8,7 +8,7 @@ import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
   lit, obj, parseVersion, RpcError, union, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
-  type AgentKindMenu, type RpcPeer, type ThreadInfo,
+  type AgentKindMenu, type RpcPeer, type ThreadInfo, WAITING_FACT,
 } from '@superego/protocol'
 import type { SectionSpec, SettingSpec } from '@superego/settings'
 import { pickPreset, registerExtensionSettings } from './extension-settings.ts'
@@ -187,6 +187,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
 
   const threadHooks: Owned<ThreadHooks>[] = []
   const factSources: Owned<(thread: { id: string; state: Json | undefined }) => Json | undefined>[] = []
+  /** Extensions counting what waits on the user in threads (`waiting`): summed into `facts.waiting`. */
+  const waitingSources: Owned<(thread: { id: string; state: Json | undefined }) => number | undefined>[] = []
   /** Extensions saying which threads are quiet (`quiet`). */
   const quietSources: Owned<(thread: { id: string; state: Json | undefined }) => boolean>[] = []
   const recaps: Owned<(run: RunRecord) => string | undefined>[] = []
@@ -321,7 +323,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     }
   }
 
-  /** What extensions say about a thread (`facts`), by extension: those it doesn't go without, as for hooks. */
+  /**
+   * What extensions say about a thread (`facts`), by extension: those it doesn't go without, as for hooks. With the
+   * core's `facts.waiting` (`WAITING_FACT`): what they count waiting on the user in it (`waiting`), over 0.
+   */
   function factsOf(id: string, meta: ThreadMeta, without: Set<string>): Pick<ThreadInfo, 'facts'> {
     const facts: Record<string, Json> = {}
     for (const source of factSources) {
@@ -333,6 +338,18 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         console.error(`Extension ${source.owner}: facts of thread ${id} failed:`, error)
       }
     }
+    let waiting = 0
+    for (const source of waitingSources) {
+      if (!appliesTo(source, without, meta)) continue
+      try {
+        const count = source.value({ id, state: stateOf(meta, source.owner) })
+        if (count !== undefined && (!Number.isInteger(count) || count < 0)) throw new Error(`a count is a whole number, not ${String(count)}`)
+        waiting += count ?? 0
+      } catch (error) {
+        console.error(`Extension ${source.owner}: what waits on the user in thread ${id} failed:`, error)
+      }
+    }
+    if (waiting) facts[WAITING_FACT] = waiting
     return Object.keys(facts).length ? { facts } : {}
   }
   /** Whether an extension it doesn't go without says a thread is quiet (`quiet`). */
@@ -993,9 +1010,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         }
       },
       facts(describe) {
+        if (extension.name === WAITING_FACT) throw new Error(`facts.${WAITING_FACT} is the core's: an extension named ${WAITING_FACT} can't say facts`)
         if (factSources.some((f) => f.owner === extension.name)) throw new Error(`Extension ${extension.name} already says its facts`)
         own(factSources, describe as (typeof factSources)[number]['value'], 'facts')
         note('facts', 'facts')
+        changed()
+      },
+      waiting(count) {
+        own(waitingSources, count as (typeof waitingSources)[number]['value'], 'waiting')
+        note('waiting', 'waiting')
         changed()
       },
       quiet(describe) {

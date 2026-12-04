@@ -16,7 +16,7 @@ import {
   type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LANES_MACHINE, LEAD_THREAD, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
+  about, BOARD, describe, EMPTY_BOARD, hasWork, LANE_KINDS, LANES, LANES_MACHINE, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
   type HeldNote, type Known, type Lane, type LaneActivity, type Plan, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
@@ -126,19 +126,19 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
 export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failTells = 0 }: LeadOptions = {}) {
   return defineDaemonExtension({
     ...about,
-    // Declared, so Settings → Lead is there before any Lead thread has run.
+    // Declared, so Settings → Projects is there before any project's conversation has run.
     settings: [{
-      id: 'lead', title: 'Lead',
+      id: 'lead', title: 'Projects',
       settings: [
         { key: SETTINGS.cap, title: 'Lanes at once', description: 'On each machine. More wait their turn.', default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
-        { key: SETTINGS.stalled, title: 'Stalled after', description: 'Minutes without progress before the lead is told.', default: 15, type: { type: 'number', min: 1, max: 240, step: 1 } },
+        { key: SETTINGS.stalled, title: 'Stalled after', description: "Minutes a lane goes without progress before the project's conversation is told.", default: 15, type: { type: 'number', min: 1, max: 240, step: 1 } },
         {
-          key: SETTINGS.profile, title: 'Lanes run as', description: "If the folder's default is a Lead, lanes run with no profile instead.",
+          key: SETTINGS.profile, title: 'Lanes run as', description: "If the folder's default runs lanes itself, lanes run with no profile instead.",
           default: null, type: { type: 'profile', nullLabel: "The folder's default" },
         },
         {
           key: SETTINGS.machines, title: 'Lanes may run on',
-          description: 'Other machines a lead may start lanes on, by name, comma-separated; none for none. Empty: every machine this one reaches.',
+          description: 'Other machines a project may start lanes on, by name, comma-separated; none for none. Empty: every machine this one reaches.',
           default: '', type: { type: 'string', placeholder: 'Every machine this one reaches' },
         },
       ],
@@ -166,7 +166,30 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         update: (leadId: string, edit: (s: State | undefined) => State | undefined) => stored.update(leadId, (s) => edit(tidy(leadId, s))),
       }
       /** What each lead's board shows besides what the window knows of threads. */
-      const board = superego.scopedValue<Board>(BOARD, EMPTY_BOARD)
+      const boards = superego.scopedValue<Board>(BOARD, EMPTY_BOARD)
+      /** Each lead's lanes whose last run failed (here and on other machines), as its last tick found them. */
+      const failedLanes = new Map<string, number>()
+      /**
+       * What waits on the user in each lead's thread besides its own status, as clients were last told it
+       * (`facts.waiting`): its open decisions, its stalled lanes and its failed ones. Counted again as its board changes.
+       */
+      const waiting = new Map<string, number>()
+      const recount = (leadId: string) => {
+        const b = boards.get(leadId)
+        const now = b.decisions.filter((d) => !d.answer).length + Object.keys(b.stalled).length + (failedLanes.get(leadId) ?? 0)
+        if ((waiting.get(leadId) ?? 0) === now) return
+        if (now) waiting.set(leadId, now)
+        else waiting.delete(leadId)
+        superego.invalidate()
+      }
+      superego.waiting(({ id }) => waiting.get(id))
+      const board = {
+        set(leadId: string, next: Board) { boards.set(leadId, next); recount(leadId) },
+        update(leadId: string, edit: (current: Board) => Board) { boards.update(leadId, edit); recount(leadId) },
+        /** Forget a lead's board (a lead no longer: archived, or gone), and what waits in it. */
+        forget(leadId: string) { boards.delete(leadId); failedLanes.delete(leadId); recount(leadId) },
+        scopes: () => boards.scopes(),
+      }
       const answerOf = (id: string) => superego.threads.lastAnswer(id).catch((error: unknown) => {
         console.error(`lead: reading ${id}'s answer failed:`, error)
         return undefined
@@ -300,7 +323,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const named = given || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
         if (named) {
           const found = await superego.profiles.find(cwd, named)
-          const where = given ? '' : ' (Settings → Lead → Lanes run as)'
+          const where = given ? '' : ' (Settings → Projects → Lanes run as)'
           if (!found) throw new Error(`No profile ${named}${where} for ${cwd}`)
           if (found.mine) throw new Error(`Lanes can't run as a Lead, and ${named}${where} is one`)
         }
@@ -411,7 +434,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const given = profile?.trim()
         const name = given || superego.settings.get<string | null>(SETTINGS.profile)?.trim()
         if (name) {
-          const where = given ? '' : ' (Settings → Lead → Lanes run as)'
+          const where = given ? '' : ' (Settings → Projects → Lanes run as)'
           const found = (await listed()).find((p) => p.name === name)
           if (!found) throw new Error(`No profile ${name}${where} on ${link.label} for ${cwd}`)
           if (isLead(found)) throw new Error(`Lanes can't run as a Lead, and ${name}${where} is one`)
@@ -456,14 +479,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         await keep(leadThread.id, (s) => ({ ...s, remote: { ...s.remote, [remoteKey(entry.machine, lane.id)]: entry } }))
         return { lane, link, base: main.ref }
       }
-      /** The machines a project's lanes may be set to run on (Project settings → Lead's lanes run on). */
+      /** The machines a project's lanes may be set to run on (Project settings → Lanes run on). */
       // Only machines reached over ssh: git can't reach one reached through a command (`via`), so lanes can't run there.
       const lanesMachineChoices = () => superego.machines.list().filter((m) => m.machine && m.remote?.ssh && mayRunOn(allowedOn(), m))
       /** Project settings naming a machine that's no longer a choice, by `project:machine`: said once each. */
       const staleChoice = new Set<string>()
       /**
        * The machine a lane starts on: the one named (`here`: this one), else the one its project names for lanes on this
-       * machine (Project settings → Lead's lanes run on), else this one. Another machine is checked now (reached,
+       * machine (Project settings → Lanes run on), else this one. Another machine is checked now (reached,
        * allowed, connected): one the project names is refused saying so, and how to start it here instead. One the
        * project names that's no longer among the choices (lanes may no longer run there, or it's no longer reached), whose
        * setting is then no longer offered to change, isn't used: this machine is, said once (`said`).
@@ -479,12 +502,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const key = `${project}:${fallback}`
           if (staleChoice.has(key)) return {}
           staleChoice.add(key)
-          return { said: ` ${leadThread.project.name}'s lanes were set to run on a machine they may no longer run on (Project settings → Lead's lanes run on), so it started here.` }
+          return { said: ` ${leadThread.project.name}'s lanes were set to run on a machine they may no longer run on (Project settings → Lanes run on), so it started here.` }
         }
         try {
           return { link: laneMachine(superego.machines.list(), fallback, allowedOn()) }
         } catch (error) {
-          throw new Error(`${message(error)}. It's where ${leadThread.project.name}'s lanes run (Project settings → Lead's lanes run on): name another with \`machine\`, or "here" for this one`)
+          throw new Error(`${message(error)}. It's where ${leadThread.project.name}'s lanes run (Project settings → Lanes run on): name another with \`machine\`, or "here" for this one`)
         }
       }
       /** A lead's lanes there that take a slot now (ones it can't read count as taking one each). */
@@ -626,7 +649,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * of sight. Readable again after that, it's said back, without waking the lead for that alone. A lane that can't be
        * read is said on its row (`problems`).
        */
-      async function tickRemote(leadThread: ThreadInfo, at: number, stalled: Board['stalled'], problems: Record<string, string>) {
+      async function tickRemote(leadThread: ThreadInfo, at: number, stalled: Board['stalled'], problems: Record<string, string>, failed: string[]) {
         const leadId = leadThread.id
         const before = await state.get(leadId)
         const remote = Object.entries(before?.remote ?? {})
@@ -686,6 +709,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                 continue
               }
               const { state: now } = lane.status
+              if (now === 'error') failed.push(key)
               const held = (await state.get(leadId))?.held?.[key]
               if (held && now !== 'working' && now !== 'blocked') {
                 await state.update(leadId, (s) => ({ ...s, held: withoutKey(s?.held, key) }))
@@ -834,7 +858,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             board.update(leadThread.id, (b) => ({ ...(b ?? EMPTY_BOARD), failing: `The board can't keep up: ${message(error)}. It tries again shortly.` }))
           }
         }
-        for (const id of board.scopes()) if (!leads.some((l) => l.id === id)) board.delete(id)
+        for (const id of board.scopes()) if (!leads.some((l) => l.id === id)) board.forget(id)
       }
 
       /**
@@ -915,7 +939,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }
 
         // Lanes on other machines: the watchdog, held notes and reports, each machine read once.
-        await tickRemote(leadThread, at, stalled, problems)
+        const failed = lanes.filter((l) => l.status.state === 'error').map((l) => l.id)
+        await tickRemote(leadThread, at, stalled, problems, failed)
+        failedLanes.set(leadThread.id, failed.length)
 
         // Queued starts, as slots free up: each machine's own (the cap is each machine's).
         await withSlots(leadThread.id, async () => {
@@ -998,8 +1024,6 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       superego.signal.addEventListener('abort', () => { clearInterval(timer); clearTimeout(first) })
       // Promptly as a turn ends, a thread asks or is archived: held notes, reports and the queue move on at once.
       superego.thread({
-        started: claiming(true),
-        turnStart: claiming(false),
         turnEnd() { void poke() },
         archived() { void poke() },
         blocked() { void poke() },
@@ -1009,14 +1033,6 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const land = lander({ superego, laneNow, mirror, poke })
       superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))
 
-      // Each machine's lead of a project is remembered by the project, as that machine's own setting (the Projects
-      // sidebar opens it): a Lead thread at a project's top level is it as it starts there, and one used where this
-      // machine names none (or one archived or gone) becomes it then. Another machine's lead is never touched. Failing
-      // to remember it is the extension's problem, for the user to see (Settings, `superego extensions`).
-      superego.projectSetting({
-        key: LEAD_THREAD, title: 'Lead thread', schema: str(), machine: true,
-        description: "The thread that leads this project on this machine, by its id: a Lead thread started here becomes it.",
-      })
       // The machine a project's lanes start on when lane_start names none, each machine's own: picked (Project settings)
       // from those this one reaches over ssh and lanes may run on, declared again as they change (on the tick, the first
       // as the daemon half starts). None to pick: not offered at all.
@@ -1029,49 +1045,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         lanesMachines = now
         if (!choices.length) { withdrawLanesMachine?.(); withdrawLanesMachine = undefined; return }
         withdrawLanesMachine = superego.projectSetting({
-          key: LANES_MACHINE, title: "Lead's lanes run on", machine: true, schema: { anyOf: choices },
-          description: "The machine a lead here starts this project's lanes on, unless it names another. Not set: this machine.",
+          key: LANES_MACHINE, title: 'Lanes run on', machine: true, schema: { anyOf: choices },
+          description: "The machine this project's conversation here starts its lanes on, unless it names another. Not set: this machine.",
         })
       }
-      const leadHere = (id: string) => superego.projects.get(id).machineSettings?.[superego.machine.id]?.[LEAD_THREAD]
-      async function claim(t: ThreadInfo, always: boolean) {
-        const id = t.project.id
-        if (!id || t.parent) return
-        const named = leadHere(id)
-        if (named === t.id) return
-        if (!always && typeof named === 'string' && named && await live(named)) return
-        await superego.projects.update(id, { here: { [LEAD_THREAD]: t.id } })
-      }
-      function claiming(always: boolean) {
-        return (t: ThreadInfo) => void claim(t, always).catch((error: unknown) => superego.problem(`Remembering ${t.title} (${t.id}) as its project's lead failed: ${message(error)}`))
-      }
-      // As the daemon starts: a project this machine names no lead of takes its most recently used Lead thread here (at
-      // the project's top level, not archived), so each machine keeps the lead it had before leads were each machine's,
-      // not only the machine the project's shared `leadThread` named (the one that claimed it last). That one isn't
-      // asked: thread ids are each machine's, so it may name another machine's thread of an id this one has too.
-      // The shared one goes, unless another machine names it as its own (that machine's start clears it): moved here,
-      // left by another machine (each takes its own), or gone and archived everywhere.
-      void (async () => {
-        const mine = (await superego.threads.list({ mine: true })).filter((t) => !t.archived && !t.parent && t.project.id)
-        for (const project of superego.projects.list()) {
-          if (superego.signal.aborted) return
-          try {
-            const before = project.settings[LEAD_THREAD]
-            const ours = mine.filter((t) => t.project.id === project.id).sort((a, b) => b.activeAt - a.activeAt)
-            const adopt = leadHere(project.id) ? undefined : ours[0]
-            const elsewhere = Object.entries(project.machineSettings ?? {}).some(([machine, own]) => machine !== superego.machine.id && own[LEAD_THREAD] === before)
-            const clear = before !== undefined && !elsewhere
-            if (!adopt && !clear) continue
-            await superego.projects.update(project.id, {
-              ...(clear ? { settings: { [LEAD_THREAD]: null } } : {}),
-              ...(adopt ? { here: { [LEAD_THREAD]: adopt.id } } : {}),
-            })
-          } catch (error) {
-            superego.problem(`Finding project ${project.name}'s lead on this machine failed: ${message(error)}`)
-          }
-        }
-      })().catch((error: unknown) => superego.problem(`Finding each project's lead on this machine failed: ${message(error)}`))
-
       /** A lane here or there, as the tools read it now: how it's named, its state, and how to reach it. */
       async function laneNow(leadId: string, thread: string, machine?: string) {
         const found = await laneOf(leadId, thread, machine)
@@ -1570,6 +1547,21 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         },
       }))
 
+      /**
+       * Title a lead's thread after its plan (board_plan's title), so the project's row says what it's on. What went
+       * wrong, for the tool's answer (and logged); nothing when it's titled so already, or now.
+       */
+      async function retitle(leadId: string, title: string): Promise<string> {
+        try {
+          const thread = await superego.threads.get(leadId)
+          if (thread.title !== title.trim()) await superego.threads.rename(leadId, title)
+          return ''
+        } catch (error) {
+          console.error(`lead: titling ${leadId} after its plan failed:`, error)
+          return ` Titling this thread "${title.trim()}" failed: ${message(error)}`
+        }
+      }
+
       function boardTools() {
         return [
           defineTool({
@@ -1627,12 +1619,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               const plan = planOf(args as PlanArgs, Date.now(), titles)
               await keep(leadId, (s) => ({ ...s, plan }), known)
               void poke()
+              const retitled = plan.title ? await retitle(leadId, plan.title) : ''
               const lanes = plan.waves.reduce((n, w) => n + w.lanes.length, 0)
               const gone = missed.length
                 ? ` ${missed.length === 1 ? `Thread ${missed[0]} isn't` : `Threads ${missed.join(', ')} aren't`} on this machine: drawn as ` +
                   `"Thread <id>", muted. If one is a name rather than a thread, give it a \`title\`.`
                 : ''
-              return text(`The board shows ${plural(plan.waves.length, 'wave')}, ${plural(lanes, 'lane')}.${gone}`)
+              return text(`The board shows ${plural(plan.waves.length, 'wave')}, ${plural(lanes, 'lane')}.${gone}${retitled}`)
             },
           }),
           defineTool({

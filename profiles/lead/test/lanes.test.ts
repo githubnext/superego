@@ -148,7 +148,7 @@ it('starts lanes without the thread tools, and never as a Lead: as the folder de
   await t.daemon!.dispatch('settings.set', { key: SETTINGS.profile, value: 'lead' })
   await t.daemon!.send(lead.id, 'Start D')
   await t.daemon!.until(async () => (await said(lead.id, 'Refused again.')) > 0, 'D refused')
-  expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead (Settings → Lead → Lanes run as) is one")
+  expect(await t.daemon!.transcript(lead.id)).toContain("Lanes can't run as a Lead, and lead (Settings → Projects → Lanes run as) is one")
   expect((await lanesOf(lead.id)).map((t) => t.title).sort()).toEqual(['A', 'B'])
 }, 20_000)
 

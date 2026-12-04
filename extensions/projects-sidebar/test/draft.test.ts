@@ -5,9 +5,9 @@ import { testThread } from '@superego/sdk/testing'
 import type { Project } from '@superego/protocol'
 import { leadDraft, machineName, otherLeads } from '../src/draft.ts'
 
-const project: Pick<Project, 'name' | 'paths' | 'machineSettings'> = {
+const project: Pick<Project, 'name' | 'paths' | 'conversations'> = {
   name: 'Tuna', paths: ['/dev/tuna'],
-  machineSettings: { 'local-daemon': { leadThread: 'mac-lead' }, 'box-daemon': { leadThread: 'box-lead' }, 'old-daemon': { leadThread: 'gone' } },
+  conversations: { 'local-daemon': 'mac-lead', 'box-daemon': 'box-lead', 'old-daemon': 'gone' },
 }
 const machines = [
   { id: 'local', label: 'This computer', machine: { id: 'local-daemon', hostname: 'Mac.local' } },

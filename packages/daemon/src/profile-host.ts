@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import type { Extension } from '@earendil-works/pi-durable'
-import { bool, DEFAULT_PROFILE_SETTING, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
+import { bool, CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, DEFAULT_PROFILE_SETTING, Lifetime, PROFILES_ALLOWED, PROJECT_PROFILE_SETTING, obj, opt, RpcError, str, type Json, type ProfileDefault, type ProfileRef as Ref } from '@superego/protocol'
 import { describeProfile } from './extension-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
@@ -240,6 +240,37 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       ...(yours ? { yours } : {}),
     }
   }
+  /**
+   * A project's conversation profile (`Project.conversationProfile`): its setting, else `lead` where a thread in its
+   * first folder could start with it, else the project's default profile (none: plain Superego). Told again as the
+   * user's default changes it.
+   */
+  function conversationProfile({ paths, settings: own }: { paths: string[]; settings: Record<string, Json> }): string | undefined {
+    const named = own[CONVERSATION_PROFILE_SETTING]
+    if (typeof named === 'string' && named) return named
+    const dir = paths[0]
+    if (!dir) return undefined
+    try {
+      const roots = profileSources.roots()
+      if (listProfiles(dir, roots).some((p) => p.name === DEFAULT_CONVERSATION_PROFILE)) return DEFAULT_CONVERSATION_PROFILE
+      const setting = own[PROJECT_PROFILE_SETTING]
+      const picked = setting === false ? null : typeof setting === 'string' && setting ? setting : undefined
+      const user = settings.get<string | null>(DEFAULT_PROFILE_SETTING)
+      return defaultProfile(dir, roots, { ...(picked !== undefined ? { project: picked } : {}), user, kind: Boolean(host.agent.kindModel()) }).name
+    } catch (error) {
+      console.error(`Projects: working out the conversation profile in ${dir} failed:`, error)
+      return undefined
+    }
+  }
+  host.projects.conversationProfileBy(conversationProfile)
+  let conversationProfiles = JSON.stringify(host.projects.list().map((p) => p.conversationProfile))
+  const offConversationProfiles = settings.onChange(() => {
+    const now = JSON.stringify(host.projects.list().map((p) => conversationProfile(p)))
+    if (now === conversationProfiles) return
+    conversationProfiles = now
+    host.projects.touch()
+  })
+
   /** The profile a new thread in `dir` starts with where it names none: refused, saying so, when that one's gone. */
   async function defaultRefFor(dir: string): Promise<ProfileRef | undefined> {
     const found = await defaultFor(dir)
@@ -419,7 +450,10 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (profileErrors.delete(dir)) changed()
     },
     /** Let go of every profile, as the daemon closes: what they share goes with the last. */
-    unloadAll() { for (const dir of [...holds.keys()]) unload(dir) },
+    unloadAll() {
+      offConversationProfiles()
+      for (const dir of [...holds.keys()]) unload(dir)
+    },
     /** A profile's UI, as the window loads it: its code too, so served only for a real profile folder, once it's allowed. */
     async ui(asked: ProfileRef) {
       // An installed extension's: its ui.tsx, as its files are now.

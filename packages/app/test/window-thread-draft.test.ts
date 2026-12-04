@@ -90,7 +90,7 @@ it("starts from the draft's own profile, model and thinking, keeps what's picked
 const site = (lead?: string) => fakeMachine({
   threads: lead ? [testThread({ id: lead, title: 'Lead Site', cwd: '/dev/site', project: { root: '/dev/site', name: 'Site', id: 'site' }, profile: null })] : [],
   features: [...FEATURES],
-  values: { projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], createdAt: 1, updatedAt: 1, ...(lead ? { machineSettings: { 'local-daemon': { leadThread: lead } } } : {}) }] as never },
+  values: { projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], createdAt: 1, updatedAt: 1, ...(lead ? { conversations: { 'local-daemon': lead } } : {}) }] as never },
   methods: { 'thread.start': () => testThread({ id: 'unlisted', cwd: '/dev/site' }) },
 })
 const leadDraft = { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Lead Site' }
@@ -150,7 +150,7 @@ it('starts with Send, as with ⏎: off while there is nothing to send and while 
 
 /** Site on a machine, in `root` there, its lead there named or not; the machine's own model and profile. */
 function siteOn(id: string, root: string, { lead, model = `${id}-model` }: { lead?: string; model?: string } = {}) {
-  const project: Project = { id: 'site', name: 'Site', settings: {}, paths: [root], createdAt: 1, updatedAt: 1, ...(lead ? { machineSettings: { [`${id}-daemon`]: { leadThread: lead } } } : {}) }
+  const project: Project = { id: 'site', name: 'Site', settings: {}, paths: [root], createdAt: 1, updatedAt: 1, ...(lead ? { conversations: { [`${id}-daemon`]: lead } } : {}) }
   const threads: ThreadInfo[] = lead ? [testThread({ id: lead, title: 'Lead Site', cwd: root, project: { root, name: 'Site', id: 'site' }, profile: null })] : []
   const catalog: ModelCatalog = { models: [{ value: `mock/${model}`, label: model, group: 'Mock', thinking: [] }], default: { model: `mock/${model}`, thinking: null } }
   return fakeMachine({

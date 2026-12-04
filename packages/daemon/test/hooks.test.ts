@@ -102,6 +102,38 @@ it("takes part in a thread's life, in order: starting moves it and gives it stat
   await close()
 })
 
+it("sums what extensions count waiting on the user in a thread into its facts.waiting, told again as they say it changed", async () => {
+  const counts: Record<string, number> = {}
+  let api!: DaemonApi
+  const board = defineDaemonExtension({ name: 'board', setup(superego) { api = superego; superego.waiting(({ id }) => counts[id]) } })
+  const stalls = defineDaemonExtension({ name: 'stalls', setup(superego) { superego.waiting(({ id }) => counts[id] ? 1 : undefined) } })
+  const sloppy = defineDaemonExtension({ name: 'sloppy', setup(superego) { superego.waiting(({ id }) => counts[id] ? 0.5 : undefined) } })
+  const named = defineDaemonExtension({ name: 'waiting', setup(superego) { superego.facts(() => 'mine') } })
+  const errors: unknown[][] = []
+  const error = console.error
+  console.error = (...args: unknown[]) => { errors.push(args) }
+  try {
+    const { peer, close } = await open([board, stalls, sloppy])
+    const thread = await peer.call<ThreadInfo>('thread.start', {})
+    expect(thread.facts?.waiting).toBeUndefined()
+    counts[thread.id] = 2
+    api.invalidate()
+    await until(async () => (await find(peer, thread.id))?.facts?.waiting === 3)
+    // A count that isn't a whole number is said, and counts as nothing.
+    expect(errors.some(([m]) => String(m).includes('Extension sloppy: what waits on the user'))).toBe(true)
+    counts[thread.id] = 0
+    api.invalidate()
+    await until(async () => (await find(peer, thread.id))?.facts?.waiting === undefined)
+    await close()
+    // An extension named for the core's fact can't say facts of its own.
+    const other = join(dir, 'other')
+    await mkdir(other)
+    await expect(open([named], other)).rejects.toThrow("facts.waiting is the core's")
+  } finally {
+    console.error = error
+  }
+})
+
 it('tells blocked once each time a thread comes to need the user, as the status says', async () => {
   const heard: string[] = []
   let asking: string | undefined

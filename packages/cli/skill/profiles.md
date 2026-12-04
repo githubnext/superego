@@ -133,17 +133,18 @@ the lanes' own questions, stalls and failures sit on their lane, with what each 
 dismiss it. Lanes go without the thread tools, so they can't message each other, and land
 their work the way the project's AGENTS.md says.
 
-Each machine with a folder of a project may have its own lead, and the project remembers each: a Lead thread at a
-project's top level becomes its machine's lead as it starts, and one used where that machine names none takes it then
-(the project setting `leadThread`, a thread's id, each machine's own: `machineSettings[<machine id>]`). A lead never
-touches another machine's. The Projects sidebar opens this machine's, with the board beside; without one, an empty lead
-conversation whose first message starts it. Nothing starts a lead for you. From before leads were each machine's (one
-`leadThread` for the whole project, shared): as a machine's daemon starts, each project it names no lead of takes its
-most recently used Lead thread there (at the project's top level, not archived), so every machine keeps its own, and
-the shared one goes.
+It's what a project's conversation runs on: the thread a project's row opens, named after the project, with the board
+beside it. Each machine with a folder of the project has its own, kept by the core (`Project.conversations`, a thread's
+id by machine): a top-level thread on the project's conversation profile (its `conversationProfile` setting, else
+`lead`, else the project's default profile) becomes its machine's as it starts, or as it runs while that machine names
+none that's live. Nothing touches another machine's. Without one, the window offers an empty conversation whose first
+message starts it. Nothing starts one for you. Lead titles its thread after its plan (`board_plan`'s title), and counts
+what waits on you in it (open decisions, stalled or failed lanes) as the thread's `facts.waiting`. The window never
+calls it "the lead": the project's name says who asks ("Ledger asks"). The lead threads an older daemon named (the
+`leadThread` project setting, each machine's) are each machine's conversation once the daemon starts.
 
-Its settings are in Settings → Lead: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
-before the lead is told), **Lanes run as** (one of your profiles; unpicked, the folder's default, unless that's a Lead). Extended,
+Its settings are in Settings → Projects: **Lanes at once** (4; more queue), **Stalled after** (15 minutes without progress
+before the conversation is told), **Lanes run as** (one of your profiles; unpicked, the folder's default, unless that's a Lead). Extended,
 it keeps the board and its tools; your profile adds to them (a prompt line on how you land work, your MCP servers, your
 extensions), and `without: []` gives its threads the thread tools back. It's laid out as any profile is, and a good one to read: `superego profile` lists the folder the app keeps
 it in (it moves with each update), and in Superego's repository it's `profiles/lead/`.

@@ -49,11 +49,11 @@ export function registerProjects(host: Host) {
   }))
   router.register(defineAction({
     id: 'project.update', title: 'Change a project', expose: ['ui', 'cli'],
-    description: "Rename a project (`name`), give it an `icon` (an emoji, an icon's name, or an image's full path; null or empty: none of yours, its project file's if it has one) or an `image` (sent whole, as project.create takes it), or change its `settings` (a key set to null: unset), the same on every machine, or this machine's own (`here`, for a setting each machine has its own of). What you set wins over its .superego/project.json.",
-    params: obj({ ...id, name: opt(str()), icon: opt(nullable(str())), image, settings: opt(obj({}, { open: true })), here: opt(obj({}, { open: true })) }),
-    run: ({ id, name, icon, image, settings, here }) => projects.update(id, {
+    description: "Rename a project (`name`), give it an `icon` (an emoji, an icon's name, or an image's full path; null or empty: none of yours, its project file's if it has one) or an `image` (sent whole, as project.create takes it), or change its `settings` (a key set to null: unset), the same on every machine, or this machine's own (`here`, for a setting each machine has its own of). What you set wins over its .superego/project.json. `conversation`: the project's conversation on this machine, a thread's id (null: none, until a thread on its conversation profile starts or runs at its top level).",
+    params: obj({ ...id, name: opt(str()), icon: opt(nullable(str())), image, settings: opt(obj({}, { open: true })), here: opt(obj({}, { open: true })), conversation: opt(nullable(str())) }),
+    run: ({ id, name, icon, image, settings, here, conversation }) => projects.update(id, {
       ...(name !== undefined ? { name } : {}), ...(icon !== undefined ? { icon } : {}), ...(image ? { image } : {}), ...(settings ? { settings: settings as Record<string, Json | null> } : {}),
-      ...(here ? { here: here as Record<string, Json | null> } : {}),
+      ...(here ? { here: here as Record<string, Json | null> } : {}), ...(conversation !== undefined ? { conversation } : {}),
     }),
   }))
   router.register(defineAction({

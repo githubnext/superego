@@ -195,24 +195,24 @@ it('joins two projects of the same remote under the first made, and undoes it, k
   expect((await one(box.peer, later.id))!.name).toBe('Acme there')
 })
 
-it("keeps each machine's own settings, whichever machine changed what last: one's lead never loses another's", async () => {
+it("keeps each machine's own settings and conversation, whichever machine changed what last: one's never loses another's", async () => {
   checkout(join(dir, 'mac', 'acme'), undefined, 'acme-team')
   checkout(join(dir, 'workbox', 'acme'), undefined, 'acme-team')
   // Apart, each records its own lead; the box renames it after.
   const alone = await start('hub')
   await alone.peer.call('thread.start', { cwd: join(dir, 'mac', 'acme') })
-  await run(alone.peer, 'project.update', { id: 'acme-team', here: { leadThread: 'mac-lead' } })
+  await run(alone.peer, 'project.update', { id: 'acme-team', here: { tone: 'mac-lead' }, conversation: 'mac-1' })
   await alone.close()
   cleanups.pop()
   await tick()
   const box = await start('box')
   await box.peer.call('thread.start', { cwd: join(dir, 'workbox', 'acme') })
-  await run(box.peer, 'project.update', { id: 'acme-team', here: { leadThread: 'box-lead' } })
+  await run(box.peer, 'project.update', { id: 'acme-team', here: { tone: 'box-lead' }, conversation: 'box-1' })
   await tick()
   await run(box.peer, 'project.update', { id: 'acme-team', name: 'Acme' })
   const mac = (await readFile(join(dir, 'hub', 'machine-id'), 'utf8')).trim()
   const work = (await readFile(join(box.dataDir, 'machine-id'), 'utf8')).trim()
-  const both = { [mac]: { leadThread: 'mac-lead' }, [work]: { leadThread: 'box-lead' } }
+  const both = { [mac]: { tone: 'mac-lead' }, [work]: { tone: 'box-lead' } }
 
   // Reached: the box's name (the newer), and both leads, on both.
   const hub = await start('hub', box)
@@ -220,12 +220,19 @@ it("keeps each machine's own settings, whichever machine changed what last: one'
   await until(async () => JSON.stringify((await one(hub.peer, 'acme-team'))?.machineSettings) === JSON.stringify(both))
   await until(async () => Object.keys((await one(box.peer, 'acme-team'))?.machineSettings ?? {}).length === 2)
   expect((await one(box.peer, 'acme-team'))!.machineSettings).toEqual(both)
+  expect((await one(box.peer, 'acme-team'))!.conversations).toEqual({ [mac]: 'mac-1', [work]: 'box-1' })
+  expect((await one(hub.peer, 'acme-team'))!.conversations).toEqual({ [mac]: 'mac-1', [work]: 'box-1' })
 
   // A machine's own changed later, the record otherwise as it was: there too, and nothing else of it changes.
   await tick()
-  await run(hub.peer, 'project.update', { id: 'acme-team', here: { leadThread: 'mac-lead-2' } })
-  await until(async () => (await one(box.peer, 'acme-team'))?.machineSettings?.[mac]?.leadThread === 'mac-lead-2')
-  expect(await one(box.peer, 'acme-team')).toMatchObject({ name: 'Acme', machineSettings: { [work]: { leadThread: 'box-lead' } } })
+  await run(hub.peer, 'project.update', { id: 'acme-team', here: { tone: 'mac-lead-2' } })
+  await until(async () => (await one(box.peer, 'acme-team'))?.machineSettings?.[mac]?.tone === 'mac-lead-2')
+  expect(await one(box.peer, 'acme-team')).toMatchObject({ name: 'Acme', machineSettings: { [work]: { tone: 'box-lead' } }, conversations: { [mac]: 'mac-1', [work]: 'box-1' } })
+  // Its conversation the same: another machine's own setting changes nothing of it.
+  await tick()
+  await run(hub.peer, 'project.update', { id: 'acme-team', conversation: 'mac-2' })
+  await until(async () => (await one(box.peer, 'acme-team'))?.conversations?.[mac] === 'mac-2')
+  expect((await one(box.peer, 'acme-team'))!.machineSettings![mac]).toEqual({ tone: 'mac-lead-2' })
 })
 
 it('keeps a project made apart from another of its remote apart', async () => {
@@ -255,20 +262,20 @@ it("empties a machine's own settings on the other once it no longer has the proj
   for (const id of ['acme-team', 'site-team']) {
     await hub.peer.call('thread.start', { cwd: join(dir, 'mac', id) })
     await box.peer.call('thread.start', { cwd: join(dir, 'workbox', id) })
-    await run(box.peer, 'project.update', { id, here: { leadThread: 'box-lead' } })
-    await run(hub.peer, 'project.update', { id, here: { leadThread: 'mac-lead' } })
-    await until(async () => (await one(hub.peer, id))?.machineSettings?.[work]?.leadThread === 'box-lead')
-    await until(async () => (await one(box.peer, id))?.machineSettings?.[mac]?.leadThread === 'mac-lead')
+    await run(box.peer, 'project.update', { id, here: { tone: 'box-lead' } })
+    await run(hub.peer, 'project.update', { id, here: { tone: 'mac-lead' } })
+    await until(async () => (await one(hub.peer, id))?.machineSettings?.[work]?.tone === 'box-lead')
+    await until(async () => (await one(box.peer, id))?.machineSettings?.[mac]?.tone === 'mac-lead')
   }
 
   // Removed from the box (which the Mac reaches): its lead there is no longer the project's; the Mac's stays.
   await run(box.peer, 'project.remove', { id: 'acme-team' })
-  await until(async () => (await one(hub.peer, 'acme-team'))?.machineSettings?.[work]?.leadThread === undefined)
-  expect((await one(hub.peer, 'acme-team'))!.machineSettings).toEqual({ [mac]: { leadThread: 'mac-lead' }, [work]: {} })
+  await until(async () => (await one(hub.peer, 'acme-team'))?.machineSettings?.[work]?.tone === undefined)
+  expect((await one(hub.peer, 'acme-team'))!.machineSettings).toEqual({ [mac]: { tone: 'mac-lead' }, [work]: {} })
   // Removed from the Mac: the box's record forgets the Mac's lead.
   await run(hub.peer, 'project.remove', { id: 'site-team' })
-  await until(async () => (await one(box.peer, 'site-team'))?.machineSettings?.[mac]?.leadThread === undefined)
-  expect((await one(box.peer, 'site-team'))!.machineSettings).toEqual({ [mac]: {}, [work]: { leadThread: 'box-lead' } })
+  await until(async () => (await one(box.peer, 'site-team'))?.machineSettings?.[mac]?.tone === undefined)
+  expect((await one(box.peer, 'site-team'))!.machineSettings).toEqual({ [mac]: {}, [work]: { tone: 'box-lead' } })
   expect(await one(box.peer, 'acme-team')).toBeUndefined()
   expect(await one(hub.peer, 'site-team')).toBeUndefined()
 })

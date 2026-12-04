@@ -117,8 +117,9 @@ it("draws the lead's own question on the board, answered there as on its card", 
   await t.window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
   const own = () => $$('.lead-board__row.is-loose').find((r) => r.textContent?.includes('Fix the README as well'))
   await t.window!.until(() => Boolean(own()), "the lead's question on the board", 10_000)
-  expect(own()!.textContent).toContain('the lead asks')
-  expect($('.lead-board__needs')?.textContent).toContain('The lead asks')
+  // Asked by the project, by its name: no "lead" on the board.
+  expect(own()!.textContent).toContain(`${lead.project.name} asks`)
+  expect($('.lead-board__needs')?.textContent).toContain(`${lead.project.name} asks`)
   // Its own: nothing to mention it to.
   expect(own()!.querySelector('.lead-board__mention')).toBeNull()
   own()!.querySelector<HTMLElement>('.lead-board__options button')!.click()

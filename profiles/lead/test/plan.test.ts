@@ -45,6 +45,19 @@ export default { ...shipped, setup(superego) {
   warned.mockRestore()
 }, 20_000)
 
+it('divides the plan by waves only where a wave has more than three lanes, by its title', async () => {
+  await up({ tickMs: 100 }, [
+    callTool('board_plan', { title: 'Colony', waves: [{ title: 'Polish', lanes: ['Feel', 'Sound', 'Sprites', 'Menus'] }, { title: 'Ship', lanes: ['Release'] }] }),
+    say('Planned.'),
+  ])
+  const lead = await t.daemon!.thread('Plan it', { title: 'Lead' })
+  const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
+  await t.window!.until(() => Boolean(pane.find('[data-key="lane:Release"]')), 'the plan drawn')
+  expect([...pane.container.querySelectorAll('.lead-board__wavehead')].map((d) => d.textContent)).toEqual(['Polish'])
+  // Before the wave's first lane, on main.
+  expect(pane.find('.lead-board__wavehead')!.nextElementSibling!.getAttribute('data-key')).toBe('lane:Feel')
+}, 20_000)
+
 it('names queued starts in the plan, gives their lane the thread once started, drawn on its own track until then', async () => {
   await up({ tickMs: 100, cap: 1 }, [callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('B queued.')])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
@@ -71,8 +84,9 @@ it('names queued starts in the plan, gives their lane the thread once started, d
   // Queued, with the question about it drawn on it.
   expect(row(`lane:${queued}`)!.textContent).toContain('B in one go?')
   expect(pane.text()).toContain('1 queued')
-  expect(row(`lane:${queued}`)!.textContent).toContain('W1')
-  expect(row('lane:Sound')!.textContent).toContain('W2')
+  // No wave badges: a wave of three lanes or fewer has no divider either.
+  expect(pane.text()).not.toMatch(/W[12]/)
+  expect(pane.find('.lead-board__wavehead')).toBeNull()
 
   // A archived: B starts, and its lane in the plan is its thread's.
   await t.daemon!.dispatch('thread.archive', { thread: a.id })
@@ -155,7 +169,7 @@ it("knows what the window can't of the plan's lanes: archived threads' titles, a
   expect(row(`lane:${fix.id}`)!.textContent).toContain('Archived lanes keep their unread dot')
   expect(row('lane:999999')!.querySelector('.is-missing')!.textContent).toBe('Thread 999999')
   expect(row('lane:cross-spawn bump')!.textContent).toContain('when the mirror has 7.1.2 · next check')
-  expect(row('lane:Push')!.textContent).toContain('your OK, not asked yet')
+  expect(row('lane:Push')!.textContent).toContain('Will ask for your OK')
   expect(row('lane:Push')!.querySelector('.lead-board__chip.is-ask')).toBeNull()
 }, 40_000)
 
@@ -192,9 +206,9 @@ it('tells a lane with nothing to land (a review) from one to land, live and arch
   // Both at rest: the review done, the fix done and not merged, the one to land; neither running.
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   const row = (id: string) => pane.find(`[data-key="lane:${id}"]`)
-  await t.window!.until(() => Boolean(row(fix.id)?.textContent?.includes('done, not merged')), 'the fix to land')
+  await t.window!.until(() => Boolean(row(fix.id)?.textContent?.includes('ready to land')), 'the fix to land')
   expect(row(review.id)!.textContent).toContain('done')
-  expect(row(review.id)!.textContent).not.toContain('not merged')
+  expect(row(review.id)!.textContent).not.toContain('ready to land')
   expect(pane.text()).toContain('0 running · 1 to land')
 
   // Archived, and planned by id: the review done, the fix dropped (its work not merged), each read once.

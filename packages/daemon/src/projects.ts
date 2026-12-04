@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import {
-  normalizeRemote, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo,
+  CONVERSATION_PROFILE_SETTING, normalizeRemote, valueChecker, ICON_IMAGE_TYPES, PROJECT_FILE, PROJECT_PROFILE_SETTING, projectIconKind, RpcError, type Json, type JsonSchema, type Project, type MachineSettings, type ProjectFile, type ProjectFolder, type ProjectIconFile, type ProjectIconImage, type ProjectRecord, type ProjectSettingInfo,
 } from '@superego/protocol'
 import { git, projectRootOf as projectRoot } from './git.ts'
 import { trusted } from './project-files.ts'
@@ -17,7 +17,8 @@ import { writeAtomic } from './write-atomic.ts'
  * settings (over the repo file's), and its paths here. An `icon` that's an image is a file in `<dataDir>/projects/<id>/`.
  * `joined`: it became another machine's project by its remote (`was`: the id it had here before, if it was a project
  * already), which `unjoin` undoes. `apart`: the projects it was kept apart from (unjoined, or made separate), never
- * joined by remote again. `machineSettings`: each machine's own settings, by machine id, this one's among them.
+ * joined by remote again. `machineSettings`: each machine's own settings and conversation, by machine id, this one's
+ * among them.
  */
 type Stored = {
   id: string; name?: string; icon?: string; remote?: string; settings: Record<string, Json>
@@ -37,10 +38,45 @@ type RepoFile = { file: ProjectFile } | { problem: string } | null
 /** A project setting an extension declared, with its schema compiled. */
 type Declared = ProjectSettingInfo & { parse(value: unknown): void }
 
-/** A change to a project: its name, icon, settings (shared by every machine), and `here`, this machine's own settings. */
-export type ProjectPatch = { name?: string; icon?: string | null; image?: ProjectIconFile; settings?: Record<string, Json | null>; here?: Record<string, Json | null> }
+/**
+ * A change to a project: its name, icon, settings (shared by every machine), `here`, this machine's own settings, and
+ * `conversation`, this machine's conversation (a thread's id; null: none).
+ */
+export type ProjectPatch = {
+  name?: string; icon?: string | null; image?: ProjectIconFile; settings?: Record<string, Json | null>; here?: Record<string, Json | null>
+  conversation?: string | null
+}
 
-/** Settings the core keeps a name for (the default profile, worktrees): no extension declares them. */
+/**
+ * The machine setting that named a project's lead thread on each machine before the core kept its conversation
+ * (`MachineSettings.conversation`): moved there as `projects.json` is read.
+ */
+const OLD_LEAD_THREAD = 'leadThread'
+
+/**
+ * Each machine's conversation of a stored project kept where the core keeps it (`MachineSettings.conversation`), from
+ * the Lead profile's old `leadThread` machine setting, every machine's (each machine's record holds them all); the old
+ * shared one, from before settings were each machine's, dropped. When they last changed is left as it was, so another
+ * machine's newer word still wins. Whether anything moved.
+ */
+export function moveLeadThreads(record: { settings: Record<string, Json>; machineSettings?: Record<string, MachineSettings> }): boolean {
+  let moved = false
+  if (OLD_LEAD_THREAD in record.settings) {
+    const { [OLD_LEAD_THREAD]: _, ...rest } = record.settings
+    record.settings = rest
+    moved = true
+  }
+  for (const [machine, own] of Object.entries(record.machineSettings ?? {})) {
+    if (!(OLD_LEAD_THREAD in own.settings)) continue
+    const { [OLD_LEAD_THREAD]: thread, ...settings } = own.settings
+    const conversation = own.conversation ?? (typeof thread === 'string' && thread ? thread : undefined)
+    record.machineSettings![machine] = { settings, ...(conversation ? { conversation } : {}), updatedAt: own.updatedAt }
+    moved = true
+  }
+  return moved
+}
+
+/** Settings the core keeps a name for (the default profile, worktrees): no extension declares them. The conversation's profile is the core's too, declared by it (`Projects`) so Project settings shows it. */
 const CORE_SETTINGS = new Set([PROJECT_PROFILE_SETTING, 'worktrees'])
 /** The biggest icon image a project keeps (and sends to the other machines). */
 const MAX_IMAGE = 1024 * 1024
@@ -61,7 +97,7 @@ function mergeMachineSettings(into: Record<string, MachineSettings> | undefined,
   let merged = into
   for (const [machine, theirs] of Object.entries(from ?? {})) {
     if (theirs.updatedAt <= (into?.[machine]?.updatedAt ?? -1)) continue
-    merged = { ...merged, [machine]: { settings: { ...theirs.settings }, updatedAt: theirs.updatedAt } }
+    merged = { ...merged, [machine]: { settings: { ...theirs.settings }, ...(theirs.conversation ? { conversation: theirs.conversation } : {}), updatedAt: theirs.updatedAt } }
   }
   return merged
 }
@@ -131,10 +167,37 @@ export class Projects {
   /** Each root's remote, as last read (none: undefined). */
   #remotes = new Map<string, string | undefined>()
 
+  /**
+   * The profile a project's conversation starts with here when its setting names none (`Project.conversationProfile`):
+   * given by whoever knows the profiles (profile-host.ts). Unset: the setting's, else none.
+   */
+  #conversationProfile: ((project: { paths: string[]; settings: Record<string, Json> }) => string | undefined) | undefined
+  /** Each project's conversation profile as last worked out, by id: until anything changes (it reads the profiles on disk). */
+  #resolved = new Map<string, string | undefined>()
+
   private constructor(dataDir: string, machine: string) {
     this.#dataDir = dataDir
     this.machine = machine
     this.path = join(dataDir, 'projects.json')
+    this.declareSetting('core', {
+      key: CONVERSATION_PROFILE_SETTING, title: 'Conversation profile', schema: { type: 'string', minLength: 1 },
+      description: "The profile the project's conversation starts with, by name. Not set: lead, else the project's default profile.",
+    })
+  }
+
+  /**
+   * Say how a project's conversation profile is worked out where its setting names none (`Project.conversationProfile`):
+   * the projects as clients see them are told again, as they are whenever what it reads changes (`touch`).
+   */
+  conversationProfileBy(resolve: (project: { paths: string[]; settings: Record<string, Json> }) => string | undefined) {
+    this.#conversationProfile = resolve
+    this.touch()
+  }
+
+  /** Tell listeners the projects changed as clients see them, though nothing kept here did (what a conversation profile is worked out from). */
+  touch() {
+    this.#resolved.clear()
+    for (const listener of this.#changed) listener()
   }
 
   /** This machine's (`machine`, its id) projects, read from `<dataDir>/projects.json`, and the project files at their paths. */
@@ -166,6 +229,11 @@ export class Projects {
     const file = data as StoreFile
     this.#records = file.projects
     this.#declined = new Set(file.declined ?? [])
+    const moved = this.#records.filter((r) => moveLeadThreads(r))
+    if (moved.length) {
+      console.log(`Projects: ${moved.length === 1 ? `${moved[0]!.id}'s lead threads are` : `${moved.length} projects' lead threads are`} their conversations now`)
+      await this.#save()
+    }
   }
 
   /** Refused while `projects.json` is wrong, saying so: nothing from it can be told, and nothing saved over it. */
@@ -182,8 +250,10 @@ export class Projects {
   #change<T>(work: () => Promise<{ value: T; changed: boolean }>): Promise<T> {
     const run = this.#queue.then(async () => {
       this.ok()
+      this.#resolved.clear()
       const { value, changed } = await work()
       if (changed) {
+        this.#resolved.clear()
         await this.#save()
         for (const listener of this.#changed) listener()
       }
@@ -211,11 +281,19 @@ export class Projects {
       : repo?.file.icon !== undefined
         ? projectIconKind(repo.file.icon) === 'image' ? resolve(repo.root, '.superego', repo.file.icon) : repo.file.icon
         : undefined
+    const settings = { ...repo?.file.settings, ...record.settings }
+    const conversations = Object.fromEntries(Object.entries(record.machineSettings ?? {}).flatMap(([machine, own]) => own.conversation ? [[machine, own.conversation]] : []))
+    if (!this.#resolved.has(record.id)) {
+      const named = settings[CONVERSATION_PROFILE_SETTING]
+      this.#resolved.set(record.id, this.#conversationProfile ? this.#conversationProfile({ paths: record.paths, settings }) : typeof named === 'string' && named ? named : undefined)
+    }
+    const conversationProfile = this.#resolved.get(record.id)
     return {
       id: record.id, name: record.name ?? repo?.file.name ?? basename(record.paths[0] ?? record.id),
       ...(icon ? { icon } : {}), ...(record.remote ? { remote: record.remote } : {}),
-      settings: { ...repo?.file.settings, ...record.settings },
+      settings,
       ...(record.machineSettings ? { machineSettings: Object.fromEntries(Object.entries(record.machineSettings).map(([machine, own]) => [machine, { ...own.settings }])) } : {}),
+      ...(Object.keys(conversations).length ? { conversations } : {}), ...(conversationProfile ? { conversationProfile } : {}),
       createdAt: record.createdAt, updatedAt: record.updatedAt, paths: [...record.paths],
       ...(repo ? { repo: repo.root } : {}), ...(record.joined ? { joined: record.joined.by } : {}),
     }
@@ -282,7 +360,7 @@ export class Projects {
         }
       }
       // What clients see changed, though nothing kept here did (its file renamed it): told without a save.
-      if (!changed && this.#records.some((r) => r.paths.includes(root)) && JSON.stringify(read) !== JSON.stringify(before)) for (const listener of this.#changed) listener()
+      if (!changed && this.#records.some((r) => r.paths.includes(root)) && JSON.stringify(read) !== JSON.stringify(before)) this.touch()
       return { value: undefined, changed }
     })
   }
@@ -374,16 +452,19 @@ export class Projects {
     if (patch.icon !== undefined && patch.image) return Promise.reject(new RpcError('invalid', 'An icon, or an image: not both'))
     return this.#change(async () => {
       const record = this.#record(id)
-      if (patch.here) {
-        const own = { ...record.machineSettings?.[this.machine]?.settings }
-        for (const [key, value] of Object.entries(patch.here)) {
+      if (patch.here || patch.conversation !== undefined) {
+        const was = record.machineSettings?.[this.machine]
+        const own = { ...was?.settings }
+        for (const [key, value] of Object.entries(patch.here ?? {})) {
           if (value === null) delete own[key]
           else own[key] = this.#setting(key, value, 'here')
         }
-        record.machineSettings = { ...record.machineSettings, [this.machine]: { settings: own, updatedAt: Date.now() } }
+        if (patch.conversation !== undefined && patch.conversation !== null && !patch.conversation.trim()) throw new RpcError('invalid', "A project's conversation is a thread's id, or null for none")
+        const conversation = patch.conversation === undefined ? was?.conversation : patch.conversation?.trim() || undefined
+        record.machineSettings = { ...record.machineSettings, [this.machine]: { settings: own, ...(conversation ? { conversation } : {}), updatedAt: Date.now() } }
       }
       const shared = patch.name !== undefined || patch.image !== undefined || patch.icon !== undefined || patch.settings !== undefined
-      if (!shared) return { value: this.#project(record), changed: Boolean(patch.here) }
+      if (!shared) return { value: this.#project(record), changed: Boolean(patch.here || patch.conversation !== undefined) }
       if (patch.name !== undefined) record.name = checkName(patch.name.trim())
       if (patch.image) record.icon = await this.#keepImage(id, patch.image.name, Buffer.from(patch.image.data, 'base64'))
       if (patch.icon !== undefined) {
@@ -402,6 +483,20 @@ export class Projects {
       }
       record.updatedAt = Date.now()
       return { value: this.#project(record), changed: true }
+    })
+  }
+
+  /**
+   * Name `thread` this machine's conversation of project `id`, unless it names one already that's still live here
+   * (`live`: not archived, nor gone). Whether it did. Nothing for a project this machine doesn't have.
+   */
+  claimConversation(id: string, thread: string, live: (thread: string) => Promise<boolean>): Promise<boolean> {
+    return this.#change(async () => {
+      const record = this.#records.find((r) => r.id === id)
+      const was = record?.machineSettings?.[this.machine]
+      if (!record || was?.conversation === thread || (was?.conversation && await live(was.conversation))) return { value: false, changed: false }
+      record.machineSettings = { ...record.machineSettings, [this.machine]: { settings: { ...was?.settings }, conversation: thread, updatedAt: Date.now() } }
+      return { value: true, changed: true }
     })
   }
 
@@ -727,9 +822,9 @@ export class Projects {
   /** Declare a project setting, `extension`'s: refused when the key is the core's or another's. Undone by what it returns. */
   declareSetting(extension: string, { key, title, description, schema, machine }: { key: string; title: string; description?: string; schema: JsonSchema; machine?: boolean }): () => void {
     if (!/^[a-z][A-Za-z0-9]*$/.test(key)) throw new Error(`Project setting ${key} must be a word in camelCase`)
-    if (CORE_SETTINGS.has(key)) throw new Error(`Project setting ${key} is the core's own`)
     // Declared again by its own extension: replaced (its choices as they change).
     const taken = this.#settings.get(key)
+    if (CORE_SETTINGS.has(key) || (taken?.extension === 'core' && extension !== 'core')) throw new Error(`Project setting ${key} is the core's own`)
     if (taken && taken.extension !== extension) throw new Error(`Project setting ${key} is ${taken.extension}'s already`)
     const parse = valueChecker(`Project setting ${key}`, schema)
     const entry: Declared = { key, title, ...(description ? { description } : {}), schema: schema as Json, extension, ...(machine ? { machine: true as const } : {}), parse }
@@ -759,6 +854,7 @@ function recordProblem(r: ProjectRecord): string | undefined {
     if (!isObject(r.machineSettings)) return 'its machineSettings must be an object'
     for (const own of Object.values(r.machineSettings)) {
       if (!isObject(own) || !isObject(own.settings) || typeof own.updatedAt !== 'number') return "each of its machineSettings needs settings and updatedAt"
+      if (own.conversation !== undefined && (typeof own.conversation !== 'string' || !own.conversation)) return "a machine's conversation must be a thread's id"
     }
   }
   return undefined

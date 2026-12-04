@@ -222,8 +222,10 @@ it("gives extensions the projects, new ones as they're made, and settings of the
   })
   const { peer, close } = await open([lead])
   const settings = await peer.call<{ value: ProjectSettingInfo[] }>('value.watch', { key: PROJECT_SETTINGS })
-  expect(settings.value).toMatchObject([{ key: 'lead', title: 'Lead thread', extension: 'lead' }])
+  // The core's own first: the profile a project's conversation starts with, no extension's to declare.
+  expect(settings.value).toMatchObject([{ key: 'conversationProfile', title: 'Conversation profile', extension: 'core' }, { key: 'lead', title: 'Lead thread', extension: 'lead' }])
   expect(() => api!.projectSetting({ key: 'profile', title: 'x', schema: str() })).toThrow(/core's own/)
+  expect(() => api!.projectSetting({ key: 'conversationProfile', title: 'x', schema: str() })).toThrow(/core's own/)
 
   const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
   expect(created).toEqual([made.id])
@@ -244,8 +246,9 @@ it('lets an extension declare a project setting again and withdraw it: an old wi
   const lead = defineDaemonExtension({ name: 'lead', version: '1.0.0', api: '^5.66', setup(superego) { api = superego } })
   const { peer, close } = await open([lead])
   const watched = await peer.call<{ sub: string; value: ProjectSettingInfo[] }>('value.watch', { key: PROJECT_SETTINGS })
-  let now = watched.value
-  peer.on('value.changed', (p: { sub: string; value: unknown }) => { if (p.sub === watched.sub) now = p.value as ProjectSettingInfo[] })
+  const theirs = (settings: ProjectSettingInfo[]) => settings.filter((s) => s.extension !== 'core')
+  let now = theirs(watched.value)
+  peer.on('value.changed', (p: { sub: string; value: unknown }) => { if (p.sub === watched.sub) now = theirs(p.value as ProjectSettingInfo[]) })
   const first = api!.projectSetting({ key: 'on', title: 'Runs on', schema: str() })
   const second = api!.projectSetting({ key: 'on', title: 'Runs on, again', schema: str() })
   await until(async () => now.some((s) => s.title === 'Runs on, again'))
@@ -270,14 +273,14 @@ it("keeps each machine's own settings apart from the shared ones, and says what 
     name: 'lead', version: '1.0.0', api: '^5.54',
     setup(superego) {
       api = superego
-      superego.projectSetting({ key: 'leadThread', title: 'Lead thread', schema: str(), machine: true })
+      superego.projectSetting({ key: 'runsOn', title: 'Lead thread', schema: str(), machine: true })
     },
   })
   const { peer, close } = await open([lead])
   const me = api!.machine.id
   expect(me).toBe((await readFile(join(home, 'machine-id'), 'utf8')).trim())
   const settings = await peer.call<{ value: ProjectSettingInfo[] }>('value.watch', { key: PROJECT_SETTINGS })
-  expect(settings.value).toMatchObject([{ key: 'leadThread', machine: true }])
+  expect(settings.value.filter((s) => s.extension !== 'core')).toMatchObject([{ key: 'runsOn', machine: true }])
 
   // A folder before it's a project: its root and remote; after, the project it's in.
   expect(await run(peer, 'project.folder', { path: join(repo, 'src') })).toEqual({ root: repo, remote: 'github.com/acme/acme' })
@@ -288,16 +291,16 @@ it("keeps each machine's own settings apart from the shared ones, and says what 
 
   // This machine's own, without touching what's shared (nor when it changed).
   const shared = made.updatedAt
-  const set = await run<Project>(peer, 'project.update', { id: made.id, here: { leadThread: 't1' } })
-  expect(set).toMatchObject({ settings: {}, machineSettings: { [me]: { leadThread: 't1' } }, updatedAt: shared })
-  expect(api!.projects.get(made.id).machineSettings).toEqual({ [me]: { leadThread: 't1' } })
+  const set = await run<Project>(peer, 'project.update', { id: made.id, here: { runsOn: 't1' } })
+  expect(set).toMatchObject({ settings: {}, machineSettings: { [me]: { runsOn: 't1' } }, updatedAt: shared })
+  expect(api!.projects.get(made.id).machineSettings).toEqual({ [me]: { runsOn: 't1' } })
   const [record] = await run<{ machineSettings: Record<string, { settings: unknown; updatedAt: number }> }[]>(peer, 'project.records')
-  expect(record!.machineSettings[me]).toMatchObject({ settings: { leadThread: 't1' } })
+  expect(record!.machineSettings[me]).toMatchObject({ settings: { runsOn: 't1' } })
   // Each machine's own is set as its own, a shared one as shared.
-  await expect(run(peer, 'project.update', { id: made.id, settings: { leadThread: 't2' } })).rejects.toMatchObject({ kind: 'invalid' })
+  await expect(run(peer, 'project.update', { id: made.id, settings: { runsOn: 't2' } })).rejects.toMatchObject({ kind: 'invalid' })
   await expect(run(peer, 'project.update', { id: made.id, here: { profile: 'x' } })).rejects.toMatchObject({ kind: 'invalid' })
   // Unset.
-  expect((await api!.projects.update(made.id, { here: { leadThread: null } })).machineSettings).toEqual({ [me]: {} })
+  expect((await api!.projects.update(made.id, { here: { runsOn: null } })).machineSettings).toEqual({ [me]: {} })
   await close()
 })
 
@@ -325,15 +328,15 @@ it("takes each machine's own settings from a project it joins by its remote, tho
   const { peer, close } = await open()
   const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme here' })
   const me = (await readFile(join(home, 'machine-id'), 'utf8')).trim()
-  await run(peer, 'project.update', { id: made.id, here: { leadThread: 'mac-lead' } })
+  await run(peer, 'project.update', { id: made.id, here: { runsOn: 'mac-lead' } })
   // Workbox's, made first (so this one joins it), but said of longer ago.
   const theirs = {
     id: 'acme-there', name: 'Acme there', remote: 'github.com/acme/acme', settings: { anything: true }, createdAt: 1, updatedAt: 1,
-    machineSettings: { box: { settings: { leadThread: 'box-lead' }, updatedAt: 1 } },
+    machineSettings: { box: { settings: { runsOn: 'box-lead' }, updatedAt: 1 } },
   }
   expect(await run<Project>(peer, 'project.join', { project: theirs })).toMatchObject({
     id: 'acme-there', name: 'Acme here', settings: {}, joined: 'remote',
-    machineSettings: { [me]: { leadThread: 'mac-lead' }, box: { leadThread: 'box-lead' } },
+    machineSettings: { [me]: { runsOn: 'mac-lead' }, box: { runsOn: 'box-lead' } },
   })
   await close()
 })
@@ -377,5 +380,112 @@ it("says what's wrong with projects.json, and saves nothing over it", async () =
   await expect(run(peer, 'project.create', { path: repo })).rejects.toMatchObject({ kind: 'invalid' })
   expect((await projectOf(peer, repo)).id).toBeUndefined()
   expect(await readFile(join(home, 'projects.json'), 'utf8')).toBe('{ nope')
+  await close()
+})
+
+it("works out a project's conversation profile: its setting, else lead where it's there, else the project's default", async () => {
+  const { peer, close } = await open()
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  const watched = await peer.call<{ sub: string; value: Project[] }>('value.watch', { key: PROJECTS })
+  let now = watched.value
+  peer.on('value.changed', (p: { sub: string; value: unknown }) => { if (p.sub === watched.sub) now = p.value as Project[] })
+  // No profile at all: none, plain Superego.
+  expect(made.conversationProfile).toBeUndefined()
+  // The user's default, where there's no lead.
+  mine('writer')
+  await peer.call('settings.set', { key: 'profile.default', value: 'writer' })
+  await until(async () => now[0]?.conversationProfile === 'writer')
+  // The project's own default over the user's.
+  mine('coder')
+  await run(peer, 'profile.setDefault', { id: made.id, profile: 'coder' })
+  await until(async () => now[0]?.conversationProfile === 'coder')
+  // Lead, once it's there, over any default.
+  mine('lead')
+  await run(peer, 'project.update', { id: made.id, name: 'Acme again' })
+  expect((await run<Project>(peer, 'project.get', { id: made.id })).conversationProfile).toBe('lead')
+  // The project's setting over all of them.
+  await run(peer, 'project.update', { id: made.id, settings: { conversationProfile: 'writer' } })
+  expect((await run<Project>(peer, 'project.get', { id: made.id })).conversationProfile).toBe('writer')
+  await close()
+})
+
+it("names a project's conversation on this machine: a top-level thread on its conversation profile, while none live is named", async () => {
+  const { peer, close } = await open()
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  const me = (await readFile(join(home, 'machine-id'), 'utf8')).trim()
+  const named = async () => (await run<Project>(peer, 'project.get', { id: made.id })).conversations?.[me]
+  // Outside the project: nothing.
+  await peer.call('thread.start', { cwd: dir })
+  expect(await named()).toBeUndefined()
+  // Its first at its top level, on its conversation profile (none here): it.
+  const first = await peer.call<ThreadInfo>('thread.start', { cwd: join(repo, 'src') })
+  expect(await named()).toBe(first.id)
+  // Not another while that one's there, nor a thread it started, nor one on another profile.
+  await peer.call('thread.start', { cwd: repo })
+  await peer.call('thread.start', { cwd: repo, parent: first.id })
+  mine('other')
+  const other = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'other' })
+  expect(other.profile?.name).toBe('other')
+  expect(await named()).toBe(first.id)
+  // Archived, the next one started is it; it travels with the project (`project.records`), when it changed with it.
+  await peer.call('thread.archive', { thread: first.id })
+  const next = await peer.call<ThreadInfo>('thread.start', { cwd: repo })
+  expect(await named()).toBe(next.id)
+  const [record] = await run<{ machineSettings: Record<string, { conversation?: string }> }[]>(peer, 'project.records')
+  expect(record!.machineSettings[me]).toMatchObject({ settings: {}, conversation: next.id })
+  // Named outright, and forgotten; a thread's id, not an empty one.
+  await run(peer, 'project.update', { id: made.id, conversation: first.id })
+  expect(await named()).toBe(first.id)
+  await expect(run(peer, 'project.update', { id: made.id, conversation: ' ' })).rejects.toMatchObject({ kind: 'invalid' })
+  await run(peer, 'project.update', { id: made.id, conversation: null })
+  expect(await named()).toBeUndefined()
+  await close()
+})
+
+it("moves the lead threads an older daemon kept (every machine's leadThread) to their conversations, once, and takes another machine's from its record", async () => {
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, 'projects.json'), JSON.stringify({
+    projects: [
+      {
+        id: 'acme', name: 'Acme', settings: { leadThread: 'shared-old', other: 1 }, createdAt: 1, updatedAt: 2, paths: [repo],
+        machineSettings: {
+          mac: { settings: { leadThread: 't1', runsOn: 'box' }, updatedAt: 3 },
+          box: { settings: { leadThread: 'b1' }, updatedAt: 4 },
+          // Named already: kept over the old setting.
+          pi: { settings: { leadThread: 'p-old' }, conversation: 'p1', updatedAt: 5 },
+          gone: { settings: {}, updatedAt: 6 },
+        },
+      },
+    ],
+  }))
+  const logged: string[] = []
+  const log = console.log
+  console.log = (...args: unknown[]) => { logged.push(args.join(' ')) }
+  let { peer, close } = await open()
+  console.log = log
+  expect(logged).toContain("Projects: acme's lead threads are their conversations now")
+  const project = await run<Project>(peer, 'project.get', { id: 'acme' })
+  expect(project).toMatchObject({
+    settings: { other: 1 }, conversations: { mac: 't1', box: 'b1', pi: 'p1' },
+    machineSettings: { mac: { runsOn: 'box' }, box: {}, pi: {}, gone: {} },
+  })
+  // Kept so, when each last changed as it was: another machine's newer word still wins.
+  const stored = JSON.parse(await readFile(join(home, 'projects.json'), 'utf8')) as { projects: { machineSettings: Record<string, unknown> }[] }
+  expect(stored.projects[0]!.machineSettings).toEqual({
+    mac: { settings: { runsOn: 'box' }, conversation: 't1', updatedAt: 3 }, box: { settings: {}, conversation: 'b1', updatedAt: 4 },
+    pi: { settings: {}, conversation: 'p1', updatedAt: 5 }, gone: { settings: {}, updatedAt: 6 },
+  })
+  // Workbox's newer word on its own: its conversation and settings, as it says them.
+  await run(peer, 'project.join', { project: { id: 'acme', settings: {}, createdAt: 1, updatedAt: 1, machineSettings: { box: { settings: { runsOn: 'pi' }, conversation: 'b2', updatedAt: 9 } } } })
+  expect(await run<Project>(peer, 'project.get', { id: 'acme' })).toMatchObject({ conversations: { mac: 't1', box: 'b2', pi: 'p1' }, machineSettings: { box: { runsOn: 'pi' } } })
+  await expect(run(peer, 'project.join', { project: { id: 'acme', settings: {}, createdAt: 1, updatedAt: 1, machineSettings: { box: { settings: {}, conversation: 3, updatedAt: 10 } } } }))
+    .rejects.toMatchObject({ kind: 'invalid' })
+  await close()
+  // Once: nothing to move the next time.
+  logged.length = 0
+  console.log = (...args: unknown[]) => { logged.push(args.join(' ')) }
+  ;({ peer, close } = await open())
+  console.log = log
+  expect(logged.filter((l) => l.includes('lead threads'))).toEqual([])
   await close()
 })

@@ -157,14 +157,14 @@ it("lands a lane there that's done from the board: Land (or l) fast-forwards mai
   const tip = git((a!.facts!.worktrees as Worktree).path, 'rev-parse', 'HEAD').trim()
   await board(lead)
 
-  await t.window!.until(() => row('done, to land')?.textContent?.includes('A') ?? false, 'to land', 10_000)
+  await t.window!.until(() => row('ready to land')?.textContent?.includes('A') ?? false, 'to land', 10_000)
   expect(document.body.textContent).toContain('1 to land')
-  const land = row('done, to land')!.querySelector<HTMLElement>('.lead-board__land')!
+  const land = row('ready to land')!.querySelector<HTMLElement>('.lead-board__land')!
   expect(land.textContent).toBe('Land')
-  row('done, to land')!.click()
+  row('ready to land')!.click()
   await t.window!.key('l')
   await t.daemon!.until(async () => git(here, 'rev-parse', 'HEAD').trim() === tip, 'main here at its tip', 10_000)
   await t.daemon!.until(async () => (await said(lead.id, `On the board, the user pressed Land: Landed "A" (thread ${a!.id} on box)`)) > 0, 'the lead told')
   // Landed on the board: its branch is in main, mirrored there.
-  await t.window!.until(() => !row('done, to land') && Boolean(row('A')?.querySelector('.lead-board__mark--landed')), 'landed', 10_000)
+  await t.window!.until(() => !row('ready to land') && Boolean(row('A')?.querySelector('.lead-board__mark--landed')), 'landed', 10_000)
 }, 40_000)

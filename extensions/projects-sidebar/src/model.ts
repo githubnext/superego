@@ -7,7 +7,7 @@
 // offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and its boards, else
 // what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in test/model.test.ts).
 import { rollup, statusShape, unreadThreads, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
-import { LEAD_PROFILE, LEAD_THREAD } from './shared.ts'
+import { LEAD_PROFILE } from './shared.ts'
 
 /**
  * A machine's say: its id, label and colour (and its daemon's id, `machine.id`, as projects name machines), whether
@@ -93,11 +93,11 @@ export type Recent = Readonly<Record<string, Picked>>
 const reachable = (machine: Source['machine']) => (machine.state ?? 'connected') === 'connected'
 
 /**
- * A project's lead on a machine (`at`, the window's id for it): the thread that machine names as its own lead
- * (`machineSettings[<its daemon's id>]`), among the project's threads on it. None: no lead there yet.
+ * A project's lead on a machine (`at`, the window's id for it): the project's conversation there
+ * (`conversations[<its daemon's id>]`), among the project's threads on it. None: no lead there yet.
  */
 export function leadOf(project: Project, at: Source['machine'], threads: readonly At[]): At | undefined {
-  const named = at.machine ? project.machineSettings?.[at.machine.id]?.[LEAD_THREAD] : undefined
+  const named = at.machine ? project.conversations?.[at.machine.id] : undefined
   if (typeof named !== 'string' || !named) return undefined
   return threads.find(({ machine, thread }) => machine === at.id && thread.id === named)
 }

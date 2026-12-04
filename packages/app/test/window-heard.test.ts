@@ -11,7 +11,7 @@ import { heardNow, namedThreads } from '../src/renderer/heard.ts'
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
 
-const site: Project = { id: 'site', name: 'Site', settings: {}, paths: ['/box/site'], createdAt: 1, updatedAt: 1, machineSettings: { 'box-daemon': { leadThread: 'site-lead', tone: 3 } } }
+const site: Project = { id: 'site', name: 'Site', settings: {}, paths: ['/box/site'], createdAt: 1, updatedAt: 1, conversations: { 'box-daemon': 'site-lead' }, machineSettings: { 'box-daemon': { tone: 3 } } }
 const lead = testThread({ id: 'site-lead', title: 'Lead Site', cwd: '/box/site', project: { root: '/box/site', name: 'Site', id: 'site' }, profile: null })
 const other = testThread({ id: 'other', cwd: '/box/site', project: { root: '/box/site', name: 'Site', id: 'site' }, profile: null })
 

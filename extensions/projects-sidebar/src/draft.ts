@@ -3,7 +3,7 @@
 // window adds "on <machine>" where that isn't this computer), with a line naming the project's leads on other machines.
 // Pure (tests in test/draft.test.ts).
 import type { Project, ThreadInfo } from '@superego/protocol'
-import { LEAD_PROFILE, LEAD_THREAD } from './shared.ts'
+import { LEAD_PROFILE } from './shared.ts'
 
 /** A machine as the window has it: its id, label and its daemon (`machine`: its id, as projects name machines, and hostname). */
 type Machine = { id: string; label: string; machine?: { id: string; hostname?: string } | undefined }
@@ -19,13 +19,13 @@ export const machineName = (m: Machine) =>
 export type OtherLead = { label: string; title: string }
 
 /**
- * The project's leads on machines other than `machine`, as `project` names them (`machineSettings[<daemon id>]`, every
+ * The project's leads on machines other than `machine`, as `project` names them (`conversations[<daemon id>]`, every
  * machine's in each machine's record), among each machine's threads; a lead the window doesn't have is left out.
  */
-export function otherLeads(project: Pick<Project, 'machineSettings'>, machine: string, machines: readonly Machine[], threads: Readonly<Record<string, readonly ThreadInfo[] | undefined>>): OtherLead[] {
+export function otherLeads(project: Pick<Project, 'conversations'>, machine: string, machines: readonly Machine[], threads: Readonly<Record<string, readonly ThreadInfo[] | undefined>>): OtherLead[] {
   return machines.flatMap((m) => {
     if (m.id === machine || !m.machine) return []
-    const named = project.machineSettings?.[m.machine.id]?.[LEAD_THREAD]
+    const named = project.conversations?.[m.machine.id]
     const lead = typeof named === 'string' ? threads[m.id]?.find((t) => t.id === named) : undefined
     return lead ? [{ label: machineName(m), title: lead.title }] : []
   })

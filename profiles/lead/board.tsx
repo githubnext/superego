@@ -21,7 +21,7 @@
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
 // files), c drop a held note, s stop a lane, a archive it, l land a lane on another machine, x dismiss a report or answered decision, X clear the board,
 // ? these keys, esc back to the message box.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, Glyph, has,
   call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
@@ -268,8 +268,8 @@ const KEYS: [string, string][] = [
   ['1–9', 'Answer the decision or question under the cursor'],
   ['z', 'Take back an answer before it’s sent'],
   ['r', 'Answer in words (as Other…, the number after the options)'],
-  ['m', 'Mention the question in the message box, to talk it over with the lead'],
-  ['o', 'Show the question in its thread: the lane asking, the lane a decision is about, else its card in the lead’s thread'],
+  ['m', 'Mention the question in the message box, to talk it over in the thread'],
+  ['o', 'Show the question in its thread: the lane asking, the lane a decision is about, else its card in the project’s conversation'],
   ['n N', 'Next and previous open question'],
   ['space', 'Open a landed wave or the lanes folded past the last track; inspect a lane (report, held note, files)'],
   ['c', 'Drop the held follow-up note on the selected lane'],
@@ -324,6 +324,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const machines = useMachines()
   const labels = useMemo(() => machines.map((m) => m.label), [machines])
   const mine = useValue<Board>(machine, BOARD, { scope: thread.id }) ?? undefined
+  // Who asks and closes on the board: the project, by its name (the conversation is the project's).
+  const project = thread.project.name
   const local = useMemo(() => (all ?? []).filter((t) => t.parent === thread.id && !t.archived).sort((a, b) => a.createdAt - b.createdAt), [all, thread.id])
   // Its lanes on other machines, as this window sees them there: threads started for it (`parentAt`, by this machine's daemon id).
   const self = machine.machine?.id
@@ -793,7 +795,6 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </div>
   )
 
-  const waveLabel = (wave: number | undefined) => wave !== undefined ? <span className="lead-board__wave" title={plan?.waves[wave]?.title}>W{wave + 1}</span> : <span className="lead-board__wave" />
   const dot = (key: string, track: number, mark: Mark | 'now' | 'more') => (
     <span className="lead-board__dot" data-node={key} data-ring={RING[mark]} style={{ left: col(track) - 7, '--r': `${RING[mark]}px` } as CSSProperties}><NodeMark mark={mark} /></span>
   )
@@ -843,7 +844,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
       const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
       return rowOf(item, row, cls, <>
-        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span>{waveLabel(node.wave)}</div>
+        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span></div>
         {question(item, asking, aside && `${aside}.`)}
         {decided(node)}{extra}
         {inspectBlock(item.key, note, changes)}
@@ -857,7 +858,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {stall && <span className="lead-board__chip is-ask">stalled {ago(now - stall.since)}</span>}
           {stall && <button type="button" className="lead-board__inlinebtn" onClick={(e) => { e.stopPropagation(); stopLane(child) }} title="Stop lane (s)">Stop</button>}
           {changes?.files.length ? <Changed changes={changes} /> : null}
-          {waveLabel(node.wave)}
+          
         </div>
         {child?.on && child.info && (
           <Doing machine={child.on} lane={child.id} call={stall?.activity ?? callOf(child)} prefix={stall ? 'in ' : undefined}
@@ -875,7 +876,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         <div className="lead-board__l1">
           {titleOf(node)}<span className="lead-board__chip is-error">failed</span>
           <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
-          {waveLabel(node.wave)}
+          
         </div>
         {(child?.info?.status.msg || node.report?.answer) && <div className="lead-board__l2 superego-selectable">{firstLine(child?.info?.status.msg ?? node.report?.answer ?? '')}</div>}
         {decided(node)}{extra}
@@ -885,7 +886,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const there = child?.remote
       const since = there?.since ? ` since ${clock(there.since, now)}` : ''
       return rowOf(item, row, `${cls} is-away`, <>
-        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}{waveLabel(node.wave)}</div>
+        <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}</div>
         <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · unreachable{since}</span></div>
         {decided(node)}{extra}
         {inspectBlock(item.key, note, changes)}
@@ -902,11 +903,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
               onClick={(e) => { e.stopPropagation(); setCursor(item.key); land(item) }}>{landing === item.key ? 'Landing…' : 'Land'}</button>
           )}
           <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>
-          {waveLabel(node.wave)}
+          
         </div>
         {child?.on && <Doing machine={child.on} lane={child.id} quiet className="lead-board__l2" />}
         <div className="lead-board__l2">
-          <span>{toLand ? 'done, to land' : node.toLand ? 'done, not merged' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
+          <span>{toLand || node.toLand ? 'ready to land' : 'done'}{child?.info ? ` · ${ago(now - child.info.activeAt)}` : ''}{changes?.files.length ? <> · <Changed changes={changes} /></> : null}</span>
         </div>
         {sending(item)}
         {said && !opened[item.key] && <div className="lead-board__said superego-selectable"><Markdown text={said} compact lines={1} /></div>}
@@ -922,7 +923,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
           {node.sha && <span className="lead-board__sha">{short(node.sha)}</span>}
           {report && !child && <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); dismiss(item) }}><XIcon /></IconButton>}
           {child?.info && settled(child.info) && <IconButton label="Archive" onClick={(e) => { e.stopPropagation(); archive(child) }}><ArchiveIcon /></IconButton>}
-          {waveLabel(node.wave)}
+          
         </div>
         {(node.state !== 'landed' || report || changes?.files.length) && (
           <div className="lead-board__l2">
@@ -939,8 +940,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       <div className="lead-board__l1">
         {titleOf(node)}
         {node.state === 'queued' && <span className="lead-board__chip">queued</span>}
-        {node.mark === 'gate' && <span className="lead-board__chip" title="Waiting on your OK, once the lead asks">your OK, not asked yet</span>}
-        {waveLabel(node.wave)}
+        {node.mark === 'gate' && <span className="lead-board__chip" title="Waiting on your OK">Will ask for your OK</span>}
+        
       </div>
       {node.state === 'scheduled' ? (
         <div className="lead-board__l2"><ClockMark /><span>{[node.when, node.schedulesOff ? 'Schedules is off' : node.next === null ? 'paused' : node.next !== undefined ? `next check ${clock(node.next, now)}` : undefined].filter(Boolean).join(' · ')}</span></div>
@@ -953,7 +954,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     if (item.kind === 'own') {
       return (
         <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
-          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">the lead asks</span><span className="lead-board__chip is-ask">{ago(now - item.ask.at)}</span></div>
+          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{project} asks</span><span className="lead-board__chip is-ask">{ago(now - item.ask.at)}</span></div>
           {question(item, { kind: 'own', ask: item.ask })}
         </div>
       )
@@ -962,7 +963,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
       const d = item.decision
       return (
         <div key={item.key} data-key={item.key} className={`lead-board__row is-ask is-loose${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
-          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{d.about.length ? <>the lead, about {d.about.map((a, i) => <span key={a}>{i ? ', ' : ''}{ref(a)}</span>)}</> : 'the lead asks'}</span><span className="lead-board__chip is-ask">{ago(now - d.at)}</span></div>
+          <div className="lead-board__l1"><Glyph shape="question" /><span className="lead-board__about">{d.about.length ? <>{project}, about {d.about.map((a, i) => <span key={a}>{i ? ', ' : ''}{ref(a)}</span>)}</> : `${project} asks`}</span><span className="lead-board__chip is-ask">{ago(now - d.at)}</span></div>
           {question(item, { kind: 'decision', decision: d })}
         </div>
       )
@@ -982,7 +983,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         <div key={item.key} data-key={item.key} className={`lead-board__row is-answered${item === at ? ' is-cursor' : ''}`} onClick={() => setCursor(item.key)}>
           <div className="lead-board__l1"><Glyph shape="landed" className="lead-board__answered" /><span className="lead-board__title">{d.question}</span>
             <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); act('lead.dismiss', { id: thread.id, decision: d.id }) }}><XIcon /></IconButton></div>
-          <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ' (closed by the lead)' : answeredWhere(d)} · {ago(now - d.answer!.at)}</div>
+          <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ` (closed in ${project})` : answeredWhere(d)} · {ago(now - d.answer!.at)}</div>
         </div>
       )
     }
@@ -998,7 +999,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
             return n ? [`${n} ${state}`] : []
           }))}</span>
           {shas.length > 0 && <span className="lead-board__sha">{shas.map(short).join(' ')}</span>}
-          {waveLabel(row.wave)}
+          
         </div>
         {open && (
           <div className="lead-board__commits">
@@ -1014,7 +1015,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         <div className="lead-board__l1">
           <span className="lead-board__title">{moreOpen ? `${row.nodes.length} more` : `+${row.nodes.length} more`}{row.wave !== undefined ? ` in wave ${row.wave + 1}` : ''}</span>
           <span className="lead-board__meta">{moreOpen ? 'space folds them' : 'space shows them'}</span>
-          {waveLabel(row.wave)}
+          
         </div>
       </>, 'more')
     }
@@ -1042,7 +1043,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   /** What needs the user, in a line: each a jump to its row (opening the lanes folded past the last track for one there). */
   const needsLine = [...needs, ...stalls].map(({ key, node }) => {
-    const words = !node ? 'The lead asks'
+    const words = !node ? `${project} asks`
       : node.mark === 'asks' ? `${node.title}${node.kind === 'gate' ? ': your OK' : ' asks'}`
       : `${node.title} ${node.state === 'failed' ? 'failed' : 'stalled'}`
     const jump = () => {
@@ -1054,6 +1055,16 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   })
 
   const nowRow = graph.rows.find((r) => r.type === 'now')!
+  // A wave of the plan is a divider (its title), not a badge on each row: only before one with more than three lanes,
+  // where it starts on main below Now.
+  const waveHeads = new Map<string, string>()
+  let lastWave: number | undefined
+  for (const row of graph.rows.slice(graph.rows.indexOf(nowRow) + 1)) {
+    if (row.type !== 'node' || row.track !== 0 || row.node.wave === undefined) continue
+    const wave = row.node.wave
+    if (wave !== lastWave && (plan?.waves[wave]?.lanes.length ?? 0) > 3) waveHeads.set(row.key, plan?.waves[wave]?.title ?? `Wave ${wave + 1}`)
+    lastWave = wave
+  }
   return (
     <div className="lead-board" ref={root} tabIndex={0} data-focus onKeyDown={onKeyDown}>
       {watches}
@@ -1096,7 +1107,9 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
               )
             }
             const item = items.find((i) => i.key === row.key)
-            return item ? renderItem(item) : null
+            if (!item) return null
+            const head = waveHeads.get(row.key)
+            return head === undefined ? renderItem(item) : <Fragment key={row.key}><div className="lead-board__wavehead">{head}</div>{renderItem(item)}</Fragment>
           })}
         </div>
         {items.filter((i) => i.kind === 'section' || i.kind === 'answered').map(renderItem)}
@@ -1177,8 +1190,8 @@ function useDecisionOf(machine: MachineEntry, thread: ThreadInfo, call: string):
 /**
  * A board_ask call in the lead's thread, never folded away (as the agent's questions aren't): while it's open, a line
  * saying so (it's asked on the board, and on its card at the thread's end); answered, the decision as it was asked, the
- * option picked marked, and where: "Answered on the board: Hold" (the board a link), "Answered here", "Closed by the
- * lead"; off the board (dismissed, cleared), as it was asked.
+ * option picked marked, and where: "Answered on the board: Hold" (the board a link), "Answered here", "Closed in
+ * Ledger" (the project's name); off the board (dismissed, cleared), as it was asked.
  */
 function DecisionAsked({ machine, thread, call, result }: ToolCallProps) {
   const d = useDecisionOf(machine, thread, call.id)
@@ -1193,7 +1206,7 @@ function DecisionAsked({ machine, thread, call, result }: ToolCallProps) {
       <AskedQuestion {...partsOf(question)} options={options} {...(picked >= 0 ? { picked } : {})}>
         <div className="lead-ask__answer">
           {!answer ? 'Off the board'
-            : answer.by === 'lead' ? <>Closed by the lead: {answer.text}</>
+            : answer.by === 'lead' ? <>Closed in {thread.project.name}: {answer.text}</>
             : answer.on === 'thread' ? <>Answered here: {answer.text}</>
             : <>Answered on <BoardLink machine={machine} thread={thread} />: {answer.text}</>}
         </div>
@@ -1346,7 +1359,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__inlinebtn.lead-board__land:disabled { opacity: .6; cursor: default; }
         .lead-board__row.is-past .lead-board__title:not(.is-link), .lead-board__row.is-plan .lead-board__title:not(.is-link) { color: var(--superego-muted); }
         .lead-board__row.is-live .lead-board__title, .lead-board__row.is-ask .lead-board__title { font-weight: 500; }
-        .lead-board__wave { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); width: 36px; flex: none; text-align: right; }
+        .lead-board__wavehead { font-size: var(--superego-text-xs); color: var(--superego-faint); padding: 8px 0 2px calc(var(--gutter) + 4px); border-top: 1px solid var(--superego-border); margin-top: 4px; }
         .lead-board__chip { flex: none; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--superego-code-chip); color: var(--superego-muted); white-space: nowrap; line-height: 17px; }
         .lead-board__chip.is-ask { background: var(--ask-wash); color: var(--superego-status-blocked-text); }
         .lead-board__chip.is-error { color: var(--superego-status-error-text); }

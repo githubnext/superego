@@ -362,7 +362,7 @@ it("starts a project's lanes on the machine it names for them (Project settings)
   const declared = await t.daemon!.watch<ProjectSettingInfo[]>('project.settings')
   const offered = await declared.until((all) => all.some((s) => s.key === 'leadLanesMachine'), 'offered')
   expect(offered.find((s) => s.key === 'leadLanesMachine')).toMatchObject({
-    title: "Lead's lanes run on", machine: true, schema: { anyOf: [{ const: boxId, title: 'box' }] },
+    title: 'Lanes run on', machine: true, schema: { anyOf: [{ const: boxId, title: 'box' }] },
   })
   await t.daemon!.dispatch('project.update', { id: 'remote-lanes', here: { leadLanesMachine: boxId } })
 
@@ -379,7 +379,7 @@ it("starts a project's lanes on the machine it names for them (Project settings)
   await declared.stop()
 }, 30_000)
 
-it('lets lanes run on the machines Settings → Lead → Lanes may run on names: every one when empty, none for none', () => {
+it('lets lanes run on the machines Settings → Projects → Lanes may run on names: every one when empty, none for none', () => {
   const box = { id: 'm1', label: 'Box', state: 'connected', machine: { id: 'd1', hostname: 'box.local' }, features: ['parent-at', 'thread-activity'] } as MachineEntry
   expect(mayRunOn('', box)).toBe(true)
   expect(mayRunOn(null, box)).toBe(true)
@@ -387,7 +387,7 @@ it('lets lanes run on the machines Settings → Lead → Lanes may run on names:
   expect(mayRunOn('workbox, box', box)).toBe(true)
   expect(mayRunOn('box.local', box)).toBe(true)
   expect(mayRunOn('workbox', box)).toBe(false)
-  expect(() => laneMachine([box], 'box', 'workbox')).toThrow('Lanes may not run on Box (Settings → Lead → Lanes may run on)')
+  expect(() => laneMachine([box], 'box', 'workbox')).toThrow('Lanes may not run on Box (Settings → Projects → Lanes may run on)')
   expect(() => laneMachine([{ ...box, state: 'disconnected' } as MachineEntry], 'box', '')).toThrow("Box is disconnected: lanes can't start there now")
   expect(() => laneMachine([{ ...box, features: [] }], 'box', '')).toThrow('Box runs a Superego too old for lanes (it lacks parent-at, thread-activity): update it there')
   expect(() => laneMachine([box], 'nowhere', '')).toThrow('No machine nowhere here: Box')
@@ -563,7 +563,7 @@ it("starts lanes here, saying so once, when the machine the project names for th
   await t.daemon!.dispatch('settings.set', { key: 'lead.laneMachines', value: 'none' })
   await t.daemon!.send(lead.id, 'Start two')
   const [one, two] = (await t.daemon!.toolCalls(lead.id)).map((c) => c.result?.text ?? '')
-  expect(one).toMatch(/^Started \[One\]\(thread:\d+\) .* main's lanes were set to run on a machine they may no longer run on \(Project settings → Lead's lanes run on\), so it started here\.$/)
+  expect(one).toMatch(/^Started \[One\]\(thread:\d+\) .* main's lanes were set to run on a machine they may no longer run on \(Project settings → Lanes run on\), so it started here\.$/)
   expect(two).toMatch(/^Started \[Two\]\(thread:\d+\) \(id \d+\)\. 2 of 4 lanes at work\.$/)
   expect(await boxLanes()).toEqual([])
 }, 30_000)

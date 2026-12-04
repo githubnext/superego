@@ -10,7 +10,7 @@
 import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
 import { openApp } from './harness.mjs'
-import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, REQUEST } from './showcase/lead.mjs'
+import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, PLAN, REQUEST } from './showcase/lead.mjs'
 
 // Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
 const remote = { on: false, lead: '', self: '', away: 0 }
@@ -99,15 +99,17 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   const state = (title) => `${byTitle(title)}.then((t) => t?.status.state)`
   await until(`${state(CHILDREN.docs.title)}.then((s) => s === 'done')`, 'the docs done', 60_000)
   await until(`${state(CHILDREN.deploy.title)}.then((s) => s === 'blocked')`, 'deploy asking', 60_000)
-  await until(`${state(LEAD)}.then((s) => s === 'blocked')`, 'the lead asking', 60_000)
+  await until(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === ${JSON.stringify(lead.id)})?.status.state === 'blocked')`, 'the lead asking', 60_000)
+  // Titled after its plan, as it planned.
+  if (!(await list()).some((t) => t.id === lead.id && t.title === PLAN)) t.fail(`the lead isn't titled after its plan (${PLAN})`)
   await t.check(`${state(CHILDREN.home.title)}.then((s) => s === 'working')`, 'the home page still working')
   for (const thread of await list()) if (thread.status.state === 'error') t.fail(`${thread.title} failed: ${thread.status.msg}`)
 
   // The lead shown, its board beside it with the plan, the decision and deploy's question.
   const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row(CHILDREN.deploy.title)})`, 'the children listed')
-  await run(`${row(LEAD)}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(LEAD)}`, 'the lead shown')
+  await run(`${row(PLAN)}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(PLAN)}`, 'the lead shown')
   await until(`Boolean(document.querySelector('.lead-board'))`, 'the board open')
   await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should the site live?') && b.includes('Public site') && b.includes('Publish with') })()`, 'the board filled in')
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')

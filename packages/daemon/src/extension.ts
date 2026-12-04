@@ -592,14 +592,16 @@ export type DaemonApi = {
    * repository's main checkout, else the folder, among a project's paths); `update` renames it, gives it an icon, or
    * sets its settings (null: unset), as `project.update` does, and (API ^5.54) this machine's own (`here`, those
    * declared with `machine`), which no other machine's change overrules; the core's `profile` setting (`PROJECT_PROFILE_SETTING`)
-   * is the profile its new threads start with, a name or false for none. `onCreated` hears each one made on this
+   * is the profile its new threads start with, a name or false for none. A project's conversation on each machine
+   * (`Project.conversations`) is the core's: a top-level thread on its conversation profile becomes it as it starts or
+   * runs while its machine names none that's live; `update`'s `conversation` names this machine's (null: none). `onCreated` hears each one made on this
    * machine (not one found by its project file or joined), for as long as the extension is set up.
    */
   projects: {
     list(): Project[]
     get(id: string): Project
     of(dir: string): Promise<Project | undefined>
-    update(id: string, patch: { name?: string; icon?: string | null; settings?: Record<string, Json | null>; here?: Record<string, Json | null> }): Promise<Project>
+    update(id: string, patch: { name?: string; icon?: string | null; settings?: Record<string, Json | null>; here?: Record<string, Json | null>; conversation?: string | null }): Promise<Project>
     onCreated(listener: (project: Project) => void | Promise<void>): void
   }
   /** Say a thread needs the user (it shows as blocked) while `contribute` returns something for it. */
@@ -670,6 +672,14 @@ export type DaemonApi = {
    * threads that go without this extension, as for hooks. Nothing for undefined; a throw is logged and counts as nothing.
    */
   facts<T extends Json = Json>(describe: (thread: { id: string; state: T | undefined }) => Json | undefined): void
+  /**
+   * Count what waits on the user in each thread besides its own status (a decision put to them, a stalled or failed
+   * lane): the core sums every extension's count into the thread's `facts.waiting` (`WAITING_FACT`), which a row's word
+   * reads with the thread's unread. Worked out from the thread's state (this extension's) whenever its info is, as
+   * `facts` are (`invalidate()` when something else it reads changed). A whole number; undefined or 0 for none. Not for
+   * threads that go without this extension. A throw is logged and counts as nothing.
+   */
+  waiting<T extends Json = Json>(count: (thread: { id: string; state: T | undefined }) => number | undefined): void
   /**
    * Say a thread is quiet (`ThreadInfo.quiet`): how its runs end isn't the user's to look at, as someone else hears it
    * (thread-reports' child working for its parent). Its finishing or failing isn't unread then, nor notified; its
@@ -797,6 +807,8 @@ export type DaemonApi = {
      * archiving itself), its notes then said in the thread as Superego's own note (`superego.note`).
      */
     archive(id: string, options?: { whenIdle?: boolean }): Promise<{ notes: ArchiveNotes }>
+    /** Title it (`thread.rename`): a project's conversation after what it's on, say. */
+    rename(id: string, title: string): Promise<void>
     /** Bring it back from the archive (its `unarchiving` hooks may refuse). */
     unarchive(id: string): Promise<void>
     /**

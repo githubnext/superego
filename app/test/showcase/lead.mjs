@@ -16,6 +16,8 @@ const turn = (thread, content) => ({ thread, content, stopReason: content.some((
 /** The threads the scene makes before the lead, so the project has a history; no turns. */
 export const EARLIER = ['Fix the date parsing in the importer', 'Add --dry-run to import']
 export const LEAD = 'Ship the public site'
+/** Its plan's title, which the lead's thread takes once it plans (board_plan): the project's row says what it's on. */
+export const PLAN = 'Public site'
 /** The user's request: the lead's first message. */
 export const REQUEST = 'Let\'s give Ledger a public site: a home page, the docs from the README, and a way to publish it on GitHub Pages. Plain HTML, no framework. Run it through threads; I\'m around for decisions.'
 
@@ -119,7 +121,7 @@ export const turns = [
   turn(lead, [call('lane_start', { title: deploy.title, prompt: deploy.prompt, worktree: true })]),
   turn(lead, [
     call('board_plan', {
-      title: 'Public site',
+      title: PLAN,
       summary: 'Wave 1 is building the home page, the docs and publishing; a review pass once they land, then it goes live once you say where.',
       waves: [
         { title: 'Groundwork', lanes: [{ ref: 'Importer: dates and --dry-run', landed: { sha: '4e1c0a97' } }] },

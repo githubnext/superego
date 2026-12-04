@@ -15,8 +15,12 @@ import type { Json } from './settings.ts'
  * machine's record came to be another machine's project: `remote`, its checkout's `origin` matched that one's (undone
  * with `project.unjoin`). Unset: made here, by its project file, or a path added to it on purpose. `machineSettings`:
  * each machine's own settings for it, by the machine's id (its daemon's, `MachineInfo.id`): a machine sets only its own
- * (`project.update`'s `here`), and every machine's travel with the project, so each knows the others' (Lead's thread
- * on each machine, say).
+ * (`project.update`'s `here`), and every machine's travel with the project, so each knows the others'.
+ * `conversations`: the project's conversation on each machine, its thread there by the machine's id: the thread a
+ * project's row opens, titled with the project's name. Each machine names its own (see `MachineSettings.conversation`),
+ * and every machine's travel with the project. `conversationProfile`: the profile a conversation here starts with, as
+ * this machine works it out: the project's `conversationProfile` setting, else `lead` where that profile is, else the
+ * project's default profile. Absent: none (plain Superego).
  */
 export type Project = {
   id: string
@@ -25,6 +29,8 @@ export type Project = {
   remote?: string
   settings: Record<string, Json>
   machineSettings?: Record<string, Record<string, Json>>
+  conversations?: Record<string, string>
+  conversationProfile?: string
   createdAt: number
   updatedAt: number
   paths: string[]
@@ -54,14 +60,28 @@ export type ProjectRecord = {
   updatedAt: number
 }
 
-/** A machine's own settings for a project, and when they last changed (`ProjectRecord.machineSettings`). */
-export type MachineSettings = { settings: Record<string, Json>; updatedAt: number }
+/**
+ * A machine's own settings for a project, its conversation there (a thread's id: `Project.conversations`), and when
+ * either last changed (`ProjectRecord.machineSettings`). The core names a machine's conversation: a top-level thread
+ * there on the project's conversation profile, as it starts or runs while the machine names none that's live, or as
+ * `project.update`'s `conversation` says.
+ */
+export type MachineSettings = { settings: Record<string, Json>; conversation?: string; updatedAt: number }
 
 /**
  * The core project setting of the profile new threads in a project start with when they name none: a profile's name,
  * or `false` for none. Unset: the repository's own profile named `default`, else the user's.
  */
 export const PROJECT_PROFILE_SETTING = 'profile'
+
+/**
+ * The core project setting of the profile a project's conversation starts with (`Project.conversationProfile`): a
+ * profile's name. Unset: `lead` where that profile is, else the project's default profile.
+ */
+export const CONVERSATION_PROFILE_SETTING = 'conversationProfile'
+
+/** The profile a project's conversation starts with where its setting names none and it's there. */
+export const DEFAULT_CONVERSATION_PROFILE = 'lead'
 
 /**
  * A project's committed file, `.superego/project.json` at a repository's root: it makes the repository a project

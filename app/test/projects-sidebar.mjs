@@ -25,7 +25,7 @@ import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
 import { openApp } from './harness.mjs'
 import { openPhone } from './phone.mjs'
-import { CHILDREN, EARLIER, LEAD, REQUEST } from './showcase/lead.mjs'
+import { CHILDREN, EARLIER, LEAD, PLAN, REQUEST } from './showcase/lead.mjs'
 import { BRNBW, FRIDAY, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
 
 const TUNA = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2b5fd9"/><path d="M12 33c6-9 17-13 28-10l10-7-2 10c3 2 4 4 4 7-6 8-20 12-32 6l-8 5 1-8z" fill="#fff"/><circle cx="43" cy="29" r="2.4" fill="#2b5fd9"/></svg>`
@@ -116,7 +116,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     ['fieldnotes', folder('fieldnotes'), 'Field notes', '📓'], ['brnbw', folder('brnbw'), 'brnbw.com', 'globe'],
     ['garden', folder('garden'), 'Garden planner', '🌱'], ['superego', folder('superego'), 'Superego', '🪐'], ['ledger', ledger, 'Ledger', '🧾'],
   ]) projects[key] = await make(path, name, icon)
-  const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, here: { leadThread: thread.id } } })
+  const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, conversation: thread.id } })
 
   // Superego: a Lead (it remembers itself) with three lanes at work, and one in a folder of no project (its profiles'
   // checkout): its lead's all the same.
@@ -138,7 +138,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   for (const { title } of Object.values(CHILDREN)) await until(byTitle(title), `${title} started`, 60_000)
   await until(`${state(CHILDREN.docs.title)}.then((s) => s === 'done')`, 'the docs done', 60_000)
   await until(`${state(CHILDREN.deploy.title)}.then((s) => s === 'blocked')`, 'deploy asking', 60_000)
-  await until(`${state(LEAD)}.then((s) => s === 'blocked')`, 'the lead asking', 60_000)
+  // Titled after its plan by now.
+  await until(`${state(PLAN)}.then((s) => s === 'blocked')`, 'the lead asking', 60_000)
 
   await until(`${word(projects.superego.id)} === '3 lanes working'`, "Superego's lanes at work", 60_000)
   await until(`${word(projects.garden.id)} === 'needs you'`, 'Garden planner asking', 60_000)
@@ -147,7 +148,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
 
   // Ledger opened: its lead, the board beside, its earlier threads under it.
   await run(`document.querySelector('.psb [data-project="${projects.ledger.id}"]').click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(LEAD)}`, 'the lead shown')
+  await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(PLAN)}`, 'the lead shown')
   await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should the site live?') && b.includes('Publish with') })()`, 'the board beside, filled in', 60_000)
   await until(`document.querySelectorAll('.psb-other:not(.psb-lane)').length === 2`, "Ledger's other threads under it")
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')
@@ -160,9 +161,9 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const at = (project, root, rest = {}) => ({ ...project, paths: [root], settings: {}, ...rest })
   const sup = { root: '/home/me/superego', project: { id: projects.superego.id } }
   WORKBOX.projects = [
-    at(projects.superego, sup.root, { machineSettings: { 'workbox-id': { leadThread: 'wb-lead' } } }),
+    at(projects.superego, sup.root, { conversations: { 'workbox-id': 'wb-lead' } }),
     at(projects.tuna, '/home/me/tuna'),
-    { id: 'notebook', name: 'Notebook', icon: '📔', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/home/me/notebook'], machineSettings: { 'workbox-id': { leadThread: 'nb-lead' } } },
+    { id: 'notebook', name: 'Notebook', icon: '📔', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/home/me/notebook'], conversations: { 'workbox-id': 'nb-lead' } },
   ]
   // A lane this computer's Superego lead started on workbox (`parentAt`): under that lead, workbox's chip after it.
   const here = await run(`window.superego.machines().then((l) => l.find((m) => m.id === 'local').machine.id)`)

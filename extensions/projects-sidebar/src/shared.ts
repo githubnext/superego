@@ -9,13 +9,6 @@ export const about = {
 /** The sidebar, a section of the window's (beside Threads). */
 export const LIST = 'projects-sidebar.list'
 
-/**
- * The project setting naming the thread that leads it on a machine, each machine's own (Lead declares it, and sets
- * its machine's as a Lead thread starts in a project, or is first used in one there). Read from a project's
- * `machineSettings[<machine id>]`.
- */
-export const LEAD_THREAD = 'leadThread'
-
 /** Lead's board, scoped by the lead's thread: what the sidebar reads of it. */
 export const BOARD = 'lead.board'
 /** Lead's board pane, opened beside the lead. */

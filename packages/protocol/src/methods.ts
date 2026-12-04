@@ -122,6 +122,12 @@ export type Feature = (typeof FEATURES)[number]
 export type ThreadId = string
 
 /**
+ * The thread fact the core keeps of what waits on the user in a thread besides its own status (`ThreadInfo.facts`):
+ * a number, the sum of what extensions count (`superego.waiting`). A row's word reads it with the thread's unread.
+ */
+export const WAITING_FACT = 'waiting'
+
+/**
  * A thread on a machine: `machine`, the daemon's own id (its hello's `machine.id`, stable across routes and restarts, as
  * projects and windows name machines), not a link's id in some `machines.json`.
  */
@@ -223,7 +229,12 @@ export type ThreadInfo = {
   hidden?: boolean
   /** For a hidden thread, the extension whose it is: there whether that extension is on or off, unlike its facts. */
   owner?: string
-  /** What extensions say about it (their facts), by extension name: `facts.worktrees`, say. Absent: nothing. */
+  /**
+   * What extensions say about it (their facts), by extension name: `facts.worktrees`, say. And the core's
+   * `facts.waiting` (`WAITING_FACT`): how many things wait on the user in it besides its own status (a decision put to
+   * them, a stalled or failed lane), as extensions count them (`superego.waiting`); a number over 0, else absent.
+   * Absent: nothing.
+   */
   facts?: Record<string, Json>
   /**
    * How its runs end isn't the user's to look at: someone else hears it (a child working for its parent, which gets

@@ -85,8 +85,8 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `threads.list({ archived?, hidden?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. `mine` (API ^5.40, a profile's half only): those of the profiles that list it, through `extends` too, loaded or not (^5.47): not by profile name |
-| `threads.get(id)` | one thread, archived too; `not_found` if none |
+| `threads.list({ archived?, hidden?, mine? })` | every thread: `{ id, title, cwd, status, profile, facts, … }`; or the archived or hidden ones. `mine` (a profile's half only): those of the profiles that list it, through `extends` too, loaded or not |
+| `threads.get(id)`, `threads.rename(id, title)` | one thread, archived too (`not_found` if none); title it |
 | `threads.of(conversationId)` | the thread a tool call belongs to: `threads.of(api.conversationId)` |
 | `threads.conversation(id)` | its pi-durable conversation, to submit to or watch |
 | `threads.attachments(id)` | the folder on this machine where a thread keeps its files. Clients read one with `file.read` by absolute path (an image with `image.read`, thumbnail or whole) |
@@ -109,6 +109,7 @@ export default defineDaemonExtension({
 | `state<T>({ publish? })` | its own state with each thread, kept across restarts: `get(id)`, `set(id, next \| undefined)`, `update(id, edit)`. `publish: { key: '<name>.<key>', empty }` also publishes it as a scoped live value, read when a scope is first watched and kept current: null until read (or while the extension is off there), then `empty` for a thread with no state, else the state; a failed read is logged and stays null |
 | `facts(({ id, state }) => …)` | what clients see of a thread as `thread.facts.<name>`; nothing for undefined |
 | `status((threadId) => …)` | `{ kind: 'question' \| 'permission' \| 'auth', msg? }` while a thread needs the user (it shows blocked); or `{ working: 'Waiting: …' }` (API ^5.6), what its run waits on besides the user. Call `invalidate()` when its inputs change |
+| `waiting(({ id, state }) => number \| undefined)` | what waits on the user in a thread, summed into `thread.facts.waiting`; `invalidate()` on change |
 | `quiet(({ id, state }) => boolean)` | a thread whose runs someone else hears (thread-reports' child): its finishing or failing isn't unread or notified; needing the user still is. Worked out with its info; `invalidate()` when its inputs change |
 | `recap(({ thread, answer, calls }) => …)` | a line saying what a run did (`calls`: `{ name, arguments, failed }`, oldest first), carried by its `done` status and notification. First answer wins; default: the answer's first sentence. Quick, no side effects |
 | `toolCalls(({ thread, call, result }) => …)` | hear each tool call once it ends: [Watching tool calls](#watching-tool-calls) |
@@ -130,7 +131,7 @@ only to its own threads.
 | `agentKind({ name, runner, menu?, profile?, describe? })` | (API ^5.3) a kind of agent: see [below](#a-kind-of-agent) |
 | `complete({ thread?, tier?, fallback?, system, prompt, maxTokens?, signal?, timeout? })` | (API ^5.33) ask a model once, outside any turn (the thread sees nothing): `{ text, model, truncated }`. `tier: 'quick'` (the default) runs on the user's Quick model, else a light model of the thread's provider, else the thread's own (not with `fallback: false`, API ^5.58: it rejects `no_model` instead); `'thread'` on the thread's own (none given: the machine's default). Cut off by `signal`, teardown, or `timeout` (60s quick, 180s thread); rejects with an `RpcError` whose `kind` says why: `cancelled`, `timeout`, `no_model`, `scripted` (a test's replayed model), `rejected`, `model_failed` |
 | `profileKey(key, { check?, merge?, brings?, title? })` | a profile key of its own (`mcpServers` is mcp-servers'), camelCase, not the core's. `check(value)` says why a value won't do (the load fails); `merge(base, own)` for `extends` (default: own replaces); `brings(value)` names what it brings (`profile.list`'s `brings`, by `title`). Read it as `agentParts`' `profile.spec[key]` or `starting`'s `draft.profile.spec[key]`. Bundled only |
-| `projectSetting({ key, title, description?, schema, machine? })` | (API ^5.41) a project setting of its own (camelCase; not the core's `profile` or `worktrees`): `project.update` checks a value against `schema` (`obj`, `str`, …); the window lists them (the `project.settings` value). Read it from a project's `settings`. (API ^5.54) `machine: true`: each machine has its own (merged entry by entry): read `project.machineSettings[id]`, set with `projects.update(id, { here })` |
+| `projectSetting({ key, title, description?, schema, machine? })` | (API ^5.41) a project setting of its own (camelCase; not the core's): `project.update` checks a value against `schema` (`obj`, `str`, …); listed in the `project.settings` value. Read it from a project's `settings`. (API ^5.54) `machine: true`: each machine has its own: read `project.machineSettings[id]`, set with `projects.update(id, { here })` |
 
 ### Settings, secrets and files
 
@@ -175,10 +176,10 @@ export default defineDaemonExtension({
 
 | | |
 |---|---|
-| `projects.list()`, `projects.get(id)` | (API ^5.41) this machine's projects: `{ id, name, icon?, remote?, settings, machineSettings?, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project, kept in step (API ^5.46). `machineSettings` (API ^5.54): `{ [machine id]: { key: value } }`, each machine's own |
-| `projects.of(dir)` | the project a folder belongs to (its repository's main checkout, else the folder, among a project's paths), or undefined |
-| `projects.update(id, { name?, icon?, settings?, here? })` | rename it, give it an icon (an emoji, an icon's name, or an image's full path; null: none of the user's), set settings (a key null: unset). Over its `.superego/project.json`, which stays as it is. `here` (API ^5.54): this machine's own `machine: true` settings (`settings` takes only shared keys) |
-| `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`); not one found by its project file. One that throws is this extension's problem (`superego extensions`, Settings) |
+| `projects.list()`, `projects.get(id)` | this machine's projects: `{ id, name, icon?, remote?, settings, machineSettings?, conversations?, conversationProfile?, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project. `machineSettings`: `{ [machine id]: { key: value } }`, each machine's own; `conversations`: `{ [machine id]: thread id }` (profiles.md, Lead) |
+| `projects.of(dir)` | the project a folder belongs to (by its main checkout), or undefined |
+| `projects.update(id, { name?, icon?, settings?, here?, conversation? })` | rename it, give it an icon (emoji, icon name or image path; null: none), set settings (null: unset), over its `.superego/project.json`. `here`: this machine's own `machine: true` settings; `conversation`: its conversation here (null: none) |
+| `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`), not one found by its project file. A throw is this extension's problem |
 
 A `starting` hook's draft has `project` when the thread starts in one. See [Projects](cli.md#projects).
 

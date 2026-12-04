@@ -206,6 +206,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       // A run starting or ending, as the extensions' hooks hear it (one resumed after a restart was running already).
       const running = Boolean(entry.live?.run)
       if (running !== wasRunning) tellLater(running ? 'turnStart' : 'turnEnd', key)
+      if (running && !wasRunning) void claimConversation(key, entry)
       archiveIfDone(key, entry)
     })
     mounted.set(key, entry)
@@ -320,6 +321,31 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const project = host.projects.at(root)
     return project ? { root, name: project.name, id: project.id, ...(project.icon ? { icon: project.icon } : {}) } : { root, name: basename(root) }
   }
+  /**
+   * A project's conversation on this machine (`Project.conversations`): a thread at its project's top level (no parent
+   * here or on another machine, not hidden) on the project's conversation profile becomes it as it starts or runs,
+   * while this machine names none that's live (not archived, nor gone). Failing to is logged and said in the thread.
+   */
+  async function claimConversation(id: string, m: Mounted) {
+    if (m.meta.parent || m.meta.parentAt || m.meta.hidden || m.meta.archived) return
+    const project = host.projects.at(rootOf(m))
+    if (!project || project.conversations?.[host.projects.machine] === id || m.meta.profile?.name !== project.conversationProfile) return
+    const live = async (named: string) => {
+      const other = await get(named).catch((error: unknown) => {
+        if (error instanceof RpcError && error.kind === 'not_found') return undefined
+        throw error
+      })
+      return Boolean(other && !other.meta.archived)
+    }
+    try {
+      await host.projects.claimConversation(project.id, id, live)
+    } catch (error) {
+      console.error(`Projects: naming thread ${id} ${project.name}'s conversation failed:`, error)
+      await note(id, `This thread couldn't be made ${project.name}'s conversation: ${(error as Error).message}`)
+        .catch((noting: Error) => console.error(`Thread ${id}: saying so failed: ${noting.message}`))
+    }
+  }
+
   /** Only an assistant answer makes a thread "done"; the user's own message does not. */
   const lastAnswer = (m: Mounted) => m.live?.run ? undefined : m.lastEntryId
 
@@ -968,9 +994,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         ;(await tx.doc(Catalog)).ids.push(created)
       },
     }, context)
-    await mount(conversation.id)
+    const m = await mount(conversation.id)
     changed()
     await tell('started', String(conversation.id))
+    await claimConversation(String(conversation.id), m)
     return String(conversation.id)
   }
   /**
@@ -1281,6 +1308,11 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       },
       async unarchive(id) { await unarchive(id) },
       clear: (id) => clear(id),
+      async rename(id, title) {
+        const named = title.trim()
+        if (!named) throw new RpcError('invalid', 'A thread needs a title')
+        await updateMeta(id, (meta) => { meta.title = named })
+      },
     }
   }
 

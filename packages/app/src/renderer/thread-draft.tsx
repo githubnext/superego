@@ -92,9 +92,8 @@ function carry(from: ThreadDraft, to: ThreadDraft, { text, files, picks }: { tex
   keepFiles(was, [])
 }
 
-/** The profile a project's lead runs on, and the project setting naming each machine's lead (the Lead profile's). */
+/** The profile a project's lead runs on. */
 const LEAD_PROFILE = 'lead'
-const LEAD_THREAD = 'leadThread'
 
 /**
  * The live lead a lead draft has been overtaken by: its machine's project of the draft's folder names a lead there that
@@ -104,7 +103,7 @@ const LEAD_THREAD = 'leadThread'
 export function leadSince(draft: ThreadDraft, daemon: string | undefined, projects: readonly Project[] | undefined, threads: readonly ThreadInfo[] | undefined): { project: Project; thread: ThreadInfo } | undefined {
   if (draft.profile !== LEAD_PROFILE || !draft.cwd || !daemon) return undefined
   const project = projects?.find((p) => p.paths.includes(draft.cwd!))
-  const named = project?.machineSettings?.[daemon]?.[LEAD_THREAD]
+  const named = project?.conversations?.[daemon]
   const thread = typeof named === 'string' ? threads?.find((t) => t.id === named) : undefined
   return project && thread ? { project, thread } : undefined
 }
