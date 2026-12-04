@@ -349,7 +349,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .step__context { color: var(--superego-muted); margin: 2px 0 var(--superego-space-2); }
 /* A message from another thread or an extension, folded: whose (a thread's link cut first), its first line after; opened,
    the whole of it, in the text's own colour. */
-.msg-from__who { display: inline-flex; align-items: baseline; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 45%; white-space: nowrap; }
+.msg-from__who { display: inline-flex; align-items: baseline; gap: 4px; flex: 0 0 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-from__who .thread-ref { flex: 0 1 auto; }
 .msg-from__line { color: var(--superego-faint); }
 .msg-from__who + .msg-from__line::before { content: '·'; margin-right: var(--superego-space-2); }
