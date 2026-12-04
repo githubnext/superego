@@ -4,10 +4,11 @@
 // thread under it as the sidebar lists them (its lanes, then its other threads): its status glyph (asking, working,
 // done unseen), else a faint dot; past five, "+3", which opens the sidebar. The open project's group raised, as its row
 // is; idle projects bare and faint. Pointing at a thread's button shows its card; a click opens it. At the foot,
-// Superego's group (its mark, opening its conversation; its threads outside any project; there while its agent is) over ⚙ (Settings; a dot on it
-// while there's a notice, which the open sidebar's foot shows).
+// Superego's group (its mark, opening its conversation; its threads outside any project; while its agent is off, those
+// threads alone) over ⚙ (Settings; a dot on it while there's a notice, which the open sidebar's foot shows). A
+// project's dot is what its row says (`rowWord`): needs you, or unread.
 import { type ReactNode } from 'react'
-import { statusShape, unread } from '@superego/protocol'
+import { unread } from '@superego/protocol'
 import { GearSixIcon, HoverCard, SuperegoMark, Tooltip, TooltipProvider } from '@superego/ui'
 import { useRegistry, useApp } from '../registry.tsx'
 import { useShortcut } from '../keys.ts'
@@ -20,7 +21,7 @@ import { UpdateNotice } from '../UpdateNotice.tsx'
 import { LayoutNotice } from '../layout-text.tsx'
 import { RevokedUiNotice } from '../profile-ui-notice.tsx'
 import { ThreadCard } from './card.tsx'
-import { keyOf, rowWord, under, type At, type Picked, type ProjectRow } from './model.ts'
+import { keyOf, rowWord, under, type At, type Picked, type ProjectRow, type Word } from './model.ts'
 import { Mark, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
 import { sayFailure } from './state.ts'
@@ -44,12 +45,8 @@ export function shownThreads(threads: readonly At[], selection: Picked | undefin
 /** A project's threads as its group lists them: every line under its row, unfolded (its conversation is the icon). */
 export const groupThreads = (row: ProjectRow, selection: Picked | undefined): At[] => under(row, new Set(), selection).map((line) => line.at)
 
-/** The dot on a conversation's icon: it asks (or failed), or has news unseen. */
-const badgeOf = (at: At | undefined, selection: Picked | undefined): 'blocked' | 'error' | 'done' | undefined => {
-  if (!at || (selection?.machine === at.machine && selection.thread === at.thread.id) || !unread(at.thread)) return undefined
-  const shape = statusShape(at.thread.status, at.thread.quiet)
-  return shape === 'error' ? 'error' : shape === 'question' || shape === 'permission' || shape === 'signin' ? 'blocked' : shape === 'done' ? 'done' : undefined
-}
+/** The dot on a project's icon, from what its row says: it needs you (asks, failed, or something waits on you), or has news unseen. */
+export const badgeOf = (word: Word): 'blocked' | 'done' | undefined => word.tone === 'blocked' ? 'blocked' : word.tone === 'done' ? 'done' : undefined
 
 export function CollapsedSidebar({ model }: { model: SidebarModel }) {
   const { rows, ready } = model
@@ -75,7 +72,7 @@ function Group({ row }: { row: ProjectRow }) {
   const word = rowWord(row, shown)
   const { shown: threads, more } = shownThreads(groupThreads(row, selection), selection)
   const lit = Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
-  const badge = badgeOf(row.lead, shown)
+  const badge = badgeOf(word)
   const failed = (error: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}`, error)
   return (
     <div className={`psb-col__group ${row.open ? 'is-open' : ''} ${row.idle && !row.pinned ? 'is-idle' : ''}`} data-project={row.id}>
@@ -133,17 +130,21 @@ function Foot({ outside }: { outside: readonly At[] }) {
   const agent = useSuperegoAgent()
   const settingsKeys = useShortcut('app.settings')
   const { shown, more } = shownThreads(outside, selection)
-  const lit = !settings.open && isSuperego(thread)
+  const lit = Boolean(selection) && isSuperego(thread)
   const open = () => void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch((error: unknown) => sayFailure(app.name, `Couldn’t open ${app.name}`, error))
   return (
     <div className="psb-col__foot">
-      {agent && (
-        <div className={`psb-col__group psb-col__superego ${lit ? 'is-open' : ''}`}>
+      {agent ? (
+        // With no threads of its own, a bare button, as ⚙ is; with some, a group as a project's.
+        <div className={`psb-col__group psb-col__superego ${shown.length ? '' : 'is-bare'} ${lit && shown.length ? 'is-open' : ''}`}>
           <Tooltip content={app.name} keys={superegoKeys}>
             <button type="button" className={`psb-col__project ${lit ? 'is-on' : ''}`} aria-label={app.name} onClick={open}><SuperegoMark className="psb-superego__mark" size={17} aria-hidden /></button>
           </Tooltip>
           <Threads threads={shown} more={more} />
         </div>
+      ) : shown.length > 0 && (
+        // Without the agent, its threads stay: a group of their buttons alone.
+        <div className="psb-col__group psb-col__outside" aria-label="Threads" role="group"><Threads threads={shown} more={more} /></div>
       )}
       <Notices />
       <Tooltip content="Settings" keys={settingsKeys}>

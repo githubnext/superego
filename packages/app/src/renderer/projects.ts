@@ -3,7 +3,7 @@
 // extension) and a thread's card walk: every machine's threads by project, newest first, each thread with those it
 // started under it. The sidebar's own rows are sidebar/model.ts's; ⌘⇧[ and ⌘⇧] step through its steps (`stepBeside`).
 import { useMemo } from 'react'
-import { rollup, unreadThreads, type Status, type ThreadInfo } from '@superego/protocol'
+import { rollup, unreadThreads, waitingThreads, type Status, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /**
@@ -39,12 +39,14 @@ type At = { machine: string; thread: string } | undefined
 const isAt = (at: At, machine: string, thread: string) => at?.machine === machine && at.thread === thread
 
 /**
- * Every unread thread in `projects` but the one shown (`selection`: it's being seen), the most pressing first, with
- * its project: what ⌘U lists and ⌘. goes through, by the one rule the app
- * icon's count and `<id> unread` use too (the protocol's `unreadThreads`).
+ * Every unread thread in `projects` but the one shown (`selection`: it's being seen), the most pressing first, by the
+ * one rule the app icon's count and `<id> unread` use too (the protocol's `unreadThreads`); then those that wait on
+ * the user otherwise, seen or not (a decision put to them, a stalled lane: `waitingThreads`), the latest first. Each
+ * with its project: what ⌘U lists and ⌘. goes through.
  */
 export function unreadList(projects: Project[], selection?: { machine: string; thread: string }) {
-  return unreadThreads(projects.flatMap((project) => project.threads.map((thread) => ({ machine: project.machine.id, project, thread }))), selection)
+  const all = projects.flatMap((project) => project.threads.map((thread) => ({ machine: project.machine.id, project, thread })))
+  return [...unreadThreads(all, selection), ...waitingThreads(all, selection)]
 }
 
 /** Every machine's threads, as projects: projects by their first thread, newest first, and the threads in each. */

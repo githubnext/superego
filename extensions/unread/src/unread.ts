@@ -1,7 +1,7 @@
 // Where ⌘. goes: the next thread in the unread list (the window's `unreadList`, the one rule), in the sidebar's order;
 // and what ⌘U's list of them shows and matches.
 import { score, unreadList, type MachineEntry, type Selection, type Project, type ThreadInfo } from '@superego/app/ui'
-import { statusRank } from '@superego/protocol'
+import { statusRank, waitingIn } from '@superego/protocol'
 import type { Scope } from './shared.ts'
 
 /**
@@ -38,11 +38,17 @@ export function shorten(message: string, max = 120): string {
 
 /**
  * The threads waiting on the user (a question, a permission, sign-in) or whose run failed and wasn't looked at since,
- * on these machines: the most pressing first, then the latest. A quiet thread's failure is its parent's to hear.
+ * on these machines: the most pressing first, then the latest. A quiet thread's failure is its parent's to hear. After
+ * them, those where something else waits on the user (a decision put to them, a stalled lane: `waitingIn`), the
+ * latest first.
  */
 export function needsYou(machines: readonly MachineEntry[], threads: Record<string, readonly ThreadInfo[] | undefined>): { machine: MachineEntry; thread: ThreadInfo }[] {
-  return machines.flatMap((machine) => (threads[machine.id] ?? [])
-    .filter((thread) => thread.status.state === 'blocked' || (thread.status.state === 'error' && !thread.quiet))
-    .map((thread) => ({ machine, thread })))
+  const all = machines.flatMap((machine) => (threads[machine.id] ?? []).map((thread) => ({ machine, thread })))
+  const asks = all
+    .filter(({ thread }) => thread.status.state === 'blocked' || (thread.status.state === 'error' && !thread.quiet))
     .sort((a, b) => statusRank(b.thread.status) - statusRank(a.thread.status) || b.thread.activeAt - a.thread.activeAt)
+  const waiting = all
+    .filter(({ thread }) => waitingIn(thread) > 0 && !thread.archived && !thread.hidden && !asks.some((at) => at.thread === thread))
+    .sort((a, b) => b.thread.activeAt - a.thread.activeAt)
+  return [...asks, ...waiting]
 }

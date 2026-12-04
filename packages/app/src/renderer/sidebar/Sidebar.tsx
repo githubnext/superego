@@ -393,7 +393,7 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
   if (word.tone === 'idle') return <span className="psb-row__ago">{ago(at)}</span>
   // A lead's own line says its lanes briefly: "2 lanes".
   const text = short ? word.text.replace(/ working$/, '') : word.text
-  return <span className={`psb-word psb-word--${word.tone}`}>{shape && <Glyph shape={shape} />}{text}</span>
+  return <span className={`psb-word psb-word--${word.tone}`}>{shape && <Glyph shape={shape} />}<span className="psb-word__text">{text}</span></span>
 }
 
 /**
@@ -442,7 +442,7 @@ function ProjectLines({ row: given, folds, folded, word, failed }: RowProps & { 
             </span>
             <span className="psb-row__line">
               {lines
-                ? <span className="psb-row__work">{row.running.length} machines</span>
+                ? <span className="psb-row__work psb-row__count">{row.running.length} machines</span>
                 : lead && <span className="psb-row__work">{lead.thread.title}</span>}
               {!lines && lead && <PinMark at={lead} />}
               <Said word={word} at={row.activeAt} />

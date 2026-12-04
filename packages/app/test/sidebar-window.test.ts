@@ -327,6 +327,46 @@ it("has no Superego row, and ⌘0 opens nothing, without its agent or while it's
   expect($('.psb-superego')).toBeNull()
 })
 
+it("keeps the threads outside any project without Superego's agent: a plain Threads heading folds them, and how many more", async () => {
+  agentOn = false
+  const strays = Array.from({ length: 30 }, (_, i) => stray(`stray ${i}`, i === 2 ? 'done' : 'idle'))
+  await mount(machine(PROJECTS, [...listed(), ...strays]), [agent])
+  expect($('.psb-superego')).toBeNull()
+  // Folded, the thread shown (Loose) still in sight, under its heading.
+  await ui!.until(() => footLinesShown().join() === 'Loose', 'the thread shown, folded')
+  const head = $('.psb-foot__head')!
+  expect(head.querySelector('.psb-foot__name')?.textContent).toBe('Threads')
+  expect(head.getAttribute('aria-expanded')).toBe('false')
+  expect(head.querySelector('.psb-foot__unread')?.textContent).toBe('1 unread')
+  // A click on it unfolds them, what fits and then how many more.
+  head.click()
+  await ui!.until(() => footLinesShown().length > 1, 'unfolded')
+  expect($('.psb-foot__head')!.getAttribute('aria-expanded')).toBe('true')
+  expect($('.psb-foot__more')?.textContent).toContain('All threads')
+  expect(Number($('.psb-foot__more')!.textContent!.split(' ')[0])).toBe(31 - footLinesShown().length)
+  // ← folds them.
+  $('.psb-foot__head')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await ui!.until(() => footLinesShown().join() === 'Loose', 'folded again')
+  // Collapsed, they're a group of their own, no Superego mark over them.
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean($('.psb-col__outside')), 'collapsed')
+  expect($('.psb-col__superego')).toBeNull()
+  expect($$('.psb-col__outside .psb-col__thread').length).toBe(5)
+  expect($('.psb-col__outside .psb-col__more')?.textContent).toBe('+26')
+})
+
+it("says nothing of Superego's threads on its row while it has none, and no heading without its agent", async () => {
+  await mount(machine(PROJECTS, listed().filter((th) => th.id !== 'loose')), [agent])
+  await ui!.until(() => Boolean($('.psb-superego')), "Superego's row")
+  expect($('.psb-superego .psb-row__line')).toBeNull()
+  expect($('.psb-superego .psb-caret')).toBeNull()
+  await ui!.unmount()
+  agentOn = false
+  await mount(machine(PROJECTS, listed().filter((th) => th.id !== 'loose')), [agent])
+  expect($('.psb-foot__head')).toBeNull()
+  expect($('.psb-settings')).not.toBeNull()
+})
+
 it("edits a project's name and icon, or its settings, from its row's right-click", async () => {
   const m = await mount()
   await ui!.until(() => Boolean(row('field')), 'the rows')

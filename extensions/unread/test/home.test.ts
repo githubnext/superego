@@ -27,6 +27,18 @@ it('lists the threads that need you, waiting ones first, then failed ones', () =
   expect(needsYou([local], { local: [threads[0]!] })).toEqual([])
 })
 
+it('lists after them the threads where something else waits on you, seen or not, the latest first', () => {
+  const local: MachineEntry = { id: 'local', label: 'local', state: 'connected' }
+  const waiting = [
+    ...threads,
+    testThread({ id: 'decision', title: 'decision', activeAt: 5, status: { state: 'idle' }, facts: { waiting: 1 } }),
+    testThread({ id: 'stalled', title: 'stalled', activeAt: 15, status: { state: 'working' }, facts: { waiting: 2 } }),
+    testThread({ id: 'asks-too', title: 'asks-too', activeAt: 45, status: { state: 'blocked', kind: 'question' }, facts: { waiting: 1 } }),
+    testThread({ id: 'gone', title: 'gone', activeAt: 25, status: { state: 'idle' }, facts: { waiting: 1 }, archived: true }),
+  ]
+  expect(needsYou([local], { local: waiting }).map(({ thread }) => thread.id)).toEqual(['asks-too', 'asks', 'allow', 'failed', 'stalled', 'decision'])
+})
+
 it('draws Needs you on Home, each row with what it waits on; nothing when none need you', async () => {
   ui = await mountUi({ extensions: [unread], machines: [fakeMachine({ threads })] })
   const drawn = await ui.render({ slot: 'home.section' })

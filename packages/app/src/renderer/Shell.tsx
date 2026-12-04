@@ -194,8 +194,9 @@ export function Shell() {
             <BaseUI.Drawer.Root open={drawer} onOpenChange={setDrawer} swipeDirection="left">
             {/* As iOS draws a navigation bar: the drawer's button at the leading edge, the title in the middle (a menu:
                 the thread's sheet), compose at the trailing edge, each button a circle of glass; no ground of its own,
-                what's under it scrolling up beneath, fading out (app.css). */}
-            <div className="app__mobilebar">
+                what's under it scrolling up beneath, fading out (app.css). Hidden while the drawer's open: it would sit
+                over the drawer's edge. */}
+            <div className={`app__mobilebar ${drawer ? 'is-covered' : ''}`}>
               <BaseUI.Drawer.Trigger render={<Button className="app__barbutton" aria-label="Projects" />}><ListIcon size={20} aria-hidden /></BaseUI.Drawer.Trigger>
               {thread && machine
                 ? (

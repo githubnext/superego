@@ -129,7 +129,7 @@ export function configFrom(name: string, fields: Fields, base: ServerConfig = {}
 }
 
 /** What the Superego agent is told of MCP servers, beside its tool. */
-export const egoSection = (app: Pick<AppConfig, 'id' | 'name'>) => `MCP servers are other people's tools for the agents in threads (Linear, GitHub, Sentry, a browser): a command a
+export const superegoAgentSection = (app: Pick<AppConfig, 'id' | 'name'>) => `MCP servers are other people's tools for the agents in threads (Linear, GitHub, Sentry, a browser): a command a
 machine runs or a URL it reaches, set up per machine in Settings → MCP servers. "Outside agents" (\`${app.id} mcp\`)
 are the other way round: agents outside ${app.name} using this machine.
 
@@ -235,5 +235,5 @@ export function setupPart({ app, data, dispatch, refuse }: {
       }
     },
   })
-  return defineExtension({ name: 'mcp-servers-ego', tools: [tool], sections: [section('mcp-servers-ego', () => egoSection(app))] })
+  return defineExtension({ name: 'mcp-servers-superego-agent', tools: [tool], sections: [section('mcp-servers-superego-agent', () => superegoAgentSection(app))] })
 }

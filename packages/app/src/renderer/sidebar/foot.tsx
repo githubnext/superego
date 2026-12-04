@@ -4,9 +4,10 @@
 // over it, the most recently active first, about 40% of the sidebar's height of them, then "N more · All threads"
 // (foot-model.ts); folded, the thread shown stays in sight if it's one of them. Unfolded or not is this window's, kept
 // across reloads. Each line is a thread's as under a project: its marks, its right-click (Pin, extensions' items,
-// Archive).
+// Archive). With the agent off (or on no machine the window reaches), its threads stay: a plain "Threads" heading
+// takes the row's place, its caret (or a click, ← and →) folding them as Superego's does.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { CaretRightIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, SuperegoMark } from '@superego/ui'
+import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, SuperegoMark } from '@superego/ui'
 import { useShortcut } from '../keys.ts'
 import { useLocalState } from '../local-state.ts'
 import { useApp, useRegistry } from '../registry.tsx'
@@ -76,12 +77,19 @@ export function Foot({ outside, onCommands }: { outside: readonly At[]; onComman
   // Lit as the rows are: none while Settings shows in the thread's place.
   const { selection: shown } = useLit()
   const lit = (at: At) => shown?.machine === at.machine && shown.thread === at.thread.id
+  const caret = (
+    <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${agent ? `${app.name}’s threads` : 'threads'}`}
+      onClick={(event) => { event.stopPropagation(); setOpen(!open) }}>
+      <CaretRightIcon size={10} weight="bold" aria-hidden />
+    </button>
+  )
+  const unreadWord = shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>
   return (
     <div className="psb-foot" ref={foot}>
       <div className="psb-foot__notices"><AuthNotice /><ServiceNotice /><BuildNotice /><UpdateNotice /><LayoutNotice /><RevokedUiNotice /></div>
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
       <section className={`psb-foot__superego ${open ? 'is-open' : 'is-folded'}`}>
-        {agent && lines.length > 0 && (
+        {lines.length > 0 && (
           <List className="psb-foot__threads">
             {lines.map((at) => (
               <ThreadMenu key={keyOf(at)} at={at} failed={failed}>
@@ -97,21 +105,26 @@ export function Foot({ outside, onCommands }: { outside: readonly At[]; onComman
           </List>
         )}
         <List className="psb-foot__rows">
-          {agent && (
-            <ListItem className={`psb-row psb-superego ${open ? '' : 'is-folded'}`} selected={!settings.open && isSuperego(thread)} onClick={openSuperego}
+          {agent ? (
+            <ListItem className={`psb-row psb-superego ${open ? '' : 'is-folded'}`} selected={Boolean(shown) && isSuperego(thread)} onClick={openSuperego}
               {...(count ? { 'aria-expanded': open } : {})} onKeyDown={foldKeys}
               title={superegoKeys ? `${app.name} (${superegoKeys})` : app.name} leading={<SuperegoMark className="psb-superego__mark" />}>
               <span className="psb-row__name"><span className="psb-row__title">{app.name}</span></span>
+              {count > 0 && caret}
               {count > 0 && (
-                <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${app.name}’s threads`}
-                  onClick={(event) => { event.stopPropagation(); setOpen(!open) }}>
-                  <CaretRightIcon size={10} weight="bold" aria-hidden />
-                </button>
+                <span className="psb-row__line">
+                  <span className="psb-row__work">{outsideWords(count)}</span>
+                  {unreadWord}
+                </span>
               )}
-              <span className="psb-row__line">
-                <span className="psb-row__work">{outsideWords(count)}</span>
-                {shape && <span className={`psb-word psb-foot__unread psb-foot__unread--${shape}`}><Glyph shape={shape} />{unread} unread</span>}
-              </span>
+            </ListItem>
+          ) : count > 0 && (
+            // Without the agent, its threads stay: a plain heading of them folds and unfolds them.
+            <ListItem className={`psb-foot__head ${open ? '' : 'is-folded'}`} aria-expanded={open} onKeyDown={foldKeys} onClick={() => setOpen(!open)}
+              leading={<ChatsIcon size={14} aria-hidden />}>
+              <span className="psb-foot__name">Threads</span>
+              {caret}
+              {unreadWord}
             </ListItem>
           )}
           <ListItem className="psb-settings app__settings" selected={settings.open} onClick={() => openSettings()} title={settingsKeys ? `Settings (${settingsKeys})` : 'Settings'}

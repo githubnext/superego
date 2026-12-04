@@ -100,26 +100,34 @@ export const ALL_THREADS_KEYS: Readonly<Record<string, AllThreadsKey>> = {
   'ctrl+p': { only: 'project' }, 'ctrl+t': { only: 'thread' }, 'ctrl+g': { only: 'pane' }, 'ctrl+a': 'all',
 }
 
-/** A kind All threads can list alone: its chip, and its key (`ALL_THREADS_KEYS`) where it has one. */
+/** A kind All threads can list alone: its chip, and its key (`ALL_THREADS_KEYS`, else ⌥ and its letter: `ALT_KEYS`). */
 export type Filter = { kind: Kind; label: string; keys?: string }
 const FILTERS: Filter[] = [{ kind: 'project', label: 'Projects' }, { kind: 'thread', label: 'Threads' }, { kind: 'pane', label: 'Panes' }]
 
-/** All threads' filters, each with its key where it's bound (`taken`, as `allThreadsKey`); its chip stays. */
+/**
+ * ⌥ and a filter's letter, by the key's place (⌥ changes what it types: π), as ⌥A is the archived threads': each filter
+ * has a key that works, even where the window's shortcuts take its ⌃ one (off macOS, Ctrl+P and Ctrl+T).
+ */
+const ALT_KEYS: Readonly<Record<string, AllThreadsKey>> = { KeyP: { only: 'project' }, KeyT: { only: 'thread' }, KeyG: { only: 'pane' }, KeyA: 'archived' }
+
+/** All threads' filters, each with the key that works for it here: its ⌃ one where it's bound (`taken`, as `allThreadsKey`), else ⌥ and its letter. */
 export function allThreadsFilters(taken: ReadonlySet<string>): Filter[] {
   const bound = [...fieldKeys(ALL_THREADS_KEYS, taken)]
+  const its = (kind: Kind) => ([, does]: [string, AllThreadsKey]) => typeof does === 'object' && 'only' in does && does.only === kind
   return FILTERS.map((filter) => {
-    const keys = bound.find(([, does]) => typeof does === 'object' && 'only' in does && does.only === filter.kind)?.[0]
-    return keys ? { ...filter, keys } : filter
+    const keys = bound.find(its(filter.kind))?.[0] ?? `alt+${Object.entries(ALT_KEYS).find(its(filter.kind))![0].slice(3).toLowerCase()}`
+    return { ...filter, keys }
   })
 }
 
 /**
  * What a key in All threads' field does beyond ↑↓, page up and down: one of its own (`ALL_THREADS_KEYS`), unless the
- * window's shortcuts claim it (`taken`, `claimed`: mod wins), or ⌥A, the archived threads too.
+ * window's shortcuts claim it (`taken`, `claimed`: mod wins), or ⌥ and a filter's letter (`ALT_KEYS`; ⌥A, the archived
+ * threads too).
  */
 export function allThreadsKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, taken: ReadonlySet<string>): AllThreadsKey | undefined {
   // By the key's place: ⌥ changes what it types (å).
-  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'KeyA') return 'archived'
+  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) return ALT_KEYS[event.code]
   const pressed = shortcutOf(event)
   return pressed ? fieldKeys(ALL_THREADS_KEYS, taken).get(pressed) : undefined
 }

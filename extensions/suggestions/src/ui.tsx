@@ -26,7 +26,7 @@ export default defineUiExtension({
     superego.appSettings({
       id: 'suggestions', title: 'Prompt suggestions',
       settings: [{
-        key: OTHER_MACHINES, title: "Use other machines' leads for openers", default: false, type: 'boolean',
+        key: OTHER_MACHINES, title: "Use other machines' conversations for openers", default: false, type: 'boolean',
         description: "An empty conversation's openers are asked of its machine's Quick model. On: what the project's conversations on your other machines last said goes with the ask too.",
       }],
     })

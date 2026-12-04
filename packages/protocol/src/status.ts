@@ -1,5 +1,5 @@
 // Agent status uses the OSC 7501 Program Status vocabulary, so Superego threads, Claude Code, Codex and pi all read alike.
-import type { ThreadInfo } from './methods.ts'
+import { WAITING_FACT, type ThreadInfo } from './methods.ts'
 
 /** What a thread is doing: nothing, running, finished a run, waiting on the user, or failed. */
 export type StatusState = 'idle' | 'working' | 'done' | 'blocked' | 'error'
@@ -78,6 +78,26 @@ export function unreadThreads<T extends { machine: string; thread: ThreadInfo }>
   return [...threads]
     .filter(({ machine, thread }) => unread(thread) && !(shown?.machine === machine && shown.thread === thread.id))
     .sort((a, b) => PRIORITY[b.thread.status.state] - PRIORITY[a.thread.status.state] || b.thread.activeAt - a.thread.activeAt)
+}
+
+/**
+ * How many things wait on the user in a thread besides its own status (`facts.waiting`, the core's sum of what
+ * extensions count: a decision put to them, a stalled or failed lane); 0 for none, or for what isn't a count. A thread
+ * that waits on you this way needs you, seen or not, until it's dealt with: a row's word, ⌘U and ⌘. after the unread.
+ */
+export function waitingIn(thread: Pick<ThreadInfo, 'facts'>): number {
+  const count = thread.facts?.[WAITING_FACT]
+  return typeof count === 'number' && Number.isFinite(count) && count > 0 ? count : 0
+}
+
+/**
+ * Every thread that waits on the user (`waitingIn`) and isn't unread (those are `unreadThreads`'), nor the one shown,
+ * nor archived or hidden: the most recently active first. ⌘U, ⌘. and Home's Needs you list them after the unread.
+ */
+export function waitingThreads<T extends { machine: string; thread: ThreadInfo }>(threads: Iterable<T>, shown?: { machine: string; thread: string }): T[] {
+  return [...threads]
+    .filter(({ machine, thread }) => waitingIn(thread) > 0 && !unread(thread) && !thread.archived && !thread.hidden && !(shown?.machine === machine && shown.thread === thread.id))
+    .sort((a, b) => b.thread.activeAt - a.thread.activeAt)
 }
 
 /** How pressing a status is, the higher the more. Waiting for sign-in ranks just above idle: the machine's notice speaks for it. */

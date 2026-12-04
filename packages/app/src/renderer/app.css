@@ -904,6 +904,9 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .app { --mobilebar: calc(env(safe-area-inset-top) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
 .app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: env(safe-area-inset-top) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); }
+.app__mobilebar > * { transition: opacity .2s; }
+/* While the drawer's open, its buttons out of the way: they'd sit over the drawer's edge. */
+.app__mobilebar.is-covered > * { opacity: 0; pointer-events: none; }
 .app__mobilebar::before {
   content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: calc(100% + var(--phone-strip)); pointer-events: none;
   background: var(--superego-bg);
@@ -1536,7 +1539,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .navigator__row--project .palette__title { font-weight: 600; }
 .navigator__row--pane .palette__title, .navigator__row.is-archived .palette__title { color: var(--superego-muted); }
 .navigator__row.is-archived .palette__glyph { color: var(--superego-faint); }
-.navigator__row.is-current .palette__title::after { content: ' ·'; color: var(--superego-accent); }
+.navigator__row.is-current .palette__title::after { content: ''; display: inline-block; width: 4px; height: 4px; margin: 0 0 0 6px; border-radius: 50%; background: var(--superego-accent); vertical-align: middle; }
 .navigator__row .palette__detail { margin-left: auto; color: var(--superego-faint); }
 .all-threads__where { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; vertical-align: middle; }
 .all-threads__where > svg { flex: none; }
@@ -1551,6 +1554,16 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .superego-dialog--sheet.all-threads .navigator__foot { padding-bottom: calc(env(safe-area-inset-bottom) + 6px); }
 .superego-dialog--sheet.all-threads .navigator__hint { visibility: hidden; }
 :root[data-finger] .superego-dialog--sheet.all-threads .navigator__chip kbd { display: none; }
+/* Its rows on a phone, two lines each (as r2-phone-all): the title, and where it lives under it, the time on the
+   title's line. */
+.superego-dialog--sheet.all-threads .palette__list li.navigator__row:has(> .palette__detail) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; row-gap: 1px; align-items: center;
+  height: auto; min-height: 44px; padding-block: 6px;
+}
+.superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .palette__glyph { grid-area: 1 / 1; }
+.superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .palette__title { grid-area: 1 / 2; }
+.superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .palette__detail { grid-area: 2 / 2; max-width: none; margin: 0; justify-self: start; font-size: var(--superego-text-xs); }
+.superego-dialog--sheet.all-threads .navigator__row:has(> .palette__detail) .all-threads__ago { grid-area: 1 / 3; }
 /* Its foot: a chip per filter, lit while on, each with its key. */
 .navigator__foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--superego-border); font-size: var(--superego-text-xs); }
 .navigator__hint { flex: 1; padding: 0 6px; color: var(--superego-faint); text-align: right; }

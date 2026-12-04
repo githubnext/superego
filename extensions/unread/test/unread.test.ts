@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { groupProjects, type MachineEntry } from '@superego/app/ui'
+import { groupProjects, unreadList, type MachineEntry } from '@superego/app/ui'
 import type { Status, ThreadInfo } from '@superego/protocol'
 import { nextUnread } from '../src/unread.ts'
 
@@ -25,4 +25,15 @@ it('stays in the project shown when asked to, and finds nothing when only the th
   expect(nextUnread(projects, at('local', 'b2'), 'project')).toEqual(at('local', 'b1'))
   expect(nextUnread(projects, at('local', 'a2'), 'project')).toEqual(at('local', 'a1'))
   expect(nextUnread(projects, at('local', 'a1'), 'project')).toBeUndefined()
+})
+
+it('goes on to the threads where something else waits on you, seen or not, after the unread', () => {
+  const waiting = groupProjects([machine('local')], {
+    local: [thread('u', '/a', 50, 'done'), { ...thread('w', '/a', 40, 'idle'), facts: { waiting: 1 } }, thread('i', '/a', 30, 'idle')],
+  })
+  expect(unreadList(waiting).map(({ thread }) => thread.id)).toEqual(['u', 'w'])
+  expect(nextUnread(waiting, at('local', 'u'), 'all')).toEqual(at('local', 'w'))
+  expect(nextUnread(waiting, at('local', 'w'), 'all')).toEqual(at('local', 'u'))
+  // The one shown left out, as an unread one is.
+  expect(unreadList(waiting, at('local', 'w')).map(({ thread }) => thread.id)).toEqual(['u'])
 })

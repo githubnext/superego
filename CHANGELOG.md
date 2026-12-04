@@ -18,8 +18,11 @@
 - Right-click a project for New thread, its conversation on each of its machines, Pin project, Focus on project, Edit project… and Project settings….
 - A project's row says what it's doing, and "needs you" whenever something waits on you in it: a question, a decision, a stalled or failed lane. Point at a thread for its card.
 - Superego's row opens its conversation and Home. Its caret unfolds your threads outside any project, the most recent first, then "N more · All threads". Notices, such as an update ready, sit above it.
+- With the Superego agent off, your threads outside any project stay at the sidebar's foot under a plain Threads heading.
 - **All threads** (⌘L, or ⌕ in the sidebar): every thread in one list, newest first under the day, each saying where it lives. Type to search titles, projects and folders, ⌥A to add the archived, ⌘⏎ to open one beside the thread you're in. It replaces the sidebar's Archived list.
-- **Collapse the sidebar** with ⌘/ or its button to a column: a group per project, a button per thread showing its status. Drag its edge past the column to hide it. A window too narrow for the open sidebar collapses it by itself.
+- In All threads, ⌥P, ⌥T and ⌥G show only projects, threads or panes, wherever ⌃P, ⌃T and ⌃G are taken by the window (off macOS).
+- ⌘U, ⌘. and Home's Needs you include threads where a decision or a stalled lane waits on you, after the unread ones.
+- **Collapse the sidebar** with ⌘/ or its button to a column: a group per project, a button per thread showing its status. A project's icon has a dot when its row says it needs you or has something unread. Drag its edge past the column to hide it. A window too narrow for the open sidebar collapses it by itself.
 - ⌘⇧[ and ⌘⇧] go through the threads as the sidebar lists them, skipping what's folded. ⌃T puts the keyboard on the sidebar's selected row.
 - On a phone, the drawer is the desktop sidebar, a little bigger, with the thread peeking out beside it. Swipe a thread's line to pin it, archive it or see more. All threads is a full-height sheet.
 - Maximize is remembered per thread: come back to a thread you left maximized and it still is.

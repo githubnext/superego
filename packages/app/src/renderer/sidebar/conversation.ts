@@ -1,7 +1,7 @@
 // A project's conversation, as the window reads it: the thread each machine names as the project's own
 // (`Project.conversations`, by machine daemon id), which its row opens, titled with the project's name (the title bar
 // too); and the profile an empty one starts on (`Project.conversationProfile`, as the machine works it out). What waits
-// on the user there besides its status is its `facts.waiting` (model.ts's `waitingIn`).
+// on the user there besides its status is its `facts.waiting` (protocol's `waitingIn`).
 import type { Project } from '@superego/protocol'
 
 /** The project's conversation on the machine whose daemon is `daemon`, by its thread's id; none yet. */

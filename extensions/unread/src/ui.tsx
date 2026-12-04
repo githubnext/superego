@@ -1,10 +1,12 @@
 // unread, UI half: what agents have for you that you haven't seen (a result, a failure, a question). ⌘U lists them, the
 // most pressing first, each saying what it wants in a word (Question, Permission, Failed, Done), to type a few letters of one and go there (after Fut's); with none, it says so and lists
-// nothing. ⌘. goes to the next one, in every project or the one you're in. On Home (Superego's page), Needs you: the
-// threads waiting on you (a question, a permission, sign-in) or whose run failed, to go straight to. The counts are the
-// sidebar's: each row's word, and the Superego row's.
+// nothing. ⌘. goes to the next one, in every project or the one you're in. Both count, after the unread, the threads
+// where something else waits on you, seen or not (`facts.waiting`: a decision put to you, a stalled lane), said
+// "Needs you". On Home (Superego's page), Needs you: the threads waiting on you (a question, a permission, sign-in) or
+// whose run failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego row's.
 import { useEffect } from 'react'
 import { defineAction, defineUiExtension, HomeRow, HomeSection, Picker, unreadList, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store } from '@superego/app/ui'
+import { unread, waitingIn, type ThreadInfo } from '@superego/protocol'
 import { HandIcon, StatusGlyph, StatusWord } from '@superego/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
 import { filterUnread, needsYou, nextUnread, shorten, type Unread } from './unread.ts'
@@ -81,9 +83,16 @@ function UnreadList({ onClose }: { onClose(): void }) {
             {thread.status.msg && <span className="unread-list__msg">{shorten(thread.status.msg)}</span>}
           </>
         ),
-        detail: <StatusWord status={thread.status} />,
+        detail: <Said thread={thread} />,
       })} />
   )
+}
+
+/** A thread's word: its status's, or, where it's seen but something else waits on you in it, "Needs you". */
+function Said({ thread }: { thread: ThreadInfo }) {
+  return unread(thread) || thread.status.state === 'blocked' || thread.status.state === 'error' || !waitingIn(thread)
+    ? <StatusWord status={thread.status} />
+    : <span className="superego-status-word unread-waiting">Needs you</span>
 }
 
 /** How many Needs you lists before "and N more" (⌘U lists them all). */
@@ -101,7 +110,7 @@ function NeedsYou({ machines }: SlotProps['home.section']) {
       {list.slice(0, NEEDS_YOU_SHOWN).map(({ machine, thread }) => (
         <HomeRow key={`${machine.id}/${thread.id}`} glyph={<StatusGlyph status={thread.status} />} title={thread.title}
           detail={thread.status.msg ? shorten(thread.status.msg) : several ? `${thread.project.name} · ${machine.label}` : thread.project.name}
-          meta={<StatusWord status={thread.status} />} onClick={() => select({ machine: machine.id, thread: thread.id })} />
+          meta={<Said thread={thread} />} onClick={() => select({ machine: machine.id, thread: thread.id })} />
       ))}
       {list.length > NEEDS_YOU_SHOWN && (
         <HomeRow title={`and ${list.length - NEEDS_YOU_SHOWN} more`} onClick={() => shown.set('open')} />

@@ -8,6 +8,8 @@
 .unread-list__where { flex: 0 10 auto; }
 .unread-list .palette__detail { font-size: var(--superego-text-xs); }
 .unread-list .palette__glyph { font-size: 13px; height: 20px; }
+/* A thread seen, where something else waits on you (a decision, a stalled lane): "Needs you", as a question's word. */
+.unread-waiting { color: var(--superego-status-blocked-text); }
 
 /* ⌘U with nothing unread: said for a moment where the list would be. */
 .unread-none {

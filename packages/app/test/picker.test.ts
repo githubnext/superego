@@ -84,7 +84,7 @@ describe('All threads keys', () => {
     expect(['j', 'k', 'd', 'u'].map((k) => press(k, { ctrlKey: true }, ['mod+k', 'mod+u']))).toEqual([{ by: 1 }, { by: -1 }, { by: 10 }, { by: -10 }])
     expect(press('j')).toBeUndefined()
   })
-  it('lets the window\'s mod shortcuts have their keys off macOS, the chips there without them', () => {
+  it('lets the window\'s mod shortcuts have their keys off macOS, the chips there showing ⌥ and the letter instead', () => {
     vi.stubGlobal('navigator', { platform: 'Linux x86_64' })
     expect(press('p', { ctrlKey: true }, ['mod+p'])).toBeUndefined()
     expect(press('g', { ctrlKey: true }, ['mod+p'])).toEqual({ only: 'pane' })
@@ -92,7 +92,11 @@ describe('All threads keys', () => {
     expect(press('u', { ctrlKey: true }, ['mod+u'])).toBeUndefined()
     expect(press('j', { ctrlKey: true }, ['mod+k'])).toEqual({ by: 1 })
     expect(press('j', { ctrlKey: true }, ['mod+j'])).toBeUndefined()
-    expect(navigatorFilters(new Set(['mod+p', 'mod+t'])).map((f) => [f.label, f.keys])).toEqual([['Projects', undefined], ['Threads', undefined], ['Panes', 'mod+g']])
+    expect(navigatorFilters(new Set(['mod+p', 'mod+t'])).map((f) => [f.label, f.keys])).toEqual([['Projects', 'alt+p'], ['Threads', 'alt+t'], ['Panes', 'mod+g']])
+    expect(press('π', { code: 'KeyP', altKey: true }, ['mod+p'])).toEqual({ only: 'project' })
+    expect(press('t', { code: 'KeyT', altKey: true }, ['mod+t'])).toEqual({ only: 'thread' })
+    expect(press('g', { code: 'KeyG', altKey: true })).toEqual({ only: 'pane' })
+    expect(press('x', { code: 'KeyX', altKey: true })).toBeUndefined()
     vi.stubGlobal('navigator', { platform: 'MacIntel' })
     expect(press('p', { ctrlKey: true }, ['mod+p'])).toEqual({ only: 'project' })
     expect(navigatorFilters(new Set(['mod+p'])).map((f) => f.keys)).toEqual(['ctrl+p', 'ctrl+t', 'ctrl+g'])

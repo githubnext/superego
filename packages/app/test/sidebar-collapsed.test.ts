@@ -125,3 +125,26 @@ it('goes to the next and previous project in the sidebar’s order, each at its 
   await ui!.dispatch('project.previous')
   await ui!.until(() => $('.app__main')?.textContent?.includes('Field notes') === true, 'around to Field notes, its empty conversation')
 })
+
+it("dots a project's icon as its row's word says: needs you (anything waiting on you, seen or not), or unread", async () => {
+  const m = await mount()
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean(group('site')), 'collapsed')
+  const badge = (id: string) => group(id)!.querySelector('.psb-col__badge')?.className.replace('psb-col__badge ', '')
+  // Site: a lane asks, unseen. Tuna: its conversation's done, unseen.
+  expect(badge('site')).toBe('psb-col__badge--blocked')
+  expect(badge('tuna')).toBe('psb-col__badge--done')
+  expect(badge('field')).toBeUndefined()
+  // Tuna's conversation seen, but a decision waits on you in it: it needs you.
+  m.setThreads(threads().map((th) => th.id === 'tuna-lead' ? { ...th, status: { state: 'idle' }, facts: { waiting: 1 } } : th))
+  await ui!.until(() => badge('tuna') === 'psb-col__badge--blocked', 'Tuna needs you')
+})
+
+it("draws Superego's mark bare while it has no threads of its own", async () => {
+  const m = await mount()
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean($('.psb-col__superego')), 'collapsed')
+  expect($('.psb-col__superego')!.classList.contains('is-bare')).toBe(false)
+  m.setThreads(threads().filter((th) => th.id !== 'loose'))
+  await ui!.until(() => $('.psb-col__superego')!.classList.contains('is-bare'), 'bare')
+})

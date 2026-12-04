@@ -7,7 +7,7 @@
 // offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and what waits on the
 // user in its threads (`facts.waiting`), else what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in
 // test/sidebar-model.test.ts).
-import { rollup, statusShape, unreadThreads, WAITING_FACT, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
+import { rollup, statusShape, unreadThreads, waitingIn, type Project, type StatusShape, type ThreadInfo } from '@superego/protocol'
 import { conversationOn } from './conversation.ts'
 
 /**
@@ -442,15 +442,6 @@ export type Tone = 'blocked' | 'working' | 'done' | 'idle' | 'none'
 export type Word = { tone: Tone; text: string }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
-
-/**
- * How many things wait on the user in a thread besides its own status (`facts.waiting`, the core's sum of what
- * extensions count: a decision put to them, a stalled or failed lane); 0 for none, or for what isn't a count.
- */
-export function waitingIn(thread: Pick<ThreadInfo, 'facts'>): number {
-  const count = thread.facts?.[WAITING_FACT]
-  return typeof count === 'number' && Number.isFinite(count) && count > 0 ? count : 0
-}
 
 /**
  * What a row says, by the one rule for unread (protocol's `unreadThreads`) over the project's threads (`threads`: its

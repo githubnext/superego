@@ -10,6 +10,11 @@
 .psb-col__group.is-open { background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
 .psb-col__group.is-idle { background: none; box-shadow: none; opacity: var(--psb-idle, .5); transition: opacity .12s; }
 .psb-col__group.is-idle:is(:hover, :focus-within) { opacity: 1; }
+/* Superego with no threads of its own: its mark a bare button, as ⚙ is, raised while its conversation shows. */
+.psb-col__group.is-bare { padding: 0; background: none; box-shadow: none; }
+.psb-col__group.is-bare .psb-col__project.is-on { background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
+/* Without Superego's agent, its threads alone: a group with no icon over them. */
+.psb-col__outside { padding-top: 3px; }
 /* Its icon: a button 34 by 30, the project's icon 18 across; a dot at its corner while its conversation asks or has news. */
 .psb-col__project { position: relative; display: grid; place-items: center; width: 34px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--superego-muted); cursor: default; }
 .psb-col__project:hover { background: var(--superego-hover); }
