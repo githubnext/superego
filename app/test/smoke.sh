@@ -25,7 +25,8 @@ OAUTH=$!
 beside() { wait "$2" && cat "$BESIDE/$1" || { echo "$1 failed:"; cat "$BESIDE/$1"; return 1; }; }
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_MODEL=faux SUPEREGO_HEADLESS=1
-# Threads start in the home folder (made a project as the smoke starts: the sidebar lists a project's threads).
+# Threads start in the home folder (made a project as the smoke starts: the sidebar lists a project's threads); those
+# outside any project, Superego's at the sidebar's foot, start in a folder of their own (smoke/outside.mjs).
 export SUPEREGO_CWD="$SUPEREGO_HOME"
 # A recorded agent that asks the user something, then uses the answer: offered as the model "replay/replay".
 export SUPEREGO_REPLAY="$SUPEREGO_HOME/ask.jsonl" SUPEREGO_REPLAY_SPEED=0

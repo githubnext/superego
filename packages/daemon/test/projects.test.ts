@@ -415,21 +415,21 @@ it("names a project's conversation on this machine: a top-level thread on its co
   const me = (await readFile(join(home, 'machine-id'), 'utf8')).trim()
   const named = async () => (await run<Project>(peer, 'project.get', { id: made.id })).conversations?.[me]
   // Outside the project: nothing.
-  await peer.call('thread.start', { cwd: dir })
+  await peer.call('thread.start', { cwd: dir, conversation: true })
   expect(await named()).toBeUndefined()
-  // Its first at its top level, on its conversation profile (none here): it.
-  const first = await peer.call<ThreadInfo>('thread.start', { cwd: join(repo, 'src') })
+  // Its first at its top level, on its conversation profile (none here), started as its conversation: it.
+  const first = await peer.call<ThreadInfo>('thread.start', { cwd: join(repo, 'src'), conversation: true })
   expect(await named()).toBe(first.id)
   // Not another while that one's there, nor a thread it started, nor one on another profile.
-  await peer.call('thread.start', { cwd: repo })
-  await peer.call('thread.start', { cwd: repo, parent: first.id })
+  await peer.call('thread.start', { cwd: repo, conversation: true })
+  await peer.call('thread.start', { cwd: repo, parent: first.id, conversation: true })
   mine('other')
-  const other = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'other' })
+  const other = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'other', conversation: true })
   expect(other.profile?.name).toBe('other')
   expect(await named()).toBe(first.id)
-  // Archived, the next one started is it; it travels with the project (`project.records`), when it changed with it.
+  // Archived, the next one started as it is it; it travels with the project (`project.records`), when it changed with it.
   await peer.call('thread.archive', { thread: first.id })
-  const next = await peer.call<ThreadInfo>('thread.start', { cwd: repo })
+  const next = await peer.call<ThreadInfo>('thread.start', { cwd: repo, conversation: true })
   expect(await named()).toBe(next.id)
   const [record] = await run<{ machineSettings: Record<string, { conversation?: string }> }[]>(peer, 'project.records')
   expect(record!.machineSettings[me]).toMatchObject({ settings: {}, conversation: next.id })
@@ -442,7 +442,7 @@ it("names a project's conversation on this machine: a top-level thread on its co
   await close()
 })
 
-it("names as the conversation only a thread the user starts, or one on a profile picked for conversations as it runs", async () => {
+it("names as the conversation only the window's empty conversation as it starts, or one on a profile picked for conversations as it runs", async () => {
   let api: DaemonApi | undefined
   const grab = defineDaemonExtension({ name: 'grab', version: '1.0.0', api: '^5.74', setup(superego) { api = superego } })
   const { peer, close } = await open([grab])
@@ -453,8 +453,17 @@ it("names as the conversation only a thread the user starts, or one on a profile
   const scheduled = await api!.threads.start({ cwd: repo, prompt: 'Nightly check' })
   await until(async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === scheduled.id)?.status.state !== 'working')
   expect(await named()).toBeUndefined()
-  // The user's: it.
-  const users = await peer.call<ThreadInfo>('thread.start', { cwd: repo })
+  // Asking to be it doesn't make an extension's thread it, nor the command line's.
+  await api!.threads.start({ cwd: repo, conversation: true } as never)
+  await peer.call('action.run', { id: 'thread.start', params: { cwd: repo, conversation: true }, exposure: 'cli' })
+  expect(await named()).toBeUndefined()
+  // The user's from a window (⌘N, New thread… on the project's row), on the project's default: not as it starts, nor
+  // as it runs.
+  const plain = await peer.call<ThreadInfo>('thread.start', { cwd: repo, prompt: 'Look around' })
+  await until(async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === plain.id)?.status.state !== 'working')
+  expect(await named()).toBeUndefined()
+  // The project's empty conversation, started: it.
+  const users = await peer.call<ThreadInfo>('thread.start', { cwd: repo, conversation: true })
   expect(await named()).toBe(users.id)
   // Archived, the extension's thread running again doesn't take it over: the project's default is no pick.
   await peer.call('thread.archive', { thread: users.id })
@@ -464,7 +473,7 @@ it("names as the conversation only a thread the user starts, or one on a profile
   // On a profile picked for conversations (Lead, here): an extension's thread started while one's named isn't it, but
   // runs to be once that one's archived.
   mine('lead')
-  const lead = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'lead' })
+  const lead = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'lead', conversation: true })
   expect(await named()).toBe(lead.id)
   const other = await api!.threads.start({ cwd: repo, profile: 'lead' })
   expect(await named()).toBe(lead.id)

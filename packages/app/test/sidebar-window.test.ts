@@ -44,7 +44,7 @@ const listed = (): ThreadInfo[] => [
   inside('lane-b', 'site', { parent: 'site-lead', status: { state: 'working' } }),
   // Earlier 1 the last active, Earlier 5 the last started.
   ...[1, 2, 3, 4, 5].map((n) => inside(`Earlier ${n}`, 'site', { activeAt: now - n * 60_000, createdAt: now - (16 - n) * 60_000 })),
-  inside('tuna-lead', 'tuna', { title: 'Combo mode', profile: lead, status: { state: 'done' } }),
+  inside('tuna-lead', 'tuna', { title: 'Combo mode', profile: lead, status: { state: 'done' }, panes: [{ id: 'b1', kind: 'board' }] }),
   testThread({ id: 'loose', title: 'Loose', cwd: '/scratch', project: { root: '/scratch', name: 'scratch' }, profile: null }),
 ]
 const machine = (projects: Project[], threadList = listed()) => fakeMachine({
@@ -79,8 +79,16 @@ const agent = defineUiExtension({
     superego.action(defineAction({ id: 'superego-agent.open', title: 'Open Superego', keys: 'mod+0', when: () => agentOn, run: (_params, c) => c.select({ machine: 'local', thread: 'agent' }) }))
   },
 })
+/** A board opened beside a project's conversation as its row opens it (`conversation`, as Lead's), and notes that aren't. */
+const board = defineUiExtension({
+  name: 'board', version: '0.0.0', api: '^5.75',
+  setup(superego) {
+    superego.pane('board', { title: 'Board', component: () => null, conversation: true })
+    superego.pane('notes', { title: 'Notes', component: () => null })
+  },
+})
 beforeEach(() => { agentOn = true; picked = undefined })
-const mount = async (m = machine(PROJECTS), extensions: NonNullable<Parameters<typeof mountUi>[0]>['extensions'] = [agent]) => {
+const mount = async (m = machine(PROJECTS), extensions: NonNullable<Parameters<typeof mountUi>[0]>['extensions'] = [agent, board]) => {
   ui = await mountUi({ window: true, extensions, machines: [m], select: { thread: 'loose' } })
   await ui.until(() => shownSidebar() === LIST, 'the sidebar')
   return m
@@ -128,7 +136,7 @@ it("opens a project's lead with the board beside, its other threads under it; an
   expect($('.app__titlebar .titlebar__project')).toBeNull()
   expect($('.app__titlebar .thread__profile')).toBeNull()
   await ui!.until(() => m.calls.some((c) => c.method === 'action.run' && c.params.id === 'pane.open'), 'the board opened')
-  expect(m.calls.find((c) => c.params?.id === 'pane.open')?.params.params).toEqual({ thread: 'site-lead', kind: 'lead-board' })
+  expect(m.calls.filter((c) => c.params?.id === 'pane.open').map((c) => c.params.params)).toEqual([{ thread: 'site-lead', kind: 'board' }])
   // Every one of its other threads, newest started first, however recently each was active.
   expect(others().filter((o) => o.startsWith('Earlier'))).toEqual(['Earlier 5', 'Earlier 4', 'Earlier 3', 'Earlier 2', 'Earlier 1'])
   $$('.psb-other').find((el) => el.textContent?.includes('Earlier 2'))!.click()
@@ -137,6 +145,12 @@ it("opens a project's lead with the board beside, its other threads under it; an
   expect($('.app__titlebar .titlebar__project')?.textContent).toBe('site')
   expect($('.app__titlebar .thread__title')?.textContent).toBe('Earlier 2')
   expect($('.app__titlebar .titlebar__icon')).toBeNull()
+
+  // One with its board open already: not opened again.
+  row('tuna')!.click()
+  await ui!.until(() => title().includes('Combo mode'), "Tuna's conversation shown")
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(m.calls.filter((c) => c.params?.id === 'pane.open')).toHaveLength(1)
 
   // No lead here: its lead conversation, empty, and nothing started until its first message.
   row('field')!.click()
@@ -148,7 +162,7 @@ it("opens a project's lead with the board beside, its other threads under it; an
   await ui!.type('.thread-draft textarea', 'Index the notes')
   await ui!.key('enter')
   await ui!.until(() => m.calls.some((c) => c.params?.id === 'thread.start'), 'its thread started')
-  expect(m.calls.find((c) => c.params?.id === 'thread.start')?.params.params).toEqual({ cwd: '/dev/field', profile: 'lead', title: 'Field notes', prompt: 'Index the notes' })
+  expect(m.calls.find((c) => c.params?.id === 'thread.start')?.params.params).toEqual({ cwd: '/dev/field', profile: 'lead', title: 'Field notes', prompt: 'Index the notes', conversation: true })
   // Starting until it's listed (this machine never lists it), never an empty main area.
   await ui!.until(() => $('.thread-draft__starting')?.textContent === 'Starting…', 'starting')
 })

@@ -745,7 +745,7 @@ export type DaemonApi = {
      * thread has no profile, and takes no messages while the extension that made it is off, or goes without it. Find
      * it again by its `owner` in `list({ hidden: true })`: its facts aren't there while the extension is off.
      */
-    start(params: NewThread & { hidden?: boolean }): Promise<ThreadInfo>
+    start(params: Omit<NewThread, 'conversation'> & { hidden?: boolean }): Promise<ThreadInfo>
     /**
      * Send a thread a message, as a user would; when it's working, `whenBusy` says how (default: after this run).
      * `exposure`: whom for, when an action of this extension's sends it on a client's behalf (its context's `exposure`).

@@ -425,9 +425,11 @@ PROJECTS)` (`ProjectInfo[]`: `id`, `name`, `icon?`, `paths`, `settings`, …), o
 
 ## Drafts
 
-(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, model?, thinking?, title?, options?, heading?, note? })`
+(API ^5.54) A thread not started yet: `useShell().draftThread({ machine, cwd?, profile?, model?, thinking?, title?, options?, heading?, note?, conversation? })`
 (`thread.draft`; `model`, `thinking` ^5.57, `options` ^5.59) shows an empty conversation in the main area. Its first
 message starts it (`title` its title), shown in its place once listed; what's typed, attached and picked (profile,
 model, thinking, beside Attach, from the draft's own) is kept with it till then. Its screen says `heading` (else
 `title`; "on <machine>" off this computer) and `note` (API ^5.55), unless picked to run as another profile: then it's
 headed with its title. `useSelection().draft` is the draft shown. Under it, `draft.below` ([ui.md](ui.md#slots)).
+`conversation: true` (API ^5.75): the project's empty conversation, as its row opens it: the thread it starts becomes
+the project's conversation on that machine (no other start does).

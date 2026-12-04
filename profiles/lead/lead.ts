@@ -21,7 +21,7 @@ import {
 } from './shared.ts'
 import { intentOf } from './intent.ts'
 import { planOf, storedPlan, type PlanArgs } from './graph.ts'
-import { landingOf, lander, landTool, type LaneAt, type Mirrored } from './land.ts'
+import { clearStaleScratch, landingOf, lander, landTool, scratchIn, type LaneAt, type Mirrored } from './land.ts'
 import { proofOf, type EntryLike } from './proof.ts'
 import {
   isRemoteKey, landingFooter, laneMachine, machineError, machineNamed, mayRunOn, named, onMain, remoteKey, git, type Remote,
@@ -410,7 +410,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const allowedOn = () => superego.settings.get<string | null>(SETTINGS.machines)
       /** A message to a lane there from its lead, signed in words: a link would name a thread of that machine. */
       async function sendToRemote(leadThread: ThreadInfo, link: string, thread: string, body: string) {
-        const text = `From your lead, "${leadThread.title}" (thread ${leadThread.id} on ${superego.machine.name}):\n\n${body.trim()}`
+        const text = `From the thread that started you, "${leadThread.title}" (thread ${leadThread.id} on ${superego.machine.name}):\n\n${body.trim()}`
         await remoteCall(link, 'thread.send', { thread, text, whenBusy: 'followUp' })
       }
       /** The commit of this machine's main each project was last mirrored at on each machine, by `machine:project`. */
@@ -1082,7 +1082,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         blocked() { void poke() },
       })
 
-      // Landing, lane_land's and the board's Land's: one lander, so the two take turns.
+      // Landing, lane_land's and the board's Land's: one lander, so the two take turns. Its scratch worktrees an earlier
+      // daemon left (stopped mid-land) go first. Failing is only logged: they're left for the next start, and no land
+      // needs them gone (each prunes what's registered of folders that are gone).
+      void clearStaleScratch(scratchIn(superego.dir)).catch((error: unknown) => console.error("lead: clearing an earlier daemon's scratch worktrees failed:", error))
       const land = lander({ superego, laneNow, mirror, poke, proof: proofNow })
       const landing = landingOf({ superego, laneNow, proof: proofNow })
       superego.agent(defineExtension({ name: 'lead', tools: [...laneTools(), ...boardTools()] }))

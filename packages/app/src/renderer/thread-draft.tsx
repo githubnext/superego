@@ -94,16 +94,16 @@ function carry(from: ThreadDraft, to: ThreadDraft, { text, files, picks }: { tex
 }
 
 /**
- * The live conversation a project's empty conversation (`leadDraft`: in its folder, on its conversation profile, named
- * after it) has been overtaken by: its machine's project of the draft's folder names one there that the window lists
+ * The live conversation a project's empty conversation (`leadDraft`: `conversation`, in its folder, on its conversation
+ * profile) has been overtaken by: its machine's project of the draft's folder names one there that the window lists
  * (started from another window, the CLI, or this draft left before its thread was listed). Starting the draft then
- * would start a second. A draft that isn't the project's conversation (another profile, another title) is a thread
- * like any.
+ * would start a second. A draft that isn't the project's conversation (not `conversation`, another profile) is a
+ * thread like any.
  */
 export function leadSince(draft: ThreadDraft, daemon: string | undefined, projects: readonly Project[] | undefined, threads: readonly ThreadInfo[] | undefined): { project: Project; thread: ThreadInfo } | undefined {
   if (!draft.cwd || !daemon) return undefined
   const project = projects?.find((p) => p.paths.includes(draft.cwd!))
-  if (!project || draft.profile !== project.conversationProfile || draft.title !== project.name) return undefined
+  if (!project || !draft.conversation || draft.profile !== project.conversationProfile) return undefined
   const named = conversationOn(project, daemon)
   const thread = named ? threads?.find((t) => t.id === named) : undefined
   return thread ? { project, thread } : undefined
@@ -196,7 +196,9 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     setError(undefined)
     try {
       if (allow && runs) await dispatch('profile.allow', { ...(draft.cwd ? { cwd: draft.cwd } : {}), name: runs }, { machine: machine.id, source: 'draft' })
-      const created = await dispatch('thread.start', { ...how.params, ...startParams(unpicked, { prompt, attachments: files }) }, { machine: machine.id, source: 'draft' }) as ThreadInfo
+      const created = await dispatch('thread.start', {
+        ...how.params, ...startParams(unpicked, { prompt, attachments: files }), ...(draft.conversation ? { conversation: true } : {}),
+      }, { machine: machine.id, source: 'draft' }) as ThreadInfo
       setText('')
       setFiles([])
       setPicks(draftHow(draft))

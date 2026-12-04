@@ -46,12 +46,13 @@ import { ProjectIcon } from '../project-icon.tsx'
 import { ProjectSettingsDialog } from '../project-settings.tsx'
 import { Slot } from '../placement.tsx'
 import { useRegistry } from '../registry.tsx'
+import { conversationPanes } from '../lookups.ts'
 import type { UiApi } from '../extension-api.ts'
 import type { SidebarSteps } from '../projects.ts'
 import {
   useAllProjects, useAllThreads, useMachines, useNarrowing, useProjects, useSelection, useSettingsDialog, useShell, type Narrowing,
 } from '../state.tsx'
-import { BOARD_PANE, conversationOn, LEAD_PROFILE } from './conversation.ts'
+import { conversationOn } from './conversation.ts'
 import { leadDraft, machineName, otherLeads } from './draft.ts'
 import {
   ago, focusOn, foldable, homely, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
@@ -207,21 +208,23 @@ function useProjectPins(): string[] {
 }
 
 /**
- * Open a project as its row does: the conversation last opened of it (`ProjectRow.lead`), its board beside it; else
- * its empty conversation where it runs (on several machines, the first the window reaches).
+ * Open a project as its row does: the conversation last opened of it (`ProjectRow.lead`), with the panes its
+ * extensions open beside a conversation (`PaneKind.conversation`: Lead's board) that it hasn't open; else its empty
+ * conversation where it runs (on several machines, the first the window reaches).
  */
 export function useOpenProject() {
   const { select } = useSelection()
   const { draftThread } = useShell()
-  const dispatch = useRegistry().router.dispatch
+  const registry = useRegistry()
   const otherLeadsOf = useOtherLeads()
   return async (row: ProjectRow, on?: Seat) => {
     const lead = on ? on.lead : row.lead
     if (lead) {
       select({ machine: lead.machine, thread: lead.thread.id })
-      const online = row.machines.find((m) => m.id === lead.machine)?.online
-      if (online && lead.thread.profile?.name === LEAD_PROFILE && !lead.thread.panes?.some((p) => p.kind === BOARD_PANE)) {
-        await dispatch('pane.open', { thread: lead.thread.id, kind: BOARD_PANE }, { machine: lead.machine, source: 'sidebar' })
+      if (!row.machines.find((m) => m.id === lead.machine)?.online) return
+      for (const kind of conversationPanes(registry, { machine: lead.machine, thread: lead.thread })) {
+        if (lead.thread.panes?.some((p) => p.kind === kind)) continue
+        await registry.router.dispatch('pane.open', { thread: lead.thread.id, kind }, { machine: lead.machine, source: 'sidebar' })
       }
       return
     }

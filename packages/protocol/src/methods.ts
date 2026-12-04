@@ -442,6 +442,12 @@ export type NewThread = {
    * profile's `without`): `['thread-tools']`. A required extension, or a name that's no extension here, is refused.
    */
   without?: string[]
+  /**
+   * Its project's conversation here, as the window's empty one for it starts it (the sidebar's row, New project): it's
+   * the project's (`Project.conversations`) when it's at the project's top level, on its conversation profile, and none
+   * live is named. Only a window's start: an extension's, the command line's or an agent's is a thread like any.
+   */
+  conversation?: boolean
 }
 
 /**

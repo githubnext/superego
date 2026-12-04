@@ -365,19 +365,19 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   /**
    * A project's conversation on this machine (`Project.conversations`): a thread at its project's top level (no parent
    * here or on another machine, not hidden) on the project's conversation profile becomes it, while this machine names
-   * none that's live (not archived, nor gone). As it starts (`start`), when the user started it (a window: not an
-   * extension's, a schedule's, the command line's or an agent's) or it's on a profile picked for conversations; as it
-   * runs (`run`: one from before the project, or before the one named was archived), only on such a profile. A
-   * profile picked for them is the project's setting, or Lead: the project's default (often none) would make any
-   * thread the conversation. Failing to is logged and said in the thread.
+   * none that's live (not archived, nor gone). As it starts (`start`), only the window's empty conversation for it
+   * (`thread.start`'s `conversation`, the user's: never an extension's, a schedule's, the command line's or an agent's,
+   * nor ⌘N's); as it runs (`run`: one from before the project, or before the one named was archived), only on a profile
+   * picked for conversations: the project's setting, or Lead. The project's default (often none) would make any thread
+   * the conversation. Failing to is logged and said in the thread.
    */
-  async function claimConversation(id: string, m: Mounted, when: 'start' | 'run', byUser = false) {
+  async function claimConversation(id: string, m: Mounted, when: 'start' | 'run', asked = false) {
     if (m.meta.parent || m.meta.parentAt || m.meta.hidden || m.meta.archived) return
     const project = host.projects.at(rootOf(m))
     if (!project || project.conversations?.[host.projects.machine] === id || m.meta.profile?.name !== project.conversationProfile) return
     const named = project.settings[CONVERSATION_PROFILE_SETTING]
     const picked = (typeof named === 'string' && Boolean(named)) || project.conversationProfile === DEFAULT_CONVERSATION_PROFILE
-    if (!picked && !(when === 'start' && byUser)) return
+    if (when === 'start' ? !asked : !picked) return
     const live = async (named: string) => {
       const other = await get(named).catch((error: unknown) => {
         if (error instanceof RpcError && error.kind === 'not_found') return undefined
@@ -919,7 +919,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
    * may move it (a worktree) and give it state.
    */
-  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from }: ThreadStart) {
+  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
@@ -1007,7 +1007,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),
         ...(parentAt ? { parentAt: { machine: parentAt.machine, thread: parentAt.thread } } : {}),
         ...(without.length ? { without } : {}), ...(hidden ? { hidden: true, owner: hidden } : {}),
-      }, { byUser: !by && !exposure && !from })
+      }, { conversation: Boolean(conversation) && !by && !exposure && !from })
     } catch (error) {
       for (const hook of took.reverse()) {
         try {
@@ -1027,12 +1027,12 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return info(id, await get(id))
   }
   /** A new thread with `meta`: its id, once extensions were told it's there (`started`). */
-  /** `byUser`: the user started it, from a window (see `claimConversation`). */
-  async function createThread(meta: ThreadMeta, { byUser = false }: { byUser?: boolean } = {}) {
+  /** `conversation`: the user started it from a window as its project's conversation (see `claimConversation`). */
+  async function createThread(meta: ThreadMeta, { conversation = false }: { conversation?: boolean } = {}) {
     const { model, thinkingLevel } = await extensions.agentOf(undefined, meta)
     // Another kind of agent's thread has no model of Superego's: its runner answers.
     const runner = runnerOf(meta, new Set())
-    const conversation = await harness.createConversation({
+    const made = await harness.createConversation({
       ownership: { kind: 'ownerless' },
       agent: { ...(runner ? { runner } : model ? { model } : {}), ...(thinkingLevel && !runner ? { thinkingLevel } : {}), cwd: meta.cwd },
       init: async (tx, created) => {
@@ -1040,13 +1040,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         ;(await tx.doc(Catalog)).ids.push(created)
       },
     }, context)
-    const m = await mount(conversation.id)
+    const m = await mount(made.id)
     changed()
-    await tell('started', String(conversation.id))
+    await tell('started', String(made.id))
     // A profile made on disk since (a `lead`) may make another the conversation's.
     host.projects.recheck()
-    await claimConversation(String(conversation.id), m, 'start', byUser)
-    return String(conversation.id)
+    await claimConversation(String(made.id), m, 'start', conversation)
+    return String(made.id)
   }
   /**
    * Start a thread over (`threads.clear`): stopped, then a new context, so the model sees nothing before it, and the

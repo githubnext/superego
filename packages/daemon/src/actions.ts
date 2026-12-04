@@ -50,6 +50,7 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     params: obj({
       cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()), noProfile: opt(bool()),
       parent: opt(str()), parentAt: opt(obj({ machine: str({ minLength: 1 }), thread: str({ minLength: 1 }) })), options: opt(obj({}, { open: true })), without: opt(arr(str())),
+      conversation: opt(bool()),
     }),
     // An extension's (`machines.call` from another machine, say): its first message is that extension's, not the user's.
     run(params, { exposure, from, by }) {

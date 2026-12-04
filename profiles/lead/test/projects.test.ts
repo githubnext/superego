@@ -1,5 +1,6 @@
 // A project's conversation on Lead, in a real daemon (./harness.ts): a Lead thread at a project's top level becomes its
-// machine's conversation (`Project.conversations`, the core's) as it starts or runs while none live is named, never
+// machine's conversation (`Project.conversations`, the core's) as it starts as the window's empty conversation, or runs
+// while none live is named, never
 // another machine's; the lead threads an older daemon named (`leadThread`) are each machine's conversation after; the
 // thread is titled after its plan; and what waits on the user in it is its `facts.waiting`.
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -16,8 +17,10 @@ const { up } = t
 /** This daemon's machine id, as projects name machines. */
 const machineOf = () => readFileSync(join(t.daemon!.dataDir, 'machine-id'), 'utf8').trim()
 const projectOf = (id: string) => t.daemon!.call<Project>('project.get', { id })
+/** A Lead thread started as the window's empty conversation of the project in `cwd` starts one (`conversation`). */
+const conversation = (cwd: string, title: string) => t.daemon!.call<ThreadInfo>('thread.start', { cwd, title, profile: 'lead', conversation: true })
 
-it("becomes its machine's conversation of the project as it starts there, or runs while none live is named", async () => {
+it("becomes its machine's conversation of the project as it starts there as one, or runs while none live is named", async () => {
   await up({ tickMs: 60_000 }, [say('Here.'), say('Also here.')])
   const dir = t.dir('lead-project-')
   const project = await t.daemon!.dispatch<Project>('project.create', { path: dir, name: 'Site' })
@@ -25,7 +28,11 @@ it("becomes its machine's conversation of the project as it starts there, or run
   // Lead's is the project's conversation profile: it's there.
   expect((await projectOf(project.id)).conversationProfile).toBe('lead')
   const named = async () => (await projectOf(project.id)).conversations?.[me]
-  const first = await t.daemon!.thread(undefined, { cwd: dir, title: 'First' })
+  // Started as any thread is (⌘N), not as it starts.
+  const plain = await t.daemon!.thread(undefined, { cwd: dir, title: 'Plain' })
+  expect(plain.profile?.name).toBe('lead')
+  expect(await named()).toBeUndefined()
+  const first = await conversation(dir, 'First')
   expect(await named()).toBe(first.id)
   // Bookkeeping, not a setting: nothing in the machine's settings.
   expect((await projectOf(project.id)).machineSettings?.[me]).toEqual({})
@@ -54,7 +61,7 @@ it('takes the profile the project names for its conversation instead', async () 
   await t.daemon!.dispatch('project.update', { id: project.id, settings: { conversationProfile: 'other' } })
   expect((await projectOf(project.id)).conversationProfile).toBe('other')
   // A Lead thread isn't the conversation of a project whose conversation runs on another profile.
-  await t.daemon!.thread(undefined, { cwd: dir, title: 'Lead' })
+  await conversation(dir, 'Lead')
   expect((await projectOf(project.id)).conversations).toBeUndefined()
   await expect(t.daemon!.dispatch('project.update', { id: project.id, settings: { conversationProfile: '' } })).rejects.toMatchObject({ kind: 'invalid_params' })
 })
@@ -89,7 +96,7 @@ it("keeps each machine's lead thread an older daemon named as its conversation, 
     [me]: { settings: { leadLanesMachine: 'box' }, conversation: lead.id, updatedAt: 5 }, box: { settings: {}, conversation: 'box-lead', updatedAt: 1 },
   })
   // A new Lead thread here in Elsewhere is this machine's, and leaves workbox's.
-  const next = await t.daemon!.thread(undefined, { cwd: other, title: 'Next' })
+  const next = await conversation(other, 'Next')
   expect((await projectOf(elsewhere.id)).conversations).toEqual({ box: 'box-lead-2', [me]: next.id })
 }, 30_000)
 

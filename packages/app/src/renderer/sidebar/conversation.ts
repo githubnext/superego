@@ -4,11 +4,6 @@
 // on the user there besides its status is its `facts.waiting` (model.ts's `waitingIn`).
 import type { Project } from '@superego/protocol'
 
-/** Lead's profile: its conversations have a board. */
-export const LEAD_PROFILE = 'lead'
-/** Lead's board pane, opened beside the conversation. */
-export const BOARD_PANE = 'lead-board'
-
 /** The project's conversation on the machine whose daemon is `daemon`, by its thread's id; none yet. */
 export const conversationOn = (project: Pick<Project, 'conversations'>, daemon: string): string | undefined =>
   project.conversations?.[daemon] || undefined

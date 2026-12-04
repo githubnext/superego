@@ -37,12 +37,13 @@ export const leadNote = (others: readonly OtherLead[]) =>
 
 /**
  * A project's empty conversation on `machine`: at its first folder there, on its conversation profile (none: the
- * project's default), named after it.
+ * project's default), named after it; marked `conversation`, so the thread it starts is the project's (no other draft
+ * makes one: ⌘N in the project starts a thread like any).
  */
 export function leadDraft(machine: string, project: Pick<Project, 'name' | 'paths' | 'conversationProfile'>, others: readonly OtherLead[] = []) {
   const cwd = project.paths[0]
   if (!cwd) return undefined
   const note = leadNote(others)
   const profile = project.conversationProfile
-  return { machine, cwd, ...(profile ? { profile } : {}), title: project.name, heading: project.name, ...(note ? { note } : {}) }
+  return { machine, cwd, ...(profile ? { profile } : {}), title: project.name, heading: project.name, ...(note ? { note } : {}), conversation: true }
 }

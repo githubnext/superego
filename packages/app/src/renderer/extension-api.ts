@@ -165,6 +165,11 @@ export type PaneKind = {
    * it. (API ^5.34)
    */
   preload?: (where: { machine: MachineEntry; thread: ThreadInfo }) => void
+  /**
+   * (API ^5.75) Opened beside a project's conversation as its row opens it, unless it's open already (Lead's board): a
+   * profile's kind in its own threads, an app extension's in every thread that has it.
+   */
+  conversation?: boolean
 }
 
 /**

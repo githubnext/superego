@@ -3,7 +3,7 @@ import type { ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.74', title: 'Lead',
+  name: 'lead', api: '^5.75', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -180,9 +180,10 @@ export type RemoteLane = {
 /**
  * What Land (`lead.land`, the board's or a lane's own) did: landed (main moved, or had it already; `tip`, the commit
  * main is at now: the lane's own, or its rebased onto main), or sent back to rebase (it conflicts); in words. `main`:
- * the branch it lands on.
+ * the branch it lands on. `problem`: landed, but what came after failed (its branch said merged, main mirrored there
+ * again), in words, as `text` ends with it too.
  */
-export type Landed = { landed: boolean; text: string; main?: string; tip?: string }
+export type Landed = { landed: boolean; text: string; main?: string; tip?: string; problem?: string }
 
 /** The method: how a lane's work stands for landing (`LaneLanding`, or null: nothing to land), for Land in its own thread. */
 export const LANDING = 'lead.landing'

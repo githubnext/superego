@@ -1,0 +1,51 @@
+// Threads outside any project: Superego's, at the sidebar's foot. Folded, its row counts them; its caret unfolds them
+// over it, the most recently active first, as many as fit, then "N more · All threads", which opens All threads. One
+// opened stays in sight folded. Left as found: archived, folded.
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { home, sidebarOpen } from './common.mjs'
+
+/** Superego's lines at the foot, by their titles: an expression. */
+const footLines = `[...document.querySelectorAll('.app__sidebar .psb-foot__threads .psb-other')].map((li) => li.querySelector('.psb-other__title')?.textContent ?? '')`
+/** How many threads Superego's row counts ("18 threads"): an expression. */
+const counted = `Number(/^(\\d+) threads?$/.exec(document.querySelector('.app__sidebar .psb-superego .psb-row__work')?.textContent ?? '')?.[1] ?? 0)`
+
+export default async function outside(t) {
+  // The sidebar in sight, as the areas before may have left it.
+  await t.leaveSettings()
+  if (!await t.run(sidebarOpen)) {
+    t.key('/')
+    await t.until(sidebarOpen, 'the sidebar open')
+  }
+  // A folder that's no project (home is one; a folder in it that's no repository is a project's only if made one).
+  const dir = join(home, 'loose')
+  mkdirSync(dir, { recursive: true })
+  const before = await t.run(counted)
+  const loose = []
+  for (let n = 1; n <= 16; n++) loose.push((await t.call('thread.start', { cwd: dir, title: `Loose ${n}` })).id)
+  await t.until(`${counted} === ${before + loose.length}`, "Superego's row counting the threads outside projects")
+  const total = before + loose.length
+  // Folded: none of them drawn, nor listed among the projects'.
+  await t.check(`${footLines}.length === 0 && ![...document.querySelectorAll('.app__sidebar .psb__body .psb-other__title')].some((el) => el.textContent.startsWith('Loose '))`,
+    "Superego's threads drawn while folded, or among the projects'")
+
+  // Its caret: as many as fit, the newest first, then how many more, with All threads.
+  await t.click('.app__sidebar .psb-foot .psb-caret')
+  await t.until(`${footLines}[0] === 'Loose 16' && Boolean(document.querySelector('.app__sidebar .psb-foot__more'))`, "Superego's threads unfolded, the newest first, then N more")
+  const shown = await t.run(`${footLines}.length`)
+  const more = await t.run(`Number(/^(\\d+) more/.exec(document.querySelector('.app__sidebar .psb-foot__more').textContent)?.[1])`)
+  if (shown < 3 || shown + more !== total) t.fail(`${shown} lines and ${more} more, of ${total} threads`)
+  await t.click('.app__sidebar .psb-foot__all')
+  await t.until(`Boolean(document.querySelector('.all-threads'))`, '"N more · All threads" opening All threads')
+  t.key('Escape', [])
+  await t.until(`!document.querySelector('.all-threads')`, 'All threads closed')
+
+  // One opened from there shows; folded again, it stays in sight, alone.
+  await t.run(`[...document.querySelectorAll('.app__sidebar .psb-foot__threads .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === 'Loose 15').click()`)
+  await t.until(`document.querySelector('.app__sidebar .psb-foot__threads .psb-other.is-selected .psb-other__title')?.textContent === 'Loose 15'`, 'a thread outside projects opened from the foot')
+  await t.click('.app__sidebar .psb-foot .psb-caret')
+  await t.until(`JSON.stringify(${footLines}) === '["Loose 15"]' && !document.querySelector('.app__sidebar .psb-foot__more')`, 'folded, the one shown kept in sight')
+
+  for (const thread of loose) await t.call('thread.archive', { thread })
+  await t.until(`${counted} === ${before}`, "Superego's row counting as before")
+}

@@ -134,11 +134,13 @@ dismiss it. Lanes go without the thread tools, so they can't message each other,
 their work the way the project's AGENTS.md says.
 
 It's what a project's conversation runs on: the thread a project's row opens, named after the project, with the board
-beside it. Each machine with a folder of the project has its own, kept by the core (`Project.conversations`, a thread's
-id by machine): a top-level thread on the project's conversation profile (its `conversationProfile` setting, else
-`lead`, else the project's default profile) becomes its machine's as it starts, or as it runs while that machine names
-none that's live. Nothing touches another machine's. Without one, the window offers an empty conversation whose first
-message starts it. Nothing starts one for you. Lead titles its thread after its plan (`board_plan`'s title), and counts
+beside it (its pane kind's `conversation: true`). Each machine with a folder of the project has its own, kept by the core
+(`Project.conversations`, a thread's id by machine): a top-level thread on the project's conversation profile (its
+`conversationProfile` setting, else `lead`, else the project's default profile) becomes its machine's while that
+machine names none that's live: as it starts from the window's empty conversation of the project (`thread.start`'s
+`conversation`; not ⌘N, the command line or an extension), or as it runs on a profile picked for conversations (the
+setting, or `lead`). Nothing touches another machine's. Without one, the window offers an empty conversation whose
+first message starts it. Nothing starts one for you. Lead titles its thread after its plan (`board_plan`'s title), and counts
 what waits on you in it (open decisions, stalled or failed lanes) as the thread's `facts.waiting`. The window never
 calls it "the lead": the project's name says who asks ("Ledger asks"). The lead threads an older daemon named (the
 `leadThread` project setting, each machine's) are each machine's conversation once the daemon starts.

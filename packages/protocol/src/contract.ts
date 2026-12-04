@@ -278,7 +278,9 @@ import type { ExtensionAbout } from './app.ts'
  * view's gone places are dropped, the rest taken. `HomeSection`'s `open`: its heading opens the whole of what it shows
  * a part of. Ego is `superego-agent` ("Superego agent"): its actions `superego-agent.open` (⌘0, the sidebar's
  * Superego row), `superego-agent.ask` and `superego-agent.clear`, its thread's fact `facts['superego-agent']`; the
- * core's `superego.open` is gone.
+ * core's `superego.open` is gone. A pane kind's `conversation`: opened beside a project's conversation as its row opens
+ * it (Lead's board), the core knowing no profile's panes. `thread.start`'s and a draft's `conversation`: the window's
+ * empty conversation of a project, the only start that makes a thread the project's conversation (⌘N's doesn't).
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

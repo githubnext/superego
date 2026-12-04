@@ -126,6 +126,10 @@ export function divideWork(registry: Registry, where: Where, run: WorkRun): Work
 /** The pane kind `kind` as `where` sees it: its profile's own first, else the app's. */
 export const paneKind = (registry: Registry, kind: string, where: Where): Registry['panes'][number] | undefined => lookUp(registry.panes, where, (p) => p.kind === kind)
 
+/** The pane kinds opened beside `where`'s thread as its project's row opens it (`PaneKind.conversation`): its profile's first. */
+export const conversationPanes = (registry: Registry, where: Where): string[] =>
+  [...seenIn(registry.panes, where).filter((p) => p.conversation)].sort((a, b) => Number(Boolean(b.owner.profile)) - Number(Boolean(a.owner.profile))).map((p) => p.kind)
+
 /** A pane's title: its own, else its kind's. */
 export function paneTitle(registry: Registry, pane: Pane, where: Where): string {
   const named = paneKind(registry, pane.kind, where)?.title

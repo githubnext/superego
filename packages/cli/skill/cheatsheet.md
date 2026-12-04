@@ -51,7 +51,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `style(css)` → remove | CSS scoped to what this profile draws ([Styling](ui.md#styling)); an app extension's styles the window |
 | `theme({ id, name, appearance, syntax, terminal, ui, accent })` | a theme in Settings → Appearance ([Themes](ui.md#themes)) |
 | `appSetting(key)` | an app setting now, outside React |
-| `pane(kind, { title, component, icon, file, menu, opens, fallback, folders, urls, defaultWidth, preload })` | a pane kind; `opens`, `folders`, `urls`: what a thread names opens in it; `fallback`: any file; `defaultWidth` (API ^5.29): how wide it starts, px or `(room) => px` ([widths](window.md#pane-widths)); `preload` (API ^5.34): fetch ahead as the pane picker points at it |
+| `pane(kind, { title, component, icon, file, menu, opens, fallback, folders, urls, defaultWidth, preload, conversation })` | a pane kind; `opens`, `folders`, `urls`: what a thread names opens in it; `fallback`: any file; `defaultWidth` (API ^5.29): how wide it starts, px or `(room) => px` ([widths](window.md#pane-widths)); `preload` (API ^5.34): fetch ahead as the pane picker points at it; `conversation` (API ^5.75): opened beside a project's conversation as its row opens it |
 | `tool(name, { icon, verbs, subject, stat, meta, body, phrase, file, weight, done }, { fold })` | how a tool's calls look, described ([Tool rows](ui.md#tool-rows)) |
 | `tool(name, Component, { fold, group })` | drawn whole; `fold: false` shows them outside the run's fold; `group` (API ^5.24) draws a run's calls together past a count |
 | `tool('mcp__*', …)` | a prefix: tools without their own row; longest wins |

@@ -782,8 +782,10 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     setLanding(item.key)
     dispatch('lead.land', { id: thread.id, lane: child!.id, there: child!.remote!.daemon }, on).then((result) => {
       const landed = result as Landed
-      // Sent back to rebase (it conflicts with main): said on its row, as the lead is told.
-      setFailed(({ [item.key]: _, ...rest }) => landed.landed ? rest : { ...rest, [item.key]: landed.text })
+      // Sent back to rebase (it conflicts with main), or landed with what came after failing: said on its row, as the
+      // lead is told.
+      const said = landed.landed ? landed.problem : landed.text
+      setFailed(({ [item.key]: _, ...rest }) => said ? { ...rest, [item.key]: said } : rest)
     }, (error: Error) => {
       console.error('lead: landing failed:', error)
       setFailed((f) => ({ ...f, [item.key]: error.message }))
@@ -1374,7 +1376,7 @@ export function leadBoard(options: BoardOptions = {}) {
   return defineUiExtension({
     ...about,
     setup(superego) {
-      superego.pane(PANE, { title: 'Board', component: pane, menu: true })
+      superego.pane(PANE, { title: 'Board', component: pane, menu: true, conversation: true })
       // Its open decisions, a card each at the end of its thread: the same ones the board draws.
       superego.asks(useDecisionAsks)
       // Land, in a lane's own thread: above its composer, while it's done with work to land.

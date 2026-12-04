@@ -52,7 +52,12 @@ export function LandOffer({ machine, thread }: SlotProps['composer.above']) {
   if (landed || data?.merged) {
     const main = landed?.main ?? data?.main ?? 'main'
     const tip = landed?.tip ?? data?.tip
-    return <div className="service-notice lead-land is-landed" role="status">Landed on {main}{tip ? ` (${short(tip)})` : ''}</div>
+    return (
+      <div className="service-notice lead-land is-landed" role="status">
+        Landed on {main}{tip ? ` (${short(tip)})` : ''}
+        {landed?.problem && <div className="service-notice__detail superego-selectable">{landed.problem}</div>}
+      </div>
+    )
   }
   // Sent back to rebase (its branch conflicts with main): said while it rebases, until it's done again.
   const sentBack = pressed && 'landed' in pressed && !pressed.landed.landed

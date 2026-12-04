@@ -256,7 +256,7 @@ it('reaches a lane there to send it a note, read it and list it, by its id alone
   build.release()
   await t.box!.until(async () => (await t.box!.transcript(lane!.id)).includes('Docs too.'), 'the note delivered')
   const transcript = await t.box!.transcript(lane!.id)
-  expect(transcript).toContain(JSON.stringify(`From your lead, "Lead" (thread ${lead.id} on ${hostname().split('.')[0]}):\n\nAlso the docs`).slice(1, -1))
+  expect(transcript).toContain(JSON.stringify(`From the thread that started you, "Lead" (thread ${lead.id} on ${hostname().split('.')[0]}):\n\nAlso the docs`).slice(1, -1))
 }, 30_000)
 
 it('lands a lane there by fast-forwarding main here, and archiving it cleans up there', async () => {

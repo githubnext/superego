@@ -93,7 +93,7 @@ const site = (lead?: string) => fakeMachine({
   values: { projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], conversationProfile: 'lead', createdAt: 1, updatedAt: 1, ...(lead ? { conversations: { 'local-daemon': lead } } : {}) }] as never },
   methods: { 'thread.start': () => testThread({ id: 'unlisted', cwd: '/dev/site' }) },
 })
-const leadDraft = { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Site' }
+const leadDraft = { machine: 'local', cwd: '/dev/site', profile: 'lead', title: 'Site', conversation: true }
 
 it('offers the lead a lead draft was overtaken by, instead of starting a second one', async () => {
   ui = await mountUi({ window: true, machines: [site('site-lead')] })
@@ -105,9 +105,10 @@ it('offers the lead a lead draft was overtaken by, instead of starting a second 
   await ui.until(() => !$('.thread-draft') && $<HTMLElement>('.app__titlebar .thread__title')?.dataset.title === 'Lead Site', 'the lead')
 })
 
-it("starts a draft that isn't the project's conversation, though the project has one: another profile, or another title", async () => {
+it("starts a draft that isn't the project's conversation, though the project has one: another profile, or not its conversation's", async () => {
   ui = await mountUi({ window: true, machines: [site('site-lead')] })
-  for (const draft of [{ ...leadDraft, profile: 'reviewer' }, { ...leadDraft, title: 'Pricing page' }, { machine: 'local', cwd: '/dev/site' }]) {
+  const { conversation: _, ...plain } = leadDraft
+  for (const draft of [{ ...leadDraft, profile: 'reviewer' }, plain, { machine: 'local', cwd: '/dev/site' }]) {
     await ui.registry.router.dispatch('thread.draft', draft)
     await ui.until(() => Boolean($('.thread-draft textarea')), 'a draft to start')
     expect($('.thread-draft__since')).toBeNull()

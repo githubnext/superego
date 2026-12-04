@@ -8,7 +8,8 @@
 // checkout on another branch or with uncommitted changes to files the lane's branch changes.
 //
 // A branch main has moved past since it left is rebased here, onto main as it is now, in a scratch worktree of its own
-// (never the main checkout, nor the lane's worktree, which may be at work), its commits and their authors kept; clean,
+// (never the main checkout, nor the lane's worktree, which may be at work; in Lead's folder in the daemon's data folder,
+// `scratch`, not the OS temp folder, which may be short of room or cleared), its commits and their authors kept; clean,
 // main is fast-forwarded onto the result. Its proof still holds: the lead's full check on main before a push catches
 // what two lanes break together. The lane's branch itself stays as it was, said merged as it is (`worktrees.merged`,
 // with its tip, here or on its machine), so archiving it deletes its branch and worktree as for any landed one. Only a
@@ -16,8 +17,7 @@
 //
 // One land at a time for each lead: the tool, the board's Land and Land in a lane's own thread (`lead.land`;
 // landing.tsx, offered while `landingOf` says there's work to land) share one `lander`.
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bool, defineTool, obj, opt, str, type DaemonApi, type GitMirror, type MachineEntry, type ThreadInfo, type Worktree, type WorktreeStatus } from 'superego'
 import { git, isAncestor, mainCheckout, onMain, someOf, uncommitted, type Remote } from './remote.ts'
@@ -60,13 +60,36 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 /** The worktrees extension's action: a thread's branch merged elsewhere, at a commit (its `MERGED`). */
 const MERGED = 'worktrees.merged'
 
+/** Where landing's scratch worktrees go: `scratch` in Lead's own folder (`superego.dir`, in the daemon's data folder). */
+export const scratchIn = (dir: string) => join(dir, 'scratch')
+
+/** A scratch worktree's folder name starts with the daemon's pid: one with another's was left by a daemon gone since. */
+const OURS = `${process.pid}-`
+
 /**
- * `tip`'s commits that `onto` hasn't, rebased onto it in a scratch worktree of `repo`'s, detached (no branch moves,
- * no hook runs), their authors kept: the new tip (`onto` itself when each was in it already), or the files the first
- * commit that conflicts conflicts in, the rebase aborted and nothing left behind.
+ * The scratch worktrees an earlier daemon left (stopped mid-land) removed from `root`, as the daemon half starts. Only
+ * another process's: this one's may be at work (the profile reloaded mid-land). What git still has registered of them
+ * goes as the next land prunes its repository (`rebased`).
  */
-export async function rebased(repo: string, onto: string, tip: string): Promise<{ commit: string } | { conflicts: string[] }> {
-  const dir = await mkdtemp(join(tmpdir(), 'lead-land-'))
+export async function clearStaleScratch(root: string): Promise<void> {
+  const left = await readdir(root).catch((error: NodeJS.ErrnoException) => {
+    // None yet: nothing was ever left.
+    if (error.code === 'ENOENT') return [] as string[]
+    throw error
+  })
+  await Promise.all(left.filter((name) => !name.startsWith(OURS)).map((name) => rm(join(root, name), { recursive: true, force: true })))
+}
+
+/**
+ * `tip`'s commits that `onto` hasn't, rebased onto it in a scratch worktree of `repo`'s in `root` (`scratchIn`),
+ * detached (no branch moves, no hook runs), their authors kept: the new tip (`onto` itself when each was in it
+ * already), or the files the first commit that conflicts conflicts in, the rebase aborted and nothing left behind.
+ * Worktrees of `repo`'s whose folders are gone (an earlier daemon's scratch, cleared) are pruned first.
+ */
+export async function rebased(repo: string, onto: string, tip: string, root: string): Promise<{ commit: string } | { conflicts: string[] }> {
+  await git(repo, 'worktree', 'prune').catch((error: unknown) => console.error(`lead: pruning worktrees in ${repo} failed:`, error))
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  const dir = await mkdtemp(join(root, OURS))
   const scratch = join(dir, 'rebase')
   // No hooks (the user's post-checkout, pre-rebase), and no other branch moved along (`rebase.updateRefs`).
   const quiet = ['-c', 'core.hooksPath=/dev/null', '-c', 'rebase.updateRefs=false', '-c', 'rebase.autoSquash=false', '-c', 'rebase.autoStash=false']
@@ -158,7 +181,7 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
       if (await isAncestor(checkout, tip, head)) return { landed: true, text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is already in ${branch}.`, main: branch, tip }
       let to = tip
       if (!await isAncestor(checkout, head, tip)) {
-        const rebase = await rebased(checkout, head, tip)
+        const rebase = await rebased(checkout, head, tip, scratchIn(superego.dir))
         if ('conflicts' in rebase) {
           await at.send(leadThread, `${branch} has moved on since your branch left it, and rebasing ${landing.lane} onto it conflicts in ${someOf(rebase.conflicts)}. ` +
             `Rebase it onto \`${main}\`${at.remote ? ' (just updated)' : ''} yourself, resolve them, run the checks for what you resolved, commit, and report.`)
@@ -171,8 +194,11 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
         }
         // Every commit of its is in main already (the same changes, landed another way): nothing to land, its branch merged.
         if (rebase.commit === head) {
-          const said = await saidMerged(at, tip)
-          return { landed: true, text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is in ${branch} already, as other commits.${said}`, main: branch, tip: head }
+          const problem = await saidMerged(at, tip)
+          return {
+            landed: true, main: branch, tip: head, ...(problem ? { problem } : {}),
+            text: `Nothing to land: ${name}'s ${landing.lane} (${short(tip)}) is in ${branch} already, as other commits.${problem ? ` ${problem}` : ''}`,
+          }
         }
         to = rebase.commit
       }
@@ -194,35 +220,38 @@ export function lander({ superego, laneNow, mirror, poke, proof }: LandDeps) {
     }
     // Rebased: its branch as it was is all in main now, as other commits, which its worktree is told so archiving
     // deletes it.
-    const said = landed.rebased ? await saidMerged(at, tip) : ''
+    const said = landed.rebased ? await saidMerged(at, tip) : undefined
     // Mirrored again: the lane's worktree there starts from it, so its branch now counts as merged there.
     const mirrored = at.remote ? await mirror(at.remote.link as MachineEntry & { machine: { id: string } }, at.remote.remote.project, leadThread.project.root).then(
-      () => '',
-      (error: unknown) => ` Mirroring ${branch} into ${at.remote!.label} again failed, so its branch there doesn't show merged yet: ${error instanceof Error ? error.message : String(error)}`,
-    ) : ''
+      () => undefined,
+      (error: unknown) => `Mirroring ${branch} into ${at.remote!.label} again failed, so its branch there doesn't show merged yet: ${error instanceof Error ? error.message : String(error)}`,
+    ) : undefined
     poke()
     const how = landed.rebased
       ? `rebased ${plural(landed.count, 'commit')} of ${landing.lane} onto ${branch} ${short(landed.from)} → ${short(landed.to)}`
       : `${branch} ${short(landed.from)} → ${short(landed.to)}, ${plural(landed.count, 'commit')} from ${landing.lane}`
+    // Landed all the same: what went wrong after is said to the lead, and on the board's row (`problem`).
+    const problem = [said, mirrored].filter(Boolean).join(' ')
     return {
-      landed: true, main: branch, tip: landed.to,
-      text: `Landed ${name}: ${how}. lane_archive it when you're done with it.${said}${mirrored}`,
+      landed: true, main: branch, tip: landed.to, ...(problem ? { problem } : {}),
+      text: `Landed ${name}: ${how}. lane_archive it when you're done with it.${problem ? ` ${problem}` : ''}`,
     }
   }
 
   /**
    * A lane's branch at `tip` said merged where its worktree is (`worktrees.merged`, here or on its machine): landed as
-   * other commits (rebased), so archiving deletes it. '' once said, else why it couldn't be, for the lead to read.
+   * other commits (rebased), so archiving deletes it. Nothing once said, else why it couldn't be, for the lead to read
+   * and the board's row to show.
    */
-  async function saidMerged(at: LaneAt, tip: string): Promise<string> {
+  async function saidMerged(at: LaneAt, tip: string): Promise<string | undefined> {
     const params = { thread: at.lane.id, commit: tip }
     try {
       if (at.remote) await superego.machines.call(at.remote.link.id, MERGED, params)
       else await superego.dispatch(MERGED, params)
-      return ''
+      return undefined
     } catch (error) {
       console.error(`lead: saying ${at.lane.id}'s branch merged at ${tip} failed:`, error)
-      return ` Saying its branch merged failed, so archiving it keeps the branch: ${error instanceof Error ? error.message : String(error)}`
+      return `Saying its branch merged failed, so archiving it keeps the branch: ${error instanceof Error ? error.message : String(error)}`
     }
   }
 
