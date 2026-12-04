@@ -5,7 +5,7 @@
 // field for a string or a number, else its JSON as text. Each is saved on its own (`project.update`), kept in step on
 // every machine that has the project; Reset unsets it, back to its project file's if it has one.
 import { useEffect, useState } from 'react'
-import { PROJECT_SETTINGS, type Json, type MachineEntry, type ProfileDefault, type ProfileInfo, type Project, type ProjectSettingInfo } from '@superego/protocol'
+import { PROJECT_SETTINGS, shipsWithApp, type Json, type MachineEntry, type ProfileDefault, type ProfileInfo, type Project, type ProjectSettingInfo } from '@superego/protocol'
 import { Button, Dialog, Select, Switch, TextArea, TextField } from '@superego/ui'
 import { useValue } from './client.ts'
 import { useApp } from './registry.tsx'
@@ -126,7 +126,7 @@ function DefaultProfileRow({ machine, project }: { machine: MachineEntry; projec
         {said
           ? <Select aria-label="Default profile" nullLabel={unpicked} value={said.now.picked === undefined ? null : said.now.picked ?? NO_PROFILE} onChange={pick}
             options={[
-              ...said.profiles.map((p) => ({ value: p.name, label: `${p.name}${p.scope === 'user' ? ' (yours)' : p.scope === 'app' ? ` (${app}'s)` : ''}` })),
+              ...said.profiles.map((p) => ({ value: p.name, label: `${p.name}${p.scope === 'user' ? ' (yours)' : shipsWithApp(p) ? ` (${app}'s)` : ''}` })),
               { value: NO_PROFILE, label: 'None' },
             ]} />
           : !error && <span className="settings__note">Loading…</span>}
