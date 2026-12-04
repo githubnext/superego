@@ -23,7 +23,7 @@ export const outsideBlocks = (blocks: readonly { type: string; text?: string }[]
 /**
  * Optional: switched off, a machine has no Superego agent (its thread stays, hidden and taking no messages, until it's
  * back). Its thread says so in its facts: `facts['superego-agent']` is true. It was Ego (`ego`) before 5.75: its
- * thread is taken over as it is (the daemon's `RENAMED_EXTENSIONS`).
+ * thread is taken over as it is, its switch and settings too (the daemon's `RENAMED`, renamed.ts).
  */
 export const about = {
   name: 'superego-agent', version: '3.0.0', api: '^5.75', title: 'Superego agent', group: 'around', core: true,

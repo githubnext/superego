@@ -3,7 +3,7 @@
 // thread alone (`agentFor`): what Superego is (tools.ts's prompt) and tools that read and set up, instead of the coding
 // tools and the threads' own. Its thread is the hidden one it owns (`owner`), with this extension's state set (and the
 // fact `facts['superego-agent']` for windows). Ego's thread from before 5.75 (owner `ego`) is this one's now: the daemon
-// renames its owner as it mounts it (`RENAMED_EXTENSIONS`).
+// renames its owner as it reads it (`RENAMED`, renamed.ts).
 //
 // Outside agents (`superego mcp`) ask it too (`superego-agent.ask`, or `thread.send` to its thread), but start threads through it
 // no more than they may themselves: each message one sends goes with a block saying so (`OUTSIDE`, for the model and the

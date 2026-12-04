@@ -55,3 +55,9 @@ it("moves a thread's state, panes and without to the new name", () => {
   expect(meta.panes!.map((p) => p.kind)).toEqual(['canvas', 'canvas.note', 'editor'])
   expect(renameIn(meta, { studio: 'canvas' })).toBe(false)
 })
+
+it("makes an extension's own hidden thread the new name's", () => {
+  const meta: ThreadMeta = { title: 'Superego', cwd: '/', createdAt: 0, hidden: true, owner: 'ego', ext: { ego: true } }
+  expect(renameIn(meta)).toBe(true)
+  expect(meta).toMatchObject({ owner: 'superego-agent', ext: { 'superego-agent': true } })
+})

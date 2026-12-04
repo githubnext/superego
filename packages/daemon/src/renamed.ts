@@ -1,6 +1,7 @@
 // Bundled extensions that were renamed, and moving what a machine kept under the old name to the new: its settings and
 // secrets (`<old>.…`, and whether it's on, `extensions.<old>`) and its data folder as the daemon starts; a thread's
-// state with it, its panes of its kinds and its `without` as the thread is read (threads.ts). A profile that names the
+// state with it, its panes of its kinds, its `without` and (its own hidden thread) its owner as the thread is read
+// (threads.ts). A profile that names the
 // old one (`without`, `load`) isn't rewritten: it's the profile's to say the new name (the changelog's upgrade note).
 import { rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -8,8 +9,8 @@ import type { Json } from '@superego/protocol'
 import type { SecretStore, SettingsStore } from '@superego/settings'
 import type { ThreadMeta } from './host.ts'
 
-/** Old name → new. */
-export const RENAMED: Readonly<Record<string, string>> = { studio: 'canvas' }
+/** Old name → new: Studio is Canvas, and Ego the Superego agent, from 5.75. */
+export const RENAMED: Readonly<Record<string, string>> = { studio: 'canvas', ego: 'superego-agent' }
 
 /** A setting's or a secret's key under the new name, or undefined when it isn't a renamed extension's. */
 export function renamedKey(key: string, renamed: Readonly<Record<string, string>> = RENAMED): string | undefined {
@@ -67,10 +68,17 @@ const exists = (path: string) => stat(path).then(() => true, (error: NodeJS.Errn
   throw error
 })
 
-/** A thread's meta with what it kept under old names moved to the new: its state, its panes' kinds, its `without`. True when there was some. */
+/**
+ * A thread's meta with what it kept under old names moved to the new: its state, its panes' kinds, its `without`, and
+ * whose own thread it is (`owner`: the Superego agent's, Ego's before). True when there was some.
+ */
 export function renameIn(meta: ThreadMeta, renamed: Readonly<Record<string, string>> = RENAMED): boolean {
   let changed = false
   for (const [old, now] of Object.entries(renamed)) {
+    if (meta.owner === old) {
+      meta.owner = now
+      changed = true
+    }
     if (meta.ext && Object.hasOwn(meta.ext, old)) {
       if (!Object.hasOwn(meta.ext, now)) meta.ext[now] = meta.ext[old]!
       delete meta.ext[old]
