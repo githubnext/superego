@@ -44,7 +44,8 @@ narrowest check that tells you something; the wide ones run once, at the end.
   rebase needs no checks again. After conflicts, rerun the tests of the files you resolved, and typecheck
   (`pnpm install` first if the lockfile changed).
 - **In the foreground,** with a timeout, reading the output when it ends; never started in the background and polled
-  with `sleep`.
+  with `sleep`. Let its result reach the transcript (`| tail -20`, with `set -o pipefail`), not only a file
+  (`> log`): the lead reads a lane's proof from there.
 - **Performance tests** (`*.perf.ts`) are `pnpm test:perf`: run them when you change what they measure.
 - **The full suite** (`pnpm test` with no path) is the lead's, unless your change reaches across many packages.
 - **A failure:** read it before running anything again, and say why in your report if you rerun. A test that fails
