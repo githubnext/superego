@@ -3,13 +3,19 @@
 ## Unreleased
 
 - **Upgrade:** rail buttons, sidebars and spaces are gone from the extension API: a view placed in `sidebar`, `rail` or `drawer`, or a `superego.space`, now shows a problem on its extension's row in Settings → Extensions; make it a pane. Your layout's entries for those places are dropped. (`RailButton`, `useRailShortcut`, `section.show`, `space.open` and `projects-sidebar.focus`, now `project.focus`, go with them.)
+- **Upgrade:** Ego is now the Superego agent: `superego do ego.ask` and `ego.clear` are `superego-agent.ask` and `superego-agent.clear`, and its MCP tool is `superego-agent_ask`. Your conversation with it is kept. If you had switched Ego off, switch the Superego agent off in Settings → Extensions.
+- **Upgrade (extension authors):** what went with the rail now says so: calling `superego.space` or drawing `RailButton` (and the like) fails with "gone in 5.73: make it a pane", shown on the extension's row in Settings → Extensions, or on the profile's row in Settings → Profiles for a profile's own UI. A data view that fits a gone place and another is shown in the other.
 - **Upgrade:** a profile that extends another now keeps that one's `without` only until it says its own: its own list replaces the other's, so `without: []` brings back what the other left out. If yours adds to the list, repeat what the other leaves out.
 - **Upgrade:** a profile lists only extensions in its own folder: one that lists another's (`../default/run/daemon.ts`) no longer loads. Install a shared one instead, in a profile source's `extensions/<name>/`, and every thread has it.
 - **Upgrade:** profiles are no longer global (`global: true`): an extension whose sidebar, spaces and tools should be part of the app is installed instead, in a profile source's `extensions/<name>/`, and a profile keeps its prompt. A profile that still says `global` loads, and says so in Settings → Profiles.
-- **Upgrade:** a default profile you picked for a folder (right-click its heading) is now its project's setting, the same on every machine: pick it again, after Make it a project.
+- **Upgrade:** a default profile you picked for a folder is now its project's setting, the same on every machine: make the folder a project, then pick it again in its Project settings.
 - **One sidebar.** Your projects, with Superego's own conversation and Settings at its foot; the rail is gone. A project's row opens its conversation, its lanes and other threads under it. ⌘1–⌘9 open the projects in order, ⌘0 Superego, ⌕ (⌘L) every thread.
 - The sidebar's button sits after the window's buttons (⌘/), back and forward at the sidebar's edge.
 - Notices (an update ready, a restart required) sit at the sidebar's foot, above Superego.
+- Superego's row at the foot of the sidebar and ⌘0 are there only while its agent is on, instead of failing when it's off.
+- All schedules opens from ⌘K, and from Home's Next up heading.
+- Settings → Profiles says why a profile's UI didn't load or start.
+- Fix a schedule's message no longer saying which schedule and run it is.
 - Install an extension for every thread, whatever its profile: put it in a profile source's `extensions/<name>/` (or `~/.superego/user-extensions/<name>/`), with `daemon.ts` and `ui.tsx`. Settings → Extensions lists it with a switch, and a profile can still leave it out.
 - A profile can give its threads extensions from their first turn rather than on request: `load: ['processes']`.
 - Agents start with fewer instructions: most extensions (Browser, Processes, Canvas, Terminal, GitHub, Schedules, thread tools) are a line each until the agent loads one when the work calls for it, and then stay for the rest of the thread.

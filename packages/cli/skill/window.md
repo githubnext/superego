@@ -28,7 +28,11 @@ superego.view('threads.model', { title: 'Model', icon: SparkleIcon, context: 'th
 
 (API ^5.73) The places `sidebar`, `rail` and `drawer` are gone, with a view's `railButton`, `useSteps`, `useCovers`,
 `action` and `withoutSidebar`: a view that fits only those is refused, said on its extension's row in Settings →
-Extensions. Make it a pane (`pane(kind, { menu: true })`), or a button in the sidebar's head (`sidebar.heading`).
+Extensions (a profile's own UI's, on the profile's row in Settings → Profiles). Make it a pane (`pane(kind, { menu: true
+})`), or a button in the sidebar's head (`sidebar.heading`). (API ^5.75) What went refuses with a word on what to do
+instead, said on that row too: `superego.space` throws "superego.space is gone in 5.73: make it a pane"; `RailButton`,
+`useRailShortcut`, `useSpaceTitle`, `useSpace` and `useProjectSpaces` are stubs that do so, so a profile's UI importing
+them still loads; a view's gone fields are left out, said; and a UI that fails to load or set up says why there.
 
 **Where a view ends up:** the user's choice beats the view's, and on a phone the phone's layer beats the wide one. On
 a phone: the layout's `narrow`, else its `place` (hidden is hidden everywhere; a place a phone lacks, the title bar,
@@ -109,7 +113,8 @@ superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window',
 - **Places:** `thread` views fit `beside` and `pane` (a pane kind of its id; with `about`, the agent is told it can
   open it); `window` views, `beside`. A profile's show only in its own threads, except a `window` view of one of the
   user's own profiles, the window's while the profile is loaded (a thread of it in use or starting). (API ^5.73) No
-  view fits `sidebar`: one that says so is refused as it's declared.
+  view fits `sidebar`, `rail` or `drawer`: (API ^5.75) those are dropped as it's declared, and one that fits only those
+  is refused ("fits only sidebar, gone in 5.73: make it a pane").
 - A view a machine declares shows that machine's threads only; a `window` view gathers every machine's, each under
   its name. A UI half declaring a view of the same id draws it instead. The window hears of them as each daemon's
   `view.list` value.
@@ -126,7 +131,8 @@ superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window',
 (API ^5.73) The window has one sidebar, the core's: its head (*Projects*, extensions' buttons from the `sidebar.heading`
 slot, ⌕ for All threads ⌘L, ··· and + for New project), the pinned threads, the projects (each row its conversation,
 its lanes and other threads under it, extensions' marks after a thread's title from `thread.badge`, their actions in
-its right-click from `thread.menu`), and its foot (the notices, Superego's row ⌘0, Settings). Its button sits after the
+its right-click from `thread.menu`), and its foot (the notices, Superego's row, Settings). Superego's row and ⌘0 are the
+Superego agent's (`superego-agent.open`): there while a machine the window reaches has it on. Its button sits after the
 window's buttons (⌘/); back and forward at its right edge. ⌘1–⌘9 open its projects in order (`project.goto`, `{
 index }` from 1, or `{ project }`), ⌘⇧] and ⌘⇧[ step through its threads as it shows them, ⌃T puts the keyboard on its
 selected row, and `project.focus` narrows it to one project. An extension doesn't draw it; it narrows what it lists of
@@ -228,8 +234,9 @@ menu and `beside` views. `narrow` moves a view elsewhere on a phone.
 ## Home
 
 (API ^5.35) Superego's page is Home: what's worth a look now, a section each from the `home.section` slot (the app's:
-`{ machines }`), leading the Superego agent's empty conversation. A section is a `<HomeSection title icon count chip>` of `<HomeRow
-glyph title detail meta action onClick>`s, from what the window watches already (`useAllThreads`, facts, `useValue`);
+`{ machines }`), leading the Superego agent's empty conversation. A section is a `<HomeSection title icon count chip
+open>` of `<HomeRow glyph title detail meta action onClick>`s (API ^5.75 `open: { label, onClick }`: its heading opens
+the whole of what it shows a part of, as Next up's opens All schedules), from what the window watches already (`useAllThreads`, facts, `useValue`);
 nothing when there's nothing to show. Talking to the Superego agent, a section is a chip its rows open from, in the `thread.lead` slot
 (at the head of the transcript: `{ machine, thread, empty }`, `empty` meaning no conversation yet, undefined while
 loading). `useHomeAsk()`: `{ ask(text), ref(machine, thread) }`, an ask for the Superego agent's composer from a row's `action`.
