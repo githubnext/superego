@@ -1,6 +1,4 @@
-/* studio: the canvas's look. Colours are the theme's; the selection blue and the marks' orange are its own. */superego.style`, the lab puts it in a <style>. Colours
-// follow Superego's theme where there is one, else a light board like Paraframe's.
-export const BOARD_STYLES = `
+/* studio: the canvas's look. Colours are the theme's; the selection blue and the marks' orange are its own. */
 .sc {
   --sc-bg: var(--superego-surface);
   --sc-paper: var(--superego-raised);
@@ -39,6 +37,7 @@ export const BOARD_STYLES = `
 .sc-frame.is-dropped { opacity: .4; }
 .sc-frame.is-chosen { box-shadow: 0 0 0 2px var(--sc-mark), 0 6px 18px -8px rgb(0 0 0 / .14); }
 .sc-frame__none { display: grid; place-items: center; height: 100%; padding: 16px; box-sizing: border-box; text-align: center; color: var(--sc-muted); font-size: 13px; }
+.sc-frame__none.is-error { color: var(--superego-status-error-text); }
 .sc-frame.is-making { background: linear-gradient(100deg, var(--sc-paper) 30%, color-mix(in oklab, var(--sc-paper) 88%, var(--sc-sel)) 50%, var(--sc-paper) 70%);
   background-size: 300% 100%; animation: sc-shimmer 1.6s linear infinite; }
 @keyframes sc-shimmer { from { background-position: 100% 0 } to { background-position: -200% 0 } }

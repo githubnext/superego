@@ -29,9 +29,13 @@ function StudioPane({ machine, thread }: PaneProps) {
   return <Studio machine={machine} thread={thread} canvas={canvas} />
 }
 
-/** The frames' pictures, read from the daemon once each and kept as object URLs while the pane is open. */
+/**
+ * The frames' pictures, read from the daemon once each and kept as object URLs while the pane is open; and why one
+ * couldn't be read, shown on its frame until a later try (the next change to the canvas) reads it.
+ */
 function usePictures(machine: MachineEntry, thread: string, canvas: Canvas) {
   const [urls, setUrls] = useState<Record<string, string>>({})
+  const [failed, setFailed] = useState<Record<string, string>>({})
   const asked = useRef(new Set<string>())
   const made = useRef<string[]>([])
   useEffect(() => () => { for (const url of made.current) URL.revokeObjectURL(url) }, [])
@@ -46,15 +50,16 @@ function usePictures(machine: MachineEntry, thread: string, canvas: Canvas) {
           const url = URL.createObjectURL(new Blob([bytes], { type: shot.mimeType }))
           made.current.push(url)
           setUrls((all) => ({ ...all, [name]: url }))
+          setFailed((all) => { if (!(name in all)) return all; const { [name]: _, ...rest } = all; return rest })
         }, (error: Error) => {
-          // Shown as the frame without its picture; said in the console, and asked again next time it's drawn.
           console.error(`studio: ${frame.id}'s picture: ${error.message}`)
+          setFailed((all) => ({ ...all, [name]: error.message }))
           asked.current.delete(name)
         })
       }
     }
   }, [canvas, machine.id, thread])
-  return urls
+  return { urls, failed }
 }
 
 function Studio({ machine, thread, canvas }: { machine: MachineEntry; thread: ThreadInfo; canvas: Canvas }) {
@@ -76,7 +81,8 @@ function Studio({ machine, thread, canvas }: { machine: MachineEntry; thread: Th
     <div className="studio">
       <Board
         canvas={canvas}
-        srcOf={(f) => f.snapshot ? pictures[f.snapshot] : undefined}
+        srcOf={(f) => f.snapshot ? pictures.urls[f.snapshot] : undefined}
+        problemOf={(f) => f.snapshot ? pictures.failed[f.snapshot] : undefined}
         onPlace={(want) => void act('studio.place', { items: [...want].map(([key, p]) => ({ key, ...p })) })}
         onMark={async (frame, shape, text) => (await act<{ id: string }>('studio.mark', { frame, shape, ...(text ? { text } : {}) }))?.id}
         onEditMark={(mark, change) => void act('studio.editMark', { mark, ...change })}

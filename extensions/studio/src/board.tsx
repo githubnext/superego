@@ -18,6 +18,8 @@ export type BoardProps = {
   canvas: Canvas
   /** A frame's picture, once it has one. */
   srcOf(frame: Frame): string | undefined
+  /** Why a frame's picture couldn't be had, when it couldn't. */
+  problemOf?(frame: Frame): string | undefined
   /** Items put by hand (by item key). */
   onPlace(positions: Map<string, Pos>): void
   onMark(frame: string, shape: Shape, text?: string): Promise<string | undefined> | void
@@ -43,6 +45,9 @@ export type ChoiceOption<T> = { value: T; label: string; short?: string; hint?: 
 export type ChoiceProps<T> = { label: string; value: T; options: ChoiceOption<T>[]; onChange(value: T): void }
 export type ChoiceComponent = <T extends string | number>(props: ChoiceProps<T>) => ReactNode
 
+/** Room kept around what's fitted into view, and at the foot for the prompt bar. */
+const FIT_PAD = 80
+const FIT_FOOT = 60
 const MIN_Z = 0.04
 const MAX_Z = 4
 const clampZ = (z: number) => Math.min(MAX_Z, Math.max(MIN_Z, z))
@@ -111,30 +116,37 @@ export function Board(props: BoardProps) {
     clearTimeout(rest.current)
     rest.current = setTimeout(() => setMoving(false), 160)
   }, [view])
+  // Kept once it's been moved (by the user, or fitted): the view it starts at is no one's choice.
   const onView = props.onView
-  useEffect(() => { const t = setTimeout(() => onView?.(view), 250); return () => clearTimeout(t) }, [view, onView])
+  const start = useRef(view)
+  useEffect(() => {
+    if (view === start.current) return
+    const t = setTimeout(() => onView?.(view), 250)
+    return () => clearTimeout(t)
+  }, [view, onView])
 
+  // A box with no room past the padding (not laid out yet, or squeezed to nothing) has nothing to fit things into.
+  const roomy = size.w > FIT_PAD * 2 && size.h > FIT_PAD * 2 + FIT_FOOT
   const fitTo = useCallback((r: Rect, most = 1) => {
-    if (!r.w || !size.w) return
-    const pad = 80
-    const z = clampZ(Math.min((size.w - pad * 2) / r.w, (size.h - pad * 2 - 60) / Math.max(r.h, 1), most))
-    setView({ z, x: (size.w - r.w * z) / 2 - r.x * z, y: (size.h - 60 - r.h * z) / 2 - r.y * z })
-  }, [size, setView])
+    if (!r.w || !roomy) return
+    const z = clampZ(Math.min((size.w - FIT_PAD * 2) / r.w, (size.h - FIT_PAD * 2 - FIT_FOOT) / Math.max(r.h, 1), most))
+    setView({ z, x: (size.w - r.w * z) / 2 - r.x * z, y: (size.h - FIT_FOOT - r.h * z) / 2 - r.y * z })
+  }, [size, roomy, setView])
   const fit = useCallback(() => fitTo(a.bounds), [fitTo, a.bounds])
 
-  const first = useRef(true)
-  useEffect(() => {
-    if (!first.current || !size.w || !a.items.length) return
-    first.current = false
-    if (!props.view) fit()
-  }, [size.w, a.items.length])
-
-  // Frames that turn up (a prompt's, the agent's) are brought into view.
+  // The canvas first seen with room to show it is fitted into view, unless the view kept from last time shows some of
+  // it. After that, frames that turn up (a prompt's, the agent's) are brought into view.
   const seen = useRef<Set<string> | undefined>(undefined)
   useEffect(() => {
+    if (!roomy || !a.items.length) return
     const keys = a.items.filter((i) => i.kind === 'frame').map((i) => i.key)
-    if (!size.w) return
-    if (!seen.current) { seen.current = new Set(keys); return }
+    if (!seen.current) {
+      seen.current = new Set(keys)
+      const shows = (r: Rect) => r.x * view.z + view.x < size.w && (r.x + r.w) * view.z + view.x > 0
+        && r.y * view.z + view.y < size.h && (r.y + r.h) * view.z + view.y > 0
+      if (!props.view || !a.items.some((i) => shows(i.rect))) fit()
+      return
+    }
     const fresh = keys.filter((k) => !seen.current!.has(k))
     for (const k of fresh) seen.current.add(k)
     if (!fresh.length) return
@@ -144,7 +156,7 @@ export function Board(props: BoardProps) {
     if (inView) return
     if (r.w * view.z > size.w - 160 || r.h * view.z > size.h - 260) fitTo(r)
     else setView((v) => ({ ...v, x: size.w / 2 - (r.x + r.w / 2) * v.z, y: (size.h - 120) / 2 - (r.y + r.h / 2) * v.z }))
-  }, [a, size.w])
+  }, [a, size, roomy])
 
   const [tool, setTool] = useState<Tool>('select')
   const [space, setSpace] = useState(false)
@@ -427,7 +439,7 @@ export function Board(props: BoardProps) {
               {props.markdown(i.card.text)}
             </article>
           )
-          return <FrameView key={i.key} item={i} style={style} src={srcOf(i.frame)} />
+          return <FrameView key={i.key} item={i} style={style} src={srcOf(i.frame)} problem={props.problemOf?.(i.frame)} />
         })}
         <svg className="sc__ink" aria-hidden>
           {ink.map((m) => {
@@ -586,13 +598,17 @@ function smooth(points: [number, number][]): string {
 
 // ── Pieces ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function FrameView({ item, style, src }: { item: Extract<Item, { kind: 'frame' }>; style: React.CSSProperties; src?: string }) {
+function FrameView({ item, style, src, problem }: { item: Extract<Item, { kind: 'frame' }>; style: React.CSSProperties; src?: string; problem?: string }) {
   const f = item.frame
   const making = f.kind === 'image' ? 'Generating…' : 'Capturing…'
+  const none = f.capturing ? making
+    : f.error ? <>Couldn't {f.kind === 'image' ? 'make' : 'capture'} it: {f.error}</>
+    : problem ? <>Couldn't load its picture: {problem}</>
+    : 'No picture yet'
   return (
     <figure className={`sc-frame${f.pick ? ` is-${f.pick}` : ''}${f.capturing ? ' is-making' : ''}`} style={style} data-sc-item={item.key}>
       {src && !f.capturing ? <img src={src} alt={frameTitle(f)} draggable={false} />
-        : <div className="sc-frame__none">{f.capturing ? making : f.error ? <>Couldn't {f.kind === 'image' ? 'make' : 'capture'} it: {f.error}</> : 'No picture yet'}</div>}
+        : <div className={`sc-frame__none${f.error || problem ? ' is-error superego-selectable' : ''}`} role={f.error || problem ? 'alert' : undefined}>{none}</div>}
     </figure>
   )
 }
