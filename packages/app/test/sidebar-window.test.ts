@@ -57,8 +57,15 @@ const machine = (projects: Project[], threadList = listed()) => fakeMachine({
     'project.create': () => null,
     'project.update': ({ id }: { id: string }) => projects.find((p) => p.id === id),
     'thread.start': (params: { cwd: string; title: string }) => inside('field-lead', 'field', { title: params.title, profile: lead }),
+    // A project's default profile: unpicked, yours (lead), until it's picked.
+    'profile.list': () => [{ name: 'lead', scope: 'user', dir: '/p/lead', allowed: true }, { name: 'scout', scope: 'user', dir: '/p/scout', allowed: true }],
+    'profile.default': () => picked === undefined
+      ? { root: '/dev/field', profile: 'lead', from: 'user', fallback: { profile: 'lead', from: 'user' } }
+      : { root: '/dev/field', profile: picked, from: 'project', picked, fallback: { profile: 'lead', from: 'user' } },
+    'profile.setDefault': ({ profile }: { profile?: string }) => { picked = profile; return null },
   },
 })
+let picked: string | undefined
 const PROJECTS = [project('tuna', 'Tuna', 1, 'tuna-lead'), project('site', 'Site', 3, 'site-lead'), project('field', 'Field notes', 2)]
 /**
  * Superego's agent, as superego-agent opens its conversation on ⌘0 and from the row: a hidden thread of its own
@@ -71,7 +78,7 @@ const agent = defineUiExtension({
     superego.action(defineAction({ id: 'superego-agent.open', title: 'Open Superego', keys: 'mod+0', when: () => agentOn, run: (_params, c) => c.select({ machine: 'local', thread: 'agent' }) }))
   },
 })
-beforeEach(() => { agentOn = true })
+beforeEach(() => { agentOn = true; picked = undefined })
 const mount = async (m = machine(PROJECTS), extensions: NonNullable<Parameters<typeof mountUi>[0]>['extensions'] = [agent]) => {
   ui = await mountUi({ window: true, extensions, machines: [m], select: { thread: 'loose' } })
   await ui.until(() => shownSidebar() === LIST, 'the sidebar')
@@ -279,6 +286,15 @@ it("edits a project's name and icon, or its settings, from its row's right-click
   await menu()
   await ui!.window!.click('Project settings…')
   await ui!.until(() => $('.superego-dialog')?.textContent?.includes('Tone') === true, 'its settings')
+  // Its default profile first: unpicked, yours; picked, the project's.
+  const profile = () => $('.superego-dialog [aria-label="Default profile"]') as HTMLSelectElement | null
+  await ui!.until(() => Boolean(profile()), 'its default profile')
+  expect([...profile()!.options].map((o) => o.textContent)).toEqual(['Your default (lead)', 'lead (yours)', 'scout (yours)', 'None'])
+  expect(profile()!.value).toBe('')
+  profile()!.value = 'scout'
+  profile()!.dispatchEvent(new Event('change', { bubbles: true }))
+  await ui!.until(() => profile()?.value === 'scout', 'scout picked')
+  expect(m.calls.find((c) => c.params?.id === 'profile.setDefault')?.params.params).toEqual({ id: 'field', profile: 'scout' })
 })
 
 it('says what a project is before there is one, and makes one of a folder used', async () => {

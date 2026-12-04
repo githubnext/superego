@@ -1,12 +1,14 @@
-// A project's settings that extensions declared (`superego.projectSetting`, a machine's PROJECT_SETTINGS value): a
-// minimal form drawn from each one's JSON schema. A switch for a boolean, a list for an enum (or `anyOf` constants, each
+// A project's settings: its default profile (what its new threads start with: `profile.setDefault`), then those
+// extensions declared (`superego.projectSetting`, a machine's PROJECT_SETTINGS value), a minimal form drawn from each
+// one's JSON schema. A switch for a boolean, a list for an enum (or `anyOf` constants, each
 // shown by its `title` where it has one), a
 // field for a string or a number, else its JSON as text. Each is saved on its own (`project.update`), kept in step on
 // every machine that has the project; Reset unsets it, back to its project file's if it has one.
-import { useState } from 'react'
-import { PROJECT_SETTINGS, type Json, type MachineEntry, type Project, type ProjectSettingInfo } from '@superego/protocol'
+import { useEffect, useState } from 'react'
+import { PROJECT_SETTINGS, type Json, type MachineEntry, type ProfileDefault, type ProfileInfo, type Project, type ProjectSettingInfo } from '@superego/protocol'
 import { Button, Dialog, Select, Switch, TextArea, TextField } from '@superego/ui'
 import { useValue } from './client.ts'
+import { useApp } from './registry.tsx'
 import { useDispatch } from './Shell.tsx'
 
 type Schema = { type?: string | string[]; enum?: unknown[]; anyOf?: Schema[]; const?: unknown; title?: string }
@@ -78,14 +80,72 @@ function ProjectSettingRow({ setting, value, apply }: { setting: ProjectSettingI
   )
 }
 
-/** The settings extensions declared for projects on `machine`, as a form for `project` there (those each machine has its own of: that machine's). */
+/** The default profile's pick of none (no profile's name has a slash). */
+const NO_PROFILE = '/none'
+
+/**
+ * The profile a project's new threads start with: its own pick (kept in step on every machine that has the project),
+ * else what it'd be unpicked (the repository's own named default, else yours), or none, or any profile there. Its
+ * profiles asked of `machine` as it's drawn.
+ */
+function DefaultProfileRow({ machine, project }: { machine: MachineEntry; project: Project }) {
+  const dispatch = useDispatch()
+  const app = useApp().name
+  const [said, setSaid] = useState<{ profiles: ProfileInfo[]; now: ProfileDefault }>()
+  const [error, setError] = useState<string>()
+  const cwd = project.paths[0]
+  const ask = (source = 'project settings') => Promise.all([
+    dispatch('profile.list', { cwd }, { machine: machine.id, source }),
+    dispatch('profile.default', { cwd }, { machine: machine.id, source }),
+  ]).then(([profiles, now]) => setSaid({ profiles: profiles as ProfileInfo[], now: now as ProfileDefault }))
+  useEffect(() => {
+    if (!cwd) return
+    ask().catch((e: Error) => {
+      console.error(`Asking ${machine.label} for ${project.name}'s profiles`, e)
+      setError(e.message)
+    })
+  }, [machine.id, project.id, cwd])
+  const pick = (value: string | null) => {
+    setError(undefined)
+    const params = value === NO_PROFILE ? { noProfile: true } : value === null ? {} : { profile: value }
+    dispatch('profile.setDefault', { id: project.id, ...params }, { machine: machine.id, source: 'project settings' }).then(() => ask()).catch((e: Error) => {
+      console.error(`Picking ${project.name}'s default profile`, e)
+      setError(e.message)
+    })
+  }
+  const fallback = said?.now.fallback
+  const unpicked = !fallback || fallback.from === 'none' || !fallback.profile ? 'No default' : `${fallback.from === 'project' ? "The repository's" : 'Your default'} (${fallback.profile})`
+  return (
+    <div className="setting project-setting" data-key="profile">
+      <div className="setting__label">
+        <div>Default profile</div>
+        <div className="settings__note">What its new threads start with.</div>
+        {error && <div className="setting__error superego-selectable">{error}</div>}
+      </div>
+      <div className="setting__control">
+        {said
+          ? <Select aria-label="Default profile" nullLabel={unpicked} value={said.now.picked === undefined ? null : said.now.picked ?? NO_PROFILE} onChange={pick}
+            options={[
+              ...said.profiles.map((p) => ({ value: p.name, label: `${p.name}${p.scope === 'user' ? ' (yours)' : p.scope === 'app' ? ` (${app}'s)` : ''}` })),
+              { value: NO_PROFILE, label: 'None' },
+            ]} />
+          : !error && <span className="settings__note">Loading…</span>}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A project's settings on `machine`, as a form for `project` there: its default profile, then those extensions declared
+ * (those each machine has its own of: that machine's).
+ */
 export function ProjectSettingsForm({ machine, project }: { machine: MachineEntry; project: Project }) {
   const declared = useValue<ProjectSettingInfo[]>(machine, PROJECT_SETTINGS)
   const dispatch = useDispatch()
   const settings = Array.isArray(declared) ? declared : []
-  if (!settings.length) return <p className="settings__note">No extension on {machine.label} has settings for projects.</p>
   return (
     <div className="project-settings">
+      <DefaultProfileRow machine={machine} project={project} />
       {settings.map((setting) => {
         // One each machine has its own of: this machine's.
         const own = setting.machine ? project.machineSettings?.[machine.machine?.id ?? '']?.[setting.key] : project.settings[setting.key]

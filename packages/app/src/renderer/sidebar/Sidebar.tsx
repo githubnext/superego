@@ -27,13 +27,13 @@
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
 // machine's until its profile names it so. Before any project: what one is, New project, and the folders you've used,
 // each to make a project of. A row's right-click: Start on ▸ (or Open on ▸) a machine with a folder of it, Pin
-// project, Focus on project, Edit project, and Project settings… where extensions declared some. Projects with no
+// project, Focus on project, Edit project, and Project settings… (its default profile, and what extensions declared). Projects with no
 // threads anywhere (as last heard) are idle: a group of their own after the rest, dimmed. Focus on project (its
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { PROJECT_SETTINGS, statusShape, unread, type Project, type ProjectSettingInfo, type ThreadInfo } from '@superego/protocol'
+import { statusShape, unread, type Project, type ThreadInfo } from '@superego/protocol'
 import {
   Button, CaretRightIcon, CommandIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, GearSixIcon, Glyph, IconButton, List, ListItem, machineStyle,
   MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, StatusGlyph, SuperegoMark, Tooltip, XIcon, type GlyphShape,
@@ -588,7 +588,7 @@ function LineCaret({ line }: { line: Line }) {
  * folder of it and none yet, each in its colour, those out of reach not to be picked (`onLead`). On one machine, the
  * one item: Open conversation, or Start conversation. Then Pin project (or Unpin: yours, every window's,
  * `PROJECT_PINS`), Focus on project (or Show all projects: this window's). Then Edit project (its name and icon) and,
- * where extensions declared some, Project settings…, on its first machine the window reaches (this computer, if it's
+ * Project settings… (its default profile, and what extensions declared), on its first machine the window reaches (this computer, if it's
  * here); machines keep the project in step from there.
  */
 function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; onLead(seat: Seat): void; children: ReactNode }) {
@@ -596,7 +596,6 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
   const home = row.machines.find((m) => m.online)
   const machine = useMachines().find((m) => m.id === home?.id)
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
-  const declared = useValue<ProjectSettingInfo[]>(machine, PROJECT_SETTINGS)
   const [settings, setSettings] = useState(false)
   const focused = focusStore.use() === row.id
   const [projectPins, setProjectPins] = useAppSetting<string[]>(PROJECT_PINS)
@@ -616,7 +615,7 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
           <Menu.Item onClick={() => setFocus(focused ? null : row.id)}>{focused ? 'Show all projects' : 'Focus on project'}</Menu.Item>
           {home && <Menu.Separator />}
           {home && <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>}
-          {home && Array.isArray(declared) && declared.length > 0 && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
+          {home && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
         </ContextMenu.Popup>
       </ContextMenu.Root>
       {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}

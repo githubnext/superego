@@ -1,6 +1,7 @@
 // Screenshots of the default profile (run by `test/look.sh <dir> default-profile`): Settings → This computer →
-// Profiles with yours picked; New thread starting on it; a folder's heading's right-click making it a project, then
-// picking the project's own; New thread there; light and dark. Into $SUPEREGO_SHOWCASE_OUT.
+// Profiles with yours picked; New thread starting on it; a folder used made a project from the sidebar, then its row's
+// right-click and Project settings… picking the project's own default profile; New thread there; light and dark. Into
+// $SUPEREGO_SHOWCASE_OUT.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp } from './harness.mjs'
@@ -21,7 +22,9 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   const site = join(home, 'site')
   mkdirSync(site, { recursive: true })
   await call('thread.start', { cwd: site, title: 'Fix the pricing page', noProfile: true })
-  await until(`document.querySelectorAll('.threads-project').length >= 2`, 'the projects listed')
+  // Folders used, not projects yet: the sidebar offers to make each one.
+  const folder = (name) => `[...document.querySelectorAll('.psb-folder')].find((f) => f.querySelector('.psb-folder__name')?.textContent === ${JSON.stringify(name)})`
+  await until(`Boolean(${folder('ledger')}) && Boolean(${folder('site')})`, 'the folders used')
 
   // Settings → This computer → Profiles: yours picked.
   await t.click('.app__settings')
@@ -30,40 +33,45 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   await until(`[...document.querySelectorAll('.settings-section h2')].some((h) => h.textContent === 'Profiles') && !!document.querySelector('.profile-row')`, 'Profiles')
   await t.both('settings-profiles', `[...document.querySelectorAll('.settings-section h2')].find((h) => h.textContent === 'Profiles').closest('.settings-section').scrollIntoView({ block: 'start' })`)
   t.key('Escape', [])
-  await until(`!document.querySelector('.settings__nav')`, 'Settings closed').catch(() => t.click('.app__rail [aria-label="Threads"]'))
-  await until(`document.querySelectorAll('.threads-project').length >= 2`, 'the sidebar again')
+  await until(`!document.querySelector('.settings__nav')`, 'Settings closed')
 
-  // New thread in the site: on yours.
-  const head = (name) => `[...document.querySelectorAll('.threads-project__head')].find((h) => h.querySelector('.threads-project__name')?.firstChild?.textContent === ${JSON.stringify(name)})`
-  await run(`${head('site')}.querySelector('.threads__new').click()`)
+  // New thread (⌘N): on yours.
   const profile = `document.querySelector('.new-thread [aria-label="Profile"]')`
+  t.key('n')
   await until(`${profile}?.selectedOptions[0]?.textContent === 'Default · lead (yours)'`, 'New thread on your default')
   await t.both('new-thread-yours')
   t.key('Escape', [])
   await until(`!document.querySelector('.new-thread')`, 'New thread closed')
 
-  // The ledger's heading's right-click: scout picked for it.
-  const menu = () => run(`(() => { const h = ${head('ledger')}; const r = h.getBoundingClientRect()
-    h.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 60, clientY: r.top + r.height / 2 })) })()`)
-  // A folder in no project offers to make it one: a default profile is a project's.
-  await menu()
-  await until(`[...document.querySelectorAll('[role=menuitem]')].some((i) => i.textContent === 'Make it a project…')`, 'the folder menu')
-  await t.both('project-menu-folder')
-  await t.click('[role=menuitem]', 'Make it a project…')
+  // The ledger's folder made a project, from the sidebar: a default profile is a project's.
+  await t.both('project-folders', `document.activeElement?.blur()`)
+  await run(`${folder('ledger')}.click()`)
   await until(`!!document.querySelector('.new-project')`, 'New project on the folder')
   await t.click('.new-project button', 'Create')
-  await until(`!document.querySelector('.new-project') && !document.querySelector('[role=menuitem]')`, 'the project made')
+  await until(`!document.querySelector('.new-project') && Boolean(document.querySelector('.psb-project .psb-row'))`, 'the project made')
+  const ledger = `document.querySelector('.psb-project .psb-row')`
+  // Its row's right-click: Project settings…, its default profile first; scout picked for it.
+  const menu = () => run(`(() => { const h = ${ledger}; const r = h.getBoundingClientRect()
+    h.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 60, clientY: r.top + r.height / 2 })) })()`)
   await menu()
-  await until(`[...document.querySelectorAll('[role=menuitemradio]')].some((i) => i.textContent.includes('scout'))`, 'the project menu')
+  await until(`[...document.querySelectorAll('[role=menuitem]')].some((i) => i.textContent === 'Project settings…')`, 'the project menu')
   await t.both('project-menu')
-  await t.click('[role=menuitemradio]', 'scout (yours)')
-  await until(`[...document.querySelectorAll('[role=menuitemradio][aria-checked=true]')].some((i) => i.textContent.includes('scout'))`, 'scout picked')
-  await t.both('project-menu-picked')
+  await t.click('[role=menuitem]', 'Project settings…')
+  const pick = `document.querySelector('.superego-dialog [aria-label="Default profile"]')`
+  await until(`${pick}?.selectedOptions[0]?.textContent === 'Your default (lead)'`, 'its default profile, unpicked')
+  await t.both('project-settings')
+  await run(`(() => { const s = ${pick}; s.value = 'scout'; s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await until(`${pick}?.selectedOptions[0]?.textContent === 'scout (yours)'`, 'scout picked')
+  await t.both('project-settings-picked')
   t.key('Escape', [])
-  await until(`!document.querySelector('[role=menuitemradio]')`, 'the menu closed')
+  await until(`!document.querySelector('.superego-dialog')`, 'Project settings closed')
 
-  // New thread in the ledger: on its own.
-  await run(`${head('ledger')}.querySelector('.threads__new').click()`)
+  // New thread (⌘N) from a thread in the ledger: on its own.
+  const reconcile = `[...document.querySelectorAll('.psb-project .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === 'Reconcile March')`
+  await until(`Boolean(${reconcile})`, "the ledger's thread")
+  await run(`${reconcile}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Reconcile March'`, "the ledger's thread shown")
+  t.key('n')
   await until(`${profile}?.selectedOptions[0]?.textContent === 'Default · scout (yours)'`, 'New thread on the project\'s default')
   await t.both('new-thread-project')
   t.key('Escape', [])
