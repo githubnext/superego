@@ -111,6 +111,8 @@
 - `project.folder` tells what a folder would be as a project, and `project.create`'s `apart` keeps a new project separate from others of its remote.
 - `superego extension test` runs a profile folder you're in that no source lists, opens a profile's dialogs and menus in its tests, and loads a profile that extends one of Superego's own.
 - An action's files are logged by name and size, not their contents.
+- `superego extension test` always type-checks a profile, also one without a `tsconfig.json`.
+- `superego.jsonFile`'s `read()` gives a copy of what was last saved, not the snapshot it started with, and a failed `save()` changes nothing.
 - Fix a profile's `claudeAgent` failing its type check.
 
 ## 0.8.0
