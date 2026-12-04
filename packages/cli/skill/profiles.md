@@ -241,6 +241,8 @@ An extension you want in every thread, whatever its profile, is installed rather
   UI is the app's, drawn for every thread that has it; another machine's asks to be allowed here first, as a profile's.
 - Like a bundled one it may register profile keys, views in any place and spaces.
 - Of two of one name, `~/.superego/user-extensions`' is used, then each source's in install order.
+- `superego extension test` in its folder runs its `*.test.ts` (typed by a `tsconfig.json` beside the folders, if
+  there is one): `testDaemon({ extensions: [half] })` sets its daemon half up as installed ones are.
 - A new one is set up as a thread's next turn starts. An edited or removed one is loaded again then once no thread is
   mid-run (one may be using it), or at once with `superego extension reload`. What went wrong shows in
   `superego extensions`.

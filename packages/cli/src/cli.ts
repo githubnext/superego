@@ -1047,6 +1047,20 @@ async function findProfileHere(values: { profile?: string; user?: boolean }, com
   })
 }
 
+/**
+ * The installed extension `at` is in (its folder, or a file in it), if it's one: a folder with a daemon.ts or ui.tsx
+ * in a profile source's `extensions/`, or in `<data dir>/user-extensions/`. With its root, the folder holding it.
+ */
+function installedExtensionAt(at: string): { dir: string; root: string } | undefined {
+  if (!existsSync(at)) return undefined
+  for (let dir = realPath(at); dir !== dirname(dir); dir = dirname(dir)) {
+    const root = dirname(dir)
+    const isRoot = basename(root) === 'extensions' || realPath(root) === realPath(join(dataDir, 'user-extensions'))
+    if (isRoot && ['daemon.ts', 'daemon.js', 'ui.tsx', 'ui.ts', 'ui.jsx', 'ui.js'].some((file) => existsSync(join(dir, file)))) return { dir, root }
+  }
+  return undefined
+}
+
 /** `extensions`: what each extension on a machine is and does (inspect.ts), with `--thread`, what that thread goes without. */
 async function extensionsCommand(values: { machine?: string; thread?: string }) {
   const machine = resolveMachine(values.machine)
@@ -1078,12 +1092,19 @@ async function extensionCommand(sub: string | undefined, rest: string[], values:
   }
   if (sub === 'test') {
     if (resolveMachine(values.machine).config) throw new RpcError('usage', `${app.id} extension test runs here; on another machine, run it there`)
+    const timeout = values.timeout === undefined ? undefined : Number(values.timeout)
+    if (timeout !== undefined && !(timeout > 0)) throw new RpcError('usage', '--timeout is in seconds: a number above 0')
+    // An installed extension's (its folder, a test file in it, or run in it): its tests, typed by its root's tsconfig.
+    const installed = !values.profile && !values.user ? installedExtensionAt(rest[0] ? resolve(rest[0]) : process.cwd()) : undefined
+    if (installed) {
+      console.log(`Extension ${basename(installed.dir)} (installed, ${installed.dir})`)
+      process.exitCode = await testExtension(installed.root, rest[0] ? resolve(rest[0]) : installed.dir, await authorTypes(dataDir, options.types), { built: options.authorTest, ...(timeout ? { timeout } : {}) })
+      return
+    }
     const profile = await profileHere(values, 'test')
     // An extension (its folder) or a test file: in the profile, or from here.
     const target = rest[0] ? [resolve(rest[0]), join(profile.dir, rest[0])].find((at) => existsSync(at) && !relative(realPath(profile.dir), realPath(at)).startsWith('..')) : undefined
     if (rest[0] && !target) throw new RpcError('not_found', `No extension or test file ${rest[0]} in ${profile.name} (${profile.dir})`)
-    const timeout = values.timeout === undefined ? undefined : Number(values.timeout)
-    if (timeout !== undefined && !(timeout > 0)) throw new RpcError('usage', '--timeout is in seconds: a number above 0')
     console.log(sayProfile(profile))
     process.exitCode = await testExtension(profile.dir, target, await authorTypes(dataDir, options.types), { built: options.authorTest, ...(timeout ? { timeout } : {}) })
     return

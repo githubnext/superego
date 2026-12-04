@@ -187,6 +187,14 @@ describe('superego', () => {
     const error = await superego(['extension', 'reload', '-P', 'nope'], undefined, project).then(() => '', (e: Error) => e.message)
     expect(error).toMatch(/No profile nope here or of yours\. The profiles here:\n {2}lab +project +.*lab\n {2}default +yours +/)
     expect(error).toContain('Pick one: superego extension reload -P <name> (yours: -P <name> --user)')
+    // An installed extension's tests, run in its folder: no profile to pick.
+    const installed = join(home, 'user-extensions', 'hello')
+    mkdirSync(installed, { recursive: true })
+    writeFileSync(join(installed, 'daemon.ts'), `import { defineDaemonExtension } from 'superego'\nexport default defineDaemonExtension({ name: 'hello', setup() {} })\n`)
+    writeFileSync(join(installed, 'hello.test.ts'), `import { expect, it } from 'vitest'\nimport hello from './daemon.ts'\nit('is named', () => { expect(hello.name).toBe('hello') })\n`)
+    const ran = await superego(['extension', 'test'], undefined, installed)
+    expect(ran).toMatch(/^Extension hello \(installed, .*hello\)/)
+    expect(ran).toContain('passed')
   }, starting(1) + 120_000)
 
   it('stops the daemon', async () => {
