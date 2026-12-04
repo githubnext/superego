@@ -5,6 +5,7 @@
 // A folder whose repository is a project already, on any machine the window has (the same remote), is offered to that
 // project instead (Add to …: the folder joins it on this machine; one picked, where the remote is several projects), or
 // made a project apart from every one of them. Either way the window hears it (`project.made`).
+// A folder that isn't there yet, on a machine that can make one (`project-folder-create`), is made first (Create it).
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superego/protocol'
 import { Button, Dialog, Select } from '@superego/ui'
@@ -62,19 +63,27 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
   // What the folder is, as the machine says (its remote), a moment after it's typed: a project of that remote on any
   // machine is offered to add it to.
   const [folder, setFolder] = useState<ProjectFolder & { path: string }>()
-  // Why the folder couldn't be read for its remote, but that it isn't one (yet).
+  // Why the folder couldn't be read for its remote, but that it isn't one (yet); or, where the machine makes a missing
+  // one, why it can't make this one.
   const [folderProblem, setFolderProblem] = useState<string>()
+  // The folder asked about that isn't there, but the machine would make (`project.create`'s `create`); and whether to.
+  const [missing, setMissing] = useState<string>()
+  const [makeIt, setMakeIt] = useState(true)
+  const makes = has(machine, 'project-folder-create')
   useEffect(() => {
     const asked = path.trim()
     setFolderProblem(undefined)
-    if (!machine || !asked || !has(machine, 'project-machine')) return setFolder(undefined)
+    if (!machine || !asked || !has(machine, 'project-machine')) { setMissing(undefined); return setFolder(undefined) }
     let live = true
     const timer = setTimeout(() => {
       dispatch('project.folder', { path: asked }, { machine: machine.id, source: 'new project' }).then(
-        (said) => { if (live) setFolder({ ...said as ProjectFolder, path: asked }) },
+        (said) => { if (live) { setMissing(undefined); setFolder({ ...said as ProjectFolder, path: asked }) } },
         (error: Error & { kind?: string }) => {
           if (!live) return
           setFolder(undefined)
+          setMissing(makes && error.kind === 'not_found' ? asked : undefined)
+          // Where the machine makes a missing folder, why it can't (outside the home folder, a file in the way).
+          if (makes && error.kind === 'invalid') return setFolderProblem(error.message)
           // Not a folder (yet: it's being typed), say: nothing to offer, and Create says what's wrong.
           if (error.kind === 'not_found' || error.kind === 'invalid') return
           console.error(`Reading ${asked} on ${machine.id} for its remote failed`, error)
@@ -87,6 +96,9 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
   // The projects of the folder's repository, and the one it's offered to (the oldest, unless another's picked).
   const same = folder?.path === path.trim() && !folder.project ? sameRepo(folder.remote, allProjects, label) : []
   const [target, setTarget] = useState<string>()
+  const making = missing !== undefined && missing === path.trim() && makeIt
+  // Why making the folder (or the project in it) failed, said under the folder.
+  const [makeError, setMakeError] = useState<string>()
   const known = same.find((s) => s.project.id === target) ?? same[0]
   const madeIt = (made: Project, joined: boolean) => {
     if (machine) registry.emit('project.made', { machine: machine.id, project: made, joined })
@@ -107,17 +119,20 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
     if (!machine || busy || !path.trim() || typed) return
     setBusy(true)
     setError(undefined)
+    setMakeError(undefined)
     try {
       const made = await dispatch('project.create', {
         path: path.trim(), ...(name.trim() ? { name: name.trim() } : {}),
         ...(image ? { image: { name: image.name, data: image.data } } : icon.trim() ? { icon: icon.trim() } : {}),
         // Made apart from every project of the same repository: never joined to one by its remote.
         ...(same.length ? { apart: same.map((s) => s.project.id) } : {}),
+        ...(making ? { create: true } : {}),
       }, { machine: machine.id, source: 'new project' }) as Project
       madeIt(made, false)
     } catch (e) {
       console.error('Making a project failed', e)
-      setError((e as Error).message)
+      if (making) setMakeError((e as Error).message)
+      else setError((e as Error).message)
       setBusy(false)
     }
   }
@@ -168,11 +183,18 @@ export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; o
           <label className="new-project__field">
             <span className="new-project__label">Folder</span>
             <div className="new-project__row">
-              <FolderField value={path} onChange={(next) => { setPath(next); setError(undefined) }} folders={folders} autoFocus={!start.path} />
+              <FolderField value={path} onChange={(next) => { setPath(next); setError(undefined); setMakeError(undefined) }} folders={folders} autoFocus={!start.path} />
               {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
             </div>
             {folderProblem && <span className="new-project__problem superego-selectable" role="alert">{folderProblem}</span>}
           </label>
+          {missing !== undefined && missing === path.trim() && (
+            <div className="new-project__missing">
+              No folder there yet
+              <label className="new-project__make"><input type="checkbox" checked={makeIt} onChange={(e) => setMakeIt(e.target.checked)} /> Create it</label>
+            </div>
+          )}
+          {makeError && <p className="new-project__problem superego-selectable" role="alert">{makeError}</p>}
           {known && (
             <div className="new-project__known" role="status">
               {same.length > 1 ? <>

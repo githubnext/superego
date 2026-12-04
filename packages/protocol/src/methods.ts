@@ -115,8 +115,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * `ThreadInfo.archivedAt`. `project-machine`: each machine's own project settings (`Project.machineSettings`,
  * `project.update`'s `here`), `project.folder`, and `apart` on `project.create`. `parent-at`: `thread.start`'s `parentAt`
  * (a parent on another machine), kept as `ThreadInfo.parentAt`. `thread-activity`: the `thread.activity` method.
+ * `project-folder-create`: `create` on `project.create` (the folder made first), and `project.folder` saying
+ * `not_found` for a folder that isn't there but could be made, `invalid` with why for one that couldn't.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string

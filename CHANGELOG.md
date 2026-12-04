@@ -26,6 +26,7 @@
 - On Linux and Windows, Alt+1–9 pick a question's options, send a suggestion, pick in a list and go to New thread's fields; Ctrl+1–9 go to the rail's tabs. On a Mac it's ⌃1–9, as before.
 - Fix Ctrl+I, Ctrl+P, Ctrl+T and Ctrl+U on Linux and Windows each doing two things: they're thread details, Open a file, New browser and Unread threads there, as ⌘ ones are on a Mac. The Mac's ⌃ shortcuts on those keys (focus the prompt, focus the sidebar, scroll up, the navigator's Projects and Threads filters) have none there.
 - Fix Ctrl+N, Ctrl+P, Ctrl+K and Ctrl+U on Linux and Windows also moving through the list in Commands, Go to and quick open: there they're only New thread, Open a file, Commands and Unread threads; the arrow keys move. And a key a list takes (⌃D in Go to) no longer runs the window's shortcut on it as well.
+- New project offers to create a folder that doesn't exist yet (Create it, under the Folder field), on any machine with this version.
 - Fix the Projects sidebar leaving out a lead's lane that works in a folder outside the project: it's listed under its lead, as its other lanes are.
 - Fix the fold chevron of a task, a run of steps or a step sitting against the pane's edge in a narrow thread: it's after the title now, on the same line.
 - The agent's cards on the canvas are notes you can read: each shows its first lines (a table as a compact grid, how many questions it asks), and a click opens it whole in a drawer beside the board, where you can select and copy it; in a narrow pane it opens over the board.

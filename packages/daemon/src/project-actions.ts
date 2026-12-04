@@ -1,8 +1,9 @@
 // The core's project actions (`project.*`) and live values (PROJECTS, PROJECT_SETTINGS): this machine's projects
 // (projects.ts), as windows, the command line and outside agents use them.
-import { arr, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectRecord } from '@superego/protocol'
+import { arr, bool, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectRecord } from '@superego/protocol'
 import { defineAction } from './extension.ts'
 import type { Host } from './host.ts'
+import { checkFolder, makeFolder } from './project-folder.ts'
 
 export function registerProjects(host: Host) {
   const { router, projects, folderOf } = host
@@ -37,15 +38,23 @@ export function registerProjects(host: Host) {
   const image = opt(obj({ name: str(), data: str() }))
   router.register(defineAction({
     id: 'project.create', title: 'New project', expose: ['ui', 'cli'],
-    description: "Make a project of a folder on this machine (`path`; in a repository, its main checkout): named `name` (else its .superego/project.json's, else the folder's), with `icon` (an emoji, an icon's name, or an image's full path) or `image` (an image sent whole: its file's `name`, its bytes in base64 `data`; up to 1 MB). Threads there belong to it. `apart`: projects (another machine's, with the same remote) it's to stay separate from, never joined to them by its remote.",
-    params: obj({ path: str(), name: opt(str()), icon: opt(str()), image, apart: opt(arr(str())) }),
-    run: ({ path, name, icon, image, apart }) => projects.create({ path: folderOf(path), ...(name ? { name } : {}), ...(icon ? { icon } : {}), ...(image ? { image } : {}), ...(apart?.length ? { apart } : {}) }),
+    description: "Make a project of a folder on this machine (`path`; in a repository, its main checkout): named `name` (else its .superego/project.json's, else the folder's), with `icon` (an emoji, an icon's name, or an image's full path) or `image` (an image sent whole: its file's `name`, its bytes in base64 `data`; up to 1 MB). Threads there belong to it. `apart`: projects (another machine's, with the same remote) it's to stay separate from, never joined to them by its remote. `create`: make the folder first if it isn't there (no repository), its missing parents only in the home folder.",
+    params: obj({ path: str(), name: opt(str()), icon: opt(str()), image, apart: opt(arr(str())), create: opt(bool()) }),
+    async run({ path, name, icon, image, apart, create }) {
+      const folder = folderOf(path)
+      if (create) await makeFolder(folder, path)
+      return projects.create({ path: folder, ...(name ? { name } : {}), ...(icon ? { icon } : {}), ...(image ? { image } : {}), ...(apart?.length ? { apart } : {}) })
+    },
   }))
   router.register(defineAction({
     id: 'project.folder', title: 'What a folder would be as a project', expose: ['ui', 'cli'],
-    description: "A folder on this machine (`path`) as a project would take it: its root (its repository's main checkout, else the folder), its repository's remote (normalized), and the project it's in already here, if any.",
+    description: "A folder on this machine (`path`) as a project would take it: its root (its repository's main checkout, else the folder), its repository's remote (normalized), and the project it's in already here, if any. No folder there: `not_found` when project.create's `create` would make it, else `invalid` saying why.",
     params: obj({ path: str() }),
-    run: ({ path }): Promise<ProjectFolder> => projects.folder(folderOf(path)),
+    async run({ path }): Promise<ProjectFolder> {
+      const folder = folderOf(path)
+      await checkFolder(folder, path)
+      return projects.folder(folder)
+    },
   }))
   router.register(defineAction({
     id: 'project.update', title: 'Change a project', expose: ['ui', 'cli'],

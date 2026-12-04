@@ -828,6 +828,8 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-project__image { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; padding: 0 2px 0 10px; border-radius: var(--superego-radius); background: var(--superego-hover); font-size: var(--superego-text-ui); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .new-project__note { color: var(--superego-muted); margin: 0; }
 .new-project__problem { color: var(--superego-status-error); margin: 0; font-size: var(--superego-text-sm); }
+.new-project__missing { display: flex; align-items: center; gap: var(--superego-space-3); margin-top: calc(-1 * var(--superego-space-2)); color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.new-project__make { display: inline-flex; align-items: center; gap: 4px; color: var(--superego-text); }
 .new-project__known { padding: var(--superego-space-2) var(--superego-space-3); border-radius: var(--superego-radius-lg); background: color-mix(in srgb, var(--superego-accent) 8%, transparent); font-size: var(--superego-text-ui); }
 .new-project__known b { font-weight: 600; }
 .new-project__known-detail { color: var(--superego-muted); font-size: var(--superego-text-sm); margin-top: 2px; }
