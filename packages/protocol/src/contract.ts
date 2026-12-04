@@ -266,11 +266,15 @@ import type { ExtensionAbout } from './app.ts'
  * and `openProject(id)` are new); a data view's `sidebar` place (`DataPlace`). `superego.sidebarFilter` narrows the
  * sidebar's projects' threads; the `sidebar.heading` slot is its head's; `thread.badge` and `thread.menu` its threads'
  * lines'. The project focus is the core's `project.focus` (was `projects-sidebar.focus`).
+ * 5.74: a project's conversation is the core's: `Project.conversations` (each machine's, a thread's id by the machine's
+ * daemon id) and `Project.conversationProfile` (the profile one starts on there), `project.update`'s `conversation`;
+ * the daemon half's `waiting(count)`, summed into a thread's `facts.waiting` (`WAITING_FACT`: what waits on the user
+ * there besides its own status), and `threads.rename(id, title)`.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.73.0'
+export const EXTENSION_API = '5.74.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
