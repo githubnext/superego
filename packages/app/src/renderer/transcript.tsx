@@ -213,12 +213,16 @@ function WaitingForSignIn() {
  * drawn by the extension that sent it along), then its files. One from another thread or an extension (`origin`) folds
  * to a line saying whose it is, opened to read it whole; but the one the thread was started with (`opening`), one an
  * extension sends its own thread (asking the Superego agent), or one whose words a reader draws itself (taking every text block),
- * shows whole, saying whose it is over it.
+ * shows whole, saying whose it is over it. Its last `context` blocks are what the agent alone was told with it
+ * (`threads.send`'s `context`): read by extensions (a schedule's firing, for its chip), never drawn as its words.
  */
-function Sent({ entry, blocks, className, origin = {}, opening = false, children }: { entry: number; blocks: SentBlock[]; className: string; origin?: MessageOrigin; opening?: boolean; children?: ReactNode }) {
+function Sent({ entry, blocks, context = 0, className, origin = {}, opening = false, children }: { entry: number; blocks: SentBlock[]; context?: number; className: string; origin?: MessageOrigin; opening?: boolean; children?: ReactNode }) {
   const here = useContext(Here)
   const registry = useRegistry()
-  const { found, rest, at } = readSent(sentWithIn(registry, { machine: here.machine.id, thread: here.thread }), blocks, origin)
+  const read = readSent(sentWithIn(registry, { machine: here.machine.id, thread: here.thread }), blocks, origin)
+  const { found } = read
+  const at = read.at.filter((index) => index < blocks.length - context)
+  const rest = at.map((index) => blocks[index]!)
   const { text: written, files } = splitMessage(rest, at)
   const { by, from } = origin
   // Who it's from is said over it or on its line: its signature for the agent ("From [Lead](thread:7):") goes.
@@ -557,9 +561,8 @@ const Entry = memo(function Entry({ entry, opening = false }: { entry: EntryReco
   if (message?.role === 'user') {
     // Sent by an extension (`threads.send`) or from another thread: it says so, so it doesn't read as the user's own words.
     const { context = 0, ...origin } = entry.kind === MESSAGE_ENTRY ? (entry.data ?? {}) as MessageData : {}
-    // What the agent alone was told with it (`threads.send`'s `context`) isn't the message's.
-    const said = blocks(message)
-    return <Sent className="msg msg--user" entry={Number(entry.id)} blocks={context ? said.slice(0, -context) : said} origin={origin} opening={opening} />
+    // What the agent alone was told with it (`threads.send`'s `context`) isn't the message's words: only extensions read it.
+    return <Sent className="msg msg--user" entry={Number(entry.id)} blocks={blocks(message)} context={context} origin={origin} opening={opening} />
   }
   // Superego's own lines (a self-archive that couldn't be done); else the kind, for an entry nothing draws.
   return <div className="msg msg--note">{typeof note?.text === 'string' ? note.text : entry.kind}</div>

@@ -3,7 +3,8 @@
 // times; the clock chip in its header and its popover, a paused schedule among them; Edit, and New schedule… with a
 // calendar time and what it comes to; `/schedule` in the composer; the clock on its row and another thread's in the
 // sidebar; a firing (Run now from the popover); a run missed while Superego wasn't running, fired once it's back, late;
-// the reminder, a notice with no run; every schedule on the machine; and the phone's sheet. A schedule that runs a
+// the reminder, a notice with no run; every schedule on the machine, from the popover and from Home's Next up heading;
+// and the phone's sheet. A schedule that runs a
 // command (a staging health check): its row, its form, and its run failing, which wakes the agent with its output. The
 // long case, in a thread of its own: a long `until` and a long command's rows, each on one line, wide, narrow, on a
 // phone and opened.
@@ -32,6 +33,8 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
     await call('thread.seen', { thread: id })
   }
 
+  // Ledger, a project: its threads under it in the sidebar.
+  const ledger = await call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
   // Another thread with a schedule of its own, for the sidebar's marks.
   const other = await call('thread.start', { cwd: project, title: 'Nightly import health' })
   await call('schedules.add', { thread: other.id, when: 'every 6h', message: 'Look at the nightly import log.', label: 'Import health' })
@@ -52,7 +55,10 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
     thread: id, when: 'every 15m', label: 'Staging health', message: "Staging's health check failed: find out why.", command: './scripts/health staging', wakeIf: 'nonzero',
   })
 
-  const row = (title) => `[...document.querySelectorAll('.threads-project .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
+  /** A schedule's message in the transcript: from Schedules, folded to a line until it's opened. */
+  const firing = (text) => `[...document.querySelectorAll('.transcript .msg-from')].find((m) => m.textContent.includes(${JSON.stringify(text)}))`
+  // A thread's line under Ledger in the sidebar.
+  const row = (title) => `[...document.querySelectorAll('.app__sidebar .psb-project[data-of="${ledger.id}"] .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row(TITLE)}?.querySelector('.schedules-clock'))`, 'the sidebar’s clock')
   await run(`${row(TITLE)}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(TITLE)}`, 'the thread shown')
@@ -116,7 +122,10 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await run(`document.querySelector('.schedules-chip').click()`)
   await until(`Boolean(document.querySelector('.schedules-popup'))`, 'the popover again')
   await run(`[...document.querySelectorAll('.schedules-popup .schedules-row')].find((r) => r.textContent.includes('Check CI')).querySelector('[aria-label="Run now"]').click()`)
-  await until(`[...document.querySelectorAll('.transcript .msg--user')].some((m) => m.textContent.includes('Check CI on #212') && m.textContent.includes('run 1 of 48'))`, 'the firing')
+  await until(`Boolean(${firing('Check CI on #212')})`, 'the firing')
+  // Folded to a line saying it's Schedules'; opened, which schedule and run it is.
+  await run(`${firing('Check CI on #212')}.querySelector('summary').click()`)
+  await until(`${firing('Check CI on #212')}?.textContent.includes('run 1 of 48')`, 'the firing opened, its run')
   await run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   await settle(id)
   await until(`document.querySelector('.transcript')?.textContent.includes('3 of 5 checks pass')`, 'its answer')
@@ -127,7 +136,7 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await run(`document.querySelector('.schedules-chip').click()`)
   await until(`Boolean(${stagingRow})`, 'the popover, for the command')
   await run(`${stagingRow}.querySelector('[aria-label="Run now"]').click()`)
-  await until(`[...document.querySelectorAll('.transcript .msg--user')].some((m) => m.textContent.includes("Staging's health check failed"))`, 'the command’s firing')
+  await until(`Boolean(${firing("Staging's health check failed")})`, 'the command’s firing')
   await run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   await settle(id)
   await until(`document.querySelector('.transcript')?.textContent.includes('crash-looping')`, 'its answer')
@@ -170,7 +179,7 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await call('thread.seen', { thread: id })
   await t.both('schedules-reminder', `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
 
-  // Every schedule on the machine, by thread.
+  // Every schedule on the machine, by thread: from the popover, and from Home's Next up heading (Superego's page).
   await run(`document.querySelector('.schedules-chip').click()`)
   await until(`Boolean(document.querySelector('.schedules-popup__item--quiet'))`, 'the popover once more')
   await t.click('.schedules-popup__item--quiet', 'All schedules')
@@ -178,6 +187,15 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await t.both('schedules-all')
   await run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   await until(`!document.querySelector('.schedules-all')`, 'every schedule closed')
+  await run(`document.querySelector('.psb-superego').click()`)
+  const nextUp = `[...document.querySelectorAll('.thread .home-section')].find((s) => s.getAttribute('aria-label') === 'Next up')`
+  await until(`Boolean(${nextUp}?.querySelector('.home-section__open'))`, "Home's Next up", 60_000)
+  await t.hover(`.home-section[aria-label="Next up"] .home-section__open`)
+  await t.both('schedules-home')
+  await run(`${nextUp}.querySelector('.home-section__open').click()`)
+  await until(`document.querySelectorAll('.schedules-all .schedules-thread').length === 2`, 'every schedule, from Home')
+  await run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await until(`!document.querySelector('.schedules-all')`, 'every schedule closed again')
 
   // The long case, in a thread of its own: a long `until`, and a command under a long label. Each row one line, its
   // label cut before it wraps and its meta before that, nothing past the row's end; opened, all of it, wrapped.

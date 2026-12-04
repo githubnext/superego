@@ -508,9 +508,6 @@ importers:
       '@superego/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@superego/threads':
-        specifier: workspace:*
-        version: link:../threads
       '@types/react':
         specifier: ^19
         version: 19.3.0

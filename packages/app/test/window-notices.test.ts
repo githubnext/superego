@@ -197,6 +197,31 @@ it("gives a sent message's readers how it came; one that takes its words whole d
   expect(seen).toContainEqual({ by: 'checks' })
 })
 
+it("gives a sent message's readers what the agent alone was told with it, never drawn as its words", async () => {
+  // As schedules' firing chip reads its run off the context (`threads.send`'s `context`).
+  const reader = defineUiExtension({
+    name: 'runs',
+    setup(superego) {
+      superego.composer.sentWith({
+        read(blocks) {
+          const at = blocks.findIndex((b) => b.text?.startsWith('Run '))
+          return at >= 0 ? { items: [blocks[at]!.text!.split(';')[0]], blocks: [at] } : undefined
+        },
+        component: ({ items }) => createElement('span', { className: 'run-chip' }, items.join()),
+      })
+    },
+  })
+  const thread = await daemon.thread('hello', { title: 'PR' })
+  ui = await mountUi({ window: true, extensions: [checksUi, reader], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => answers().some((a) => a?.includes('echo: hello')), 'the first answer')
+  await api.threads.send(thread.id, 'Rerun them.', { context: 'Run 3 of 5; the last two failed on lint.' })
+  await ui.until(() => $$('.msg-from').length === 1, 'its line')
+  $('.msg-from summary')!.click()
+  await ui.until(() => Boolean($('.msg-from .run-chip')), 'its chip, from the context')
+  expect($('.msg-from .run-chip')!.textContent).toBe('Run 3 of 5')
+  expect($('.msg-from .md')!.textContent).toBe('Rerun them.')
+})
+
 it('opens a header chip with a menu as a menu', async () => {
   const thread = await daemon.thread('hello', { title: 'PR' })
   ui = await mountUi({ window: true, extensions: [checksUi], machines: [daemon], select: { thread: thread.id } })

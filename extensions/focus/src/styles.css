@@ -1,8 +1,8 @@
-/* The ◎ in the sidebar's heading: lit while focus mode is on, as a lit rail button is; on a phone, a filled disc. */
-.focus-button.is-on, .threads__actions .focus-button.is-on { background: var(--superego-selected); color: var(--superego-accent); }
-.app__drawer > .app__sidebar .threads__actions .focus-button.is-on { background: var(--superego-accent); color: var(--superego-accent-text); }
+/* The ◎ in the sidebar's head, among its buttons: lit while focus mode is on, raised as a pressed one of them is. */
+.focus-button.is-on { background: var(--superego-selected); color: var(--superego-accent); }
+.psb__actions .focus-button.is-on { background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-accent); }
+.psb__actions .focus-button.is-on:hover { color: var(--superego-accent); }
 .focus-glyph { display: block; flex: none; }
-.app__drawer > .app__sidebar .focus-button .focus-glyph { width: 18px; height: 18px; }
 /* A focused thread's mark, fainter than other marks: it's yours, not something about the thread. */
 .thread-badge:has(> .focus-glyph) { color: var(--superego-faint); }
 

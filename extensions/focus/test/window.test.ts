@@ -79,6 +79,8 @@ it('narrows the list to what is in focus and what needs you, steps through only 
   await ui.until(() => heading() === 'Focus' && titles().join() === 'Mine,Asks,Broke,Also mine', 'in focus, and what needs you, under their projects')
   expect($('.focus-more')?.textContent).toBe('Show 2 more')
   expect($('.focus-button')?.getAttribute('aria-pressed')).toBe('true')
+  // The ◎ is among the sidebar head's buttons (`sidebar.heading`), before its ⌕.
+  expect($('.psb__head .psb__actions .focus-button')?.nextElementSibling?.classList.contains('psb__find')).toBe(true)
   // ⌘⇧] and ⌘⇧[ go through the rows shown.
   await ui.until(() => titled() === 'Mine', 'the thread shown')
   for (const next of ['Asks', 'Broke', 'Also mine', 'Mine']) {
