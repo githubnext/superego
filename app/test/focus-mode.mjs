@@ -55,6 +55,10 @@ await openApp({ name: 'focus-mode', timeout: 240_000 }, async (t) => {
   const site = join(home, 'site')
   const superego = join(home, 'superego')
   for (const dir of [site, superego]) mkdirSync(dir, { recursive: true })
+  // Three projects, their threads under them in the sidebar.
+  for (const [path, name, icon] of [[ledger, 'Ledger', '🧾'], [site, 'Site', '🌐'], [superego, 'Superego', '🧠']]) {
+    await t.call('action.run', { id: 'project.create', params: { path, name, icon } })
+  }
   const ids = {}
   for (const [cwd, title, parent] of [
     [superego, 'Rename settings tabs'], [ledger, 'Tidy the categories'], [site, 'Update the pricing copy'], [ledger, 'Reconcile March'],
@@ -63,7 +67,8 @@ await openApp({ name: 'focus-mode', timeout: 240_000 }, async (t) => {
     [ledger, 'Migrate the imported rows', 'Fix the date parsing in the importer'], [ledger, 'Tidy the date helpers', 'Fix the date parsing in the importer'],
   ]) ids[title] = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd, title, ...(parent ? { parent: ids[parent] } : {}) })}).then((t) => t.id)`)
 
-  const row = (title) => `[...document.querySelectorAll('.threads-project:not(.threads-pinned) .superego-list-item')].find((li) => li.querySelector('.threads__title')?.textContent === ${JSON.stringify(title)})`
+  // A thread's line under its project in the sidebar (the phone's drawer is the same sidebar).
+  const row = (title) => `[...document.querySelectorAll('.app__sidebar .psb-project .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(title)})`
   const item = (text) => `[...document.querySelectorAll('.superego-menu__item')].find((i) => i.querySelector('.superego-menu__text')?.textContent === ${JSON.stringify(text)})`
   await until(`Boolean(${row('Tidy the date helpers')}) && Boolean(${row('Rename settings tabs')})`, 'the threads listed')
   const select = async (title) => {
@@ -86,9 +91,9 @@ await openApp({ name: 'focus-mode', timeout: 240_000 }, async (t) => {
   await select('Fix the date parsing in the importer')
   await t.both('focus-mode-off')
 
-  // On from the ◎: the list narrowed.
-  await run(`document.querySelector('.focus-button').click()`)
-  await until(`document.querySelector('.threads__head > span')?.textContent === 'Focus' && !${row('Reconcile March')}`, 'focus mode on')
+  // On from the ◎ in the sidebar's head: the list narrowed, the head saying so.
+  await run(`document.querySelector('.psb__head .focus-button').click()`)
+  await until(`document.querySelector('.psb__title')?.textContent === 'Focus' && !${row('Reconcile March')}`, 'focus mode on')
   await t.both('focus-mode-on')
 
   // A phone: the drawer, narrowed.
