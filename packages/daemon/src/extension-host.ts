@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { defineExtension, type Extension, hook, ToolTask } from '@earendil-works/pi-durable'
 import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
-  type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
+  type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
   lit, obj, parseVersion, RpcError, union, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
   type AgentKindMenu, type RpcPeer, type ThreadInfo, WAITING_FACT,
 } from '@superego/protocol'
@@ -890,11 +890,14 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         undo(() => { channelKinds.delete(id) }, 'a channel')
         note('channels', id)
       },
-      view(id, view) {
+      view(id, declared) {
         const name = named(extension.name, id)
         life.live(`the view ${name}`)
-        const problem = dataViewProblem(view)
+        const problem = dataViewProblem(declared)
         if (problem) throw new Error(`View ${name} ${problem}`)
+        // The places gone with the rail are dropped, said in the log: the rest are taken.
+        const view = withoutGonePlaces(declared)
+        if (view.fits.length < declared.fits.length) console.warn(`Extension ${extension.name}: view ${name} fits ${declared.fits.join(', ')}; ${declared.fits.filter((p) => !view.fits.includes(p)).join(', ')} went in 5.73, so it's in ${view.fits.join(', ')}`)
         const source = view.value ?? view.method!
         if (!source.startsWith(`${extension.name}.`)) throw new Error(`View ${name} must read a value or method of ${extension.name}'s, not ${source}`)
         if (dataViews.some((v) => v.info.id === name)) throw new Error(`View ${name} is already declared`)

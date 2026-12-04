@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { RpcError } from '@superego/protocol'
 import { collectProfileUi, entryOf, hashProfileUi, type AllowedUi } from '@superego/client/profile-ui'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
-import { declineUi, dismissRevokedUi, ensureProfileUi, loadListedProfileUis, pendingUi, reopenUi, resetProfileUi, revokedUi, setLoader } from '../src/renderer/profile-ui.ts'
+import { declineUi, dismissRevokedUi, ensureProfileUi, loadListedProfileUis, pendingUi, reopenUi, resetProfileUi, revokedUi, setLoader, unloadedUis } from '../src/renderer/profile-ui.ts'
 
 let answer: () => unknown
 let files: Record<string, string>
@@ -82,6 +82,23 @@ it('keeps the UI through errors that pass, and lets go of it once the profile is
     await expect(ensureProfileUi(registry, 'm', q)).rejects.toThrow(kind)
     expect(registry.installProfile).toHaveBeenCalledWith('m', q, [])
   }
+})
+
+it("says why a profile's UI didn't load, until it does", async () => {
+  const registry = { installProfile: vi.fn() }
+  const p = profile()
+  files = { 'ui/a.ts': 'broken code' }
+  answer = () => ({ hash: 'v1', entries: ['./ui/a.ts'] })
+  setLoader(async () => { throw new SyntaxError("The requested module 'superego/ui' does not provide an export named 'Nope'") })
+  await expect(ensureProfileUi(registry, 'local', p)).rejects.toThrow(/Nope/)
+  expect(registry.installProfile).not.toHaveBeenCalled()
+  expect([...unloadedUis().values()]).toEqual([{ machine: 'local', profile: p, problem: "Its UI didn’t load: The requested module 'superego/ui' does not provide an export named 'Nope'" }])
+  // Fixed: it loads, and nothing's said any more.
+  setLoader(async (_profile, sources) => sources.entries.map(() => ({ name: 'fixed', setup() {} })))
+  answer = () => ({ hash: 'v2', entries: ['./ui/a.ts'] })
+  await ensureProfileUi(registry, 'local', p)
+  expect(registry.installProfile).toHaveBeenCalledTimes(1)
+  expect(unloadedUis().size).toBe(0)
 })
 
 it("runs this computer's profile UI on its daemon's say", async () => {

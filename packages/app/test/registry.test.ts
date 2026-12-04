@@ -359,6 +359,47 @@ describe('lifetime', () => {
   })
 })
 
+describe('what went in 5.73', () => {
+  const spaces = defineUiExtension({ name: 'spaces', setup(superego) { (superego as unknown as { space(kind: string, space: object): void }).space('spaces.mail', {}) } })
+
+  it("refuses superego.space with a word on what to do instead, said on a profile's row until it's set up again", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registry = createRegistry(app, [], () => {})
+    const failed = registry.installProfile('box', profile, [spaces, orders()])
+    expect(failed.map((f) => [f.extension, (f.error as Error).message])).toEqual([['spaces', 'superego.space is gone in 5.73: make it a pane']])
+    // The rest set up all the same.
+    expect(toolView(registry, 'find_order', { machine: 'box', thread: thread(true) })).toBe(Order)
+    expect(registry.profileProblems[profileScope('box', profile)]).toEqual(['spaces didn’t start: superego.space is gone in 5.73: make it a pane'])
+    registry.installProfile('box', profile, [orders()])
+    expect(registry.profileProblems).toEqual({})
+    error.mockRestore()
+  })
+
+  it("says an installed extension's on its own row, as the app's are", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registry = createRegistry(app, [], () => {})
+    const installed = { scope: 'user' as const, name: 'spaces', dir: '/home/me/.superego/extensions/spaces', extension: true as const }
+    registry.installProfile('box', installed, [spaces], { installed: true })
+    expect(registry.problems.spaces).toEqual(['Its UI didn’t start: superego.space is gone in 5.73: make it a pane'])
+    expect(registry.profileProblems).toEqual({})
+    registry.installProfile('box', installed, [], { installed: true })
+    expect(registry.problems).toEqual({})
+    error.mockRestore()
+  })
+
+  it('keeps saying it where the extension caught the refusal and set up the rest', () => {
+    const careful = defineUiExtension({
+      name: 'careful',
+      setup(superego) {
+        try { (superego as unknown as { space(): void }).space() } catch { /* the test's: it goes on without */ }
+        superego.tool('careful_tool', Order)
+      },
+    })
+    const registry = createRegistry(app, [careful], () => {})
+    expect(registry.problems.careful).toEqual(['superego.space is gone in 5.73: make it a pane'])
+  })
+})
+
 describe('what an extension draws, drawn apart', () => {
   it('says whose failed to draw, with the error and a retry, in its place', () => {
     const boundary = new Contained({ name: 'orders', children: null })

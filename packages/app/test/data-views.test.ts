@@ -136,7 +136,7 @@ describe('what a machine sends, checked where it lands', () => {
       null, 3, 'view', [], { ...good, id: 7 }, { ...good, title: '' }, { ...good, title: { toString: 1 } }, { ...good, context: 'galaxy' },
       { ...good, fits: 'beside' }, { ...good, fits: [] }, { ...good, fits: ['dock'] }, { ...good, fits: ['pane'] }, { ...good, fits: [null] },
       { ...good, fits: ['sidebar'] }, { ...good, fits: ['beside', 'beside', 'beside'] }, { ...good, method: 'orders.read' }, { ...good, value: undefined },
-      { ...good, icon: 'skull' }, { ...good, default: 'drawer' }, { ...good, default: 'sidebar' }, { ...good, narrow: ['beside', 7] }, { ...good, order: Infinity }, { ...good, order: '1' },
+      { ...good, icon: 'skull' }, { ...good, default: 'dock' }, { ...good, narrow: ['beside', 7] }, { ...good, order: Infinity }, { ...good, order: '1' },
       { ...good, about: 5 }, { ...good, profiles: 'p' }, { ...good, profiles: [] }, { ...good, profiles: [7] }, { ...good, profiles: [''] },
       { ...good, extension: undefined }, { ...good, extension: 'Orders' }, { ...good, extension: { name: 'orders' } }, { ...good, id: 'orders.' }, { ...good, id: 'orders.a b' },
     ]
@@ -151,6 +151,16 @@ describe('what a machine sends, checked where it lands', () => {
     const registry = createRegistry(app, [], () => {})
     registry.setDataViews('box', checkDataViews(bad, on('orders')).views)
     expect(registry.views.filter((v) => v.owner.data)).toEqual([])
+  })
+
+  it('drops the places gone with the rail (a machine before 5.73), taking the view in the rest', () => {
+    const { views, dropped } = checkDataViews([
+      { ...good, context: 'thread', fits: ['sidebar', 'beside', 'pane'], default: ['sidebar', 'beside'], narrow: 'drawer' },
+      { ...good, id: 'orders.old', default: 'sidebar' },
+      { ...good, id: 'orders.rail', fits: ['rail', 'drawer'] },
+    ], on('orders'))
+    expect(views).toEqual([{ ...good, context: 'thread', fits: ['beside', 'pane'], default: ['beside'] }, { ...good, id: 'orders.old' }])
+    expect(dropped).toEqual(['orders.rail: fits only rail, drawer, gone in 5.73: make it a pane'])
   })
 
   it("keeps a machine to its own extensions' names", () => {

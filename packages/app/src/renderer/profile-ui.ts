@@ -26,6 +26,7 @@ import {
 import { machine as client } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import type { UiExtension } from './extension-api.ts'
+import { goneExports } from './gone.ts'
 import { profileScope, scopeIsOn, useRegistry, useRegistryVersion, type Registry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
 
@@ -39,7 +40,8 @@ function sharedModules() {
     const g = globalThis as { __superegoShared?: Record<string, Record<string, unknown>> }
     g.__superegoShared = {
       react: { ...react }, 'react/jsx-runtime': { ...jsx }, 'react-dom': { ...dom }, 'react-dom/client': { ...domClient },
-      'superego/ui': { ...stable }, 'superego/unstable': { ...unstable },
+      // What went in 5.73 too, as stubs that say so: a profile's UI that imports one still loads (gone.ts).
+      'superego/ui': { ...goneExports('superego/ui'), ...stable }, 'superego/unstable': { ...goneExports('superego/unstable'), ...unstable },
     }
     const urls = new Map<string, string>()
     for (const [name, exports] of Object.entries(g.__superegoShared)) {
@@ -141,6 +143,16 @@ let version = 0
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 function changed() { version++; for (const listener of listeners) listener() }
 
+/** The profile UIs whose modules didn't load here, by `keyOf`, with what went wrong: said on their rows in Settings. */
+export type UnloadedUi = { machine: string; profile: ProfileRef; problem: string }
+let unloaded = new Map<string, UnloadedUi>()
+/** The profile UIs that didn't load, by `profileScope`. */
+export const unloadedUis = (): ReadonlyMap<string, UnloadedUi> => unloaded
+/** The same, kept current: Settings → Extensions (an installed one's) and → Profiles say why. */
+export function useUnloadedUis(): ReadonlyMap<string, UnloadedUi> {
+  return useSyncExternalStore(subscribe, unloadedUis)
+}
+
 /** Put off ("Not now") but asked about again in this window, from the thread's header: per profile UI and hash. */
 const reopened = new Set<string>()
 
@@ -149,11 +161,17 @@ let load: LoadUi = loadProfileUi
 export const setLoader = (next: LoadUi) => { load = next }
 
 async function install(entry: Known) {
-  // A module that doesn't load here (a bad import, no extension exported, a throw as it runs) is broken.
+  const key = keyOf(entry.machine, entry.profile.dir)
+  // A module that doesn't load here (a bad import, no extension exported, a throw as it runs) is broken: said on its
+  // row in Settings until it loads.
   const extensions = entry.sources.entries.length ? await load(entry.profile, entry.sources).catch((error: Error & { kind?: string }) => {
+    unloaded = new Map(unloaded).set(key, { machine: entry.machine, profile: entry.profile, problem: `Its UI didn’t load: ${error.message}` })
+    changed()
     throw Object.assign(error, { kind: error.kind ?? 'invalid' })
   }) : []
-  if (installedUis.has(keyOf(entry.machine, entry.profile.dir))) entry.registry.installProfile(entry.machine, entry.profile, extensions, { installed: true })
+  if (unloaded.delete(key)) unloaded = new Map(unloaded)
+  // What fails to start is said by the registry, on its row too.
+  if (installedUis.has(key)) entry.registry.installProfile(entry.machine, entry.profile, extensions, { installed: true })
   else entry.registry.installProfile(entry.machine, entry.profile, extensions)
   entry.installed = true
   if (revokedRan.delete(keyOf(entry.machine, entry.profile.dir))) revokedList = [...revokedRan.values()]
@@ -333,6 +351,7 @@ export function useInstalledUis(machine: string, connected: boolean, refs: Profi
     for (const key of [...installedUis]) {
       if (!scopeIsOn(key, machine) || now.has(key)) continue
       installedUis.delete(key)
+      if (unloaded.delete(key)) { unloaded = new Map(unloaded); changed() }
       const entry = known.get(key)
       known.delete(key)
       if (entry?.installed) entry.registry.installProfile(entry.machine, entry.profile, [])
@@ -418,5 +437,5 @@ export async function profileUisLoaded() {
 
 /** Tests: forget every profile's UI. */
 export function resetProfileUi() {
-  known.clear(); loading.clear(); installedUis.clear(); provided.clear(); reopened.clear(); revokedRan.clear(); revokedList = []; allowed = []; declined = []; allowedLoad = undefined; load = loadProfileUi
+  known.clear(); loading.clear(); installedUis.clear(); unloaded = new Map(); provided.clear(); reopened.clear(); revokedRan.clear(); revokedList = []; allowed = []; declined = []; allowedLoad = undefined; load = loadProfileUi
 }

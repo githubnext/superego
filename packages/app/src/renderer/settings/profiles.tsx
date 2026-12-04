@@ -1,7 +1,8 @@
 // Settings → a machine → Profiles.
 import type { ProfileRef, SectionInfo } from '@superego/protocol'
 import { shipsWithApp } from '@superego/protocol'
-import { useApp } from '../registry.tsx'
+import { useUnloadedUis } from '../profile-ui.ts'
+import { profileScope, useApp, useRegistry, useRegistryVersion } from '../registry.tsx'
 
 type ProfileRow = {
   name: string; scope: ProfileRef['scope']; dir: string; source?: string; allowed: boolean
@@ -11,10 +12,21 @@ type ProfileRow = {
 /** A profile source in a few words: a git one by its owner/repo (and ref), a folder as installed. */
 const sourceLabel = (source: string) => source.replace(/^git:[^/]+\//, '')
 
-/** Settings → a machine → Profiles: each one, whose it is, and what it changes about the agent. */
-export function Profiles({ section }: { target: string; section: SectionInfo }) {
+/**
+ * Settings → a machine → Profiles: each one, whose it is, and what it changes about the agent; what's wrong with it, the
+ * machine's word and the window's (its UI: what it refused or didn't load or start, `Registry.profileProblems`).
+ */
+export function Profiles({ target, section }: { target: string; section: SectionInfo }) {
   const profiles = (section.data ?? []) as ProfileRow[]
   const app = useApp().name
+  const registry = useRegistry()
+  useRegistryVersion(registry)
+  const unloaded = useUnloadedUis()
+  const windowProblems = (dir: string) => {
+    const scope = profileScope(target, { dir })
+    const failed = unloaded.get(scope)
+    return [...failed && !failed.profile.extension ? [failed.problem] : [], ...registry.profileProblems[scope] ?? []]
+  }
   if (!profiles.length) return <p className="settings__note">None yet.</p>
   return (
     <div className="profiles">
@@ -36,7 +48,7 @@ export function Profiles({ section }: { target: string; section: SectionInfo }) 
               </div>
               {profile.description && <div className="settings__note">{profile.description}</div>}
               {changes.length > 0 && <div className="settings__note">{changes.join(' · ')}</div>}
-              {profile.problems?.map((problem) => <div key={problem} className="setting__error">{problem}</div>)}
+              {[...profile.problems ?? [], ...windowProblems(profile.dir)].map((problem) => <div key={problem} className="setting__error superego-selectable">{problem}</div>)}
               {profile.error && <div className="setting__error">{profile.error}</div>}
             </div>
             {!profile.allowed && <span className="settings__note" title={`superego profile allow ${profile.name}, in ${project}`}>Not allowed yet</span>}

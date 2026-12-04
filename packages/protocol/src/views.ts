@@ -65,13 +65,39 @@ export type DataView = {
 /** A data view as the window is told of it: its id, the extension it's of, and (a profile's) the profiles' folders. */
 export type DataViewInfo = DataView & { id: string; extension: string; profiles?: string[] }
 
-/** Why a data view's declaration can't be taken, if it can't: a message for the extension's author. */
+/**
+ * The places that went with the rail in 5.73 (the sidebar is the core's): a data view's are dropped as it's declared
+ * (`withoutGonePlaces`), and one that fits only those is refused.
+ */
+export const GONE_DATA_PLACES: readonly string[] = ['sidebar', 'rail', 'drawer']
+
+const gone = (place: string) => GONE_DATA_PLACES.includes(place)
+const kept = <P,>(placement: P | P[] | false | undefined): P | P[] | false | undefined => {
+  if (!Array.isArray(placement)) return typeof placement === 'string' && gone(placement) ? undefined : placement
+  const left = placement.filter((p) => !gone(p as string))
+  return left.length ? left : undefined
+}
+
+/** `view` without the places that are gone (`GONE_DATA_PLACES`): its defaults' too, none left where those were all. */
+export function withoutGonePlaces(view: DataView): DataView {
+  const { default: placed, narrow, ...rest } = view
+  const at = kept(placed)
+  const phone = kept(narrow)
+  return { ...rest, fits: view.fits.filter((p) => !gone(p)), ...(at !== undefined ? { default: at } : {}), ...(phone !== undefined ? { narrow: phone } : {}) }
+}
+
+/**
+ * Why a data view's declaration can't be taken, if it can't: a message for the extension's author. The places that
+ * are gone don't count (`withoutGonePlaces`), unless they're all it fits.
+ */
 export function dataViewProblem(view: DataView): string | undefined {
   if (!view.title) return 'needs a title'
   if (view.context !== 'window' && view.context !== 'thread') return 'needs a context, window or thread'
   if (!Array.isArray(view.fits) || !view.fits.length) return 'fits no place'
-  // A pane is a thread's. The sidebar is the core's (there's no `sidebar`, `rail` or `drawer` place any more).
-  const bad = view.fits.find((p) => !DATA_PLACES.includes(p) || (view.context === 'window' && p === 'pane'))
+  const fits = view.fits.filter((p) => !gone(p))
+  if (!fits.length) return `fits only ${view.fits.join(', ')}, gone in 5.73: make it a pane`
+  // A pane is a thread's.
+  const bad = fits.find((p) => !DATA_PLACES.includes(p) || (view.context === 'window' && p === 'pane'))
   if (bad) return `can't be drawn in ${bad}${view.context === 'window' ? ' (a window view fits beside)' : ' (a thread view fits beside and pane)'}`
   if (Boolean(view.value) === Boolean(view.method)) return 'needs one source: a value or a method'
   if (view.icon && !DATA_ICONS.includes(view.icon)) return `has no icon ${view.icon}`

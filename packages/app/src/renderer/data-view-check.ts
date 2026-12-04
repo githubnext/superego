@@ -3,7 +3,7 @@
 // isn't what a data view can be (the wrong shape, too big, another extension's names, a place there isn't) is left
 // out, with a word to the console, and never throws into the shell; one bad view doesn't take the machine's others with
 // it. What a view shows is blocks, checked whole where they're drawn (`<Blocks>`).
-import { DATA_ICONS, DATA_PLACES, type DataIcon, type DataPlace, type DataViewInfo } from '@superego/protocol'
+import { DATA_ICONS, DATA_PLACES, withoutGonePlaces, type DataIcon, type DataPlace, type DataView, type DataViewInfo } from '@superego/protocol'
 
 /** How much a machine may declare: past these, the rest is left out. */
 export const LIMITS = {
@@ -42,10 +42,13 @@ export function checkDataViews(raw: unknown, has: (extension: string) => boolean
   if (raw === null || raw === undefined) return { views, dropped }
   if (!Array.isArray(raw)) return { views, dropped: ['the list of views isn’t a list'] }
   if (raw.length > LIMITS.views) dropped.push(`${raw.length - LIMITS.views} views past the first ${LIMITS.views}`)
-  for (const [i, value] of raw.slice(0, LIMITS.views).entries()) {
-    const label = isObject(value) && name(value.id) ? value.id as string : `view ${i}`
+  for (const [i, sent] of raw.slice(0, LIMITS.views).entries()) {
+    const label = isObject(sent) && name(sent.id) ? sent.id as string : `view ${i}`
     const problem = (why: string) => { dropped.push(`${label}: ${why}`) }
-    if (!isObject(value)) { problem('isn’t a declaration'); continue }
+    if (!isObject(sent)) { problem('isn’t a declaration'); continue }
+    // A machine before 5.73 may still put one in the places gone with the rail: those are dropped, the rest taken.
+    const value = Array.isArray(sent.fits) ? withoutGonePlaces(sent as DataView) as unknown as Record<string, unknown> : sent
+    if (Array.isArray(sent.fits) && sent.fits.length && !(value.fits as unknown[]).length) { problem(`fits only ${sent.fits.join(', ')}, gone in 5.73: make it a pane`); continue }
     const extension = name(value.extension)
     if (!extension || !EXTENSION.test(extension)) { problem('names no extension'); continue }
     if (!has(extension)) { problem(`is of ${extension}, which the machine doesn’t have on`); continue }

@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { defineApp, type Json, type ThreadInfo } from '@superego/protocol'
 import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
-import { createRegistry } from '../src/renderer/registry.tsx'
+import { createRegistry, profileScope } from '../src/renderer/registry.tsx'
 import { paneMenu, placedFor, viewsIn } from '../src/renderer/placement.tsx'
 import { isLayout, parseLayout, placesNow, placeView, resolveLayout, withoutGone, type Layout, type Placeable } from '../src/shared/layout.ts'
 import { layoutOf } from '../src/renderer/placement.tsx'
@@ -203,11 +203,36 @@ describe('views in the registry', () => {
     expect(registry.views.map((v) => v.id)).toEqual(['tree.files'])
     expect(registry.views.find((v) => v.id === 'tree.files')?.fits).toEqual(['beside'])
     expect(registry.problems.tree).toEqual([
-      'Its view tree.list fits only sidebar, which are gone: make it a pane',
-      'Its view tree.button fits only rail, drawer, which are gone: make it a pane',
+      'Its view tree.list fits only sidebar, gone in 5.73: make it a pane',
+      'Its view tree.button fits only rail, drawer, gone in 5.73: make it a pane',
     ])
     registry.teardown()
     expect(registry.problems).toEqual({})
+    warn.mockRestore()
+  })
+
+  it("takes a view with a field gone with the rail, saying the field's gone; a profile's on the profile's row", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const tree = defineUiExtension({
+      name: 'tree',
+      setup(superego) {
+        superego.view('tree.files', { title: 'Files', context: 'thread', fits: ['beside'], railButton: None, action: 'tree.show', component: None } as never)
+        superego.view('tree.list', { title: 'Tree', context: 'thread', fits: ['sidebar' as never], component: None })
+      },
+    })
+    const registry = createRegistry(app, [tree], () => {})
+    expect(registry.views.map((v) => v.id)).toEqual(['tree.files'])
+    expect(registry.problems.tree).toEqual([
+      "Its view tree.files's railButton, action are gone in 5.73: make it a pane",
+      'Its view tree.list fits only sidebar, gone in 5.73: make it a pane',
+    ])
+    const shop = { scope: 'user' as const, name: 'shop', dir: '/home/me/.superego/profiles/shop' }
+    registry.installProfile('box', shop, [defineUiExtension({ name: 'shop', setup: (superego) => {
+      superego.view('shop.list', { title: 'Shop', context: 'thread', fits: ['rail' as never], component: None })
+    } })])
+    expect(registry.profileProblems[profileScope('box', shop)]).toEqual(['shop: Its view shop.list fits only rail, gone in 5.73: make it a pane'])
+    registry.installProfile('box', shop, [])
+    expect(registry.profileProblems).toEqual({})
     warn.mockRestore()
   })
 

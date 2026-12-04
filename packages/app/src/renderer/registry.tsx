@@ -17,6 +17,7 @@ import type { CompletionProvider, ComposerCommand, MentionSource, SentWith } fro
 import { COMMAND_NAME, OWN_NAMES } from './slash-commands.ts'
 import { dataIcon, DataViewBody } from './data-views.tsx'
 import { addStyle } from './profile-style.ts'
+import { GONE_IN, GONE_METHODS, GONE_VIEW_FIELDS, goneWord } from './gone.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { onMachine } from './machine-view.tsx'
 import { checkTheme, type Theme } from '@superego/ui/themes'
@@ -113,10 +114,13 @@ export type Registry = {
   codeBlocks: Owned<{ languages: string[]; component: ComponentType<CodeBlockProps> }>[]
   panes: Owned<PaneKind & { kind: string }>[]
   /**
-   * What the window refused of each extension's UI, by its name (a view that fits only places there aren't): said on
-   * its row in Settings → Extensions.
+   * What went wrong with each extension's UI in this window, by its name (the app's, or one installed on a machine): a
+   * view refused (it fits only places there aren't), an API that's gone called, its setup thrown. Said on its row in
+   * Settings → Extensions.
    */
   problems: Record<string, string[]>
+  /** The same of a profile's own UI, by the profile's scope (`profileScope`): said on its row in Settings → Profiles. */
+  profileProblems: Record<string, string[]>
   work: Owned<{ divide: (run: WorkRun) => WorkPart[] | undefined }>[]
   settings: Owned<{ ui: string; component: ComponentType<SettingsComponentProps> }>[]
   /** The New thread dialog's fields, by the extension each is of (its `options` key). */
@@ -147,7 +151,8 @@ export type Registry = {
   emit<E extends WindowEvent>(event: E, payload: WindowEvents[E]): void
   /**
    * Set up a profile's UI halves on `machine`, after tearing down what that profile set up before. One that fails
-   * to start is logged and left out, the rest set up; the failures are returned. `installed`: an installed extension's
+   * to start is logged, said on its row in Settings (`problems`, `profileProblems`) until the profile's set up again, and
+   * left out, the rest set up; the failures are returned. `installed`: an installed extension's
    * (`ProfileRef.extension`), set up as the app's: in any place, for every thread that has it. Otherwise its threads'
    * own, but for a project's profile (`scope: 'project'`), whose mention sources are its project's (`Owner.project`).
    */
@@ -164,13 +169,28 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   /** The teardown of each extension set up, by owner (`<profile scope>/<name>`). */
   const teardowns = new Map<string, () => void>()
   const ownerKey = (owner: Owner) => `${owner.profile ?? owner.installed ?? ''}/${owner.extension}`
+  /** Undoing what's said of each profile's setup failures (`installProfile`), by its scope: until it's set up again. */
+  const failures = new Map<string, (() => void)[]>()
+  /**
+   * Say a problem on a row in Settings: an extension's (`name`), or a profile's (`scope`). Undone by what it returns.
+   * Not a change to redraw for by itself: it's said as the extension is set up, which is one.
+   */
+  const say = (row: { name: string } | { scope: string }, problem: string) => {
+    const [map, key] = 'name' in row ? ['problems', row.name] as const : ['profileProblems', row.scope] as const
+    registry[map] = { ...registry[map], [key]: [...registry[map][key] ?? [], problem] }
+    return () => {
+      const left = (registry[map][key] ?? []).filter((p) => p !== problem)
+      const { [key]: _, ...rest } = registry[map]
+      registry[map] = left.length ? { ...rest, [key]: left } : rest
+    }
+  }
   const registry: Registry = {
     app, extensions: extensions.map(({ name, title, description, required, version, api, panes }) => ({
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(required ? { required } : {}),
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], asks: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -210,11 +230,16 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     installProfile(machine, profile, list, options = {}) {
       const scope = profileScope(machine, profile)
       for (const [key, teardown] of [...teardowns]) if (key.startsWith(`${scope}/`)) teardown()
+      for (const unsay of failures.get(scope) ?? []) unsay()
+      failures.delete(scope)
       const failed: { extension: string; error: unknown }[] = []
       for (const extension of list) {
         try { setUp(extension, scope, options.installed ? 'installed' : projectOfProfile(machine, profile)) } catch (error) {
           console.error(`Profile extension ${extension.name} failed to start`, error)
           failed.push({ extension: extension.name, error })
+          const why = error instanceof Error ? error.message : String(error)
+          const unsay = options.installed ? say({ name: extension.name }, `Its UI didn’t start: ${why}`) : say({ scope }, `${extension.name} didn’t start: ${why}`)
+          failures.set(scope, [...failures.get(scope) ?? [], unsay])
         }
       }
       registry.version++
@@ -322,9 +347,16 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       const given = view.fits as readonly string[]
       const there = given.filter((place): place is Place => PLACES.includes(place as Place))
       if (!there.length && given.some((place) => GONE_PLACES.includes(place))) {
-        const problem = `Its view ${id} fits only ${given.join(', ')}, which are gone: make it a pane`
+        const problem = `Its view ${id} fits only ${given.join(', ')}, gone in ${GONE_IN}: make it a pane`
         console.warn(`Extension ${extension.name}: ${problem}`)
         return refuse(problem)
+      }
+      // What else went with the rail: the view's taken without it, and the field said to be gone.
+      const fields = GONE_VIEW_FIELDS.filter((field) => field in view)
+      if (fields.length) {
+        const problem = `Its view ${id}'s ${fields.join(', ')} ${fields.length > 1 ? 'are' : 'is'} gone in ${GONE_IN}: make it a pane`
+        console.warn(`Extension ${extension.name}: ${problem}`)
+        refuse(problem)
       }
       if (there.length < given.length) console.warn(`Extension ${extension.name}: view ${id} fits a place there isn't (${given.join(', ')})`)
       const fits = profile ? there.filter((place) => THREAD_PLACES.includes(place)) : there
@@ -334,15 +366,12 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       const component = on ? onMachine(on, view.component as ComponentType<ViewProps>) : view.component
       unique(registry.views, 'id', { ...view, fits, id, component }, 'view')
     }
-    /** Say what was refused on the extension's row in Settings, for as long as it's set up. */
+    /**
+     * Say what was refused on its row in Settings, for as long as it's set up: the extension's, or for a profile's own
+     * UI, the profile's (its name first).
+     */
     const refuse = (problem: string) => {
-      const name = extension.name
-      registry.problems = { ...registry.problems, [name]: [...registry.problems[name] ?? [], problem] }
-      life.add(() => {
-        const left = (registry.problems[name] ?? []).filter((p) => p !== problem)
-        const { [name]: _, ...rest } = registry.problems
-        registry.problems = left.length ? { ...rest, [name]: left } : rest
-      })
+      life.add(profile ? say({ scope: profile }, `${extension.name}: ${problem}`) : say({ name: extension.name }, problem))
     }
     const api: UiApi = {
       app,
@@ -486,6 +515,16 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
           unique(registry.commands, 'name', { ...command }, 'command')
         },
       },
+    }
+    // What went in 5.73: called, it refuses with a word on what to do instead, said on its row too (gone.ts).
+    for (const name of GONE_METHODS) {
+      Object.defineProperty(api, name, {
+        value: () => {
+          const word = goneWord(`superego.${name}`)
+          if (!life.disposed) refuse(word)
+          throw new Error(word)
+        },
+      })
     }
     const teardown = () => {
       life.dispose()

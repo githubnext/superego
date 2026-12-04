@@ -6,6 +6,7 @@ import { inPreset, type ExtensionPreset, type Json, type SectionInfo } from '@su
 import { CheckIcon, SegmentedControl, Switch } from '@superego/ui'
 import { useSettings } from './client.ts'
 import { changes, customLine, extensionsOf, grouped, picked, PRESET_TITLES, presetLine, type ExtensionRow, type Extensions, type Picked } from './extension-presets.ts'
+import { useUnloadedUis } from './profile-ui.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import mikkel2x from './assets/mikkel@2x.png?url'
 import mikkel3x from './assets/mikkel@3x.png?url'
@@ -130,16 +131,18 @@ const SEGMENTS: { value: Picked; label: string }[] = [{ value: 'core', label: 'C
 /**
  * Settings → a machine → Extensions: what it starts from (Core, Full, or Custom while a switch differs), what that turns
  * on, and the switches with their ids, each that differs from the preset marked; on each, what's wrong with it, the
- * machine's word and the window's (a view it refused: `Registry.problems`).
+ * machine's word and the window's (a view it refused, an API that's gone, its UI's setup: `Registry.problems`; an
+ * installed one's UI that didn't load: `useUnloadedUis`).
  */
 export function ExtensionsSettings({ target }: { target: string; section: SectionInfo }) {
   const snapshot = useSettings(target, true)
   const registry = useRegistry()
   useRegistryVersion(registry)
+  const unloaded = [...useUnloadedUis().values()].filter((u) => u.machine === target && u.profile.extension)
   const found = extensionsOf(snapshot)
   const extensions = found && { ...found, rows: found.rows.map((row) => {
-    const here = registry.problems[row.name]
-    return here?.length ? { ...row, problems: [...row.problems ?? [], ...here] } : row
+    const here = [...registry.problems[row.name] ?? [], ...unloaded.filter((u) => u.profile.name === row.name).map((u) => u.problem)]
+    return here.length ? { ...row, problems: [...row.problems ?? [], ...here] } : row
   }) }
   const [error, run] = useFailure()
   const change = useChange(target, 'settings')

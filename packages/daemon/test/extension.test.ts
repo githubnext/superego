@@ -3,7 +3,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import { AUTH_REJECTED, DATA_VIEWS, defineAction, defineApp, MESSAGE_ENTRY, obj, PROTOCOL_VERSION, str, type ActionInfo, type MessageOrigin, type SettingsSnapshot, type DataViewInfo, type Hello, type Notifications, type ThreadInfo, type Block } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension, type LiveValue, type ScopedValue, type ThreadState } from '../src/index.ts'
@@ -238,13 +238,19 @@ it('announces data views, fed by a value, whose buttons run its actions: a round
       expect(() => superego.view('orders.bad', { title: 'Bad', context: 'window', fits: ['beside'], value: 'other.x' })).toThrow(/orders's/)
       expect(() => superego.view('orders.bad', { title: 'Bad', context: 'window', fits: ['beside'], value: 'orders.a', method: 'orders.b' })).toThrow(/one source/)
       expect(() => superego.view('orders.bad', { title: 'Bad', context: 'window', fits: ['pane'], value: 'orders.a' })).toThrow(/pane/)
-      // The sidebar is the core's now: a view can't go there.
-      expect(() => superego.view('orders.bad', { title: 'Bad', context: 'window', fits: ['sidebar' as never], value: 'orders.a' })).toThrow(/sidebar/)
+      // The sidebar is the core's now: a view can't go there only; one that fits other places too is taken in those.
+      expect(() => superego.view('orders.bad', { title: 'Bad', context: 'window', fits: ['sidebar' as never], value: 'orders.a' })).toThrow('View orders.bad fits only sidebar, gone in 5.73: make it a pane')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      superego.view('orders.old', { title: 'Old', context: 'window', fits: ['sidebar', 'beside'] as never, default: 'sidebar' as never, value: 'orders.recent' })
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('orders.old fits sidebar, beside; sidebar went in 5.73'))
+      warn.mockRestore()
     },
   })
   const { peer, close } = await open([orders])
   const views = await peer.call<{ value: DataViewInfo[] }>('value.watch', { key: DATA_VIEWS })
-  expect(views.value.map((v) => [v.id, v.extension])).toEqual([['orders.recent', 'orders'], ['orders.notes', 'orders']])
+  expect(views.value.map((v) => [v.id, v.extension])).toEqual([['orders.recent', 'orders'], ['orders.notes', 'orders'], ['orders.old', 'orders']])
+  expect(views.value[2]).toMatchObject({ fits: ['beside'] })
+  expect(views.value[2]!.default).toBeUndefined()
   expect(views.value[0]).toMatchObject({ title: 'Recent orders', icon: 'list', fits: ['beside'], default: 'beside', value: 'orders.recent' })
   // The window reads the blocks as any value, and a button runs the action it names on this machine.
   type List = Extract<Block, { type: 'list' }>
