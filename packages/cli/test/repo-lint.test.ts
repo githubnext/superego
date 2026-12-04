@@ -36,7 +36,7 @@ it('checks every project with `pnpm typecheck`: the root tsconfig.json reference
 })
 
 // `catch {}` and `.catch(() => {})` with no comment on the line or the one before it saying why the failure is expected
-// and harmless (AGENTS.md, Errors). These files had them when the check came: fix one (surface the error, or say why
+// and harmless (AGENTS.md). These files had them when the check came: fix one (surface the error, or say why
 // not) and lower its count here; a file's count can't go up, nor a new file have any.
 const SILENT_CATCHES: Record<string, number> = {
   'extensions/claude-agent/src/turn.ts': 1,
@@ -92,7 +92,7 @@ it('swallows no error without a comment saying why', () => {
   expect(found, 'a silent catch: surface the error, or comment why it\'s expected and harmless (then update SILENT_CATCHES if it was counted)').toEqual(SILENT_CATCHES)
 })
 
-// Selectable text is `superego-selectable` (packages/ui's styles.css; AGENTS.md, Selecting text), not a rule of its own.
+// Selectable text is `superego-selectable` (packages/ui's styles.css; AGENTS.md), not a rule of its own.
 // These had their own when the check came: move one to the class and lower its count here.
 const RAW_USER_SELECT: Record<string, number> = {
   'packages/app/src/renderer/app.css': 3,
