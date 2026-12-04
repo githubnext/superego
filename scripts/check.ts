@@ -25,14 +25,17 @@ import { constants, homedir, tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 
 /**
- * What each kind of check reads, as git pathspecs from the checkout's root. Leave out only what it can't: the docs, the
- * public site, the evals and the Markdown at the top (no test or build reads them); for smoke, the unit tests and
- * their config too (it runs the built app and its own scripts in app/test).
+ * What each kind of check reads, as git pathspecs from the checkout's root. Leave out only what it can't: the docs and
+ * the Markdown at the top but the changelog (nothing reads them); for tests, the public site; for smoke, the site, the
+ * evals, the changelog, and the unit tests and their config (it runs the built app and its own scripts in app/test).
  */
-const NOT_READ = [':(exclude)docs', ':(exclude)site', ':(exclude)evals', ':(top,exclude,glob)*.md', ':(top,exclude)LICENSE', ':(top,exclude,glob)Dockerfile.site*']
+const NOT_READ = [':(exclude)docs', ':(top,exclude)AGENTS.md', ':(top,exclude)README.md', ':(top,exclude)LICENSE', ':(top,exclude,glob)Dockerfile.site*']
 const INPUTS: Record<string, string[]> = {
-  tests: ['.', ...NOT_READ],
-  smoke: ['.', ...NOT_READ, ':(exclude,glob)packages/*/test/**', ':(exclude,glob)extensions/*/test/**', ':(exclude,glob)profiles/*/test/**', ':(top,exclude)vitest.config.ts', ':(top,exclude)vitest.perf.config.ts'],
+  // The site and the evals are projects of the root tsconfig.json too.
+  typecheck: ['.', ...NOT_READ, ':(top,exclude)CHANGELOG.md'],
+  // CHANGELOG.md and evals are read: packages/cli/test/repo-lint.test.ts checks them.
+  tests: ['.', ...NOT_READ, ':(exclude)site'],
+  smoke: ['.', ...NOT_READ, ':(exclude)site', ':(exclude)evals', ':(top,exclude)CHANGELOG.md', ':(exclude,glob)packages/*/test/**', ':(exclude,glob)extensions/*/test/**', ':(exclude,glob)profiles/*/test/**', ':(top,exclude)vitest.config.ts', ':(top,exclude)vitest.perf.config.ts'],
 }
 
 let argv = process.argv.slice(2)
@@ -62,6 +65,11 @@ const nested = Boolean(process.env.SUPEREGO_CHECK_SLOT)
 const passes = join(homedir(), '.superego', 'check-passes')
 const label = [command, ...args].join(' ')
 
+if (!nested && process.env.SUPEREGO_THREAD && process.env.SUPEREGO_ALLOW_MAIN_CHECK !== '1' && mainCheckout()) {
+  console.error(`${label}: refusing to run a check in the main checkout from an agent thread: every merge rewrites its files under a running check. Check main in a worktree of its own: git worktree add --detach <dir> main && cd <dir> && pnpm install (SUPEREGO_ALLOW_MAIN_CHECK=1 to run it here anyway)`)
+  process.exit(2)
+}
+
 const key = inputs ? inputsKey(inputs) : undefined
 if (key && !force) {
   const passed = readPass(key)
@@ -83,6 +91,7 @@ async function takeSlot() {
   writeFileSync(ticket, JSON.stringify({ pid: process.pid, cwd: process.cwd(), command: [command, ...args].join(' ') }), { flag: 'wx' })
   process.on('exit', release)
   for (const signal of SIGNALS) process.on(signal, () => process.exit(128 + constants.signals[signal]))
+  // A heartbeat missed (the ticket cleared as this exits) costs nothing: the next one, or the exit, settles it.
   setInterval(() => { try { utimesSync(ticket!, new Date(), new Date()) } catch {} }, HEARTBEAT).unref()
   // Another run may have named its ticket just before this one but not written it yet.
   if (!(slots > 0)) return
@@ -114,6 +123,7 @@ function live(path: string): boolean {
     // Someone else's process, or a ticket its owner is writing right now.
     if (code === 'EPERM' || error instanceof SyntaxError) return true
   }
+  // Cleared already, by another run waiting behind it.
   try { unlinkSync(path) } catch {}
   return false
 }
@@ -128,13 +138,18 @@ function describe(name: string): string {
 }
 
 function release() {
+  // Cleared already: a run behind this one took it for a dead one's.
   if (ticket) try { unlinkSync(ticket) } catch {}
   ticket = undefined
 }
 
 function run() {
   // In a process group of its own, so that stopping it stops everything it started (Electron and its helpers, say).
-  const child = spawn(command!, args, { stdio: 'inherit', detached: true, env: { ...process.env, SUPEREGO_CHECK_SLOT: ticket ?? '1', SUPEREGO_CHECK_COMMAND: command } })
+  // Without what an agent started from the dev app inherits: ELECTRON_RUN_AS_NODE runs Electron as plain Node and
+  // ELECTRON_RENDERER_URL loads the dev server's page instead of the build. What needs the first sets it itself.
+  const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _renderer, ...env } = process.env
+  const child = spawn(command!, args, { stdio: 'inherit', detached: true, env: { ...env, SUPEREGO_CHECK_SLOT: ticket ?? '1', SUPEREGO_CHECK_COMMAND: command } })
+  // The group may be gone already, everything in it exited: nothing left to stop.
   const group = (signal: NodeJS.Signals) => { try { process.kill(-child.pid!, signal) } catch {} }
   // Ctrl-C reaches only this process now (the terminal's foreground group): it's passed on.
   for (const signal of SIGNALS) {
@@ -182,11 +197,13 @@ async function sweep() {
   let left = daemons()
   if (!left.length) return
   console.error(`stopping ${left.length} daemon${left.length === 1 ? '' : 's'} the check left running`)
+  // One that's exited since it was found needs no stopping.
   for (const pid of left) try { process.kill(pid, 'SIGTERM') } catch {}
   for (let i = 0; i < 25 && left.length; i++) {
     await sleep(200)
     left = left.filter((pid) => { try { process.kill(pid, 0); return true } catch { return false } })
   }
+  // Likewise: gone between the last look and now.
   for (const pid of left) try { process.kill(pid, 'SIGKILL') } catch {}
 }
 
@@ -245,6 +262,14 @@ function remember(key: string) {
     // Gone already: another run pruned it.
     try { if (Date.now() - statSync(join(passes, name)).mtimeMs > 14 * 86_400_000) rmSync(join(passes, name), { force: true }) } catch {}
   }
+}
+
+/** Whether this is the repository's main checkout rather than a worktree of it (not a git checkout at all: no). */
+function mainCheckout(): boolean {
+  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], { cwd: checkout, encoding: 'utf8' })
+  if (result.status !== 0) return false
+  const [gitDir, commonDir] = result.stdout.trim().split('\n').map((path) => realpathSync(path))
+  return Boolean(gitDir) && gitDir === commonDir
 }
 
 function git(...args: string[]): string {

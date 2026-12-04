@@ -5,7 +5,8 @@
   "type": "module",
   "packageManager": "pnpm@12.14.0",
   "scripts": {
-    "typecheck": "node scripts/check.ts tsc -b",
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "typecheck": "node scripts/check.ts --inputs typecheck tsc -b",
     "test": "node scripts/check.ts --inputs tests vitest run",
     "test:related": "node scripts/check.ts --inputs tests vitest related --run",
     "test:perf": "node scripts/check.ts --inputs tests vitest run --config vitest.perf.config.ts",

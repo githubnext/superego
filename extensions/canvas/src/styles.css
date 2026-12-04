@@ -121,7 +121,7 @@
 .sc-pin.is-selected .sc-pin__dot { outline: 2px solid var(--sc-sel); outline-offset: 1px; }
 .sc-pin.is-draft .sc-field { position: absolute; left: 30px; top: -28px; width: 240px; }
 .sc-thread { position: absolute; left: 32px; top: -30px; width: 260px; padding: 10px 12px; box-sizing: border-box; background: var(--sc-paper);
-  border-radius: 10px; box-shadow: 0 0 0 1px var(--sc-line), 0 12px 30px -10px rgb(0 0 0 / .3); cursor: auto; user-select: text; }
+  border-radius: 10px; box-shadow: 0 0 0 1px var(--sc-line), 0 12px 30px -10px rgb(0 0 0 / .3); cursor: auto; }
 .sc-thread__head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--sc-muted); margin-bottom: 6px; }
 .sc-thread__text { margin: 0; white-space: pre-wrap; }
 .sc-thread__quote { display: block; margin-bottom: 6px; color: var(--sc-muted); font-style: italic; }
@@ -215,7 +215,7 @@
 .sc-seg button.is-on { background: var(--sc-paper); color: var(--sc-ink); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
 .sc-focus__stage img { max-width: 100%; min-height: 0; box-shadow: 0 0 0 1px var(--sc-line), 0 10px 30px -12px rgb(0 0 0 / .25); }
 .sc-focus__about { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--sc-line); background: var(--sc-paper); font-size: 12.5px; }
-.sc-focus__about > span:nth-child(2) { flex: 1; user-select: text; }
+.sc-focus__about > span:nth-child(2) { flex: 1; }
 .sc-focus__about em { color: var(--sc-muted); font-style: normal; }
 .sc-focus__id { font-variant-numeric: tabular-nums; color: var(--sc-muted); }
 

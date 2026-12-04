@@ -1,0 +1,7 @@
+#!/bin/sh
+# Agents don't push (AGENTS.md, House rules): the lead lands their work, and pushes main itself.
+# Installed by `pnpm install` (package.json's prepare sets core.hooksPath to .githooks).
+if [ -n "$SUPEREGO_THREAD" ] && [ "$SUPEREGO_ALLOW_PUSH" != "1" ]; then
+  echo "Refusing git push from an agent thread (set SUPEREGO_ALLOW_PUSH=1 to override)." >&2
+  exit 1
+fi

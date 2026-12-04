@@ -6,6 +6,12 @@ import { defineConfig } from 'vitest/config'
 import { profileImport } from './packages/daemon/src/module-graph.ts'
 import { builtins, keyShape } from './packages/daemon/src/providers.ts'
 
+// Run through `pnpm test` or `pnpm test:related` (scripts/check.ts), which wait for a check slot this machine shares
+// across worktrees, rather than `pnpm vitest` straight.
+if (!process.env.SUPEREGO_CHECK_SLOT && !process.env.CI) {
+  throw new Error('Run the tests with `pnpm test [paths…]` or `pnpm test:related <files…>`, not vitest directly: they wait for a check slot (scripts/check.ts).')
+}
+
 // No test signs in to a provider from this machine's environment (OPENROUTER_API_KEY, AWS_PROFILE): each starts signed
 // out of all of them, whatever the machine has (empty reads as unset).
 const providerEnv: Record<string, string> = {}
