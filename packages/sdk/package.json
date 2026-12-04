@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@superego/app": "workspace:*",
+    "@superego/claude-agent": "workspace:*",
     "@superego/client": "workspace:*",
     "@superego/daemon": "workspace:*",
     "@superego/mcp-servers": "workspace:*",

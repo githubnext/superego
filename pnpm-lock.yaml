@@ -1284,6 +1284,9 @@ importers:
       '@superego/app':
         specifier: workspace:*
         version: link:../app
+      '@superego/claude-agent':
+        specifier: workspace:*
+        version: link:../../extensions/claude-agent
       '@superego/client':
         specifier: workspace:*
         version: link:../client

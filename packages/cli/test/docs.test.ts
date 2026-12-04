@@ -4,8 +4,10 @@
 // it, `<!-- check: daemon -->` or `<!-- check: ui -->` (`superego` is then that half's API and the stable names are
 // imported), or `<!-- check: skip -->` where it's deliberately partial. Anything after a `;` is added, in any mode:
 // declarations of what the block takes as given (`<!-- check: module; declare const findOrder: … -->`). So the pages
-// can't drift from the API.
+// can't drift from the API. The published docs' pages (docs/*.md) are checked the same way, and their tables against
+// what they describe: the blocks' limits and kinds, the bundled extensions, the names 'superego' exports.
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -18,6 +20,8 @@ import { parseDo } from '../src/cli.ts'
 import { sharedAuthorTypes } from './author-types.ts'
 
 const SKILL = fileURLToPath(new URL('../skill/', import.meta.url))
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
+const DOCS = join(ROOT, 'docs')
 
 /** What a fragment of each half is given: its half's API as `superego`, and the stable names it might use. */
 const PRELUDES = {
@@ -66,20 +70,27 @@ beforeAll(async () => {
 }, 240_000)
 afterAll(async () => { await rm(dir, { recursive: true, force: true }) })
 
-/** Each page's blocks, with the page they're from: every page of the skill. */
-const pageBlocks = async () => (await Promise.all((await readdir(SKILL)).filter((f) => f.endsWith('.md')).map(async (page) => blocksOf(await readFile(join(SKILL, page), 'utf8')).map((block) => ({ ...block, page }))))).flat()
+/** The pages whose blocks are checked, by their path from the repo's root: every page of the skill, and the docs'. */
+const pages = async () => [
+  ...(await readdir(SKILL)).filter((f) => f.endsWith('.md')).map((f) => `packages/cli/skill/${f}`),
+  ...(await readdir(DOCS)).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`),
+]
+
+/** Each page's blocks, with the page they're from (its path from the repo's root). */
+const pageBlocks = async () => (await Promise.all((await pages()).map(async (page) => blocksOf(await readFile(join(ROOT, page), 'utf8')).map((block) => ({ ...block, page }))))).flat()
 
 it("finds the pages' blocks, each checked or skipped on purpose", async () => {
   const blocks = await pageBlocks()
-  expect(blocks.filter((b) => b.page === 'guide.md').length).toBeGreaterThan(5)
+  expect(blocks.filter((b) => b.page === 'packages/cli/skill/guide.md').length).toBeGreaterThan(5)
+  expect(blocks.filter((b) => b.page.startsWith('docs/')).length).toBeGreaterThan(1)
   for (const block of blocks) expect(['module', 'daemon', 'ui', 'skip'], `the check at ${block.page}:${block.line}`).toContain(block.mode)
 })
 
-it("type-checks every TypeScript block in the skill against the stable surface", async () => {
+it("type-checks every TypeScript block in the skill and the docs against the stable surface", async () => {
   const blocks = (await pageBlocks()).filter((b) => b.mode !== 'skip')
   const offsets = new Map<string, { page: string; line: number; prelude: number }>()
   for (const block of blocks) {
-    const name = `${block.page.replace(/\.md$/, '')}-${block.line}.${block.lang}`
+    const name = `${block.page.replace(/\.md$/, '').replace(/[/.]/g, '-')}-${block.line}.${block.lang}`
     const given = block.extra.split(';').map((l) => l.trim()).filter(Boolean)
     const prelude = [...(block.mode === 'module' ? [] : PRELUDES[block.mode as 'daemon' | 'ui']), ...given]
     // A fragment is a module of its own too, so its names don't meet another block's.
@@ -98,9 +109,9 @@ it("type-checks every TypeScript block in the skill against the stable surface",
   })
   // Each error at the line of the page it's on.
   const errors = output.split('\n').filter((l) => /error TS/.test(l)).map((l) => {
-    const at = /([a-z]+-\d+\.tsx?)\((\d+),(\d+)\): (.*)$/.exec(l)
+    const at = /([\w-]+-\d+\.tsx?)\((\d+),(\d+)\): (.*)$/.exec(l)
     const block = at && offsets.get(at[1]!)
-    return block ? `packages/cli/skill/${block.page}:${block.line + Number(at![2]) - block.prelude - 1}: ${at![4]}` : l
+    return block ? `${block.page}:${block.line + Number(at![2]) - block.prelude - 1}: ${at![4]}` : l
   })
   expect(errors).toEqual([])
 }, 180_000)
@@ -170,4 +181,50 @@ it('reads a `superego do` line as the command line would', () => {
     { line: 1, argv: ['pane.open', '--params', '{"thread":"t","kind":"editor"}'] },
   ])
   expect(doCommands('`superego do\nthread.stop --thread <thread> …`')[0]!.argv).toEqual(['thread.stop', '--thread', '<thread>'])
+})
+
+/** The rows of the first Markdown table after `heading` (a line of the page), each as its cells. */
+function tableAfter(markdown: string, heading: RegExp): string[][] {
+  const lines = markdown.split('\n')
+  let i = lines.findIndex((l) => heading.test(l))
+  expect(i, `a heading ${heading}`).toBeGreaterThan(-1)
+  while (i < lines.length && !lines[i]!.startsWith('|')) i++
+  const rows: string[][] = []
+  for (; i < lines.length && lines[i]!.startsWith('|'); i++) {
+    if (/^\|[-|\s]+\|$/.test(lines[i]!)) continue
+    rows.push(lines[i]!.split(/(?<!\\)\|/).slice(1, -1).map((c) => c.trim()))
+  }
+  return rows
+}
+
+it("gives docs/blocks.md's limits as BLOCK_LIMITS has them, and names every kind of block", async () => {
+  const { BLOCK_LIMITS } = await import('@superego/protocol')
+  const page = await readFile(join(DOCS, 'blocks.md'), 'utf8')
+  // Each number in the limits' column, as a count: `16 KB` is 16,000.
+  const given = tableAfter(page, /^## Limits/).slice(1).flatMap(([, limit]) =>
+    [...limit!.matchAll(/(\d(?:[\d,]*\d)?)( KB)?/g)].map((m) => Number(m[1]!.replace(/,/g, '')) * (m[2] ? 1000 : 1)))
+  expect(new Set(given)).toEqual(new Set(Object.values(BLOCK_LIMITS)))
+  const source = await readFile(join(ROOT, 'packages/protocol/src/blocks.ts'), 'utf8')
+  const kinds = [...source.matchAll(/type: lit\('([a-z]+)'\)/g)].map((m) => m[1]!)
+  expect(kinds.length).toBeGreaterThan(15)
+  const table = tableAfter(page, /^\| Kind \| Blocks \|/).map((row) => row[1]).join('\n')
+  expect(kinds.filter((kind) => !new RegExp('`' + kind + '[ `]').test(table)), 'kinds docs/blocks.md leaves out').toEqual([])
+})
+
+it("lists every bundled extension in docs/development.md's table, and no other", async () => {
+  const bundled = (await readdir(join(ROOT, 'extensions'), { withFileTypes: true }))
+    .filter((e) => e.isDirectory() && existsSync(join(ROOT, 'extensions', e.name, 'package.json'))).map((e) => e.name).sort()
+  const page = await readFile(join(DOCS, 'development.md'), 'utf8')
+  const listed = tableAfter(page, /^The bundled extensions, in `extensions\/`/).map(([name]) => /^`([\w-]+)`$/.exec(name!)?.[1]).filter(Boolean).sort()
+  expect(listed).toEqual(bundled)
+})
+
+it("lists everything 'superego' exports in profiles.md", async () => {
+  // A name listed that isn't exported fails the type check above; this is the other way round.
+  const exported = Object.keys(await import('@superego/sdk')).sort()
+  const page = await readFile(join(SKILL, 'profiles.md'), 'utf8')
+  const block = /## What 'superego' exports\n+```ts\nimport \{([\s\S]*?)\} from 'superego'/.exec(page)?.[1]
+  expect(block, "profiles.md's import of everything").toBeDefined()
+  const listed = block!.replace(/\/\/.*$/gm, '').split(/[\s,]+/).filter(Boolean).sort()
+  expect(listed).toEqual(exported)
 })

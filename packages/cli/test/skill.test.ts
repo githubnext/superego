@@ -46,3 +46,10 @@ it('offers the guide as a topic, its examples beside it', () => {
   expect(skill('guide')).toMatch(/^# Writing extensions\n/)
   expect(existsSync(join(SKILL_DIR, 'examples', 'build-queue', 'profile.ts'))).toBe(true)
 })
+
+it("lists every topic in SKILL.md's table, and only those", () => {
+  const index = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8')
+  const table = index.slice(index.indexOf('\n## Topics\n') + 1).split(/\n## /)[0]!
+  const listed = [...table.matchAll(/^\| `([\w-]+)` \|/gm)].map((m) => m[1]!).sort()
+  expect(listed).toEqual(skillTopics())
+})

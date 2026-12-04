@@ -79,7 +79,11 @@ export default defineDaemonExtension({
   panes: { notes: "the thread's NOTES.md; no params" },
   setup(superego) {
     const fileOf = async (id: string) => join((await superego.threads.get(id)).cwd, 'NOTES.md')
-    const read = async (id: string) => readFile(await fileOf(id), 'utf8').catch(() => '')
+    // No NOTES.md yet reads as empty; any other failure (permissions, a folder) is thrown, for the caller to show.
+    const read = async (id: string) => readFile(await fileOf(id), 'utf8').catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return ''
+      throw e
+    })
     superego.agent(defineExtension({
       name: 'notes',
       tools: [defineTool({

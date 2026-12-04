@@ -11,6 +11,7 @@ export * from '@superego/daemon/sdk'
 // profile's, below, are this entry's own.
 export { defineDaemonExtension, defineAction, type DaemonExtension, type DaemonApi } from '@superego/daemon/sdk'
 import type { ProfileSpec as CoreProfileSpec } from '@superego/daemon/sdk'
+import type { ClaudeAgentOptions } from '@superego/claude-agent/shared'
 import type { ProfileServers } from '@superego/mcp-servers/shared'
 import type { ProfileSuggestions } from '@superego/suggestions/profile'
 /**
@@ -37,6 +38,11 @@ export type ProfileSpec = CoreProfileSpec & {
    * `commands` merged by command.
    */
   suggestions?: ProfileSuggestions
+  /**
+   * The claude-agent extension's: how its Claude Agent threads run (`agent: 'claude-agent'`): `permissionMode`,
+   * `settingSources`, `allowedTools`, `disallowedTools`, `model` and `effort`.
+   */
+  claudeAgent?: ClaudeAgentOptions
 }
 
 /** Identity for type inference: `export default defineProfile({ … })`. */

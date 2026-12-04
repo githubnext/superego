@@ -191,9 +191,12 @@ test` type-checks with the same tsconfig.
 import {
   defineProfile,                                     // profile.ts
   defineExtension, defineTool, section,              // agent parts
-  wrapTool, wrapSection, hook,                       // decorating other extensions' tools and sections
+  wrapTool, wrapSection, hook, GenerationTask,       // decorating other extensions' tools and sections, a model request
   defineDaemonExtension, defineAction, RpcError, spawnGroup,   // daemon halves (`runs: 'machine'` is implied)
   adoptGroup, processTable,                          // a process group that outlives the daemon, taken back
+  describeReport, reportExcerpt,                     // a thread's report in thread-reports' words (machines.md)
+  blockErrors, mentionHref, mentionRef,              // checking blocks; writing and linking `@<kind>:<id>` mentions
+  WAKES_PER_HOUR,                                    // a thread's wake budget (daemon.md)
   obj, str, num, int, bool, arr, opt, lit, union, nullable, unknown,   // JSON Schema for parameters
 } from 'superego'
 ```

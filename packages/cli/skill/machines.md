@@ -47,7 +47,7 @@ puts the outcome first. Nothing is sent from there: no parent there to send to, 
 reachable. Your side pulls instead, and says it still hears its threads there as it does: `thread-reports.claim`
 (`{ threads }` → `{ taken }`), whose answer lists those the user has taken over by writing to them, no longer yours to
 report. One not claimed for three days (your lead archived, your machine gone for good) is let go there: an ordinary
-thread, unread once it finishes, until it's claimed again. Read it as it stands read it as it stands (`thread.read` or `thread.list` there) when
+thread, unread once it finishes, until it's claimed again. Read it as it stands (`thread.read` or `thread.list` there) when
 `machines.watchThreads` says it changed, and tell your own thread what happened. Thread reports' words are yours to
 reuse (API ^5.66, from 'superego'):
 

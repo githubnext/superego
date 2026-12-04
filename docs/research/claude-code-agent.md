@@ -121,7 +121,7 @@ needs: a thread's `agent`, and a way for an extension to run a thread's turns. S
       cascades to the runner and ends the run `aborted`, a partial the runner published as
       `pi.live.generation.message` becomes an aborted entry, messages sent meanwhile queue and start the next run.
     - The runner only appends the turn's entries (`AssistantEntry`, `ToolResultEntry`) and publishes its partial.
-    - Proven with a fake runner (`packages/daemon/test/runner-seam.test.ts`): a turn, streaming, a tool call and
+    - Proven with a fake runner (`packages/daemon/test/agent-kind.test.ts`): a turn, streaming, a tool call and
       result, the answer, and Stop.
   - **In the daemon:** a profile's `agent` (`'claude-agent'`) is kept on the thread at its start (`ThreadMeta.agent`),
     for its whole life. An extension offers a kind with `superego.agentKind({ name, runner })` (extension API 5.3);

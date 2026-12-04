@@ -173,6 +173,7 @@
 - `project.folder` tells what a folder would be as a project (its root, its remote, the project it's in), and `project.create`'s `apart` keeps a new project separate from others of its remote; extensions and `superego do` both have them.
 - A profile that extends one of Superego's own (`extends: 'app:lead'`) loads in its tests (`testDaemon`), as it does in the app.
 - Extensions (API 5.74): a notice or message can say something failed (`threads.notice`'s and `threads.send`'s `failed`), so it's never folded away as routine and leaves the thread unread. `threads.rename` leaves a title the user gave, and answers whether it renamed.
+- Fix a profile's `claudeAgent` failing its type check (`superego extension test`, an editor): it's typed as the other profile keys are.
 
 ## 0.8.0
 

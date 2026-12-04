@@ -88,7 +88,7 @@ They run on through Superego's updates and restarts; the thread is woken with th
 server fails. The chip in the title bar says how they stand. Archiving a thread stops its own, and its folder's with
 the last thread there.
 
-**Layout.** Where views sit (the rail, beside the thread, the pane menu, the header) is
+**Layout.** Where views sit (the title bar, beside the thread, the pane menu, the header) is
 `~/.superego/layout.json`: Edit layout… in `⌘K` opens it, and it applies as you save. Or right-click a view to move it.
 See [How the window is put together](interface.md).
 
@@ -102,7 +102,7 @@ the same in every window; it's the `focus` extension, so Settings → Extensions
 
 ## Ego
 
-Ego is Superego's own agent: the circle at the top of the rail (`⌘1`), or Ask Ego in `⌘K`. It's an extension, so if you
+Ego is Superego's own agent: Superego at the sidebar's foot (`⌘0`), or Ask Ego in `⌘K`. It's an extension, so if you
 turned it off (Settings → Extensions on a machine), it isn't there. It answers questions about Superego and how
 this computer has it set up, changes settings and machines itself, and hands other work (a profile, a skill, code) to a
 thread it starts in the right project. One Ego thread per machine; Clear in its title bar empties it. From a shell:

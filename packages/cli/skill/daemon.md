@@ -115,7 +115,6 @@ export default defineDaemonExtension({
 | `toolCalls(({ thread, call, result }) => …)` | hear each tool call once it ends: [Watching tool calls](#watching-tool-calls) |
 | `reportToolCall({ thread, call, result })` | (API ^5.20) an agent kind's: tell `toolCalls` of a call its own agent made. See [A kind of agent](#a-kind-of-agent) |
 | `beforeSend(({ thread, text, attachments, content, by, exposure, from }) => …)` | rewrite what a message gives the agent before its turn. `content`: blocks so far (`{ type: 'text', text }`, `{ type: 'image', data, mimeType }`), text first; return new blocks, or nothing. `by`: the sending extension (absent for the user's); `exposure`: `outside`, `cli`, or what `threads.send` passed; `from`: the sending thread (a child's prompt: its parent). Run in order, each given the last one's; a throw fails the send |
-
 | `mention(kind, ({ ref, kind, id, thread }) => …)` | (API ^5.16) say what `@<kind>:<id>` names in a message sent: [Mentions](#mentions) |
 
 Hooks, `state`, `facts`, `beforeSend`, `mention` and `toolCalls` skip threads that go without the extension; a profile's apply
@@ -194,7 +193,7 @@ A `starting` hook's draft has `project` when the thread starts in one. See [Proj
 | `profiles.defaultFor(cwd)` | (API ^5.40) the profile a new thread in `cwd` starts with when it names none (`profile.default`: the project's `profile` setting, else its repository's `default`, else the user's): `{ name, scope, dir }`, or undefined for none. For a profile's half, `mine` too: whether that profile has this half (so an orchestrator doesn't start another of itself), by its profile.ts, nothing loaded |
 | `profiles.find(cwd, name)` | (API ^5.47) the profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as above; undefined when there's none |
 | `app` | `{ name, id }` |
-| `machine` | (API ^5.54) `{ id, hostname }`: this machine's daemon id (stable; as clients and other machines know it, and as `machineSettings` keys it) |
+| `machine` | (API ^5.54) `{ id, hostname, name }`: `id`, stable, as clients, machines and `machineSettings` know it; `name` (^5.66), as the others do |
 | `signal` | aborted at teardown (profile reloaded or gone, daemon stopping); (API ^5.18) its `reason.why` says which: `'stopping'`, `'reload'` or `'failed'` (its setup) |
 | `problem(message)` | (API ^5.60) tell the user something failed after setup, with no thread or window to say it in (a migration): shown in Settings and `superego extensions`, and logged; gone on restart |
 
