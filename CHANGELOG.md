@@ -86,6 +86,7 @@
 
 - **Canvas.** A board beside any thread (pane menu → Canvas). The agent puts the pages it made on it as pictures; move, resize, circle, draw on and pin notes to them, comment on the agent's notes, then Send your notes back as one message with a picture of them.
 - On the canvas, Generate more… asks the agent for another round from the frames you select. Images makes images with OpenAI: set a key in Settings → Canvas, or export OPENAI_API_KEY in your shell.
+- The canvas works by touch: pinch with two fingers to zoom and pan in any tool, drag the board with one finger to move around it, double-tap a frame to focus it, pick words in a note to comment on them; buttons, handles and pins are finger-sized on a phone or tablet.
 - Install an extension for every thread, whatever its profile: put it in a profile source's `extensions/<name>/` (or `~/.superego/user-extensions/<name>/`). Settings → Extensions lists it with a switch, and a profile can still leave it out.
 - Agents start with fewer instructions: most extensions (Browser, Processes, Canvas, Terminal, GitHub, Schedules, thread tools) are a line each until the agent loads one when the work calls for it. A profile can load some from the first turn: `load: ['processes']`.
 - An agent knows which extensions its thread doesn't have and why, and can tell you how to get one.

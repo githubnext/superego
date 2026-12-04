@@ -12,7 +12,11 @@
   --sc-font: var(--superego-font);
   position: relative; width: 100%; height: 100%; overflow: hidden; outline: none; user-select: none; -webkit-user-select: none;
   background: var(--sc-bg); color: var(--sc-ink); font: 13px/1.45 var(--sc-font); touch-action: none; cursor: default;
+  /* Fingers are the board's: no grey flash on a tap, no press-and-hold menu over a picture. Its size is what narrow asks. */
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; container: sc / inline-size;
 }
+/* What scrolls inside the board (the drawer, a focused frame) scrolls under a finger; a pinch there is still nobody's. */
+.sc [data-sc-scroll] { touch-action: pan-x pan-y; -webkit-touch-callout: default; overscroll-behavior: contain; }
 .sc.is-hand, .sc.is-hand * { cursor: grab; }
 .sc.is-panning, .sc.is-panning * { cursor: grabbing !important; }
 .sc.is-comment .sc__world, .sc.is-ellipse .sc__world, .sc.is-pen .sc__world { cursor: crosshair; }
@@ -86,6 +90,7 @@
 .sc-reader__marks { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--sc-line); }
 .sc-reader__marks-head { font-size: 11.5px; color: var(--sc-muted); margin-bottom: 8px; }
 .sc-reader__mark { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; font-size: 13px; }
+.sc-reader__mark .sc-pin__dot::before { content: none; }
 .sc-reader__mark .sc-pin__dot { position: static; flex: none; border-color: transparent; box-shadow: none; cursor: default; }
 .sc-reader__mark.is-pending .sc-pin__dot { background: var(--sc-mark); color: #fff; }
 .sc-reader__mark q { display: block; color: var(--sc-muted); font-style: italic; margin-bottom: 2px; }
@@ -107,8 +112,10 @@
 .sc-label.is-selected { color: var(--sc-sel); }
 .sc-label.is-chosen { color: var(--sc-mark); }
 .sc-sel { position: absolute; box-sizing: border-box; border: 1.5px solid var(--sc-sel); border-radius: 4px; margin: -1px 0 0 -1px; pointer-events: none !important; }
-.sc-sel__handle { position: absolute; right: -6px; bottom: -6px; width: 10px; height: 10px; background: var(--sc-paper); border: 1.5px solid var(--sc-sel);
+.sc-sel__handle { position: absolute; right: -6px; bottom: -6px; width: 10px; height: 10px; box-sizing: border-box; background: var(--sc-paper); border: 1.5px solid var(--sc-sel);
   border-radius: 2px; pointer-events: auto; cursor: nwse-resize; }
+/* Reached a little past what's drawn, by a finger a lot past it. */
+.sc-sel__handle::before, .sc-pin__dot::before { content: ''; position: absolute; inset: -6px; }
 .sc-group { position: absolute; border: 1px dashed color-mix(in oklab, var(--sc-sel) 70%, transparent); border-radius: 6px; pointer-events: none !important; }
 .sc-marquee { position: absolute; border: 1px solid var(--sc-sel); background: color-mix(in oklab, var(--sc-sel) 10%, transparent); pointer-events: none !important; }
 
@@ -139,7 +146,7 @@
 .sc-sendwrap { position: relative; display: inline-flex; }
 .sc__head .sc-spacer { flex: 1; pointer-events: none; }
 .sc-btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--sc-line); background: var(--sc-paper); color: var(--sc-ink);
-  font: 500 12.5px var(--sc-font); cursor: pointer; }
+  font: 500 12.5px var(--sc-font); white-space: nowrap; cursor: pointer; }
 .sc-btn:hover:not(:disabled) { border-color: color-mix(in oklab, var(--sc-ink) 25%, transparent); }
 .sc-btn:disabled { color: var(--sc-muted); cursor: default; }
 .sc-btn.is-primary { background: var(--sc-ink); color: var(--sc-paper); border-color: transparent; }
@@ -159,6 +166,8 @@
 .sc__zoom button { border: 0; background: none; color: var(--sc-ink); height: 24px; min-width: 24px; border-radius: 6px; cursor: pointer; font: 12px var(--sc-font); }
 .sc__zoom button:hover { background: color-mix(in oklab, var(--sc-ink) 7%, transparent); }
 .sc__pct { min-width: 46px !important; font-variant-numeric: tabular-nums; }
+/* The top bar's title gives way before its buttons do. */
+.sc__head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc__toast { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 7px 12px; border-radius: 8px; background: var(--sc-ink);
   color: var(--sc-paper); font-size: 12.5px; }
 
@@ -196,7 +205,7 @@
 .sc-menu__check { width: 14px; text-align: center; font-size: 11px; color: var(--sc-sel); }
 .sc-menu em { margin-left: auto; padding-left: 12px; font-style: normal; font-size: 11.5px; color: var(--sc-muted); }
 .sc-aspect { flex: none; }
-.sc-prompt__hint { flex: 1; font-size: 11.5px; color: var(--sc-muted); padding-left: 4px; }
+.sc-prompt__hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--sc-muted); padding-left: 4px; }
 .sc-send { width: 28px; height: 28px; border-radius: 8px; border: 0; background: var(--sc-ink); color: var(--sc-paper); font-size: 15px; cursor: pointer; }
 .sc-send:disabled { opacity: .3; cursor: default; }
 
@@ -204,7 +213,7 @@
 .sc-focus__bar { display: flex; align-items: center; justify-content: space-between; height: 46px; padding: 0 10px; border-bottom: 1px solid var(--sc-line); background: var(--sc-paper); }
 .sc-focus__title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sc-focus__title b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
-.sc-focus__title span, .sc-focus__size { color: var(--sc-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sc-focus__title span, .sc-focus__size { flex: none; white-space: nowrap; color: var(--sc-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .sc-focus__title button { border: 0; background: none; font-size: 18px; color: var(--sc-ink); cursor: pointer; padding: 0 6px; }
 .sc-focus__stage { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 24px; }
 .sc-focus__stage.is-fit { overflow: hidden; align-items: center; }
@@ -215,7 +224,7 @@
 .sc-seg button.is-on { background: var(--sc-paper); color: var(--sc-ink); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
 .sc-focus__stage img { max-width: 100%; min-height: 0; box-shadow: 0 0 0 1px var(--sc-line), 0 10px 30px -12px rgb(0 0 0 / .25); }
 .sc-focus__about { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--sc-line); background: var(--sc-paper); font-size: 12.5px; }
-.sc-focus__about > span:nth-child(2) { flex: 1; }
+.sc-focus__about > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sc-focus__about em { color: var(--sc-muted); font-style: normal; }
 .sc-focus__id { font-variant-numeric: tabular-nums; color: var(--sc-muted); }
 
@@ -232,3 +241,40 @@
 .canvas-sendbox__foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--sc-line); }
 .canvas-sendbox__foot > span { flex: 1; min-width: 0; padding-left: 6px; font-size: 12px; color: var(--sc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-sendbox__foot > span.is-error { color: var(--superego-status-error-text); white-space: normal; }
+
+/* A board a phone wide: the prompt across its foot, the zoom under the top bar, the focused frame's bar down to what
+   matters, the Send box inside the board. */
+@container sc (max-width: 599px) {
+  .sc-gen { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; min-width: 0; transform: none; }
+  .sc__zoom { left: auto; right: 12px; bottom: auto; top: 52px; }
+  .sc-sendwrap { position: static; }
+  .canvas-sendbox { width: auto; left: 0; right: 0; }
+  .sc-focus__size { display: none; }
+  .sc-focus__bar { gap: 6px; }
+  .sc-focus__title { flex: 1 1 auto; justify-content: center; }
+  .sc-focus__about { flex-wrap: wrap; }
+}
+
+/* A finger: everything it presses a finger wide (44, as iOS asks), fields at 16px (smaller, iOS zooms into them as they
+   take the focus), and no keys to press. */
+@media (pointer: coarse) {
+  .sc-sel__handle { right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 4px; }
+  .sc-sel__handle::before { inset: -14px; }
+  .sc-pin__dot::before { inset: -10px; }
+  .sc__tools button { width: 44px; height: 44px; }
+  .sc__zoom { height: 44px; }
+  .sc__zoom button { height: 40px; min-width: 40px; font-size: 15px; }
+  .sc-btn { height: 36px; padding: 0 14px; font-size: 14px; }
+  .sc-x { min-width: 36px; min-height: 36px; font-size: 20px; }
+  .sc-chip { height: 36px; }
+  .sc-chip button { min-width: 32px; min-height: 32px; font-size: 18px; }
+  .sc-pill { height: 36px; padding: 0 10px; }
+  .sc-send { width: 36px; height: 36px; }
+  .sc-seg button { height: 32px; padding: 0 12px; }
+  .sc-focus__title button { min-width: 40px; min-height: 40px; font-size: 22px; }
+  .sc-menu button { height: 44px; }
+  .sc-reader__bar { height: 52px; }
+  .sc-reader__comment { height: 36px; padding: 0 14px; }
+  :is(.sc-prompt textarea, .sc-field, .canvas-sendbox textarea) { font-size: 16px; }
+}
+:root[data-finger] .sc__key { display: none; }
