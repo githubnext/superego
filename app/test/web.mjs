@@ -1,5 +1,5 @@
 // Screenshots of Settings → Web access (run by `test/look.sh <dir> web`): pairing a device, the devices paired, and each
-// state Tailscale can be in, light and dark. A stub `tailscale` stands in for the real one (test/showcase/tailscale.sh).
+// state Tailscale can be in (serving: the owner's phone asking through serve, then let in), light and dark. A stub `tailscale` stands in for the real one (test/showcase/tailscale.sh).
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { openApp } from './harness.mjs'
@@ -7,8 +7,9 @@ import { openApp } from './harness.mjs'
 await openApp({ name: 'web', timeout: 180_000 }, async (t) => {
   const { run, until } = t
   const home = process.env.SUPEREGO_HOME
-  const http = (port, path, headers, body) => new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path, method: body ? 'POST' : 'GET', headers }, (res) => { res.resume(); res.on('end', () => resolve(res)) })
+  // A request to the daemon's port on loopback, or (`{ socketPath }`) to the socket serve proxies to.
+  const http = (at, path, headers, body) => new Promise((resolve, reject) => {
+    const req = request({ ...(typeof at === 'number' ? { host: '127.0.0.1', port: at } : at), path, method: body ? 'POST' : 'GET', headers }, (res) => { res.resume(); res.on('end', () => resolve(res)) })
     req.on('error', reject)
     req.end(body)
   })
@@ -64,10 +65,16 @@ await openApp({ name: 'web', timeout: 180_000 }, async (t) => {
   await tailscale('no-https', { ...status, CertDomains: null })
   await both('web-tailscale-no-https')
   await tailscale('serving', status)
-  // The owner, from their phone, through serve.
+  // The owner, from their phone, through serve (to the daemon's socket; the stub's whois says whose 100.64.0.7 is):
+  // waiting to be let in, then approved.
   const proxy = JSON.parse(readFileSync(`${home}/tailscale-serve.json`, 'utf8')).Web['studio.tail1234.ts.net:443'].Handlers['/'].Proxy
-  await http(port, `${new URL(proxy).pathname}/rpc`, { host: 'studio.tail1234.ts.net', 'x-forwarded-for': '100.64.0.7', 'tailscale-user-login': 'me@example.com' })
-  await until(`[...document.querySelectorAll('.web-device')].some((d) => d.textContent.includes('via Tailscale'))`, 'the owner via Tailscale')
+  if (!proxy.startsWith('unix:')) t.fail(`serve proxies to the daemon's socket, not ${proxy}`)
+  await http({ socketPath: proxy.slice('unix:'.length) }, '/rpc', { host: 'localhost', 'x-forwarded-host': 'studio.tail1234.ts.net', 'x-forwarded-for': '100.64.0.7' })
+  const phoneRow = `[...document.querySelectorAll('.web-device')].find((d) => d.textContent.includes('iphone'))`
+  await until(`${phoneRow}?.textContent.includes('wants in')`, 'the owner’s phone asking, via Tailscale')
+  await both('web-tailscale-waiting')
+  await run(`[...${phoneRow}.querySelectorAll('button')].find((b) => b.textContent === 'Approve').click()`)
+  await until(`Boolean(${phoneRow}) && !${phoneRow}.textContent.includes('wants in')`, 'the owner’s phone let in')
   await both('web-tailscale-serving')
   renameSync(`${home}/bin/tailscale`, `${home}/bin/tailscale-gone`)
   await tailscale('missing', status)

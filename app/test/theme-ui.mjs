@@ -2,7 +2,7 @@
 // markdown, a code block and tool calls, the Diff pane beside it and words in the composer, under each built-in family,
 // light and dark. Screenshots into $SUPEREGO_SHOWCASE_OUT as <family>-<appearance>.png, and each one's window colours
 // logged.
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 import { readFileSync } from 'node:fs'
 
@@ -33,7 +33,8 @@ await openApp({ name: 'theme-ui', timeout: 300_000 }, async (t) => {
   const id = ids[0]
   for (const each of ids) await run(`window.superego.call('local', 'thread.seen', { thread: '${each}' })`)
   const title = await run(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}').title)`)
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)}.slice(0, 12)))?.click()`)
+  await until(`Boolean(${threadRow(title)})`, 'the thread listed')
+  await run(`${threadRow(title)}.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'diff' })`)
   await until(`!!document.querySelector('.git-changes, .diffs-file')`, 'changes')

@@ -9,7 +9,7 @@
 // processes-phone-reports-, processes-phone-sheet- and processes-phone-pane-<light|dark>.png.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 const PHONE = { width: 402, height: 874, scale: 3, top: 62, bottom: 34 }
 
@@ -31,7 +31,8 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   await until(`window.superego.call('local', 'processes.list', { thread: '${id}' }).then((list) => list.some((p) => p.state === 'failed'))`, 'the build failed', 60_000)
   const answered = `window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}')?.status).then((s) => s?.state === 'done' && /no entries in the month/.test(s.msg ?? ''))`
   await until(answered, 'woken by the report, and answered', 60_000)
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('month totals'))?.click()`)
+  await until(`Boolean(${threadRow('Fix the import’s month totals')})`, 'the thread listed')
+  await run(`${threadRow('Fix the import’s month totals')}.click()`)
   await until(`document.querySelectorAll('.processes-report').length === 3 && !!document.querySelector('.processes-chip.is-failed')`, 'the reports and the chip')
   // A task's report is its result; a server's offers its Restart.
   const restarts = await run(`[...document.querySelectorAll('.transcript button')].filter((b) => b.textContent.trim() === 'Restart').length`)
@@ -120,8 +121,8 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   }
   await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, 'the bar')
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].some((li) => li.textContent.includes('month totals'))`, 'the thread in the drawer')
-  await p.run(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].find((li) => li.textContent.includes('month totals')).click()`)
+  await p.until(`Boolean(${threadRow('Fix the import’s month totals')})`, 'the thread in the drawer')
+  await p.run(`${threadRow('Fix the import’s month totals')}.click()`)
   await p.until(`!document.querySelector('.app__drawer') && document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread')
   // Its reports in the transcript: folded lines, as on the desktop.
   await p.until(`document.querySelectorAll('.processes-report').length === 3 && !document.querySelector('.processes-report__fold[open]')`, 'the reports, folded')

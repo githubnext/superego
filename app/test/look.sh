@@ -128,7 +128,8 @@ cd "$(dirname "$0")/.."
 # A Linux box without a display (a server, CI): under a virtual one, once it has its slot.
 if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [ -z "$SUPEREGO_XVFB" ]; then
   command -v xvfb-run >/dev/null || { echo "look: no display, and no xvfb-run to make one" >&2; exit 1; }
-  exec env SUPEREGO_XVFB=1 xvfb-run -a bash "$0" "$@"
+  # Its windows shown there (harness.mjs): a hidden one on X has nothing drawn to capture.
+  exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
 OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|work-folds]}")" && pwd)/$(basename "$1")"
@@ -236,8 +237,17 @@ if [ "$2" = web ]; then
   mkdir -p "$SUPEREGO_HOME/bin"
   cp test/showcase/tailscale.sh "$SUPEREGO_HOME/bin/tailscale"
   chmod +x "$SUPEREGO_HOME/bin/tailscale"
-  # Only the stub: no folder with a real one stays on PATH (web.mjs takes the stub away to show "not installed").
-  export PATH="$SUPEREGO_HOME/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do [ -e "$d/tailscale" ] || printf '%s:' "$d"; done)"
+  # Only the stub: no folder with a real one stays on PATH (web.mjs takes the stub away to show "not installed"). A
+  # folder holding one (/usr/bin, where a Linux package puts it) is stood in for by a copy of it in links, all but
+  # tailscale, so rm, ps and the rest stay.
+  n=0
+  export PATH="$SUPEREGO_HOME/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do
+    if [ -e "$d/tailscale" ]; then
+      n=$((n + 1)) && mkdir -p "$SUPEREGO_HOME/path/$n"
+      ln -s "$d"/* "$SUPEREGO_HOME/path/$n/" && rm "$SUPEREGO_HOME/path/$n/tailscale"
+      printf '%s:' "$SUPEREGO_HOME/path/$n"
+    else printf '%s:' "$d"; fi
+  done)"
 fi
 . test/run-app.sh
 cleanup() {

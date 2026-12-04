@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 /** The shortcuts' ⌘, as the app reads `mod`: Ctrl off a Mac. */
@@ -24,7 +24,9 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(threads[0].prompt)} })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((l) => ['done', 'error'].includes(l.find((t) => t.id === '${id}')?.status.state))`, 'an answer')
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
-  await run(`document.querySelector('.app__sidebar .superego-list-item')?.click()`)
+  const title = await run(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${id}').title)`)
+  await until(`Boolean(${threadRow(title)})`, 'the thread listed')
+  await run(`${threadRow(title)}.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   await t.emulateFocus()
 
@@ -50,10 +52,11 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   const columnWidths = () => run(`(() => { const p = document.querySelector('.panes'), s = getComputedStyle(p)
     return { row: p.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), columns: [...p.querySelectorAll(':scope > [data-column]')].map((c) => c.offsetWidth),
       mat: document.querySelector('.pane-mat')?.offsetWidth ?? 0, matOffers: !!document.querySelector('.pane-mat__on'), scrolls: p.scrollWidth > p.clientWidth } })()`)
-  // As pane-layout.test.ts has them: [thread, ...panes], and the mat past them.
+  // As pane-layout.ts has them for the row such a window leaves (its width less the sidebar's 232 and the row's inset,
+  // 8): [thread, ...panes], and the mat past them.
   const expected = {
-    one: { 1280: [[576, 380], 0], 1440: [[640, 476], 0], 1600: [[640, 636], 0], 1920: [[760, 760], 88], 2560: [[760, 760], 728] },
-    two: { 1280: [[576, 380, 380], 0], 1440: [[640, 476, 476], 0], 1600: [[640, 636, 636], 0], 1920: [[760, 760, 760], 0], 2560: [[760, 760, 760], 0] },
+    one: { 1280: [[624, 380], 0], 1440: [[640, 524], 0], 1600: [[662, 662], 0], 1920: [[760, 760], 136], 2560: [[760, 760], 776] },
+    two: { 1280: [[624, 380, 380], 0], 1440: [[640, 524, 524], 0], 1600: [[662, 662, 662], 0], 1920: [[760, 760, 760], 0], 2560: [[760, 760, 760], 0] },
   }
   const opened = async (name) => {
     for (const width of [1280, 1440, 1600, 1920, 2560]) {
@@ -358,7 +361,9 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await open('threads.details', {}, `!!document.querySelector('.panes__column .threads-details')`)
   const details = (await paneIds()).at(-1)
   const shown = await menuOf(details)
-  if (!same(shown, ['Maximize⌘⇧↩', 'Move to', 'Close⌘W'])) t.fail(`a view's pane's menu: Maximize, Move to and Close, not ${shown}`)
+  // Their keys as a Mac's keycaps say them, or Ctrl+… elsewhere.
+  const keys = process.platform === 'darwin' ? ['⌘⇧↩', '⌘W'] : ['Ctrl+Shift+↩', 'Ctrl+W']
+  if (!same(shown, [`Maximize${keys[0]}`, 'Move to', `Close${keys[1]}`])) t.fail(`a view's pane's menu: Maximize, Move to and Close, not ${shown}`)
   await run(`[...document.querySelectorAll('.pane-menu .superego-menu__item')].find((i) => i.textContent === 'Move to').click()`)
   await until(`!!document.querySelector('.view-menu__places [data-place]')`, 'Move to →')
   await both('tab-menu')
@@ -399,7 +404,7 @@ export function parseDate(input) {
   writeFileSync(join(cwd, 'NOTES.md'), 'Staged.\n')
   git('add', 'NOTES.md')
   appendFileSync(join(cwd, 'README.md'), 'Not committed yet.\n')
-  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('On a branch'))?.click(), document.querySelector('.thread__title')?.title === 'On a branch')`, 'the branch thread shown')
+  await until(`(${threadRow('On a branch')}?.click(), document.querySelector('.thread__title')?.title === 'On a branch')`, 'the branch thread shown')
   await run(`window.superego.call('local', 'pane.open', { thread: '${branchId}', kind: 'diff' })`)
   await until(`document.querySelector('.git-base')?.textContent.startsWith('Since ')`, 'Changes since main')
   // Each file's diff highlighted, the lockfile folded.
@@ -450,7 +455,7 @@ export function parseDate(input) {
   // Made before the app started (test/showcase/changes-setup.mjs).
   const huge = join(process.env.SUPEREGO_HOME, 'huge')
   const { id: hugeId } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(huge)}, title: 'Every icon, regenerated' })`)
-  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Every icon'))?.click(), document.querySelector('.thread__title')?.title === 'Every icon, regenerated')`, 'the huge thread shown')
+  await until(`(${threadRow('Every icon, regenerated')}?.click(), document.querySelector('.thread__title')?.title === 'Every icon, regenerated')`, 'the huge thread shown')
   await run(`(() => {
     window.__long = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push(e.duration) }).observe({ type: 'longtask', buffered: false })
     window.__pings = { worst: 0, count: 0, on: true }
@@ -523,7 +528,7 @@ export function parseDate(input) {
   // (none overlapping the next, the list's rows as tall as their wrapped lines), down to the last.
   const longRepo = join(process.env.SUPEREGO_HOME, 'long')
   const { id: longId } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(longRepo)}, title: 'Statement notes' })`)
-  await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Statement notes'))?.click(), document.querySelector('.thread__title')?.title === 'Statement notes')`, 'the long thread shown')
+  await until(`(${threadRow('Statement notes')}?.click(), document.querySelector('.thread__title')?.title === 'Statement notes')`, 'the long thread shown')
   await run(`window.superego.call('local', 'pane.open', { thread: '${longId}', kind: 'diff' })`)
   const longRow = `[...document.querySelectorAll('.diffs-file')].find((r) => r.querySelector('.diffs-file__path')?.title === 'src/notes.ts')`
   await until(`${longRow}?.textContent.includes('Large diff · Show diff')`, 'the long file folded', 30_000)

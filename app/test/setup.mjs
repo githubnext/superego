@@ -7,7 +7,7 @@
 import { chmodSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 // Ollama, as setup finds it: models to list (its embedding model left out), and a line for every chat.
 const ollama = createServer((request, response) => {
@@ -74,8 +74,8 @@ await openApp({ name: 'setup', timeout: 180_000, firstRun: true }, async (t) => 
   await t.click('.setup__foot button', 'Skip for now')
   await until(`!document.querySelector('.setup')`, 'setup skipped')
   await t.call('thread.start', { cwd: process.env.SUPEREGO_SHOWCASE_PROJECT, title: 'Tidy the categories' })
-  await until(`Boolean([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Tidy the categories')))`, 'the thread listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Tidy the categories')).click()`)
+  await until(`Boolean(${threadRow('Tidy the categories')})`, 'the thread listed')
+  await run(`${threadRow('Tidy the categories')}.click()`)
   await until(`Boolean(document.querySelector('.composer textarea'))`, 'the thread shown')
   await t.type('.composer textarea', 'Say hi')
   await run(`document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)

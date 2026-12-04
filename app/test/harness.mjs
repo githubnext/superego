@@ -6,10 +6,10 @@
 // uncaught ends the run: what the page says and the daemon's log are printed, a screenshot is kept where screenshots go,
 // and the app exits 1.
 //
-//   import { openApp } from './harness.mjs'
+//   import { openApp, threadRow } from './harness.mjs'
 //   await openApp({ name: 'look', timeout: 180_000, size: [1100, 760] }, async (t) => {
 //     await t.call('thread.start', { title: 'x' })
-//     await t.until(`Boolean(document.querySelector('.superego-list-item'))`, 'the thread listed')
+//     await t.until(`Boolean(${threadRow('x')})`, 'the thread listed')
 //     await t.shot('sidebar')
 //   })
 //
@@ -263,6 +263,13 @@ export async function openApp(options, body) {
     `if (window.queryLocalFonts) window.queryLocalFonts = async () => ${JSON.stringify(FONTS)}.map((family) => ({ family }))`)
     // A page gone before it ran (closed, navigated away) has no fonts to list.
     .catch(() => {})))
+  // The look scenes under xvfb (look.sh on a Linux box without a display: SUPEREGO_XVFB_SHOW), each window shown on the
+  // virtual display: X gives a window never shown no surface, so a page in a view over it (the Browser pane's) is never
+  // drawn, and its capture fails ("UnknownVizError") or never answers, and the window's frames stop after one (a
+  // scroll a frame at a time never ends), where macOS draws a hidden window's all the same. Shown inactive, the focus
+  // left as the scene emulates it; nothing reaches a real screen. Not smoke's: it checks where the focus goes, which
+  // a window on X without a window manager has otherwise.
+  if (process.env.SUPEREGO_XVFB_SHOW) app.on('browser-window-created', (_e, window) => window.once('ready-to-show', () => window.showInactive()))
   const deadline = setTimeout(() => void fail(`timed out after ${timeout / 1000}s`), timeout)
 
   Object.assign(t, {

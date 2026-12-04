@@ -6,7 +6,7 @@
 // everything, its four corners rounded as its box's, as the window draws it (an inset sheet in its column).
 import { webContents } from 'electron'
 import { createServer } from 'node:http'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 const rows = ['Button', 'Card', 'Dialog', 'Menu', 'Popover', 'Tooltip'].map((name) => `<tr><td>${name}</td><td><code>ui/${name.toLowerCase()}</code></td></tr>`).join('')
@@ -22,7 +22,9 @@ await openApp({ name: 'keptpage', timeout: 180_000 }, async (t) => {
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(threads[0].prompt)} })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((l) => ['done', 'error'].includes(l.find((t) => t.id === '${id}')?.status.state))`, 'an answer')
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
-  await run(`document.querySelector('.app__sidebar .superego-list-item')?.click()`)
+  const title = await run(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${id}').title)`)
+  await until(`Boolean(${threadRow(title)})`, 'the thread listed')
+  await run(`${threadRow(title)}.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   await t.emulateFocus()
 

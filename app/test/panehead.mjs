@@ -4,7 +4,7 @@
 import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 const server = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<body style="margin:0;font:15px system-ui;padding:24px"><h1>Invoices</h1><p>Page.</p></body>') }).listen(0)
 
@@ -16,8 +16,8 @@ await openApp({ name: 'panehead', timeout: 240_000 }, async (t) => {
   mkdirSync(join(project, 'entries'))
   for (let i = 1; i <= 60; i++) writeFileSync(join(project, 'entries', `${String(i).padStart(3, '0')}.md`), 'x')
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Ledger' })`)
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Ledger'))`, 'listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Ledger')).click()`)
+  await until(`Boolean(${threadRow('Ledger')})`, 'listed')
+  await run(`${threadRow('Ledger')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Ledger'`, 'shown')
   await t.emulateFocus()
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'editor', params: { path: 'long.md' } })`)

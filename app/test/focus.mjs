@@ -4,8 +4,11 @@
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
+
+/** The shortcuts' ⌘, as the app reads `mod`: Ctrl off a Mac. */
+const MOD = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey'
 
 // A page wider and taller than its pane, so its scrollbars sit against the ring.
 const long = `<body style="margin:0;font:15px system-ui;background:#f6f8fa"><div style="width:1600px;padding:24px">${Array.from({ length: 80 }, (_, i) => `<p>Line ${i + 1}: the page runs right up to its pane's edges.</p>`).join('')}</div></body>`
@@ -20,7 +23,9 @@ await openApp({ name: 'focus', timeout: 240_000 }, async (t) => {
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(threads[0].prompt)} })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((l) => ['done', 'error'].includes(l.find((t) => t.id === '${id}')?.status.state))`, 'an answer')
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
-  await run(`document.querySelector('.app__sidebar .superego-list-item')?.click()`)
+  const title = await run(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${id}').title)`)
+  await until(`Boolean(${threadRow(title)})`, 'the thread listed')
+  await run(`${threadRow(title)}.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   await t.emulateFocus()
 
@@ -57,10 +62,10 @@ await openApp({ name: 'focus', timeout: 240_000 }, async (t) => {
     await t.settled()
     await both(`editor-${mode.toLowerCase()}`, mode === 'Rendered' ? '.file-editor__rendered' : '.cm-content')
   }
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', metaKey: true, shiftKey: true, bubbles: true }))`)
+  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ${MOD}: true, shiftKey: true, bubbles: true }))`)
   await t.settled()
   await both('editor-tree', '.files-tree__row')
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', metaKey: true, shiftKey: true, bubbles: true }))`)
+  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ${MOD}: true, shiftKey: true, bubbles: true }))`)
   await open('diff', {}, `!!document.querySelector('.diffs-file, .pane-empty')`)
   await both('changes', '[data-column]:not([data-column="thread"])')
   await open('browser', { url: `http://127.0.0.1:${server.address().port}/` }, `!!document.querySelector('.browser-frame .web-view')`)

@@ -1,7 +1,7 @@
 // A thread's task group and its steps (run by `test/look.sh <dir> work-folds`): each fold's chevron after its title on
 // the title's line, nothing hung in the gutter left of the text, at a normal width and a narrow one; the row folded by a
 // click on its title and by the keyboard (Enter, Space) on the focused row. Screenshots into $SUPEREGO_SHOWCASE_OUT.
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 await openApp({ name: 'work-folds', timeout: 240_000, size: [1100, 760] }, async (t) => {
@@ -15,7 +15,7 @@ await openApp({ name: 'work-folds', timeout: 240_000, size: [1100, 760] }, async
     await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
     await until(`${state}.then((s) => s === 'done' || s === 'error')`, 'the answer')
   }
-  await until(`(() => { const li = [...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Dates')); li?.click(); return Boolean(li) })()`, 'the thread in the sidebar')
+  await until(`(() => { const li = ${threadRow('Dates')}; li?.click(); return Boolean(li) })()`, 'the thread in the sidebar')
   await until(`Boolean(document.querySelector('details.task'))`, 'a task in the thread')
 
   const TASK = `[...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing parseDate'))`

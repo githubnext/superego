@@ -3,7 +3,7 @@
 // phone's, light and dark, cropped to its tab; then its ··· open at the narrowest. At each width, checks that nothing in
 // the tab overlaps anything else, spills out of it or wraps, that the title keeps its readable width (or all of itself)
 // until everything else has gone, and that what's gone is in the ···. Into $SUPEREGO_SHOWCASE_OUT.
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 const URL = 'https://github.com/acme/ledger/pull/420'
 const WIDTHS = [760, 620, 520, 440, 380, 320, 260]
@@ -31,7 +31,9 @@ const INSPECT = `(() => {
   const gone = [...tab.querySelectorAll('[data-out]:not(.panes__more)')].map(name)
   const cut = label.scrollWidth > label.getBoundingClientRect().width + 0.5 && label.getBoundingClientRect().width < 139.5
   if (cut && tab.querySelector('.pane-item:not([data-out]), .pane-action:not([data-out])')) problems.push('the title cut short while items stay')
-  return { problems, shown: items.map(name), gone, title: Math.round(label.getBoundingClientRect().width) }
+  // Each item's width, shown or gone (one gone is still drawn, hidden, at its natural width).
+  const widths = Object.fromEntries([...tab.querySelectorAll('.pane-item, .pane-action')].map((el) => [name(el), Math.round(el.getBoundingClientRect().width)]))
+  return { problems, shown: items.map(name), gone, widths, title: Math.round(label.getBoundingClientRect().width) }
 })()`
 
 await openApp({ name: 'paneheader-fit', timeout: 240_000 }, async (t) => {
@@ -40,8 +42,8 @@ await openApp({ name: 'paneheader-fit', timeout: 240_000 }, async (t) => {
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const id = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Resume programs after a restart' })}).then((t) => t.id)`)
   await t.call('action.run', { id: 'github.attach', params: { thread: id, url: URL } })
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Resume programs'))`, 'listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Resume programs')).click()`)
+  await until(`Boolean(${threadRow('Resume programs after a restart')})`, 'listed')
+  await run(`${threadRow('Resume programs after a restart')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Resume programs after a restart'`, 'shown')
   await t.call('pane.open', { thread: id, kind: 'pull-request', params: { url: URL } })
   await until(`document.querySelector('.github-pane')?.textContent.includes('Checks')`, 'the pane', 60_000)
@@ -62,12 +64,21 @@ await openApp({ name: 'paneheader-fit', timeout: 240_000 }, async (t) => {
     }
   }
   console.log(JSON.stringify(results, null, 1))
-  // Roomy: all of it shown. Narrower, Open on GitHub goes first, the tabs last (what went before something wider
-  // comes back in its room, as icons, so the rest can go in between).
+  // Roomy: all of it shown. Narrower, Open on GitHub goes first, the tabs last; what went before something wider comes
+  // back in its room, as icons, so the rest can go in between: at no width does one shown go after one gone, unless
+  // it's the narrower (back in its room). Which width each goes at depends on the fonts' widths.
   if (results[0].gone.length) t.fail(`at ${WIDTHS[0]}: nothing gone, not ${results[0].gone}`)
+  const order = ['Open on GitHub', 'Refresh', 'Ask to merge', 'OverviewFiles']
+  for (const { width, gone, widths } of results) {
+    for (const [i, out] of order.entries()) {
+      if (!gone.includes(out)) continue
+      const kept = order.slice(0, i).filter((name) => !gone.includes(name) && !(widths[name] <= widths[out]))
+      if (kept.length) t.fail(`at ${width}: ${kept.join(', ')} kept over ${out}, which goes after it and is no wider (${JSON.stringify(widths)})`)
+    }
+  }
   const goneAt = (name) => results.find((r) => r.gone.includes(name))?.width ?? 0
-  const at = ['Open on GitHub', 'Refresh', 'Ask to merge', 'OverviewFiles'].map(goneAt)
-  if (!(at[0] > 0 && at[0] >= Math.max(...at) && at[3] > 0 && at[3] <= Math.min(...at))) t.fail(`Open on GitHub first and the tabs last to go, not at ${at}`)
+  const at = order.map(goneAt)
+  if (!(at.every((w) => w > 0) && at[3] <= Math.min(...at))) t.fail(`each gone by the narrowest, the tabs last, not at ${at}`)
 
   // The ··· at the narrowest: what's gone, in the header's order.
   await run(`${column}.querySelector('.panes__more button').click()`)

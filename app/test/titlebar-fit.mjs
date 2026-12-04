@@ -7,7 +7,7 @@ import { BrowserWindow } from 'electron'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { capture, openApp } from './harness.mjs'
+import { capture, openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 const OUT = process.env.SUPEREGO_SHOWCASE_OUT
@@ -104,7 +104,15 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
 
   const select = async (thread) => {
     await t.resize(1400, 640)
-    await until(`([...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(thread.title.slice(0, 20))}))?.click(), document.querySelector('.titlebar__title .thread__title')?.title === ${JSON.stringify(thread.title)})`, `${thread.title} shown`)
+    const shown = `document.querySelector('.titlebar__title .thread__title')?.title === ${JSON.stringify(thread.title)}`
+    if (thread.id === many.id && !await run(shown)) {
+      // An offshoot of a thread outside any project has no line in the sidebar (Superego's foot lists the top-level
+      // ones): found in All threads (⌘L).
+      t.key('l')
+      await until(`Boolean(document.querySelector('.all-threads .navigator__row'))`, 'All threads')
+      await run(`[...document.querySelectorAll('.all-threads .navigator__row')].find((li) => li.textContent.includes(${JSON.stringify(thread.title)})).click()`)
+      await until(`!document.querySelector('.all-threads') && ${shown}`, `${thread.title} shown`)
+    } else await until(`(${threadRow(thread.title)}?.click(), ${shown})`, `${thread.title} shown`)
     await t.settled()
   }
   const shotBar = async (file) => {

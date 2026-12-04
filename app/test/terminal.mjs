@@ -2,7 +2,7 @@
 // read back; light and dark; the window reloaded and the shell's output replayed; then the same terminal in a browser
 // (Web access). Screenshots into $SUPEREGO_SHOWCASE_OUT.
 import { BrowserWindow } from 'electron'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 await openApp({ name: 'terminal', timeout: 180_000 }, async (t) => {
   const { win, run, until } = t
@@ -15,13 +15,14 @@ await openApp({ name: 'terminal', timeout: 180_000 }, async (t) => {
       screen.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }))
     }
   })()`)
-  const text = `(document.querySelector('.terminal-pane__screen')?.text?.() ?? '')`
+  // Its rows run together: a line wrapped at the pane's edge (a long prompt, the shell's own) is still found whole.
+  const text = `(document.querySelector('.terminal-pane__screen')?.text?.() ?? '').replaceAll('\\n', '')`
 
   await t.resize(1200, 760)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Ledger' })`)
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Ledger'))`, 'the thread listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Ledger')).click()`)
+  await until(`Boolean(${threadRow('Ledger')})`, 'the thread listed')
+  await run(`${threadRow('Ledger')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Ledger'`, 'the thread shown')
 
   // ⌃`: the thread's terminal opens beside it, with the focus.
@@ -100,8 +101,8 @@ await openApp({ name: 'terminal', timeout: 180_000 }, async (t) => {
   await browser.loadURL(link)
   const b = t.on(() => browser.webContents, 'browser')
   const inBrowser = (js, label) => b.until(js, label)
-  await inBrowser(`window.superego.web === true && [...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Ledger'))`, 'the thread listed')
-  await browser.webContents.executeJavaScript(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Ledger')).click()`)
+  await inBrowser(`window.superego.web === true && Boolean(${threadRow('Ledger')})`, 'the thread listed')
+  await browser.webContents.executeJavaScript(`${threadRow('Ledger')}.click()`)
   await inBrowser(`(${text}).includes('after-3')`, 'the terminal replayed')
   await browser.webContents.executeJavaScript(`document.querySelector('.terminal-pane__screen').focus()`)
   await typeIn(browser.webContents, 'echo "from-the-$((0+0))-browser"\n')

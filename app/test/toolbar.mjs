@@ -7,7 +7,7 @@ import { webContents } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 const page = (title) => `<body style="margin:0;font:15px system-ui;padding:24px"><h1>${title}</h1><a href="/invoices/2024?draft=1">Next</a></body>`
 // `/slow` never answers until the server closes: a page loading.
@@ -22,8 +22,8 @@ await openApp({ name: 'toolbar', timeout: 180_000 }, async (t) => {
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   writeFileSync(join(project, 'report.html'), page('Report'))
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Ledger' })`)
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Ledger'))`, 'the thread listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Ledger')).click()`)
+  await until(`Boolean(${threadRow('Ledger')})`, 'the thread listed')
+  await run(`${threadRow('Ledger')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Ledger'`, 'the thread shown')
   await t.emulateFocus()
 
@@ -45,7 +45,7 @@ await openApp({ name: 'toolbar', timeout: 180_000 }, async (t) => {
   // A link followed: back is offered.
   const view = await until(() => webContents.getAllWebContents().find((w) => w.getURL() === url), 'the page\'s view')
   await view.loadURL(`${url}invoices/2024?draft=1`)
-  await until(`${address}.endsWith('/invoices/2024?draft=1') && !document.querySelector('button[aria-label="Back"]').disabled`, 'back offered')
+  await until(`${address}.endsWith('/invoices/2024?draft=1') && !document.querySelector('.panes button[aria-label="Back"]').disabled`, 'back offered')
   await both('history')
   // The address bar clicked: a field, the address selected.
   await both('editing', async () => {

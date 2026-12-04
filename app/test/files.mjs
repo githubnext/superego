@@ -3,7 +3,7 @@
 // cropped to the pane, into $SUPEREGO_SHOWCASE_OUT. Checks on the way that nothing is made over what's there.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 await openApp({ name: 'files', timeout: 240_000 }, async (t) => {
   const { run, until } = t
@@ -13,8 +13,8 @@ await openApp({ name: 'files', timeout: 240_000 }, async (t) => {
   writeFileSync(join(project, 'notes', 'march.md'), '# March\n')
   writeFileSync(join(project, 'notes', 'april.md'), '# April\n')
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Ledger' })`)
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Ledger'))`, 'listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Ledger')).click()`)
+  await until(`Boolean(${threadRow('Ledger')})`, 'listed')
+  await run(`${threadRow('Ledger')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Ledger'`, 'shown')
   await t.emulateFocus()
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'folder', params: { path: '' } })`)

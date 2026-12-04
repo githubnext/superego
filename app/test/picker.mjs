@@ -4,7 +4,7 @@
 // runs in the page's view (in a world of the app's own, its answer awaited), a real click picks, and the image is taken.
 import { webContents } from 'electron'
 import { createServer } from 'node:http'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 const page = `<!doctype html><title>Pricing</title><body style="margin:0;font:15px system-ui;color:#222;background:#fafafa">
 <main style="padding:32px;display:grid;grid-template-columns:repeat(2,1fr);gap:16px">
@@ -18,8 +18,8 @@ await openApp({ name: 'picker', timeout: 180_000 }, async (t) => {
   await t.resize(1200, 640)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Pricing page' })`)
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Pricing page'))`, 'the thread listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Pricing page')).click()`)
+  await until(`Boolean(${threadRow('Pricing page')})`, 'the thread listed')
+  await run(`${threadRow('Pricing page')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Pricing page'`, 'the thread shown')
   await t.emulateFocus()
   const url = `http://localhost:${server.address().port}/pricing`

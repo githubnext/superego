@@ -2,7 +2,10 @@
 // (running, needing a key, needing sign-in, signed in, switched off, waiting for Allow), an OAuth client's secret, the Add dialog filled from the catalogue,
 // and a thread that called a server's tools: its rows (one open, with its arguments, result and image), its chip's list
 // and thread details. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
+
+/** The shortcuts' ⌘, as the app reads `mod`: Ctrl off a Mac. */
+const MOD = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey'
 
 await openApp({ name: 'mcp', timeout: 180_000 }, async (t) => {
   const { run, until } = t
@@ -18,7 +21,8 @@ await openApp({ name: 'mcp', timeout: 180_000 }, async (t) => {
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: 'File the quoted-comma CSV bug in Linear, and show me how the team is doing.' })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((list) => ['done', 'error'].includes(list.find((t) => t.id === '${id}')?.status.state))`, 'the answer', 60_000)
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('File the CSV bug'))?.click()`)
+  await until(`Boolean(${threadRow('File the CSV bug')})`, 'the thread listed')
+  await run(`${threadRow('File the CSV bug')}.click()`)
   await until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'thread shown')
   // Its run of work open, and the call that filed the issue and the chart open in it.
   await run(`document.querySelectorAll('.transcript details:not([open])').forEach((d) => { if (!d.closest('.step') || d.classList.contains('steps') || d.querySelector(':scope > summary')?.textContent.match(/Called|Create|Chart|MCP/)) d.open = true })`)
@@ -37,10 +41,10 @@ await openApp({ name: 'mcp', timeout: 180_000 }, async (t) => {
   await until(`!document.querySelector('.mcp-chip__popup')`, 'the chip closed')
 
   // Thread details (⌘I), with the thread's servers.
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }))`)
+  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', ${MOD}: true, bubbles: true }))`)
   await until(`!!document.querySelector('.threads-details .mcp-list')`, 'details with servers')
   await both('mcp-details')
-  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', metaKey: true, bubbles: true }))`)
+  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', ${MOD}: true, bubbles: true }))`)
 
   // Settings → MCP servers.
   await run(`document.querySelector('.app__settings').click()`)

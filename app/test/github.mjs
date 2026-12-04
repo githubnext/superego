@@ -280,6 +280,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   // through to the end, then its 20,000-line file shown and scrolled through; the window's long tasks counted all along.
   const big = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Every icon, generated' })}).then((t) => t.id)`)
   await t.call('action.run', { id: 'github.attach', params: { thread: big, url: URL(430) } })
+  await until(`Boolean(${row('Every icon, generated')})`, 'its thread listed')
   await run(`${row('Every icon, generated')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Every icon, generated'`, 'its thread shown')
   await run(`window.__long = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push(e.duration) }).observe({ type: 'longtask', buffered: false })`)
@@ -341,18 +342,24 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   console.log('github: a 10,000-file pull request:', JSON.stringify(numbers))
   writeFileSync(join(process.env.SUPEREGO_SHOWCASE_OUT, 'github-files-numbers.json'), JSON.stringify(numbers, null, 2) + '\n')
 
-  // Merged: its notice offers to archive the thread, and so do the chip (beside it, and leading its menu) and the pane.
-  const notes = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Release notes' })}).then((t) => t.id)`)
+  // Merged, the thread's own (its worktree's branch the pull request's): its notice offers to archive the thread, and so
+  // do the chip (beside it, and leading its menu) and the pane.
+  const ghFile = join(process.env.SUPEREGO_HOME, 'gh', 'github.json')
+  const notesThread = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Release notes', options: { worktrees: true } })}).then((t) => ({ id: t.id, branch: t.facts.worktrees.branch }))`)
+  const notes = notesThread.id
+  const ofBranch = JSON.parse(readFileSync(ghFile, 'utf8'))
+  ofBranch.prs['acme/ledger#422'] = { ...ofBranch.prs['acme/ledger#422'], headRefName: notesThread.branch }
+  writeFileSync(ghFile, JSON.stringify(ofBranch))
   await t.call('action.run', { id: 'github.attach', params: { thread: notes, url: URL(422) } })
+  await until(`Boolean(${row('Release notes')})`, 'its thread listed')
   await run(`${row('Release notes')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Release notes' && Boolean(document.querySelector('.github-chip .github-glyph.is-open'))`, 'its chip, open', 30_000)
-  const ghFile = join(process.env.SUPEREGO_HOME, 'gh', 'github.json')
   const gh = JSON.parse(readFileSync(ghFile, 'utf8'))
   gh.prs['acme/ledger#422'] = { ...gh.prs['acme/ledger#422'], state: 'MERGED' }
   writeFileSync(ghFile, JSON.stringify(gh))
   await t.call('action.run', { id: 'github.refresh', params: { pr: URL(422) } })
   await until(`Boolean(document.querySelector('.notice .github-notice.is-merged'))`, 'the merged notice', 30_000)
-  await t.check(`[...document.querySelector('.notice .github-notice.is-merged').closest('.notice').querySelectorAll('.notice__actions button')].map((b) => b.textContent).join() === 'Archive thread,Show'`, 'github: the merged notice offers Archive thread')
+  await t.check(`[...document.querySelector('.notice .github-notice.is-merged').closest('.notice').querySelectorAll('.notice__actions button')].map((b) => b.textContent).join() === 'Archive this thread,Show'`, 'github: the merged notice offers Archive this thread')
   await until(`document.querySelector('.github-offer')?.textContent === 'Archive'`, 'Archive beside the chip')
   const notice = `({ getBoundingClientRect: () => { const n = document.querySelector('.github-notice.is-merged').closest('.notice').getBoundingClientRect(); return { x: n.left - 16, y: n.top - 12, width: n.width + 32, height: n.height + 24 } } })`
   for (const theme of ['light', 'dark']) {
@@ -361,7 +368,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.shot(`github-chip-archive-${theme}`, bar)
   }
   await t.click('.github-chip')
-  await until(`[...document.querySelectorAll('.superego-menu__item')][0]?.textContent.startsWith('Archive thread')`, 'its menu, Archive thread first')
+  await until(`[...document.querySelectorAll('.superego-menu__item')][0]?.textContent.startsWith('Archive this thread')`, 'its menu, Archive this thread first')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`github-menu-merged-${theme}`, menu)
@@ -369,13 +376,13 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   t.key('Escape', [])
   await until(`!document.querySelector('.github-menu__head')`, 'the menu closed')
   await t.call('pane.open', { thread: notes, kind: 'pull-request', params: { url: URL(422) } })
-  await until(`[...document.querySelectorAll('.pane-header__button')].some((b) => b.textContent === 'Archive thread')`, "the pane's Archive thread", 30_000)
+  await until(`[...document.querySelectorAll('.pane-header__button')].some((b) => b.textContent === 'Archive this thread')`, "the pane's Archive this thread", 30_000)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`github-pane-merged-${theme}`, pane)
   }
   // Pressed: archived.
-  await run(`[...document.querySelectorAll('.pane-header__button')].find((b) => b.textContent === 'Archive thread').click()`)
+  await run(`[...document.querySelectorAll('.pane-header__button')].find((b) => b.textContent === 'Archive this thread').click()`)
   await until(`!${row('Release notes')}`, 'archived, out of the list', 30_000)
 
   // A worktree's branch pushed with no pull request: Open pull request beside its title (and in its menu).
@@ -388,6 +395,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   const git = (...args) => execFileSync('git', ['-C', shipping.cwd, '-c', 'user.name=x', '-c', 'user.email=x@x', ...args])
   git('add', '.'); git('commit', '-qm', 'Export to CSV'); git('push', '-q', '-u', 'origin', shipping.branch)
   await t.call('action.run', { id: 'github.refresh', params: { thread: shipping.id } })
+  await until(`Boolean(${row('Export to CSV')})`, 'its thread listed')
   await run(`${row('Export to CSV')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Export to CSV' && document.querySelector('.github-offer')?.textContent === 'Open pull request'`, 'Open pull request offered', 30_000)
   const offer = `({ getBoundingClientRect: () => { const c = document.querySelector('.github-offer').getBoundingClientRect(); const b = document.querySelector('.thread__title').getBoundingClientRect(); return { x: b.left - 12, y: c.top - 10, width: c.right - b.left + 40, height: c.height + 20 } } })`

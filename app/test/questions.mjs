@@ -1,7 +1,7 @@
 // Screenshots of what the agent waits on, in the thread (run by `test/look.sh <dir> questions`): a question with a long
 // context at the end of the transcript and the line above the composer about it, scrolled up to read it, then answered;
 // three waiting at once (a form among them), and shown read-only beside another thread; a form alone; and on a phone. Light and dark. Into $SUPEREGO_SHOWCASE_OUT.
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { writeFileSync } from 'node:fs'
 
 const call = (id, name, args) => ({ type: 'toolCall', id, name, arguments: args })
@@ -67,7 +67,7 @@ await openApp({ name: 'questions', timeout: 180_000 }, async (t) => {
   }
   const create = (title) => run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: ${JSON.stringify(title)} }).then((t) => t.id)`)
   const submit = (id, text) => run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
-  const open = (title) => until(`(() => { const li = [...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes(${JSON.stringify(title)})); li?.click(); return Boolean(li) && document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} })()`, `${title} shown`)
+  const open = (title) => until(`(() => { const li = ${threadRow(title)}; li?.click(); return Boolean(li) && document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)} })()`, `${title} shown`)
   const cards = (n) => `document.querySelectorAll('.thread .ask').length === ${n}`
 
   // One question with a long context: at the end of the transcript, the line above the composer.

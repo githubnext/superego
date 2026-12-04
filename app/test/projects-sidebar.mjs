@@ -113,9 +113,9 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   ]) projects[key] = await make(path, name, icon)
   const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, conversation: thread.id } })
 
-  // Superego: a Lead (it remembers itself) with three lanes at work, and one in a folder of no project (its profiles'
-  // checkout): its lead's all the same.
-  const superego = await start({ cwd: folder('superego'), title: 'Projects in the core', profile: 'lead' })
+  // Superego: a Lead (started as the project's empty conversation starts it, so it's the project's) with three lanes at
+  // work, and one in a folder of no project (its profiles' checkout): its lead's all the same.
+  const superego = await start({ cwd: folder('superego'), title: 'Projects in the core', profile: 'lead', conversation: true })
   for (const [title, prompt] of LANES) await start({ cwd: folder('superego'), parent: superego.id, title, prompt, noProfile: true })
   await start({ cwd: folder('../superego-profiles'), parent: superego.id, title: 'Lead profile: lanes elsewhere', noProfile: true })
   // Garden planner: its lead asking. brnbw.com: its lead answered, not yet read. Tuna: quiet.

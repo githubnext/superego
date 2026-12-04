@@ -13,7 +13,7 @@
 // as the agent left it.
 import { net, session, webContents } from 'electron'
 import { createServer } from 'node:http'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { DOCS, FIFTH, FIRST, FOURTH, PORT, SECOND, THIRD } from './showcase/browser-drive-setup.mjs'
 
 const ROWS = [
@@ -99,8 +99,8 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await t.resize(1400, 860)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Check search and export' })`)
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Check search and export'))`, 'the thread listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Check search and export')).click()`)
+  await until(`Boolean(${threadRow('Check search and export')})`, 'the thread listed')
+  await run(`${threadRow('Check search and export')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Check search and export'`, 'the thread shown')
   await t.emulateFocus()
 
@@ -276,12 +276,12 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   // The fifth run, out of sight: the user looks at another thread, so no window shows the page; the agent searches it
   // there, and its thread's row says it uses a page out of sight while it holds it (it asks meanwhile).
   await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Something else' })`)
-  await until(`[...document.querySelectorAll('.superego-list-item')].some((li) => li.textContent.includes('Something else'))`, 'the other thread listed')
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Something else')).click()`)
+  await until(`Boolean(${threadRow('Something else')})`, 'the other thread listed')
+  await run(`${threadRow('Something else')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Something else'`, 'the other thread shown')
   const pagesBefore = webContents.getAllWebContents().filter(ours).length
   await send(FIFTH)
-  const row = `[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Check search and export'))`
+  const row = `${threadRow('Check search and export')}`
   await until(`Boolean(${row}?.querySelector('.browser-unseen-badge'))`, "the thread's row saying its page is used out of sight", 60_000)
   await until(() => asked.includes('fees'), "the agent's search, out of sight", 30_000).catch(async (error) => {
     console.error('the fifth run so far:', (await results()).slice(-6000))

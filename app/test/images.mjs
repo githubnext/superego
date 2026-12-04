@@ -3,7 +3,7 @@
 // inline and in the lightbox; an image file open in the editor pane; then a phone's width. Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { nativeImage } from 'electron'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 import { fitted, picture } from './smoke/common.mjs'
 
 // Its own recorded agent, in place of the showcase's, set before the daemon starts and reads it.
@@ -37,7 +37,8 @@ await openApp({ name: 'images', timeout: 180_000, size: [1100, 760] }, async (t)
   const shown = `${home}/attachments/${id}/shown`
   rmSync(`${shown}/${readdirSync(shown).find((name) => name.endsWith('-gone.png'))}`)
   await t.call('thread.seen', { thread: id })
-  await t.click('.superego-list-item')
+  await until(`Boolean(${threadRow('The screens')})`, 'the thread listed')
+  await run(`${threadRow('The screens')}.click()`)
   const ready = (selector) => `(() => { document.querySelector('${selector}')?.scrollIntoView({ block: 'center' }); return Boolean(document.querySelector('${selector} .images__frame.is-ready, ${selector} .images__frame.is-broken')) })()`
   for (const selector of ['.images--single', '.images--grid', '.images--carousel']) await until(ready(selector), selector)
   await t.both('images', `document.querySelector('.images--single').scrollIntoView({ block: 'start' })`)

@@ -3,7 +3,7 @@
 // checked that each bubble holds all it draws (a long mention truncated inside it), wide and on a phone, light and dark,
 // into $SUPEREGO_SHOWCASE_OUT.
 import { writeFileSync } from 'node:fs'
-import { openApp } from './harness.mjs'
+import { openApp, threadRow } from './harness.mjs'
 
 // Its own recorded agent: a short answer to each message.
 const home = process.env.SUPEREGO_HOME
@@ -48,7 +48,8 @@ await openApp({ name: 'bubbles', timeout: 180_000, size: [1100, 760] }, async (t
     await until(done, `an answer to "${text.slice(0, 30)}"`, 30_000)
   }
   await t.call('thread.seen', { thread: id })
-  await run(`[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('Bubbles')).click()`)
+  await until(`Boolean(${threadRow('Bubbles')})`, 'the thread listed')
+  await run(`${threadRow('Bubbles')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Bubbles'`, 'the thread shown')
   await until(`document.querySelectorAll('.msg--user').length === 4 && document.querySelectorAll('.msg--user .thread-ref').length === 2 && document.querySelectorAll('.msg--user .msg__files').length === 3`, 'the four messages, their mentions and chips drawn')
   const check = async (where) => {
