@@ -9,6 +9,7 @@ import { changes, customLine, extensionsOf, grouped, picked, PRESET_TITLES, pres
 import { useUnloadedUis } from './profile-ui.ts'
 import { KeyGrants } from './settings/key-grants.tsx'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
+import { useMachines } from './state.tsx'
 import mikkel2x from './assets/mikkel@2x.png?url'
 import mikkel3x from './assets/mikkel@3x.png?url'
 import './extensions.css'
@@ -137,7 +138,8 @@ const SEGMENTS: { value: Picked; label: string }[] = [{ value: 'core', label: 'C
  * installed one's UI that didn't load: `useUnloadedUis`).
  */
 export function ExtensionsSettings({ target }: { target: string; section: SectionInfo }) {
-  const snapshot = useSettings(target, true)
+  // Watched while the machine is connected: a watch wanted regardless would outlive its connection (a restarted daemon).
+  const snapshot = useSettings(target, useMachines().find((m) => m.id === target)?.state === 'connected')
   const registry = useRegistry()
   useRegistryVersion(registry)
   const unloaded = [...useUnloadedUis().values()].filter((u) => u.machine === target && u.profile.extension)

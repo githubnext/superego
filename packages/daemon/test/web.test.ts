@@ -521,6 +521,21 @@ describe('the daemon’s web access', () => {
     const section = async () => (await peer.call<{ value: SettingsSnapshot }>('settings.watch', {})).value.sections.find((s) => s.id === 'web')!
     return { daemon, peer, section, close: async () => { sock.destroy(); await new Promise((resolve) => server.close(resolve)); await daemon.close() } }
   }
+  it('tells a watcher its address once web access is turned on', async () => {
+    const port = 20000 + Math.floor(Math.random() * 20000)
+    const { peer, close } = await open()
+    let web: { url?: string | null } | undefined
+    const { sub, value } = await peer.call<{ sub: string; value: SettingsSnapshot }>('settings.watch', {})
+    web = value.sections.find((s) => s.id === 'web')!.data as typeof web
+    peer.on('settings.changed', (params: { sub: string; value: SettingsSnapshot }) => { if (params.sub === sub) web = params.value.sections.find((s) => s.id === 'web')!.data as typeof web })
+    expect(web?.url).toBeNull()
+    await peer.call('settings.set', { key: 'web.port', value: port })
+    await peer.call('settings.set', { key: 'web.access', value: 'local' })
+    await until(async () => Boolean(web?.url))
+    expect(web?.url).toBe(`http://127.0.0.1:${port}`)
+    await close()
+  })
+
   it('pairs a device, lets it speak the protocol, lists, renames and revokes it', async () => {
     const port = 20000 + Math.floor(Math.random() * 20000)
     const { peer, section, close } = await open({ 'web.access': 'local' as never, 'web.port': port as never })
