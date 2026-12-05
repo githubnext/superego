@@ -21,19 +21,24 @@
 .psb-list { display: flex; flex-direction: column; }
 .psb-project > .superego-list { display: flex; flex-direction: column; gap: 2px; }
 .psb-project + .psb-project { margin-top: var(--psb-gap); }
-/* Inactive projects (no threads, as last heard): after the rest, a hairline over their heading (a caret, "Inactive",
-   how many), Pinned's look; then the projects, faint until pointed at, focused or open (its empty lead conversation
+/* Inactive projects (no threads, as last heard): after the rest under an inline divider ("Inactive", a hairline,
+   how many and a caret); then the projects, faint until pointed at, focused or open (its empty lead conversation
    shown); one only on machines offline no fainter. Folded, the caret points right. */
-.psb-inactive { margin-top: var(--psb-gap); padding-top: 6px; border-top: 1px solid var(--superego-line); }
-.psb-list > .psb-inactive:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-.psb-inactive__head { height: var(--psb-line); padding: 0 8px 0 5px; gap: 8px; font-size: var(--superego-text-ui); }
+.psb-inactive { margin-top: calc(var(--psb-gap) + 8px); }
+.psb-list > .psb-inactive:first-child { margin-top: 0; }
+.psb-inactive__head { height: var(--psb-line); padding: 0 6px; gap: 8px; font-size: var(--superego-text-ui); }
 .psb .psb-inactive__head { color: var(--superego-muted); }
-.psb-inactive__head .superego-list-item__leading { display: grid; place-items: center; width: 18px; color: var(--superego-faint); }
-.psb-inactive__caret { transform: rotate(90deg); transition: transform .12s; }
+.psb-inactive__head .superego-list-item__body { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.psb-inactive__name { flex: none; }
+.psb-inactive__rule { flex: 1 1 auto; min-width: 8px; height: 1px; background: var(--superego-line); }
+.psb-inactive__head .superego-list-item__trailing { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--superego-faint); }
+.psb-inactive__caret { flex: none; transform: rotate(90deg); transition: transform .12s, color .12s; }
 .psb-inactive__head.is-folded .psb-inactive__caret { transform: none; }
+.psb-inactive__head:hover { background: transparent; color: var(--superego-text); }
+.psb-inactive__head:hover .superego-list-item__trailing { color: var(--superego-muted); }
 .psb-inactive__head:hover .psb-inactive__caret { color: var(--superego-text); }
-.psb-inactive__count { font-size: var(--superego-text-xs); color: var(--superego-faint); font-variant-numeric: tabular-nums; }
-.psb-idle:not(:empty) { margin-top: 2px; }
+.psb-inactive__count { font-size: var(--superego-text-xs); font-variant-numeric: tabular-nums; }
+.psb-idle:not(:empty) { margin-top: 6px; }
 .psb-idle .psb-project { opacity: var(--psb-idle); transition: opacity .12s; }
 .psb-idle .psb-project:is(:hover, :focus-within, .is-open) { opacity: 1; }
 .psb .psb-idle .psb-row.is-stale { opacity: 1; }

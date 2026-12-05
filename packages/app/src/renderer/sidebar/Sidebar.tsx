@@ -795,8 +795,8 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
 }
 
 /**
- * The inactive projects (no thread anywhere, as last heard; not pinned), after the rest under a heading of their own,
- * set apart by a hairline: "Inactive" and how many, a caret before it. It folds by a click on the heading, or ← and →,
+ * The inactive projects (no thread anywhere, as last heard; not pinned), after the rest under a divider of their own:
+ * "Inactive", an inline hairline, how many and a caret at the end. It folds by a click on the heading, or ← and →,
  * as Pinned does: folded, only the one open (its empty conversation shown) stays.
  */
 function Inactive({ count, folded, children }: { count: number; folded: boolean; children: ReactNode }) {
@@ -809,9 +809,10 @@ function Inactive({ count, folded, children }: { count: number; folded: boolean;
     <div className={`psb-inactive ${folded ? 'is-folded' : ''}`}>
       <List>
         <ListItem className={`psb-inactive__head ${folded ? 'is-folded' : ''}`} aria-expanded={!folded} onKeyDown={foldKeys}
-          leading={<CaretRightIcon className="psb-inactive__caret" size={10} weight="bold" aria-hidden />}
-          trailing={<span className="psb-inactive__count">{count}</span>} onClick={() => setFold([INACTIVE], !folded)}>
+          trailing={<><span className="psb-inactive__count">{count}</span><CaretRightIcon className="psb-inactive__caret" size={11} aria-hidden /></>}
+          onClick={() => setFold([INACTIVE], !folded)}>
           <span className="psb-inactive__name">Inactive</span>
+          <span className="psb-inactive__rule" aria-hidden />
         </ListItem>
       </List>
       <div className="psb-idle">{children}</div>

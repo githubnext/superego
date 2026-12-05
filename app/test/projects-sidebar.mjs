@@ -279,7 +279,11 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const toEnd = () => run(`document.querySelector('.psb__body').scrollTop = 1e6`)
   await toEnd()
   await t.settled()
-  await t.shot('inactive-open', sidebar)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`inactive-open-${theme}`, sidebar)
+  }
+  await t.theme('light')
   await run(`${inactiveHead}.click()`)
   await until(`${inactiveHead}?.getAttribute('aria-expanded') === 'false' && !document.querySelector('.psb-inactive .psb-row')`, 'Inactive folded')
   await run(`document.activeElement?.blur()`)
