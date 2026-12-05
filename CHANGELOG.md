@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Canvas: right-click a frame to send it to the thread, open it in a Browser pane, capture it again, zoom to it, copy its reference, prompt, URL or image, save its image or remove it (all the selected frames, when it's one of them); a note to read it or copy its Markdown; the brief to copy it.
 - Canvas: Send works with frames selected and no notes too, and its Include selection switch sends the selected frames along, each frame's picture attached and its id named for the agent.
 - Press ↑ in an empty message box to go up through your queued and sent messages (↓ or esc back): e takes a queued one back into the box to edit it; on a sent one, e forks the thread just before it with its words ready to change, f forks from it, r reuses its words and c copies them. Right-click either for the same.
 - Fork a thread at one of its messages (`thread.fork`): a new thread with the conversation up to it, or up to just before it to write it again, in the same folder with the same profile, model and settings; the original stays as it is, archived or working.

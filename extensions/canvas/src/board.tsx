@@ -1,9 +1,9 @@
 // The free canvas: frames as images on a plain board (a label above each, nothing on them), pan and zoom, select (click,
 // shift-click, a marquee), move, resize, pins and marks on frames, curves of what was made from what, a prompt bar that
-// takes the selected frames as its inputs, and a focused view of one frame. React only: the Canvas pane and the lab
-// mount it, each giving it the canvas and what to do with each change.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { underFinger } from '@superego/ui'
+// takes the selected frames as its inputs, a focused view of one frame, and each item's right-click menu. React only:
+// the Canvas pane and the lab mount it, each giving it the canvas and what to do with each change.
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ContextMenu, Menu, underFinger } from '@superego/ui'
 import { pending, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, type Arranged, type Heights, type Item, type Rect,
@@ -46,8 +46,11 @@ export type BoardProps = {
   onMode?(mode: GenerateMode): void
   /** Why images can't be made here (no key, say), when they can't. */
   imagesBlocked?: ReactNode
-  /** Send the pending marks, and the frames selected (ids) to go with them if the user likes (the head's button). */
-  onSend?(selection: string[]): void
+  /**
+   * Open Send for the pending marks, and the frames given (ids) to go with them if the user likes (the head's button, or
+   * an item's right-click); `null`: close it.
+   */
+  onSend?(selection: string[] | null): void
   /** Under the Send button while it's open: what goes with the marks, and sending them. */
   sendPanel?: ReactNode
   /** Markdown drawn: a note on the board (`note`: compact), or read in full in the drawer (`read`). */
@@ -57,6 +60,14 @@ export type BoardProps = {
   onView?(view: View): void
   /** Over the top right. */
   extra?: ReactNode
+  /** An item's right-click menu, its items there only when the host does them: text put on the clipboard, said in `said`. */
+  onCopy?(text: string, said: string): void
+  /** A frame's picture on the clipboard, or saved to a file. */
+  onCopyImage?(frame: Frame): void
+  onSaveImage?(frame: Frame): void
+  /** A page frame captured again, or opened in a Browser pane. */
+  onRecapture?(frame: string): void
+  onOpenUrl?(url: string): void
   /** A picker of one of a few options (the prompt's count, shape, quality): the host's own, else a pill with a menu. */
   Choice?: ChoiceComponent
   /** The prompt's send button: the host's own (its composer's arrow), else a plain one. */
@@ -92,6 +103,12 @@ const SIZES: { label: string; size: Viewport }[] = [
   { label: 'Landscape', size: { width: 1536, height: 1024 } },
   { label: 'Portrait', size: { width: 1024, height: 1536 } },
 ]
+
+/** A Mac's ⌃-click is a right-click: the context menu's, not a press on the board. */
+const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || navigator.userAgent)
+
+/** An item of the right-click menu. */
+type Entry = { label: string; hint?: string; run(): void }
 
 /** How far a press goes before it's a drag rather than a tap: a finger wobbles more than a mouse. */
 const SLOP = { mouse: 3, touch: 8 }
@@ -366,13 +383,18 @@ export function Board(props: BoardProps) {
     setGesture(p && id !== undefined ? { kind: 'pan', id, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: true } : undefined)
   }
 
+  /** Whether an event is the board's own: one from a menu it opened (portalled out of it) still comes to it through React. */
+  const ours = (e: React.SyntheticEvent) => Boolean(box.current?.contains(e.target as Node))
+
   function down(e: React.PointerEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement
-    if (target.closest('[data-sc-stop]')) return
+    if (!ours(e) || target.closest('[data-sc-stop]')) return
     e.preventDefault()
     box.current?.focus({ preventScroll: true })
     setOpenPin(undefined)
+    // A right-click (a Mac's ⌃-click) is the item's menu's alone: no marquee, no move, no pan.
     if (e.button !== 0 && e.button !== 1) return
+    if (MAC && e.button === 0 && e.ctrlKey && e.pointerType === 'mouse') return
     const touch = e.pointerType === 'touch'
     lastPointer.current = e.pointerType
     const el = e.currentTarget
@@ -563,7 +585,7 @@ export function Board(props: BoardProps) {
 
   /** ⌘V on the board (not in a field): the pictures on the clipboard, in the middle of the view. */
   function paste(e: React.ClipboardEvent<HTMLDivElement>) {
-    if (!props.onAddImages) return
+    if (!props.onAddImages || !ours(e)) return
     const target = e.target as HTMLElement
     if (target.closest('textarea, input, select, [contenteditable]:not([contenteditable="false"])')) return
     const data = e.clipboardData
@@ -580,7 +602,7 @@ export function Board(props: BoardProps) {
   const selectedFrames = frames.filter((f) => selected.has(f.key))
 
   function key(e: React.KeyboardEvent<HTMLDivElement>) {
-    if ((e.target as HTMLElement).closest('textarea, input, select')) return
+    if (!ours(e) || (e.target as HTMLElement).closest('textarea, input, select')) return
     if (e.key === ' ') { setSpace(true); e.preventDefault(); return }
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key === 'a') { setSelected(new Set(a.items.map((i) => i.key))); e.preventDefault(); return }
@@ -625,6 +647,65 @@ export function Board(props: BoardProps) {
     }
   }
 
+  /**
+   * What an item's right-click menu offers, in groups: its frame actions take `ids`, the frame itself, or the frames
+   * selected when it's one of them. An item's there only when the host does it.
+   */
+  const menuOf = (item: Item, ids: string[]): Entry[][] => {
+    const { onCopy, onCopyImage, onSaveImage, onRecapture, onOpenUrl, onSend, onRemove } = props
+    const when = (on: unknown, entry: Entry): Entry[] => on ? [entry] : []
+    if (item.kind === 'ask') return [when(onCopy, { label: 'Copy text', run: () => onCopy!(item.ask, 'Copied the brief') })].filter((g) => g.length)
+    if (item.kind === 'card') {
+      return [[
+        { label: 'Read full note', run: () => openNote(item.id) },
+        ...when(onCopy, { label: 'Copy markdown', run: () => onCopy!(item.card.text, 'Copied the note') }),
+      ]]
+    }
+    const f = item.frame
+    const page = f.kind !== 'image'
+    const refs = ids.join(', ')
+    return [
+      [
+        ...when(onSend, { label: 'Send to thread', run: () => onSend!(ids) }),
+        ...when(page && f.url && onOpenUrl, { label: 'Open in Browser', run: () => onOpenUrl!(f.url) }),
+        ...when(page && onRecapture, { label: 'Recapture', run: () => onRecapture!(f.id) }),
+        { label: 'Zoom to fit', hint: '⇧2', run: () => {
+          const rs = ids.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
+          if (rs.length) fitTo(boundsOf(rs), 2)
+        } },
+      ],
+      [
+        ...when(onCopy, { label: 'Copy reference', run: () => onCopy!(refs, `Copied ${refs}`) }),
+        ...when(f.prompt && onCopy, { label: 'Copy prompt', run: () => onCopy!(f.prompt!, 'Copied the prompt') }),
+        ...when(page && f.url && onCopy, { label: 'Copy URL', run: () => onCopy!(f.url, 'Copied the URL') }),
+        ...when(f.snapshot && onCopyImage, { label: 'Copy image', run: () => onCopyImage!(f) }),
+        ...when(f.snapshot && onSaveImage, { label: 'Save image…', run: () => onSaveImage!(f) }),
+      ],
+      when(onRemove, { label: 'Remove', hint: '⌫', run: () => { onRemove!(ids); setSelected(new Set()) } }),
+    ].filter((g) => g.length)
+  }
+  // The item right-clicked (or long-pressed), and the frames its frame actions take.
+  const [menuAt, setMenuAt] = useState<{ key: string; ids: string[] } | undefined>()
+  const menuItem = menuAt && a.byKey.get(menuAt.key)
+  const menu = menuItem ? menuOf(menuItem, menuAt.ids) : []
+  /**
+   * The menu opening on an item: it's selected, unless it's one of those selected already (they stay so, as in Finder
+   * or Figma). Anywhere else on the board (a round's head, a mark), there's no menu.
+   */
+  function opening(open: boolean, details: { event: Event; cancel(): void }) {
+    if (!open) return
+    const key = (details.event.target as Element | null)?.closest?.<HTMLElement>('[data-sc-item]')?.dataset.scItem
+    const item = key ? a.byKey.get(key) : undefined
+    const kept = Boolean(key && selected.has(key))
+    const ids = item?.kind !== 'frame' ? [] : kept ? selectedFrames.map((f) => f.id) : [item.id]
+    if (!key || !item || !menuOf(item, ids).length) { details.cancel(); return }
+    // A finger's long press began a move: it's the menu's now.
+    setGesture(undefined)
+    setMarkSel(undefined)
+    if (!kept) setSelected(new Set([key]))
+    setMenuAt({ key, ids })
+  }
+
   /** An item's rect as it's drawn now: moved or resized mid-gesture. */
   const liveRect = (i: Item): Rect => {
     const g = gesture
@@ -660,7 +741,7 @@ export function Board(props: BoardProps) {
       {...drag} onPaste={paste}
       onDoubleClick={(e) => {
         // A finger's double tap is the board's own (some browsers send dblclick for it too, some don't).
-        if (lastPointer.current === 'touch') return
+        if (lastPointer.current === 'touch' || !ours(e)) return
         const key = (e.target as HTMLElement).closest<HTMLElement>('[data-sc-item]')?.dataset.scItem
         if (key?.startsWith('f:')) setFocus(key.slice(2))
         if (key?.startsWith('c:')) openNote(key.slice(2))
@@ -668,39 +749,55 @@ export function Board(props: BoardProps) {
       onBlur={(e) => { if (!e.relatedTarget && e.target !== box.current) homeIfDropped() }}
       onKeyDown={key} onKeyUp={(e) => { if (e.key === ' ') setSpace(false) }}>
 
-      <div className={`sc__world${moving ? ' is-moving' : ''}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--sc-z': view.z } as React.CSSProperties}>
-        <svg className="sc__edges" aria-hidden>
-          {edges.map((e, i) => {
-            const cls = e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''
-            return e.dot ? <circle key={i} cx={e.dot[0]} cy={e.dot[1]} r={3.5 / view.z} className={`sc-dot ${cls}`} />
-              : <path key={i} d={e.d} className={cls} />
-          })}
-        </svg>
-        {a.heads.map((h) => (
-          <div key={h.round.id} className="sc-head" style={{ left: h.x, top: h.y, ...boardScaled }}>
-            <b>{h.round.n ? `Round ${h.round.n}` : 'Brief'}</b><span>{h.round.kind}</span>
+      <ContextMenu.Root onOpenChange={opening}>
+        <ContextMenu.Trigger>
+          <div className={`sc__world${moving ? ' is-moving' : ''}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--sc-z': view.z } as React.CSSProperties}>
+            <svg className="sc__edges" aria-hidden>
+              {edges.map((e, i) => {
+                const cls = e.ids.some((id) => hot.has(id)) ? 'is-hot' : ''
+                return e.dot ? <circle key={i} cx={e.dot[0]} cy={e.dot[1]} r={3.5 / view.z} className={`sc-dot ${cls}`} />
+                  : <path key={i} d={e.d} className={cls} />
+              })}
+            </svg>
+            {a.heads.map((h) => (
+              <div key={h.round.id} className="sc-head" style={{ left: h.x, top: h.y, ...boardScaled }}>
+                <b>{h.round.n ? `Round ${h.round.n}` : 'Brief'}</b><span>{h.round.kind}</span>
+              </div>
+            ))}
+            {a.items.map((i) => {
+              const r = liveRects.get(i.key)!
+              const style = i.kind === 'frame' ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: r.x, top: r.y, width: r.w / BOARD_SCALE, ...boardScaled }
+              if (i.kind === 'ask') return (
+                <div key={i.key} className="sc-sticky" style={style} ref={measure(i.key)} data-sc-item={i.key}>{i.ask}</div>
+              )
+              if (i.kind === 'card') return (
+                <NoteView key={i.key} item={i} style={style} measure={measure(i.key)} open={reading === i.id} body={props.markdown(i.card.text, 'note')} />
+              )
+              return <FrameView key={i.key} item={i} style={style} src={srcOf(i.frame)} problem={props.problemOf?.(i.frame)} />
+            })}
+            <svg className="sc__ink" aria-hidden>
+              {ink.map((m) => {
+                const r = rectOfFrame(m.on)
+                return r ? <InkMark key={m.id} shape={m.shape} r={r} className={`${markSel === m.id ? 'is-selected' : ''} is-${m.status}`} id={m.id} /> : null
+              })}
+              {gesture?.kind === 'ellipse' && (() => { const r = norm(gesture); return <ellipse className="is-draft" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2} ry={r.h / 2} /> })()}
+              {gesture?.kind === 'pen' && <path className="is-draft" d={smooth(gesture.points)} />}
+            </svg>
           </div>
-        ))}
-        {a.items.map((i) => {
-          const r = liveRects.get(i.key)!
-          const style = i.kind === 'frame' ? { left: r.x, top: r.y, width: r.w, height: r.h } : { left: r.x, top: r.y, width: r.w / BOARD_SCALE, ...boardScaled }
-          if (i.kind === 'ask') return (
-            <div key={i.key} className="sc-sticky" style={style} ref={measure(i.key)} data-sc-item={i.key}>{i.ask}</div>
-          )
-          if (i.kind === 'card') return (
-            <NoteView key={i.key} item={i} style={style} measure={measure(i.key)} open={reading === i.id} body={props.markdown(i.card.text, 'note')} />
-          )
-          return <FrameView key={i.key} item={i} style={style} src={srcOf(i.frame)} problem={props.problemOf?.(i.frame)} />
-        })}
-        <svg className="sc__ink" aria-hidden>
-          {ink.map((m) => {
-            const r = rectOfFrame(m.on)
-            return r ? <InkMark key={m.id} shape={m.shape} r={r} className={`${markSel === m.id ? 'is-selected' : ''} is-${m.status}`} id={m.id} /> : null
-          })}
-          {gesture?.kind === 'ellipse' && (() => { const r = norm(gesture); return <ellipse className="is-draft" cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2} ry={r.h / 2} /> })()}
-          {gesture?.kind === 'pen' && <path className="is-draft" d={smooth(gesture.points)} />}
-        </svg>
-      </div>
+        </ContextMenu.Trigger>
+        {/* Closed, the focus goes back to the board, unless what was picked took it (Send's field). */}
+        <ContextMenu.Popup className="sc-menu" finalFocus={() => {
+          const at = document.activeElement
+          return !at || at === document.body || Boolean(at.closest('.superego-menu')) ? box.current : false
+        }}>
+          {menu.map((group, i) => (
+            <Fragment key={i}>
+              {i > 0 && <Menu.Separator />}
+              {group.map((entry) => <Menu.Item key={entry.label} hint={entry.hint} onClick={entry.run}>{entry.label}</Menu.Item>)}
+            </Fragment>
+          ))}
+        </ContextMenu.Popup>
+      </ContextMenu.Root>
 
       {/* Screen-sized things over the world: labels, selection, pins, the marquee. */}
       <div className="sc__over">
@@ -784,7 +881,7 @@ export function Board(props: BoardProps) {
         {props.onSend && (
           <span className="sc-sendwrap">
             <button type="button" className={`sc-btn${waiting.length || selectedFrames.length ? ' is-primary' : ''}`} disabled={!waiting.length && !selectedFrames.length}
-              onClick={() => props.onSend?.(selectedFrames.map((f) => f.id))} aria-expanded={Boolean(props.sendPanel)}>
+              onClick={() => props.onSend?.(props.sendPanel ? null : selectedFrames.map((f) => f.id))} aria-expanded={Boolean(props.sendPanel)}>
               {waiting.length ? `Send ${waiting.length} note${waiting.length === 1 ? '' : 's'}` : selectedFrames.length ? `Send ${selectedFrames.length} selected` : 'No notes to send'}
             </button>
             {props.sendPanel}

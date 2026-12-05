@@ -145,3 +145,54 @@ it('adds pictures dropped and pasted on the board, drawn as frames; says which f
   expect(canvas.value!.rounds[1]!.frames[0]).toMatchObject({ id: 'r2a', label: 'mood', added: true })
   await window.until(() => document.querySelectorAll('.sc-frame img').length === 2, 'both drawn')
 })
+
+it('right-clicking a frame copies its reference and image, captures it again, sends it and takes it off', async () => {
+  let captures = 0
+  daemon = await testDaemon({
+    extensions: [canvasExtension()],
+    pages: { capture: (_thread, { url, width, height }) => { captures++; return { data: PNG, mimeType: 'image/png', width, height, url } } },
+    model: [
+      callTool('canvas_add', { title: 'menus', round: { kind: 'Directions' }, frames: [{ url: `${base}/a`, label: 'Dense rows' }, { url: `${base}/b`, label: 'Airy' }] }),
+      say('Two.'),
+    ],
+  })
+  const thread = await daemon.thread('Menus')
+  const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+  await canvas.until((c) => c.rounds[0]?.frames.length === 2 && c.rounds[0].frames.every((f) => f.snapshot))
+  const copied: unknown[] = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    writeText: async (text: string) => { copied.push(text) },
+    write: async (items: { getType(type: string): Promise<Blob> }[]) => { copied.push(await items[0]!.getType('image/png')) },
+  } })
+  vi.stubGlobal('ClipboardItem', class { items: Record<string, Promise<Blob>>; constructor(items: Record<string, Promise<Blob>>) { this.items = items } getType(type: string) { return this.items[type] } })
+  document.execCommand = () => false
+
+  window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
+  const page = window.window!
+  await window.until(() => document.querySelectorAll('.sc-frame img').length === 2, 'the canvas')
+  const menu = async (frame: string, label: string) => {
+    const el = document.querySelector(`[data-sc-item="f:${frame}"]`)!
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 }))
+    await window!.until(() => Boolean(document.querySelector('.sc-menu')), 'the menu')
+    ;[...document.querySelectorAll<HTMLElement>('.sc-menu .superego-menu__item')].find((e) => e.textContent?.startsWith(label))!.click()
+  }
+
+  await menu('r1a', 'Copy reference')
+  await window.until(() => page.text().includes('Copied r1a'), 'copied')
+  expect(copied).toEqual(['r1a'])
+  await menu('r1a', 'Copy image')
+  await window.until(() => page.text().includes("Copied r1a's image"), 'the image copied')
+  expect((copied[1] as Blob).type).toBe('image/png')
+
+  const before = captures
+  await menu('r1a', 'Recapture')
+  await daemon.until(async () => captures > before)
+
+  await menu('r1b', 'Send to thread')
+  await window.until(() => Boolean(page.find('.canvas-sendbox__pick')), 'Send, with the frame')
+  expect(page.find('.canvas-sendbox__pick')!.textContent).toBe('Include selection r1b')
+  expect(document.querySelector('.canvas-sendbox__pick [role="switch"]')!.getAttribute('aria-checked')).toBe('true')
+
+  await menu('r1b', 'Remove')
+  await canvas.until((c) => c.rounds[0]!.frames.map((f) => f.id).join() === 'r1a')
+})

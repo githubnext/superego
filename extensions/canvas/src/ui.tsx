@@ -3,15 +3,15 @@
 // needed; Send previews what the agent reads, draws the picture of the marks (compose.ts) and sends it all as one message.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, defineUiExtension, has, Markdown, Menu, PaneMessage, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
+  call, copyText, defineUiExtension, has, Markdown, Menu, PaneMessage, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
   type MachineEntry, type PaneProps, type ThreadInfo,
 } from '@superego/app/ui'
 import { ShapesIcon, Switch } from '@superego/ui'
 import { Board, type ChoiceProps, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
-import { migrate } from './model.ts'
-import { about, CANVAS, frameOf, PANE, pending, type Canvas } from './shared.ts'
+import { frameTitle, migrate } from './model.ts'
+import { about, CANVAS, frameOf, PANE, pending, type Canvas, type Frame } from './shared.ts'
 import './styles.css'
 
 export default defineUiExtension({
@@ -94,6 +94,28 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
     } catch (error) { fail(error) }
   }, [act, fail])
 
+  /** A frame's picture, read from the daemon as it's kept (PNG, JPEG or WebP). */
+  const pictureOf = useCallback(async (frame: Frame) => {
+    const shot = await call<{ data: string; mimeType: string }>(machine.id, 'canvas.snapshot', { thread: thread.id, frame: frame.id })
+    return new Blob([Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))], { type: shot.mimeType })
+  }, [machine.id, thread.id])
+  const copy = useCallback((text: string, said: string) => void copyText(text).then(() => setToast(said), fail), [fail])
+  const copyImage = useCallback(async (frame: Frame) => {
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('this window has no clipboard for images (it needs https)')
+      // The picture as a promise, so the clipboard's taken in the click (as Safari wants) while it's read.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pictureOf(frame).then(asPng) })])
+      setToast(`Copied ${frame.id}'s image`)
+    } catch (error) { fail(new Error(`Couldn't copy ${frame.id}'s image: ${(error as Error).message}`)) }
+  }, [pictureOf, fail])
+  const saveImage = useCallback(async (frame: Frame) => {
+    const ext = /\.([a-z0-9]+)$/i.exec(frame.snapshot ?? '')?.[1]?.toLowerCase() ?? 'png'
+    const name = `${frame.id}-${slug(frameTitle(frame)) || 'image'}.${ext}`
+    try {
+      if (await saveAs(name, ext, () => pictureOf(frame))) setToast(`Saved ${name}`)
+    } catch (error) { fail(new Error(`Couldn't save ${frame.id}'s image: ${(error as Error).message}`)) }
+  }, [pictureOf, fail])
+
   const pictures = usePictures(machine, thread.id, canvas)
   const [saved, setSaved] = useLocalState<View | null>(`canvas.view.v4.${thread.id}`, null)
   // Open: the frames selected as Send was pressed.
@@ -124,9 +146,10 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         mode={mode}
         onMode={setMode}
         imagesBlocked={images.data && !images.data.ready ? images.data.why ?? 'Images need an OpenAI API key or a ChatGPT plan.' : undefined}
-        onSend={(selection) => setSending(sending ? null : selection)}
+        onSend={setSending}
         sendPanel={sending ? (
-          <SendBox machine={machine} thread={thread} canvas={canvas} selection={sending} onClose={() => setSending(null)}
+          // Opened again for other frames, Include selection's on again.
+          <SendBox key={sending.join(',')} machine={machine} thread={thread} canvas={canvas} selection={sending} onClose={() => setSending(null)}
             onSent={(sent) => { setSending(null); setToast(`Sent ${sentWords(sent)} to ${thread.title || 'the thread'}`) }} />
         ) : undefined}
         markdown={(text, as) => <Markdown text={text} compact={as === 'note'} />}
@@ -134,10 +157,65 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onView={setSaved}
         Choice={MenuChoice}
         Send={SendButton}
+        onCopy={copy}
+        onCopyImage={(frame) => void copyImage(frame)}
+        onSaveImage={(frame) => void saveImage(frame)}
+        onRecapture={(frame) => void act('canvas.recapture', { frame })}
+        onOpenUrl={(url) => void act('pane.open', { kind: 'browser', params: { url } })}
       />
       {toast && <div className="canvas-pane__toast" role="alert">{toast}</div>}
     </div>
   )
+}
+
+/** A picture as PNG, the one kind every clipboard takes: a JPEG or WebP drawn again on a canvas. */
+async function asPng(blob: Blob): Promise<Blob> {
+  if (blob.type === 'image/png') return blob
+  const bitmap = await createImageBitmap(blob)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const g = canvas.getContext('2d')
+    if (!g) throw new Error('no canvas to turn it into a PNG')
+    g.drawImage(bitmap, 0, 0)
+    return await new Promise<Blob>((done, fail) => canvas.toBlob((png) => png ? done(png) : fail(new Error('it couldn\'t be made a PNG')), 'image/png'))
+  } finally { bitmap.close() }
+}
+
+/** A frame's title as a file name's part: `Dense rows` → `dense-rows`. */
+const slug = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '')
+
+type SavePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) =>
+  Promise<{ createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> }>
+
+/**
+ * A picture saved to a file the user picks (asked first, while the click still counts, then read): false if they
+ * cancel. Without a save picker, downloaded as `name`.
+ */
+async function saveAs(name: string, ext: string, read: () => Promise<Blob>): Promise<boolean> {
+  const picker = (window as { showSaveFilePicker?: SavePicker }).showSaveFilePicker
+  if (!picker) {
+    const url = URL.createObjectURL(await read())
+    const a = Object.assign(document.createElement('a'), { href: url, download: name })
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    return true
+  }
+  let file
+  try {
+    const type = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`
+    file = await picker.call(window, { suggestedName: name, types: [{ description: 'Image', accept: { [type]: [`.${ext}`] } }] })
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') return false
+    throw error
+  }
+  const out = await file.createWritable()
+  await out.write(await read())
+  await out.close()
+  return true
 }
 
 /** The prompt's choices as Superego's menus: a quiet pill, a menu above it with a check on the current. */
