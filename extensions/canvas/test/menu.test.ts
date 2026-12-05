@@ -64,11 +64,11 @@ async function rightClick(key: string) {
     el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 }))
   })
 }
-const entries = () => [...document.querySelectorAll('.sc-menu .superego-menu__item .superego-menu__text')].map((e) => e.textContent)
+const entries = () => [...document.querySelectorAll('.sc-context-menu .superego-menu__item .superego-menu__text')].map((e) => e.textContent)
 /** The menu's groups, a separator between them. */
-const groups = () => [...document.querySelector('.sc-menu')!.children].map((e) => e.classList.contains('superego-menu__separator') ? '|' : e.querySelector('.superego-menu__text')?.textContent)
+const groups = () => [...document.querySelector('.sc-context-menu')!.children].map((e) => e.classList.contains('superego-menu__separator') ? '|' : e.querySelector('.superego-menu__text')?.textContent)
 async function choose(label: string) {
-  const entry = [...document.querySelectorAll<HTMLElement>('.sc-menu .superego-menu__item')].find((e) => e.textContent?.startsWith(label))
+  const entry = [...document.querySelectorAll<HTMLElement>('.sc-context-menu .superego-menu__item')].find((e) => e.textContent?.startsWith(label))
   expect(entry, label).toBeTruthy()
   await act(async () => { entry!.click() })
 }
@@ -84,7 +84,7 @@ it('offers a page frame\'s actions, selects it, and does what\'s picked', async 
   expect(placed).toEqual([])
   expect(document.querySelector('.sc-marquee')).toBeNull()
   // Keys in the menu are its own, though React brings them to the board: ⌫ there removes nothing.
-  act(() => { document.querySelector('.sc-menu')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })) })
+  act(() => { document.querySelector('.sc-context-menu')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })) })
   expect(did).toEqual([])
 
   await choose('Copy reference')
@@ -156,5 +156,5 @@ it('offers a note its full read and its Markdown, and the brief its words', asyn
 it('has no menu off the items, nor items the host doesn\'t do', async () => {
   mount({ onCopy: undefined })
   await rightClick('a:r0')
-  expect(document.querySelector('.sc-menu')).toBeNull()
+  expect(document.querySelector('.sc-context-menu')).toBeNull()
 })

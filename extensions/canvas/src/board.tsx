@@ -786,7 +786,7 @@ export function Board(props: BoardProps) {
           </div>
         </ContextMenu.Trigger>
         {/* Closed, the focus goes back to the board, unless what was picked took it (Send's field). */}
-        <ContextMenu.Popup className="sc-menu" finalFocus={() => {
+        <ContextMenu.Popup className="sc-context-menu" finalFocus={() => {
           const at = document.activeElement
           return !at || at === document.body || Boolean(at.closest('.superego-menu')) ? box.current : false
         }}>

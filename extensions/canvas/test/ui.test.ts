@@ -173,8 +173,8 @@ it('right-clicking a frame copies its reference and image, captures it again, se
   const menu = async (frame: string, label: string) => {
     const el = document.querySelector(`[data-sc-item="f:${frame}"]`)!
     el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 }))
-    await window!.until(() => Boolean(document.querySelector('.sc-menu')), 'the menu')
-    ;[...document.querySelectorAll<HTMLElement>('.sc-menu .superego-menu__item')].find((e) => e.textContent?.startsWith(label))!.click()
+    await window!.until(() => Boolean(document.querySelector('.sc-context-menu')), 'the menu')
+    ;[...document.querySelectorAll<HTMLElement>('.sc-context-menu .superego-menu__item')].find((e) => e.textContent?.startsWith(label))!.click()
   }
 
   await menu('r1a', 'Copy reference')
