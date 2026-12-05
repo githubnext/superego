@@ -48,11 +48,12 @@ const sdk = (path: string) => fileURLToPath(new URL(`./packages/sdk/src/${path}`
 
 export default defineConfig({
   // Profiles import from 'superego'; under vitest that is the daemon's SDK through a shim (packages/daemon/src/profiles.ts).
-  // A profile's UI half ('superego/ui') and its tests ('superego/testing', as Superego's own profiles' are) get the SDK's.
+  // A profile's UI half ('superego/ui') and its tests ('superego/testing', as Superego's own profiles' are) get the SDK's,
+  // with a DOM there as they load, as `superego extension test` gives them (runner/dom-now.ts).
   resolve: {
     alias: [
-      { find: /^superego\/ui$/, replacement: sdk('ui.ts') },
-      { find: /^superego\/testing$/, replacement: sdk('testing.ts') },
+      { find: /^superego\/ui$/, replacement: sdk('runner/ui-with-dom.ts') },
+      { find: /^superego\/testing$/, replacement: sdk('runner/testing-with-dom.ts') },
       { find: /^superego$/, replacement: SDK_SHIM },
     ],
   },

@@ -22,6 +22,11 @@ type Gesture = {
   pinch?: { distance: number; mid: Point; view: View }
 }
 
+/**
+ * Images of a thread's over the whole window, `start` the one shown first, the rest to go through (←/→, the side buttons, a
+ * swipe); each read whole from `machine` for `thread` (`image.read`: its files, its transcript's images), its thumbnail
+ * meanwhile when it's been read already (`useImageSource`). Esc, the close button or a click beside it: `onClose`.
+ */
 export function Lightbox({ machine, thread, images, start, onClose }: {
   machine: MachineEntry
   thread: string

@@ -25,8 +25,8 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has,
   call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, useDispatch,
-  Question as AskedQuestion, Tooltip, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
-  type AnsweredFrom, type Ask, type MachineEntry, type PaneProps, type ThreadInfo, type ToolCallProps, type ToolRow,
+  Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
+  type AnsweredFrom, type Ask, type ImageItem, type MachineEntry, type PaneProps, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import type { Worktree, WorktreeChanges } from 'superego'
 import {
@@ -291,30 +291,26 @@ const shortLine = (said: string) => {
   return /failed/.test(said) ? `${name} failed` : `${name} ran before its last edit`
 }
 
-/** A shot a lane took or looked at: a thumbnail read from its machine; a click opens it beside the lead, for one here. */
-function Shot({ machine, lane, path, open }: { machine: string; lane: string; path: string; open?: () => void }) {
-  const [src, setSrc] = useState<string>()
-  const [problem, setProblem] = useState<string>()
-  useEffect(() => {
-    let live = true
-    call<{ data: string; mimeType: string }>(machine, 'image.read', { thread: lane, image: { path }, thumbnail: true })
-      .then((image) => { if (live) setSrc(`data:${image.mimeType};base64,${image.data}`) })
-      .catch((error: unknown) => {
-        console.error(`lead board: reading the shot ${path} failed:`, error)
-        if (live) setProblem(error instanceof Error ? error.message : String(error))
-      })
-    return () => { live = false }
-  }, [machine, lane, path])
-  const name = path.split('/').at(-1)
+/** A shot a lane took or looked at: its thumbnail, read from the lane's machine (the window's images, the lightbox's too); a click opens the lane's shots at it. */
+function Shot({ machine, lane, image, open }: { machine: MachineEntry; lane: string; image: ImageItem; open(): void }) {
+  const { src, problem } = useImageSource(machine, lane, image, true)
+  useEffect(() => { if (problem) console.error(`lead board: reading the shot ${image.name} failed: ${problem}`) }, [image.name, problem])
   return (
-    <button type="button" className="lead-board__shot" title={problem ? `${path}: ${problem}` : path} disabled={!open} onClick={(e) => { e.stopPropagation(); open?.() }}>
-      {src ? <img src={src} alt={name} /> : <span>{problem ? "Can't be read" : name}</span>}
+    <button type="button" className="lead-board__shot" title={problem ? `${image.name}: ${problem}` : image.name} aria-label={`Open ${image.alt}`}
+      onClick={(e) => { e.stopPropagation(); open() }}>
+      {src ? <img src={src} alt={image.alt} /> : <span>{problem ? "Can't be read" : image.alt}</span>}
     </button>
   )
 }
 
-/** A lane's proof whole: each check as it last ended, its shots, and where it falls short. */
-function ProofBlock({ proof, machine, lane, openShot }: { proof: Proof; machine: string; lane: string; openShot?: (path: string) => void }) {
+/**
+ * A lane's proof whole: each check as it last ended, its shots, and where it falls short. Its shots open in the
+ * lightbox, all of them to go through, read whole from the lane's machine; on one this window doesn't reach
+ * (`machine` none), only named.
+ */
+function ProofBlock({ proof, machine, lane }: { proof: Proof; machine: MachineEntry | undefined; lane: string }) {
+  const [shown, setShown] = useState<number>()
+  const images = useMemo(() => proof.shots.map((path): ImageItem => ({ name: path, path, alt: path.split('/').at(-1) ?? path, caption: path })), [proof.shots])
   if (!proof.checks.length && !proof.shots.length && !proof.unrun?.length) return null
   return (
     <div className="lead-board__proof">
@@ -329,11 +325,14 @@ function ProofBlock({ proof, machine, lane, openShot }: { proof: Proof; machine:
       {proof.unrun?.map((name) => (
         <div key={name} className="lead-board__check is-short"><Glyph shape="question" /><code>{name}</code><span className="lead-board__meta">named in its report, never ran</span></div>
       ))}
-      {proof.shots.length > 0 && (
+      {images.length > 0 && (
         <div className="lead-board__shots">
-          {proof.shots.map((path) => <Shot key={path} machine={machine} lane={lane} path={path} {...(openShot ? { open: () => openShot(path) } : {})} />)}
+          {images.map((image, i) => machine
+            ? <Shot key={image.name} machine={machine} lane={lane} image={image} open={() => setShown(i)} />
+            : <button key={image.name} type="button" className="lead-board__shot" title={`${image.name}: its machine can't be reached`} disabled><span>{image.alt}</span></button>)}
         </div>
       )}
+      {machine && shown !== undefined && <Lightbox machine={machine} thread={lane} images={images} start={shown} onClose={() => setShown(undefined)} />}
     </div>
   )
 }
@@ -808,7 +807,8 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
   const asks = (item: Item) => askingOf(item) !== undefined
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
+    // Not a key pressed in a portal (a lightbox, a menu) drawn from the board, nor in a field.
+    if (!e.currentTarget.contains(e.target as globalThis.Node) || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
     const k = e.key
     const child = childFor(nodeOf(at))
     if (k === 'Enter' && !e.altKey && !e.ctrlKey) {
@@ -908,12 +908,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </span>
   )
 
-  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined }) => opened[itemKey] && (note || changes?.files.length || said || proven) && (
+  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined; lane?: string | undefined }) => opened[itemKey] && (note || changes?.files.length || said || proven) && (
     <div className="lead-board__inspect superego-selectable">
       {said && <Markdown text={said} compact />}
       {proven && (
-        <ProofBlock proof={proven.proof} machine={proven.child?.on?.id ?? machine.id} lane={proven.child?.id ?? ''}
-          {...(!proven.child?.remote ? { openShot: (path: string) => act('pane.open', { thread: thread.id, kind: 'editor', params: { path } }) } : {})} />
+        <ProofBlock proof={proven.proof} machine={proven.child ? proven.child.on : machine} lane={proven.child?.id ?? proven.lane ?? ''} />
       )}
       {note && (
         <div>
@@ -964,7 +963,12 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
 
   const rowOf = (item: Item, row: Row, className: string, inner: ReactNode, mark?: Mark | 'more') => (
     <div key={item.key} data-key={item.key} className={`lead-board__row ${className}${item === at ? ' is-cursor' : ''}`}
-      onClick={() => { setCursor(item.key); if (folds(item)) toggle(item) }}>
+      onClick={(e) => {
+        // Not a click in a portal (a lightbox, a menu) drawn from it.
+        if (!e.currentTarget.contains(e.target as globalThis.Node)) return
+        setCursor(item.key)
+        if (folds(item)) toggle(item)
+      }}>
       {mark && dot(row.key, row.track, mark)}
       {inner}
     </div>
@@ -1056,7 +1060,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         {sending(item)}
         {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
         {decided(node)}{extra}
-        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child } : undefined)}
+        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
       </>, node.mark)
     }
     if (past) {
@@ -1079,7 +1083,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
         <ProofChips proof={proof} said={said} onClick={inspect(item)} />
         {said && !opened[item.key] && <div className="lead-board__said superego-selectable" onClick={inspect(item)}><Markdown text={said} compact lines={1} /></div>}
         {decided(node)}{extra}
-        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child } : undefined)}
+        {inspectBlock(item.key, undefined, changes, said, proof ? { proof, child, lane: node.thread } : undefined)}
       </>, node.mark)
     }
     // Planned, queued or scheduled.

@@ -78,7 +78,7 @@ In components ([From 'superego/ui'](ui.md#from-superegoui)): `useThreads`, `useA
 (set up and on there, at a version; UI-only extensions never appear), `version(machine, 'x')`; `<PaneHeader>`,
 `<PaneNote>`, `<PaneButton>`, `<PaneAction>`, `<PaneItem>`, `<PaneTabs>`, `<PaneToolbar>` (API ^5.31: a header's items giving way to its ···, [window.md](window.md#a-panes-header)), `<PaneMessage>`, `useTabNote`, `useTabGlyph`, `usePaneMention` (API ^5.23: Add to message in its header); `<HeaderChip menu?>` (API ^5.17 `menu`: `<ThreadMenuItem>`s), `<ThreadBadge>`, `<Chip>`,
 `factsOf(thread, name)`; `<ThreadRef machine id>`; `transcriptLinks(machine, thread)`; `<Picker>`;
-`FileEditor`, `TextEditor`, `Markdown`, `Question` (API ^5.30), `Diff`, `SignInFlow`; `<ConfirmDialog>` and `<PromptDialog>` to ask (API ^5.15;
+`FileEditor`, `TextEditor`, `Markdown`, `Question` (API ^5.30), `Diff`, `SignInFlow`, `Lightbox` and `useImageSource` (API ^5.78); `<ConfirmDialog>` and `<PromptDialog>` to ask (API ^5.15;
 [Dialogs](ui.md#dialogs)), `<Dialog footer flush>`, `<Button variant="danger">`.
 
 Machines update at different times. The window draws none of a UI half for a machine running its extension at another
