@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
-import { InboxDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type Tx } from '@earendil-works/pi-durable'
+import { InboxDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type SubmissionId, type Tx } from '@earendil-works/pi-durable'
 import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superego/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
@@ -1200,25 +1200,59 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       return inputs
     }, context)
     await m.conversation.abort(context)
-    const dir = attachmentsDir(options.dataDir, id)
     const returned: ReturnedMessage[] = []
     const withdrawn: MessageOrigin[] = []
     for (const item of taken) {
       if (item.mode === 'write') continue
-      const origin = item.entry?.kind === MESSAGE_ENTRY ? originOf((item.entry.data ?? {}) as MessageOrigin) : undefined
-      if (origin && !origin.by && !origin.from) {
-        const content = item.content as ReturnedMessage['content']
-        const { attachments, gone } = await attachmentsIn(dir, content)
-        // Its images' pixels are in its attachments: not twice.
-        const words = typeof content === 'string' ? content : content.map((block) => block.type === 'image' ? { type: 'image', mimeType: block.mimeType } : block)
-        returned.push({ content: words, attachments, ...(gone.length ? { gone } : {}) })
-      } else withdrawn.push(origin ?? {})
+      const back = await yoursBack(id, item)
+      if (back) returned.push(back)
+      else withdrawn.push(item.entry?.kind === MESSAGE_ENTRY ? originOf((item.entry.data ?? {}) as MessageOrigin) : {})
     }
     if (withdrawn.length) {
       await note(id, `Stopped: ${await withdrawnFrom(withdrawn)} withdrawn.`)
       tellLater('stopped', id, { withdrawn })
     }
     return { returned }
+  }
+  /**
+   * A waiting message taken out of the queue, given back to be written again (`ReturnedMessage`) if it's the user's own
+   * (no `by` or `from`); undefined for another thread's or an extension's.
+   */
+  async function yoursBack(id: string, item: Exclude<InboxItem, { mode: 'write' }>): Promise<ReturnedMessage | undefined> {
+    const origin = item.entry?.kind === MESSAGE_ENTRY ? originOf((item.entry.data ?? {}) as MessageOrigin) : undefined
+    if (!origin || origin.by || origin.from) return undefined
+    const content = item.content as ReturnedMessage['content']
+    const { attachments, gone } = await attachmentsIn(attachmentsDir(options.dataDir, id), content)
+    // Its images' pixels are in its attachments: not twice.
+    const words = typeof content === 'string' ? content : content.map((block) => block.type === 'image' ? { type: 'image', mimeType: block.mimeType } : block)
+    return { content: words, attachments, ...(gone.length ? { gone } : {}) }
+  }
+  /**
+   * Take back a message waiting its turn (`thread.withdraw`), out of the queue in one commit so it can't be placed
+   * meanwhile: `withdrawn`, with it given back to write again when it's the user's own (`returned`); or what became of
+   * it first, `placed` (gone in already) or `settled` (taken back, or done).
+   */
+  async function withdraw(id: string, submission: string): Promise<{ status: 'withdrawn' | 'placed' | 'settled'; returned?: ReturnedMessage }> {
+    const m = await get(id)
+    const sid = Number(submission) as SubmissionId
+    if (!Number.isInteger(sid)) throw new RpcError('invalid', `No message ${submission} in this thread`)
+    const taken = await m.conversation.commit(async (tx) => {
+      const items = (await tx.doc(InboxDoc, m.conversation.id)).items
+      const index = items.findIndex((item) => item.id === sid && item.mode !== 'write')
+      const found = items[index]
+      if (!found || found.mode === 'write') return undefined
+      const item = clone(found)
+      tx.settleSubmission(item.id, { status: 'unanswered', reason: 'aborted' })
+      items.splice(index, 1)
+      return item
+    }, context)
+    if (taken) {
+      const returned = await yoursBack(id, taken)
+      return { status: 'withdrawn', ...(returned ? { returned } : {}) }
+    }
+    const record = await (await harness.submission(sid, context))?.status(context)
+    if (!record || record.conversationId !== m.conversation.id) throw new RpcError('not_found', `No message ${submission} in this thread`)
+    return { status: record.status === 'placed' ? 'placed' : 'settled' }
   }
   /** Who the messages withdrawn at a stop came from, as a transcript says it: "2 queued messages from Lead and 1 from …". */
   async function withdrawnFrom(withdrawn: MessageOrigin[]) {
@@ -1427,7 +1461,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
 
   return {
-    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

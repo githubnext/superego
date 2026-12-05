@@ -58,6 +58,30 @@ export function insertInComposer(where: Where, text: string) {
   changed()
 }
 
+const written = new Map<string, string[]>()
+
+/**
+ * Write `text` in the draft of `thread` on `machine` to send again or change: its own paragraph after what's typed, the
+ * caret after it, and its composer given the keyboard (once it shows, if it doesn't yet: a thread just forked, say).
+ */
+export function writeInComposer(where: Where, text: string) {
+  const key = keyOf(where)
+  written.set(key, [...written.get(key) ?? [], text])
+  focusAsked = { key, at: Date.now() }
+  changed()
+}
+
+/** What `writeInComposer` wrote in the thread's draft since it was last asked: the composer takes it into the draft. */
+export function takeWritten(where: Where): string[] {
+  const key = keyOf(where)
+  const texts = written.get(key) ?? []
+  written.delete(key)
+  return texts
+}
+
+/** `typed` with `texts` after it, each its own paragraph. */
+export const afterTyped = (typed: string, texts: readonly string[]) => [typed.trim() ? typed.trimEnd() : '', ...texts].filter(Boolean).join('\n\n')
+
 /** What `insertInComposer` put in the thread's draft since it was last asked: the composer takes it into the draft. */
 export function takeInserted(where: Where): string[] {
   const key = keyOf(where)

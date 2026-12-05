@@ -1,6 +1,6 @@
 // Screenshots of the composer and what's around it (run by `test/look.sh <dir> composer`): idle with suggestions, a
 // file waiting, more typed than the box holds (scrolled to its end: the scrollbar down the box's edge, above Send and
-// Steer), the agent working with messages queued and one typed to steer, questions waiting (two options and five), archived, @ mentions
+// Steer), the agent working with messages queued and one typed to steer, ↑ reaching a queued message then a sent one, questions waiting (two options and five), archived, @ mentions
 // offered and sent, and the narrow layout; light and dark. Into $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
 import { writeFileSync } from 'node:fs'
@@ -124,6 +124,24 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await type('also check split panes, not just beside')
   await both('working-queued')
   await phone('working-queued-narrow')
+  // ↑ from the empty composer: the queued message at the bottom reached, its keys in its row; then your sent message, its keys under it.
+  await type('')
+  // As a window in front has it: the ring and keys show on what holds the focus.
+  await t.emulateFocus()
+  const up = async (n) => { for (let i = 0; i < n; i++) { t.key('Up', []); await new Promise((r) => setTimeout(r, 50)) } }
+  await run(`document.querySelector('.composer textarea').focus()`)
+  await until(`document.activeElement === document.querySelector('.composer textarea')`, 'the composer focused')
+  await up(1)
+  await until(`document.querySelector('.queued-row[data-reached]:focus') === document.querySelectorAll('.queued-row')[1]`, 'the bottom queued message reached')
+  await both('working-queued-reached')
+  await up(2)
+  await until(`Boolean(document.querySelector('.msg--user[data-reached]:focus'))`, 'your sent message reached')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`working-sent-reached-${theme}`)
+  }
+  t.key('Escape', [])
+  await until(`document.activeElement === document.querySelector('.composer textarea')`, 'back in the composer')
   await type(LONG)
   await run(`document.querySelector('.composer textarea').scrollTop = 1e6`)
   await both('working-long')

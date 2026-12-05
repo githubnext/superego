@@ -271,6 +271,12 @@
 .turn-end + .msg--user { margin-top: 30px; }
 .msg__text + .msg--user, .steps + .msg--user { margin-top: 40px; }
 .msg--user + *, .msg--user + .profile-scope > * { margin-top: var(--superego-space-1); }
+/* Reached from the composer with ↑ (message-nav.ts): ringed, its keys in a quiet pill under it. A click to select its words shows nothing. */
+.msg--user[data-message-nav] { position: relative; outline: none; scroll-margin: 12px 0 28px; }
+.msg--user[data-reached]:focus { box-shadow: var(--superego-region-ring); }
+.msg--user[data-message-nav]::after { content: attr(data-keys); display: none; position: absolute; top: calc(100% + 5px); right: 2px; z-index: 1; padding: 1px 7px; border-radius: 999px; background: var(--superego-raised); box-shadow: inset 0 0 0 1px var(--superego-line); color: var(--superego-faint); font-size: var(--superego-text-xs); line-height: 1.6; white-space: nowrap; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.msg--user[data-reached]:focus::after, .msg--user.is-said::after { display: block; }
+.msg__problem { margin-top: 6px; color: var(--superego-status-error); font-size: var(--superego-text-sm); white-space: normal; }
 /* Your words as Markdown, each newline kept: compact, with code tinted over the bubble rather than on the page's grey. */
 .msg--user .md { white-space: normal; }
 .msg--user .md :is(p, ul, ol, blockquote, .md__table, .md__code) { margin-bottom: var(--superego-space-2); }
@@ -530,6 +536,10 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .queued-row__action { width: 18px; height: 18px; min-height: 18px; padding: 0; border-radius: 4px; box-shadow: none; background: none; color: var(--superego-faint); }
 .queued-row__action:hover { color: var(--superego-text); background: var(--superego-hover); }
 .queued-row__now + .queued-row__remove { margin-left: -6px; }
+.queued-row { outline: none; }
+.queued-row[data-reached]:focus { box-shadow: var(--superego-region-ring); color: var(--superego-text); }
+.queued-row__keys { -webkit-user-select: none; user-select: none; }
+.queued-row:not([data-reached]:focus) > .queued-row__keys, .queued-row[data-reached]:focus > .queued-row__when:not(.queued-row__keys) { display: none; }
 .composer__error { color: var(--superego-status-error); display: flex; gap: var(--superego-space-2); align-items: center; font-size: var(--superego-text-ui); margin-bottom: var(--superego-space-2); }
 /* Its profile gone: another picked, in the error's line. */
 .profile-switch { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); align-items: center; }

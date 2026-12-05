@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Press ↑ in an empty message box to go up through your queued and sent messages (↓ or esc back): e takes a queued one back into the box to edit it; on a sent one, e forks the thread just before it with its words ready to change, f forks from it, r reuses its words and c copies them. Right-click either for the same.
 - Fork a thread at one of its messages (`thread.fork`): a new thread with the conversation up to it, or up to just before it to write it again, in the same folder with the same profile, model and settings; the original stays as it is, archived or working.
 - Start a fresh thread from one in a worktree on its project's profile: it no longer fails to find the profile.
 - Projects sidebar: projects with no threads sit under an Inactive heading at the end, which folds them out of the way (remembered for the window).

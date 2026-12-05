@@ -570,9 +570,11 @@ export default defineExtension({ name: 'slow', tools: [${slowTool(started, gate)
   const later = await submit('later please')
   const gone = await submit('never mind')
   expect(await peer.call('thread.steer', { thread: id, submission: now })).toEqual({ status: 'steers' })
-  // Taken back first: nothing to send.
-  await peer.call('thread.withdraw', { thread: id, submission: gone })
+  // Taken back first: nothing to send; the words given back to write again, once.
+  expect(await peer.call('thread.withdraw', { thread: id, submission: gone })).toEqual({ status: 'withdrawn', returned: { content: 'never mind', attachments: [] } })
+  expect(await peer.call('thread.withdraw', { thread: id, submission: gone })).toEqual({ status: 'settled' })
   expect(await peer.call('thread.steer', { thread: id, submission: gone })).toEqual({ status: 'settled' })
+  await expect(peer.call('thread.withdraw', { thread: id, submission: '999999' })).rejects.toMatchObject({ kind: 'not_found' })
   await expect(peer.call('thread.steer', { thread: id, submission: '999999' })).rejects.toMatchObject({ kind: 'not_found' })
   const inbox = async () => ((await peer.call<{ value: { docs: Record<string, unknown> } }>('thread.watch', { thread: id })).value.docs['pi.inbox'] as { items: { id: number; mode: string }[] }).items
   expect((await inbox()).map(({ id, mode }) => ({ id: String(id), mode }))).toEqual([{ id: now, mode: 'steer' }, { id: later, mode: 'followUp' }])
@@ -587,6 +589,7 @@ export default defineExtension({ name: 'slow', tools: [${slowTool(started, gate)
   expect(at('never mind')).toBe(-1)
   // Gone in already, it stays as it went.
   expect((await peer.call<{ status: string }>('thread.steer', { thread: id, submission: now })).status).not.toBe('steers')
+  expect((await peer.call<{ status: string }>('thread.withdraw', { thread: id, submission: later })).status).not.toBe('withdrawn')
   await close()
 })
 

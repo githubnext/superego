@@ -1,7 +1,7 @@
 // The core's own actions: starting threads and what's done with one (send, stop, archive, its panes, its profile), and
 // this machine's (settings, sign-in, a restart, a machine it reaches). Extensions' are theirs (`superego.action`).
 import { randomUUID } from 'node:crypto'
-import type { ConversationId, Harness, SubmissionId } from '@earendil-works/pi-durable'
+import type { Harness, SubmissionId } from '@earendil-works/pi-durable'
 import { InboxDoc } from '@earendil-works/pi-durable'
 import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane } from '@superego/protocol'
 import { ATTACHMENT } from './attachments.ts'
@@ -100,13 +100,9 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
   }))
   router.register(defineAction({
     id: 'thread.withdraw', title: 'Take back a message waiting its turn', expose: ['ui', 'cli'], ...thread,
+    description: 'Take back a message waiting its turn. `status`: `withdrawn`, or what became of it first (`placed`: gone in already, it stays; `settled`: taken back or done). Withdrawn, a message of the user\'s own (none of another thread\'s or an extension\'s) comes back as `returned`, to write again: its `content` and `attachments`, as `thread.stop` gives them.',
     params: obj({ thread: str(), submission: str() }),
-    // Gone in already (or settled), it stays: only what still waits can be taken back.
-    async run({ thread: id, submission }) {
-      await threads.get(id)
-      await harness.abortSubmission(Number(submission) as SubmissionId, context, Number(id) as ConversationId)
-      return null
-    },
+    run: ({ thread: id, submission }) => threads.withdraw(id, submission),
   }))
   router.register(defineAction({
     id: 'thread.steer', title: 'Send a waiting message now', expose: ['ui', 'cli'], ...thread,

@@ -1,9 +1,9 @@
 // What a thread's transcript shows: your messages (and extensions' entries), the agent's answers, and its work folded
 // into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it.
-import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
-import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, CornersInIcon, FileIcon, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
+import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
@@ -21,6 +21,10 @@ import { ThreadRef } from './thread-ref.tsx'
 import { ImageFrame, type ImageItem } from './images.tsx'
 import { Lightbox } from './lightbox.tsx'
 import { RevealCall } from './reveal.ts'
+import { has } from './client.ts'
+import { copyText } from './copy-text.ts'
+import { writeInComposer } from './composer-items.ts'
+import { composerOf, isReached, NAV, reach, stepFrom, unreach } from './message-nav.ts'
 
 /** A message in the conversation, as the model sees it. */
 export type Message = { role: string; content: string | Block[]; toolCallId?: string; isError?: boolean; details?: unknown; timestamp?: number }
@@ -240,7 +244,7 @@ function Sent({ entry, blocks, context = 0, className, origin = {}, opening = fa
       {children}
     </>
   )
-  if (!by && !from) return <div className={className}>{said}</div>
+  if (!by && !from) return <YourMessage className={className} entry={entry} text={text}>{said}</YourMessage>
   const who = from
     ? <>From <ThreadRef machine={here.machine.id} id={from} /></>
     : extensionTitle(registry, by!, here.machine.id)
@@ -256,6 +260,82 @@ function Sent({ entry, blocks, context = 0, className, origin = {}, opening = fa
     )
   }
   return <FoldedMessage who={who} line={foldedLine(text) || files.map((file) => file.name).join(', ')}>{said}</FoldedMessage>
+}
+
+/**
+ * A message you sent, as its bubble; ↑ and ↓ from the composer reach it (message-nav.ts). Right-clicked, or reached and
+ * a key pressed: Fork & edit (e: a new thread up to just before it, its words in the new thread's composer to change
+ * and send), Fork from here (f: a new thread up to it), Reuse in composer (r or ⏎: its words in this thread's composer)
+ * and Copy (c; ⌘C copies what's selected, as ever). Forking is the daemon's (`thread-fork`), on threads of Superego's own
+ * agent that a list shows. Its words, as written: not what extensions put in, nor its files.
+ */
+function YourMessage({ className, entry, text, children }: { className: string; entry: number; text: string; children: ReactNode }) {
+  const { machine, thread } = useContext(Here)
+  const registry = useRegistry()
+  const select = (id: string) => registry.router.dispatch('thread.select', { machine: machine.id, thread: id }, { source: 'transcript' })
+  const bubble = useRef<HTMLDivElement>(null)
+  const [said, setSaid] = useState<string>()
+  const [problem, setProblem] = useState<string>()
+  const words = text.trim()
+  const forkable = has(machine, 'thread-fork') && !thread.agent && !thread.hidden
+  const reusable = !thread.archived
+  const run = async (what: string, act: () => Promise<unknown>) => {
+    setProblem(undefined)
+    try { await act() } catch (error) {
+      console.error(`${what} failed`, error)
+      setProblem(`${what} failed: ${(error as Error).message}`)
+    }
+  }
+  const fork = (edit: boolean) => run(edit ? 'Fork & edit' : 'Fork', async () => {
+    const { thread: fresh } = await registry.router.dispatch('thread.fork', { thread: thread.id, ...edit ? { before: entry } : { at: entry } }, { machine: machine.id, source: 'transcript' }) as { thread: string }
+    // Its words wait in the new thread's draft, taken as its composer shows.
+    if (edit && words) writeInComposer({ machine: machine.id, thread: fresh }, words)
+    await select(fresh)
+  })
+  const reuse = () => run('Reuse', async () => {
+    if (!words) return
+    writeInComposer({ machine: machine.id, thread: thread.id }, words)
+    // Shown without its composer (a thread pane), the thread itself shows, its composer taking the words.
+    if (!bubble.current || !composerOf(bubble.current)) await select(thread.id)
+  })
+  const copy = () => run('Copy', async () => {
+    // Copying selects its words elsewhere for a moment: reached, it's reached again after.
+    const was = bubble.current && isReached(bubble.current) ? bubble.current : undefined
+    await copyText(words)
+    if (was) reach(was)
+    setSaid('Copied')
+    setTimeout(() => setSaid(undefined), 1200)
+  })
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const bubble = event.currentTarget
+    if (event.target !== bubble) return
+    if (stepFrom(event, bubble)) { event.preventDefault(); return }
+    if (!isReached(bubble) || event.metaKey || event.ctrlKey || event.altKey) return
+    const key = event.key.toLowerCase()
+    const take = (act: () => unknown) => { event.preventDefault(); void act() }
+    if (key === 'e' && forkable) take(() => fork(true))
+    else if (key === 'f' && forkable) take(() => fork(false))
+    else if ((key === 'r' || event.key === 'Enter') && reusable) take(reuse)
+    else if (key === 'c') take(copy)
+  }
+  const keys = [forkable && 'e Fork & edit', forkable && 'f Fork', reusable && 'r Reuse', 'c Copy', 'esc'].filter(Boolean).join(' · ')
+  return (
+    // Its keys (or what was just done) in a pill under it while it's reached (app.css): drawn, not part of its words.
+    <div ref={bubble} className={`${className} ${said ? 'is-said' : ''}`} tabIndex={-1} {...{ [NAV]: '' }} data-keys={said ?? keys}
+      onMouseDown={(e) => unreach(e.currentTarget)} onBlur={(e) => unreach(e.currentTarget)} onKeyDown={onKeyDown}>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+        <ContextMenu.Popup className="msg__menu">
+          {forkable && <Menu.Item hint="E" onClick={() => void fork(true)}>Fork & edit</Menu.Item>}
+          {forkable && <Menu.Item hint="F" onClick={() => void fork(false)}>Fork from here</Menu.Item>}
+          {forkable && <Menu.Separator />}
+          {reusable && <Menu.Item hint="R" onClick={() => void reuse()}>Reuse in composer</Menu.Item>}
+          <Menu.Item hint="C" onClick={() => void copy()}>Copy</Menu.Item>
+        </ContextMenu.Popup>
+      </ContextMenu.Root>
+      {problem && <div className="msg__problem" role="alert">{problem}</div>}
+    </div>
+  )
 }
 
 /**

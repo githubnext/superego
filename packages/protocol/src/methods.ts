@@ -119,9 +119,11 @@ export function unsigned(text: string, from: ThreadId): string {
  * `project.update`'s `here`), `project.folder`, and `apart` on `project.create`. `parent-at`: `thread.start`'s `parentAt`
  * (a parent on another machine), kept as `ThreadInfo.parentAt`. `thread-activity`: the `thread.activity` method.
  * `project-folder-create`: `create` on `project.create` (the folder made first), and `project.folder` saying
- * `not_found` for a folder that isn't there but could be made, `invalid` with why for one that couldn't.
+ * `not_found` for a folder that isn't there but could be made, `invalid` with why for one that couldn't. `thread-fork`:
+ * the `thread.fork` action. `withdraw-returned`: `thread.withdraw` answers what became of the message, and gives the
+ * user's own back (`returned`).
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned'] as const
 export type Feature = (typeof FEATURES)[number]
 
 export type ThreadId = string
@@ -627,8 +629,18 @@ export type Methods = {
    * withdrawn, and the thread's transcript says so.
    */
   'thread.stop': { params: { thread: ThreadId }; result: { returned: ReturnedMessage[] } }
-  /** Take back a message sent while the agent was busy, still waiting its turn (an item of the thread's `pi.inbox`). */
-  'thread.withdraw': { params: { thread: ThreadId; submission: string }; result: null }
+  /**
+   * Take back a message sent while the agent was busy, still waiting its turn (an item of the thread's `pi.inbox`).
+   * `withdrawn`, or what became of it first: `placed` (gone in already, it stays), `settled` (taken back, or done).
+   * Withdrawn, the user's own message (no `by` or `from`) comes back to write again (`returned`), as a stop gives it.
+   * A daemon without `withdraw-returned` answers null.
+   */
+  'thread.withdraw': { params: { thread: ThreadId; submission: string }; result: { status: 'withdrawn' | 'placed' | 'settled'; returned?: ReturnedMessage } | null }
+  /**
+   * Branch a thread at an entry of its transcript (`thread-fork`): a new thread with its conversation up to `at` (with
+   * it), or up to just `before` it. The new thread's id.
+   */
+  'thread.fork': { params: { thread: ThreadId; before?: number; at?: number }; result: { thread: ThreadId } }
   /**
    * Send a follow-up waiting for the agent to finish now: the same item becomes a steer, going in after the current
    * step. `steers`, or what became of it first: `placed` (gone in already), `settled` (taken back, or done).
