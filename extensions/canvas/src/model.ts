@@ -146,12 +146,15 @@ export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a
 
 /**
  * The lines of what was made from what, a group per round: an image from its inputs, a round's frames from what it
- * builds on (the frames it names, else the round before's chosen frames). One source and one result: a curve. More
- * results: a trunk from each source into a junction above them, then an elbow down into each. `gap`: room left above a
- * result for its label (world units).
+ * builds on (the frames it names, else the round before's chosen frames). Each group's lines run the way its results
+ * lie from its sources (right, left, down or up): one trunk across the space between them, joined to a group of several
+ * by a bracket with a junction's dot, its elbows into each. A frame alone is joined at its face. Of the ways to draw a
+ * group, the first that crosses no frame (else the one crossing fewest). `gap`: room left above a frame for its label
+ * (world units).
  */
 export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined, gap = 26): Edge[] {
   const edges: Edge[] = []
+  const walls = canvas.rounds.flatMap((r) => r.frames.flatMap((f) => rectOf(f.id) ?? []))
   canvas.rounds.forEach((round, i) => {
     const before = canvas.rounds[i - 1]
     const chosen = before?.frames.filter((f) => f.pick === 'chosen').map((f) => f.id) ?? []
@@ -164,51 +167,193 @@ export function edgesOf(canvas: Canvas, rectOf: (id: string) => Rect | undefined
       const k = sources.join(',')
       groups.set(k, [...(groups.get(k) ?? []), frame.id])
     }
-    for (const [k, targets] of groups) edges.push(...bundle(k.split(','), targets, rectOf, gap))
+    for (const [k, targets] of groups) edges.push(...bundle(k.split(','), targets, rectOf, gap, walls))
   })
   return edges
 }
 
-function bundle(sources: string[], targets: string[], rectOf: (id: string) => Rect | undefined, gap: number): Edge[] {
-  const ss = sources.map((id) => [id, rectOf(id)] as const).filter((p): p is readonly [string, Rect] => Boolean(p[1]))
-  const ts = targets.map((id) => [id, rectOf(id)] as const).filter((p): p is readonly [string, Rect] => Boolean(p[1]))
+type Pt = [number, number]
+type Dir = 'right' | 'left' | 'down' | 'up'
+/** How a group is joined: at its faces toward the other (a bracket there when it's several), or by a bracket on a side. */
+type Mode = 'facing' | 'side-' | 'side+'
+type Way = { dir: Dir; mode: Mode }
+
+/** How far a bracket's bus stands off its frames (less across a narrow gap), and the most an elbow is rounded. */
+const BUS = 90
+const ROUND = 36
+/** A tall frame is joined at its side this far down at most, near its top rather than its middle. */
+const SIDE_Y = 300
+
+function bundle(sources: string[], targets: string[], rectOf: (id: string) => Rect | undefined, gap: number, walls: Rect[]): Edge[] {
+  const ss = sources.flatMap((id) => { const r = rectOf(id); return r ? [[id, r] as const] : [] })
+  const ts = targets.flatMap((id) => { const r = rectOf(id); return r ? [[id, r] as const] : [] })
   if (!ss.length || !ts.length) return []
   const ids = [...ss.map((p) => p[0]), ...ts.map((p) => p[0])]
-  const tb = boundsOf(ts.map((p) => p[1]))
-  const top = tb.y - gap
-  // A junction above the results when there are several, else straight into the one.
-  const solo = ts.length === 1 ? ts[0]![1] : undefined
-  const jx = solo ? solo.x + solo.w / 2 : tb.x + tb.w / 2
-  const jy = solo ? solo.y - gap : top - 90
-  const out: Edge[] = []
-  for (const [id, r] of ss) {
-    let x1: number, y1: number, c1x: number, c1y: number
-    if (r.y + r.h <= jy - 20) {
-      // Above: out of its bottom.
-      x1 = r.x + r.w / 2; y1 = r.y + r.h
-      const b = Math.max(30, (jy - y1) * 0.5)
-      c1x = x1; c1y = y1 + b
-    } else {
-      // Beside: out of the side that faces the junction.
-      const right = jx >= r.x + r.w / 2
-      x1 = right ? r.x + r.w : r.x; y1 = r.y + Math.min(r.h / 2, 300)
-      c1x = x1 + (right ? 1 : -1) * Math.max(100, Math.abs(jx - x1) * 0.5); c1y = y1
+  const src = ss.map((p) => p[1])
+  const dst = ts.map((p) => p[1])
+  // The way is chosen with a label's room as it is at 100% at most, so zooming out doesn't change it.
+  const chosen = pickWay(src, dst, Math.min(gap, LABEL), walls)
+  return draw(src, dst, chosen, gap, Math.min(gap, LABEL)).map(({ d, dot }) => dot ? { ids, d, dot } : { ids, d })
+}
+
+/** A frame with the room for its label above it. */
+const labelled = (r: Rect, gap: number): Rect => ({ x: r.x, y: r.y - gap, w: r.w, h: r.h + gap })
+
+function pickWay(src: Rect[], dst: Rect[], gap: number, walls: Rect[]): Way {
+  const sb = boundsOf(src.map((r) => labelled(r, gap)))
+  const tb = boundsOf(dst.map((r) => labelled(r, gap)))
+  const clear: [Dir, number][] = [
+    ['right', tb.x - (sb.x + sb.w)], ['left', sb.x - (tb.x + tb.w)],
+    ['down', tb.y - (sb.y + sb.h)], ['up', sb.y - (tb.y + tb.h)],
+  ]
+  const dirs = clear.sort((a, b) => b[1] - a[1]).slice(0, 2).map((c) => c[0])
+  const blocks = walls.map((r) => labelled(r, gap))
+  let best: { way: Way; hits: number } | undefined
+  for (const dir of dirs) {
+    for (const mode of ['facing', 'side-', 'side+'] as const) {
+      const way = { dir, mode }
+      const hits = draw(src, dst, way, gap).reduce((n, p) => n + (p.pts ? crossings(p.pts, blocks) : 0), 0)
+      if (!best || hits < best.hits) best = { way, hits }
+      if (!hits) return way
     }
-    const b2 = Math.max(30, Math.abs(jy - y1) * 0.5)
-    out.push({ ids, d: `M${x1},${y1} C${c1x},${c1y} ${jx},${jy - b2} ${jx},${jy}` })
   }
-  if (!solo) {
-    out.push({ ids, d: `M${jx},${jy}`, dot: [jx, jy] })
-    for (const [, r] of ts) {
-      const tx = r.x + r.w / 2
-      const dx = tx - jx
-      const rad = Math.min(36, Math.abs(dx), (top - jy) / 1)
-      const d = Math.abs(dx) < 1 ? `M${jx},${jy} V${top}`
-        : `M${jx},${jy} H${tx - Math.sign(dx) * rad} Q${tx},${jy} ${tx},${jy + rad} V${top}`
-      out.push({ ids, d })
+  return best!.way
+}
+
+/** A group's end of the trunk: where it joins (`j`), the lead into it for a frame alone joined on its side, its elbows. */
+type End = { j: Pt; lead?: Pt; legs: Pt[][]; dot: boolean; face: number }
+
+/**
+ * The lines for a way, in its flow's own terms: `a` along the flow (x for right and left, y for down and up), `c`
+ * across it; `s` is +1 when the flow runs to greater `a`.
+ */
+function draw(src: Rect[], dst: Rect[], way: Way, gap: number, fit = gap): { d: string; dot?: Pt; pts?: Pt[] }[] {
+  const along = way.dir === 'right' || way.dir === 'left'
+  const s = way.dir === 'right' || way.dir === 'down' ? 1 : -1
+  const pt = (a: number, c: number): Pt => along ? [a, c] : [c, a]
+  const box = (r: Rect) => {
+    const l = labelled(r, gap)
+    return along
+      ? { aLo: l.x, aHi: l.x + l.w, cLo: l.y, cHi: l.y + l.h, aMid: r.x + r.w / 2, cFace: r.y + Math.min(r.h / 2, SIDE_Y) }
+      : { aLo: l.y, aHi: l.y + l.h, cLo: l.x, cHi: l.x + l.w, aMid: r.y + Math.min(r.h / 2, SIDE_Y), cFace: r.x + r.w / 2 }
+  }
+  const sbox = src.map(box)
+  const tbox = dst.map(box)
+  const sFace = s > 0 ? Math.max(...sbox.map((b) => b.aHi)) : Math.min(...sbox.map((b) => b.aLo))
+  const tFace = s > 0 ? Math.min(...tbox.map((b) => b.aLo)) : Math.max(...tbox.map((b) => b.aHi))
+  const room = (tFace - sFace) * s
+  const bus = room > 0 ? Math.min(BUS, room / 4) : BUS
+  const centre = (bs: typeof sbox) => (Math.min(...bs.map((b) => b.cLo)) + Math.max(...bs.map((b) => b.cHi))) / 2
+
+  const end = (bs: typeof sbox, toward: number, other: typeof sbox): End => {
+    const faceOf = (b: (typeof bs)[number]) => toward > 0 ? b.aHi : b.aLo
+    const face = toward > 0 ? Math.max(...bs.map(faceOf)) : Math.min(...bs.map(faceOf))
+    const sorted = [...bs].sort((p, q) => p.cLo - q.cLo)
+    // Frames in a line across the flow each see the other group: a bracket at their faces. (Told with a label's room
+    // at 100% at most, as the way is chosen.)
+    const inLine = sorted.every((b, i) => i === 0 || b.cLo + (along ? gap - fit : 0) >= sorted[i - 1]!.cHi)
+    if (way.mode === 'facing' && bs.length === 1) return { j: pt(faceOf(bs[0]!), bs[0]!.cFace), legs: [], dot: false, face }
+    if (way.mode === 'facing' && inLine) {
+      const at = face + toward * bus
+      const cs = bs.map((b) => b.cFace)
+      const j = pt(at, (Math.min(...cs) + Math.max(...cs)) / 2)
+      return { j, legs: bs.map((b) => [j, pt(at, b.cFace), pt(faceOf(b), b.cFace)]), dot: true, face }
     }
+    // A bracket on a side: above them across a flow to the side (where their labels are), else the side facing the other group.
+    const side = way.mode === 'side-' ? -1 : way.mode === 'side+' ? 1 : along ? -1 : centre(other) >= centre(bs) ? 1 : -1
+    const stub = (b: (typeof bs)[number]) => side < 0 ? b.cLo : b.cHi
+    const at = side < 0 ? Math.min(...bs.map(stub)) - BUS : Math.max(...bs.map(stub)) + BUS
+    // Joined at the frame nearest the other group, the trunk running on from there.
+    const near = bs.reduce((m, b) => b.aMid * toward > m.aMid * toward ? b : m)
+    const j = pt(near.aMid, at)
+    if (bs.length === 1) return { j, lead: pt(near.aMid, stub(near)), legs: [], dot: false, face }
+    return { j, legs: bs.map((b) => [j, pt(b.aMid, at), pt(b.aMid, stub(b))]), dot: true, face }
+  }
+
+  const from = end(sbox, s, tbox)
+  const to = end(tbox, -s, sbox)
+  const A = (p: Pt) => along ? p[0] : p[1]
+  const C = (p: Pt) => along ? p[1] : p[0]
+  // The trunk runs straight to the gap between the groups, crosses it in an S, and runs straight on into the other.
+  let lo = s > 0 ? Math.max(A(from.j), from.face) : Math.min(A(from.j), from.face)
+  let hi = s > 0 ? Math.min(A(to.j), to.face) : Math.max(A(to.j), to.face)
+  if ((hi - lo) * s < 1) { lo = A(from.j); hi = A(to.j) }
+  const pen = new Pen()
+  pen.poly([...(from.lead ? [from.lead] : []), from.j, pt(lo, C(from.j))])
+  const k = (Math.abs(hi - lo) / 2 || 60) * s
+  if (Math.abs(C(from.j) - C(to.j)) < 0.5) pen.line(pt(hi, C(to.j)))
+  else pen.curve(pt(lo + k, C(from.j)), pt(hi - k, C(to.j)), pt(hi, C(to.j)))
+  pen.poly([pt(hi, C(to.j)), to.j, ...(to.lead ? [to.lead] : [])])
+
+  const out: { d: string; dot?: Pt; pts?: Pt[] }[] = [{ d: pen.d, pts: pen.pts }]
+  for (const e of [from, to]) {
+    if (e.dot) out.push({ d: `M${num(e.j[0])},${num(e.j[1])}`, dot: e.j })
+    for (const leg of e.legs) { const p = new Pen(); p.poly(leg); out.push({ d: p.d, pts: p.pts }) }
   }
   return out
+}
+
+const num = (v: number) => Math.round(v * 10) / 10
+const far = (p: Pt, q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1])
+
+/** A path's SVG, and points along it for telling what it crosses. */
+class Pen {
+  d = ''
+  pts: Pt[] = []
+  private go(cmd: string, ...ps: Pt[]) {
+    this.d += cmd + ps.map((p) => `${num(p[0])},${num(p[1])}`).join(' ')
+  }
+  /** Through points at right angles, its corners rounded; starts the path if it hasn't. */
+  poly(points: Pt[]) {
+    const ps = points.filter((p, i) => i === 0 || far(points[i - 1]!, p) >= 0.5)
+    if (!ps.length) return
+    if (!this.pts.length) { this.go('M', ps[0]!); this.pts.push(ps[0]!) }
+    for (let i = 1; i < ps.length; i++) {
+      const [p, q, n] = [ps[i - 1]!, ps[i]!, ps[i + 1]]
+      const turns = n && Math.abs((q[0] - p[0]) * (n[1] - q[1]) - (q[1] - p[1]) * (n[0] - q[0])) > 0.5
+      if (!turns) { this.line(q); continue }
+      const r = Math.min(ROUND, far(p, q) / (i > 1 ? 2 : 1), far(q, n!) / (i + 1 < ps.length - 1 ? 2 : 1))
+      const toward = (a: Pt, b: Pt, t: number): Pt => { const l = far(a, b); return [a[0] + (b[0] - a[0]) * t / l, a[1] + (b[1] - a[1]) * t / l] }
+      this.line(toward(q, p, r))
+      const e = toward(q, n!, r)
+      this.go('Q', q, e)
+      this.sample((t) => bez([this.pts.at(-1)!, q, e], t))
+    }
+  }
+  line(p: Pt) { this.go('L', p); this.pts.push(p) }
+  curve(c1: Pt, c2: Pt, p: Pt) {
+    const from = this.pts.at(-1)!
+    this.go('C', c1, c2, p)
+    this.sample((t) => bez([from, c1, c2, p], t), 16)
+  }
+  private sample(at: (t: number) => Pt, n = 6) { for (let i = 1; i <= n; i++) this.pts.push(at(i / n)) }
+}
+
+/** A point along a Bézier curve, by de Casteljau. */
+function bez(ps: Pt[], t: number): Pt {
+  let cur = ps
+  while (cur.length > 1) cur = cur.slice(1).map((p, i) => [cur[i]![0] + (p[0] - cur[i]![0]) * t, cur[i]![1] + (p[1] - cur[i]![1]) * t])
+  return cur[0]!
+}
+
+/** How many of `rects` a line through `pts` passes into (grazing an edge doesn't count). */
+function crossings(pts: Pt[], rects: Rect[]) {
+  return rects.filter((r) => pts.some((p, i) => i > 0 && cuts(pts[i - 1]!, p, r))).length
+}
+
+function cuts(p: Pt, q: Pt, r: Rect) {
+  const [x0, x1, y0, y1] = [r.x + 1, r.x + r.w - 1, r.y + 1, r.y + r.h - 1]
+  if (x0 >= x1 || y0 >= y1) return false
+  const dx = q[0] - p[0], dy = q[1] - p[1]
+  let t0 = 0, t1 = 1
+  for (const [den, n] of [[-dx, p[0] - x0], [dx, x1 - p[0]], [-dy, p[1] - y0], [dy, y1 - p[1]]] as const) {
+    if (den === 0) { if (n < 0) return false; continue }
+    const t = n / den
+    if (den < 0) t0 = Math.max(t0, t)
+    else t1 = Math.min(t1, t)
+    if (t0 > t1) return false
+  }
+  return true
 }
 
 // ── Edits ──────────────────────────────────────────────────────────────────────────────────────────────────────────

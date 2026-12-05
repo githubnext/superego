@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|work-folds|storage]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|work-folds|storage]` (look, unless given), each a script of
 # that name here:
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' Appearance, Workspace, Notifications, a machine's Models & Providers, a search and Shortcuts (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -118,6 +118,9 @@
 #   wide table) at 40% and 25%, read in full in the drawer (a wide pane; words of it picked and commented on) and over
 #   the board (a narrow one); a pen stroke at 100% and 400%, checked thin; "Generate more…" on Pages and on Images with
 #   no key; the tools with their keys; a picture dragged over the board (its drop zone) and dropped; Send's box for a note to go with the marks (canvas.mjs).
+# - `canvas-lines`: the lines between what was made from what: two pages, two made from both and one from the second,
+#   in rows, moved beside what they're made from, dragged up, and dragged left of and above them; checked that no line
+#   passes through a frame (canvas-lines.mjs).
 # - `work-folds`: a thread's task group, its fold's chevron after its title on its line (nothing in the gutter), at a
 #   normal width and a narrow one, closed and opened; folded by a click and by Enter and Space (work-folds.mjs).
 # - `storage`: Settings → Remote & Access → Storage: what the data folder holds, a worktree with uncommitted changes'
@@ -134,7 +137,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|work-folds|storage]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|mcp|web|terminal|toolbar|titlebar|titlebar-fit|pins|folds|states|cards|dialogs|machines|lead|picker|keptpage|themes|theme-ui|mac-look|claude-agent|setup|extensions|phone-look|header|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|work-folds|storage]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -219,10 +222,14 @@ if [ "$2" = github ] || [ "$2" = mat ] || [ "$2" = paneheader-fit ]; then
     case "$d" in (/bin|/usr/bin|/sbin|/usr/sbin) printf '%s:' "$d" ;; (*) [ -e "$d/gh" ] || printf '%s:' "$d" ;; esac
   done)"
 fi
-# `canvas`: its scene's turns.
+# `canvas`, `canvas-lines`: their scenes' turns.
 if [ "$2" = canvas ]; then
   node test/showcase/canvas-setup.mjs "$SUPEREGO_HOME/canvas-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/canvas-turns.jsonl"
+fi
+if [ "$2" = canvas-lines ]; then
+  node test/showcase/canvas-lines-setup.mjs "$SUPEREGO_HOME/canvas-lines-turns.jsonl"
+  export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/canvas-lines-turns.jsonl"
 fi
 # `schedules`: its scene's turns.
 if [ "$2" = schedules ]; then
