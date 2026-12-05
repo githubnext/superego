@@ -19,7 +19,7 @@ export function ConnectedClients({ target }: { target: string; section: SectionI
   if (!list) return <p className="settings__note">{error ? `Couldn't list them: ${error.message}` : 'Loading…'}</p>
   if (!list.length) return <p className="settings__note">Nobody.</p>
   return (
-    <div className="clients">
+    <div className="clients settings-card">
       {list.map((c) => (
         <div key={c.id} className="profile-row">
           <div className="setting__label">

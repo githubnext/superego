@@ -41,12 +41,14 @@ export function ClaudeSection({ target, section }: SettingsComponentProps) {
       {!found.installed
         ? <p className="settings__note">Claude Code isn't installed here: see code.claude.com.</p>
         : <>
-          <div className="setting">
-            <div className="setting__label">
-              <div>Claude Code{found.version ? ` ${found.version}` : ''}</div>
-              <div className="claude-agent-settings__path">{found.path}</div>
+          <div className="settings-card">
+            <div className="setting">
+              <div className="setting__label">
+                <div>Claude Code{found.version ? ` ${found.version}` : ''}</div>
+                <div className="claude-agent-settings__path superego-selectable">{found.path}</div>
+              </div>
+              <div className={`setting__control ${found.loggedIn ? '' : 'claude-agent-settings__out'}`}>{signedIn(found)}</div>
             </div>
-            <div className={`setting__control ${found.loggedIn ? '' : 'claude-agent-settings__out'}`}>{signedIn(found)}</div>
           </div>
           {!found.loggedIn && <p className="settings__note">Run <code>claude</code> and <code>/login</code> in a terminal.</p>}
         </>}

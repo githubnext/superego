@@ -90,7 +90,7 @@ export function WebAccess({ target, section }: { target: string; section: Sectio
         </div>
       )}
       {devices.length > 0 && (
-        <div className="web-devices">
+        <div className="web-devices settings-card">
           {devices.map((device) => <DeviceRow key={device.id} device={device} run={run} />)}
         </div>
       )}

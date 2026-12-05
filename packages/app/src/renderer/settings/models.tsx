@@ -47,7 +47,7 @@ export function ModelFavourites({ target, section }: { target: string; section: 
 
   return (
     <div className="favourites">
-      {favourites.map((favourite, i) => (
+      {favourites.length > 0 && <div className="settings-card">{favourites.map((favourite, i) => (
         <div key={favourite.value} className={`favourite ${favourite.unavailable ? 'is-unavailable' : ''} ${dragging === i ? 'is-dragging' : ''} ${over === i && dragging !== i ? 'is-over' : ''}`}
           draggable onDragStart={(e) => { setDragging(i); e.dataTransfer.effectAllowed = 'move' }}
           onDragOver={(e) => { if (dragging === undefined) return; e.preventDefault(); setOver(i) }}
@@ -67,7 +67,7 @@ export function ModelFavourites({ target, section }: { target: string; section: 
           </div>
           <IconButton label={`Unstar ${favourite.label}`} onClick={() => save(favourites.filter((f) => f.value !== favourite.value))}><XIcon /></IconButton>
         </div>
-      ))}
+      ))}</div>}
       <div className="favourites__add">
         <ModelPicker label="Add a favourite" catalog={catalog && { ...catalog, favourites }} value={null}
           placeholder={catalog ? 'Add a favourite…' : unlisted ? 'Unavailable' : 'Loading…'}

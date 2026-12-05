@@ -225,7 +225,7 @@ export function Machines({ machines, onOpen }: { machines: MachineEntry[]; onOpe
         {web ? <>The machines {serving} reaches. Add, remove and update them in the desktop app there, or with <code>{appConfig.id} machines</code>.</>
           : <>Each machine runs its own {appConfig.name}, with its own threads, models and credentials.</>}
       </p>
-      {machines.map((m) => <MachineRow key={m.id} m={m} web={web} onOpen={onOpen} />)}
+      {machines.length > 0 && <div className="settings-card">{machines.map((m) => <MachineRow key={m.id} m={m} web={web} onOpen={onOpen} />)}</div>}
       {web ? null : adding ? (
         <form className="machine-add" onSubmit={(e) => {
           e.preventDefault()

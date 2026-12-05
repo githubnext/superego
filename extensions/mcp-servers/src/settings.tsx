@@ -36,13 +36,13 @@ export function ServersSection({ target, section }: SettingsComponentProps) {
   return (
     <div className="mcp-servers">
       {data.servers.length > 0 && <div className="mcp-servers__head" aria-hidden>Without a profile</div>}
-      {data.servers.map((server) => row(server, true))}
+      {data.servers.length > 0 && <div className="settings-card">{data.servers.map((server) => row(server, true))}</div>}
       <div className="mcp-servers__add"><Button onClick={() => setEditing('new')}>Add server…</Button></div>
       {error && <p className="setting__error superego-selectable">{error}</p>}
       {data.profiles.length > 0 && (
         <>
           <h3 className="mcp-servers__group">From profiles</h3>
-          {data.profiles.map((server) => row(server, false))}
+          <div className="settings-card">{data.profiles.map((server) => row(server, false))}</div>
         </>
       )}
       {editing && (

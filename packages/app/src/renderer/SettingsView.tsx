@@ -4,7 +4,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { Json, SectionInfo, SettingInfo, SettingsSnapshot } from '@superego/protocol'
-import { BaseUI, CaretRightIcon, Dialog, Glyph, MagnifyingGlassIcon, Select, XIcon } from '@superego/ui'
+import {
+  BaseUI, BellIcon, CaretRightIcon, Dialog, Glyph, GlobeIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyboardIcon, LayoutIcon, MagnifyingGlassIcon,
+  machineStyle, PaletteIcon, PuzzlePieceIcon, Select, SparkleIcon, TerminalWindowIcon, XIcon,
+} from '@superego/ui'
 import { APP } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { THEME } from '../shared/themes.ts'
@@ -22,6 +25,17 @@ import {
 } from './settings/tabs.ts'
 import { useSettingsDialog, useSettingsTarget } from './state.tsx'
 import { ThemeTools } from './themes.tsx'
+
+/** Each page's icon, down the side. */
+const ICONS: Record<string, typeof BellIcon> = {
+  appearance: PaletteIcon, workspace: LayoutIcon, notifications: BellIcon, hotkeys: KeyboardIcon, general: TerminalWindowIcon,
+  models: SparkleIcon, agents: IdentificationBadgeIcon, extensions: PuzzlePieceIcon, remote: GlobeIcon, machines: HardDrivesIcon,
+}
+/** A page's name down the side, after its icon. */
+const NavLabel = ({ icon, title }: { icon: string; title: string }) => {
+  const Icon = ICONS[icon]!
+  return <><Icon size={15} aria-hidden className="settings__nav-icon" /><span className="settings__nav-title">{title}</span></>
+}
 
 /** A section that has something to show: a setting not hidden, or a component of its own. */
 const shows = (section: SectionInfo) => Boolean(section.ui) || section.settings.some((s) => !s.hidden)
@@ -129,9 +143,9 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
 
   if (!pane) {
     const open = (to: string) => { had.current.scrolled = undefined; setTarget(to); setPaged(true) }
-    const row = (to: string, label: ReactNode) => (
+    const row = (to: string, icon: string, title: string) => (
       <button key={to} type="button" className="settings__row" onClick={() => open(to)}>
-        <span className="settings__row-label">{label}</span><CaretRightIcon size={14} weight="bold" aria-hidden />
+        <span className="settings__row-label"><NavLabel icon={icon} title={title} /></span><CaretRightIcon size={14} weight="bold" aria-hidden />
       </button>
     )
     return (
@@ -148,14 +162,14 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
                 {searching ? <div className="settings__content">{moved}</div> : <>
                   <div className="settings__cluster">
                     <div className="settings__group-title">This app</div>
-                    <div className="settings__group">{APP_TABS.map((t) => row(appTarget(t.tab), t.title))}</div>
+                    <div className="settings__group">{APP_TABS.map((t) => row(appTarget(t.tab), t.tab, t.title))}</div>
                   </div>
                   <div className="settings__cluster">
                     <div className="settings__group-title">Machine</div>
                     <div className="settings__group">
                       {picker && <div className="settings__row settings__row--picker">{picker}</div>}
-                      {MACHINE_PAGES.map((p) => row(machineTarget(scoped.machine, p.page), p.title))}
-                      {row(MACHINES, 'Manage machines…')}
+                      {MACHINE_PAGES.map((p) => row(machineTarget(scoped.machine, p.page), p.page, p.title))}
+                      {row(MACHINES, 'machines', 'Manage machines…')}
                     </div>
                   </div>
                 </>}
@@ -178,12 +192,12 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
               {searchField}
               <BaseUI.Tabs.List className="settings__nav" render={<nav />}>
                 <div className="settings__group-title" role="presentation">This app</div>
-                {APP_TABS.map((t) => <BaseUI.Tabs.Tab key={t.tab} value={appTarget(t.tab)}>{t.title}</BaseUI.Tabs.Tab>)}
+                {APP_TABS.map((t) => <BaseUI.Tabs.Tab key={t.tab} value={appTarget(t.tab)}><NavLabel icon={t.tab} title={t.title} /></BaseUI.Tabs.Tab>)}
                 <div className="settings__group-title" role="presentation">Machine</div>
                 {/* Its own keys: the arrows choose a machine there, not a page. */}
                 {picker && <div className="settings__picker" onKeyDown={(e) => e.stopPropagation()}>{picker}</div>}
-                {MACHINE_PAGES.map((p) => <BaseUI.Tabs.Tab key={p.page} value={machineTarget(scoped.machine, p.page)}>{p.title}</BaseUI.Tabs.Tab>)}
-                <BaseUI.Tabs.Tab value={MACHINES} className="settings__manage">Manage machines…</BaseUI.Tabs.Tab>
+                {MACHINE_PAGES.map((p) => <BaseUI.Tabs.Tab key={p.page} value={machineTarget(scoped.machine, p.page)}><NavLabel icon={p.page} title={p.title} /></BaseUI.Tabs.Tab>)}
+                <BaseUI.Tabs.Tab value={MACHINES} className="settings__manage"><NavLabel icon="machines" title="Manage machines…" /></BaseUI.Tabs.Tab>
               </BaseUI.Tabs.List>
             </div>
             <BaseUI.Tabs.Panel key={target} value={target} className="settings__content">{moved}</BaseUI.Tabs.Panel>
@@ -210,7 +224,8 @@ const SearchField = memo(function SearchField({ ref, query, onQuery }: { ref: Re
       <input ref={ref} type="search" className="superego-field settings__search-field" placeholder="Search" aria-label={`Search settings (${mod})`}
         value={query} spellCheck={false} autoComplete="off" onChange={(e) => onQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); onQuery('') } }} />
-      {query && <button type="button" className="settings__search-clear" aria-label="Clear search" onClick={() => { onQuery(''); ref.current?.focus() }}><XIcon size={11} weight="bold" aria-hidden /></button>}
+      {query ? <button type="button" className="settings__search-clear" aria-label="Clear search" onClick={() => { onQuery(''); ref.current?.focus() }}><XIcon size={11} weight="bold" aria-hidden /></button>
+        : <kbd className="settings__search-key" aria-hidden>{mod}</kbd>}
     </div>
   )
 })
@@ -221,11 +236,17 @@ function MachinePicker({ machines, all, value, onPick }: { machines: MachineEntr
   const options = [...machines.map((m) => ({ value: m.id, label: m.label })), ...(all ? [{ value: ALL, label: 'All machines' }] : [])]
   return (
     <span className="settings__machine">
-      {/* Its state, when it's other than connected. */}
-      {picked && picked.state !== 'connected' && <Glyph shape={machineGlyph(picked.state)} />}
+      <span className="settings__machine-mark" aria-hidden>{picked ? <MachineMark machine={picked} /> : <HardDrivesIcon size={13} />}</span>
       <Select aria-label="Machine" options={options} value={value} onChange={(id) => { if (id) onPick(id) }} />
     </span>
   )
+}
+
+/** A machine as its colour's dot, or its state's glyph when it's other than connected. */
+function MachineMark({ machine }: { machine: MachineEntry }) {
+  return machine.state === 'connected'
+    ? <span className="settings__machine-dot" style={machineStyle(machine.colour)} />
+    : <span className="settings__machine-state" style={machineStyle(machine.colour)}><Glyph shape={machineGlyph(machine.state)} /></span>
 }
 
 /** A page's head: what it is and, for a machine's, where. */
@@ -264,7 +285,7 @@ function MachinePageView({ machine, page, title }: { machine: MachineEntry; page
   const sections = snapshot?.sections.filter((s) => sectionPage(s) === page && shows(s))
   return (
     <>
-      <PageHeader title={title} subtitle={<>{stale && <Glyph shape={machineGlyph(machine.state)} />}On {machine.label}</>} />
+      <PageHeader title={title} subtitle={<><MachineMark machine={machine} />On {machine.label}</>} />
       {!sections ? <p className="settings__note">{stale ? `${machine.label} is ${machine.state}. Its settings live on it, so they show once it is back.` : 'Loading…'}</p> : <>
         {stale && <p className="settings__note settings__stale" role="status">{machine.label} is {machine.state}: its settings as they were, to change once it’s back.</p>}
         {sections.length === 0 && <p className="settings__note">Nothing here on {machine.label}.</p>}

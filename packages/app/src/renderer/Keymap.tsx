@@ -43,22 +43,24 @@ export function Keymap({ setting, value, apply }: { setting: SettingInfo; value:
       {[...groups].map(([group, list]) => (
         <div key={group} className="keymap__group">
           <h3>{group}</h3>
-          {list.map((action) => {
-            const keys = bound.get(action.id)
-            const others = keys ? (clashes.get(keys) ?? []).filter((id) => id !== action.id) : []
-            return (
-              <div key={action.id} className="keymap__row" data-action={action.id}>
-                <div className="keymap__label">
-                  <span>{action.title}</span>
-                  {others.length > 0 && <span className="keymap__clash">Also {others.map((id) => titles.get(id) ?? id).join(', ')}</span>}
+          <div className="settings-card">
+            {list.map((action) => {
+              const keys = bound.get(action.id)
+              const others = keys ? (clashes.get(keys) ?? []).filter((id) => id !== action.id) : []
+              return (
+                <div key={action.id} className="keymap__row" data-action={action.id}>
+                  <div className="keymap__label">
+                    <span>{action.title}</span>
+                    {others.length > 0 && <span className="keymap__clash">Also {others.map((id) => titles.get(id) ?? id).join(', ')}</span>}
+                  </div>
+                  <Recorder keys={keys} clash={others.length > 0} onChange={(next) => change(action, next)} />
+                  {action.id in keymap
+                    ? <IconButton className="keymap__reset" label={own.get(action.id) ? `Back to ${keyLabel(own.get(action.id)!)}` : 'Back to none'} onClick={() => change(action, undefined)}>↺</IconButton>
+                    : <span className="keymap__reset" />}
                 </div>
-                <Recorder keys={keys} clash={others.length > 0} onChange={(next) => change(action, next)} />
-                {action.id in keymap
-                  ? <IconButton className="keymap__reset" label={own.get(action.id) ? `Back to ${keyLabel(own.get(action.id)!)}` : 'Back to none'} onClick={() => change(action, undefined)}>↺</IconButton>
-                  : <span className="keymap__reset" />}
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
         </div>
       ))}
     </div>

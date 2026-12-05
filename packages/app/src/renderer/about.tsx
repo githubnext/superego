@@ -32,23 +32,25 @@ export function About({ section }: { target: string; section: SectionInfo }) {
   }[state.phase]
 
   return (
-    <div className="setting">
-      <div className="setting__label">
-        <div>{name} {state.version}</div>
-        {note && <div className="settings__note">{note}</div>}
-        {state.phase === 'translocated' && <div className="setting__error">Move {name} to Applications to receive updates. It's running from a temporary folder, like Downloads.</div>}
-        {state.error && <div className="setting__error">{state.error}</div>}
-        {error && <div className="setting__error">{error}</div>}
-      </div>
-      {state.phase !== 'off' && (
-        <div className="setting__control">
-          {state.phase === 'translocated'
-            ? <Button variant="primary" onClick={() => run('app.move')}>Move to Applications</Button>
-            : state.phase === 'ready' || state.phase === 'installing'
-              ? <Button variant="primary" disabled={state.phase === 'installing'} onClick={() => run('app.update.install')}>Restart</Button>
-              : <Button disabled={state.phase === 'checking' || state.phase === 'downloading'} onClick={() => run('app.update.check')}>Check for Updates</Button>}
+    <div className="settings-card">
+      <div className="setting">
+        <div className="setting__label">
+          <div>{name} {state.version}</div>
+          {note && <div className="settings__note">{note}</div>}
+          {state.phase === 'translocated' && <div className="setting__error">Move {name} to Applications to receive updates. It's running from a temporary folder, like Downloads.</div>}
+          {state.error && <div className="setting__error">{state.error}</div>}
+          {error && <div className="setting__error">{error}</div>}
         </div>
-      )}
+        {state.phase !== 'off' && (
+          <div className="setting__control">
+            {state.phase === 'translocated'
+              ? <Button variant="primary" onClick={() => run('app.move')}>Move to Applications</Button>
+              : state.phase === 'ready' || state.phase === 'installing'
+                ? <Button variant="primary" disabled={state.phase === 'installing'} onClick={() => run('app.update.install')}>Restart</Button>
+                : <Button disabled={state.phase === 'checking' || state.phase === 'downloading'} onClick={() => run('app.update.check')}>Check for Updates</Button>}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

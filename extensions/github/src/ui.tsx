@@ -479,19 +479,23 @@ function GhSection({ target, section }: SettingsComponentProps) {
     dispatch(REFRESH, {}, { machine: target }).catch((error: Error) => { console.error('github: checking gh failed:', error); setFailed(error.message) }).finally(() => setChecking(false))
   }
   return (
-    <div className="github-settings superego-selectable">
-      {!status ? <p className="github-settings__line">Looking for gh…</p>
-        : !status.installed ? <p className="github-settings__line is-problem">gh isn't installed here: install it (<a href="https://cli.github.com" target="_blank" rel="noreferrer">cli.github.com</a>), then run <code>gh auth login</code>.</p>
-        : status.hosts.length === 0 ? <p className="github-settings__line is-problem">gh {status.version} isn't signed in: run <code>gh auth login</code>.</p>
-        : status.hosts.map((h) => (
-          <p key={h.host} className={`github-settings__line${h.ok ? '' : ' is-problem'}`}>
-            {h.ok ? <>Signed in as <b>{h.login}</b> on {h.host}</> : <>Not signed in on {h.host}{h.error ? `: ${h.error}` : ''}: run <code>gh auth login --hostname {h.host}</code></>}
-            {status.version && h === status.hosts[0] && <span className="github-settings__version"> · gh {status.version}</span>}
-          </p>
-        ))}
-      {status?.troubles?.map((t) => <p key={t} className="github-settings__line is-problem">{t}</p>)}
-      {failed && <p className="github-settings__line is-problem">{failed}</p>}
-      <Button onClick={check} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</Button>
+    <div className="github-settings settings-card">
+      <div className="setting">
+        <div className="setting__label superego-selectable">
+          {!status ? <p className="github-settings__line">Looking for gh…</p>
+            : !status.installed ? <p className="github-settings__line is-problem">gh isn't installed here: install it (<a href="https://cli.github.com" target="_blank" rel="noreferrer">cli.github.com</a>), then run <code>gh auth login</code>.</p>
+            : status.hosts.length === 0 ? <p className="github-settings__line is-problem">gh {status.version} isn't signed in: run <code>gh auth login</code>.</p>
+            : status.hosts.map((h) => (
+              <p key={h.host} className={`github-settings__line${h.ok ? '' : ' is-problem'}`}>
+                {h.ok ? <>Signed in as <b>{h.login}</b> on {h.host}</> : <>Not signed in on {h.host}{h.error ? `: ${h.error}` : ''}: run <code>gh auth login --hostname {h.host}</code></>}
+                {status.version && h === status.hosts[0] && <span className="github-settings__version"> · gh {status.version}</span>}
+              </p>
+            ))}
+          {status?.troubles?.map((t) => <p key={t} className="github-settings__line is-problem">{t}</p>)}
+          {failed && <p className="github-settings__line is-problem">{failed}</p>}
+        </div>
+        <div className="setting__control"><Button onClick={check} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</Button></div>
+      </div>
     </div>
   )
 }

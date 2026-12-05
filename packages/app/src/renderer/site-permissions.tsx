@@ -37,22 +37,26 @@ export function SitePermissions({ section }: { target: string; section: SectionI
       {problem && <p className="setting__error">{problem}</p>}
       {error && <p className="setting__error">{error}</p>}
       {!rows.length && <p className="settings__note">Sites you allow or block in a Browser pane, and those you always let the agent use, show here.</p>}
-      {rows.map((row) => {
-        const answers = row.agent ? undefined : sites[row.key]!
-        const allowed = row.agent ? `Agent use${row.agent.label ? `, in ${row.agent.label}'s threads` : ''}` : named(answers!, 'granted')
-        const blocked = answers ? named(answers, 'denied') : ''
-        return (
-          <div className="setting site-permission" key={row.key}>
-            <div className="setting__label">
-              <div title={row.title}>{row.name}</div>
-              <div className="settings__note">{[allowed && `Allowed: ${allowed}`, blocked && `Blocked: ${blocked}`].filter(Boolean).join(' · ')}</div>
-            </div>
-            <div className="setting__control">
-              <Button onClick={() => row.agent ? run(`the agent's use of ${row.name}`, 'app.sites.forgetAgent', { machine: row.agent.machine, site: row.agent.site }) : run(row.key, 'app.sites.forget', { origin: row.key })}>Remove</Button>
-            </div>
-          </div>
-        )
-      })}
+      {rows.length > 0 && (
+        <div className="settings-card">
+          {rows.map((row) => {
+            const answers = row.agent ? undefined : sites[row.key]!
+            const allowed = row.agent ? `Agent use${row.agent.label ? `, in ${row.agent.label}'s threads` : ''}` : named(answers!, 'granted')
+            const blocked = answers ? named(answers, 'denied') : ''
+            return (
+              <div className="setting site-permission" key={row.key}>
+                <div className="setting__label">
+                  <div title={row.title}>{row.name}</div>
+                  <div className="settings__note">{[allowed && `Allowed: ${allowed}`, blocked && `Blocked: ${blocked}`].filter(Boolean).join(' · ')}</div>
+                </div>
+                <div className="setting__control">
+                  <Button onClick={() => row.agent ? run(`the agent's use of ${row.name}`, 'app.sites.forgetAgent', { machine: row.agent.machine, site: row.agent.site }) : run(row.key, 'app.sites.forget', { origin: row.key })}>Remove</Button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
     </>
   )
 }

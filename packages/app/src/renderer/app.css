@@ -540,27 +540,39 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .settings__box, .settings__place { display: contents; }
 .settings__body { display: grid; height: 100%; }
 .settings__side { display: flex; flex-direction: column; min-height: 0; }
-.settings__nav { display: flex; gap: 2px; }
-.settings__nav button { font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 5px 8px; border-radius: var(--superego-radius); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings__nav { display: flex; gap: 1px; }
+.settings__nav button { display: flex; align-items: center; gap: 8px; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 6px; }
+.settings__nav-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings__nav-icon { flex: none; color: var(--superego-muted); }
 .settings__nav button:hover:not([data-active]) { background: var(--superego-hover); }
-.settings__nav button[data-active] { background: var(--superego-selected); }
+.settings__nav button[data-active] { background: var(--superego-selected); font-weight: 500; }
+.settings__nav button[data-active] .settings__nav-icon { color: var(--superego-text); }
 /* Searching, the page open is no longer what shows. */
-.settings.is-searching .settings__nav button[data-active]:not(:hover) { background: none; }
-.settings__group-title { padding: 0 8px; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-faint); }
-.settings__nav .settings__group-title { margin: 14px 0 3px; }
-.settings__nav .settings__group-title:first-child { margin-top: 4px; }
-/* The Machine group's machine: its state's glyph, then a menu of them. */
-.settings__machine { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.settings.is-searching .settings__nav button[data-active]:not(:hover) { background: none; font-weight: inherit; }
+/* A group's name, small and quiet over its pages. */
+.settings__group-title { padding: 0 8px; font-size: calc(10.5px * var(--superego-text-scale)); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); }
+.settings__nav .settings__group-title { margin: 18px 0 5px; }
+.settings__nav .settings__group-title:first-child { margin-top: 6px; }
+/* The Machine group's machine: a card of its own, its dot (or its state, away) inside the menu's left edge. */
+.settings__machine { position: relative; display: flex; align-items: center; min-width: 0; }
 .settings__machine .superego-select { flex: 1; min-width: 0; }
-.settings__picker { padding: 1px 0 4px; }
+.settings__machine-mark { display: grid; place-items: center; width: 14px; color: var(--superego-muted); pointer-events: none; }
+.settings__machine-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--superego-faint); }
+.settings__machine-dot[style] { background: currentColor; }
+.settings__machine-state { display: inline-flex; }
+.settings__picker { padding: 0 0 6px; }
+.settings__picker .settings__machine-mark { position: absolute; left: 10px; }
+.settings__picker .superego-select { min-height: 32px; padding: 5px 28px 5px 30px; border-radius: 8px; background-color: var(--superego-raised); box-shadow: var(--superego-card-edge); font-weight: 600; }
+.settings__picker .superego-select:hover { background-color: color-mix(in srgb, var(--superego-raised), var(--superego-text) 3%); }
 .settings__nav .settings__manage { margin-top: 6px; color: var(--superego-muted); }
-/* The search: a field with its glass inside, and ✕ to empty it. */
+/* The search: a field with its glass inside, and its key at its end, or ✕ to empty it. */
 .settings__search { position: relative; display: flex; align-items: center; }
 .settings__search-icon { position: absolute; left: 8px; color: var(--superego-faint); pointer-events: none; }
-.settings__search-field { width: 100%; padding-left: 26px; padding-right: 24px; }
+.settings__search-field { width: 100%; padding-left: 26px; padding-right: 44px; }
 .settings__search-field::-webkit-search-cancel-button { display: none; }
 .settings__search-clear { position: absolute; right: 5px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: var(--superego-fill); color: var(--superego-muted); }
 .settings__search-clear:hover { color: var(--superego-text); }
+.settings__search-key { position: absolute; right: 6px; padding: 0 5px; border: 1px solid var(--superego-line); border-radius: 4px; background: var(--superego-fill); font: calc(10.5px * var(--superego-text-scale))/16px var(--superego-mono); color: var(--superego-faint); pointer-events: none; }
 .settings__content { overflow: auto; outline: none; }
 /* A stop of its own for the keys (Base UI's tab panel), to scroll it by: ringed inside its edge, as a region is. */
 .settings__content:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: -2px; }
@@ -569,23 +581,42 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .settings--pane { flex: 1; min-height: 0; }
 /* As wide as the sidebar, and wide enough for its pages' names however narrow that is (collapsed). */
 .settings--pane .settings__body { grid-template-columns: minmax(196px, var(--superego-sidebar)) 1fr; }
-.settings--pane .settings__side { gap: 8px; padding: 7px 10px 18px 6px; overflow: auto; }
-.settings--pane .settings__search { margin-left: 2px; }
+.settings--pane .settings__side { gap: 10px; padding: 8px 10px 18px 8px; overflow: auto; }
+.settings--pane .settings__search-field { min-height: 28px; border-color: var(--superego-border); border-radius: 7px; box-shadow: none; }
 .settings--pane .settings__nav { flex-direction: column; }
-.settings--pane .settings__content { padding: 8px 40px 48px; }
+/* The page on a ground of its own, its cards standing off it (light); dark, the sheet's, where the cards are lighter. */
+.settings--pane .settings__content { padding: 8px 40px 56px; background: light-dark(var(--superego-surface), var(--superego-bg)); box-shadow: inset 1px 0 0 var(--superego-line); }
 .settings--pane .settings__box > * { max-width: 760px; }
 /* A page's head: its name, and whose settings these are. */
-.settings__page-head { margin: 18px 0 16px; }
-.settings__page-head h1 { margin: 0; font-size: calc(20px * var(--superego-text-scale)); font-weight: 600; letter-spacing: -.01em; }
-.settings__page-sub { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--superego-muted); font-size: calc(12.5px * var(--superego-text-scale)); }
+.settings__page-head { margin: 20px 0 4px; }
+.settings__page-head h1 { margin: 0; font-size: calc(19px * var(--superego-text-scale)); font-weight: 650; letter-spacing: -.015em; }
+.settings__page-sub { display: flex; align-items: center; gap: 7px; margin: 3px 0 0; color: var(--superego-muted); font-size: calc(12.5px * var(--superego-text-scale)); }
 .settings__note { color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); margin: 2px 0; }
 .settings-section h2 { font-size: calc(13px * var(--superego-text-scale)); font-weight: 600; margin: 24px 0 4px; }
-/* Wide, a section's settings on a card: rows a hairline apart, on what stands off the page. */
-.settings--pane .settings-card { margin-top: 6px; padding: 0 14px; border-radius: 10px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
-.settings--pane .settings-card :is(.setting, .theme-samples, .theme-tools__import) { border-bottom-color: var(--superego-line); }
-.settings--pane .settings-card > .setting:last-child, .settings--pane .settings-card > :last-child > :last-child { border-bottom: 0; }
-/* Shortcuts' list has its own groups: no card around them. */
+/* Wide, a section's title quiet over its card, its description under it; its settings (and its own rows) on cards:
+   rows a hairline apart, on what stands off the page. */
+.settings--pane .settings-section > h2 { margin: 24px 0 0; font-size: calc(11px * var(--superego-text-scale)); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--superego-faint); }
+.settings--pane .settings-section > .settings__note { margin: 3px 0 0; }
+.settings--pane .settings-card, .settings--pane .settings-section .extensions__group > ul { margin-top: 8px; padding: 0 15px; border-radius: 10px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
+.settings--pane .settings-card:empty { display: none; }
+/* A page's first card with no title over it stands off the page's head. */
+.settings--pane .settings__page-head + .settings-section > .settings-card:first-child { margin-top: 18px; }
+.settings--pane :is(.settings-card, .theme-tools) > * + * { border-top: 1px solid var(--superego-line); }
+.settings--pane .settings-card :is(.setting, .provider, .profile-row, .favourite, .machine-row, .web-device, .mcp-server, .keymap__row, .theme-samples, .theme-tools__import) { border-bottom: 0; }
+.settings--pane .settings-card :is(.setting, .provider, .profile-row, .machine-row, .web-device, .mcp-server, .theme-samples, .theme-tools__import) { padding-block: 11px; }
+.settings--pane .settings-card .provider.is-compact { padding-block: 7px; }
+.settings--pane .settings-card :is(.favourite, .keymap__row) { padding-block: 6px; }
+.settings--pane .setting__label > :first-child { font-weight: 500; }
+.settings--pane .setting__label > .settings__note { margin: 2px 0 0; }
+/* Within a section, its own groups' names (Shortcuts', Extensions', MCP servers') as quiet as a section's. */
+.settings--pane :is(.keymap__group h3, .settings-section .extensions h3, .mcp-servers__group, .providers__heading) { margin: 18px 0 0; font-size: calc(10.5px * var(--superego-text-scale)); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); }
+/* Shortcuts' list has its own groups, a card each: no card around them. */
 .settings--pane .settings-card:has(> .keymap) { padding: 0; background: none; box-shadow: none; }
+.settings--pane .keymap { padding: 8px 0 0; }
+.settings--pane .settings-section .extensions { gap: 0; margin-top: 0; }
+.settings--pane .settings-section .extensions__row { padding-block: 10px; border-top: 0; }
+.settings--pane .settings-section .extensions__row + .extensions__row { border-top: 1px solid var(--superego-line); }
+.settings--pane .settings-section .extensions__row:last-child { border-bottom: 0; }
 /* A search's finds: each page's, under its name, which goes there; nothing found, a word saying so. */
 .settings__found-where { display: inline-flex; align-items: center; gap: 4px; margin: 22px 0 0; padding: 2px 0; border: 0; background: none; font: inherit; font-size: var(--superego-text-xs); font-weight: 600; color: var(--superego-faint); }
 .settings__found-where:hover { color: var(--superego-text); }
@@ -596,6 +627,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* A machine gone away: its settings as they were, greyed and out of reach (inert), under a word on why. */
 .settings-section.is-stale { opacity: 0.5; }
 .settings__stale { margin: 12px 0 0; padding: 6px 10px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); }
+.settings--pane .settings__stale { padding: 8px 12px; border: 0; border-radius: 8px; background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
 .setting, .provider, .profile-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--superego-border); }
 .provider.is-focused { box-shadow: inset 2px 0 0 var(--superego-accent); padding-left: 10px; }
 .setting__label { min-width: 0; }
@@ -651,7 +683,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .provider.is-compact .settings__note { display: inline; margin-left: 8px; }
 .provider.is-compact .setting__label > div:first-child { display: inline; }
 .provider.is-compact .superego-button { min-height: 24px; padding-block: 0; }
-.providers__find { display: flex; gap: 8px; align-items: center; margin: 18px 0 4px; }
+.providers__find { display: flex; gap: 8px; align-items: center; margin: 14px 0 4px; }
 .providers__find .superego-field { flex: 1; }
 .providers__heading { font-size: var(--superego-text-xs); font-weight: 500; color: var(--superego-muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
 .provider-form { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: baseline; margin: 8px 0 12px; padding: 12px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); background: var(--superego-surface); }
@@ -914,10 +946,12 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 
 .web-access { display: grid; gap: var(--superego-space-2); padding: var(--superego-space-2) 0; }
 .web-access p { margin: 0; }
+.web-access:empty { display: none; }
 .web-access__row { display: flex; align-items: center; gap: var(--superego-space-2); }
 .web-access__url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--superego-muted); }
 .web-pair { display: flex; gap: var(--superego-space-4); align-items: center; padding: var(--superego-space-3); border: 1px solid var(--superego-border); border-radius: 10px; }
 /* Dark on light whatever the theme: what a camera reads best. */
+.settings--pane .web-pair { border: 0; background: var(--superego-raised); box-shadow: var(--superego-card-edge); }
 .web-pair__qr { flex: none; width: 148px; height: 148px; border-radius: 6px; overflow: hidden; background: white; }
 .web-pair__qr svg { display: block; width: 100%; height: 100%; }
 .web-pair__how { display: grid; gap: 6px; min-width: 0; }
@@ -1204,7 +1238,12 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .superego-dialog__header.has-back .superego-dialog__close { grid-area: 1 / 3; justify-self: end; }
   .settings__groups { display: flex; flex-direction: column; gap: 24px; padding: var(--superego-space-2) var(--superego-space-4) var(--superego-space-6); }
   .settings__cluster { display: flex; flex-direction: column; gap: 6px; }
-  .settings--list .settings__group-title { padding: 0 var(--superego-space-4); font-size: calc(13px * var(--superego-text-size)); font-weight: 400; color: var(--superego-muted); }
+  .settings--list .settings__group-title { padding: 0 var(--superego-space-4); font-size: calc(13px * var(--superego-text-size)); font-weight: 400; letter-spacing: normal; text-transform: none; color: var(--superego-muted); }
+  .settings--list .settings__search-key { display: none; }
+  .settings--list .settings__search-field { padding-right: 28px; }
+  .settings--list .settings__nav-icon { width: 20px; height: 20px; }
+  .settings__row--picker .settings__machine { gap: 8px; }
+  .settings__row--picker .settings__machine-mark { width: 20px; }
   .settings--list .settings__search-field { min-height: 36px; border: 0; border-radius: 10px; background: var(--phone-fill); box-shadow: none; font-size: calc(17px * var(--superego-text-size)); padding-left: 30px; }
   .settings--list .settings__search-icon { left: 10px; }
   .settings--list .settings__groups > .settings__content { padding: 0; }

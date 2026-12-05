@@ -155,15 +155,17 @@ export function ExtensionsSettings({ target }: { target: string; section: Sectio
   const line = now === 'custom' ? `${customLine(extensions)}. Pick ${PRESET_TITLES.core} or ${PRESET_TITLES.full} to start over.` : presetLine(now, extensions.rows)
   return (
     <>
-      <div className="setting extensions__start">
-        <div className="setting__label">
-          <div>Start from</div>
-          <div className="settings__note">{line}</div>
-          {error && <div className="setting__error">{error}</div>}
-        </div>
-        <div className="setting__control">
-          <SegmentedControl label="Start from" value={now} options={SEGMENTS.map((s) => ({ ...s, disabled: s.value === 'custom' && now !== 'custom' }))}
-            onChange={(preset) => { if (preset !== 'custom') run('Picking extensions', () => change.pick(preset)) }} />
+      <div className="settings-card">
+        <div className="setting extensions__start">
+          <div className="setting__label">
+            <div>Start from</div>
+            <div className="settings__note">{line}</div>
+            {error && <div className="setting__error">{error}</div>}
+          </div>
+          <div className="setting__control">
+            <SegmentedControl label="Start from" value={now} options={SEGMENTS.map((s) => ({ ...s, disabled: s.value === 'custom' && now !== 'custom' }))}
+              onChange={(preset) => { if (preset !== 'custom') run('Picking extensions', () => change.pick(preset)) }} />
+          </div>
         </div>
       </div>
       <ExtensionSwitches rows={extensions.rows} ids mark machine={target} onTurn={(row, on) => run(`Turning ${row.title} ${on ? 'on' : 'off'}`, () => change.turn(row, on))} />

@@ -96,13 +96,13 @@ export function Providers({ target, section }: { target: string; section: Sectio
   return (
     <div className="providers" ref={top}>
       {check && <div className="providers__setup"><Button onClick={() => openSetup(target)}>Set up models…</Button></div>}
-      {up.map((provider) => row(provider, false))}
+      {up.length > 0 && <div className="settings-card">{up.map((provider) => row(provider, false))}</div>}
       <div className="providers__find">
         <TextField type="search" placeholder="Search providers" aria-label="Search providers" value={query} onChange={(e) => setQuery(e.target.value)} />
         <Button onClick={() => setEditing(true)}>Add a provider…</Button>
       </div>
       {editing === true && <ProviderForm target={target} onDone={() => setEditing(undefined)} />}
-      {rest.map((provider) => row(provider, true))}
+      {rest.length > 0 && <div className="settings-card">{rest.map((provider) => row(provider, true))}</div>}
       {words.length > 0 && !rest.length && <p className="settings__note">No provider matches “{query.trim()}”.</p>}
     </div>
   )

@@ -29,7 +29,7 @@ export function Profiles({ target, section }: { target: string; section: Section
   }
   if (!profiles.length) return <p className="settings__note">None yet.</p>
   return (
-    <div className="profiles">
+    <div className="profiles settings-card">
       {profiles.map((profile) => {
         // A project's lives in <project>/.superego/profiles/<name>.
         const project = profile.scope === 'project' ? profile.dir.split('/').at(-4) : undefined

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings looks sharper: an icon by each page, its machine picked from a card with its colour, and every section (Providers, Extensions, Shortcuts and the rest) on cards on a ground of their own, under quiet titles.
 - Settings → a machine → Remote & Access → Storage: see what its database, worktrees, attachments and canvas images take, and free space: archived threads' files, worktrees they left behind, and compacting the database.
 - Agents link the panes they mention (the board, the canvas, Changes): click one to open it beside the thread.
 - Canvas: drop or paste images (PNG, JPEG, WebP, GIF) onto the board to add them as frames you can mark up, prompt from and send.

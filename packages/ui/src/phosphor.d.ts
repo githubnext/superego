@@ -40,6 +40,11 @@ declare module '@phosphor-icons/react/dist/csr/ArrowRight' { export const ArrowR
 declare module '@phosphor-icons/react/dist/csr/ArrowUp' { export const ArrowUpIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ArrowsLeftRight' { export const ArrowsLeftRightIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Bell' { export const BellIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/Palette' { export const PaletteIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/Layout' { export const LayoutIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/TerminalWindow' { export const TerminalWindowIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/PuzzlePiece' { export const PuzzlePieceIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/HardDrives' { export const HardDrivesIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Broom' { export const BroomIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Cards' { export const CardsIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/CaretDown' { export const CaretDownIcon: import('@phosphor-icons/react').Icon }
