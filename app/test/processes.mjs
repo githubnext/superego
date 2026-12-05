@@ -22,17 +22,17 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   const list = (id) => call('processes.list', { thread: id })
 
   step('a thread starting the tests, a watcher and a build, the folder’s dev server up')
-  const { id } = await call('thread.start', { cwd: project, title: 'Fix the import’s month totals' })
+  const { id } = await call('thread.start', { cwd: project, title: 'Fix the litter size' })
   // The folder's dev server, started from the window: shared by the threads there.
   await call('action.run', { id: 'processes.start', params: { folder: project, name: 'dev', command: 'npm run dev', ready: 'ready in', notify: 'failure' } })
   await until(`window.superego.call('local', 'processes.list', { thread: '${id}' }).then((list) => list.some((p) => p.name === 'dev' && p.state === 'running'))`, 'the dev server ready')
-  await call('thread.send', { thread: id, text: 'Run the tests in watch mode and a full build while I look at the import’s types.' })
+  await call('thread.send', { thread: id, text: 'Run the tests in watch mode and a full build while I look at the breeding types.' })
   // Its two turns, then the report waking it and its two more.
   await until(`window.superego.call('local', 'processes.list', { thread: '${id}' }).then((list) => list.some((p) => p.state === 'failed'))`, 'the build failed', 60_000)
-  const answered = `window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}')?.status).then((s) => s?.state === 'done' && /no entries in the month/.test(s.msg ?? ''))`
+  const answered = `window.superego.call('local', 'thread.list', {}).then((list) => list.find((t) => t.id === '${id}')?.status).then((s) => s?.state === 'done' && /cage whose size was never set/.test(s.msg ?? ''))`
   await until(answered, 'woken by the report, and answered', 60_000)
-  await until(`Boolean(${threadRow('Fix the import’s month totals')})`, 'the thread listed')
-  await run(`${threadRow('Fix the import’s month totals')}.click()`)
+  await until(`Boolean(${threadRow('Fix the litter size')})`, 'the thread listed')
+  await run(`${threadRow('Fix the litter size')}.click()`)
   await until(`document.querySelectorAll('.processes-report').length === 3 && !!document.querySelector('.processes-chip.is-failed')`, 'the reports and the chip')
   // A task's report is its result; a server's offers its Restart.
   const restarts = await run(`[...document.querySelectorAll('.transcript button')].filter((b) => b.textContent.trim() === 'Restart').length`)
@@ -121,8 +121,8 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   }
   await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, 'the bar')
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`Boolean(${threadRow('Fix the import’s month totals')})`, 'the thread in the drawer')
-  await p.run(`${threadRow('Fix the import’s month totals')}.click()`)
+  await p.until(`Boolean(${threadRow('Fix the litter size')})`, 'the thread in the drawer')
+  await p.run(`${threadRow('Fix the litter size')}.click()`)
   await p.until(`!document.querySelector('.app__drawer') && document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread')
   // Its reports in the transcript: folded lines, as on the desktop.
   await p.until(`document.querySelectorAll('.processes-report').length === 3 && !document.querySelector('.processes-report__fold[open]')`, 'the reports, folded')

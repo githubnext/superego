@@ -16,18 +16,18 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openApp, threadRow as row } from './harness.mjs'
 
-const URL = (n) => `https://github.com/acme/ledger/pull/${n}`
+const URL = (n) => `https://github.com/acme/hamster-farm/pull/${n}`
 /** The threads, oldest first, each with the pull request attached to it by hand (the last opens its own). */
 const THREADS = [
-  ['Commands in the phone drawer', 409, 'closed'],
-  ['Mermaid diagrams via Pele', 414, 'draft'],
-  ['UI playground', 417, 'merged'],
-  ['Phone composer on one line', 415, 'approved'],
-  ['Confirm and Prompt dialogs', 416, 'changes'],
-  ['Resume programs after a restart', 420, 'passing'],
-  ['Code blocks by language', 421, 'running'],
+  ['Pet a hamster on the phone', 409, 'closed'],
+  ['Breeding litters', 414, 'draft'],
+  ['Hamster sprite sheet', 417, 'merged'],
+  ['Shop on a phone', 415, 'approved'],
+  ['Sell a hamster', 416, 'changes'],
+  ['Offline earnings', 420, 'passing'],
+  ['Golden wheel', 421, 'running'],
 ]
-const MAIN = 'Mentions from extensions'
+const MAIN = 'Seed shop'
 /** Its prompt, by which showcase/github-setup.mjs's turns name it. */
 const OPENS = 'Open a PR for this.'
 
@@ -74,7 +74,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   // Its header's @ (Add to message): pointed at, then pressed, the pull request's mention in the thread's composer where
   // its caret was, the composer given the keyboard.
   const head = `document.querySelector('.github-pane').closest('[data-column]').querySelector('.panes__tab')`
-  await t.check(`${head}.querySelector('.panes__mention')?.getAttribute('aria-label') === 'Add acme/ledger#418 to message'`, "github: the pane's @ in its header")
+  await t.check(`${head}.querySelector('.panes__mention')?.getAttribute('aria-label') === 'Add acme/hamster-farm#418 to message'`, "github: the pane's @ in its header")
   await t.hover('.panes__mention')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
@@ -83,7 +83,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   await t.type('.thread .composer textarea, .composer textarea', 'Look at  please')
   await run(`document.querySelector('.composer textarea').setSelectionRange(8, 8)`)
   await run(`document.querySelector('.panes__mention').click()`)
-  await until(`document.querySelector('.composer textarea').value === 'Look at @pr:acme/ledger#418 please'`, 'the mention in the composer')
+  await until(`document.querySelector('.composer textarea').value === 'Look at @pr:acme/hamster-farm#418 please'`, 'the mention in the composer')
   await t.check(`document.activeElement === document.querySelector('.composer textarea')`, 'github: the composer has the keyboard')
   const composer = `({ getBoundingClientRect: () => { const c = document.querySelector('.composer').getBoundingClientRect(); const p = document.querySelector('.github-pane').closest('[data-column]').querySelector('.panes__tab').getBoundingClientRect(); return { x: c.left - 16, y: Math.min(c.top, p.top) - 8, width: p.right - c.left + 24, height: c.bottom - Math.min(c.top, p.top) + 24 } } })`
   for (const theme of ['light', 'dark']) {
@@ -187,12 +187,12 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   // it again), its number and gutter at its first line, the comment still under its line; a drag still selects whole
   // lines without their numbers. Shot, then turned off again.
   const wrapBox = `document.querySelector('.github-files__bar .diffs-wrap input')`
-  const mentionsDiff = `[...document.querySelectorAll('.github-files .diffs diffs-container')].find((d) => d.shadowRoot?.textContent.includes('never asked twice'))`
+  const shopDiff = `[...document.querySelectorAll('.github-files .diffs diffs-container')].find((d) => d.shadowRoot?.textContent.includes('never asked twice'))`
   await run(`${wrapBox}.click()`)
-  await until(`${mentionsDiff}?.shadowRoot.querySelector('pre')?.dataset.overflow === 'wrap' && ${highlighted}`, 'its lines wrapped', 30_000)
+  await until(`${shopDiff}?.shadowRoot.querySelector('pre')?.dataset.overflow === 'wrap' && ${highlighted}`, 'its lines wrapped', 30_000)
   await t.check(`${wrapBox}.checked`, 'github: Wrap lines checked')
   const wrapped = await run(`(() => {
-    const root = ${mentionsDiff}.shadowRoot
+    const root = ${shopDiff}.shadowRoot
     const line = [...root.querySelectorAll('[data-line]')].find((l) => l.textContent.includes('never asked twice'))
     const index = line.dataset.lineIndex
     const number = root.querySelector('[data-column-number][data-line-index="' + index + '"]')
@@ -210,7 +210,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   if (wrapped.right > wrapped.paneRight + 1) t.fail(`github: a wrapped line runs past the pane (${wrapped.right} > ${wrapped.paneRight})`)
   if (Math.abs(wrapped.numberHeight - wrapped.height) > 1 || !(Math.abs(wrapped.digitsTop) <= 2)) t.fail(`github: a wrapped line's number not at its first line: ${JSON.stringify(wrapped)}`)
   if (wrapped.noted !== '84' || Math.abs(wrapped.noteTop) > 1) t.fail(`github: the comment not under line 84 once wrapped: ${JSON.stringify(wrapped)}`)
-  await dragOver(mentionsDiff, 'a wrapped diff')
+  await dragOver(shopDiff, 'a wrapped diff')
   await run(`document.getSelection().removeAllRanges()`)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
@@ -218,7 +218,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
     await t.shot(`github-files-wrapped-${theme}`, files)
   }
   await run(`${wrapBox}.click()`)
-  await until(`${mentionsDiff}?.shadowRoot.querySelector('pre')?.dataset.overflow === 'scroll'`, 'its lines unwrapped')
+  await until(`${shopDiff}?.shadowRoot.querySelector('pre')?.dataset.overflow === 'scroll'`, 'its lines unwrapped')
   // Scrolled to its end: the lockfile, folded.
   await run(`document.querySelector('.github-files .diffs').scrollTop = 1e9`)
   await until(`${fileRow('pnpm-lock.yaml')}?.textContent.includes('Lockfile · Show diff')`, 'the lockfile folded')
@@ -228,9 +228,9 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   }
   // The huge file asked for: 12,000 lines, as plain text.
   await run(`document.querySelector('.github-files .diffs').scrollTop = 0`)
-  await until(`${fileRow('emoji-data.ts')}?.textContent.includes('Large diff · Show diff')`, 'the huge file folded')
-  await run(`${fileRow('emoji-data.ts')}.querySelector('.diffs-file__show').click()`)
-  await until(`${fileRow('emoji-data.ts')}?.hasAttribute('data-open') && [...document.querySelectorAll('.github-files .diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('emoji_3'))`, 'the huge file shown', 30_000)
+  await until(`${fileRow('sprites-data.mjs')}?.textContent.includes('Large diff · Show diff')`, 'the huge file folded')
+  await run(`${fileRow('sprites-data.mjs')}.querySelector('.diffs-file__show').click()`)
+  await until(`${fileRow('sprites-data.mjs')}?.hasAttribute('data-open') && [...document.querySelectorAll('.github-files .diffs diffs-container')].some((d) => d.shadowRoot?.textContent.includes('frame_3'))`, 'the huge file shown', 30_000)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`github-files-huge-${theme}`, files)
@@ -263,7 +263,7 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
 
   // A row pointed at, with its card: the sidebar and the card beside it.
   const card = `({ getBoundingClientRect: () => { const c = document.querySelector('.superego-hover-card').getBoundingClientRect(); return { x: 0, y: 0, width: c.right + 24, height: Math.max(c.bottom, document.querySelector('.threads')?.getBoundingClientRect().bottom ?? 0) + 24 } } })`
-  for (const title of ['Confirm and Prompt dialogs', MAIN]) {
+  for (const title of ['Sell a hamster', MAIN]) {
     await run(`document.querySelector('[data-shot]')?.removeAttribute('data-shot'); ${row(title)}.setAttribute('data-shot', '')`)
     await t.hover('[data-shot]')
     await until(`document.querySelector('.superego-hover-card .thread-card__title')?.textContent === ${JSON.stringify(title)} && Boolean(document.querySelector('.superego-hover-card .github-spelled'))`, `${title}'s card`)
@@ -278,11 +278,11 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
 
   // A pull request of 10,000 files and 100,000 lines: its Files listed as GitHub does (the first 3,000) and scrolled
   // through to the end, then its 20,000-line file shown and scrolled through; the window's long tasks counted all along.
-  const big = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Every icon, generated' })}).then((t) => t.id)`)
+  const big = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Every sprite frame, generated' })}).then((t) => t.id)`)
   await t.call('action.run', { id: 'github.attach', params: { thread: big, url: URL(430) } })
-  await until(`Boolean(${row('Every icon, generated')})`, 'its thread listed')
-  await run(`${row('Every icon, generated')}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Every icon, generated'`, 'its thread shown')
+  await until(`Boolean(${row('Every sprite frame, generated')})`, 'its thread listed')
+  await run(`${row('Every sprite frame, generated')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Every sprite frame, generated'`, 'its thread shown')
   await run(`window.__long = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push(e.duration) }).observe({ type: 'longtask', buffered: false })`)
   const opened = Date.now()
   await t.call('pane.open', { thread: big, kind: 'pull-request', params: { url: URL(430) } })
@@ -348,14 +348,14 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   const notesThread = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Release notes', options: { worktrees: true } })}).then((t) => ({ id: t.id, branch: t.facts.worktrees.branch }))`)
   const notes = notesThread.id
   const ofBranch = JSON.parse(readFileSync(ghFile, 'utf8'))
-  ofBranch.prs['acme/ledger#422'] = { ...ofBranch.prs['acme/ledger#422'], headRefName: notesThread.branch }
+  ofBranch.prs['acme/hamster-farm#422'] = { ...ofBranch.prs['acme/hamster-farm#422'], headRefName: notesThread.branch }
   writeFileSync(ghFile, JSON.stringify(ofBranch))
   await t.call('action.run', { id: 'github.attach', params: { thread: notes, url: URL(422) } })
   await until(`Boolean(${row('Release notes')})`, 'its thread listed')
   await run(`${row('Release notes')}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === 'Release notes' && Boolean(document.querySelector('.github-chip .github-glyph.is-open'))`, 'its chip, open', 30_000)
   const gh = JSON.parse(readFileSync(ghFile, 'utf8'))
-  gh.prs['acme/ledger#422'] = { ...gh.prs['acme/ledger#422'], state: 'MERGED' }
+  gh.prs['acme/hamster-farm#422'] = { ...gh.prs['acme/hamster-farm#422'], state: 'MERGED' }
   writeFileSync(ghFile, JSON.stringify(gh))
   await t.call('action.run', { id: 'github.refresh', params: { pr: URL(422) } })
   await until(`Boolean(document.querySelector('.notice .github-notice.is-merged'))`, 'the merged notice', 30_000)
@@ -390,14 +390,14 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
   mkdirSync(origin)
   execFileSync('git', ['init', '-q', '--bare', origin])
   execFileSync('git', ['-C', project, 'remote', 'add', 'origin', origin])
-  const shipping = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Export to CSV', options: { worktrees: true } })}).then((t) => ({ id: t.id, cwd: t.cwd, branch: t.facts.worktrees.branch }))`)
-  writeFileSync(join(shipping.cwd, 'export.md'), 'CSV\n')
+  const shipping = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Share a farm as a link', options: { worktrees: true } })}).then((t) => ({ id: t.id, cwd: t.cwd, branch: t.facts.worktrees.branch }))`)
+  writeFileSync(join(shipping.cwd, 'share.md'), 'Share a farm as a link\n')
   const git = (...args) => execFileSync('git', ['-C', shipping.cwd, '-c', 'user.name=x', '-c', 'user.email=x@x', ...args])
-  git('add', '.'); git('commit', '-qm', 'Export to CSV'); git('push', '-q', '-u', 'origin', shipping.branch)
+  git('add', '.'); git('commit', '-qm', 'Share a farm as a link'); git('push', '-q', '-u', 'origin', shipping.branch)
   await t.call('action.run', { id: 'github.refresh', params: { thread: shipping.id } })
-  await until(`Boolean(${row('Export to CSV')})`, 'its thread listed')
-  await run(`${row('Export to CSV')}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Export to CSV' && document.querySelector('.github-offer')?.textContent === 'Open pull request'`, 'Open pull request offered', 30_000)
+  await until(`Boolean(${row('Share a farm as a link')})`, 'its thread listed')
+  await run(`${row('Share a farm as a link')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Share a farm as a link' && document.querySelector('.github-offer')?.textContent === 'Open pull request'`, 'Open pull request offered', 30_000)
   const offer = `({ getBoundingClientRect: () => { const c = document.querySelector('.github-offer').getBoundingClientRect(); const b = document.querySelector('.thread__title').getBoundingClientRect(); return { x: b.left - 12, y: c.top - 10, width: c.right - b.left + 40, height: c.height + 20 } } })`
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)

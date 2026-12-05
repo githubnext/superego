@@ -13,81 +13,104 @@ const finish = (status, outcome) => call('task_finish', { task_id: task.id, stat
 const turn = (content, stopReason = content.some((b) => b.type === 'toolCall') ? 'toolUse' : 'stop') => ({ content, stopReason })
 
 export const files = {
-  'README.md': `# Ledger
+  'README.md': `# Hamster Farm
 
-Reads the CSV exports from the bank and totals them by month. See [the date parser](src/dates.mjs) and \`src/cli.mjs\`.
+A cosy idle game for the browser: hamsters run on wheels, laps make seeds, and seeds buy food, wheels and more hamsters. See [the wheels](src/wheel.mjs) and \`src/cli.mjs\`.
 
 ## Usage
 
 \`\`\`sh
-node src/cli.mjs sample.csv
+node src/cli.mjs simulate save.json
 \`\`\`
 
-| Month | Spent | Earned |
+| Wheel | Seeds a lap | Price |
 | --- | ---: | ---: |
-| January | 1,204.50 | 3,100.00 |
-| February | 987.10 | 3,100.00 |
+| Wooden | 1 | 50 |
+| Golden | 4 | 2,500 |
 
 ## To do
 
-- [x] Parse the dates as UTC midnight
-- [ ] Group by category
-- [ ] Read [[sample.csv]] in **any** order
+- [x] Earn seeds while the game is closed
+- [ ] A seed shop
+- [ ] Breed hamsters in [[save.json]] when a cage has **room**
 
-> Dates in exports are local, not UTC: *mind the timezone*.
+> The hamsters keep running while you're away: *for a day at most*.
 `,
   'package.json': `{
-  "name": "ledger",
+  "name": "hamster-farm",
   "type": "module",
   "scripts": { "test": "node --test" }
 }
 `,
-  'src/dates.mjs': `// Parses the dates found in bank exports into UTC midnight.
-export function parseDate(input) {
-  const [day, month, year] = input.split('/').map(Number)
-  return new Date(year, month - 1, day)
+  'src/wheel.mjs': `// Seeds the hamsters earn on their wheels: a few a lap, more on a better wheel, and the laps they ran while you were away.
+export const SEEDS_PER_LAP = { wooden: 1, silver: 2, gold: 4 }
+export const LAPS_PER_MINUTE = 10
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+
+/** Seeds for a hamster's laps on its wheel. */
+export function seedsFor(hamster, laps) {
+  return Math.floor(laps * SEEDS_PER_LAP[hamster.wheel])
+}
+
+/** Seeds earned while the game was closed: every hamster runs, for a day at most. */
+export function offlineSeeds(hamsters, awayMs) {
+  const minutes = (awayMs % DAY) / MINUTE
+  return hamsters.reduce((seeds, hamster) => seeds + seedsFor(hamster, minutes * LAPS_PER_MINUTE), 0)
 }
 `,
-  'test/dates.test.mjs': `import { test } from 'node:test'
+  'test/wheel.test.mjs': `import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDate } from '../src/dates.mjs'
+import { seedsFor, offlineSeeds } from '../src/wheel.mjs'
 
-test('day/month/year at UTC midnight', () => {
-  assert.equal(parseDate('03/11/2026').toISOString(), '2026-11-03T00:00:00.000Z')
+const HOUR = 60 * 60_000
+
+test('a golden wheel earns four seeds a lap', () => {
+  assert.equal(seedsFor({ wheel: 'golden' }, 10), 40)
 })
 
-test('ISO dates pass through', () => {
-  assert.equal(parseDate('2026-11-03').toISOString(), '2026-11-03T00:00:00.000Z')
+test('a day away at most', () => {
+  const farm = [{ wheel: 'wooden' }, { wheel: 'silver' }]
+  assert.equal(offlineSeeds(farm, 30 * HOUR), offlineSeeds(farm, 24 * HOUR))
 })
 `,
   'src/cli.mjs': `#!/usr/bin/env node
-// ledger: import bank exports into the ledger.
-import { readFileSync } from 'node:fs'
-import { parseDate } from './dates.mjs'
+// hamster-farm: run the farm in a save file for the time it was away, then save it.
+import { readFileSync, writeFileSync } from 'node:fs'
+import { seedsFor, LAPS_PER_MINUTE } from './wheel.mjs'
 
 const [command, file] = process.argv.slice(2)
 
-if (command !== 'import' || !file) {
-  console.error('usage: ledger import <file.csv>')
+if (command !== 'simulate' || !file) {
+  console.error('usage: hamster-farm simulate <save.json>')
   process.exit(1)
 }
 
-const rows = readFileSync(file, 'utf8').trim().split('\\n').slice(1)
-for (const row of rows) {
-  const [date, description, amount] = row.split(',')
-  save({ date: parseDate(date), description, amount: Number(amount) })
+const farm = JSON.parse(readFileSync(file, 'utf8'))
+const minutes = farm.minutesAway
+for (const hamster of farm.hamsters) {
+  const seeds = seedsFor(hamster, minutes * LAPS_PER_MINUTE)
+  farm.seeds += seeds
+  console.log(\`\${hamster.name} on the \${hamster.wheel} wheel: +\${seeds} seeds\`)
 }
-console.log(\`Imported \${rows.length} rows.\`)
+save(farm)
+console.log(\`Ran \${minutes} minutes. \${farm.seeds} seeds in the bowl.\`)
 
-function save(entry) {
-  // Stands in for the database write.
-  console.log('saved', entry.date.toISOString().slice(0, 10), entry.description, entry.amount)
+function save(farm) {
+  farm.minutesAway = 0
+  writeFileSync(file, JSON.stringify(farm, null, 2) + '\\n')
 }
 `,
-  'sample.csv': `date,description,amount
-03/11/2026,Coffee at Rist,-4.50
-04/11/2026,Salary November,3200
-2026-11-05,Rent,-1450
+  'save.json': `{
+  "seeds": 120,
+  "minutesAway": 90,
+  "hamsters": [
+    { "name": "Pip", "wheel": "wooden" },
+    { "name": "Biscuit", "wheel": "silver" },
+    { "name": "Mochi", "wheel": "golden" }
+  ],
+  "cages": [{ "size": 4, "hamsters": ["Pip", "Biscuit", "Mochi"] }]
+}
 `,
 }
 
@@ -96,124 +119,108 @@ const CHILD = '128'
 
 export const threads = [
   {
-    prompt: 'Fix the date parsing in the importer. Rows from the Danske export land a day early, and ISO dates from the new bank come out as Invalid Date.',
-    followUps: ['Good. Can it also reject impossible dates like 31/02/2026 instead of rolling them over into March?'],
+    prompt: 'Fix the offline earnings: hamsters on the golden wheel come back with NaN seeds, and a day or more away earns next to nothing.',
+    followUps: ['Good. If the clock is set back, time away comes out negative and the hamsters take seeds away. Can it refuse that instead?'],
   },
   {
-    prompt: 'Add a --dry-run flag to the import command: show what would be saved, write nothing.',
+    prompt: 'Add a --fast flag to the simulator: run a whole day of the farm in one go, and save nothing.',
     followUps: [],
   },
   {
-    prompt: 'How should we structure retries for the bank sync? It hits three bank APIs that rate-limit and sometimes go down for an hour. Compare a few options before we pick one.',
-    followUps: ['Go with the queue with backoff. Sketch it in src/retry.mjs, nothing fancy.'],
+    prompt: 'How should we save the farm? localStorage, a file you download, or sync between devices. Compare a few options before we pick one.',
+    followUps: ['Go with localStorage, and a file to download as a backup. Sketch it in src/save.mjs, nothing fancy.'],
   },
   {
-    prompt: 'Have a thread of its own check how the importer handles bad rows.',
+    prompt: 'Have a thread of its own check what breeding does when a cage is full.',
     followUps: ['Thank it for me.', 'Look around, then archive it once it\'s done.'],
   },
 ]
 
 export const turns = [
-  // ── Thread 1: dates ─────────────────────────────────────────────────────────────────────────────────────────────
+  // ── Thread 1: offline earnings ──────────────────────────────────────────────────────────────────────────────────
   turn([
-    thinking('Two symptoms: a day early (timezone — local midnight converted to UTC lands on the previous day east of Greenwich… or west, depending) and ISO dates producing Invalid Date (the split on "/" gives one element). Read the parser and its tests first.'),
-    start('Reproducing the date bugs'),
-    text('Let me read the parser and its tests first.'),
-    call('read', { path: 'src/dates.mjs' }),
-    call('read', { path: 'test/dates.test.mjs' }),
+    thinking('Two symptoms: NaN on the golden wheel (a lookup that misses gives undefined, and a number times undefined is NaN) and a day or more away earning next to nothing (something wraps around at a day). Read the wheel and its tests first.'),
+    start('Reproducing the offline earnings bugs'),
+    text('Let me read the wheel and its tests first.'),
+    call('read', { path: 'src/wheel.mjs' }),
+    call('read', { path: 'test/wheel.test.mjs' }),
   ]),
   turn([
-    text('Both symptoms point at `parseDate`. Running the tests to see exactly how they fail:'),
+    text('Both symptoms point at `src/wheel.mjs`. Running the tests to see exactly how they fail:'),
     call('bash', { command: 'node --test 2>&1 | head -40' }),
   ]),
   turn([
-    finish('success', 'Two bugs: dates are built at local midnight, and ISO dates are split on "/".'),
-    start('Fixing parseDate'),
+    finish('success', 'Two bugs: the rates call the golden wheel "gold", and time away wraps around at a day.'),
+    start('Fixing the offline seeds'),
   ]),
   turn([
-    thinking('new Date(year, month - 1, day) builds local midnight. With TZ=America/New_York that is 05:00Z — not a day early there, but in any zone east of UTC it is the previous day in UTC. Either way it is wrong: the result must be UTC midnight, so Date.UTC. ISO: "2026-11-03".split("/") is one element, so month and year are undefined → NaN → Invalid Date. Match ISO explicitly.'),
+    thinking('SEEDS_PER_LAP has "gold", saves say "golden": SEEDS_PER_LAP.golden is undefined → NaN. And awayMs % DAY: 24 h is 0, 30 h is 6 h, so coming back later earns less. It should be capped: Math.min(awayMs, DAY). Two lines, one edit call.'),
     text(`Two separate bugs:
 
-1. \`new Date(year, month - 1, day)\` builds midnight in the **local** timezone. Converted to UTC, that's the previous evening anywhere east of Greenwich, which is the "day early" you see.
-2. An ISO date has no \`/\`, so the split yields one part and the rest is \`NaN\`.
+1. The rates call it \`gold\`, but saves and the shop say \`golden\`. The lookup misses, and anything times \`undefined\` is \`NaN\`.
+2. Time away is wrapped with \`%\`, not capped: a whole day away counts as nothing, and 30 hours as 6.
 
-Fixing both in one place:`),
+Fixing both:`),
     call('edit', {
-      path: 'src/dates.mjs',
-      edits: [{
-        oldText: `export function parseDate(input) {
-  const [day, month, year] = input.split('/').map(Number)
-  return new Date(year, month - 1, day)
-}`,
-        newText: `export function parseDate(input) {
-  const iso = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(input)
-  if (iso) return new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])))
-  const [day, month, year] = input.split('/').map(Number)
-  return new Date(Date.UTC(year, month - 1, day))
-}`,
-      }],
+      path: 'src/wheel.mjs',
+      edits: [
+        { oldText: 'export const SEEDS_PER_LAP = { wooden: 1, silver: 2, gold: 4 }', newText: 'export const SEEDS_PER_LAP = { wooden: 1, silver: 2, golden: 4 }' },
+        { oldText: '  const minutes = (awayMs % DAY) / MINUTE', newText: '  const minutes = Math.min(awayMs, DAY) / MINUTE' },
+      ],
     }),
   ]),
   turn([
     call('bash', { command: 'node --test 2>&1 | head -8' }),
   ]),
   turn([
-    finish('success', 'Dates are built in UTC and ISO dates are matched first; both tests pass.'),
+    finish('success', 'The golden wheel is named as saves name it, and time away is capped at a day; both tests pass.'),
   ]),
   turn([
     text(`Fixed, and both tests pass.
 
-**What changed in \`src/dates.mjs\`**
+**What changed in \`src/wheel.mjs\`**
 
-- Dates are built with \`Date.UTC\`, so \`03/11/2026\` is \`2026-11-03T00:00:00Z\` wherever the importer runs.
-- \`YYYY-MM-DD\` is matched first and parsed the same way.
+- The golden wheel is \`golden\` in the rates too, so a hamster on it earns four seeds a lap instead of \`NaN\`.
+- Time away is capped at a day instead of wrapped around it, so coming back later never earns less.
 
 \`\`\`js
-const iso = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(input)
-if (iso) return new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])))
+const minutes = Math.min(awayMs, DAY) / MINUTE
 \`\`\`
 
-Rows already imported from Danske are still a day off. If you want, I can write a one-off migration that shifts entries imported before today by one day, but that needs a look at how the ledger stores them first.`),
+Saves written while this was broken may hold \`NaN\` seeds, and \`NaN\` plus anything stays \`NaN\`. If you want, I can have loading repair those, but that needs a look at how the game saves first.`),
   ]),
-  // Follow-up: impossible dates.
+  // Follow-up: a clock set back.
   turn([
-    thinking('Date.UTC(2026, 1, 31) rolls to March 3rd. Check the components round-trip; throw a RangeError otherwise. Same for the ISO path, so put the check after building the date in both branches — simplest is a small helper.'),
-    text('`Date.UTC` silently rolls `31/02` over to 3 March. I\'ll check that the parts survive the round trip, for both formats:'),
+    thinking('Negative awayMs → negative minutes → negative seeds. Refuse it with a RangeError, and NaN too: !(awayMs >= 0) catches both. Add a test for each.'),
+    text('A negative time away goes straight through to negative seeds. I\'ll refuse it, and `NaN` with it:'),
     call('edit', {
-      path: 'src/dates.mjs',
+      path: 'src/wheel.mjs',
       edits: [{
-        oldText: `  if (iso) return new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])))
-  const [day, month, year] = input.split('/').map(Number)
-  return new Date(Date.UTC(year, month - 1, day))
-}`,
-        newText: `  if (iso) return utc(Number(iso[1]), Number(iso[2]), Number(iso[3]), input)
-  const [day, month, year] = input.split('/').map(Number)
-  return utc(year, month, day, input)
-}
-
-/** UTC midnight on that day, or a RangeError for a day that doesn't exist (31/02 doesn't roll over into March). */
-function utc(year, month, day, input) {
-  const date = new Date(Date.UTC(year, month - 1, day))
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
-    throw new RangeError(\`Not a date: \${input}\`)
-  }
-  return date
-}`,
+        oldText: `/** Seeds earned while the game was closed: every hamster runs, for a day at most. */
+export function offlineSeeds(hamsters, awayMs) {
+`,
+        newText: `/** Seeds earned while the game was closed: every hamster runs, for a day at most. Time away that's negative (the
+ * clock was set back) is refused rather than taking seeds. */
+export function offlineSeeds(hamsters, awayMs) {
+  if (!(awayMs >= 0)) throw new RangeError(\`Not a time away: \${awayMs}\`)
+`,
       }],
     }),
     call('edit', {
-      path: 'test/dates.test.mjs',
+      path: 'test/wheel.test.mjs',
       edits: [{
-        oldText: `test('ISO dates pass through', () => {
-  assert.equal(parseDate('2026-11-03').toISOString(), '2026-11-03T00:00:00.000Z')
+        oldText: `test('a day away at most', () => {
+  const farm = [{ wheel: 'wooden' }, { wheel: 'silver' }]
+  assert.equal(offlineSeeds(farm, 30 * HOUR), offlineSeeds(farm, 24 * HOUR))
 })`,
-        newText: `test('ISO dates pass through', () => {
-  assert.equal(parseDate('2026-11-03').toISOString(), '2026-11-03T00:00:00.000Z')
+        newText: `test('a day away at most', () => {
+  const farm = [{ wheel: 'wooden' }, { wheel: 'silver' }]
+  assert.equal(offlineSeeds(farm, 30 * HOUR), offlineSeeds(farm, 24 * HOUR))
 })
 
-test('impossible dates are refused', () => {
-  assert.throws(() => parseDate('31/02/2026'), /Not a date: 31\\/02\\/2026/)
-  assert.throws(() => parseDate('2026-13-01'), RangeError)
+test('a clock set back is refused', () => {
+  assert.throws(() => offlineSeeds([{ wheel: 'wooden' }], -HOUR), /Not a time away: -3600000/)
+  assert.throws(() => offlineSeeds([{ wheel: 'wooden' }], NaN), RangeError)
 })`,
       }],
     }),
@@ -222,171 +229,162 @@ test('impossible dates are refused', () => {
     call('bash', { command: 'node --test 2>&1 | head -8' }),
   ]),
   turn([
-    text(`Done. \`parseDate('31/02/2026')\` now throws \`RangeError: Not a date: 31/02/2026\`, and so does a month 13 in ISO form. All three tests pass.
+    text(`Done. An hour back in time now throws \`RangeError: Not a time away: -3600000\`, and so does \`NaN\`. All three tests pass.
 
-The importer doesn't catch that error yet, so one bad row stops the whole import. Skipping and reporting bad rows would be the friendlier default. Say the word and I'll add it.`),
+The simulator doesn't catch that error yet, so a save from a clock that went back won't run at all. Counting it as no time away would be the friendlier default. Say the word and I'll add it.`),
   ]),
 
-  // ── Thread 2: --dry-run ─────────────────────────────────────────────────────────────────────────────────────────
+  // ── Thread 2: --fast ────────────────────────────────────────────────────────────────────────────────────────────
   turn([
-    text('I\'ll look at how the import command reads its arguments.'),
+    text('I\'ll look at how the simulator reads its arguments.'),
     call('read', { path: 'src/cli.mjs' }),
-    call('bash', { command: 'ls && head -3 sample.csv' }),
+    call('bash', { command: 'ls && head -4 save.json' }),
   ]),
   turn([
-    thinking('Arguments are positional only. Plan: pull flags out before destructuring, guard save() behind dryRun, change the closing line, update usage. Edit in one call.'),
-    text('Arguments are read positionally, so a flag would land in `file`. I\'ll separate flags first, then guard the write:'),
+    thinking('Arguments are positional only. Plan: pull flags out before destructuring, a day of minutes when fast, skip save() when fast, change the closing line, update usage. Edit in one call.'),
+    text('Arguments are read positionally, so a flag would land in `file`. I\'ll separate flags first, then skip the save:'),
     call('edit', {
       path: 'src/cli.mjs',
       edits: [{ oldText: 'const [command, file] = process.argv.slice(2);\n', newText: 'const args = process.argv.slice(2)\n' }],
     }),
   ]),
   turn([
-    text('No semicolons in this file. Retrying with the exact lines, all three changes at once:'),
+    text('No semicolons in this file. Retrying with the exact lines, all four changes at once:'),
     call('edit', {
       path: 'src/cli.mjs',
       edits: [
         {
           oldText: 'const [command, file] = process.argv.slice(2)\n',
-          newText: "const args = process.argv.slice(2)\nconst dryRun = args.includes('--dry-run')\nconst [command, file] = args.filter((arg) => !arg.startsWith('--'))\n",
+          newText: "const args = process.argv.slice(2)\nconst fast = args.includes('--fast')\nconst [command, file] = args.filter((arg) => !arg.startsWith('--'))\n",
         },
-        { oldText: "  console.error('usage: ledger import <file.csv>')", newText: "  console.error('usage: ledger import <file.csv> [--dry-run]')" },
+        { oldText: "  console.error('usage: hamster-farm simulate <save.json>')", newText: "  console.error('usage: hamster-farm simulate <save.json> [--fast]')" },
+        { oldText: 'const minutes = farm.minutesAway\n', newText: 'const minutes = fast ? 24 * 60 : farm.minutesAway\n' },
         {
-          oldText: '  save({ date: parseDate(date), description, amount: Number(amount) })\n}\nconsole.log(`Imported ${rows.length} rows.`)',
-          newText: "  const entry = { date: parseDate(date), description, amount: Number(amount) }\n  if (dryRun) console.log('would save', entry.date.toISOString().slice(0, 10), description, entry.amount)\n  else save(entry)\n}\nconsole.log(dryRun ? `Dry run: ${rows.length} rows, nothing saved.` : `Imported ${rows.length} rows.`)",
+          oldText: 'save(farm)\nconsole.log(`Ran ${minutes} minutes. ${farm.seeds} seeds in the bowl.`)',
+          newText: 'if (fast) console.log(`A day in one go: ${farm.seeds} seeds in the bowl. Nothing saved.`)\nelse {\n  save(farm)\n  console.log(`Ran ${minutes} minutes. ${farm.seeds} seeds in the bowl.`)\n}',
         },
       ],
     }),
   ]),
   turn([
-    call('bash', { command: 'node src/cli.mjs import sample.csv --dry-run' }),
-    call('bash', { command: 'node src/cli.mjs import --dry-run; echo "exit $?"' }),
+    call('bash', { command: 'node src/cli.mjs simulate save.json --fast' }),
+    call('bash', { command: 'node src/cli.mjs simulate --fast; echo "exit $?"' }),
   ]),
   turn([
-    text(`\`--dry-run\` works:
+    text(`\`--fast\` works:
 
 \`\`\`
-$ ledger import sample.csv --dry-run
-would save 2026-11-03 Coffee at Rist -4.5
-would save 2026-11-04 Salary November 3200
-would save 2026-11-05 Rent -1450
-Dry run: 3 rows, nothing saved.
+$ hamster-farm simulate save.json --fast
+Pip on the wooden wheel: +14400 seeds
+Biscuit on the silver wheel: +28800 seeds
+Mochi on the golden wheel: +57600 seeds
+A day in one go: 100920 seeds in the bowl. Nothing saved.
 \`\`\`
 
 - Flags can go anywhere; anything starting with \`--\` is taken out before the command and file are read.
-- The usage line mentions the flag, and a missing file still exits with 1.
-- Nothing else changed: without the flag, rows are saved as before.`),
+- The usage line mentions the flag, and a missing save file still exits with 1.
+- Nothing else changed: without the flag, the farm runs for its time away and is saved as before.`),
   ]),
 
-  // ── Thread 3: retries ───────────────────────────────────────────────────────────────────────────────────────────
+  // ── Thread 3: saving ────────────────────────────────────────────────────────────────────────────────────────────
   turn([
-    thinking('Three APIs, rate limits (429 with Retry-After usually), hour-long outages. Options: inline retry with backoff; a persistent job queue with backoff and per-bank circuit; scheduled reconciliation (just sync again later from a cursor). Compare on outage handling, duplicates, complexity.'),
-    text(`Three shapes are worth comparing. They differ mostly in **where a failed sync waits**: in memory, in a queue, or nowhere at all.
+    thinking('An idle game: saves are small JSON, written often (every few seconds), read once on load. Options: localStorage; a file the player downloads and loads; sync through a small server with an account. Compare on effort for the player, losing the farm, devices, moving parts.'),
+    text(`Three shapes are worth comparing. They differ mostly in **where the farm lives** between visits: in the browser, in a file the player keeps, or on a server.
 
-## 1. Retry inline with backoff
+## 1. localStorage
 
-Each sync call retries itself: wait 1s, 2s, 4s… up to a cap, honouring \`Retry-After\` on a 429.
+The game writes the farm to \`localStorage\` every few seconds and reads it back on load.
 
-- Good for rate limits and short blips.
-- An hour-long outage means a process sitting in a loop for an hour, and a restart forgets everything.
+- Nothing for the player to do, works offline, and it's a few lines.
+- Clearing site data, or a private window, loses the farm. One browser on one device only.
 
-## 2. A queue with backoff
+## 2. A file you download
 
-A failed sync becomes a job with a \`runAt\` in the future. A worker picks up due jobs; each failure pushes \`runAt\` out further. A bank that keeps failing gets a **circuit**: its jobs pause until a probe succeeds.
+**Save** downloads \`hamster-farm.json\`; **Load** reads one back in.
 
-- Survives restarts and long outages; one down bank doesn't hold up the others.
-- Needs a table and a worker, and jobs must be idempotent, because a job can run twice.
+- The player owns the save: back it up, move it, share a farm with a friend.
+- Nobody remembers to press Save. On its own it loses more farms than it keeps.
 
-## 3. Reconcile on a schedule
+## 3. Sync between devices
 
-Don't retry at all. Every 15 minutes, sync each bank from its last good cursor. A failure just means the next run picks up more.
+A small server keeps each farm behind an account, and the game syncs to it.
 
-- The simplest to operate, and duplicates are impossible if the cursor is right.
-- Latency is up to one interval even when nothing is wrong, and you can't tell "down" from "quiet" without extra bookkeeping.
+- The same farm on the phone and the laptop, and it survives a cleared browser.
+- An account, a server to run and pay for, and two devices that played offline need their farms merged.
 
 ## Side by side
 
-| | Inline | Queue | Scheduled |
+| | localStorage | A file | Sync |
 |---|---|---|---|
-| Rate limits | good | good | fine |
-| Hour-long outage | poor | good | good |
-| Survives restart | no | yes | yes |
-| Moving parts | none | table + worker | cron |
-| Duplicate risk | low | needs idempotency | none |
+| Player effort | none | press Save | sign in |
+| Works offline | yes | yes | mostly |
+| Cleared browser | lost | safe | safe |
+| Across devices | no | by hand | yes |
+| Moving parts | none | a button | server + accounts |
 
-> If the banks give you a reliable cursor, **3** is hard to beat. If they don't (two of the three APIs you described page by date, not cursor), **2** is the safe choice, with inline backoff *inside* each job for 429s.
+> For a game on itch.io, **1** is hard to beat, and **2** costs almost nothing on top: the same JSON, as a download. **3** is worth it only once players ask for it, and *after* the save format has settled.
 
-I'd go with the queue, and keep each job small: one bank, one account, one page.`),
+I'd go with localStorage, keep the save before last as a backup, and offer the file as an export.`),
   ]),
   turn([
-    text('Here\'s a sketch, kept in memory so it runs as is. The store is one object to swap for a table later.'),
+    text('Here\'s a sketch. Storage is passed in, so it runs in Node as is; in the browser it\'s `localStorage`.'),
     call('write', {
-      path: 'src/retry.mjs',
-      content: `// Retries for the bank sync: failed jobs wait with exponential backoff, and a bank that keeps failing is paused
-// (a circuit) until a probe gets through. In memory for now; \`store\` is the seam for a real table.
+      path: 'src/save.mjs',
+      content: `// Saving the farm: in localStorage under a versioned key, the save before it kept as a backup. A file to download is
+// the same JSON, so export and import come with it. \`storage\` is the seam: localStorage in the browser, a Map in tests.
 
-const BASE = 1_000
-const CAP = 30 * 60_000
-const TRIP_AFTER = 5
+const KEY = 'hamster-farm/save'
+const BACKUP = \`\${KEY}.backup\`
+const VERSION = 1
 
-export function createQueue({ run, now = Date.now, store = new Map() }) {
-  const circuits = new Map() // bank → { failures, openUntil }
-
-  function add(job) {
-    store.set(job.id, { ...job, attempts: 0, runAt: now() })
+export function createSaves(storage = globalThis.localStorage) {
+  function save(farm) {
+    const current = storage.getItem(KEY)
+    if (current) storage.setItem(BACKUP, current)
+    storage.setItem(KEY, serialize(farm))
   }
 
-  /** Run every job that is due, unless its bank's circuit is open. */
-  async function tick() {
-    for (const job of [...store.values()].filter((j) => j.runAt <= now())) {
-      const circuit = circuits.get(job.bank)
-      if (circuit && circuit.openUntil > now()) continue
-      try {
-        await run(job)
-        store.delete(job.id)
-        circuits.delete(job.bank)
-      } catch (error) {
-        job.attempts++
-        job.runAt = now() + backoff(job.attempts, error.retryAfter)
-        trip(job.bank)
-      }
-    }
+  /** The farm as last saved, else the backup, else null: a save cut short by a closed tab doesn't lose the farm. */
+  function load() {
+    return parse(storage.getItem(KEY)) ?? parse(storage.getItem(BACKUP))
   }
 
-  function trip(bank) {
-    const circuit = circuits.get(bank) ?? { failures: 0, openUntil: 0 }
-    circuit.failures++
-    if (circuit.failures >= TRIP_AFTER) circuit.openUntil = now() + CAP
-    circuits.set(bank, circuit)
-  }
-
-  return { add, tick, pending: () => store.size }
+  return { save, load }
 }
 
-/** 1s, 2s, 4s … up to 30 minutes, with jitter; a server's Retry-After wins. */
-export function backoff(attempts, retryAfter) {
-  if (retryAfter) return retryAfter * 1_000
-  const ms = Math.min(CAP, BASE * 2 ** (attempts - 1))
-  return ms / 2 + Math.random() * (ms / 2)
+/** What a save holds, and what a downloaded file holds too. */
+export function serialize(farm) {
+  return JSON.stringify({ version: VERSION, savedAt: Date.now(), farm })
+}
+
+/** A save's farm, or null for one that's missing, cut short or from a newer version of the game. */
+export function parse(text) {
+  try {
+    const save = JSON.parse(text)
+    return save?.version <= VERSION ? save.farm : null
+  } catch {
+    // A save cut short is expected (the tab closed mid-write): it's what the backup is for.
+    return null
+  }
 }
 `,
     }),
   ]),
   turn([
-    call('bash', { command: `node -e "import('./src/retry.mjs').then(({ backoff }) => console.log([1, 2, 3, 10, 20].map((n) => Math.round(backoff(n) / 1000) + 's').join(' ')))"` }),
+    call('bash', { command: `node -e "import('./src/save.mjs').then(({ createSaves }) => { const m = new Map(); const saves = createSaves({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }); saves.save({ seeds: 120 }); saves.save({ seeds: 480 }); console.log(saves.load()); m.set('hamster-farm/save', '{'); console.log(saves.load()) })"` }),
   ]),
   turn([
-    text(`\`src/retry.mjs\` is in place: about 50 lines, no dependencies.
+    text(`\`src/save.mjs\` is in place: about 40 lines, no dependencies.
 
-- **\`createQueue({ run })\`** takes the function that syncs one job. \`add(job)\` queues it, and \`tick()\` runs whatever is due. Call \`tick\` from a timer.
-- **Backoff** doubles from 1s up to 30 minutes, with jitter so the three banks don't retry in lockstep. A \`retryAfter\` on the error wins.
-- **The circuit** opens after five failures in a row for one bank and pauses only that bank's jobs for 30 minutes.
+- **\`createSaves(storage)\`** gives \`save(farm)\` and \`load()\`. Call \`save\` from the game's tick every few seconds, and \`load\` once at start.
+- **The backup** is the save before last. A save cut short (above, a lone \`{\`) loads the backup instead of an empty farm.
+- **\`serialize\`** is what a downloaded file holds too, so **Save to file** is a Blob of it and **Load** is \`parse\`.
 
-Before this goes near production:
+Before players rely on it:
 
-1. Swap \`store\` for a table, so jobs survive a restart.
-2. Make \`run\` idempotent per page. A job can run twice if the process dies between the sync and \`store.delete\`.
-3. Log circuit changes. "Danske paused until 14:30" is what you'll want to see during an outage.`),
+1. Migrate old saves when \`VERSION\` goes up, rather than refusing them.
+2. Write on \`visibilitychange\` too, so closing the tab right after buying a wheel keeps it.
+3. Say when a save failed. A full \`localStorage\` throws, and "Couldn't save your farm" is what the player needs to see.`),
   ]),
 
   // ── Thread 4: threads ───────────────────────────────────────────────────────────────────────────────────────────
@@ -395,10 +393,10 @@ Before this goes near production:
   // turn of its own, and the threads before go as they always do.
   turn([
     text('I\'ll hand that to a thread of its own.'),
-    call('thread_start', { prompt: 'Run the importer on a CSV with a bad row and say what happens.', title: 'Importer check' }),
+    call('thread_start', { prompt: 'Breed two hamsters in a full cage in save.json and say what happens.', title: 'Breeding check' }),
   ]),
-  turn([text('The importer stops at the first bad row.')]),
-  turn([text('The importer stops at the first bad row.')]),
+  turn([text('Breeding puts a fifth hamster in a cage of four.')]),
+  turn([text('Breeding puts a fifth hamster in a cage of four.')]),
   turn([call('thread_send', { thread: CHILD, text: 'Thanks, that\'s what I needed.' })]),
   turn([text('Passed on.')]),
   turn([text('Passed on.')]),
@@ -408,5 +406,5 @@ Before this goes near production:
   ]),
   turn([call('thread_read', { thread: CHILD, wait: true })]),
   turn([call('thread_archive', { thread: CHILD })]),
-  turn([text(`Archived [Importer check](thread:${CHILD}). It found that the importer stops at the first bad row, so one bad line loses the whole file.`)]),
+  turn([text(`Archived [Breeding check](thread:${CHILD}). It found that breeding doesn't look at the cage's size, so a full cage of four gets a fifth hamster.`)]),
 ]

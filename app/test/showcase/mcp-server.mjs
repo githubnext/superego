@@ -3,8 +3,8 @@
 import { createInterface } from 'node:readline'
 
 const issues = [
-  { id: 'ENG-412', title: 'Totals drift by a day around midnight', state: 'In Progress' },
-  { id: 'ENG-398', title: 'Group spending by category', state: 'Todo' },
+  { id: 'ENG-412', title: 'Offline seeds stop at one hour', state: 'In Progress' },
+  { id: 'ENG-398', title: 'Name the hamsters', state: 'Todo' },
 ]
 const tools = [
   {

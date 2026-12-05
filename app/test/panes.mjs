@@ -330,7 +330,7 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   await key({ key: 'Enter', code: 'Enter', [MOD]: true, shiftKey: true })
   await until(`document.querySelector('.panes > .is-maximized')?.dataset.column === '${diff}'`, 'maximized again')
   // Opened from outside the window (the agent's pane_open, another client's): in front, the focus left where it was.
-  await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'editor', params: { path: 'src/dates.mjs' } })`)
+  await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'editor', params: { path: 'src/wheel.mjs' } })`)
   await until(`document.querySelectorAll('.panes > [data-column]').length === 5`, 'a fourth pane')
   await t.settled()
   const fourth = (await paneIds()).at(-1)
@@ -390,12 +390,13 @@ await openApp({ name: 'panes', timeout: 420_000 }, async (t) => {
   const cwd = await run(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${branchId}').cwd)`)
   const git = (...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=x', '-c', 'user.email=x@x', ...args])
   appendFileSync(join(cwd, 'README.md'), '\nCommitted on the branch.\n')
-  writeFileSync(join(cwd, 'src', 'dates.mjs'), `// Parses the dates found in bank exports into UTC midnight: day/month/year, or ISO.
-export function parseDate(input) {
-  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(input)) return new Date(\`\${input}T00:00:00Z\`)
-  // A bank's export may say 03/04/2024 for the 3rd of April or, from an American bank, for the 4th of March: the importer asks which, once per account, and keeps the answer.
-  const [day, month, year] = input.split('/').map(Number)
-  return new Date(Date.UTC(year, month - 1, day))
+  writeFileSync(join(cwd, 'src', 'wheel.mjs'), `// Seeds the hamsters earn on their wheels, and the laps they ran while you were away, for a day at most.
+export const SEEDS_PER_LAP = { wooden: 1, silver: 2, golden: 4 }
+
+export function seedsFor(hamster, laps) {
+  // A wheel the shop sold before the rates knew it (a beta save's "gold") earns as the wheel it became, rather than NaN: the save is fixed the next time it's written.
+  const rate = SEEDS_PER_LAP[hamster.wheel === 'gold' ? 'golden' : hamster.wheel]
+  return Math.floor(laps * rate)
 }
 `)
   writeFileSync(join(cwd, 'pnpm-lock.yaml'), Array.from({ length: 40 }, (_, i) => `  pkg-${i}: 1.0.${i}`).join('\n') + '\n')
@@ -424,8 +425,8 @@ export function parseDate(input) {
   await run(`${wrapBox}.click()`)
   await until(`${overflowIs('wrap')} && ${highlighted}`, 'its lines wrapped', 30_000)
   const wrapped = await run(`(() => {
-    const root = [...document.querySelectorAll('.git-changes diffs-container')].find((d) => d.shadowRoot?.textContent.includes('once per account')).shadowRoot
-    const line = [...root.querySelectorAll('[data-line]')].find((l) => l.textContent.includes('once per account'))
+    const root = [...document.querySelectorAll('.git-changes diffs-container')].find((d) => d.shadowRoot?.textContent.includes('the next time it')).shadowRoot
+    const line = [...root.querySelectorAll('[data-line]')].find((l) => l.textContent.includes('the next time it'))
     const number = root.querySelector('[data-column-number][data-line-index="' + line.dataset.lineIndex + '"]')
     const r = line.getBoundingClientRect(), n = number.getBoundingClientRect(), d = number.querySelector('[data-line-number-content]').getBoundingClientRect()
     return { height: r.height, right: r.right, paneRight: document.querySelector('.git-changes .diffs').getBoundingClientRect().right, numberHeight: n.height, digitsTop: d.top - r.top }

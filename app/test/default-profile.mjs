@@ -18,13 +18,13 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   await t.resize(1100, 720)
   const call = (method, params) => run(`window.superego.call('local', ${JSON.stringify(method)}, ${JSON.stringify(params)})`)
   await call('settings.set', { key: 'profile.default', value: 'lead' })
-  await call('thread.start', { cwd: project, title: 'Reconcile March', noProfile: true })
+  await call('thread.start', { cwd: project, title: 'Balance the shop prices', noProfile: true })
   const site = join(home, 'site')
   mkdirSync(site, { recursive: true })
   await call('thread.start', { cwd: site, title: 'Fix the pricing page', noProfile: true })
   // Folders used, not projects yet: the sidebar offers to make each one.
   const folder = (name) => `[...document.querySelectorAll('.psb-folder')].find((f) => f.querySelector('.psb-folder__name')?.textContent === ${JSON.stringify(name)})`
-  await until(`Boolean(${folder('ledger')}) && Boolean(${folder('site')})`, 'the folders used')
+  await until(`Boolean(${folder('hamster-farm')}) && Boolean(${folder('site')})`, 'the folders used')
 
   // Settings → This computer → Profiles: yours picked.
   await t.click('.app__settings')
@@ -43,15 +43,15 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   t.key('Escape', [])
   await until(`!document.querySelector('.new-thread')`, 'New thread closed')
 
-  // The ledger's folder made a project, from the sidebar: a default profile is a project's.
+  // Hamster Farm's folder made a project, from the sidebar: a default profile is a project's.
   await t.both('project-folders', `document.activeElement?.blur()`)
-  await run(`${folder('ledger')}.click()`)
+  await run(`${folder('hamster-farm')}.click()`)
   await until(`!!document.querySelector('.new-project')`, 'New project on the folder')
   await t.click('.new-project button', 'Create')
   await until(`!document.querySelector('.new-project') && Boolean(document.querySelector('.psb-project .psb-row'))`, 'the project made')
-  const ledger = `document.querySelector('.psb-project .psb-row')`
+  const farm = `document.querySelector('.psb-project .psb-row')`
   // Its row's right-click: Project settings…, its default profile first; scout picked for it.
-  const menu = () => run(`(() => { const h = ${ledger}; const r = h.getBoundingClientRect()
+  const menu = () => run(`(() => { const h = ${farm}; const r = h.getBoundingClientRect()
     h.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 60, clientY: r.top + r.height / 2 })) })()`)
   await menu()
   await until(`[...document.querySelectorAll('[role=menuitem]')].some((i) => i.textContent === 'Project settings…')`, 'the project menu')
@@ -66,11 +66,11 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   t.key('Escape', [])
   await until(`!document.querySelector('.superego-dialog')`, 'Project settings closed')
 
-  // New thread (⌘N) from a thread in the ledger: on its own.
-  const reconcile = `[...document.querySelectorAll('.psb-project .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === 'Reconcile March')`
-  await until(`Boolean(${reconcile})`, "the ledger's thread")
-  await run(`${reconcile}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Reconcile March'`, "the ledger's thread shown")
+  // New thread (⌘N) from a thread in Hamster Farm: on its own.
+  const balance = `[...document.querySelectorAll('.psb-project .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === 'Balance the shop prices')`
+  await until(`Boolean(${balance})`, "Hamster Farm's thread")
+  await run(`${balance}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Balance the shop prices'`, "Hamster Farm's thread shown")
   t.key('n')
   await until(`${profile}?.selectedOptions[0]?.textContent === 'Default · scout (yours)'`, 'New thread on the project\'s default')
   await t.both('new-thread-project')

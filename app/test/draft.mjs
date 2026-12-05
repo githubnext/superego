@@ -6,7 +6,7 @@
 import { app, ipcMain } from 'electron'
 import { openApp } from './harness.mjs'
 
-// workbox: offline until Ledger is made (its projects name Ledger's id), then connected, with a folder of it.
+// workbox: offline until Hamster Farm is made (its projects name Hamster Farm's id), then connected, with a folder of it.
 const workbox = {
   id: 'workbox', label: 'workbox', state: 'disconnected', features: ['projects'], extensions: [], colour: 4,
   machine: { id: 'workbox-id', hostname: 'mikker-workbox' },
@@ -22,7 +22,7 @@ app.on('web-contents-created', (_event, contents) => {
 })
 
 // How the lead conversation might open, as the suggestions extension's quick side call would say it.
-const OPENERS = ['Review the reconciliation branch before it merges', 'Plan the March close', 'Triage the three open tickets']
+const OPENERS = ['Review the breeding branch before it merges', 'Plan the itch.io launch', 'Triage the three open bug reports']
 const handle = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machines'
   ? async (...args) => withWorkbox(await run(...args))
@@ -39,14 +39,14 @@ ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machine
 await openApp({ name: 'draft', timeout: 180_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1280, 800)
-  const ledger = process.env.SUPEREGO_SHOWCASE_PROJECT
-  const project = await t.call('action.run', { id: 'project.create', params: { path: ledger, name: 'Ledger', icon: '🧾' } })
-  WORKBOX.projects = [{ ...project, paths: ['/home/me/ledger'], settings: {} }]
+  const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
+  const project = await t.call('action.run', { id: 'project.create', params: { path: farm, name: 'Hamster Farm', icon: '🐹' } })
+  WORKBOX.projects = [{ ...project, paths: ['/home/me/hamster-farm'], settings: {} }]
   workbox.state = 'connected'
   t.contents().send('superego:event', { machine: 'app', method: '$machines', params: await run(`window.superego.machines()`) })
   await until(`Boolean(document.querySelector('.psb [data-project="${project.id}"]'))`, 'its row')
   await run(`document.querySelector('.psb [data-project="${project.id}"]').click()`)
-  await until(`document.querySelector('.thread-draft__title')?.textContent === 'Ledger'`, 'its conversation')
+  await until(`document.querySelector('.thread-draft__title')?.textContent === 'Hamster Farm'`, 'its conversation')
   await until(`Boolean(document.querySelector('.thread-draft [aria-label="Machine"]')) && Boolean(document.querySelector('.thread-draft [aria-label="Profile"]')) && document.querySelector('.thread-draft [aria-label="Model"]')?.textContent !== 'Loading…'`, 'its chips')
   await until(`document.querySelectorAll('.thread-draft .suggestions__item').length === ${OPENERS.length}`, 'its openers')
   await run(`document.activeElement?.blur()`)

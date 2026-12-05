@@ -23,12 +23,12 @@ await openApp({ name: 'titlebar', timeout: 180_000 }, async (t) => {
   await t.resize(1100, 600)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
-  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
-  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, profile: 'reviewer', title: 'Review the ledger import' })`)
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
+  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, profile: 'reviewer', title: 'Review the seed shop' })`)
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(threads[0].prompt)} })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((list) => ['done', 'error'].includes(list.find((s) => s.id === '${id}')?.status.state))`, 'answer')
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
-  await until(`([...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes('Review the ledger'))?.click(), !!document.querySelector('.thread__profile'))`, 'thread shown')
+  await until(`([...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes('Review the seed shop'))?.click(), !!document.querySelector('.thread__profile'))`, 'thread shown')
   await t.settled()
   const bar = await run(`(() => { const r = document.querySelector('.app__titlebar').getBoundingClientRect(); return { x: 0, y: 0, width: Math.ceil(r.right), height: Math.ceil(r.bottom) } })()`)
   const shot = async (name, rect) => {
@@ -43,16 +43,16 @@ await openApp({ name: 'titlebar', timeout: 180_000 }, async (t) => {
     await shot(`window-${theme}`)
   }
   // A title too long for the bar, truncated, still on the line.
-  await run(`window.superego.call('local', 'thread.rename', { thread: '${id}', title: 'Review the ledger import, its retries, the bank sync and every category rule it reads before the monthly report goes out' })`)
-  await until(`document.querySelector('.titlebar__title .thread__title')?.textContent.startsWith('Review the ledger import, its')`, 'the long title')
+  await run(`window.superego.call('local', 'thread.rename', { thread: '${id}', title: 'Review the seed shop, its prices, the save sync and every breeding rule it reads before the itch.io launch goes out' })`)
+  await until(`document.querySelector('.titlebar__title .thread__title')?.textContent.startsWith('Review the seed shop, its')`, 'the long title')
   await until(`(() => { const t = document.querySelector('.titlebar__title .thread__title'); return t.scrollWidth > t.clientWidth })()`, 'the long title truncated')
   await t.titleRowAligned('a long title')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await shot(`titlebar-long-${theme}`, bar)
   }
-  await run(`window.superego.call('local', 'thread.rename', { thread: '${id}', title: 'Review the ledger import' })`)
-  await until(`document.querySelector('.titlebar__title .thread__title')?.textContent === 'Review the ledger import'`, 'the title back')
+  await run(`window.superego.call('local', 'thread.rename', { thread: '${id}', title: 'Review the seed shop' })`)
+  await until(`document.querySelector('.titlebar__title .thread__title')?.textContent === 'Review the seed shop'`, 'the title back')
   // Pointed at, the profile's badge and the model's mark say what they are.
   const center = (selector) => run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
   for (const [name, trigger, card, ready] of [

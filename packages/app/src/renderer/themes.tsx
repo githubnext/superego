@@ -139,7 +139,7 @@ function Sample({ appearance }: { appearance: Appearance }) {
         {'}'}
       </pre>
       <pre className="theme-sample__terminal" style={t('fg')}>
-        <span style={t('blue')}>~/ledger</span> <span style={t('magenta')}>main</span> <span style={t('green')}>❯</span> ls{'\n'}
+        <span style={t('blue')}>~/hamster-farm</span> <span style={t('magenta')}>main</span> <span style={t('green')}>❯</span> ls{'\n'}
         <span style={t('cyan')}>src</span>  <span style={t('yellow')}>notes.md</span>  <span style={t('red')}>old.log</span>  <span style={t('bright-black')}>.git</span>
       </pre>
     </div>

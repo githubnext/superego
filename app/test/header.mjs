@@ -1,6 +1,6 @@
 // The README's header and the site's link preview (run by `test/look.sh <dir> header`; site/shots.sh makes the images
 // from it): threads in three projects in the sidebar (at work, waiting on you, done), the one shown
-// building Ledger's home page (a task's steps, a word and a code block, and at work on a follow-up) with the page in a
+// building Hamster Farm's home page (a task's steps, a word and a code block, and at work on a follow-up) with the page in a
 // Browser pane beside it, and the thread holding the focus. The window at
 // 1440×760 (a link preview's shape), light and dark, into $SUPEREGO_SHOWCASE_OUT as header-light.png and header-dark.png. The turns are scripted (test/showcase/header.mjs); everything else is the app's own.
 import { execFileSync } from 'node:child_process'
@@ -11,16 +11,16 @@ import { webContents } from 'electron'
 import { openApp, threadRow } from './harness.mjs'
 import { PORT, THREADS } from './showcase/header.mjs'
 
-const ledger = process.env.SUPEREGO_SHOWCASE_PROJECT
-const projectOf = (name) => name === 'ledger' ? ledger : join(dirname(ledger), name)
+const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
+const projectOf = (name) => name === 'hamster-farm' ? farm : join(dirname(farm), name)
 /** Each project's name and icon. */
-const PROJECTS = { ledger: { name: 'Ledger', icon: '🧾' }, atlas: { name: 'Atlas', icon: '🗺️' }, 'field-notes': { name: 'Field notes', icon: '📓' } }
+const PROJECTS = { 'hamster-farm': { name: 'Hamster Farm', icon: '🐹' }, atlas: { name: 'Atlas', icon: '🗺️' }, 'field-notes': { name: 'Field notes', icon: '📓' } }
 // The shown thread's site, as it writes it.
 const server = createServer((q, r) => {
   try {
     const path = q.url === '/' ? 'index.html' : q.url.slice(1)
     r.setHeader('content-type', path.endsWith('.css') ? 'text/css' : 'text/html')
-    r.end(readFileSync(join(ledger, 'site', path)))
+    r.end(readFileSync(join(farm, 'site', path)))
   } catch {
     // A page the site hasn't got (yet): a 404 is what a browser would see.
     r.statusCode = 404
@@ -38,7 +38,7 @@ await openApp({ name: 'header', timeout: 420_000 }, async (t) => {
 
   // Each project a git repo of its own; each thread started there and sent its first message.
   for (const name of new Set(THREADS.map((thread) => thread.project))) {
-    if (name !== 'ledger') {
+    if (name !== 'hamster-farm') {
       mkdirSync(projectOf(name), { recursive: true })
       execFileSync('git', ['init', '-q'], { cwd: projectOf(name) })
     }

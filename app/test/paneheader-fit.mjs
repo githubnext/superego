@@ -5,7 +5,7 @@
 // until everything else has gone, and that what's gone is in the ···. Into $SUPEREGO_SHOWCASE_OUT.
 import { openApp, threadRow } from './harness.mjs'
 
-const URL = 'https://github.com/acme/ledger/pull/420'
+const URL = 'https://github.com/acme/hamster-farm/pull/420'
 const WIDTHS = [760, 620, 520, 440, 380, 320, 260]
 
 /** In the page: what the tab shows, and what's wrong with it. */
@@ -40,11 +40,11 @@ await openApp({ name: 'paneheader-fit', timeout: 240_000 }, async (t) => {
   const { run, until } = t
   await t.resize(2000, 760)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
-  const id = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Resume programs after a restart' })}).then((t) => t.id)`)
+  const id = await run(`window.superego.call('local', 'thread.start', ${JSON.stringify({ cwd: project, title: 'Offline earnings' })}).then((t) => t.id)`)
   await t.call('action.run', { id: 'github.attach', params: { thread: id, url: URL } })
-  await until(`Boolean(${threadRow('Resume programs after a restart')})`, 'listed')
-  await run(`${threadRow('Resume programs after a restart')}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Resume programs after a restart'`, 'shown')
+  await until(`Boolean(${threadRow('Offline earnings')})`, 'listed')
+  await run(`${threadRow('Offline earnings')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Offline earnings'`, 'shown')
   await t.call('pane.open', { thread: id, kind: 'pull-request', params: { url: URL } })
   await until(`document.querySelector('.github-pane')?.textContent.includes('Checks')`, 'the pane', 60_000)
   await until(`[...document.querySelectorAll('.pane-action')].some((b) => b.textContent === 'Ask to merge')`, 'Ask to merge, for an open one', 30_000)

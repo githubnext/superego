@@ -1,6 +1,6 @@
 // The thread in the window's title bar: where it is and what it's called (renamed in place), its profile's badge, its pin
 // and archive buttons (thread-actions.tsx), and what's said about it at the right (where it runs, extensions' chips, the
-// pane menu). A project's conversation is the project ("🧾 Ledger · Question": its icon and name, no profile), and
+// pane menu). A project's conversation is the project ("🐹 Hamster Farm · Question": its icon and name, no profile), and
 // Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superego/protocol'

@@ -1,5 +1,5 @@
 // The projects-sidebar scene's script (test/projects-sidebar.mjs, run by `test/look.sh <dir> projects-sidebar`): the
-// lead scene's turns, for Ledger's lead at work, and the other projects' leads: Superego's three lanes at work (a long
+// lead scene's turns, for Hamster Farm's lead at work, and the other projects' leads: Superego's three lanes at work (a long
 // `sleep` each), Garden planner's lead asking, brnbw.com's having answered. Each turn names its thread by text from its
 // first message (replay.ts's `thread`). `node projects-sidebar.mjs <turns.jsonl>` writes the replay file.
 import { writeFileSync } from 'node:fs'

@@ -1,7 +1,7 @@
 // Screenshots of Settings → Machines (run by `test/look.sh <dir> machines`): this computer and two other machines, `mbp`
 // behind this computer's Superego, its daemon with no service, and two of its profiles' UI allowed here; `workbox` as it
 // should be. In light and dark, wide and narrow; then mbp's menu, its colour's swatches, and its profile UIs opened.
-// First, the three machines' projects in the sidebar, each machine's chip in its colour, light and dark: Ledger here,
+// First, the three machines' projects in the sidebar, each machine's chip in its colour, light and dark: Hamster Farm here,
 // Site on mbp (its conversation there) with a folder on workbox too, tremolo on workbox, one of its threads pinned; and
 // Site's right-click, Start on ▸ open. Into $SUPEREGO_SHOWCASE_OUT.
 //
@@ -68,10 +68,10 @@ await openApp({ name: 'machines', timeout: 180_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1100, 760)
   // The sidebar: this computer's project, and mbp's and workbox's, one of workbox's threads pinned.
-  const ledger = process.env.SUPEREGO_SHOWCASE_PROJECT
-  await t.call('action.run', { id: 'project.create', params: { path: ledger, name: 'Ledger', icon: '🧾' } })
-  await t.call('thread.start', { cwd: ledger, title: 'Group spending by category', noProfile: true })
-  await until(`Boolean(${threadRow('Group spending by category')}) && Boolean(${threadRow('Dark mode for the docs')}) && Boolean(${threadRow('Bench: live CSS knobs')})`, "the three machines' threads")
+  const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
+  await t.call('action.run', { id: 'project.create', params: { path: farm, name: 'Hamster Farm', icon: '🐹' } })
+  await t.call('thread.start', { cwd: farm, title: 'Name the hamsters', noProfile: true })
+  await until(`Boolean(${threadRow('Name the hamsters')}) && Boolean(${threadRow('Dark mode for the docs')}) && Boolean(${threadRow('Bench: live CSS knobs')})`, "the three machines' threads")
   await run(`${threadRow('Bench: live CSS knobs')}.setAttribute('data-shot', '')`)
   await t.mouse('[data-shot]', { button: 'right' })
   await until(`Boolean(document.querySelector('.psb-thread-menu'))`, 'the line menu')

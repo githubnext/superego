@@ -7,12 +7,12 @@ import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 
 const home = process.env.SUPEREGO_HOME
-/** A checkout of Ledger's repository, by its remote. */
+/** A checkout of Hamster Farm's repository, by its remote. */
 const checkout = (name) => {
   const path = join(home, 'dev', name)
   mkdirSync(path, { recursive: true })
   execFileSync('git', ['init', '-q', path])
-  execFileSync('git', ['-C', path, 'remote', 'add', 'origin', 'git@github.com:brnbw/ledger.git'])
+  execFileSync('git', ['-C', path, 'remote', 'add', 'origin', 'git@github.com:brnbw/hamster-farm.git'])
   return path
 }
 
@@ -20,7 +20,7 @@ await openApp({ name: 'join', timeout: 180_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1100, 720)
   const create = (params) => t.call('action.run', { id: 'project.create', params })
-  const ledger = await create({ path: checkout('ledger'), name: 'Ledger', icon: '🧾' })
+  const farm = await create({ path: checkout('hamster-farm'), name: 'Hamster Farm', icon: '🐹' })
   const offer = async (path, shot) => {
     // New project, from ⌘K, on the folder.
     t.key('k')
@@ -35,10 +35,10 @@ await openApp({ name: 'join', timeout: 180_000 }, async (t) => {
     await until(`!document.querySelector('.new-project')`, 'New project shut')
   }
 
-  // One project of the repository: Add to Ledger, or a separate project.
-  await offer(checkout('ledger-review'), 'join')
+  // One project of the repository: Add to Hamster Farm, or a separate project.
+  await offer(checkout('hamster-farm-review'), 'join')
   // Two: picked between.
-  await create({ path: checkout('ledger-labs'), name: 'Ledger labs', icon: '🧪', apart: [ledger.id] })
-  await offer(checkout('ledger-third'), 'join-several')
+  await create({ path: checkout('hamster-farm-labs'), name: 'Hamster Farm labs', icon: '🧪', apart: [farm.id] })
+  await offer(checkout('hamster-farm-third'), 'join-several')
   console.log(`join: done in ${process.env.SUPEREGO_SHOWCASE_OUT}`)
 })

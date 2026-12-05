@@ -32,8 +32,8 @@ let ids = 0
 const call = (name, args) => ({ type: 'toolCall', id: `mcp-${++ids}`, name, arguments: args })
 const turns = [
   { content: [{ type: 'text', text: "I'll check what's open first." }, call('mcp__linear__list_issues', { team: 'ENG', state: 'Todo' })], stopReason: 'toolUse' },
-  { content: [call('mcp__linear__create_issue', { team: 'ENG', title: 'CSV import skips rows with quoted commas', description: 'Rows like `"Smith, J",12.00` are dropped: the parser splits on every comma.' })], stopReason: 'toolUse' },
+  { content: [call('mcp__linear__create_issue', { team: 'ENG', title: 'Golden wheel earns NaN seeds', description: 'A hamster on the golden wheel comes back with `NaN` seeds: the rates call it `gold`, saves call it `golden`.' })], stopReason: 'toolUse' },
   { content: [call('mcp__linear__chart', { team: 'ENG' })], stopReason: 'toolUse' },
-  { content: [{ type: 'text', text: 'Filed **ENG-413**, *CSV import skips rows with quoted commas*, in ENG. The team has 14 open issues; the chart shows them coming down this week.' }], stopReason: 'stop' },
+  { content: [{ type: 'text', text: 'Filed **ENG-413**, *Golden wheel earns NaN seeds*, in ENG. The team has 14 open issues; the chart shows them coming down this week.' }], stopReason: 'stop' },
 ]
 writeFileSync(out, turns.map((message) => JSON.stringify({ at: 0, provider: 'showcase', model: 'showcase', message: { role: 'assistant', ...message } })).join('\n') + '\n')

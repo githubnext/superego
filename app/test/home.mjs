@@ -11,11 +11,11 @@ await openApp({ name: 'home', timeout: 240_000 }, async (t) => {
   await t.resize(1200, 760)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A thread in a worktree of its own, a file changed there and a run after: counted as uncommitted when it ends.
-  const tree = await call('thread.start', { cwd: project, title: 'Retry the bank sync', options: { worktrees: true } })
+  const tree = await call('thread.start', { cwd: project, title: 'Retry the save sync', options: { worktrees: true } })
   writeFileSync(join(tree.facts.worktrees.path, 'retry.ts'), 'export const retries = 3\n')
-  await call('thread.send', { thread: tree.id, text: 'Add retries to the bank sync.' })
-  const other = await call('thread.start', { cwd: project, title: 'Nightly import health' })
-  await call('schedules.add', { thread: other.id, when: 'every 6h', message: 'Look at the nightly import log.', label: 'Import health' })
+  await call('thread.send', { thread: tree.id, text: 'Add retries to the save sync.' })
+  const other = await call('thread.start', { cwd: project, title: 'Nightly leaderboard health' })
+  await call('schedules.add', { thread: other.id, when: 'every 6h', message: 'Look at the nightly leaderboard log.', label: 'Leaderboard health' })
 
   // Superego, its conversation empty: the briefing.
   await run(`document.querySelector('.psb-superego').click()`)

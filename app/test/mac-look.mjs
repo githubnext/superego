@@ -14,7 +14,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
-  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   const state = (id) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   const turnOn = async (id, text) => {
     await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
@@ -27,7 +27,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
     await turnOn(id, thread.prompt)
     for (const text of thread.followUps) await turnOn(id, text)
   }
-  for (const title of ['Group spending by category', 'Retry the bank sync with backoff']) {
+  for (const title of ['Name the hamsters', 'Retry the save sync with backoff']) {
     await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: ${JSON.stringify(title)} })`)
   }
   const id = ids[0]
@@ -37,7 +37,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'diff' })`)
   await until(`!!document.querySelector('.git-changes, .diffs-file')`, 'changes')
   // A task opened, its tool calls (an edit, a command) and their output shown, and the answer with its code block under it.
-  await run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing parseDate')); task.open = true })()`)
+  await run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing the offline seeds')); task.open = true })()`)
   await until(`[...document.querySelectorAll('details.task[open] .step')].length > 0`, 'the task’s steps')
   await run(`[...document.querySelectorAll('details.task[open] details.step:not(.step--thinking):not([open])')].forEach((d) => { d.open = true })`)
   await t.settled()
@@ -47,7 +47,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
     edit?.closest('.thread__scroll')?.scrollBy(0, -24)
     const textarea = document.querySelector('.composer textarea')
     if (textarea && !textarea.value) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, 'Now write the migration for the rows already imported')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, 'Now repair the saves that already hold NaN seeds')
       textarea.dispatchEvent(new Event('input', { bubbles: true }))
     }
     document.activeElement?.blur()
@@ -131,7 +131,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await until(`!document.querySelector('.app').classList.contains('is-full-screen')`, 'out of full screen')
   await run(`document.getElementById('lights').style.visibility = ''`)
   // A thread's menu, from the sidebar.
-  await run(`(() => { const li = [...document.querySelectorAll('.app__sidebar .psb-other')].find((l) => l.textContent.includes('Group spending')); const r = li.getBoundingClientRect()
+  await run(`(() => { const li = [...document.querySelectorAll('.app__sidebar .psb-other')].find((l) => l.textContent.includes('Name the hamsters')); const r = li.getBoundingClientRect()
     li.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 60, clientY: r.top + r.height / 2 })) })()`)
   await until(`!!document.querySelector('.superego-menu')`, 'the thread’s menu')
   const at = await run(`(() => { const r = document.querySelectorAll('.superego-menu .superego-menu__item')[1].getBoundingClientRect(); return [Math.round(r.left + 30), Math.round(r.top + r.height / 2)] })()`)

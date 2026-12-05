@@ -15,7 +15,7 @@ await openApp({ name: 'look', timeout: 600_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
-  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   const line = (words) => `[...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent.includes(${JSON.stringify(words)}))`
   const state = (id) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   const turnOn = async (id, text) => {

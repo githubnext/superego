@@ -7,10 +7,10 @@ import { join } from 'node:path'
 import { openApp } from './harness.mjs'
 
 const home = process.env.SUPEREGO_HOME
-const ledger = process.env.SUPEREGO_SHOWCASE_PROJECT
+const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
 const folder = (name) => { const path = join(home, name); mkdirSync(path, { recursive: true }); return path }
-// The ledger's image: a coin, as a repository might commit one.
-const coin = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#e8b339"/><circle cx="16" cy="16" r="10" fill="none" stroke="#b07d12" stroke-width="2"/><text x="16" y="21" font-family="Helvetica" font-size="13" font-weight="700" text-anchor="middle" fill="#7a5508">L</text></svg>`
+// Hamster Farm's image: a sunflower seed, as a repository might commit one.
+const seed = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#f3c969"/><path d="M16 6c5 4 6 13 0 20c-6-7-5-16 0-20z" fill="#5b4636"/><path d="M16 9c2 3 2 10 0 14" fill="none" stroke="#efe3cf" stroke-width="1.6" stroke-linecap="round"/></svg>`
 
 await openApp({ name: 'projects', timeout: 180_000 }, async (t) => {
   const { until } = t
@@ -20,7 +20,7 @@ await openApp({ name: 'projects', timeout: 180_000 }, async (t) => {
   const api = folder('api')
   const notes = folder('notes')
   const tools = folder('tools')
-  for (const [cwd, title] of [[tools, 'Sort the scripts'], [notes, 'Tidy the meeting notes'], [api, 'Rate-limit the webhooks'], [site, 'Fix the pricing page'], [ledger, 'Reconcile March']]) {
+  for (const [cwd, title] of [[tools, 'Sort the scripts'], [notes, 'Tidy the meeting notes'], [api, 'Rate-limit the webhooks'], [site, 'Fix the pricing page'], [farm, 'Balance the shop prices']]) {
     await t.call('thread.start', { cwd, title, noProfile: true })
   }
   // Before any project: what one is, and the folders used, each to make one of.
@@ -46,12 +46,12 @@ await openApp({ name: 'projects', timeout: 180_000 }, async (t) => {
   await until(`!document.querySelector('.new-project') && !!${rowNamed('Meeting notes')}`, 'the project made')
 
   // The rest: an image, an emoji, an icon by name, and none (a folder's).
-  await action('project.create', { path: ledger, name: 'Ledger', image: { name: 'coin.svg', data: Buffer.from(coin).toString('base64') } })
+  await action('project.create', { path: farm, name: 'Hamster Farm', image: { name: 'seed.svg', data: Buffer.from(seed).toString('base64') } })
   await action('project.create', { path: site, name: 'Site', icon: '🌱' })
   await action('project.create', { path: api, name: 'API', icon: 'rocket-launch' })
   await action('project.create', { path: tools, name: 'Tools' })
   await until(`document.querySelectorAll('.psb-project .psb-row').length === 5`, 'the five listed')
-  await until(`!!${rowNamed('Ledger')}?.querySelector('img.project-icon') && !!${rowNamed('API')}?.querySelector('svg.project-icon') && !!${rowNamed('Tools')}?.querySelector('svg.project-icon')`, 'the icons drawn')
+  await until(`!!${rowNamed('Hamster Farm')}?.querySelector('img.project-icon') && !!${rowNamed('API')}?.querySelector('svg.project-icon') && !!${rowNamed('Tools')}?.querySelector('svg.project-icon')`, 'the icons drawn')
   // The empty conversation of one shown (Meeting notes, as New project left it) blurred: no focus ring in the shots.
   await t.run(`document.activeElement?.blur()`)
   await t.both('projects-headings', null)

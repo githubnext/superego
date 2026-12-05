@@ -1,5 +1,5 @@
 // The mat beside a thread with no pane open (run by `test/look.sh <dir> mat`), from a stand-in gh for its pull request:
-// one thread in the ledger project as it grows things of its own to show (its changes once it fixed the dates, then a dev
+// one thread in the hamster-farm project as it grows things of its own to show (its changes once it fixed the offline seeds, then a dev
 // server it runs, then a pull request attached), each time leading the mat; a thread with nothing of its own (the bare
 // mat: the ask and the pane picker's key) and the ask put in its composer; a window too narrow for it (the thread fills
 // it), then the mat back with the sidebar hidden; a pane open in a wide window, the mat bare past it; and the mat hidden
@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { openApp, threadRow as row } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
-const PR = 'https://github.com/acme/ledger/pull/420'
+const PR = 'https://github.com/acme/hamster-farm/pull/420'
 
 // The window's widths: a row of 1312 beside the sidebar (the thread at its text column, the mat the rest), and one too
 // narrow for the mat with the sidebar shown but not without it.
@@ -32,12 +32,12 @@ await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   const lead = `document.querySelector('.pane-mat__lead .pane-mat__title')?.textContent`
   const widths = () => run(`({ thread: document.querySelector('.panes > [data-column="thread"]')?.offsetWidth, mat: document.querySelector('.pane-mat')?.offsetWidth })`)
 
-  // A thread that fixes the dates: its changes lead.
-  const { id } = await t.call('thread.start', { cwd: project, title: 'Fix the date parsing' })
+  // A thread that fixes the offline seeds: its changes lead.
+  const { id } = await t.call('thread.start', { cwd: project, title: 'Fix the offline earnings' })
   await t.call('thread.send', { thread: id, text: threads[0].prompt })
   await until(`window.superego.call('local', 'thread.list', {}).then((l) => ['done', 'error'].includes(l.find((t) => t.id === '${id}')?.status.state))`, 'an answer', 120_000)
   await t.call('thread.seen', { thread: id })
-  await show('Fix the date parsing')
+  await show('Fix the offline earnings')
   await t.emulateFocus()
   await until(`${lead} === 'Changes' && /\\d+ files?/.test(document.querySelector('.pane-mat__detail')?.textContent ?? '')`, 'its changes leading, counted', 30_000)
   const beside = await widths()
@@ -100,7 +100,7 @@ await openApp({ name: 'mat', timeout: 300_000 }, async (t) => {
   await t.click('.pane-mat__hide')
   await until(`!document.querySelector('.pane-mat') && document.querySelector('.pane-mat-notice')?.textContent.includes('Mat hidden')`, 'hidden, and said')
   // Undone within the notice's few seconds, from another thread (the shots after, which take longer on a busy machine).
-  await show('Fix the date parsing')
+  await show('Fix the offline earnings')
   await until(`!document.querySelector('.pane-mat')`, 'hidden in another thread too')
   await t.click('.pane-mat-notice button')
   await until(`Boolean(document.querySelector('.pane-mat'))`, 'back with Undo')

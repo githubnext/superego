@@ -3,22 +3,22 @@
 import { writeFileSync } from 'node:fs'
 
 const [out] = process.argv.slice(2)
-const answer = `Parse the date as UTC, so it lands on the day it says:
+const answer = `Cap the time away instead of wrapping it, so a longer trip never earns less:
 
 \`\`\`ts
-// Dates in bank exports, at UTC midnight.
-export function parseDate(input: string): Date {
-  const [day, month, year] = input.split('/').map(Number)
-  if (!year) return new Date(\`\${input}T00:00:00Z\`)
-  return new Date(Date.UTC(year, month - 1, day)) // 0-based months
+// Seeds earned while the game was closed, for a day at most.
+export function offlineSeeds(hamsters: Hamster[], awayMs: number): number {
+  if (!(awayMs >= 0)) throw new RangeError(\`Not a time away: \${awayMs}\`)
+  const minutes = Math.min(awayMs, DAY) / MINUTE // a day at most
+  return hamsters.reduce((seeds, h) => seeds + seedsFor(h, minutes * LAPS_PER_MINUTE), 0)
 }
 \`\`\`
 
 The change:
 
 \`\`\`diff
--  return new Date(year, month - 1, day)
-+  return new Date(Date.UTC(year, month - 1, day))
+-  const minutes = (awayMs % DAY) / MINUTE
++  const minutes = Math.min(awayMs, DAY) / MINUTE
 \`\`\`
 `
 const turns = [{ content: [{ type: 'text', text: answer }], stopReason: 'stop' }]

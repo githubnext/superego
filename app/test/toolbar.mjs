@@ -21,10 +21,10 @@ await openApp({ name: 'toolbar', timeout: 180_000 }, async (t) => {
   await t.resize(1200, 640)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   writeFileSync(join(project, 'report.html'), page('Report'))
-  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Ledger' })`)
-  await until(`Boolean(${threadRow('Ledger')})`, 'the thread listed')
-  await run(`${threadRow('Ledger')}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Ledger'`, 'the thread shown')
+  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Hamster Farm' })`)
+  await until(`Boolean(${threadRow('Hamster Farm')})`, 'the thread listed')
+  await run(`${threadRow('Hamster Farm')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Hamster Farm'`, 'the thread shown')
   await t.emulateFocus()
 
   // The pane's top: its tab and its toolbar, with a little of what's under it.

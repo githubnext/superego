@@ -15,7 +15,7 @@ import { openApp } from './harness.mjs'
 
 const PROMPT = "Open the PR and check CI every 30 min until it's green."
 const WATCH = "Watch workbox's rebase and tell me once it's synced."
-const TITLE = 'Land the bank-sync retries'
+const TITLE = 'Land the save sync'
 
 await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   const { run, until, call } = t
@@ -33,11 +33,11 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
     await call('thread.seen', { thread: id })
   }
 
-  // Ledger, a project: its threads under it in the sidebar.
-  const ledger = await call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
+  // Hamster Farm, a project: its threads under it in the sidebar.
+  const farm = await call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   // Another thread with a schedule of its own, for the sidebar's marks.
-  const other = await call('thread.start', { cwd: project, title: 'Nightly import health' })
-  await call('schedules.add', { thread: other.id, when: 'every 6h', message: 'Look at the nightly import log.', label: 'Import health' })
+  const other = await call('thread.start', { cwd: project, title: 'Nightly leaderboard health' })
+  await call('schedules.add', { thread: other.id, when: 'every 6h', message: 'Look at the nightly leaderboard log.', label: 'Leaderboard health' })
 
   const { id } = await call('thread.start', { cwd: project, title: TITLE })
   await call('thread.send', { thread: id, text: PROMPT })
@@ -49,7 +49,7 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await call('schedules.pause', { id: paused.id })
   // One that runs a command, a stand-in health check that fails, and wakes the agent only then.
   mkdirSync(join(project, 'scripts'), { recursive: true })
-  writeFileSync(join(project, 'scripts', 'health'), '#!/bin/sh\necho "GET https://$1.ledger.dev/health"\necho "503 Service Unavailable (412 ms)"\nexit 1\n')
+  writeFileSync(join(project, 'scripts', 'health'), '#!/bin/sh\necho "GET https://$1.hamsterfarm.dev/health"\necho "503 Service Unavailable (412 ms)"\nexit 1\n')
   chmodSync(join(project, 'scripts', 'health'), 0o755)
   await call('schedules.add', {
     thread: id, when: 'every 15m', label: 'Staging health', message: "Staging's health check failed: find out why.", command: './scripts/health staging', wakeIf: 'nonzero',
@@ -57,8 +57,8 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
 
   /** A schedule's message in the transcript: from Schedules, folded to a line until it's opened. */
   const firing = (text) => `[...document.querySelectorAll('.transcript .msg-from')].find((m) => m.textContent.includes(${JSON.stringify(text)}))`
-  // A thread's line under Ledger in the sidebar.
-  const row = (title) => `[...document.querySelectorAll('.app__sidebar .psb-project[data-of="${ledger.id}"] .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(title)})`
+  // A thread's line under Hamster Farm in the sidebar.
+  const row = (title) => `[...document.querySelectorAll('.app__sidebar .psb-project[data-of="${farm.id}"] .psb-other')].find((li) => li.querySelector('.psb-other__title')?.textContent === ${JSON.stringify(title)})`
   await until(`Boolean(${row(TITLE)}?.querySelector('.schedules-clock'))`, 'the sidebar’s clock')
   await run(`${row(TITLE)}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(TITLE)}`, 'the thread shown')
@@ -92,10 +92,10 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.schedules-popup__item'))`, 'the popover again')
   await t.click('.schedules-popup__item', 'New schedule…')
   await until(`Boolean(document.querySelector('#schedules-when'))`, 'the New form')
-  await t.type('#schedules-message', 'Look at the overnight import errors and say if any need me.')
+  await t.type('#schedules-message', 'Look at the overnight save errors and say if any need me.')
   await t.type('#schedules-when', 'every weekday at 8:30')
   await until(`/^Every weekday at 08:30: /.test(document.querySelector('.schedules-form__hint')?.textContent ?? '')`, 'what the time comes to')
-  await t.type('#schedules-until', 'the importer is fixed')
+  await t.type('#schedules-until', 'saving is fixed')
   await t.both('schedules-new')
   await t.click('.schedules-form-dialog .superego-button', 'Cancel')
   await until(`!document.querySelector('.schedules-form')`, 'the form closed again')

@@ -45,7 +45,7 @@ writeFileSync(`${home}/claude-mock-url`, `http://127.0.0.1:${server.address().po
 
 await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, async (t) => {
   const { until } = t
-  const { id } = await t.call('thread.start', { cwd: process.env.SUPEREGO_SHOWCASE_PROJECT, title: 'Fix the flaky ledger test', profile: 'claude', model: 'claude-agent/opus', thinking: 'high' })
+  const { id } = await t.call('thread.start', { cwd: process.env.SUPEREGO_SHOWCASE_PROJECT, title: 'Fix the flaky wheel test', profile: 'claude', model: 'claude-agent/opus', thinking: 'high' })
   await t.call('thread.send', { thread: id, text: 'Run the tests and fix whatever fails.' })
   // Asked within a minute, or what the thread did instead is said.
   const status = async () => (await t.call('thread.list', {})).find((thread) => thread.id === id)?.status
@@ -57,7 +57,7 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
     }
     await new Promise((r) => setTimeout(r, 500))
   }
-  const row = threadRow('Fix the flaky ledger test')
+  const row = threadRow('Fix the flaky wheel test')
   await until(`Boolean(${row})`, 'the thread listed')
   await t.run(`${row}.click()`)
   await until(`Boolean(document.querySelector('.ask[aria-label="Permission"] .ask__question'))`, 'the approval card')

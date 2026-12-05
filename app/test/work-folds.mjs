@@ -9,16 +9,16 @@ await openApp({ name: 'work-folds', timeout: 240_000, size: [1100, 760] }, async
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const thread = threads[0]
-  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Dates' })`)
+  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Offline seeds' })`)
   const state = `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   for (const text of [thread.prompt, ...thread.followUps]) {
     await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
     await until(`${state}.then((s) => s === 'done' || s === 'error')`, 'the answer')
   }
-  await until(`(() => { const li = ${threadRow('Dates')}; li?.click(); return Boolean(li) })()`, 'the thread in the sidebar')
+  await until(`(() => { const li = ${threadRow('Offline seeds')}; li?.click(); return Boolean(li) })()`, 'the thread in the sidebar')
   await until(`Boolean(document.querySelector('details.task'))`, 'a task in the thread')
 
-  const TASK = `[...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing parseDate'))`
+  const TASK = `[...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing the offline seeds'))`
   // Where the task's row and its chevron are, against the thread's column: the chevron after the title, on its line,
   // and nothing of the row left of the column (the gutter a narrow thread hasn't got).
   const placed = (label) => check(`(() => {

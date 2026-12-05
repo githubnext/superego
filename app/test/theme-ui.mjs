@@ -27,7 +27,7 @@ await openApp({ name: 'theme-ui', timeout: 300_000 }, async (t) => {
     await turnOn(id, thread.prompt)
     for (const text of thread.followUps) await turnOn(id, text)
   }
-  for (const title of ['Group spending by category', 'Retry the bank sync with backoff']) {
+  for (const title of ['Name the hamsters', 'Retry the save sync with backoff']) {
     await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: ${JSON.stringify(title)} })`)
   }
   const id = ids[0]
@@ -39,7 +39,7 @@ await openApp({ name: 'theme-ui', timeout: 300_000 }, async (t) => {
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'diff' })`)
   await until(`!!document.querySelector('.git-changes, .diffs-file')`, 'changes')
   // A task opened, its tool calls (an edit, a command) and their output shown, and the answer with its code block under it.
-  await run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing parseDate')); task.open = true })()`)
+  await run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing the offline seeds')); task.open = true })()`)
   await until(`[...document.querySelectorAll('details.task[open] .step')].length > 0`, 'the task’s steps')
   await run(`[...document.querySelectorAll('details.task[open] details.step:not(.step--thinking):not([open])')].forEach((d) => { d.open = true })`)
   await t.settled()
@@ -49,7 +49,7 @@ await openApp({ name: 'theme-ui', timeout: 300_000 }, async (t) => {
     edit?.closest('.thread__scroll')?.scrollBy(0, -24)
     const textarea = document.querySelector('.composer textarea')
     if (textarea && !textarea.value) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, 'Now write the migration for the rows already imported')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, 'Now repair the saves that already hold NaN seeds')
       textarea.dispatchEvent(new Event('input', { bubbles: true }))
     }
     document.activeElement?.blur()

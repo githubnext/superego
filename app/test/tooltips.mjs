@@ -11,12 +11,12 @@ await openApp({ name: 'tooltips', timeout: 180_000 }, async (t) => {
   await t.resize(1100, 640)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
-  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
-  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Import the bank export' })`)
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
+  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Import a beta save' })`)
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(threads[0].prompt)} })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((list) => ['done', 'error'].includes(list.find((s) => s.id === '${id}')?.status.state))`, 'answer')
   await run(`window.superego.call('local', 'thread.seen', { thread: '${id}' })`)
-  await until(`([...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes('Import the bank'))?.click(), !!document.querySelector('.titlebar__title .thread__archive'))`, 'thread shown')
+  await until(`([...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes('Import a beta'))?.click(), !!document.querySelector('.titlebar__title .thread__archive'))`, 'thread shown')
   await t.settled()
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)

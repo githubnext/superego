@@ -47,7 +47,7 @@ await openApp({ name: 'cards', timeout: 180_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1100, 600)
   // A project of its folder: the sidebar lists its threads.
-  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   const ids = {}
   for (const [title, parent] of [
     ['Release notes for 0.9'], ['Lead'], ['Threads list: small info hover cards on rows', 'Lead'], ['Title bar: provider icons', 'Lead'],

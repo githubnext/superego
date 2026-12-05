@@ -208,7 +208,7 @@ await openApp({ name: 'profile', timeout: (MINUTES + 45) * 60_000, shots: OUT, m
   for (const dir of elsewhere) mkdirSync(dir, { recursive: true })
 
   // Their turns in the order they're scripted (test/profile/turns.mjs).
-  const titles = { long: 'Audit every export the importer reads', done: [], sleepers: [], printers: [], stream: ['Design the bank sync retries', 'Sketch the retry queue'], memory: 'Look around the modules' }
+  const titles = { long: 'Audit every save the sync reads', done: [], sleepers: [], printers: [], stream: ['Design the save sync retries', 'Sketch the retry queue'], memory: 'Look around the modules' }
   console.log('profile: setting up (the long transcript takes a few minutes)…')
   const long = await start(titles.long)
   for (let i = 0; i < PLAN.longMessages; i++) {
@@ -294,7 +294,7 @@ await openApp({ name: 'profile', timeout: (MINUTES + 45) * 60_000, shots: OUT, m
     await select(titles.stream[0])
     await measure('streaming, shown', {
       profile: true,
-      during: async () => { await sendTo(shown, 'Compare a few retry designs for the bank sync, in depth.'); await answered(shown, 'the streamed answer', 10 * 60_000) },
+      during: async () => { await sendTo(shown, 'Compare a few retry designs for the save sync, in depth.'); await answered(shown, 'the streamed answer', 10 * 60_000) },
     })
     if (runs('streaming')) await t.shot('streaming')
     const hidden = await start(titles.stream[1])

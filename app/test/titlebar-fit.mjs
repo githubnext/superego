@@ -15,13 +15,13 @@ const WIDTHS = [700, 900, 1100, 1400, 1800]
 const home = process.env.SUPEREGO_HOME
 
 // A profile with a long name, bringing a chip and a pill of its own to the header, and MCP servers this machine hasn't.
-const fleet = join(home, 'profiles', 'lead-for-the-ledger-fleet-and-its-lanes')
+const fleet = join(home, 'profiles', 'lead-for-the-hamster-farm-fleet-and-its-lanes')
 mkdirSync(fleet, { recursive: true })
 writeFileSync(join(fleet, 'profile.ts'), `export default { description: 'Runs the fleet', ui: ['./ui.ts'], mcpServers: ['github', 'linear'] }\n`)
 writeFileSync(join(fleet, 'ui.ts'), `import { createElement as h } from 'react'
 import { defineUiExtension } from 'superego/ui'
 const Pill = () => h('button', { type: 'button', className: 'fleet-pill', style: { font: 'inherit', fontSize: 12, border: 0, background: 'none', color: 'inherit', padding: '0 6px', height: 24 } }, '● Running')
-const Branch = () => h('span', { className: 'header__chip fleet-branch' }, 'feature/ledger-import-rewrite')
+const Branch = () => h('span', { className: 'header__chip fleet-branch' }, 'feature/seed-shop-rewrite')
 export default defineUiExtension({
   name: 'fleet',
   setup(superego) {
@@ -85,9 +85,9 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
   await run(`window.addEventListener('error', (e) => (window.__errors ??= []).push(String(e.message)))`)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const start = (params) => t.call('thread.start', { cwd: project, ...params })
-  const few = await start({ title: 'Fix the dates' })
-  const typical = await start({ title: 'Review the ledger import', profile: 'reviewer' })
-  const many = await start({ title: 'Sweatlers: the lead on the redesign of the onboarding flow, the billing pages and settings', profile: 'lead-for-the-ledger-fleet-and-its-lanes', parent: few.id })
+  const few = await start({ title: 'Fix the offline seeds' })
+  const typical = await start({ title: 'Review the seed shop', profile: 'reviewer' })
+  const many = await start({ title: 'Sweatlers: the lead on the redesign of the onboarding flow, the billing pages and settings', profile: 'lead-for-the-hamster-farm-fleet-and-its-lanes', parent: few.id })
   // A turn each, for the servers they'd have (the MCP chip says what the last turn had).
   for (const thread of [typical, many]) {
     await t.call('thread.send', { thread: thread.id, text: threads[0].prompt })
@@ -99,7 +99,7 @@ await openApp({ name: 'titlebar-fit', timeout: 420_000 }, async (t) => {
   await pane(typical, 'editor', { path: 'README.md' })
   await pane(many, 'diff')
   await pane(many, 'editor', { path: 'README.md' })
-  await pane(many, 'editor', { path: 'src/dates.mjs' })
+  await pane(many, 'editor', { path: 'src/wheel.mjs' })
   await pane(many, 'thread', { thread: typical.id })
 
   const select = async (thread) => {

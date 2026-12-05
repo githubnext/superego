@@ -21,7 +21,7 @@ write(1)
 console.log(`changes-setup: 10,001 files changed in ${repo}, made in ${Date.now() - at} ms`)
 
 // The long lines: words of differing lengths, so they wrap as prose does.
-const WORDS = ['ledger', 'a', 'reconciles', 'each', 'statement', 'line', 'against', 'the', 'bank', 'export', 'by', 'date', 'amount', 'and', 'payee', 'then', 'marks', 'what', 'is', 'left', 'over']
+const WORDS = ['hamster', 'a', 'runs', 'each', 'wheel', 'lap', 'until', 'the', 'golden', 'bowl', 'by', 'night', 'fills', 'and', 'seeds', 'then', 'buy', 'what', 'is', 'left', 'over']
 mkdirSync(join(longRepo, 'src'), { recursive: true })
 const longGit = (...args) => execFileSync('git', ['-C', longRepo, '-c', 'user.name=x', '-c', 'user.email=x@x', ...args])
 const writeLong = (round) => writeFileSync(join(longRepo, 'src', 'notes.ts'), Array.from({ length: 2_000 }, (_, i) => {

@@ -21,7 +21,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   step('threads')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
-  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   const state = (id) => `window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state)`
   const turnOn = async (id, text) => {
     await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: ${JSON.stringify(text)} })`)
@@ -34,11 +34,11 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     await turnOn(id, thread.prompt)
     for (const text of thread.followUps) await turnOn(id, text)
   }
-  for (const title of ['Group spending by category', 'Retry the bank sync with backoff', 'Reconcile the ledger against the bank’s monthly CSV statements']) {
+  for (const title of ['Name the hamsters', 'Retry the save sync with backoff', 'Check every hamster’s laps against the wheel’s own lap counter, day by day']) {
     await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: ${JSON.stringify(title)} })`)
   }
   // One put away, for All threads to find among the archived.
-  const put = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Import the bank’s CSV export' })`)
+  const put = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Import a hamster’s save from the beta' })`)
   await run(`window.superego.call('local', 'thread.archive', { thread: '${put.id}' })`)
   const id = ids[0]
   for (const each of ids) await run(`window.superego.call('local', 'thread.seen', { thread: '${each}' })`)
@@ -51,10 +51,10 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   const { p, phone, cdp, metrics, shot, both } = await openPhone(t, { script: `(() => {
     const m = 60000, now = Date.now()
     const DRESS = {
-      'Retry the bank sync with backoff': { status: { state: 'working' }, facts: { worktrees: { branch: 'retry-backoff', path: '/home/me/ledger-retry-backoff' } } },
-      'Group spending by category': { status: { state: 'blocked', kind: 'question', msg: 'Monthly or weekly?' }, ago: 3 * m },
-      'Reconcile the ledger against the bank’s monthly CSV statements': { status: { state: 'done', msg: 'Reconciled' }, ago: 12 * m },
-      'Add a --dry-run flag to the import command': { ago: 95 * m },
+      'Retry the save sync with backoff': { status: { state: 'working' }, facts: { worktrees: { branch: 'retry-backoff', path: '/home/me/hamster-farm-retry-backoff' } } },
+      'Name the hamsters': { status: { state: 'blocked', kind: 'question', msg: 'Random names or your own?' }, ago: 3 * m },
+      'Check every hamster’s laps against the wheel’s own lap counter, day by day': { status: { state: 'done', msg: 'Checked' }, ago: 12 * m },
+      'Add a --fast flag to the simulator': { ago: 95 * m },
     }
     const dress = (value) => {
       if (Array.isArray(value)) return value.map((each) => {
@@ -181,7 +181,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     await p.run(`(() => {
       const picker = document.querySelector('.new-thread input[type=file]')
       const files = new DataTransfer()
-      files.items.add(new File(['the bank’s dates'], 'dates.txt', { type: 'text/plain' }))
+      files.items.add(new File(['Pip, Biscuit, Mochi'], 'names.txt', { type: 'text/plain' }))
       picker.files = files.files
       picker.dispatchEvent(new Event('change', { bubbles: true }))
     })()`)
@@ -193,7 +193,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     await p.until(`Boolean(document.querySelector('.superego-action-sheet'))`, 'asked whether to discard')
     await both('new-thread-discard')
     await p.run(`document.querySelector('.superego-action-sheet__cancel').click()`)
-    await p.until(`!document.querySelector('.superego-action-sheet') && document.querySelector('.new-thread .attachment__name')?.textContent === 'dates.txt'`, 'kept editing')
+    await p.until(`!document.querySelector('.superego-action-sheet') && document.querySelector('.new-thread .attachment__name')?.textContent === 'names.txt'`, 'kept editing')
     await pull(await bar(), rest.height * 0.5)
     await p.until(`Boolean(document.querySelector('.superego-action-sheet__button--danger'))`, 'asked again')
     await p.run(`document.querySelector('.superego-action-sheet__button--danger').click()`)
@@ -205,7 +205,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   const line = (text) => `[...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes(${JSON.stringify(text)}))`
   await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, 'the bar')
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`Boolean(${line('Group spending')})`, 'the drawer, its threads')
+  await p.until(`Boolean(${line('Name the hamsters')})`, 'the drawer, its threads')
   await both('drawer')
   // Never scrolled sideways; 86% of the screen's width; a thread's line 32 high.
   const drawn = await p.run(`(() => {
@@ -242,15 +242,15 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     head.dispatchEvent(new PointerEvent('pointerdown', init))
     head.dispatchEvent(new PointerEvent('pointerup', init))
   })()`)
-  await drag('Group spending', -120, { from: 0.8 })
+  await drag('Name the hamsters', -120, { from: 0.8 })
   await p.until(`Boolean(document.querySelector('.threads-swipe.is-swiped .threads-swipe__actions--trailing'))`, 'a row swiped open on its trailing actions')
   await both('swipe')
-  await drag('Retry the bank sync', 90, { from: 0.2 })
+  await drag('Retry the save sync', 90, { from: 0.2 })
   await p.until(`document.querySelectorAll('.threads-swipe.is-swiped').length === 1 && Boolean(document.querySelector('.threads-swipe.is-swiped .threads-swipe__actions--leading'))`, 'a row swiped open on Pin, the other closed')
   await both('swipe-pin')
   await tapHead()
   await p.until(`!document.querySelector('.threads-swipe.is-swiped')`, 'the open row closed by a tap elsewhere')
-  await drag('Group spending', -300, { from: 0.9, release: false })
+  await drag('Name the hamsters', -300, { from: 0.9, release: false })
   await p.until(`Boolean(document.querySelector('.threads-swipe__actions.is-armed'))`, 'Archive stretched')
   await both('swipe-full')
   await p.run(`window.swipeBack()`)
@@ -276,7 +276,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await p.until(`document.documentElement.hasAttribute('data-keyboard')`, 'the keyboard up under All threads')
   await p.run(`document.getElementById('phone-home')?.remove()`)
   await p.run(`document.querySelector('.all-threads .navigator__foot > .navigator__chip:last-child').click()`)
-  await p.run(typeIn('bank'))
+  await p.run(typeIn('hamster'))
   await p.until(`document.querySelectorAll('.all-threads .navigator__row').length >= 3 && Boolean(document.querySelector('.all-threads .navigator__row.is-archived'))`, 'the matches, the archived among them')
   await both('all-threads-search')
   await p.run(typeIn('zebra'))
@@ -289,11 +289,11 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await p.until(`!document.documentElement.hasAttribute('data-keyboard')`, 'the keyboard down')
   await p.run(`document.getElementById('phone-chrome')?.remove()`)
   await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`Boolean(${line('Group spending')})`, 'the drawer again')
+  await p.until(`Boolean(${line('Name the hamsters')})`, 'the drawer again')
   // A thread: a task opened with its tool calls (an edit, a command), the answer's code block under it; words in the composer.
   await p.run(`${line(title.slice(0, 12))}.click()`)
   await p.until(`!document.querySelector('.app__drawer') && document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread')
-  await p.run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing parseDate')); if (task) task.open = true })()`)
+  await p.run(`(() => { const task = [...document.querySelectorAll('details.task')].find((d) => d.textContent.includes('Fixing the offline seeds')); if (task) task.open = true })()`)
   await p.until(`[...document.querySelectorAll('details.task[open] .step')].length > 0`, 'the task’s steps')
   await p.run(`[...document.querySelectorAll('details.task[open] details.step:not(.step--thinking):not([open])')].forEach((d) => { d.open = true })`)
   const view = `(() => {
@@ -302,7 +302,7 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
     edit?.closest('.thread__scroll')?.scrollBy(0, -120)
     const textarea = document.querySelector('.composer textarea')
     if (textarea && !textarea.value) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, 'Now write the migration for the rows already imported')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, 'Now repair the saves that already hold NaN seeds')
       textarea.dispatchEvent(new Event('input', { bubbles: true }))
     }
     document.activeElement?.blur()

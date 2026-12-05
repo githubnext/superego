@@ -11,9 +11,9 @@ OUT="$(cd "$(dirname "${1:?usage: showcase.sh <dir>}")" && pwd)/$(basename "$1")
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0
-# East of UTC, so the date bug in the fixture shows (local midnight is the previous day in UTC).
+# One timezone, so the times shown are the same on every machine.
 export TZ=Europe/Copenhagen
-export SUPEREGO_SHOWCASE_PROJECT="$SUPEREGO_HOME/ledger"
+export SUPEREGO_SHOWCASE_PROJECT="$SUPEREGO_HOME/hamster-farm"
 node test/showcase/setup.mjs "$SUPEREGO_SHOWCASE_PROJECT" "$SUPEREGO_HOME/turns.jsonl"
 export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/turns.jsonl"
 . test/run-app.sh

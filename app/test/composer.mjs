@@ -12,7 +12,7 @@ const turns = [
   turn([{ type: 'text', text: 'Searching for where the focus is set.' }, call('w1', 'bash', { command: 'grep -rn Date src | head -5' }), call('w2', 'read', { path: 'package.json' })]),
   turn([{ type: 'text', text: 'Running the whole suite now.' }, call('w3', 'bash', { command: 'sleep 600' })]),
   // A question with two options, then one with five, their descriptions long enough to wrap.
-  turn([call('q1', 'ask_user', { question: 'Which export should the importer read first?', options: ['Danske', 'Nordea'] })]),
+  turn([call('q1', 'ask_user', { question: 'Which save format should loading read first?', options: ['Beta saves', 'New saves'] })]),
   turn([call('q2', 'ask_user', { question: 'Local `main` is 29 commits ahead of `origin/main`, and only 7 are mine. What should I push?', options: [
     { label: 'All of local main', description: 'Merge the last tweak, run the full test suite (and smoke) on main, then push main to origin' },
     { label: 'Only mine', description: 'Put my commits onto origin/main in a branch of their own, test, and push just those, leaving the other threads\' merges for their batch' },
@@ -32,7 +32,7 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await t.resize(width, height)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
-  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Ledger', icon: '🧾' } })
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   const both = async (name) => {
     for (const theme of ['light', 'dark']) {
       await t.theme(theme)
@@ -66,14 +66,14 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   })()`)
 
   // Idle, with what to send next offered.
-  const idle = await create('Dates land a day early')
+  const idle = await create('Beta players lose seeds')
   // A busy transcript first, to run behind the suggestions when scrolled.
-  await submit(idle, Array.from({ length: 12 }, (_, i) => `Line ${i + 1}: the importer reads each row's date as UTC midnight, then formats it in local time, so every date lands a day early.`).join('\n\n'))
+  await submit(idle, Array.from({ length: 12 }, (_, i) => `Line ${i + 1}: loading reads a beta save's leftAt as milliseconds, but the beta wrote seconds, so every beta player comes back to exactly a day's seeds.`).join('\n\n'))
   await until(`${state(idle)}.then((s) => s === 'done')`, 'busy transcript answered')
   // One runs a skill (look.sh's `commit`), written as a model may: it's offered as `$commit`.
-  await submit(idle, 'What next? ["Run the tests", "/commit the date fix", "Write a test for a row dated on the first of a month in summer time, and check the Nordea export too"]')
+  await submit(idle, 'What next? ["Run the tests", "/commit the offline fix", "Write a test for a save left the night the clocks go forward, and check a beta save too"]')
   await until(`${state(idle)}.then((s) => s === 'done')`, 'idle thread answered')
-  await open('Dates land a day early')
+  await open('Beta players lose seeds')
   await until(`document.querySelectorAll('.suggestions__item').length === 3 && Boolean(document.querySelector('.superego-context:nth-child(2) > .suggestions__item .suggestions__skill'))`, 'suggestions, one a skill')
   await both('idle-suggestions')
   // One hovered, the transcript scrolled to run behind them: the pill stays solid over it.
@@ -143,8 +143,8 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.all-threads'))`, 'All threads')
   await run(`document.querySelector('.all-threads .navigator__foot > .navigator__chip:last-child').click()`)
   await until(`Boolean(document.querySelector('.all-threads .navigator__row.is-archived'))`, 'All threads, the archived in it')
-  await run(`[...document.querySelectorAll('.all-threads .navigator__row.is-archived')].find((li) => li.textContent.includes('Dates land a day early')).click()`)
-  await until(`!document.querySelector('.all-threads') && document.querySelector('.titlebar__archived')?.closest('.app__titlebar')?.textContent.includes('Dates land a day early')`, 'archived thread shown')
+  await run(`[...document.querySelectorAll('.all-threads .navigator__row.is-archived')].find((li) => li.textContent.includes('Beta players lose seeds')).click()`)
+  await until(`!document.querySelector('.all-threads') && document.querySelector('.titlebar__archived')?.closest('.app__titlebar')?.textContent.includes('Beta players lose seeds')`, 'archived thread shown')
   await both('archived')
   await phone('archived-narrow')
 
@@ -155,10 +155,10 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await type('Compare with @')
   await until(`document.querySelectorAll('.completions__item').length > 3`, 'threads and files offered')
   await both('mention-menu')
-  await type('Compare with @dat')
-  await until(`document.querySelector('.completions__item.is-active')?.textContent.startsWith('dates.mjs')`, 'the file offered')
+  await type('Compare with @whe')
+  await until(`document.querySelector('.completions__item.is-active')?.textContent.startsWith('wheel.mjs')`, 'the file offered')
   await both('mention-file')
-  await type(`Why does @thread:${working} keep failing in @src/dates.mjs?`)
+  await type(`Why does @thread:${working} keep failing in @src/wheel.mjs?`)
   await run(`document.querySelector('.composer__send').click()`)
   await until(`Boolean(document.querySelector('.transcript .thread-ref')) && Boolean(document.querySelector('.transcript .md__file'))`, 'the mentions drawn as links')
   await both('mention-sent')

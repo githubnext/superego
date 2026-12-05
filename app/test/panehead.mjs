@@ -12,13 +12,13 @@ await openApp({ name: 'panehead', timeout: 240_000 }, async (t) => {
   const { run, until } = t
   await t.resize(2200, 700)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
-  writeFileSync(join(project, 'long.md'), Array.from({ length: 200 }, (_, i) => `Line ${i + 1}: the ledger's entries, one after another.`).join('\n'))
+  writeFileSync(join(project, 'long.md'), Array.from({ length: 200 }, (_, i) => `Line ${i + 1}: the farm's hamsters, one after another.`).join('\n'))
   mkdirSync(join(project, 'entries'))
   for (let i = 1; i <= 60; i++) writeFileSync(join(project, 'entries', `${String(i).padStart(3, '0')}.md`), 'x')
-  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Ledger' })`)
-  await until(`Boolean(${threadRow('Ledger')})`, 'listed')
-  await run(`${threadRow('Ledger')}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Ledger'`, 'shown')
+  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Hamster Farm' })`)
+  await until(`Boolean(${threadRow('Hamster Farm')})`, 'listed')
+  await run(`${threadRow('Hamster Farm')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Hamster Farm'`, 'shown')
   await t.emulateFocus()
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'editor', params: { path: 'long.md' } })`)
   await until(`!!document.querySelector('.file-editor .cm-content')`, 'editor')

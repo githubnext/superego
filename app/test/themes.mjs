@@ -13,11 +13,11 @@ await openApp({ name: 'themes', timeout: 240_000 }, async (t) => {
   const css = (name) => `getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify(name)}).trim()`
   const text = `(document.querySelector('.terminal-pane__screen')?.text?.() ?? '')`
 
-  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Dates' })`)
+  const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Offline seeds' })`)
   await run(`window.superego.call('local', 'thread.send', { thread: '${id}', text: 'Rows land a day early. Fix the date parser.' })`)
   await until(`window.superego.call('local', 'thread.list', {}).then((list) => list.find((s) => s.id === '${id}')?.status.state === 'done')`, 'the answer')
-  await until(`Boolean(${threadRow('Dates')})`, 'the thread listed')
-  await run(`${threadRow('Dates')}.click()`)
+  await until(`Boolean(${threadRow('Offline seeds')})`, 'the thread listed')
+  await run(`${threadRow('Offline seeds')}.click()`)
   await until(`document.querySelectorAll('.transcript pre code span[class]').length > 4`, 'the answer’s code highlighted')
 
   await run(`window.superego.call('local', 'pane.open', { thread: '${id}', kind: 'editor', params: { path: 'src/cli.mjs' } })`)

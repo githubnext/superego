@@ -73,9 +73,9 @@ await openApp({ name: 'setup', timeout: 180_000, firstRun: true }, async (t) => 
   // Skipped: a thread that can't send says so where it was sent, with a way to set one up.
   await t.click('.setup__foot button', 'Skip for now')
   await until(`!document.querySelector('.setup')`, 'setup skipped')
-  await t.call('thread.start', { cwd: process.env.SUPEREGO_SHOWCASE_PROJECT, title: 'Tidy the categories' })
-  await until(`Boolean(${threadRow('Tidy the categories')})`, 'the thread listed')
-  await run(`${threadRow('Tidy the categories')}.click()`)
+  await t.call('thread.start', { cwd: process.env.SUPEREGO_SHOWCASE_PROJECT, title: 'Tidy the sprite sheet' })
+  await until(`Boolean(${threadRow('Tidy the sprite sheet')})`, 'the thread listed')
+  await run(`${threadRow('Tidy the sprite sheet')}.click()`)
   await until(`Boolean(document.querySelector('.composer textarea'))`, 'the thread shown')
   await t.type('.composer textarea', 'Say hi')
   await run(`document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
@@ -94,7 +94,7 @@ await openApp({ name: 'setup', timeout: 180_000, firstRun: true }, async (t) => 
   await until(`Boolean(document.querySelector('.setup')?.textContent.includes('New threads run on your Claude Code'))`, 'Claude Code used')
   await t.both('setup-claude')
   await t.click('.setup__foot button', 'Back to the thread')
-  await until(`!document.querySelector('.setup') && document.querySelector('.thread__title')?.textContent === 'Tidy the categories'`, 'back at the thread')
+  await until(`!document.querySelector('.setup') && document.querySelector('.thread__title')?.textContent === 'Tidy the sprite sheet'`, 'back at the thread')
   // ⌘N starts on Claude Code now: its profile, and its Opus as the default.
   t.key('n')
   await until(`document.querySelector('.new-thread [aria-label="Model"]')?.textContent === 'Default · Opus'`, '⌘N on Claude Code')

@@ -99,7 +99,7 @@
 # - `projects`: the sidebar's headings with each kind of project icon (an image, an emoji, a named icon, a folder's), and
 #   New project from a folder's Make it a project: an icon named, a name Phosphor lacks, an emoji; light and dark.
 # - `projects-sidebar`: the sidebar before any project (the folders used; Superego and Settings at its foot), then six
-#   projects and their conversations (needs you, lanes working, unread, quiet, not started): the window with Ledger's
+#   projects and their conversations (needs you, lanes working, unread, quiet, not started): the window with Hamster Farm's
 #   conversation and board open, the sidebar alone (three threads pinned above the projects, Field notes idle at the
 #   bottom, dimmed; lanes under their conversations, however deep, one on workbox under this computer's, one in a
 #   folder of no project), a project on two machines open (`several`), that lane shown, its title bar naming its lead
@@ -136,7 +136,7 @@ OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
-export SUPEREGO_SHOWCASE_PROJECT="$SUPEREGO_HOME/ledger"
+export SUPEREGO_SHOWCASE_PROJECT="$SUPEREGO_HOME/hamster-farm"
 node test/showcase/setup.mjs "$SUPEREGO_SHOWCASE_PROJECT" "$SUPEREGO_HOME/turns.jsonl"
 (cd "$SUPEREGO_SHOWCASE_PROJECT" && git init -q && git add -A && git -c user.name=x -c user.email=x@x commit -qm init)
 export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/turns.jsonl"

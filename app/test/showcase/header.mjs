@@ -1,5 +1,5 @@
 // The header scene's script (test/header.mjs, run by `test/look.sh <dir> header`): the README's header and the site's
-// link preview. A few threads in three projects, each where the scene wants it: the one shown builds Ledger's home page
+// link preview. A few threads in three projects, each where the scene wants it: the one shown builds Hamster Farm's home page
 // (a task's steps, a word and a code block) and puts it in a Browser pane beside it; one is still at it (a long
 // `sleep`), one waits on a question, one is done and not yet read, the rest are done. Every turn names the thread it's for (replay.ts's `thread`:
 // text from that thread's first message). `node header.mjs <turns.jsonl>` writes the replay file.
@@ -25,9 +25,9 @@ export const THREADS = [
   { project: 'atlas', title: 'Upgrade to Node 24', prompt: 'Upgrade the project to Node 24 and fix whatever breaks.', state: 'done' },
   { project: 'field-notes', title: 'Release notes for 2.4', prompt: 'Draft the release notes for 2.4 from the merged pull requests.', state: 'blocked' },
   { project: 'atlas', title: 'Tiles load twice', prompt: 'Map tiles load twice when you zoom in quickly. Find out why.', state: 'done', unread: true },
-  { project: 'ledger', title: 'Add --dry-run to import', prompt: 'Add a --dry-run flag to the import command: show what would be saved, write nothing.', state: 'done' },
-  { project: 'ledger', title: 'Spending by category', prompt: 'Group the monthly totals by category, from the rules in categories.json.', state: 'working' },
-  { project: 'ledger', title: 'A home page for Ledger', prompt: 'Give Ledger a home page in site/: plain HTML and one stylesheet, no framework. Show it to me when it\'s up.', state: 'done', shown: true,
+  { project: 'hamster-farm', title: 'Add --fast to the simulator', prompt: 'Add a --fast flag to the simulator: run a whole day of the farm in one go, and save nothing.', state: 'done' },
+  { project: 'hamster-farm', title: 'Balance the shop', prompt: 'Balance the seed shop\'s prices against what each wheel earns, from the table in prices.json.', state: 'working' },
+  { project: 'hamster-farm', title: 'A home page for Hamster Farm', prompt: 'Give Hamster Farm a home page in site/: plain HTML and one stylesheet, no framework. Show it to me when it\'s up.', state: 'done', shown: true,
     followUp: { text: 'Yes please, and leave the README as it is.', state: 'working' } },
 ]
 const key = (title) => THREADS.find((t) => t.title === title).prompt
@@ -36,39 +36,38 @@ const INDEX = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ledger</title>
+<title>Hamster Farm</title>
 <link rel="stylesheet" href="style.css">
-<header><b>Ledger</b> <nav><a href="docs/">Docs</a> <a href="https://github.com">Source</a></nav></header>
+<header><b>🐹 Hamster Farm</b> <nav><a href="docs/">How to play</a> <a href="https://github.com">Source</a></nav></header>
 <main>
-  <h1>Your bank exports, totalled by month.</h1>
-  <p>Ledger reads the CSV files your bank gives you and tells you where the money went. No account, no cloud.</p>
-  <pre><code>$ ledger import november.csv
-Imported 214 rows.
-
-Month       Spent      Earned
-October   1,204.50   3,100.00
-November    987.10   3,200.00</code></pre>
-  <p><a class="button" href="docs/">Get started</a></p>
+  <h1>Hamsters run, seeds pile up.</h1>
+  <p>A cosy idle game for the browser: laps on the wheel make seeds, and seeds buy food, wheels and more hamsters. Close the tab and they keep running.</p>
+  <pre><code>$ hamster-farm simulate save.json --fast
+Pip on the wooden wheel: +14400 seeds
+Biscuit on the silver wheel: +28800 seeds
+Mochi on the golden wheel: +57600 seeds
+A day in one go: 100920 seeds in the bowl.</code></pre>
+  <p><a class="button" href="play/">Play in the browser</a></p>
 </main>
-<footer>Open source, MIT licensed.</footer>
+<footer>Free, open source, no account.</footer>
 `
-const STYLE = `:root { font: 17px/1.55 system-ui, sans-serif; color: #1d1d1f; background: #fbfaf7; }
+const STYLE = `:root { font: 17px/1.55 system-ui, sans-serif; color: #1d1d1f; background: #fdf6ec; }
 header, main, footer { max-width: 38rem; margin: 0 auto; padding: 1.25rem 1.5rem; }
 header { display: flex; justify-content: space-between; }
 nav a { margin-left: 1rem; color: inherit; text-decoration: none; }
 h1 { font-size: 2.4rem; line-height: 1.1; letter-spacing: -0.02em; margin: 2rem 0 1rem; }
-pre { background: #f0eee8; padding: 1rem 1.25rem; border-radius: 10px; font-size: 0.8rem; }
-.button { display: inline-block; padding: 0.5rem 1rem; border-radius: 999px; background: #2f6f4f; color: white; text-decoration: none; }
+pre { background: #f5e9d6; padding: 1rem 1.25rem; border-radius: 10px; font-size: 0.8rem; }
+.button { display: inline-block; padding: 0.5rem 1rem; border-radius: 999px; background: #c46a2b; color: white; text-decoration: none; }
 footer { color: #6e6e73; font-size: 0.85rem; }
 @media (prefers-color-scheme: dark) {
   :root { color: #ececec; background: #1c1c1e; }
   pre { background: #2a2a2d; }
-  .button { background: #3d8c63; }
+  .button { background: #d9803f; }
   footer { color: #8e8e93; }
 }
 `
 
-const home = key('A home page for Ledger')
+const home = key('A home page for Hamster Farm')
 export const turns = [
   // ── The thread shown: a task's steps, then the page beside it ────────────────────────────────────────────────────
   turn(home, [start('Building the home page'), call('read', { path: 'README.md' })]),
@@ -77,17 +76,17 @@ export const turns = [
   turn(home, [finish('The home page and its stylesheet in site/.')]),
   turn(home, [text(`It's up, beside this thread: \`site/index.html\` and one stylesheet, nothing to build.
 
-The page leads with what Ledger does, then shows it at work, from the README's own example:
+The page leads with what Hamster Farm is, then shows a day on the farm, from the simulator's own output:
 
 \`\`\`css
 h1 { font-size: 2.4rem; letter-spacing: -0.02em; }
-pre { background: #f0eee8; border-radius: 10px; }
-.button { border-radius: 999px; background: #2f6f4f; }
+pre { background: #f5e9d6; border-radius: 10px; }
+.button { border-radius: 999px; background: #c46a2b; }
 \`\`\`
 
-The **Docs** link points at \`site/docs/\`, which doesn't exist yet. Want me to turn the README into those pages next?`)]),
+The **How to play** link points at \`site/docs/\`, which doesn't exist yet. Want me to turn the README into that page next?`)]),
   // The follow-up: still at it when the window's shot (a long wait, the scene ends it).
-  turn(home, [start('Turning the README into docs'), call('read', { path: 'README.md' })]),
+  turn(home, [start('Turning the README into How to play'), call('read', { path: 'README.md' })]),
   turn(home, [call('bash', { command: 'mkdir -p site/docs && sleep 1200' })]),
 
   // ── The rest, each where the scene wants it ──────────────────────────────────────────────────────────────────────
@@ -100,8 +99,8 @@ The **Docs** link points at \`site/docs/\`, which doesn't exist yet. Want me to 
     }),
   ]),
   turn(key('Tiles load twice'), [text('Found it: each zoom step cancels its tile requests a frame too late, so both levels load. Cancelling on `zoomstart` instead halves the requests; the fix is on my branch.')]),
-  turn(key('Add --dry-run to import'), [text('`ledger import sample.csv --dry-run` lists the rows it would save and writes nothing. Flags can go anywhere on the line.')]),
-  turn(key('Spending by category'), [text('Reading the rules in `categories.json`.'), call('bash', { command: 'sleep 1200' })]),
+  turn(key('Add --fast to the simulator'), [text('`hamster-farm simulate save.json --fast` runs a whole day of the farm and saves nothing. Flags can go anywhere on the line.')]),
+  turn(key('Balance the shop'), [text('Reading the prices in `prices.json`.'), call('bash', { command: 'sleep 1200' })]),
 ]
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

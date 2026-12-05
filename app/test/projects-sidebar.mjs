@@ -1,21 +1,21 @@
 // The sidebar (run by `test/look.sh <dir> projects-sidebar`), on real projects and threads. Before any project: what one
 // is, New project, and the folders threads ran in, Superego and Settings at its foot. Then five projects made with
 // `project.create` (an emoji, brnbw.com's icon by name, Tuna's an image; Field notes not started), their conversations:
-// Ledger's a Lead at work as the lead scene has it (lanes working, done and asking, a decision on its board, its own
+// Hamster Farm's a Lead at work as the lead scene has it (lanes working, done and asking, a decision on its board, its own
 // question), Superego's with three lanes working, Garden planner's asking, brnbw.com's having answered, Tuna's quiet.
-// Ledger has two earlier threads, and three threads run outside any project, one answered and unread (Superego's row
+// Hamster Farm has two earlier threads, and three threads run outside any project, one answered and unread (Superego's row
 // says so).
 // A second machine, workbox, made up on its way to the window (as states.mjs makes up its own): Superego there too, with
 // a lead of its own at work and a side thread; Tuna's folder there, nothing running (so Tuna reads as on this computer);
 // Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
-// sidebar before any project), `open` (the window, Ledger's lead and board), `sidebar` (the sidebar alone: every
+// sidebar before any project), `open` (the window, Hamster Farm's lead and board), `sidebar` (the sidebar alone: every
 // project's threads under it, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
 // under it, workbox's chip after its titles, and a lane this computer's lead started on workbox under this computer's
 // lead, chipped, one of its lanes working in a folder of no project and one of workbox's lanes with a lane of its own,
 // a step further; three threads pinned above the projects), `several` (Superego open), `remote-lane` (that lane shown: the
 // title bar names its lead, on this computer), `thread-menu` (a thread's right-click: Pin), `menu` (Tuna's right-click, New lead on ▸ open: this computer
 // with its lead, workbox with a folder), `keyboard` (⌃T: the keyboard a row down from the selected one,
-// its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Ledger and Superego folded to their rows, Superego's lead shown kept in sight),
+// its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Hamster Farm and Superego folded to their rows, Superego's lead shown kept in sight),
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
 // `phone-end` (on a phone, paired by Web access, workbox there too: the drawer, Superego's lead open, its leads' lanes under them, then scrolled to its end;
@@ -73,7 +73,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const [width, height] = (process.env.LOOK_SIZE ?? '1280x800').split('x').map(Number)
   await t.resize(width, height)
   const home = process.env.SUPEREGO_HOME
-  const ledger = process.env.SUPEREGO_SHOWCASE_PROJECT
+  const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
   const folder = (name) => { const dir = join(home, 'dev', name); mkdirSync(dir, { recursive: true }); return dir }
   const make = (path, name, icon) => t.call('action.run', { id: 'project.create', params: { path, name, ...(icon ? { icon } : {}) } })
   const start = (params) => t.call('thread.start', params)
@@ -82,15 +82,15 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const state = (title) => `${byTitle(title)}.then((t) => t?.status.state)`
   const word = (id) => `document.querySelector('.psb [data-project="${id}"] .psb-word')?.textContent`
 
-  // Threads outside any project (a scratch folder's, Downloads'), one answered and not yet read; and Ledger's history
-  // before it's a project.
+  // Threads outside any project (a scratch folder's, Downloads'), one answered and not yet read; and Hamster Farm's
+  // history before it's a project.
   for (const [dir, title] of [['scratch', 'What is listening on 5173?'], ['Downloads', 'Convert the HEIC photos to JPEG']]) {
     const { id } = await start({ cwd: folder(`../${dir}`), title })
     await t.call('thread.seen', { thread: id })
   }
   await start({ cwd: folder('../scratch'), title: 'Draft the Friday update', prompt: FRIDAY, noProfile: true })
   for (const title of EARLIER) {
-    const { id } = await start({ cwd: ledger, title })
+    const { id } = await start({ cwd: farm, title })
     await t.call('thread.seen', { thread: id })
   }
 
@@ -109,7 +109,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.psb [data-project="${projects.tuna.id}"]'))`, 'the first project')
   for (const [key, path, name, icon] of [
     ['fieldnotes', folder('fieldnotes'), 'Field notes', '📓'], ['brnbw', folder('brnbw'), 'brnbw.com', 'globe'],
-    ['garden', folder('garden'), 'Garden planner', '🌱'], ['superego', folder('superego'), 'Superego', '🪐'], ['ledger', ledger, 'Ledger', '🧾'],
+    ['garden', folder('garden'), 'Garden planner', '🌱'], ['superego', folder('superego'), 'Superego', '🪐'], ['farm', farm, 'Hamster Farm', '🐹'],
   ]) projects[key] = await make(path, name, icon)
   const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, conversation: thread.id } })
 
@@ -126,13 +126,13 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const tuna = await start({ cwd: folder('tuna'), title: 'Combo mode polish', noProfile: true })
   await remember(projects.tuna, tuna)
 
-  // Ledger: its lead at work, as the lead scene has it.
-  const lead = await start({ cwd: ledger, title: LEAD, profile: 'lead' })
-  if (lead.project?.id !== projects.ledger.id) t.fail(`the lead isn't in Ledger's project: ${JSON.stringify(lead.project)}`)
+  // Hamster Farm: its lead at work, as the lead scene has it.
+  const lead = await start({ cwd: farm, title: LEAD, profile: 'lead' })
+  if (lead.project?.id !== projects.farm.id) t.fail(`the lead isn't in Hamster Farm's project: ${JSON.stringify(lead.project)}`)
   await t.call('thread.send', { thread: lead.id, text: REQUEST })
   for (const { title } of Object.values(CHILDREN)) await until(byTitle(title), `${title} started`, 60_000)
-  await until(`${state(CHILDREN.docs.title)}.then((s) => s === 'done')`, 'the docs done', 60_000)
-  await until(`${state(CHILDREN.deploy.title)}.then((s) => s === 'blocked')`, 'deploy asking', 60_000)
+  await until(`${state(CHILDREN.publish.title)}.then((s) => s === 'done')`, 'publishing done', 60_000)
+  await until(`${state(CHILDREN.breeding.title)}.then((s) => s === 'blocked')`, 'breeding asking', 60_000)
   // Titled after its plan by now.
   await until(`${state(PLAN)}.then((s) => s === 'blocked')`, 'the lead asking', 60_000)
 
@@ -141,11 +141,11 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await until(`${word(projects.brnbw.id)} === 'unread'`, "brnbw.com's news", 60_000)
   await until(`document.querySelector('.psb [data-project="${projects.fieldnotes.id}"] .psb-word')?.textContent === 'Not started'`, 'Field notes, not started')
 
-  // Ledger opened: its lead, the board beside, its earlier threads under it.
-  await run(`document.querySelector('.psb [data-project="${projects.ledger.id}"]').click()`)
-  await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Ledger' && document.querySelector('.app__titlebar .thread__title')?.dataset.title === ${JSON.stringify(PLAN)}`, 'the lead shown, titled as its project')
-  await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should the site live?') && b.includes('Publish with') })()`, 'the board beside, filled in', 60_000)
-  await until(`document.querySelectorAll('.psb-other:not(.psb-lane)').length === 2`, "Ledger's other threads under it")
+  // Hamster Farm opened: its lead, the board beside, its earlier threads under it.
+  await run(`document.querySelector('.psb [data-project="${projects.farm.id}"]').click()`)
+  await until(`document.querySelector('.app__titlebar .thread__title')?.textContent === 'Hamster Farm' && document.querySelector('.app__titlebar .thread__title')?.dataset.title === ${JSON.stringify(PLAN)}`, 'the lead shown, titled as its project')
+  await until(`(() => { const b = document.querySelector('.lead-board')?.textContent ?? ''; return b.includes('Where should it live?') && b.includes('A full cage') })()`, 'the board beside, filled in', 60_000)
+  await until(`document.querySelectorAll('.psb-other:not(.psb-lane)').length === 2`, "Hamster Farm's other threads under it")
   await until(`Boolean(document.querySelector('.composer')?.closest('.thread')?.textContent.includes('Fix the README as well'))`, 'the question over the composer')
   await run(`document.activeElement?.blur()`)
   const end = `document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`
@@ -260,8 +260,8 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await t.shot('lead-folded', sidebar)
   await run(`${wbLead}.querySelector('.psb-caret').click()`)
   await until(`${wbLead}?.getAttribute('aria-expanded') === 'true'`, "workbox's lanes unfolded")
-  // Ledger and Superego folded by their carets: their rows and words alone, Superego's lead (shown) kept in sight.
-  for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
+  // Hamster Farm and Superego folded by their carets: their rows and words alone, Superego's lead (shown) kept in sight.
+  for (const id of [projects.farm.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-project .psb-row.is-folded').length === 2 && document.querySelectorAll('.psb-lead[data-of="${projects.superego.id}"]').length === 1`, 'two projects folded')
   await run(`document.activeElement?.blur()`)
   await t.settled()
@@ -269,7 +269,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`folded-${theme}`, sidebar)
   }
-  for (const id of [projects.ledger.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
+  for (const id of [projects.farm.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-project .psb-row.is-folded').length === 0`, 'unfolded')
   // Garden planner pinned (yours, every window's): first, a pin after its name.
   const pinProjects = (ids) => run(`window.superego.call('app', 'app.settings.set', { key: 'projects.pins', value: ${JSON.stringify(ids)} })`)

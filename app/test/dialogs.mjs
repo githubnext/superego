@@ -13,17 +13,17 @@ await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   mkdirSync(site, { recursive: true })
   const start = (cwd, title) => run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(cwd)}, title: ${JSON.stringify(title)} }).then((t) => t.id)`)
   const ids = {}
-  for (const [cwd, title] of [[project, 'Import the bank export'], [site, 'Fix the pricing page'], [project, 'Reconcile March'], [site, 'Write the launch post'],
-    [project, 'Tidy the categories'], [project, 'Reconcile February'], [site, 'Old landing page copy']]) {
+  for (const [cwd, title] of [[project, 'Import a beta save'], [site, 'Fix the pricing page'], [project, 'Balance the shop prices'], [site, 'Write the launch post'],
+    [project, 'Tidy the sprite sheet'], [project, 'Balance the beta prices'], [site, 'Old landing page copy']]) {
     ids[title] = await start(cwd, title)
   }
-  for (const title of ['Reconcile February', 'Old landing page copy']) await t.call('thread.archive', { thread: ids[title] })
-  await until(`Boolean(${row('Tidy the categories')}) && !${row('Reconcile February')}`, 'the threads listed')
-  await run(`${row('Reconcile March')}.click()`)
-  await until(`document.querySelector('.thread__title')?.textContent === 'Reconcile March'`, 'the thread shown')
+  for (const title of ['Balance the beta prices', 'Old landing page copy']) await t.call('thread.archive', { thread: ids[title] })
+  await until(`Boolean(${row('Tidy the sprite sheet')}) && !${row('Balance the beta prices')}`, 'the threads listed')
+  await run(`${row('Balance the shop prices')}.click()`)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Balance the shop prices'`, 'the thread shown')
   await t.click('.app__titlebar .thread__pin')
   await until(`document.querySelectorAll('.psb-pinned .psb-pin-row').length === 1`, 'pinned')
-  await t.call('pane.open', { thread: ids['Reconcile March'], kind: 'diff' })
+  await t.call('pane.open', { thread: ids['Balance the shop prices'], kind: 'diff' })
   await until(`Boolean(document.querySelector('.git-changes, .diffs-file, .panes__column:not(.panes__column--thread)'))`, 'a pane beside the thread')
 
   const input = `document.querySelector('.superego-dialog input')`
@@ -49,9 +49,9 @@ await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   await until(`document.activeElement === ${input} && Boolean(document.querySelector('.navigator'))`, 'the navigator')
   await t.both('navigator')
   t.key('a', ['alt'])
-  await until(`[...document.querySelectorAll('.navigator [role=option]')].some((o) => o.textContent.includes('Reconcile February'))`, 'archived threads in the navigator')
+  await until(`[...document.querySelectorAll('.navigator [role=option]')].some((o) => o.textContent.includes('Balance the beta prices'))`, 'archived threads in the navigator')
   await t.both('navigator-archived')
-  await type('reconcile')
+  await type('balance')
   await until(`document.querySelectorAll('.navigator [role=option]').length >= 2`, 'searched')
   await t.both('navigator-search')
   await close()
