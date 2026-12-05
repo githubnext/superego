@@ -2,122 +2,59 @@
 
 ## Unreleased
 
-- **Upgrade:** Ego is now the Superego agent: `superego do ego.ask` and `ego.clear` are `superego-agent.ask` and `superego-agent.clear`, and its MCP tool is `superego-agent_ask`. Your conversation with it and its switch are kept; a profile that leaves out `ego` should say `superego-agent`.
-- **Upgrade:** a profile that extends another keeps that one's `without` only until it says its own: its own list replaces the other's, so `without: []` brings back what the other left out. If yours adds to the list, repeat what the other leaves out.
-- **Upgrade:** a profile lists only extensions in its own folder: one that lists another's (`../default/run/daemon.ts`) no longer loads. Install a shared one instead, in a profile source's `extensions/<name>/`, and every thread has it.
-- **Upgrade:** profiles are no longer global (`global: true`): install what should be part of the app as an extension, in a profile source's `extensions/<name>/`, and keep the profile for its prompt. A profile that still says `global` loads, and says so in Settings → Profiles.
-- **Upgrade:** a default profile you picked for a folder is now its project's setting, the same on every machine: make the folder a project, then pick it again in its Project settings.
-- **Upgrade (extension authors):** the rail, extensions' sidebars and spaces are gone. A view placed in `sidebar`, `rail` or `drawer`, or a `superego.space`, shows a problem on its extension's row in Settings → Extensions (on the profile's row in Settings → Profiles for a profile's own UI): make it a pane. Layout entries for those places are dropped. `RailButton`, `useRailShortcut`, `useSteps`, `useCovers`, `showSection`, `section.show` and `space.open` go with them, and `projects-sidebar.focus` is `project.focus`. The Threads list's leftovers went too: `useProjects()` gives `projects` and `pins` only (its `sidebar`, `lastThread` and `hold` are gone), a window action's context lost `sidebar`, `lastThread` and `fold()` (open a project with `openProject(id)`), and `superego/unstable` lost `useFold`, `fold`, `shownRows`, `NarrowedFooter`, `showProject`, `SORT`, `sortOf`, `GROUP_BY_NAME`, `groupProjects` and `unreadList` (use `useProjects().projects` and the protocol's `unreadThreads`). Each says it's gone, and what to do instead, when it's used.
+## 0.9.0
+
+- **Upgrade:** Ego is now the Superego agent. `superego do ego.ask` and `ego.clear` are `superego-agent.ask` and `superego-agent.clear`, and a profile that leaves out `ego` should say `superego-agent`. Your conversation with it is kept.
+- **Upgrade:** Studio is now Canvas. A profile that names `studio` in `without` or `load` should say `canvas`.
+- **Upgrade:** profiles are no longer global, and a profile lists only extensions in its own folder. Install what every thread should have as an extension, in a profile source's `extensions/<name>/`.
+- **Upgrade:** a profile that extends another keeps that one's `without` only until it says its own.
+- **Upgrade:** a default profile you picked for a folder is now its project's setting. Make the folder a project, then pick it again in Project settings.
+- **Upgrade (extension authors):** the rail, extensions' sidebars and spaces are gone: make them panes. What went says so when it's used, and what to do instead.
 
 ### The window
 
 - **One sidebar.** The rail and the Threads sidebar are gone. One sidebar lists your projects, with Superego and Settings at its foot. Click a project to open its conversation; its lanes and other threads are listed under it.
-- ⌘1–⌘9 open the projects in the sidebar's order, and ⌘0 opens Superego. Actual Size in the View menu no longer takes ⌘0.
-- Pin a project or a thread from its right-click: pinned projects come first, pinned threads sit in Pinned at the top. The sidebar's ··· menu sorts projects newest first or alphabetically, and has Show pinned.
-- Fold a project or a thread by its caret, or ← and →. Projects with no threads sit at the end, dimmed.
-- Right-click a project for New thread, its conversation on each of its machines, Pin project, Focus on project, Edit project… and Project settings….
-- A project's row says what it's doing, and "needs you" whenever something waits on you in it: a question, a decision, a stalled or failed lane. Point at a thread for its card.
-- Superego's row opens its conversation and Home. Its caret unfolds your threads outside any project, the most recent first, each with the threads it started under it, then "N more · All threads". Notices, such as an update ready, sit above it.
-- With the Superego agent off, your threads outside any project stay at the sidebar's foot under a plain Threads heading.
-- **All threads** (⌘L, or ⌕ in the sidebar): every thread in one list, newest first under the day, each saying where it lives. Type to search titles, projects and folders, ⌥A to add the archived, ⌘⏎ to open one beside the thread you're in. It replaces the sidebar's Archived list.
-- In All threads, ⌥P, ⌥T and ⌥G show only projects, threads or panes, wherever ⌃P, ⌃T and ⌃G are taken by the window (off macOS).
-- ⌘U, ⌘. and Home's Needs you include threads where a decision or a stalled lane waits on you, after the unread ones.
-- **Collapse the sidebar** with ⌘/ or its button to a column: a group per project, a button per thread showing its status. A project's icon has a dot when its row says it needs you or has something unread. Drag its edge past the column to hide it. A window too narrow for the open sidebar collapses it by itself.
-- ⌘⇧[ and ⌘⇧] go through the threads as the sidebar lists them, skipping what's folded. ⌃T puts the keyboard on the sidebar's selected row.
-- On a phone, the drawer is the desktop sidebar, a little bigger, with the thread peeking out beside it. Swipe a thread's line to pin it, archive it or see more. All threads is a full-height sheet.
-- Maximize is remembered per thread: come back to a thread you left maximized and it still is.
-- The title bar names a project's conversation after the project, with its icon. Superego's shows its mark.
-- A project's conversation, before its first message, asks you to message the project by its name, with no profile chip: it runs on the project's Conversation profile.
-- Home has Give me a briefing beside its modes: Superego says what needs you, what landed, what's running and what runs next, across every project and machine.
-- All schedules opens from ⌘K, and from Home's Next up heading.
-- The pane map in the title bar shows what's in view: drag it to scroll the panes, or click a bar to jump to a pane.
+- **All threads** (⌘L): every thread in one list, newest first, searchable, with the archived a key away (⌥A).
+- **Collapse the sidebar** to a column with ⌘/: a group per project, a button per thread showing its status.
+- ⌘1–⌘9 open your projects, ⌘0 opens Superego.
+- Pin projects and threads, sort projects newest first or alphabetically, and fold them by their caret.
+- A project's row says what it's doing, and "needs you" when something waits on you in it. ⌘U and Home's Needs you count those too.
+- Superego's row unfolds your threads outside any project.
+- On a phone, the drawer is the same sidebar. Swipe a thread to pin it, archive it or see more.
+- Maximize is remembered per thread.
+- Home has Give me a briefing: what needs you, what landed, what's running and what's next, across every project and machine.
 
 ### Projects
 
-- **Projects.** Make a folder a project with New project (⌘K, or + in the sidebar): name it and give it an icon (an emoji, any Phosphor icon by name, or an image). It can create a folder that doesn't exist yet. From a shell: `superego project add`.
-- A project is one project on all your machines: a checkout elsewhere joins it by its committed `.superego/project.json`, or by the same git remote (not a fork's), and a rename, icon or setting reaches every machine. New project on such a folder offers to add it to that project or keep it apart; `superego project unjoin` undoes a join.
-- Add a folder on another machine to a project: `superego project path add <dir> -m <machine>`.
-- Rename a project or change its icon with Edit project…; set the profile its threads start with, and what extensions add, in Project settings…. `superego profile default` sets it too, and New thread shows which profile it'll use.
-- **A project's conversation.** Each project has one on each machine, the thread its row opens. It's titled after what it's working on, with its board beside it, and runs on Lead unless you pick another Conversation profile in Project settings.
-- Only the project's row (or New project) starts its conversation: ⌘N or New thread… in a project starts a thread like any, whatever profile the project's conversation runs on.
-- Before its first message, a project's empty conversation lets you pick its machine, profile, model and thinking beside Attach, and suggests up to three ways to start (Settings → General → Prompt suggestions decides whether your other machines' conversations are used for them).
-- A project on several machines lists each machine's conversation under it. Machines show as a two-letter chip in their colour; point at one for its name. A machine offline keeps its projects listed, muted.
-- A thread started where the projects list or a repository's `.superego/project.json` can't be read starts anyway, and says why in the thread.
-- Fix two repositories with the same folder name sharing a worktrees folder: a project's worktrees go under its own.
+- **Projects.** Make a folder a project with New project: a name, an icon (an emoji, an icon's name or an image), and a folder, which it can create. A project is one project on all your machines, matched by its committed `.superego/project.json` or its git remote.
+- Set the profile a project's threads start with, and what extensions add, in Project settings.
+- **A project's conversation.** Each project has one, the thread its row opens, with its board beside it. Tell it what you want; it splits the work into lanes, each a thread in a worktree of its own, lands what's done and asks you what only you can decide.
+- The board shows the work as a git graph: what landed, what's at work, what's planned, and gates waiting on your OK. Answer a decision on the board or in the thread.
+- A lane's report stays on the board with its proof: the checks it ran and whether they came after its last edit. A lane whose proof falls short isn't landed until it's rerun or you land it anyway.
+- Land a lane from the board or its own thread: if main moved on, it's rebased first, and only a conflict sends it back.
+- The project's conversation stays quiet about routine and speaks when it needs you, a lane fails, or a wave is done.
+- **Lanes on other machines.** Ask for a lane on another machine you reach ("start it on workbox"); it lands here like any lane.
 
-### Lead
+### Threads
 
-- **Lead.** A profile that runs a project's work through lanes, each a thread working in a worktree of its own, and keeps a board of it beside the conversation, drawn as a git graph: what landed above a Now line, the lanes at work, the plan below, gates for your OK and scheduled checks. Pick it in New thread or make it your default; set how many lanes run at once, and as which profile, in Settings → Projects.
-- A decision or a lane's question shows on the board with its options, and as a card in the thread: answer it in either. Answer in your own words with Other…, Mention it (m) to talk it over in the thread, or Show context (o) to see where it was asked. Clear landed (x) takes what's done off the plan.
-- A lane's report stays on its board row with its proof: the checks it ran (and whether they came after its last edit), the screenshots it looked at, and what's worth knowing. A lane whose proof falls short isn't landed until it runs its checks again, unless the project lands it anyway and says why.
-- Land a lane from the board (l) or from its own thread: it's rebased onto main if main moved on, then fast-forwarded onto main in your main checkout. When it can't land (uncommitted work, a conflict, main on another branch), it says why and names the files. Landed but not marked merged (so archiving would keep its branch), the board's row and the lane's thread say so too.
-- Landing rebases in Superego's data folder, not the system's temp folder, and clears what a daemon stopped mid-land left behind.
-- A project's conversation is quiet about routine: it lands lanes, archives them and files their reports without a message to you, and speaks for a decision, a failure, a caveat worth reading, a wave done or a push. A failure always stays in sight and leaves the thread unread.
-- Write to a lane yourself and it's yours: the project is told once and stops hearing from it.
-- **Lanes on other machines.** Ask for a lane on another machine you reach over ssh ("start it on workbox"): it works in a worktree from this machine's main, the project hears the moment it finishes, fails or asks, and it lands here like any lane. Its board row and sidebar line carry the machine's chip. Both machines need this version.
-- Set which machines take lanes in Settings → Projects → Lanes may run on, and where a project's lanes run in its Project settings (Lanes run on).
-- A lane's title bar says where it's from ("from Superego on Mac"); click it to go there. A lane on another machine whose project conversation is gone becomes an ordinary thread there after three days.
-- Name this machine in Settings → This machine: it's what lanes on other machines call it.
-
-### Threads and messages
-
-- A thread woken by an extension or another thread (a lane's report, a schedule, a process ending) is unread only if its agent said something, and each routine stretch is one line ("Landed Docs, Icons"); open it to see it.
-- Messages from another thread or an extension fold into one line saying whose they are; click to read the whole message.
-- A thread opened beside another (⌘-click a thread link) is read-only there and says so. Its questions can still be answered, and Open thread shows it in full.
-- Mentioning a thread with @ shows its profile beside its title.
-- Archive a thread from the message box with `/archive`.
-- Hold ⌥ while dropping files on the message box to type their paths instead of attaching them.
-- Wrap long lines in a message's code blocks with the button beside Copy; it sticks for every block. Plain text and Markdown blocks wrap by default and code doesn't; change either in Settings → Appearance.
-- Clicking a suggestion sends it; right-click one to edit it first.
-- Suggestions are sharper: none while the agent is still at it, short answers to what it asked, `$ship` or `$commit` when work isn't landed, and Archive or a scheduled check when those fit. Archive isn't offered while a thread has uncommitted or unpushed work, or threads of its own at work, nor for a pull request that isn't the thread's own.
-- Fix New thread opened as the window starts leaving the folder empty.
-- Fix a thread that finishes opening behind a dialog (New thread, Commands) taking the keyboard from it.
-- Fix the fold chevron of a task, a run of steps or a step sitting against the pane's edge in a narrow thread.
-- Fix an empty gap between a thread's last message and the message box.
-- Fix typing in the message box scrolling the thread's panes back to the start.
-- Fix a hard line cutting through a thread's text under the phone's top bar.
-- Fix renaming a thread from the title bar failing silently.
-
-### Linux and Windows
-
-- Ctrl+1–9 open projects and Ctrl+0 opens Superego. Alt+1–9 pick a question's options, send a suggestion, pick in a list and go to New thread's fields (⌃1–9 on a Mac, as before).
-- Fix Ctrl+I, Ctrl+P, Ctrl+T, Ctrl+U, Ctrl+N and Ctrl+K each doing two things: they're thread details, Open a file, New browser, Unread threads, New thread and Commands, as the ⌘ ones are on a Mac; the arrow keys move through lists.
+- Routine stretches of a thread (a lane's report, a schedule, a process ending) fold into one line, and don't mark the thread unread unless its agent said something.
+- Messages from another thread or an extension fold into one line saying whose they are.
+- Archive a thread with `/archive`. Suggestions are sharper, and clicking one sends it.
+- Wrap long lines in code blocks with the button beside Copy.
+- Hold ⌥ while dropping files on the message box to type their paths.
+- On Linux and Windows, Ctrl+1–9 open projects and Ctrl+0 opens Superego, and Ctrl+I, P, T, U, N and K no longer each do two things.
 
 ### Extensions
 
-- **Canvas.** A board beside any thread (pane menu → Canvas). The agent puts the pages it made on it as pictures; move, resize, circle, draw on and pin notes to them, comment on the agent's notes, then Send your notes back as one message with a picture of them.
-- On the canvas, Generate more… asks the agent for another round from the frames you select. Images makes images with OpenAI.
-- Canvas makes images with the OpenAI key set in Settings → Canvas, else the one in Settings → Providers, or OPENAI_API_KEY in your shell. When your login shell doesn't answer, it says so rather than that there's no key.
-- Sign in with Codex in Settings → Providers (Codex (ChatGPT plan)): its models, and Canvas makes images on your ChatGPT plan when there's no OpenAI API key.
-- An extension that needs one of your API keys asks once, at the sidebar's foot. Allow or revoke it later on the extension's row in Settings → Extensions, or on the provider's in Settings → Providers. An extension's own provider (Replicate, say) gets a key field there too.
-- The canvas works by touch: pinch with two fingers to zoom and pan in any tool, drag the board with one finger to move around it, double-tap a frame to focus it, pick words in a note to comment on them; buttons, handles and pins are finger-sized on a phone or tablet.
-- Install an extension for every thread, whatever its profile: put it in a profile source's `extensions/<name>/` (or `~/.superego/user-extensions/<name>/`). Settings → Extensions lists it with a switch, and a profile can still leave it out.
-- Agents start with fewer instructions: most extensions (Browser, Processes, Canvas, Terminal, GitHub, Schedules, thread tools) are a line each until the agent loads one when the work calls for it. A profile can load some from the first turn: `load: ['processes']`.
-- An agent knows which extensions its thread doesn't have and why, and can tell you how to get one.
-- Profiles that ship with Superego, such as Lead, show in New thread and Settings → Profiles, marked as Superego's. Make one your own with a profile of its name that `extends: 'app:<name>'`.
-- A profile that extends another keeps the other's panes and tool rows. Profiles whose `extends` loop back are refused, naming the chain.
-- Profiles can shape their threads' prompt suggestions with `suggestions`: `false` turns them off, `commands: { archive: false }` never suggests `/archive` (also `clear`, `schedule`), and `guidance` tells the suggesting model what kind of thread it is.
-- Settings → Profiles says why a profile's UI didn't load or start, and Settings → Extensions shows an extension's error after setup (also in `superego extensions`).
-- A machine whose Superego data folder was copied from this one (a cloned VM, a restored backup) is refused, with how to give it its own.
-- `superego machines --timeout <seconds>` lists your machines without waiting the full 15 seconds for one that doesn't answer.
-- Extensions (API 5.40): orchestrate threads: a profile's own threads through `extends` (`threads.list({ mine })`), the tool call a thread is in (`threads.activity`), threads started without an extension (`without`), the default profile for a folder (`profiles.defaultFor`), and a worktree's state (`worktrees.status`).
-- Extensions (API 5.41): projects: `superego.projects` (list, get, update, `onCreated`), project settings of their own (`superego.projectSetting`), and a thread's project on its `starting` draft and in `ThreadInfo.project` (`id`, `icon`).
-- Extensions (API 5.42–5.47): a profile's `scope` may be `app`; `useThreadAsks` gives another thread's questions to answer in a pane; `useComposer().send(text)`; a `profile` setting and settings declared as data (`settings`); `Project.joined`; `threads.list({ mine })` before a profile loads, `profiles.find(cwd, name)`, and `threads.send(…, { from })`.
-- Extensions (API 5.48–5.54): `ProjectIcon`, `useShell()` with `newProject()`, `editProject()` and `draftThread()`; the `project.new` and `project.edit` actions, and the `project.created` and `project.made` window events; `useAllProjects()` (`offline: true` keeps an offline machine's); `projectSetting({ machine: true })`.
-- Extensions (API 5.51–5.59): `ThreadInfo.archivedAt`, `thread.archived`, and the `app.navigator` action's `archived`; a draft's `heading` and `note`, the `draft.below` slot, and `thread.draft`'s `options`; `superego.complete({ fallback: false })`.
-- Extensions (API 5.60–5.64): `superego.problem(message)`; `threads.activity`'s whole `command`; `focus.sidebar` (⌃T) replaces `threads.focus`; `thread.select` at a tool call or a question (`call`, `ask`); `insertInComposer(where, text)`.
-- Extensions (API 5.65–5.67): threads on other machines: `thread.start`'s `parentAt`, the `thread.activity` method, `machines.watchThreads`, `machines.git.mirror` and `machines.git.fetch`, a worktree started from a ref (`worktrees: { base }`, `WorktreeStatus.tip`, `problem`), `superego.machine.name`, `describeReport` and `reportExcerpt`, `thread-reports.claim`, and `testDaemon({ reaches })`.
-- Extensions (API 5.69–5.72): an ask beside the conversation (`Ask.aside`) and answered elsewhere (`pick(index, from)`, `reply.send(text, from)`); quiet notices (`threads.notice(…, { quiet: true })`) and a tool row's `done`; `silent()` in `superego/testing`; `slot(…, { children: true })`.
-- Extensions (API 5.73): the core's one sidebar: `project.goto` (`index` or `project`) and `project.focus`, its head's `sidebar.heading` slot, and `superego.sidebarFilter` narrowing its projects' threads. A project's conversation per machine is the core's (`Project.conversations`, `conversationProfile`).
-- Extensions (API 5.74): a notice or message can say something failed (`failed`), so it's never folded away and leaves the thread unread; `waiting` counts what waits on the user in a thread (`facts.waiting`), which a project's row shows; `threads.rename` leaves a title the user gave.
-- Extensions (API 5.75): what went in 5.73 refuses with a word on what to do instead, and `HomeSection`'s `open` opens the whole of what a Home section shows. A pane kind with `conversation: true` opens beside a project's conversation as its row opens it (Lead's board), and a draft with `conversation: true` (`thread.draft`, `thread.start`) starts a project's conversation. Extensions can use the user's API keys (`superego.providerKey`): a provider of their own (Replicate, say) is listed in Settings → Providers with a key field, and another provider's key (OpenAI's, OpenRouter's) is theirs once you allow it.
-- Extensions can take a still of a web page as the agent may see it (`superego.pages.capture`), send a message with files (`threads.send`'s `attachments`), and know which machine they're on (`superego.machine`). What they tell the agent alone (`context`) no longer shows in the message.
-- `project.folder` tells what a folder would be as a project, and `project.create`'s `apart` keeps a new project separate from others of its remote.
-- `superego extension test` runs a profile folder you're in that no source lists, opens a profile's dialogs and menus in its tests, and loads a profile that extends one of Superego's own.
-- An action's files are logged by name and size, not their contents.
-- `superego extension test` always type-checks a profile, also one without a `tsconfig.json`.
-- `superego.jsonFile`'s `read()` gives a copy of what was last saved, not the snapshot it started with, and a failed `save()` changes nothing.
-- Fix a profile's `claudeAgent` failing its type check.
+- **Canvas.** A board beside any thread. The agent puts the pages it made on it as pictures; move, circle, draw on and pin notes to them, then send your notes back in one message. It can make images with OpenAI, on your API key or your ChatGPT plan, and works by touch.
+- **Sign in with Codex** in Settings → Providers to use your ChatGPT plan: its models, and Canvas's images.
+- An extension that needs one of your API keys asks once; allow or revoke it in Settings. An extension's own provider (Replicate, say) gets a key field in Settings → Providers.
+- Install an extension for every thread, whatever its profile, in a profile source's `extensions/<name>/`.
+- Agents start with fewer instructions: most extensions are a line each until the agent loads one it needs.
+- Profiles that ship with Superego, such as Lead, show in New thread and Settings → Profiles. Make one your own with `extends: 'app:<name>'`.
+- Profiles can shape their threads' prompt suggestions, or turn them off.
+- Settings → Profiles and Settings → Extensions say why something didn't load.
+- **API note:** extension API 5.40–5.75: projects and their settings, threads on other machines, the board's asks and quiet notices, the one sidebar, a pane beside a project's conversation, and provider keys (`superego.providerKey`, `superego.providerSignIn`). 5.73 removes the rail, sidebars and spaces. See the skill's docs.
 
 ## 0.8.0
 
