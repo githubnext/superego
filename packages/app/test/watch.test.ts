@@ -2,7 +2,7 @@
 // the last, watched again on reconnecting, after the daemon ends it, and after a failed call.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
-import { sharedWatch } from '../src/renderer/client.ts'
+import { keepSame, resetClient, sharedWatch } from '../src/renderer/client.ts'
 
 type Call = { method: string; params: any }
 let calls: Call[]
@@ -168,4 +168,59 @@ it('keeps why its last call failed, until an answer comes', async () => {
   await settle()
   expect(w.state).toEqual({ value: 0 })
   off()
+})
+
+it('starts a kept watch from the last value its predecessor heard, until its own answer comes', async () => {
+  const key = `k${++n}`
+  const watch = () => sharedWatch<number>('m', 'value.watch', { key }, fold, ['value.changed'], { keep: true })
+  const first = watch()
+  const user = {}
+  const off = first.subscribe(() => {})
+  first.want(user, true)
+  await settle()
+  emit('value.changed', { sub: `s${next}`, value: 7 })
+  expect(first.value).toBe(7)
+  off()
+  first.unwant(user)
+  await vi.advanceTimersByTimeAsync(2000)
+  // Ended; the next one shows 7 at once, then what it's told.
+  const second = watch()
+  expect(second).not.toBe(first)
+  expect(second.value).toBe(7)
+  second.subscribe(() => {})
+  second.want(user, true)
+  await settle()
+  expect(second.value).toBe(0)
+  // A watch that isn't kept starts from nothing; a window gone forgets them all.
+  expect(sharedWatch<number>('m', 'value.watch', { key: `k${++n}` }, fold, ['value.changed']).value).toBeUndefined()
+  second.unwant(user)
+  resetClient()
+})
+
+it('forgets kept values as the window goes', async () => {
+  const key = `k${++n}`
+  const w = sharedWatch<number>('m', 'value.watch', { key }, fold, ['value.changed'], { keep: true })
+  const user = {}
+  const off = w.subscribe(() => {})
+  w.want(user, true)
+  await settle()
+  off()
+  resetClient()
+  expect(sharedWatch<number>('m', 'value.watch', { key }, fold, ['value.changed'], { keep: true }).value).toBeUndefined()
+})
+
+it('keeps the parts of a new value that are the same as the last one’s', () => {
+  const last = { sections: [{ id: 'a', settings: [{ key: 'x' }] }, { id: 'b', settings: [{ key: 'y' }] }], values: { x: 1, y: 2 } }
+  const same = keepSame(last, JSON.parse(JSON.stringify(last)))
+  expect(same).toBe(last)
+  const next = keepSame(last, { ...JSON.parse(JSON.stringify(last)), values: { x: 1, y: 3 } })
+  expect(next).not.toBe(last)
+  expect(next.sections).toBe(last.sections)
+  expect(next.values).not.toBe(last.values)
+  expect(next.values).toEqual({ x: 1, y: 3 })
+  const changed = keepSame(last, { sections: [last.sections[0]!, { id: 'b', settings: [{ key: 'z' }] }], values: last.values })
+  expect(changed.sections[0]).toBe(last.sections[0])
+  expect(changed.sections[1]).not.toBe(last.sections[1])
+  expect(keepSame([1, 2], [1, 2, 3])).toEqual([1, 2, 3])
+  expect(keepSame({ a: 1, b: 2 }, { a: 1 })).toEqual({ a: 1 })
 })

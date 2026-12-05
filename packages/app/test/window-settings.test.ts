@@ -163,3 +163,29 @@ it('opens each tab at its top, not scrolled as the last one was', async () => {
   expect($('.settings__content')).not.toBe(general)
   expect($('.settings__content')!.scrollTop).toBe(0)
 })
+
+it('opens a machine’s tab on its settings at once, again too, and keeps them greyed, where they were, while it’s away', async () => {
+  const machineTab = () => $('.settings__nav-machine')!
+  machineTab().click()
+  // Watched since Settings opened: there already, never Loading….
+  await ui.until(() => Boolean($('.provider')), 'the machine’s settings')
+  await go('General')
+  let loading = false
+  const seen = new MutationObserver(() => { loading ||= Boolean($('.settings__content')?.textContent?.includes('Loading…')) })
+  seen.observe(document.body, { subtree: true, childList: true, characterData: true })
+  machineTab().click()
+  await ui.until(() => machineTab().hasAttribute('data-active') && Boolean($('.provider')), 'the machine’s tab again')
+  seen.disconnect()
+  expect(loading).toBe(false)
+  // Away: the same page, greyed and out of reach, under a word on why; back, as it was.
+  const section = $('.settings-section')!
+  await ui.setMachine(ui.machines[0]!.id, { state: 'connecting' })
+  expect($('.settings__stale')?.textContent).toContain('connecting')
+  expect($('.settings-section')).toBe(section)
+  expect(section.classList.contains('is-stale')).toBe(true)
+  expect(section.hasAttribute('inert')).toBe(true)
+  await ui.setMachine(ui.machines[0]!.id, { state: 'connected' })
+  expect($('.settings__stale')).toBeNull()
+  expect($('.settings-section')).toBe(section)
+  expect(section.hasAttribute('inert')).toBe(false)
+})

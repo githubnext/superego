@@ -54,6 +54,17 @@ export function useMachineList(): MachineEntry[] {
 const RETRY_FIRST = 1_000
 const RETRY_LAST = 30_000
 
+/**
+ * How a watch treats what it hears. `keep`: its last value outlives it (`KEPT` of them, the latest), and a watch of the
+ * same thing made later starts from it, stale until its own answer comes: a page drawn again (a Settings tab gone back
+ * to) shows what it had at once rather than nothing. `share`: each new value takes over the parts of the last that are
+ * the same (`keepSame`), so what's drawn from those parts sees them unchanged.
+ */
+export type WatchOptions = { keep?: boolean; share?: boolean }
+/** How many ended watches' last values are kept (`WatchOptions.keep`). */
+const KEPT = 64
+const keptValues = new Map<string, unknown>()
+
 export class SharedWatch<T> {
   /** The value and why the last call failed, replaced (not changed) as either changes. */
   state: WatchState<T> = NO_WATCH
@@ -73,8 +84,10 @@ export class SharedWatch<T> {
   readonly params: unknown
   readonly fold: (value: T, method: string, params: any) => T
   readonly events: (keyof Notifications)[]
-  constructor(id: string, machineId: MachineId, method: string, params: unknown, fold: (value: T, method: string, params: any) => T, events: (keyof Notifications)[]) {
-    this.id = id; this.machineId = machineId; this.method = method; this.params = params; this.fold = fold; this.events = events
+  readonly options: WatchOptions
+  constructor(id: string, machineId: MachineId, method: string, params: unknown, fold: (value: T, method: string, params: any) => T, events: (keyof Notifications)[], options: WatchOptions = {}) {
+    this.id = id; this.machineId = machineId; this.method = method; this.params = params; this.fold = fold; this.events = events; this.options = options
+    if (options.keep && keptValues.has(id)) this.state = { value: keptValues.get(id) as T }
     // Made while rendering: a render that never commits never subscribes, and leaves nothing behind.
     this.#release = setTimeout(() => { if (!this.listeners.size) this.#end() }, 1000)
   }
@@ -114,6 +127,11 @@ export class SharedWatch<T> {
     else this.#stop?.()
   }
 
+  /** A new value, sharing what's the same as the last with it (`share`). */
+  #heard(next: T) {
+    this.#set({ value: this.options.share && this.value !== undefined ? keepSame(this.value, next) : next })
+  }
+
   #set(state: WatchState<T>) {
     this.state = state
     for (const listener of this.listeners) listener()
@@ -129,7 +147,7 @@ export class SharedWatch<T> {
     const early: { method: string; params: any }[] = []
     const offs = this.events.map((event) => client.on(event, (params: any) => {
       if (sub === undefined) early.push({ method: event, params })
-      else if (params.sub === sub && this.value !== undefined) this.#set({ value: this.fold(this.value, event, params) })
+      else if (params.sub === sub && this.value !== undefined) this.#heard(this.fold(this.value, event, params))
     }))
     offs.push(client.on('watch.end', (params) => {
       if (sub === undefined || params.sub !== sub || params.reason !== 'stopped' || stopped) return
@@ -150,7 +168,7 @@ export class SharedWatch<T> {
       this.#retryIn = RETRY_FIRST
       let next = result.value
       for (const { method, params } of early) if (params.sub === sub) next = this.fold(next, method, params)
-      this.#set({ value: next })
+      this.#heard(next)
     }).catch((error: unknown) => {
       // Not watching: tried again a while later (or at the next change: a subscriber, the connection), however it
       // failed, rather than showing what it had for good. What it had stays meanwhile, with why.
@@ -170,6 +188,11 @@ export class SharedWatch<T> {
     clearTimeout(this.#retry)
     this.#stop?.()
     this.#ended = true
+    if (this.options.keep && this.value !== undefined) {
+      keptValues.delete(this.id)
+      keptValues.set(this.id, this.value)
+      for (const oldest of keptValues.keys()) { if (keptValues.size <= KEPT) break; keptValues.delete(oldest) }
+    }
     // Only itself: a watch made since, for the same thing, stays.
     if (watches.get(this.id) === this) watches.delete(this.id)
   }
@@ -182,11 +205,34 @@ const NO_WATCH: WatchState<never> = { value: undefined }
 const watches = new Map<string, SharedWatch<any>>()
 const watchKey = (machineId: MachineId, method: string, params: unknown) => `${machineId}\u0000${method}\u0000${JSON.stringify(params)}`
 
-export function sharedWatch<T>(machineId: MachineId, method: string, params: unknown, fold: (value: T, method: string, params: any) => T, events: (keyof Notifications)[]): SharedWatch<T> {
+export function sharedWatch<T>(machineId: MachineId, method: string, params: unknown, fold: (value: T, method: string, params: any) => T, events: (keyof Notifications)[], options?: WatchOptions): SharedWatch<T> {
   const id = watchKey(machineId, method, params)
   let watch = watches.get(id) as SharedWatch<T> | undefined
-  if (!watch) watches.set(id, watch = new SharedWatch(id, machineId, method, params, fold, events))
+  if (!watch) watches.set(id, watch = new SharedWatch(id, machineId, method, params, fold, events, options))
   return watch
+}
+
+/**
+ * `next`, with every part of it that's the same as `last`'s (deeply equal JSON) being `last`'s own: unchanged parts
+ * keep their identity, so what compares them (React.memo, an effect's dependencies) sees them unchanged. `last`
+ * itself when nothing changed.
+ */
+export function keepSame<T>(last: T, next: T): T {
+  if (Object.is(last, next)) return last
+  if (!last || !next || typeof last !== 'object' || typeof next !== 'object' || Array.isArray(last) !== Array.isArray(next)) return next
+  if (Array.isArray(next)) {
+    const before = last as unknown[]
+    const shared = next.map((item, i) => i < before.length ? keepSame(before[i], item) : item)
+    return (shared.length === before.length && shared.every((item, i) => item === before[i]) ? last : shared) as T
+  }
+  const before = last as Record<string, unknown>
+  const shared: Record<string, unknown> = {}
+  let same = Object.keys(before).length === Object.keys(next).length
+  for (const [key, value] of Object.entries(next)) {
+    shared[key] = key in before ? keepSame(before[key], value) : value
+    if (shared[key] !== before[key] || !(key in before)) same = false
+  }
+  return (same ? last : shared) as T
 }
 
 /**
@@ -197,18 +243,18 @@ export function sharedWatch<T>(machineId: MachineId, method: string, params: unk
 function useWatch<T>(
   machineId: MachineId, connected: boolean, method: string, params: object | undefined,
   fold: (value: T, method: string, params: any) => T,
-  events: (keyof Notifications)[],
+  events: (keyof Notifications)[], options?: WatchOptions,
 ): T | undefined {
-  return useWatchState(machineId, connected, method, params, fold, events).value
+  return useWatchState(machineId, connected, method, params, fold, events, options).value
 }
 
 /** `useWatch`, with why its last call failed: for a component that says so rather than wait for good. */
 export function useWatchState<T>(
   machineId: MachineId, connected: boolean, method: string, params: object | undefined,
   fold: (value: T, method: string, params: any) => T,
-  events: (keyof Notifications)[],
+  events: (keyof Notifications)[], options?: WatchOptions,
 ): WatchState<T> {
-  const watch = params === undefined ? undefined : sharedWatch(machineId, method, params, fold, events)
+  const watch = params === undefined ? undefined : sharedWatch(machineId, method, params, fold, events, options)
   const user = useRef({}).current
   useEffect(() => {
     if (!watch) return
@@ -238,7 +284,8 @@ export const useHiddenThreads = (machineId: MachineId, connected: boolean) =>
 /**
  * A live value an extension's daemon half publishes (`superego.value`, `superego.scopedValue`), on a machine while it's
  * connected (none: nothing to watch): undefined until heard, null until the extension that publishes it is set up there (a profile's, before the
- * profile loads). `scope`: only its part in that scope (a thread's, by its id), heard only as that part changes: a
+ * profile loads). Watched again (drawn again, the machine back), it shows the last value heard until the new one comes.
+ * `scope`: only its part in that scope (a thread's, by its id), heard only as that part changes: a
  * scoped value's value there, a plain value's entry of that key.
  *
  *   const queue = useValue<Build[]>(machine, 'builds.queue', { scope: thread.id })
@@ -246,8 +293,10 @@ export const useHiddenThreads = (machineId: MachineId, connected: boolean) =>
 export function useValue<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): T | null | undefined {
   const params = machine && (scope !== undefined ? { key, scope } : { key })
   return useWatch<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params,
-    (value, _method, params: Notifications['value.changed']) => params.key === key ? params.value : value, ['value.changed']) as T | null | undefined
+    (value, _method, params: Notifications['value.changed']) => params.key === key ? params.value : value, ['value.changed'], KEEP) as T | null | undefined
 }
+
+const KEEP: WatchOptions = { keep: true }
 
 /** Call any method on a machine, including an extension's own (`<extension>.<method>`). */
 export const call = <R = unknown,>(machineId: MachineId, method: string, params: unknown = {}) => window.superego.call(machineId, method, params) as Promise<R>
@@ -523,6 +572,7 @@ export function resetClient() {
   methodCache.clear()
   // Watches nothing listens to any more: the next window hears each value afresh, not this one's last.
   for (const watch of [...watches.values()]) watch.endUnheard()
+  keptValues.clear()
 }
 
 /** While any thread is kept: let go those of a machine that disconnects, and those that leave their machine's list. */
@@ -608,8 +658,14 @@ export function useHoverPreload(preload: (() => (() => void) | void) | undefined
 export const useClients = (machineId: MachineId, connected: boolean) =>
   useWatchState<ClientInfo[]>(machineId, connected, 'clients.watch', {}, replace, ['clients.changed'])
 
+/**
+ * A machine's settings (or the app's: `APP`), while `connected`: kept as they were while it isn't, and shown at once
+ * when drawn again (the last snapshot heard, until the new one comes). A new snapshot keeps the sections and settings
+ * that didn't change as they were (`keepSame`), so only what changed draws again.
+ */
 export const useSettings = (machineId: MachineId, connected: boolean) =>
-  useWatch<SettingsSnapshot>(machineId, connected, 'settings.watch', {}, replace, ['settings.changed'])
+  useWatch<SettingsSnapshot>(machineId, connected, 'settings.watch', {}, replace, ['settings.changed'], SETTINGS)
+const SETTINGS: WatchOptions = { keep: true, share: true }
 
 /**
  * One of the app's settings (those UI halves declare with `superego.appSettings`, or the core's), and a way to change it.

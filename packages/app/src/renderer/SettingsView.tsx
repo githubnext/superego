@@ -1,9 +1,9 @@
 // Settings, drawn generically from what each endpoint registers: the app's own settings (on its three tabs, see
 // settings/tabs.ts) and every machine's. Sections may name a custom component (`ui`) drawn below their settings; the
 // Providers section is one.
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import type { Json, SectionInfo, SettingsSnapshot } from '@superego/protocol'
+import type { Json, SectionInfo, SettingInfo, SettingsSnapshot } from '@superego/protocol'
 import { BaseUI, CaretRightIcon, Dialog, Glyph } from '@superego/ui'
 import { APP } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -23,8 +23,12 @@ import { ThemeTools } from './themes.tsx'
  * side; on a phone, a dialog as iOS's Settings: a list of its tabs, each opening its page in the sheet, ‹ Settings going
  * back. The window crossing between the two moves the open tab's page rather than drawing it afresh: a field being
  * edited, where it's scrolled to and the focus stay as they were (see Moved), and a phone opens at that page.
+ *
+ * Drawn again only as what it shows changes: the machines, its own state (state.tsx's Settings context), the settings;
+ * never as threads do. While it's open, every machine's settings are watched, so a tab opens with them at once; a
+ * machine that goes away keeps its page as it was, greyed, until it's back.
  */
-export function SettingsView({ machines, onClose, place }: { machines: MachineEntry[]; onClose(): void; place: HTMLElement | null | 'dialog' }) {
+export const SettingsView = memo(function SettingsView({ machines, onClose, place }: { machines: MachineEntry[]; onClose(): void; place: HTMLElement | null | 'dialog' }) {
   const pane = place !== 'dialog'
   const [kept, setTarget] = useSettingsTarget()
   const target = openTarget(kept, machines)
@@ -33,6 +37,7 @@ export function SettingsView({ machines, onClose, place }: { machines: MachineEn
   const endpoint = tab ? APP : target
   const connected = Boolean(tab) || machine?.state === 'connected'
   const snapshot = useSettings(endpoint, target !== MACHINES && target !== ALL && connected)
+  const enabled = machines.filter((m) => m.state !== 'disabled')
   const editable = machines.filter((m) => m.state === 'connected')
   useEffect(() => {
     if (!pane) return
@@ -48,14 +53,21 @@ export function SettingsView({ machines, onClose, place }: { machines: MachineEn
     .filter((section) => section.ui || section.settings.some((s) => !s.hidden))
   const tabTitle = APP_TABS.find((t) => t.tab === tab)?.title
 
+  // A machine gone away (connecting again, offline) shows its settings as last heard, greyed and out of reach, with a
+  // word on why: its page stays as it was, scrolled where it was, rather than giving way to a line and back.
+  const stale = !connected
   const content = target === MACHINES ? <Machines machines={machines} onOpen={setTarget} />
     : target === ALL ? <AllMachines machines={editable} />
-    : !connected ? <p className="settings__note">{machine?.label} is {machine?.state}. Its settings live on it, so they show once it is back.</p>
-    : !sections ? <p className="settings__note">Loading…</p>
-    : sections.map((section) => (
-      // Its heading goes where the tab already says it (Appearance under Appearance).
-      <Section key={section.id} machine={machine} target={endpoint} section={section} values={snapshot!.values} heading={section.title !== tabTitle} />
-    ))
+    : !sections ? <p className="settings__note">{stale ? `${machine?.label} is ${machine?.state}. Its settings live on it, so they show once it is back.` : 'Loading…'}</p>
+    : (
+      <>
+        {stale && <p className="settings__note settings__stale" role="status">{machine?.label} is {machine?.state}: its settings as they were, to change once it’s back.</p>}
+        {sections.map((section) => (
+          // Its heading goes where the tab already says it (Appearance under Appearance).
+          <Section key={section.id} machine={machine} target={endpoint} section={section} values={snapshot!.values} heading={section.title !== tabTitle} stale={stale} />
+        ))}
+      </>
+    )
 
   // The open tab's page, drawn once into a box of its own that the pane's panel or the phone's page holds. What it has
   // (the focus in it, how far it's scrolled) is followed as it goes: taken out of the page, as the window crosses, it
@@ -78,7 +90,10 @@ export function SettingsView({ machines, onClose, place }: { machines: MachineEn
     document.addEventListener('scroll', scroll, true)
     return () => { box.removeEventListener('focusin', focusIn); box.removeEventListener('focusout', focusOut); document.removeEventListener('scroll', scroll, true) }
   }, [box, target])
-  const moved = <Moved box={box} had={had} target={target} onPlaced={() => setPlaced(true)} />
+  const onPlaced = useCallback(() => setPlaced(true), [])
+  const moved = <Moved box={box} had={had} target={target} onPlaced={onPlaced} />
+  // Every machine's settings, watched while Settings is open: its tab opens on them, not on Loading….
+  const held = enabled.map((m) => <HeldSettings key={m.id} machine={m} />)
   // Keyed by what it shows: another machine's sections, though named as this one's, are drawn afresh.
   const page = placed && createPortal(content, box, target)
 
@@ -98,6 +113,7 @@ export function SettingsView({ machines, onClose, place }: { machines: MachineEn
     return (
       <>
         {page}
+        {held}
         <Dialog title={paged ? title : 'Settings'} size="large" flush onClose={onClose} className="settings settings--list" initialFocus={() => had.current.focused}
           {...(paged ? { back: { label: 'Settings', onBack: () => setPaged(false) } } : {})}>
           {paged
@@ -107,8 +123,8 @@ export function SettingsView({ machines, onClose, place }: { machines: MachineEn
                 <div className="settings__group">{APP_TABS.map((t) => row(appTarget(t.tab), t.title))}</div>
                 <div className="settings__group">
                   {row(MACHINES, 'Machines')}
-                  {editable.length > 1 && row(ALL, 'All machines')}
-                  {machines.filter((m) => m.state !== 'disabled').map((m) => row(m.id, <><Glyph shape={machineGlyph(m.state)} /> {m.label}</>))}
+                  {enabled.length > 1 && row(ALL, 'All machines')}
+                  {enabled.map((m) => row(m.id, <><Glyph shape={machineGlyph(m.state)} /> {m.label}</>))}
                 </div>
               </nav>
             )}
@@ -121,14 +137,16 @@ export function SettingsView({ machines, onClose, place }: { machines: MachineEn
   return (
     <>
       {page}
+      {held}
       {place && createPortal(
         <section className="settings settings--pane" aria-label="Settings">
           <BaseUI.Tabs.Root className="settings__body" orientation="vertical" value={target} onValueChange={(value: string) => setTarget(value)}>
             <BaseUI.Tabs.List className="settings__nav" render={<nav />}>
               {APP_TABS.map((t) => <BaseUI.Tabs.Tab key={t.tab} value={appTarget(t.tab)}>{t.title}</BaseUI.Tabs.Tab>)}
               <BaseUI.Tabs.Tab value={MACHINES}>Machines</BaseUI.Tabs.Tab>
-              {editable.length > 1 && <BaseUI.Tabs.Tab value={ALL}>All machines</BaseUI.Tabs.Tab>}
-              {machines.filter((m) => m.state !== 'disabled').map((m) => (
+              {/* Whenever there's more than one machine to have: not in and out as one reconnects. */}
+              {enabled.length > 1 && <BaseUI.Tabs.Tab value={ALL}>All machines</BaseUI.Tabs.Tab>}
+              {enabled.map((m) => (
                 <BaseUI.Tabs.Tab key={m.id} value={m.id} className="settings__nav-machine">
                   <Glyph shape={machineGlyph(m.state)} /> {m.label}
                 </BaseUI.Tabs.Tab>
@@ -141,6 +159,12 @@ export function SettingsView({ machines, onClose, place }: { machines: MachineEn
       )}
     </>
   )
+})
+
+/** A machine's settings, watched while it's connected (and kept as they were while it isn't). */
+function HeldSettings({ machine }: { machine: MachineEntry }) {
+  useSettings(machine.id, machine.state === 'connected')
+  return null
 }
 
 /** What Settings' box has: the focus in it, if any, and how far the page it showed (`target`) is scrolled. */
@@ -172,27 +196,43 @@ function scroller(el: HTMLElement): HTMLElement | undefined {
   }
 }
 
-function Section({ machine, target, section, values, heading }: { machine: MachineEntry | undefined; target: string; section: SectionInfo; values: SettingsSnapshot['values']; heading: boolean }) {
+type SectionProps = { machine: MachineEntry | undefined; target: string; section: SectionInfo; values: SettingsSnapshot['values']; heading: boolean; stale: boolean }
+
+/**
+ * A section of settings, drawn again only as it changes: its section (kept the same where a new snapshot didn't change
+ * it, see client.ts's useSettings), its settings' values, its machine's connection. Greyed and out of reach while
+ * `stale` (its machine gone away).
+ */
+const Section = memo(function Section({ machine, target, section, values, heading, stale }: SectionProps) {
   const registry = useRegistry()
-  const dispatch = registry.router.dispatch
   const custom = section.ui ? settingsEntry(registry, section.ui, target) : undefined
   const Custom = custom?.component
-  // Drawn from a live value: that's its data, kept current.
+  // Drawn from a live value: that's its data, kept current (and as last heard while it's drawn again).
   const live = useValue<Json>(section.value ? machine : undefined, section.value ?? '')
+  const given = useMemo(() => section.value && live != null ? { ...section, data: live } : section, [section, live])
   const shown = section.settings.filter((s) => !s.hidden)
   return (
-    <section className="settings-section">
+    <section className={`settings-section ${stale ? 'is-stale' : ''}`} inert={stale}>
       {heading && <h2>{section.title}</h2>}
       {section.description && <p className="settings__note">{section.description}</p>}
-      {shown.map((setting) => (
-        <Fragment key={setting.key}>
-          <Setting setting={setting} value={values[setting.key] ?? null}
-            apply={(value) => dispatch(setting.type === 'secret' ? 'secrets.set' : target === APP ? 'app.settings.set' : 'settings.set', { key: setting.key, value }, { machine: target, source: 'settings' })} />
-          {/* Under the theme's picker: both its sides as they look, and importing. */}
-          {target === APP && setting.key === THEME && <ThemeTools />}
-        </Fragment>
-      ))}
-      {Custom && <Contained name={section.ui!} scope={custom!.owner.profile}><Custom target={target} section={section.value ? { ...section, ...(live != null ? { data: live } : {}) } : section} /></Contained>}
+      {shown.map((setting) => <SectionSetting key={setting.key} target={target} setting={setting} value={values[setting.key] ?? null} />)}
+      {Custom && <Contained name={section.ui!} scope={custom!.owner.profile}><Custom target={target} section={given} /></Contained>}
     </section>
+  )
+}, (a, b) => a.target === b.target && a.section === b.section && a.heading === b.heading && a.stale === b.stale
+  && a.machine?.id === b.machine?.id && a.machine?.state === b.machine?.state
+  && a.section.settings.every((s) => Object.is(a.values[s.key], b.values[s.key])))
+
+/** One of a section's settings, changed where it lives (`target`'s): its `apply` the same while it is, so it draws once. */
+function SectionSetting({ target, setting, value }: { target: string; setting: SettingInfo; value: Json }) {
+  const dispatch = useRegistry().router.dispatch
+  const apply = useCallback((next: Json) => dispatch(setting.type === 'secret' ? 'secrets.set' : target === APP ? 'app.settings.set' : 'settings.set', { key: setting.key, value: next }, { machine: target, source: 'settings' }),
+    [dispatch, setting.type, setting.key, target])
+  return (
+    <>
+      <Setting setting={setting} value={value} apply={apply} />
+      {/* Under the theme's picker: both its sides as they look, and importing. */}
+      {target === APP && setting.key === THEME && <ThemeTools />}
+    </>
   )
 }

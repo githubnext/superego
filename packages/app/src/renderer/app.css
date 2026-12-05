@@ -550,6 +550,9 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .settings--pane .settings__box > * { max-width: 760px; }
 .settings__note { color: var(--superego-muted); font-size: calc(12px * var(--superego-text-scale)); margin: 2px 0; }
 .settings-section h2 { font-size: calc(13px * var(--superego-text-scale)); font-weight: 600; margin: 24px 0 4px; }
+/* A machine gone away: its settings as they were, greyed and out of reach (inert), under a word on why. */
+.settings-section.is-stale { opacity: 0.5; }
+.settings__stale { margin: 12px 0 0; padding: 6px 10px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); }
 .setting, .provider, .profile-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--superego-border); }
 .provider.is-focused { box-shadow: inset 2px 0 0 var(--superego-accent); padding-left: 10px; }
 .setting__label { min-width: 0; }

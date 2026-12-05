@@ -5,12 +5,12 @@ import type { ActionInfo, Json, SettingInfo } from '@superego/protocol'
 import { Button, IconButton } from '@superego/ui'
 import { runsBare } from './actions.tsx'
 import { bindings, conflicts, keyLabel, safe, shortcutOf, useActions, type Keymap as KeymapValue } from './keys.ts'
-import { useSelection } from './state.tsx'
+import { useSelectedMachine } from './state.tsx'
 
 export function Keymap({ setting, value, apply }: { setting: SettingInfo; value: Json; apply(value: Json): Promise<unknown> }) {
-  const { selection } = useSelection()
+  // The selected thread's machine's actions with the window's: not the thread itself, so it isn't drawn again as that changes.
   const keymap = (value ?? {}) as KeymapValue
-  const all = useActions(selection?.machine ?? 'local')
+  const all = useActions(useSelectedMachine() ?? 'local')
   const actions = all.filter((a) => a.expose.includes('ui') && runsBare(a)).sort((a, b) => a.id.localeCompare(b.id))
   // As the window binds them: an action's own ⌃ shortcut that gives way to a mod one (off macOS) shows none.
   const bound = bindings(all, keymap)

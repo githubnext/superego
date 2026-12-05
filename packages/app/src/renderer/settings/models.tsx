@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import type { ModelCatalog, SectionInfo } from '@superego/protocol'
 import { DotsSixVerticalIcon, IconButton, XIcon } from '@superego/ui'
-import { machine as client } from '../client.ts'
+import { useMethod } from '../client.ts'
 import { ModelPicker, withFavourites } from '../model-picker.tsx'
 import { useRegistry } from '../registry.tsx'
 
@@ -15,21 +15,19 @@ export function ModelFavourites({ target, section }: { target: string; section: 
   // Shown in the new order at once, until the daemon's comes back.
   const [order, setOrder] = useState<Favourite[]>()
   const favourites = order ?? given
-  useEffect(() => setOrder(undefined), [section.data])
-  const [catalog, setCatalog] = useState<ModelCatalog>()
+  // What the daemon says, by what it says rather than by which object says it: a snapshot of another section's change
+  // isn't a change here.
+  const said = JSON.stringify(section.data ?? null)
+  useEffect(() => setOrder(undefined), [said])
   const [error, setError] = useState<string>()
   const [dragging, setDragging] = useState<number>()
   const [over, setOver] = useState<number>()
 
-  // The models to add from: listed once, and again as the favourites change (a provider signed in or out, say).
-  useEffect(() => {
-    let live = true
-    client(target).call('agent.models', {}).then((c) => { if (live) setCatalog(c) }, (e: Error) => {
-      console.error(`Listing ${target}'s models failed`, e)
-      if (live) setError(`Couldn't list the models: ${e.message}`)
-    })
-    return () => { live = false }
-  }, [target, section.data])
+  // The models to add from: listed once, and again as the favourites change (a provider signed in or out, say); the
+  // last list shown at once as it's drawn again (useMethod keeps it), not Loading… until it's asked afresh.
+  const models = useMethod<ModelCatalog>(target, 'agent.models', {}, { refresh: said })
+  const catalog = models.data
+  const unlisted = models.error && !catalog ? `Couldn't list the models: ${models.error.message}` : undefined
 
   const save = (next: Favourite[]) => {
     setOrder(next)
@@ -72,11 +70,11 @@ export function ModelFavourites({ target, section }: { target: string; section: 
       ))}
       <div className="favourites__add">
         <ModelPicker label="Add a favourite" catalog={catalog && { ...catalog, favourites }} value={null}
-          placeholder={catalog ? 'Add a favourite…' : error ? 'Unavailable' : 'Loading…'}
+          placeholder={catalog ? 'Add a favourite…' : unlisted ? 'Unavailable' : 'Loading…'}
           onChange={(value) => { if (value && catalog) save(withFavourites({ ...catalog, favourites }, [...new Set([...favourites.map((f) => f.value), value])]).favourites!) }}
           onStar={(next) => { if (catalog) save(withFavourites({ ...catalog, favourites }, next).favourites!) }} />
       </div>
-      {error && <div className="setting__error">{error}</div>}
+      {(error ?? unlisted) && <div className="setting__error">{error ?? unlisted}</div>}
     </div>
   )
 }

@@ -111,14 +111,25 @@ type ShellState = {
 
 const Context = createContext<ShellState | undefined>(undefined)
 
-function useShellState(): ShellState {
-  const state = useContext(Context)
+/**
+ * Parts of the shell's state that change seldom, each of its own, so what reads only them (Settings, above all) isn't
+ * drawn again as threads change: the machines, Settings' own state, and the thread selected.
+ */
+const MachinesContext = createContext<MachineEntry[] | undefined>(undefined)
+type SettingsState = { open: boolean; atTab: boolean; target: string; setTarget(target: string): void; openSettings(open?: boolean, atTab?: boolean): void; close(): void }
+const SettingsContext = createContext<SettingsState | undefined>(undefined)
+const SelectionContext = createContext<{ selection: Selection | undefined } | undefined>(undefined)
+
+function need<T>(state: T | undefined): T {
   if (!state) throw new Error('superego hooks need mountApp')
   return state
 }
+const useShellState = (): ShellState => need(useContext(Context))
 
 /** Every machine: this computer and the configured ones, with their connection state. */
-export const useMachines = () => useShellState().machines
+export const useMachines = () => need(useContext(MachinesContext))
+/** The machine of the thread selected, if one is: for what follows it without the thread itself (its actions' keys). */
+export const useSelectedMachine = () => need(useContext(SelectionContext)).selection?.machine
 /** A machine's threads, newest first; undefined until known (or while it is unreachable and never was). */
 export const useThreads = (machine: string) => useShellState().threads[machine]
 /**
@@ -235,6 +246,11 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [settingsOpen, setSettingsOpen] = useLocalState('settings.open', false)
   const [settingsTarget, setSettingsTarget] = useLocalState('settings.target', GENERAL)
   const [settingsAtTab, setSettingsAtTab] = useState(false)
+  const openSettings = useCallback((open = true, atTab = false) => { setSettingsOpen(open); setSettingsAtTab(open && atTab) }, [setSettingsOpen])
+  const settingsState = useMemo<SettingsState>(() => ({
+    open: settingsOpen, atTab: settingsAtTab, target: settingsTarget, setTarget: setSettingsTarget, openSettings, close: () => openSettings(false),
+  }), [settingsOpen, settingsAtTab, settingsTarget, setSettingsTarget, openSettings])
+  const selectionState = useMemo(() => ({ selection }), [selection])
   const [newThread, setNewThread] = useState<NewThreadStart>()
   const [newProject, setNewProject] = useState<NewProjectStart>()
   const [editProject, setEditProject] = useState<ProjectAt>()
@@ -375,7 +391,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSettingsOpen(false)
       setHeld({ draft: next })
     },
-    openSettings: (open = true, atTab = false) => { setSettingsOpen(open); setSettingsAtTab(open && atTab) },
+    openSettings,
     settingsTarget,
     setSettingsTarget,
     openNewThread: (start = {}) => setNewThread(start === false ? undefined : start),
@@ -391,12 +407,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     },
   }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
   return (
+    <MachinesContext.Provider value={machines}><SettingsContext.Provider value={settingsState}><SelectionContext.Provider value={selectionState}>
     <Context.Provider value={value}>
       {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}
       {registry.sidebarFilters.map((entry) => <FilterHost key={filterKey(entry)} entry={entry} onFilter={onFilter} />)}
       <Notifications />
       {children}
     </Context.Provider>
+    </SelectionContext.Provider></SettingsContext.Provider></MachinesContext.Provider>
   )
 }
 
@@ -491,12 +509,12 @@ export function useEditProjectDialog() {
 
 /** For the shell: whether Settings is open (a pane beside the rail; a dialog on a phone), and closing it. */
 export function useSettingsDialog() {
-  const { settingsOpen, settingsAtTab, openSettings } = useShellState()
-  return { open: settingsOpen, atTab: settingsAtTab, close: () => openSettings(false) }
+  const { open, atTab, close } = need(useContext(SettingsContext))
+  return { open, atTab, close }
 }
 
 /** For Settings: the tab it shows (its target, see settings/tabs.ts), as kept, and going to another. */
 export function useSettingsTarget(): [string, (target: string) => void] {
-  const { settingsTarget, setSettingsTarget } = useShellState()
-  return [settingsTarget, setSettingsTarget]
+  const { target, setTarget } = need(useContext(SettingsContext))
+  return [target, setTarget]
 }

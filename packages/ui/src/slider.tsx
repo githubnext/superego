@@ -7,10 +7,11 @@ const MOST_TICKS = 24
 /**
  * A slider (Base UI's): one thumb along a track, dragged, tapped to, or moved with the arrow keys. Stepped, it marks its
  * stops on the track; unstepped, it moves in hundredths of its range. Under a finger its track and thumb are big enough
- * to take one. It follows the drag at once, whatever `value` comes back and when; `onChange` hears each new value.
+ * to take one. It follows the drag at once, whatever `value` comes back and when; `onChange` hears each new value,
+ * `onCommit` the one it's let go at (the pointer lifted, a key pressed): for a change too costly to make at every step.
  */
-export function Slider({ value, onChange, min, max, step, label, valueText, disabled, className = '' }: {
-  value: number; onChange(value: number): void; min: number; max: number; step?: number | undefined
+export function Slider({ value, onChange, onCommit, min, max, step, label, valueText, disabled, className = '' }: {
+  value: number; onChange(value: number): void; onCommit?(value: number): void; min: number; max: number; step?: number | undefined
   /** Its name, for whoever can't see the label beside it. */
   label?: string | undefined
   /** What a value is called, said instead of the number. */
@@ -25,7 +26,8 @@ export function Slider({ value, onChange, min, max, step, label, valueText, disa
   const ticks = stops > 0 && stops <= MOST_TICKS
   return (
     <Base.Root className={`superego-slider ${className}`} value={at} min={min} max={max} step={step ?? (max - min) / 100} disabled={disabled}
-      onValueChange={(next) => { if (next === at) return; setShown({ value: next, given: value }); onChange(next) }}>
+      onValueChange={(next) => { if (next === at) return; setShown({ value: next, given: value }); onChange(next) }}
+      onValueCommitted={onCommit && ((next) => onCommit(Array.isArray(next) ? next[0]! : next))}>
       <Base.Control className="superego-slider__control">
         <Base.Track className="superego-slider__track">
           <Base.Indicator className="superego-slider__indicator" />
