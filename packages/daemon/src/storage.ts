@@ -154,6 +154,7 @@ export function registerStorage(router: Router<DaemonContext>, settings: Setting
   let queue: Promise<unknown> = Promise.resolve()
   const serially = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(work, work)
+    // Keep the chain going after a failure; the caller receives the rejection from `next`.
     queue = next.catch(() => {})
     return next
   }

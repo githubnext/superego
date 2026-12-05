@@ -43,12 +43,12 @@ export const pageTitle = (page: MachinePage) => MACHINE_PAGES.find((p) => p.page
 /** A machine's page (or All machines', `ALL`) as a target: `<machine>#<page>`. The machine's id alone is its first page. */
 export const machineTarget = (machine: string, page: MachinePage = 'models') => `${machine}#${page}`
 
-export type Target = { app: AppSettingsTab } | { machines: true } | { machine: string; page: MachinePage }
+export type Target = { tab: AppSettingsTab } | { machines: true } | { machine: string; page: MachinePage }
 
 /** What a target shows; undefined for one that isn't any. */
 export function readTarget(target: string): Target | undefined {
   const tab = appTab(target)
-  if (tab) return { app: tab }
+  if (tab) return { tab }
   if (target === MACHINES) return { machines: true }
   const [machine = '', page, ...rest] = target.split('#')
   const known = MACHINE_PAGES.find((p) => p.page === page)?.page
@@ -60,11 +60,11 @@ export function readTarget(target: string): Target | undefined {
 /**
  * The page a kept target opens, as its own target: itself, a machine's id alone its first page (as Settings kept it
  * before machines had pages, and as links to a machine's Providers name it), or Appearance for one that's gone (a
- * machine removed since) or from before the app's settings had pages (all of them on one, under the old id `app`).
+ * machine removed since) or from before the app's settings had pages (all of them on one, under the old single id).
  */
 export function openTarget(kept: string, machines: { id: string }[]): string {
   const at = readTarget(kept)
   if (!at) return FIRST
-  if ('app' in at || 'machines' in at) return kept
+  if ('tab' in at || 'machines' in at) return kept
   return at.machine === ALL || machines.some((m) => m.id === at.machine) ? machineTarget(at.machine, at.page) : FIRST
 }

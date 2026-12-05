@@ -67,10 +67,10 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
 
   // The page open: its header, then what it has.
   const machine = 'machine' in at && at.machine !== ALL ? machines.find((m) => m.id === at.machine) : undefined
-  const title = 'app' in at ? APP_TABS.find((t) => t.tab === at.app)!.title : 'machines' in at ? 'Machines' : pageTitle(at.page)
+  const title = 'tab' in at ? APP_TABS.find((t) => t.tab === at.tab)!.title : 'machines' in at ? 'Machines' : pageTitle(at.page)
   const content = searching ? <SettingsSearch query={query} machines={searched} onGo={(to) => { setQuery(''); setTarget(to) }} />
     : 'machines' in at ? <><PageHeader title="Machines" /><Machines machines={machines} onOpen={setTarget} /></>
-    : 'app' in at ? <AppPage tab={at.app} title={title} />
+    : 'tab' in at ? <AppPage tab={at.tab} title={title} />
     : at.machine === ALL ? <><PageHeader title={title} subtitle="On every connected machine" /><AllMachines machines={editable} page={at.page} /></>
     : machine ? <MachinePageView machine={machine} page={at.page} title={title} />
     : null
