@@ -81,7 +81,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   const [sending, setSending] = useState(false)
   const [mode, setMode] = useLocalState<GenerateMode>('canvas.generate-mode', 'pages')
   // Asked again as Images is picked: a key set in Settings since shows at once.
-  const images = useMethod<{ ready: boolean }>(machine.id, 'canvas.images', {}, { refresh: mode })
+  const images = useMethod<{ ready: boolean; why?: string }>(machine.id, 'canvas.images', {}, { refresh: mode })
   if (images.error) console.error('canvas: whether images can be made:', images.error)
 
   return (
@@ -103,7 +103,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
           .then((done) => { if (done !== undefined) setToast(`Asked ${thread.title || 'the thread'} for ${ask.n} variant${ask.n === 1 ? '' : 's'}`) })}
         mode={mode}
         onMode={setMode}
-        imagesBlocked={images.data && !images.data.ready ? 'Images need an OpenAI key: Settings → Canvas, or OPENAI_API_KEY in your shell.' : undefined}
+        imagesBlocked={images.data && !images.data.ready ? images.data.why ?? 'Images need an OpenAI API key.' : undefined}
         onSend={() => setSending(!sending)}
         sendPanel={sending ? (
           <SendBox machine={machine} thread={thread} canvas={canvas} onClose={() => setSending(false)}

@@ -143,7 +143,7 @@ it('says Images need a key, without one; takes the tools\' keys back on the boar
   const send = () => document.querySelector<HTMLButtonElement>('.sc-gen .composer__send')!
   ;[...document.querySelectorAll<HTMLButtonElement>('.sc-gen__modes button')].find((b) => b.textContent === 'Images')!.click()
   await window.until(() => Boolean(document.querySelector('.sc-gen__note')), 'why not')
-  expect(document.querySelector('.sc-gen__note')!.textContent).toBe('Images need an OpenAI key: Settings → Canvas, or OPENAI_API_KEY in your shell.')
+  expect(document.querySelector('.sc-gen__note')!.textContent).toBe('Images need an OpenAI API key: add one in Settings → Providers or Settings → Canvas, or set OPENAI_API_KEY in your shell.')
   await window.type('.sc-prompt textarea', 'A cat')
   expect(send().disabled).toBe(true)
   // Pages need no key.

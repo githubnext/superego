@@ -8,12 +8,12 @@ export const CANVAS = 'canvas.board'
 export const PANE = 'canvas'
 
 export const about = {
-  name: 'canvas', version: '1.0.0', api: '^5', title: 'Canvas', group: 'beside',
+  name: 'canvas', version: '1.0.0', api: '^5.75', title: 'Canvas', group: 'beside',
   description: 'A canvas beside the thread: frames of pages and generated images to mark up, prompt from and send to the agent.',
   panes: { [PANE]: "the thread's canvas: the brief, the agent's rounds of frames (captured pages and generated images), and the user's notes on them; no params" },
 } satisfies ExtensionAbout
 
-/** Its settings: the image model, and the OpenAI key it's asked with (else OPENAI_API_KEY from the user's login shell). */
+/** Its settings: the image model, and the OpenAI key it's asked with (else Settings → Providers' OpenAI key, else OPENAI_API_KEY from the user's login shell). */
 export const KEY_SETTING = 'canvas.openai-key'
 export const MODEL_SETTING = 'canvas.image-model'
 export const DEFAULT_MODEL = 'gpt-image-2'

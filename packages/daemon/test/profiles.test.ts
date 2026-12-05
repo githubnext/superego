@@ -425,7 +425,7 @@ export default defineDaemonExtension({
   await close()
 })
 
-it("refuses a profile's extension the pages: driving one, or ending the user's take-over of one", async () => {
+it("refuses a profile's extension the pages (driving one, or ending the user's take-over of one) and a provider's key", async () => {
   const profile = join(home, 'profiles', 'default')
   write(profile, {
     'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./pages.ts'] })\n`,
@@ -435,7 +435,7 @@ export default defineDaemonExtension({
   setup(superego) {
     const said = (work) => work.then(() => 'done', (error) => error.message)
     superego.action(defineAction({ id: 'pager.try', title: 'Try', params: obj({ id: str() }), async run({ id }) {
-      return { attach: await said(superego.pages.attach({ thread: id, pane: 'p1' })), handBack: await said(superego.pages.handBack(id)) }
+      return { attach: await said(superego.pages.attach({ thread: id, pane: 'p1' })), handBack: await said(superego.pages.handBack(id)), key: await said(superego.providerKey('openai')) }
     } }))
   },
 })
@@ -447,6 +447,7 @@ export default defineDaemonExtension({
   expect(await peer.call('action.run', { id: 'pager.try', params: { id: thread.id } })).toEqual({
     attach: "Extension pager: only a bundled extension drives pages, not a profile's",
     handBack: "Extension pager: only a bundled extension drives pages, not a profile's",
+    key: "Extension pager: only a bundled extension reads a provider's key, not a profile's",
   })
   await close()
 })

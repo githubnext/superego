@@ -5,7 +5,7 @@ import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { machineHub, MachineStore } from '@superego/client'
-import { connectSocket, listen, openDaemon, type DaemonExtension, type MachineReach } from '@superego/daemon'
+import { connectSocket, listen, openDaemon, type DaemonExtension, type LoginEnv, type MachineReach } from '@superego/daemon'
 import { defineApp, envName, extensionSwitch, PROTOCOL_VERSION, RpcError, type AppConfig, type ExtensionManifest, type Hello, type Json, type MachineEntry, type MachineInfo, type Notifications, type PageCapture, type PageCaptureRequest, type PageDrive, type ProfileRef, type RpcPeer, type ThreadInfo } from '@superego/protocol'
 import { APP_PROFILES_DIR } from '@superego/profiles'
 import type { Turn } from './model.ts'
@@ -61,6 +61,11 @@ export type TestDaemonOptions = {
    * any scripted model, so turns can call any tool.
    */
   onRequest?: boolean
+  /**
+   * What reading the user's login shell finds (`superego.loginEnv()`): `{ env }`, or `{ error }` for a shell that
+   * didn't answer. Unset, an empty environment.
+   */
+  loginEnv?: () => Promise<LoginEnv>
 }
 
 /**
@@ -278,6 +283,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       ...(options.reaches?.length ? { reach: await reachFor(dataDir, app, options.reaches) } : {}),
       app, dataDir, defaultCwd: work, agentsDir: join(dataDir, 'agents'), extensions: options.extensions ?? [], secrets: 'file',
       ...(options.onRequest ? { loadAll: false } : {}),
+      ...(options.loginEnv ? { loginEnv: options.loginEnv } : {}),
       // The app's own profiles, as the app's daemon has them: a profile extending one (`extends: 'app:lead'`) loads.
       appProfiles: APP_PROFILES_DIR,
       // Setup finds no model server of the machine's (an Ollama running there): what a test sees is its own.

@@ -466,6 +466,13 @@ export type DaemonApi = {
    */
   loginEnv(): Promise<LoginEnv>
   /**
+   * (API ^5.75) The API key the user stored for a provider in Settings → Providers (`'openai'`, `'anthropic'`, …), for
+   * an extension that calls that provider's API itself (Canvas's images): undefined when there's none. Only a key they
+   * gave: never an OAuth sign-in's token (a ChatGPT or Claude subscription), nor one from the environment (read that
+   * with `loginEnv()`). Bundled extensions only: an installed or a profile's one is refused.
+   */
+  providerKey(provider: string): Promise<string | undefined>
+  /**
    * (API ^5.12) Fit an image (base64) within `limits`, as the core fits every image it sends a model: as it is when it
    * fits, else scaled down and encoded again (PNG, then JPEG at falling qualities, whichever fits `maxBytes` first).
    * Undefined when it can't be made to fit, or isn't an image it can read. On a worker: call it freely from a hook.

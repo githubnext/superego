@@ -18,7 +18,7 @@ import {
 } from './shared.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-const NO_KEY = 'Images need an OpenAI API key: set one in Settings → Canvas, or export OPENAI_API_KEY in your shell.'
+const NO_KEY = 'Images need an OpenAI API key: add one in Settings → Providers or Settings → Canvas, or set OPENAI_API_KEY in your shell.'
 
 /** What an image generator is asked: a prompt, the pictures it's made from (PNGs), how many, their size and quality. */
 export type GenerateRequest = { prompt: string; inputs: Buffer[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; key: string }
@@ -58,7 +58,7 @@ export function canvasExtension(options: CanvasOptions = {}) {
     settings: [{
       id: 'canvas', title: 'Canvas', description: 'Images made on the canvas, by OpenAI.',
       settings: [
-        { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, OPENAI_API_KEY from your login shell.', type: { type: 'secret' } },
+        { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, the OpenAI API key from Settings → Providers, then OPENAI_API_KEY from your login shell.', type: { type: 'secret' } },
         { key: MODEL_SETTING, title: 'Image model', type: { type: 'string' }, default: DEFAULT_MODEL },
       ],
     }],
@@ -110,18 +110,27 @@ function setup(superego: DaemonApi, generator: Generator) {
 
   // ── Generating ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** The OpenAI key images are made with: the setting's, else OPENAI_API_KEY from the user's login shell. */
-  async function findKey(): Promise<string | undefined> {
+  /**
+   * The OpenAI key images are made with: Canvas's setting, else the one stored in Settings → Providers, else
+   * OPENAI_API_KEY from the user's login shell or the daemon's environment. Without one, why: no key anywhere, or the
+   * login shell that couldn't be read (so whether it sets one isn't known).
+   */
+  async function findKey(): Promise<{ key: string } | { why: string }> {
     const set = await superego.secrets.get(KEY_SETTING)
-    if (set) return set
+    if (set) return { key: set }
+    const stored = await superego.providerKey('openai')
+    if (stored) return { key: stored }
     const login = await superego.loginEnv()
-    return ('env' in login ? login.env.OPENAI_API_KEY : undefined) ?? process.env.OPENAI_API_KEY ?? undefined
+    const key = ('env' in login ? login.env.OPENAI_API_KEY : undefined) || process.env.OPENAI_API_KEY
+    if (key) return { key }
+    if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, or try again.` }
+    return { why: NO_KEY }
   }
 
   async function keyOf(): Promise<string> {
     const found = await findKey()
-    if (found) return found
-    throw new RpcError('failed', NO_KEY)
+    if ('key' in found) return found.key
+    throw new RpcError('failed', found.why)
   }
 
   type GenerateSpec = { prompt: string; from: string[]; n: number; size: { width: number; height: number }; quality: Quality; centre?: { x: number; y: number } }
@@ -302,7 +311,10 @@ function setup(superego: DaemonApi, generator: Generator) {
   }, { params: obj({ thread, frame: str() }) })
 
   // Whether images can be made here: the pane's prompt box says how to set a key when they can't.
-  superego.method('canvas.images', async () => ({ ready: Boolean(await findKey()) }))
+  superego.method('canvas.images', async (): Promise<{ ready: boolean; why?: string }> => {
+    const found = await findKey()
+    return 'key' in found ? { ready: true } : { ready: false, why: found.why }
+  })
 
   superego.action(defineAction({
     id: 'canvas.mark', title: 'Mark a frame or a note', expose: ['ui', 'cli'],

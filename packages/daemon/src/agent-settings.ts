@@ -257,6 +257,11 @@ export type AgentSettings = {
   rejected(provider: string, thread: string, task: number, error: string | undefined, ranWith?: string): boolean
   /** A provider's credentials as stored now, as a hash: what a run starting now runs with. */
   credentialOf(provider: string): string
+  /**
+   * The API key stored for a provider (Settings → Providers, auth.json): only a key the user gave, never an OAuth
+   * sign-in's token nor one found in the environment. Undefined without one.
+   */
+  storedKey(provider: string): Promise<string | undefined>
   /** Hear a provider's credentials change: stored or removed here, or auth.json edited by hand. */
   onCredentials(listener: (provider: string) => void): () => void
   /** The rejected providers whose credentials changed since (while the daemon was down, say): to retry. */
@@ -784,6 +789,10 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       return true
     },
     credentialOf: storedNow,
+    async storedKey(provider) {
+      const stored = await credentials.read(provider)
+      return stored?.type === 'api_key' && stored.key?.trim() ? stored.key.trim() : undefined
+    },
     changedSinceRejected: () => rejections.all().filter((r) => r.credential !== (seen.get(r.provider) ?? '')).map((r) => r.provider),
     onCredentials(listener) {
       credentialListeners.add(listener)

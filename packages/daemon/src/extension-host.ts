@@ -785,6 +785,11 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       },
       agentsDir: host.agentsDir,
       loginEnv: host.loginEnv,
+      async providerKey(provider) {
+        // A provider's key is the user's money, and its owner's to share: only with code that ships with the app.
+        if (profiles || (from.source !== 'core' && from.source !== 'bundled')) throw new Error(`Extension ${extension.name}: only a bundled extension reads a provider's key, not ${profiles || from.source === 'profile' ? "a profile's" : 'an installed one'}`)
+        return host.agent.storedKey(provider)
+      },
       images: {
         async fit({ data, mimeType }, limits) {
           // A Uint8Array of its own: a Buffer's slice shares Node's pool, which a worker can't be handed.

@@ -2,6 +2,8 @@
 // app captures (testDaemon's `pages`), the pane's marks sent to the thread with a picture and the payload and the agent
 // answering them; images made from a prompt and from frames (a generator standing in for OpenAI's), by the pane and by
 // the agent; and things moved and taken off the canvas.
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { png } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
@@ -256,7 +258,7 @@ describe('the canvas, in a daemon', () => {
       ],
     })
     const thread = await daemon.thread('Lighter cards')
-    expect(await daemon.call('canvas.images', {})).toEqual({ ready: false })
+    expect(await daemon.call('canvas.images', {})).toMatchObject({ ready: false })
     await expect(daemon.dispatch('canvas.ask', { thread: thread.id, prompt: 'Denser', from: ['r9z'] })).rejects.toThrow(/No frame r9z/)
     await daemon.dispatch('canvas.ask', { thread: thread.id, prompt: 'Denser, with the picture smaller', from: ['r1a'], n: 2 })
     await daemon.until(async () => (await daemon!.transcript(thread)).includes('Making two.'))
@@ -267,6 +269,51 @@ describe('the canvas, in a daemon', () => {
 
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
     expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
+  })
+
+  it("makes images with the OpenAI key from Settings → Providers, Canvas's own winning over it; not with a ChatGPT sign-in", async () => {
+    const gen = generator()
+    daemon = await testDaemon({ extensions: [canvasExtension({ generate: gen.generate })] })
+    const thread = await daemon.thread('Cats')
+    const providers = (openai: object) => writeFile(join(daemon!.dataDir, 'auth.json'), JSON.stringify({ openai }))
+
+    // A ChatGPT sign-in is no key the Images API takes.
+    await providers({ type: 'oauth', access: 'token', refresh: 'refresh', expires: Date.now() + 3600_000 })
+    expect(await daemon.call('canvas.images', {})).toEqual({
+      ready: false, why: 'Images need an OpenAI API key: add one in Settings → Providers or Settings → Canvas, or set OPENAI_API_KEY in your shell.',
+    })
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Settings → Providers or Settings → Canvas/)
+
+    await providers({ type: 'api_key', key: 'sk-provider' })
+    expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+    await daemon.until(() => gen.asked.length === 1, 'the cat asked for')
+    expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', key: 'sk-provider' })
+
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-canvas' })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A dog' })
+    await daemon.until(() => gen.asked.length === 2, 'the dog asked for')
+    expect(gen.asked[1]).toMatchObject({ prompt: 'A dog', key: 'sk-canvas' })
+  })
+
+  it("says the login shell didn't answer, rather than that there's no key; finds the key there once it does", async () => {
+    const gen = generator()
+    const shell: { answers: boolean } = { answers: false }
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ generate: gen.generate })],
+      loginEnv: async () => shell.answers ? { env: { OPENAI_API_KEY: 'sk-shell' } } : { error: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s" },
+    })
+    const thread = await daemon.thread('Cats')
+    const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, or try again."
+    expect(await daemon.call('canvas.images', {})).toEqual({ ready: false, why })
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(why)
+
+    // A failed read is tried again by the next to ask.
+    shell.answers = true
+    expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
+    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+    await daemon.until(() => gen.asked.length === 1, 'the cat asked for')
+    expect(gen.asked[0]).toMatchObject({ key: 'sk-shell' })
   })
 
   it('says what went wrong making an image, on its frames and to the agent', async () => {
