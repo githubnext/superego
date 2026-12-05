@@ -290,7 +290,8 @@ import type { ExtensionAbout } from './app.ts'
  * `providers` (its own, listed in Settings → Providers with a key field, `ProviderAuthInfo.extension`) and
  * `providerKeys` (others' it reads), and `providerKey(provider, { ask? })`: a provider's API key (stored, else from the
  * login shell's environment; never an OAuth sign-in's token but a key-minting one's), its own freely, another's once
- * the user allows it (`extensions.grantKey`, `KEY_ASKS`, `KeyReader`), any for a bundled one.
+ * the user allows it (`extensions.grantKey`, `KEY_ASKS`, `KeyReader`), any for a bundled one. `providerSignIn(provider)`:
+ * a bundled extension's requests with a sign-in (Codex's), made by the daemon, the token never handed over.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

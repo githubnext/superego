@@ -78,6 +78,9 @@ export type DaemonExtension = ExtensionAbout & {
   providerKeys?: string[]
 }
 
+/** (API ^5.75) A sign-in to make requests with (`providerSignIn`): the response as the provider gave it. */
+export type ProviderSignIn = { fetch(path: string, init?: RequestInit): Promise<Response> }
+
 /** (API ^5.75) A provider an extension declares (`providers`): a key the user gives it in Settings → Providers. */
 export type ExtensionProvider = {
   /** Its id, where its key is kept: the extension's name, or `<name>.<what>`. */
@@ -501,6 +504,15 @@ export type DaemonApi = {
    * once instead, for a check that mustn't wait). Refused, revoked or never answered, it throws, saying where to allow it.
    */
   providerKey(provider: string, options?: { ask?: boolean }): Promise<string | undefined>
+  /**
+   * (API ^5.75) Requests to a provider's API with the user's sign-in to it, for one that has no key to give: Codex
+   * (ChatGPT plan), `'openai-codex'`, whose routes under `https://chatgpt.com/backend-api/codex/` make images on the
+   * plan. Undefined when they aren't signed in. Its `fetch(path, init)` is made by the daemon: `path` under that base
+   * (none outside it), the token, refreshed first when it's expired, and the headers the route takes added there, so
+   * the token never reaches the extension. A sign-in that couldn't be renewed throws, saying to sign in again.
+   * Bundled extensions only: an installed or a profile's one is refused.
+   */
+  providerSignIn(provider: string): Promise<ProviderSignIn | undefined>
   /**
    * (API ^5.12) Fit an image (base64) within `limits`, as the core fits every image it sends a model: as it is when it
    * fits, else scaled down and encoded again (PNG, then JPEG at falling qualities, whichever fits `maxBytes` first).

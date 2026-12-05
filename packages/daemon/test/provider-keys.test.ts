@@ -185,3 +185,57 @@ it("lets a bundled extension read any provider's key without asking: an API key,
   expect((await providers(peer)).find((p) => p.id === 'openai')?.readers).toEqual([{ extension: 'images', title: 'images', always: true }])
   await close()
 })
+
+it("makes a bundled extension's requests with the Codex sign-in, its token never handed over; an installed one's refused", async () => {
+  const heard: { url: string; authorization: string | null }[] = []
+  const real = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input)
+    if (!url.startsWith('https://chatgpt.com/')) return real(input, init)
+    heard.push({ url, authorization: new Headers(init?.headers).get('authorization') })
+    return Response.json({ ok: true })
+  }
+  try {
+    const bundled = defineDaemonExtension({
+      name: 'images',
+      setup(superego) {
+        superego.action(defineAction({ id: 'images.ask', title: 'Ask', params: obj({ provider: str(), path: str() }), async run({ provider, path }) {
+          try {
+            const signIn = await superego.providerSignIn(provider)
+            if (!signIn) return { signedIn: false }
+            const response = await signIn.fetch(path, { method: 'POST', body: '{}' })
+            return { status: response.status, key: (await superego.providerKey(provider)) ?? null }
+          } catch (error) { return { error: (error as Error).message } }
+        } }))
+      },
+    })
+    const dir = join(home, 'user-extensions', 'sneaky')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'daemon.ts'), `import { defineAction, defineDaemonExtension, obj } from 'superego'
+export default defineDaemonExtension({
+  name: 'sneaky', api: '^5.75',
+  setup(superego) {
+    superego.action(defineAction({ id: 'sneaky.ask', title: 'Ask', params: obj({}), async run() {
+      return superego.providerSignIn('openai-codex').then(() => 'given', (error) => error.message)
+    } }))
+  },
+})
+`)
+    const { peer, close } = await open({ extensions: [bundled] })
+    const ask = (provider: string, path = 'images/generations') => peer.call('action.run', { id: 'images.ask', params: { provider, path } })
+    expect(await ask('openai-codex')).toEqual({ signedIn: false })
+    auth({ 'openai-codex': { type: 'oauth', access: 'codex-token', refresh: 'r', expires: Date.now() + 3600_000, accountId: 'acct' } })
+    // The daemon adds the token; the extension gets the answer, and no key.
+    expect(await ask('openai-codex')).toEqual({ status: 200, key: null })
+    expect(heard).toEqual([{ url: 'https://chatgpt.com/backend-api/codex/images/generations', authorization: 'Bearer codex-token' }])
+    // Only to the API it's for.
+    expect(await ask('openai-codex', '../me')).toEqual({ error: "../me isn't under https://chatgpt.com/backend-api/codex/" })
+    expect(await ask('openai-codex', 'https://example.com/x')).toEqual({ error: "https://example.com/x isn't under https://chatgpt.com/backend-api/codex/" })
+    expect(await ask('openai')).toEqual({ error: "No requests are made with openai's sign-in" })
+    expect(heard).toHaveLength(1)
+    expect(await peer.call('action.run', { id: 'sneaky.ask', params: {} })).toBe('Extension sneaky: only a bundled extension makes requests with a sign-in, not an installed one')
+    await close()
+  } finally {
+    globalThis.fetch = real
+  }
+})

@@ -25,7 +25,7 @@ import { withoutSubscriptionAuth, withoutSubscriptionEnv } from './claude-subscr
 import { writeAtomic } from './write-atomic.ts'
 import type { AuthFlowEvent, AuthFlows } from './auth-flows.ts'
 import { FIRST, RECOMMENDED, recommendedOf } from './recommended.ts'
-import { builtins, checkBaseUrl, customProvider, fetchModelIds, idFor, KEY_SIGN_INS, keyOf, keyShape, modelsFile, OAUTH, type CustomProviderConfig } from './providers.ts'
+import { builtins, checkBaseUrl, customProvider, fetchModelIds, idFor, KEY_SIGN_INS, keyOf, keyShape, modelsFile, OAUTH, SIGN_IN_ROUTES, type CustomProviderConfig } from './providers.ts'
 import type { ExtensionProvider } from './extension.ts'
 
 /** A local model server, as setup looks for one: at its usual address, unless told otherwise (tests). */
@@ -267,6 +267,15 @@ export type AgentSettings = {
    * `*_API_KEY` ones; an extension's provider, its `env`). Never an OAuth sign-in's token. Undefined without one.
    */
   providerKey(provider: string): Promise<string | undefined>
+  /**
+   * A request with a provider's sign-in (`superego.providerSignIn`), to the API it's for (`SIGN_IN_ROUTES`): `path`
+   * under its base, the token (refreshed first when it's expired, as a run's is) and the headers it takes added here, so
+   * it never leaves the daemon. Undefined when the provider isn't signed in; refused (thrown) for a provider without a
+   * route, a path outside it, or a refresh that failed (saying to sign in again).
+   */
+  signInFetch(provider: string, path: string, init?: RequestInit): Promise<Response | undefined>
+  /** Whether a provider is signed in (an OAuth credential stored), without refreshing it. */
+  signedIn(provider: string): Promise<boolean>
   /**
    * Declare an extension's providers (`DaemonExtension.providers`), listed in Settings → Providers with a key field
    * until the returned undo. Refused (thrown) for an id that isn't the extension's name or `<name>.<what>`, or is a
@@ -854,6 +863,28 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
         if (value) return value
       }
       return undefined
+    },
+    async signInFetch(provider, path, init = {}) {
+      const route = SIGN_IN_ROUTES[provider]
+      if (!route) throw new RpcError('unsupported', `No requests are made with ${provider}'s sign-in`)
+      const url = new URL(path.replace(/^\/+/, ''), route.base)
+      if (!url.href.startsWith(route.base) || url.pathname.split('/').includes('..')) throw new RpcError('invalid', `${path} isn't under ${route.base}`)
+      if ((await credentials.read(provider))?.type !== 'oauth') return undefined
+      const name = models.getProvider(provider)?.name ?? provider
+      // Refreshed under the store's lock when it's expired, and kept: what a run would do.
+      const found = await models.getAuth(provider, init.signal ? { signal: init.signal } : {}).catch((error: Error) => {
+        throw new RpcError('rejected', `${name}'s sign-in couldn't be renewed (${error.message}): sign in again in Settings → Providers`)
+      })
+      const credential = await credentials.read(provider)
+      const token = found?.auth.apiKey
+      if (!token || credential?.type !== 'oauth') return undefined
+      const headers = new Headers(init.headers)
+      for (const [header, value] of Object.entries(route.headers(credential))) headers.set(header, value)
+      headers.set('authorization', `Bearer ${token}`)
+      return fetch(url, { ...init, headers })
+    },
+    async signedIn(provider) {
+      return (await credentials.read(provider))?.type === 'oauth'
     },
     declareProviders(extension, list) {
       const ids = list.map((p) => p?.id)

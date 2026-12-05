@@ -13,19 +13,22 @@ import { notForChat } from './recommended.ts'
 import { writeAtomic } from './write-atomic.ts'
 
 /**
- * pi-ai's providers Superego leaves out: OpenAI Codex (legacy) is a second ChatGPT sign-in, through the Codex CLI's
- * client, beside OpenAI's own "Sign in with ChatGPT"; TypeSafe has no chat models.
+ * pi-ai's providers Superego leaves out: TypeSafe has no chat models. OpenAI Codex, a second ChatGPT sign-in through
+ * the Codex CLI's client, was left out beside OpenAI's own "Sign in with ChatGPT"; it's offered now as Codex (ChatGPT
+ * plan), by the user's choice, as what reaches the plan's image route (Canvas's images without an API key), which
+ * ChatGPT's own sign-in doesn't.
  */
-const LEFT_OUT = new Set(['openai-codex', 'typesafe'])
+const LEFT_OUT = new Set(['typesafe'])
 
 /**
  * Providers whose OAuth sign-in Superego offers: those meant for apps like it. OpenAI's ChatGPT sign-in registers its
  * own client for agents; OpenRouter's is its sign-in for third-party apps, which mints a key the user controls;
- * GitHub Copilot's device flow, which GitHub's terms leave open to other clients. The rest sign in as another
+ * GitHub Copilot's device flow, which GitHub's terms leave open to other clients; Codex's, signing in as the Codex CLI,
+ * the user's choice for their plan's images (LEFT_OUT). The rest sign in as another
  * company's own CLI (xAI's Grok CLI, Meta's Muse Code, Kimi's CLI, pi's Radius gateway), so they take API keys only;
  * Anthropic never (claude-subscription.ts).
  */
-export const OAUTH = new Set(['openai', 'github-copilot', 'openrouter'])
+export const OAUTH = new Set(['openai', 'github-copilot', 'openrouter', 'openai-codex'])
 
 /**
  * Providers whose sign-in gives an API key, kept as an OAuth credential (its `access`): OpenRouter's mints a key the
@@ -34,11 +37,27 @@ export const OAUTH = new Set(['openai', 'github-copilot', 'openrouter'])
  */
 export const KEY_SIGN_INS = new Set(['openrouter'])
 
+/**
+ * Sign-ins a bundled extension may make requests with (`superego.providerSignIn`), each to the one API it's for: where
+ * its paths are (none outside it), and the headers it takes beside the token. Codex's: its routes on the user's ChatGPT
+ * plan (Canvas's images, `images/generations` and `images/edits`), as the Codex CLI asks them (originator).
+ */
+export const SIGN_IN_ROUTES: Record<string, { base: string; headers(credential: Credential): Record<string, string> }> = {
+  'openai-codex': {
+    base: 'https://chatgpt.com/backend-api/codex/',
+    headers: (credential) => {
+      const account = (credential as { accountId?: unknown }).accountId
+      return { ...(typeof account === 'string' && account ? { 'chatgpt-account-id': account } : {}), originator: 'codex_cli_rs' }
+    },
+  },
+}
+
 /** Every built-in provider Superego offers, freshly made, with what each needs to work in the built app. */
 export function builtins(): Provider[] {
   return builtinProviders().filter((provider) => !LEFT_OUT.has(provider.id)).map((provider) => {
     if (provider.id === 'amazon-bedrock') return bedrock(provider)
     if (provider.id === 'azure') return azure(provider)
+    if (provider.id === 'openai-codex') return codex(provider)
     return provider
   })
 }
@@ -70,6 +89,12 @@ function bedrock(provider: Provider): Provider {
       },
     },
   }
+}
+
+/** Codex, named for what it signs in to (a ChatGPT plan, through the Codex CLI's sign-in) beside OpenAI's own. */
+function codex(provider: Provider): Provider {
+  const oauth = provider.auth.oauth!
+  return { ...provider, name: 'Codex (ChatGPT plan)', auth: { ...provider.auth, oauth: { ...oauth, loginLabel: 'Sign in with Codex' } } }
 }
 
 /** Azure, asking for the resource its key is for as it's signed in to: pi reads it only from the environment. */

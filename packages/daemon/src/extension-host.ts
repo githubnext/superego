@@ -25,6 +25,7 @@ import type { Threads } from './threads.ts'
 import { openJsonFile } from './json-file.ts'
 import { appEnv } from './paths.ts'
 import { ProviderGrants } from './provider-grants.ts'
+import { SIGN_IN_ROUTES } from './providers.ts'
 
 /**
  * Names no extension can take: the core's own namespaces (its methods, actions and settings are `<namespace>.<…>`), so
@@ -900,6 +901,21 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         if (!ask) throw new RpcError('not_allowed', `${title} isn't allowed your ${name} API key yet: allow it in ${where}`)
         if (await askForKey({ extension: extension.name, title, provider, name }, life.signal)) return host.agent.providerKey(provider)
         throw new RpcError('not_allowed', `${title} isn't allowed your ${name} API key: allow it in ${where}`)
+      },
+      async providerSignIn(provider) {
+        // The token is the user's account, not a key they gave: only code that ships with the app has requests made
+        // with it, and only to the API it's for.
+        const bundled = !profiles && (from.source === 'core' || from.source === 'bundled')
+        if (!bundled) throw new RpcError('not_allowed', `Extension ${extension.name}: only a bundled extension makes requests with a sign-in, not ${profiles || from.source === 'profile' ? "a profile's" : 'an installed one'}`)
+        if (!SIGN_IN_ROUTES[provider]) throw new RpcError('unsupported', `No requests are made with ${provider}'s sign-in`)
+        if (!await host.agent.signedIn(provider)) return undefined
+        return {
+          async fetch(path, init) {
+            const response = await host.agent.signInFetch(provider, path, init)
+            if (!response) throw new RpcError('not_signed_in', `Signed out of ${host.agent.providerName(provider) ?? provider}: sign in again in Settings → Providers`)
+            return response
+          },
+        }
       },
       images: {
         async fit({ data, mimeType }, limits) {

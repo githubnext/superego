@@ -76,9 +76,10 @@ it("lists pi-ai's providers, offering only the sign-ins meant for apps like it",
   const list = await providers(peer)
   const ids = list.map((p) => p.id)
   for (const id of ['anthropic', 'openai', 'google', 'groq', 'mistral', 'xai', 'openrouter', 'amazon-bedrock', 'google-vertex', 'github-copilot', 'deepseek', 'cerebras']) expect(ids).toContain(id)
-  // The legacy ChatGPT sign-in through Codex's client, beside OpenAI's own: one ChatGPT sign-in, not two.
-  expect(ids).not.toContain('openai-codex')
-  expect(list.filter((p) => p.oauth).map((p) => p.id).sort()).toEqual(['github-copilot', 'openai', 'openrouter'])
+  // The ChatGPT plan through Codex's sign-in, beside OpenAI's own: what reaches the plan's images. Its models, as pi's.
+  expect(list.find((p) => p.id === 'openai-codex')).toMatchObject({ name: 'Codex (ChatGPT plan)', oauth: 'Sign in with Codex', apiKey: false, models: expect.any(Number) })
+  expect(list.find((p) => p.id === 'openai-codex')!.models).toBeGreaterThan(0)
+  expect(list.filter((p) => p.oauth).map((p) => p.id).sort()).toEqual(['github-copilot', 'openai', 'openai-codex', 'openrouter'])
   // Never a Claude subscription's.
   await expect(peer.call('auth.signIn', { provider: 'anthropic', type: 'oauth' })).rejects.toMatchObject({ kind: 'unsupported' })
   await expect(peer.call('auth.signIn', { provider: 'xai', type: 'oauth' })).rejects.toMatchObject({ kind: 'unsupported' })

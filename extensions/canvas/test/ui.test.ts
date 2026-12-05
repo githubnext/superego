@@ -20,9 +20,9 @@ afterEach(async () => {
 })
 
 it('draws the canvas, sends the notes with a note of the user\'s, asks for pages and makes an image from the selection', async () => {
-  const asked: Omit<GenerateRequest, 'inputs' | 'key'>[] = []
+  const asked: Omit<GenerateRequest, 'inputs' | 'auth'>[] = []
   daemon = await testDaemon({
-    extensions: [canvasExtension({ generate: async ({ inputs: _, key: __, ...rest }) => { asked.push(rest); return [Buffer.from(png(30, 30))] } })],
+    extensions: [canvasExtension({ generate: async ({ inputs: _, auth: __, ...rest }) => { asked.push(rest); return [Buffer.from(png(30, 30))] } })],
     pages: { capture: (_thread, { url, width, height }) => ({ data: PNG, mimeType: 'image/png', width, height, url }) },
     model: [
       callTool('canvas_add', {

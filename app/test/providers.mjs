@@ -1,5 +1,6 @@
 // Screenshots of providers and models (run by test/look.sh <dir> providers): Settings → Providers with some signed in,
-// one added, an installed extension's own (Replicate, its key's field open), the rest searched; that extension asking
+// one added, an installed extension's own (Replicate, its key's field open), the rest searched, OpenAI's two (Codex's
+// sign-in beside OpenAI's own); that extension asking
 // for the OpenAI key at the sidebar's foot, the ask on its row in Settings → Extensions, then allowed there and on
 // OpenAI's row; Settings → Favourite models; ⌘N's model menu, its favourites first, one starred and one signed out.
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -45,6 +46,10 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await run(`(() => { const input = document.querySelector('.providers__find input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, 'goo'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await until(`document.querySelectorAll('.provider.is-compact').length < 5`, 'searched')
   await t.both('providers-search', providers)
+  // Codex's sign-in, beside OpenAI's: the ChatGPT plan, for its models and Canvas's images.
+  await run(`(() => { const input = document.querySelector('.providers__find input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, 'openai'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await until(`[...document.querySelectorAll('.provider')].some((row) => row.textContent.includes('Sign in with Codex'))`, "Codex's row")
+  await t.both('providers-codex', providers)
   await run(`(() => { const input = document.querySelector('.providers__find input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   // The extension's provider, among the first, its key's field open.
   const replicateRow = `[...document.querySelectorAll('.provider')].find((row) => row.textContent.includes('for Replicate images'))`

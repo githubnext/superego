@@ -87,7 +87,8 @@
 
 - **Canvas.** A board beside any thread (pane menu → Canvas). The agent puts the pages it made on it as pictures; move, resize, circle, draw on and pin notes to them, comment on the agent's notes, then Send your notes back as one message with a picture of them.
 - On the canvas, Generate more… asks the agent for another round from the frames you select. Images makes images with OpenAI.
-- Canvas makes images with the OpenAI key from Settings → Providers, else one set in Settings → Canvas, or OPENAI_API_KEY in your shell. When your login shell doesn't answer, it says so rather than that there's no key.
+- Canvas makes images with the OpenAI key set in Settings → Canvas, else the one in Settings → Providers, or OPENAI_API_KEY in your shell. When your login shell doesn't answer, it says so rather than that there's no key.
+- Sign in with Codex in Settings → Providers (Codex (ChatGPT plan)): its models, and Canvas makes images on your ChatGPT plan when there's no OpenAI API key.
 - An extension that needs one of your API keys asks once, at the sidebar's foot. Allow or revoke it later on the extension's row in Settings → Extensions, or on the provider's in Settings → Providers. An extension's own provider (Replicate, say) gets a key field there too.
 - The canvas works by touch: pinch with two fingers to zoom and pan in any tool, drag the board with one finger to move around it, double-tap a frame to focus it, pick words in a note to comment on them; buttons, handles and pins are finger-sized on a phone or tablet.
 - Install an extension for every thread, whatever its profile: put it in a profile source's `extensions/<name>/` (or `~/.superego/user-extensions/<name>/`). Settings → Extensions lists it with a switch, and a profile can still leave it out.

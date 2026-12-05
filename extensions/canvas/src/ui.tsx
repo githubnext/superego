@@ -103,7 +103,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
           .then((done) => { if (done !== undefined) setToast(`Asked ${thread.title || 'the thread'} for ${ask.n} variant${ask.n === 1 ? '' : 's'}`) })}
         mode={mode}
         onMode={setMode}
-        imagesBlocked={images.data && !images.data.ready ? images.data.why ?? 'Images need an OpenAI API key.' : undefined}
+        imagesBlocked={images.data && !images.data.ready ? images.data.why ?? 'Images need an OpenAI API key or a ChatGPT plan.' : undefined}
         onSend={() => setSending(!sending)}
         sendPanel={sending ? (
           <SendBox machine={machine} thread={thread} canvas={canvas} onClose={() => setSending(false)}

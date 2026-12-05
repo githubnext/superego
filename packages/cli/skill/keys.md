@@ -17,7 +17,8 @@ Settings → Providers.
   environment, then the daemon's: a model provider's `*_API_KEY` (`OPENAI_API_KEY`), yours its `env`
   (`REPLICATE_API_TOKEN`). Undefined when there's none: say where to add one.
 - **An API key only**: never an OAuth sign-in's token (a ChatGPT or Claude subscription, Copilot's), but for a sign-in
-  that mints a key for exactly this (OpenRouter's).
+  that mints a key for exactly this (OpenRouter's). A bundled extension can have the daemon make requests with a
+  sign-in instead (`superego.providerSignIn('openai-codex')`, Canvas's images on a ChatGPT plan): the token stays there.
 - **Another's key**: the first call asks in the window (at the sidebar's foot) and waits for the answer, up to five
   minutes; the user can also allow it ahead on your row in Settings → Extensions, or on the provider's row in
   Settings → Providers, and revoke it there. Refused, revoked, unanswered or not in `providerKeys`, the call throws an

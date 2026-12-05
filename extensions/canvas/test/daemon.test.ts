@@ -2,9 +2,9 @@
 // app captures (testDaemon's `pages`), the pane's marks sent to the thread with a picture and the payload and the agent
 // answering them; images made from a prompt and from frames (a generator standing in for OpenAI's), by the pane and by
 // the agent; and things moved and taken off the canvas.
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { png } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { describeCanvas, canvasExtension, type GenerateRequest } from '../src/daemon.ts'
@@ -13,8 +13,13 @@ import { CANVAS, EMPTY, describeMark, KEY_SETTING, outbox, payloadBlock, type Ca
 const PNG = Buffer.from(png(64, 40)).toString('base64')
 const base = 'http://localhost:5173'
 
+/** An access token as OpenAI's sign-in gives one: a JWT naming the ChatGPT account. */
+const jwt = (account: string, salt = '') => ['e30', Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: account }, salt })).toString('base64'), 'sig'].join('.')
+/** A Codex sign-in, as auth.json keeps it. */
+const CODEX = { type: 'oauth', access: jwt('account-1'), refresh: 'refresh-1', expires: Date.now() + 3600_000, accountId: 'account-1' }
+
 let daemon: TestDaemon | undefined
-afterEach(async () => { await daemon?.close(); daemon = undefined })
+afterEach(async () => { await daemon?.close(); daemon = undefined; vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 /** An app that takes stills: each asked recorded; an address on port 9 doesn't load, as the app would say. */
 function stills() {
@@ -224,7 +229,7 @@ describe('the canvas, in a daemon', () => {
     expect(cat).toMatchObject({ kind: 'Prompt', frames: [{ id: 'r2a', kind: 'image', prompt: 'A cat', inputs: [], viewport: { width: 30, height: 20 }, model: 'gpt-image-2' }] })
     expect(cat.frames[0]!.capturing).toBeUndefined()
     expect(cat.frames[0]!.pos).toMatchObject({ w: 1024 })
-    expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', n: 1, quality: 'low', size: { width: 1024, height: 1024 }, key: 'sk-test', model: 'gpt-image-2' })
+    expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', n: 1, quality: 'low', size: { width: 1024, height: 1024 }, auth: { key: 'sk-test' }, model: 'gpt-image-2' })
     expect(gen.inputs[0]).toBe(0)
 
     // The agent's: two from r1a, beside it, the page's picture as their input.
@@ -271,29 +276,40 @@ describe('the canvas, in a daemon', () => {
     expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
   })
 
-  it("makes images with the OpenAI key from Settings → Providers, Canvas's own winning over it; not with a ChatGPT sign-in", async () => {
+  it("makes images with Canvas's key, else Settings → Providers' OpenAI key, else the environment's, else the Codex sign-in; not with ChatGPT's", async () => {
     const gen = generator()
-    daemon = await testDaemon({ extensions: [canvasExtension({ generate: gen.generate })] })
+    vi.stubEnv('OPENAI_API_KEY', '')
+    daemon = await testDaemon({ extensions: [canvasExtension({ generate: gen.generate })], loginEnv: async () => ({ env: {} }) })
     const thread = await daemon.thread('Cats')
-    const providers = (openai: object) => writeFile(join(daemon!.dataDir, 'auth.json'), JSON.stringify({ openai }))
+    const providers = (auth: object) => writeFile(join(daemon!.dataDir, 'auth.json'), JSON.stringify(auth))
+    const make = async (prompt: string) => {
+      const before = gen.asked.length
+      await daemon!.dispatch('canvas.generate', { thread: thread.id, prompt })
+      await daemon!.until(() => gen.asked.length > before, `${prompt} asked for`)
+      return gen.asked.at(-1)!.auth
+    }
 
-    // A ChatGPT sign-in is no key the Images API takes.
-    await providers({ type: 'oauth', access: 'token', refresh: 'refresh', expires: Date.now() + 3600_000 })
+    // A ChatGPT sign-in is no key the Images API takes, and doesn't reach the plan's images.
+    await providers({ openai: { type: 'oauth', access: 'token', refresh: 'refresh', expires: Date.now() + 3600_000 } })
     expect(await daemon.call('canvas.images', {})).toEqual({
-      ready: false, why: 'Images need an OpenAI API key: add one in Settings → Providers or Settings → Canvas, or set OPENAI_API_KEY in your shell.',
+      ready: false, why: 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers or Settings → Canvas, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.',
     })
-    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Settings → Providers or Settings → Canvas/)
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(/Sign in with Codex in Settings → Providers/)
 
-    await providers({ type: 'api_key', key: 'sk-provider' })
+    // Signed in with Codex: the plan, the daemon making the request (no token handed over).
+    await providers({ 'openai-codex': CODEX })
     expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
-    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
-    await daemon.until(() => gen.asked.length === 1, 'the cat asked for')
-    expect(gen.asked[0]).toMatchObject({ prompt: 'A cat', key: 'sk-provider' })
+    const codex = await make('A cat')
+    expect(Object.keys(codex)).toEqual(['codex'])
+    expect(JSON.stringify(codex)).not.toContain(CODEX.access)
 
+    // Any OpenAI key wins over it: the environment's, then Settings → Providers', then Canvas's own.
+    vi.stubEnv('OPENAI_API_KEY', 'sk-env')
+    expect(await make('A bird')).toEqual({ key: 'sk-env' })
+    await providers({ openai: { type: 'api_key', key: 'sk-provider' }, 'openai-codex': CODEX })
+    expect(await make('A fox')).toEqual({ key: 'sk-provider' })
     await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-canvas' })
-    await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A dog' })
-    await daemon.until(() => gen.asked.length === 2, 'the dog asked for')
-    expect(gen.asked[1]).toMatchObject({ prompt: 'A dog', key: 'sk-canvas' })
+    expect(await make('A dog')).toEqual({ key: 'sk-canvas' })
   })
 
   it("says the login shell didn't answer, rather than that there's no key; finds the key there once it does", async () => {
@@ -304,7 +320,7 @@ describe('the canvas, in a daemon', () => {
       loginEnv: async () => shell.answers ? { env: { OPENAI_API_KEY: 'sk-shell' } } : { error: "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s" },
     })
     const thread = await daemon.thread('Cats')
-    const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, or try again."
+    const why = "Couldn't read your login shell's environment (/bin/zsh): it didn't answer within 5s, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, Sign in with Codex there, or try again."
     expect(await daemon.call('canvas.images', {})).toEqual({ ready: false, why })
     await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })).rejects.toThrow(why)
 
@@ -313,7 +329,7 @@ describe('the canvas, in a daemon', () => {
     expect(await daemon.call('canvas.images', {})).toEqual({ ready: true })
     await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
     await daemon.until(() => gen.asked.length === 1, 'the cat asked for')
-    expect(gen.asked[0]).toMatchObject({ key: 'sk-shell' })
+    expect(gen.asked[0]).toMatchObject({ auth: { key: 'sk-shell' } })
   })
 
   it('says what went wrong making an image, on its frames and to the agent', async () => {
@@ -329,5 +345,101 @@ describe('the canvas, in a daemon', () => {
     await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.error))
     expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ error: 'Your prompt was rejected.' })
     expect(canvas.value!.rounds[0]!.frames[0]!.capturing).toBeUndefined()
+  })
+
+  describe('on the ChatGPT plan, signed in with Codex', () => {
+    /** The route, and OpenAI's token endpoint, stood in for: each request heard; the route answers `answer`. */
+    function route(answer: (url: string, body: Record<string, unknown>) => Response) {
+      const heard: { url: string; headers: Record<string, string>; body: string }[] = []
+      const real = globalThis.fetch
+      vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (!url.startsWith('https://chatgpt.com/') && !url.startsWith('https://auth.openai.com/')) return real(input, init)
+        const body = init.body instanceof URLSearchParams ? init.body.toString() : String(init.body ?? '')
+        heard.push({ url, headers: Object.fromEntries(new Headers(init.headers).entries()), body })
+        if (url === 'https://auth.openai.com/oauth/token') {
+          return Response.json({ access_token: jwt('account-1', 'renewed'), refresh_token: 'refresh-2', expires_in: 3600 })
+        }
+        return answer(url, JSON.parse(body) as Record<string, unknown>)
+      })
+      return heard
+    }
+    const images = (n: number) => Response.json({ created: 1, data: Array.from({ length: n }, () => ({ b64_json: Buffer.from(png(30, 20)).toString('base64') })) })
+
+    it('makes images and edits on its route, as the Codex CLI asks them', async () => {
+      const heard = route((_url, body) => images(Number(body.n)))
+      daemon = await testDaemon({ extensions: [canvasExtension()] })
+      await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'openai-codex': CODEX }))
+      const thread = await daemon.thread('Cats')
+      const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat', n: 1, quality: 'low' })
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+      expect(heard).toHaveLength(1)
+      expect(heard[0]!.url).toBe('https://chatgpt.com/backend-api/codex/images/generations')
+      expect(heard[0]!.headers).toMatchObject({ authorization: `Bearer ${CODEX.access}`, 'chatgpt-account-id': 'account-1', originator: 'codex_cli_rs', 'content-type': 'application/json' })
+      expect(JSON.parse(heard[0]!.body)).toEqual({ model: 'gpt-image-2', prompt: 'A cat', n: 1, size: '1024x1024', quality: 'low' })
+      expect(canvas.value!.rounds[0]!.frames[0]).toMatchObject({ viewport: { width: 30, height: 20 } })
+
+      // From a frame: an edit, its picture a data URL.
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'As a sketch', from: ['r1a'], n: 2, quality: 'medium' })
+      await canvas.until((c) => Boolean(c.rounds[1]?.frames.every((f) => f.snapshot)))
+      expect(heard[1]!.url).toBe('https://chatgpt.com/backend-api/codex/images/edits')
+      const edit = JSON.parse(heard[1]!.body) as { images: { image_url: string }[] }
+      expect(edit).toMatchObject({ model: 'gpt-image-2', prompt: 'As a sketch', n: 2, size: '1024x1024', quality: 'medium' })
+      expect(edit.images).toHaveLength(1)
+      expect(Buffer.from(edit.images[0]!.image_url.replace(/^data:image\/png;base64,/, ''), 'base64').equals(Buffer.from(png(30, 20)))).toBe(true)
+    })
+
+    it('renews an expired sign-in first, and keeps it', async () => {
+      const heard = route(() => images(1))
+      daemon = await testDaemon({ extensions: [canvasExtension()] })
+      await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'openai-codex': { ...CODEX, expires: Date.now() - 1000 } }))
+      const thread = await daemon.thread('Cats')
+      const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+
+      expect(heard.map((h) => h.url)).toEqual(['https://auth.openai.com/oauth/token', 'https://chatgpt.com/backend-api/codex/images/generations'])
+      expect(new URLSearchParams(heard[0]!.body).get('refresh_token')).toBe('refresh-1')
+      expect(heard[1]!.headers.authorization).toBe(`Bearer ${jwt('account-1', 'renewed')}`)
+      const kept = JSON.parse(await readFile(join(daemon.dataDir, 'auth.json'), 'utf8'))['openai-codex']
+      expect(kept).toMatchObject({ type: 'oauth', access: jwt('account-1', 'renewed'), refresh: 'refresh-2', accountId: 'account-1' })
+    })
+
+    it("shows the route's words on the frame: the Free plan, a limit", async () => {
+      const said = [
+        new Response(JSON.stringify({ detail: 'Image generation is not available on the Free plan.' }), { status: 403, headers: { 'content-type': 'application/json' } }),
+        new Response(JSON.stringify({ error: { message: "You've hit your image limit. Try again later.", code: 'rate_limit_exceeded' } }), { status: 429 }),
+      ]
+      route(() => said.shift()!)
+      daemon = await testDaemon({ extensions: [canvasExtension()] })
+      await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'openai-codex': CODEX }))
+      const thread = await daemon.thread('Cats')
+      const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.error))
+      expect(canvas.value!.rounds[0]!.frames[0]!.error).toBe('Image generation is not available on the Free plan.')
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A dog' })
+      await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.error))
+      expect(canvas.value!.rounds[1]!.frames[0]!.error).toBe("You've hit your image limit. Try again later.")
+    })
+
+    it("says to sign in again when the sign-in can't be renewed", async () => {
+      const real = globalThis.fetch
+      vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (url === 'https://auth.openai.com/oauth/token') return new Response('{"error":"invalid_grant"}', { status: 400 })
+        if (url.startsWith('https://chatgpt.com/')) throw new Error('asked the route with an expired token')
+        return real(input, init)
+      })
+      daemon = await testDaemon({ extensions: [canvasExtension()] })
+      await writeFile(join(daemon.dataDir, 'auth.json'), JSON.stringify({ 'openai-codex': { ...CODEX, expires: Date.now() - 1000 } }))
+      const thread = await daemon.thread('Cats')
+      const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+      await daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'A cat' })
+      await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.error))
+      expect(canvas.value!.rounds[0]!.frames[0]!.error).toMatch(/^Codex \(ChatGPT plan\)'s sign-in couldn't be renewed \(.*invalid_grant.*\): sign in again in Settings → Providers$/)
+    })
   })
 })

@@ -7,6 +7,7 @@
 export const RECOMMENDED: Record<string, readonly string[]> = {
   anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   openai: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra'],
+  'openai-codex': ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra'],
   'github-copilot': ['claude-sonnet-5.5', 'gpt-6.1-sol', 'claude-opus-5.5', 'gemini-4-carbon'],
   openrouter: ['~anthropic/claude-sonnet-latest', '~openai/gpt-sol-latest', '~google/gemini-pro-latest', '~anthropic/claude-opus-latest'],
   google: ['gemini-pro-latest', 'gemini-flash-latest'],
@@ -51,6 +52,7 @@ export function recommendedOf<M extends { id: string }>(provider: string, models
 export const LIGHT: Record<string, readonly string[]> = {
   anthropic: ['claude-haiku-5-5', 'claude-haiku-4-5'],
   openai: ['gpt-6-luna', 'gpt-5.6-luna', 'gpt-5.4-mini'],
+  'openai-codex': ['gpt-6-luna', 'gpt-5.6-luna'],
   'github-copilot': ['claude-haiku-5.5', 'gpt-6-luna', 'gemini-3.8-flash'],
   openrouter: ['~anthropic/claude-haiku-latest', '~openai/gpt-luna-latest', '~google/gemini-flash-latest'],
   google: ['gemini-flash-latest', 'gemini-flash-lite-latest'],

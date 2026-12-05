@@ -1,15 +1,15 @@
 // canvas, daemon half: a thread's canvas. The canvas (rounds, the agent's cards, frames, the user's marks) is kept with
 // the thread (`superego.state`) and published, scoped by the thread, for the pane to draw. A frame is a picture: a page
 // captured (`superego.pages.capture`, at 2× so it stays sharp zoomed in) or an image generated from a prompt and the
-// frames it's made from (OpenAI's Images API, with the user's key). The agent adds pages (`canvas_add`), makes images
-// (`canvas_generate`), reads the canvas (`canvas_read`) and resolves the user's marks (`canvas_resolve`); the pane
-// moves things, marks frames, prompts, and sends the marks to the thread (`threads.send`): the words, a picture with the
-// marks drawn on, and the payload for the agent alone.
+// frames it's made from (OpenAI's Images API with the user's key, else their ChatGPT plan through Sign in with Codex).
+// The agent adds pages (`canvas_add`), makes images (`canvas_generate`), reads the canvas (`canvas_read`) and resolves
+// the user's marks (`canvas_resolve`); the pane moves things, marks frames, prompts, and sends the marks to the thread
+// (`threads.send`): the words, a picture with the marks drawn on, and the payload for the agent alone.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, type DaemonApi } from '@superego/daemon'
+import { defineAction, defineDaemonExtension, type DaemonApi, type ProviderSignIn } from '@superego/daemon'
 import { RpcError, type Json } from '@superego/protocol'
 import { addPrompt, arrange, migrate, placeItems, removeFrames, spotFor } from './model.ts'
 import {
@@ -18,15 +18,27 @@ import {
 } from './shared.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-const NO_KEY = 'Images need an OpenAI API key: add one in Settings → Providers or Settings → Canvas, or set OPENAI_API_KEY in your shell.'
+const NO_KEY = 'Images need an OpenAI API key or a ChatGPT plan: add a key in Settings → Providers or Settings → Canvas, set OPENAI_API_KEY in your shell, or Sign in with Codex in Settings → Providers.'
+/** Codex's sign-in, in Settings → Providers: the user's ChatGPT plan. */
+const CODEX = 'openai-codex'
 
+/** What images are made with: an OpenAI API key, or the user's ChatGPT plan through their Codex sign-in. */
+export type ImageAuth = { key: string } | { codex: ProviderSignIn }
 /** What an image generator is asked: a prompt, the pictures it's made from (PNGs), how many, their size and quality. */
-export type GenerateRequest = { prompt: string; inputs: Buffer[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; key: string }
+export type GenerateRequest = { prompt: string; inputs: Buffer[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; auth: ImageAuth }
 /** What it gives back: each image, a PNG. */
 export type Generator = (request: GenerateRequest, signal: AbortSignal) => Promise<Buffer[]>
 
-/** OpenAI's Images API: `generations` from a prompt alone, `edits` with the inputs as its images. */
-export const openai: Generator = async ({ prompt, inputs, n, size, quality, model, key }, signal) => {
+/**
+ * OpenAI's images: with a key, the Images API (`generations` from a prompt alone, `edits` with the inputs as its
+ * images); signed in with Codex, the same two on the ChatGPT plan's route, the inputs as data URLs.
+ */
+export const openai: Generator = async (request, signal) => {
+  const { auth } = request
+  return 'key' in auth ? imagesApi(request, auth.key, signal) : codexImages(request, auth.codex, signal)
+}
+
+async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRequest, key: string, signal: AbortSignal): Promise<Buffer[]> {
   const sized = `${size.width}x${size.height}`
   let res: Response
   if (inputs.length) {
@@ -46,6 +58,35 @@ export const openai: Generator = async ({ prompt, inputs, n, size, quality, mode
   return out.data.flatMap((d) => d.b64_json ? [Buffer.from(d.b64_json, 'base64')] : [])
 }
 
+/** The ChatGPT plan's image route, through the Codex sign-in (the daemon adds the token): as the Codex CLI asks it. */
+async function codexImages({ prompt, inputs, n, size, quality, model }: GenerateRequest, codex: ProviderSignIn, signal: AbortSignal): Promise<Buffer[]> {
+  const images = inputs.map((png) => ({ image_url: `data:image/png;base64,${png.toString('base64')}` }))
+  const res = await codex.fetch(inputs.length ? 'images/edits' : 'images/generations', {
+    method: 'POST', signal,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...(images.length ? { images } : {}), model, prompt, n, size: `${size.width}x${size.height}`, quality }),
+  })
+  const text = await res.text()
+  let out: { data?: { b64_json?: string }[] } & Record<string, unknown> = {}
+  // Not JSON (a proxy's page, plain words): what it said is read from the text instead.
+  try { out = JSON.parse(text) } catch {}
+  if (!res.ok || !Array.isArray(out.data)) throw new Error(routeWords(out, text) ?? `ChatGPT answered ${res.status}.`)
+  return out.data.flatMap((d) => d.b64_json ? [Buffer.from(d.b64_json, 'base64')] : [])
+}
+
+/** What the route said went wrong, in its words: `error.message`, `detail` (or its `message`), else a short text. */
+function routeWords(out: Record<string, unknown>, text: string): string | undefined {
+  const said = (value: unknown): string | undefined => {
+    if (typeof value === 'string') return value.trim() || undefined
+    if (value && typeof value === 'object') return said((value as { message?: unknown }).message)
+    return undefined
+  }
+  const words = said(out.error) ?? said(out.detail) ?? said(out.message)
+  if (words) return words
+  const plain = text.trim()
+  return plain && plain.length <= 500 && !plain.startsWith('<') && !plain.startsWith('{') ? plain : undefined
+}
+
 /** A PNG's size, from its header. */
 const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
 
@@ -56,11 +97,12 @@ export function canvasExtension(options: CanvasOptions = {}) {
   return defineDaemonExtension({
     ...about,
     // Bundled, it reads the key without asking; declared all the same, so Settings says it does.
+    // Codex's sign-in isn't a key: requests are made with it by the daemon (`providerSignIn`), bundled extensions' only.
     providerKeys: ['openai'],
     settings: [{
       id: 'canvas', title: 'Canvas', description: 'Images made on the canvas, by OpenAI.',
       settings: [
-        { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, the OpenAI API key from Settings → Providers, then OPENAI_API_KEY from your login shell.', type: { type: 'secret' } },
+        { key: KEY_SETTING, title: 'OpenAI API key', description: 'Without one, the OpenAI API key from Settings → Providers, then OPENAI_API_KEY from your login shell, then your ChatGPT plan if you Sign in with Codex.', type: { type: 'secret' } },
         { key: MODEL_SETTING, title: 'Image model', type: { type: 'string' }, default: DEFAULT_MODEL },
       ],
     }],
@@ -113,23 +155,26 @@ function setup(superego: DaemonApi, generator: Generator) {
   // ── Generating ───────────────────────────────────────────────────────────────────────────────────────────────────
 
   /**
-   * The OpenAI key images are made with: Canvas's setting, else the OpenAI API key `providerKey` finds (Settings →
-   * Providers', else OPENAI_API_KEY from the user's login shell or the daemon's environment). Without one, why: no key
-   * anywhere, or the login shell that couldn't be read (so whether it sets one isn't known).
+   * What images are made with: an OpenAI key (Canvas's setting, else the one `providerKey` finds: Settings → Providers',
+   * else OPENAI_API_KEY from the user's login shell or the daemon's environment), else the ChatGPT plan, signed in with
+   * Codex. Without either, why: nothing anywhere, or the login shell that couldn't be read (so whether it sets a key
+   * isn't known).
    */
-  async function findKey(): Promise<{ key: string } | { why: string }> {
+  async function findAuth(): Promise<{ auth: ImageAuth } | { why: string }> {
     const set = await superego.secrets.get(KEY_SETTING)
-    if (set) return { key: set }
+    if (set) return { auth: { key: set } }
     const login = await superego.loginEnv()
     const key = await superego.providerKey('openai')
-    if (key) return { key }
-    if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, or try again.` }
+    if (key) return { auth: { key } }
+    const codex = await superego.providerSignIn(CODEX)
+    if (codex) return { auth: { codex } }
+    if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, Sign in with Codex there, or try again.` }
     return { why: NO_KEY }
   }
 
-  async function keyOf(): Promise<string> {
-    const found = await findKey()
-    if ('key' in found) return found.key
+  async function authOf(): Promise<ImageAuth> {
+    const found = await findAuth()
+    if ('auth' in found) return found.auth
     throw new RpcError('failed', found.why)
   }
 
@@ -137,7 +182,7 @@ function setup(superego: DaemonApi, generator: Generator) {
 
   /** A prompt's round, its images waiting; made in the background. Its round, and a promise of what came of it. */
   async function generate(thread: string, spec: GenerateSpec): Promise<{ round: Round; done: Promise<string[]> }> {
-    const key = await keyOf()
+    const auth = await authOf()
     const model = superego.settings.get<string | null>(MODEL_SETTING) || DEFAULT_MODEL
     let round: Round | undefined
     let inputs: Buffer[] = []
@@ -160,7 +205,7 @@ function setup(superego: DaemonApi, generator: Generator) {
     const made = round!
     const done = (async () => {
       try {
-        const images = await generator({ prompt: spec.prompt, inputs, n: spec.n, size: spec.size, quality: spec.quality, model, key }, superego.signal)
+        const images = await generator({ prompt: spec.prompt, inputs, n: spec.n, size: spec.size, quality: spec.quality, model, auth }, superego.signal)
         const at = Date.now()
         await Promise.all(images.slice(0, made.frames.length).map((png, i) => save(thread, `${made.frames[i]!.id}-${at}.png`, png)))
         await edit(thread, (c) => ({
@@ -312,8 +357,8 @@ function setup(superego: DaemonApi, generator: Generator) {
 
   // Whether images can be made here: the pane's prompt box says how to set a key when they can't.
   superego.method('canvas.images', async (): Promise<{ ready: boolean; why?: string }> => {
-    const found = await findKey()
-    return 'key' in found ? { ready: true } : { ready: false, why: found.why }
+    const found = await findAuth()
+    return 'auth' in found ? { ready: true } : { ready: false, why: found.why }
   })
 
   superego.action(defineAction({
