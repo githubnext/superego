@@ -8,9 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { gif, jpeg, png, webp } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
 import { checkAdded, describeCanvas, canvasExtension, type GenerateRequest } from '../src/daemon.ts'
-import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, outbox, payloadBlock, type Canvas, type Mark } from '../src/shared.ts'
+import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, outbox, payloadBlock, type Canvas, type Mark, type Payload } from '../src/shared.ts'
 
-const PNG = Buffer.from(png(64, 40)).toString('base64')
+const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
+const PNG = b64(png(64, 40))
 const base = 'http://localhost:5173'
 
 /** An access token as OpenAI's sign-in gives one: a JWT naming the ChatGPT account. */
@@ -19,6 +20,22 @@ const jwt = (account: string, salt = '') => ['e30', Buffer.from(JSON.stringify({
 const CODEX = { type: 'oauth', access: jwt('account-1'), refresh: 'refresh-1', expires: Date.now() + 3600_000, accountId: 'account-1' }
 
 let daemon: TestDaemon | undefined
+
+/** The last message the thread was sent: its words, its images (read back from the files it was sent with) and the canvas payload. */
+async function lastSent(thread: string) {
+  type Block = { type: string; text?: string; mimeType?: string }
+  const entries = JSON.parse(await daemon!.transcript(thread)) as { kind?: string; model?: { role: string; content: Block[] }[] }[]
+  const blocks = entries.filter((e) => e.kind === 'superego.message').at(-1)!.model![0]!.content
+  const images = await Promise.all(blocks.flatMap((b, i) => {
+    const tag = b.type === 'text' ? /^<attachment name="([^"]+)" type="[^"]*" path="([^"]+)"/.exec(b.text ?? '') : null
+    const image = blocks[i + 1]
+    return tag && image?.type === 'image' ? [readFile(tag[2]!).then((data) => ({ name: tag[1]!, mimeType: image.mimeType!, data: data.toString('base64') }))] : []
+  }))
+  const text = blocks.flatMap((b) => b.type === 'text' ? [b.text!] : []).join('\n')
+  const payload = JSON.parse(/```json canvas-payload\n([\s\S]*?)\n```/.exec(text)![1]!) as Payload
+  return { text, images, payload }
+}
+
 afterEach(async () => { await daemon?.close(); daemon = undefined; vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 /** An app that takes stills: each asked recorded; an address on port 9 doesn't load, as the app would say. */
@@ -111,6 +128,73 @@ describe('what a send says', () => {
     expect(outbox(canvas, { picture: false })!.text).not.toContain('Attached')
     expect(outbox(EMPTY, { picture: true })).toBeUndefined()
   })
+  it('says the frames selected, alone or with the marks, and which pictures go with them', () => {
+    const shot = (f: ReturnType<typeof frame>, snapshot: string) => ({ ...f, snapshot })
+    const canvas: Canvas = {
+      ...CANVAS_4,
+      rounds: [
+        ...CANVAS_4.rounds.slice(0, 1),
+        { id: 'r4', n: 4, kind: 'In a lane', at: 0, cards: [], frames: [shot(frame('r4a', 'Proof rows, in the lane'), 'r4a-1.png'), shot(frame('r4b', 'Cards'), 'r4b-1.jpg'), frame('r4c', 'Still capturing')] },
+        CANVAS_4.rounds[2]!,
+      ],
+    }
+
+    // Only frames selected (one that isn't on the canvas left out): each its own picture, but one without a picture yet.
+    const only = outbox(canvas, { picture: false, note: 'Which reads better?', selection: ['r4a', 'r4b', 'r4c', 'r9z'] })!
+    expect(only.marks).toEqual([])
+    expect(only.frames).toEqual(['r4a', 'r4b', 'r4c'])
+    expect(only.pictures).toEqual([{ frame: 'r4a', snapshot: 'r4a-1.png', name: 'r4a.png' }, { frame: 'r4b', snapshot: 'r4b-1.jpg', name: 'r4b.jpg' }])
+    expect(only.text).toBe([
+      'Which reads better?',
+      '',
+      '3 selected frames on deck-proofs, round 5:',
+      '- r4a “Proof rows, in the lane” (round 4)',
+      '- r4b “Cards” (round 4)',
+      '- r4c “Still capturing” (round 4)',
+      '',
+      "Where each selected frame came from (a page's URL and viewport, an image's prompt and inputs, or the name of an image the user added) is in the payload.",
+      'Attached: r4a.png and r4b.jpg: each selected frame as it is.',
+      'r4c has no picture yet.',
+      "Name the selected frames by their ids where you build on them (canvas_add's round `from`, canvas_generate's `from`).",
+    ].join('\n'))
+    expect(only.payload).toMatchObject({ note: 'Which reads better?', marks: [], selection: [
+      { id: 'r4a', name: 'Proof rows, in the lane', round: 4, source: { url: `${base}/deck?v=r4a`, viewport: '1280x800', scheme: 'light' } },
+      { id: 'r4b', name: 'Cards', round: 4 },
+      { id: 'r4c', name: 'Still capturing', round: 4 },
+    ] })
+
+    // With marks: a selected frame drawn in the marks' picture isn't sent again; one that isn't, is.
+    const marked = { ...canvas, marks: [mark('m1', { kind: 'note', x: 0.5, y: 0.5 }, 'Tighter')] }
+    const both = outbox(marked, { picture: true, selection: ['r4a', 'r4b'] })!
+    expect(both.marks).toEqual(['m1'])
+    expect(both.pictures.map((p) => p.name)).toEqual(['r4b.jpg'])
+    expect(both.text).toBe([
+      '1 new mark on deck-proofs, round 5:',
+      '',
+      '1. On “Proof rows, in the lane” (round 4), 50% across and 50% down: “Tighter”',
+      '',
+      'Selected with them, 2 frames:',
+      '- r4a “Proof rows, in the lane” (round 4)',
+      '- r4b “Cards” (round 4)',
+      '',
+      "Where each marked or selected frame came from (a page's URL and viewport, an image's prompt and inputs, or the name of an image the user added) is in the payload.",
+      'Attached: marks-round-5.png: each marked frame with its marks drawn on.',
+      'Attached: r4b.jpg: the selected frame as it is.',
+      'r4a is in marks-round-5.png, with its marks.',
+      'Answer in a new round (canvas_add for pages, canvas_generate for images), and resolve each mark with canvas_resolve.',
+      "Name the selected frames by their ids where you build on them (canvas_add's round `from`, canvas_generate's `from`).",
+    ].join('\n'))
+    expect(both.payload.selection!.map((f) => f.id)).toEqual(['r4a', 'r4b'])
+    // Without the marks' picture, every selected frame goes as its own.
+    expect(outbox(marked, { picture: false, selection: ['r4a', 'r4b'] })!.pictures.map((p) => p.name)).toEqual(['r4a.png', 'r4b.jpg'])
+
+    // Marks only: no selection said, none in the payload.
+    const marksOnly = outbox(marked, { picture: true })!
+    expect(marksOnly.frames).toEqual([])
+    expect(marksOnly.text).not.toContain('Selected')
+    expect(marksOnly.payload.selection).toBeUndefined()
+    expect(outbox(canvas, { picture: true, selection: ['r9z'] })).toBeUndefined()
+  })
 })
 
 describe('the canvas, in a daemon', () => {
@@ -166,7 +250,7 @@ describe('the canvas, in a daemon', () => {
     await daemon.dispatch('canvas.editMark', { thread: thread.id, mark: 'm2', text: 'This row is the one.' })
 
     // Sent with a note of the user's own, first.
-    expect(await daemon.dispatch('canvas.send', { thread: thread.id, note: 'Mostly the rows.', attachments: [{ name: 'marks.png', mimeType: 'image/png', data: shot.data }] })).toEqual({ sent: 2 })
+    expect(await daemon.dispatch('canvas.send', { thread: thread.id, note: 'Mostly the rows.', attachments: [{ name: 'marks.png', mimeType: 'image/png', data: shot.data }] })).toEqual({ sent: 2, frames: 0 })
     await daemon.until(async () => (await daemon!.info(thread)).status.state !== 'working' && (await daemon!.toolCalls(thread)).length >= 5)
     await daemon.idle(thread)
 
@@ -184,6 +268,45 @@ describe('the canvas, in a daemon', () => {
     expect(read.result?.text).toContain('Round 2: Answering marks')
 
     await expect(daemon.dispatch('canvas.send', { thread: thread.id })).rejects.toThrow(/Nothing to send/)
+  })
+
+  it('sends frames selected, alone or with the marks, each with its own picture read from the canvas', async () => {
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ generate: generator().generate })], pages: stills().pages,
+      model: [
+        callTool('canvas_add', { title: 'deck-proofs', round: { kind: 'Directions' }, frames: [{ url: `${base}/deck?v=r1a`, label: 'Dense rows' }, { url: `${base}/deck?v=r1b`, label: 'Cards' }] }),
+        say('Two.'), say('Seen them.'), say('Seen the mark.'),
+      ],
+    })
+    const thread = await daemon.thread('Deck')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+    await canvas.until((c) => c.rounds[0]?.frames.every((f) => f.snapshot) ?? false)
+    const photo = b64(jpeg(30, 20))
+    await daemon.dispatch('canvas.addImages', { thread: thread.id, images: [{ data: photo, name: 'photo.jpg' }] })
+    await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot))
+    await daemon.idle(thread)
+
+    // Nothing marked and nothing selected: nothing to send; a frame that isn't there is said.
+    await expect(daemon.dispatch('canvas.send', { thread: thread.id })).rejects.toThrow('Nothing to send: mark a frame or select one first.')
+    await expect(daemon.dispatch('canvas.send', { thread: thread.id, selection: ['r1a', 'r9z'] })).rejects.toThrow('No frame r9z on the canvas.')
+
+    // Selected alone, with a note: each frame's own picture, as it's kept (the photo a JPEG).
+    expect(await daemon.dispatch('canvas.send', { thread: thread.id, note: 'Which of these?', selection: ['r1b', 'r2a'] })).toEqual({ sent: 0, frames: 2 })
+    await daemon.until(async () => (await daemon!.transcript(thread)).includes('Seen them.'))
+    let sent = await lastSent(thread.id)
+    expect(sent.text).toContain('Which of these?\n\n2 selected frames on deck-proofs, round 2:\n- r1b “Cards” (round 1)\n- r2a “photo” (round 2)')
+    expect(sent.images).toEqual([{ name: 'r1b.png', mimeType: 'image/png', data: PNG }, { name: 'r2a.jpg', mimeType: 'image/jpeg', data: photo }])
+    expect(sent.payload.selection).toMatchObject([{ id: 'r1b', name: 'Cards', round: 1, source: { url: `${base}/deck?v=r1b` } }, { id: 'r2a', name: 'photo', source: { added: { name: 'photo' } } }])
+
+    // With a mark and its picture: a selected frame drawn in it isn't sent again.
+    await daemon.dispatch('canvas.mark', { thread: thread.id, on: 'r1a', shape: { kind: 'note', x: 0.5, y: 0.5 }, text: 'Tighter' })
+    const marks = Buffer.from(png(8, 8)).toString('base64')
+    expect(await daemon.dispatch('canvas.send', { thread: thread.id, selection: ['r1a', 'r1b'], attachments: [{ name: 'marks.png', mimeType: 'image/png', data: marks }] })).toEqual({ sent: 1, frames: 2 })
+    await daemon.until(async () => (await daemon!.transcript(thread)).includes('Seen the mark.'))
+    sent = await lastSent(thread.id)
+    expect(sent.images.map((i) => [i.name, i.data])).toEqual([['marks-round-2.png', marks], ['r1b.png', PNG]])
+    expect(sent.text).toContain('r1a is in marks-round-2.png, with its marks.')
+    expect(canvas.value!.marks.map((m) => m.status)).toEqual(['sent'])
   })
 
   it("says why a frame wasn't captured, and builds only on frames there are", async () => {
@@ -447,7 +570,6 @@ describe('the canvas, in a daemon', () => {
 })
 
 describe('images the user drops or pastes', () => {
-  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 
   it('puts them where they were dropped or pasted, kept as they came, served as their type, read and prompted from', async () => {
     const gen = generator()

@@ -6,12 +6,12 @@ import {
   call, defineUiExtension, has, Markdown, Menu, PaneMessage, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
   type MachineEntry, type PaneProps, type ThreadInfo,
 } from '@superego/app/ui'
-import { ShapesIcon } from '@superego/ui'
+import { ShapesIcon, Switch } from '@superego/ui'
 import { Board, type ChoiceProps, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
 import { migrate } from './model.ts'
-import { about, CANVAS, PANE, pending, type Canvas } from './shared.ts'
+import { about, CANVAS, frameOf, PANE, pending, type Canvas } from './shared.ts'
 import './styles.css'
 
 export default defineUiExtension({
@@ -96,7 +96,8 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
 
   const pictures = usePictures(machine, thread.id, canvas)
   const [saved, setSaved] = useLocalState<View | null>(`canvas.view.v4.${thread.id}`, null)
-  const [sending, setSending] = useState(false)
+  // Open: the frames selected as Send was pressed.
+  const [sending, setSending] = useState<string[] | null>(null)
   const [mode, setMode] = useLocalState<GenerateMode>('canvas.generate-mode', 'pages')
   // Asked again as Images is picked: a key set in Settings since shows at once.
   const images = useMethod<{ ready: boolean; why?: string }>(machine.id, 'canvas.images', {}, { refresh: mode })
@@ -123,10 +124,10 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         mode={mode}
         onMode={setMode}
         imagesBlocked={images.data && !images.data.ready ? images.data.why ?? 'Images need an OpenAI API key or a ChatGPT plan.' : undefined}
-        onSend={() => setSending(!sending)}
+        onSend={(selection) => setSending(sending ? null : selection)}
         sendPanel={sending ? (
-          <SendBox machine={machine} thread={thread} canvas={canvas} onClose={() => setSending(false)}
-            onSent={(n) => { setSending(false); setToast(`Sent ${n} note${n === 1 ? '' : 's'} to ${thread.title || 'the thread'}`) }} />
+          <SendBox machine={machine} thread={thread} canvas={canvas} selection={sending} onClose={() => setSending(null)}
+            onSent={(sent) => { setSending(null); setToast(`Sent ${sentWords(sent)} to ${thread.title || 'the thread'}`) }} />
         ) : undefined}
         markdown={(text, as) => <Markdown text={text} compact={as === 'note'} />}
         view={saved ?? undefined}
@@ -163,19 +164,33 @@ function MenuChoice<T extends string | number>({ label, value, options, onChange
   )
 }
 
+/** What a send takes, in words: "2 notes and 1 frame", "2 frames", "1 note". */
+function sentWords({ sent, frames }: { sent: number; frames: number }): string {
+  const notes = sent ? `${sent} note${sent === 1 ? '' : 's'}` : ''
+  const shown = frames ? `${frames} frame${frames === 1 ? '' : 's'}` : ''
+  return [notes, shown].filter(Boolean).join(' and ') || 'nothing'
+}
+
 /**
- * Sending the marks: a note of the user's own to go with them, if they like, then one message: the note, the marks in
- * words, the picture of them drawn on their frames, and the payload for the agent alone. Enter sends; Escape closes.
+ * Sending the marks, and the frames selected if the user likes (Include selection, on to begin with): a note of the
+ * user's own to go with them, if they like, then one message: the note, the marks and frames in words, the picture of
+ * the marks drawn on their frames, each selected frame's own picture (the daemon's), and the payload for the agent
+ * alone. Enter sends; Escape closes.
  */
-function SendBox({ machine, thread, canvas, onClose, onSent }: {
-  machine: MachineEntry; thread: ThreadInfo; canvas: Canvas; onClose(): void; onSent(n: number): void
+function SendBox({ machine, thread, canvas, selection, onClose, onSent }: {
+  machine: MachineEntry; thread: ThreadInfo; canvas: Canvas; selection: string[]; onClose(): void; onSent(sent: { sent: number; frames: number }): void
 }) {
   const picture = useMemo(canCompose, [])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  // Frames taken off since Send was pressed aren't sent.
+  const selected = selection.filter((id) => frameOf(canvas, id))
+  const [include, setInclude] = useState(true)
+  const frames = include ? selected : []
   const dispatch = useDispatch()
   const marks = pending(canvas)
+  const ready = Boolean(marks.length || frames.length)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const away = (e: PointerEvent) => { if (!busy && !ref.current?.parentElement?.contains(e.target as Node)) onClose() }
@@ -184,7 +199,7 @@ function SendBox({ machine, thread, canvas, onClose, onSent }: {
   }, [busy, onClose])
 
   async function send() {
-    if (busy || !marks.length) return
+    if (busy || !ready) return
     setBusy(true)
     setError(undefined)
     try {
@@ -193,7 +208,9 @@ function SendBox({ machine, thread, canvas, onClose, onSent }: {
           .then((s) => `data:${s.mimeType};base64,${s.data}`))
         : undefined
       const attachments = image ? [{ name: 'marks.png', mimeType: 'image/png', data: image }] : []
-      const { sent } = await dispatch('canvas.send', { thread: thread.id, attachments, ...(note.trim() ? { note: note.trim() } : {}) }, { machine: machine.id }) as { sent: number }
+      const sent = await dispatch('canvas.send', {
+        thread: thread.id, attachments, ...(frames.length ? { selection: frames } : {}), ...(note.trim() ? { note: note.trim() } : {}),
+      }, { machine: machine.id }) as { sent: number; frames: number }
       onSent(sent)
     } catch (e) {
       console.error('canvas: sending', e)
@@ -210,11 +227,18 @@ function SendBox({ machine, thread, canvas, onClose, onSent }: {
           if (e.key === 'Escape') onClose()
           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
         }} />
+      {selected.length > 0 && (
+        <div className="canvas-sendbox__pick">
+          <span>Include selection <small>{selected.join(', ')}</small></span>
+          <Switch checked={include} onChange={setInclude} label="Include selection" disabled={busy} />
+        </div>
+      )}
       <div className="canvas-sendbox__foot">
         <span className={error ? 'is-error superego-selectable' : ''} role={error ? 'alert' : undefined}>
           {error ?? `To ${thread.title || 'the thread'}`}
         </span>
-        <SendButton label={busy ? 'Sending…' : `Send ${marks.length} note${marks.length === 1 ? '' : 's'}`} disabled={busy || !marks.length} onClick={() => void send()} />
+        <SendButton label={busy ? 'Sending…' : ready ? `Send ${sentWords({ sent: marks.length, frames: frames.length })}` : 'Nothing to send'}
+          disabled={busy || !ready} onClick={() => void send()} />
       </div>
     </div>
   )

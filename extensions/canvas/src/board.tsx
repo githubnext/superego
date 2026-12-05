@@ -46,8 +46,8 @@ export type BoardProps = {
   onMode?(mode: GenerateMode): void
   /** Why images can't be made here (no key, say), when they can't. */
   imagesBlocked?: ReactNode
-  /** Send the pending marks (the head's button). */
-  onSend?(): void
+  /** Send the pending marks, and the frames selected (ids) to go with them if the user likes (the head's button). */
+  onSend?(selection: string[]): void
   /** Under the Send button while it's open: what goes with the marks, and sending them. */
   sendPanel?: ReactNode
   /** Markdown drawn: a note on the board (`note`: compact), or read in full in the drawer (`read`). */
@@ -783,8 +783,9 @@ export function Board(props: BoardProps) {
         <b>{canvas.title || 'Canvas'}</b>
         {props.onSend && (
           <span className="sc-sendwrap">
-            <button type="button" className={`sc-btn${waiting.length ? ' is-primary' : ''}`} disabled={!waiting.length} onClick={props.onSend} aria-expanded={Boolean(props.sendPanel)}>
-              {waiting.length ? `Send ${waiting.length} note${waiting.length === 1 ? '' : 's'}` : 'No notes to send'}
+            <button type="button" className={`sc-btn${waiting.length || selectedFrames.length ? ' is-primary' : ''}`} disabled={!waiting.length && !selectedFrames.length}
+              onClick={() => props.onSend?.(selectedFrames.map((f) => f.id))} aria-expanded={Boolean(props.sendPanel)}>
+              {waiting.length ? `Send ${waiting.length} note${waiting.length === 1 ? '' : 's'}` : selectedFrames.length ? `Send ${selectedFrames.length} selected` : 'No notes to send'}
             </button>
             {props.sendPanel}
           </span>

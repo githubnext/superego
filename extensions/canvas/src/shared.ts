@@ -209,6 +209,10 @@ export const pictureName = (round: number) => `marks-round-${round}.png`
 export type Outbox = {
   /** The marks it sends, in order. */
   marks: string[]
+  /** The selected frames it sends (ids), in order. */
+  frames: string[]
+  /** The selected frames' own pictures to attach (those not drawn in the marks' picture): the frame, its snapshot's file, the name it's sent as. */
+  pictures: { frame: string; snapshot: string; name: string }[]
   /** The message, as the agent reads it (without the payload). */
   text: string
   payload: Payload
@@ -229,6 +233,10 @@ export const sourceOf = (frame: Frame): Source => frame.added
     ...(frame.captured ? { captured: new Date(frame.captured).toISOString() } : {}),
   }
 
+/** A frame as the payload names it. */
+export type FrameRef = { id: string; name: string; round: number; source: Source }
+const refOf = (round: Round, frame: Frame): FrameRef => ({ id: frame.id, name: frameName(round, frame), round: round.n, source: sourceOf(frame) })
+
 export type Payload = {
   canvas: string
   round: number
@@ -237,7 +245,7 @@ export type Payload = {
   marks: {
     id: string
     kind: Shape['kind']
-    on: { id: string; name: string; round: number; source: Source } | { id: string; note: true; round: number } | { id: string }
+    on: FrameRef | { id: string; note: true; round: number } | { id: string }
     /** Where on its frame (fractions); on a note, where its pin is. */
     at: { x: number; y: number }
     shape: Shape
@@ -245,28 +253,55 @@ export type Payload = {
     /** On a note: the words of it it's about. */
     quote?: string
   }[]
+  /** The frames the user had selected and sent along. */
+  selection?: FrameRef[]
 }
 
+/** A selected frame's picture, as it's attached: its id and its snapshot's kind (`r2a.png`, `r1b.jpg`). */
+export const framePictureName = (frame: string, snapshot: string) => `${frame}${/\.[a-z0-9]+$/i.exec(snapshot)?.[0] ?? '.png'}`
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const list = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
 /**
- * What sending the pending marks says, or undefined when there are none. `picture`: whether one goes with it; `note`:
- * the user's own words to go with them, first.
+ * What sending says: the pending marks and the frames selected (`selection`, ids; one not on the canvas is left out),
+ * or undefined when there's neither. `picture`: whether the marks' picture goes with it (each marked frame with its
+ * marks drawn on); a selected frame not in it goes as its own picture. `note`: the user's own words, first.
  */
-export function outbox(canvas: Canvas, { picture, note }: { picture: boolean; note?: string }): Outbox | undefined {
+export function outbox(canvas: Canvas, { picture, note, selection = [] }: { picture: boolean; note?: string; selection?: string[] }): Outbox | undefined {
   const marks = pending(canvas)
-  if (!marks.length) return undefined
+  const chosen = [...new Set(selection)].flatMap((id) => frameOf(canvas, id) ?? [])
+  if (!marks.length && !chosen.length) return undefined
   const round = lastRound(canvas)
   const title = canvas.title || 'the canvas'
-  const lines = marks.map((m, i) => `${i + 1}. ${describeMark(canvas, m)}`)
   const said = note?.trim()
+  // The marks' picture has each marked frame with a picture.
+  const drawn = new Set(picture ? marks.flatMap((m) => frameOf(canvas, m.on)?.frame.snapshot ? [m.on] : []) : [])
+  const pictures = chosen.flatMap(({ frame }) => frame.snapshot && !drawn.has(frame.id)
+    ? [{ frame: frame.id, snapshot: frame.snapshot, name: framePictureName(frame.id, frame.snapshot) }] : [])
+  const inMarks = chosen.filter(({ frame }) => drawn.has(frame.id)).map(({ frame }) => frame.id)
+  const unseen = chosen.filter(({ frame }) => !frame.snapshot).map(({ frame }) => frame.id)
+  const which = marks.length && chosen.length ? 'marked or selected' : marks.length ? 'marked' : 'selected'
   const text = [
     ...(said ? [said, ''] : []),
-    `${marks.length} new mark${marks.length === 1 ? '' : 's'} on ${title}, round ${round}:`,
-    '',
-    ...lines,
-    '',
-    'Where each marked frame came from (a page\'s URL and viewport, an image\'s prompt and inputs, or the name of an image the user added) is in the payload.',
-    ...(picture ? [`Attached: ${pictureName(round)}: each marked frame with its marks drawn on.`] : []),
-    'Answer in a new round (canvas_add for pages, canvas_generate for images), and resolve each mark with canvas_resolve.',
+    ...(marks.length ? [
+      `${plural(marks.length, 'new mark')} on ${title}, round ${round}:`,
+      '',
+      ...marks.map((m, i) => `${i + 1}. ${describeMark(canvas, m)}`),
+      '',
+    ] : []),
+    ...(chosen.length ? [
+      marks.length ? `Selected with them, ${plural(chosen.length, 'frame')}:` : `${plural(chosen.length, 'selected frame')} on ${title}, round ${round}:`,
+      ...chosen.map(({ round, frame }) => `- ${frame.id} “${frameName(round, frame)}” (round ${round.n})`),
+      '',
+    ] : []),
+    `Where each ${which} frame came from (a page's URL and viewport, an image's prompt and inputs, or the name of an image the user added) is in the payload.`,
+    ...(picture && marks.length ? [`Attached: ${pictureName(round)}: each marked frame with its marks drawn on.`] : []),
+    ...(pictures.length ? [`Attached: ${list(pictures.map((p) => p.name))}: ${pictures.length === 1 ? 'the selected frame' : 'each selected frame'} as it is.`] : []),
+    ...(inMarks.length ? [`${list(inMarks)} ${inMarks.length === 1 ? 'is' : 'are'} in ${pictureName(round)}, with ${inMarks.length === 1 ? 'its' : 'their'} marks.`] : []),
+    ...(unseen.length ? [`${list(unseen)} ${unseen.length === 1 ? 'has' : 'have'} no picture yet.`] : []),
+    ...(marks.length ? ['Answer in a new round (canvas_add for pages, canvas_generate for images), and resolve each mark with canvas_resolve.'] : []),
+    ...(chosen.length ? ['Name the selected frames by their ids where you build on them (canvas_add\'s round `from`, canvas_generate\'s `from`).'] : []),
   ].join('\n')
   const payload: Payload = {
     canvas: title,
@@ -279,20 +314,16 @@ export function outbox(canvas: Canvas, { picture, note }: { picture: boolean; no
       return {
         id: m.id,
         kind: m.shape.kind,
-        on: found
-          ? {
-            id: found.frame.id, name: frameName(found.round, found.frame), round: found.round.n,
-            source: sourceOf(found.frame),
-          }
-          : note ? { id: m.on, note: true as const, round: note.round.n } : { id: m.on },
+        on: found ? refOf(found.round, found.frame) : note ? { id: m.on, note: true as const, round: note.round.n } : { id: m.on },
         at: { x: round2(x), y: round2(y) },
         shape: m.shape,
         ...(m.text?.trim() ? { text: m.text.trim() } : {}),
         ...(m.quote?.trim() ? { quote: m.quote.trim() } : {}),
       }
     }),
+    ...(chosen.length ? { selection: chosen.map(({ round, frame }) => refOf(round, frame)) } : {}),
   }
-  return { marks: marks.map((m) => m.id), text, payload }
+  return { marks: marks.map((m) => m.id), frames: chosen.map(({ frame }) => frame.id), pictures, text, payload }
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100

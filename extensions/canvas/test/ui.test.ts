@@ -34,6 +34,7 @@ it('draws the canvas, sends the notes with a note of the user\'s, asks for pages
       }),
       say('Two directions.'),
       say('Got the notes.'),
+      say('Seen the frame.'),
       say('Three more coming.'),
     ],
   })
@@ -67,12 +68,33 @@ it('draws the canvas, sends the notes with a note of the user\'s, asks for pages
   expect(said).toContain('2. Circled on “Picture first” (round 1), 10%–50% across and 10%–40% down: “This one”')
   expect(page.find('.canvas-sendbox')).toBeFalsy()
   await window.until(() => page.text().includes('No notes to send'), 'sent')
+  expect(document.querySelector<HTMLButtonElement>('.sc-sendwrap > .sc-btn')!.disabled).toBe(true)
 
-  // Select r1a. "Generate more…" asks the agent for pages from it, by default.
+  // Select r1a: with no notes, Send sends it, Include selection on; off, there's nothing to send.
   const frame = document.querySelector<HTMLElement>('[data-sc-item="f:r1a"]')!
   frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 }))
   frame.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: 5, clientY: 5 }))
   await window.until(() => Boolean(page.find('.sc-chip')), 'r1a as the prompt’s input')
+  await page.click('Send 1 selected')
+  await window.until(() => Boolean(page.find('.canvas-sendbox__pick')), 'Include selection')
+  expect(page.find('.canvas-sendbox__pick')!.textContent).toBe('Include selection r1a')
+  const include = () => document.querySelector<HTMLButtonElement>('.canvas-sendbox__pick [role="switch"]')!
+  const sendIt = () => document.querySelector<HTMLButtonElement>('.canvas-sendbox .composer__send')!
+  expect(include().getAttribute('aria-checked')).toBe('true')
+  expect(sendIt().getAttribute('aria-label')).toBe('Send 1 frame')
+  include().click()
+  await window.until(() => sendIt().getAttribute('aria-label') === 'Nothing to send' && sendIt().disabled, 'nothing without it')
+  include().click()
+  await window.until(() => !sendIt().disabled, 'the frame back')
+  await window.type('.canvas-sendbox textarea', 'Start from this one.')
+  sendIt().click()
+  await window.until(() => page.text().includes('Sent 1 frame to Lighter proof cards'), 'sent the frame')
+  await daemon.until(async () => (await daemon!.transcript(thread)).includes('Seen the frame.'))
+  const withFrame = await daemon.transcript(thread)
+  expect(withFrame).toContain('Start from this one.\\n\\n1 selected frame on deck-proofs, round 1:\\n- r1a “Dense rows” (round 1)')
+  expect(withFrame).toContain('<attachment name=\\"r1a.png\\" type=\\"image/png\\"')
+
+  // "Generate more…" asks the agent for pages from the selection, by default.
   expect(page.find('.sc-gen')!.textContent).toContain('Generate more…')
   const field = () => document.querySelector<HTMLTextAreaElement>('.sc-prompt textarea')!
   expect(field().placeholder).toBe('What should the next round try, from it?')

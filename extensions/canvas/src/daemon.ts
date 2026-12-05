@@ -392,19 +392,26 @@ function setup(superego: DaemonApi, generator: Generator) {
 
   // ── Sending marks ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** Send the pending marks: the user's note, the words, the picture the pane drew (if it could), and the payload for the agent alone. */
-  async function send(thread: string, picture: { name: string; mimeType: string; data: string } | undefined, note?: string) {
+  /**
+   * Send the pending marks and the frames selected: the user's note, the words, the picture of the marks the pane drew
+   * (if it could), each selected frame's own picture (but those drawn in the marks' one), and the payload for the agent alone.
+   */
+  async function send(thread: string, { picture, note, selection = [] }: { picture?: { name: string; mimeType: string; data: string }; note?: string; selection?: string[] }) {
     const canvas = await read(thread)
-    const box = outbox(canvas, { picture: Boolean(picture), ...(note ? { note } : {}) })
-    if (!box) throw new RpcError('invalid_params', 'Nothing to send: mark a frame first.')
+    for (const id of selection) if (!frameOf(canvas, id)) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
+    const box = outbox(canvas, { picture: Boolean(picture), selection, ...(note ? { note } : {}) })
+    if (!box) throw new RpcError('invalid_params', 'Nothing to send: mark a frame or select one first.')
     const round = lastRound(canvas)
-    await superego.threads.send(thread, box.text, {
-      context: payloadBlock(box),
-      ...(picture ? { attachments: [{ ...picture, name: pictureName(round) }] } : {}),
-    })
+    const frames = await Promise.all(box.pictures.map(async (p) => {
+      const data = await readFile(fileOf(thread, p.snapshot)).catch(() => undefined)
+      if (!data) throw new RpcError('not_found', `${p.frame}'s picture is gone: capture or add it again.`)
+      return { name: p.name, mimeType: sniff(data)?.mimeType ?? 'image/png', data: data.toString('base64') }
+    }))
+    const attachments = [...(picture && box.marks.length ? [{ ...picture, name: pictureName(round) }] : []), ...frames]
+    await superego.threads.send(thread, box.text, { context: payloadBlock(box), ...(attachments.length ? { attachments } : {}) })
     const sent = new Set(box.marks)
-    await edit(thread, (c) => ({ ...c, marks: c.marks.map((m) => sent.has(m.id) && m.status === 'pending' ? { ...m, status: 'sent', sentIn: round } : m) }))
-    return { sent: box.marks.length }
+    if (sent.size) await edit(thread, (c) => ({ ...c, marks: c.marks.map((m) => sent.has(m.id) && m.status === 'pending' ? { ...m, status: 'sent', sentIn: round } : m) }))
+    return { sent: box.marks.length, frames: box.frames.length }
   }
 
   // ── The pane's reads and actions ─────────────────────────────────────────────────────────────────────────────────
@@ -513,13 +520,14 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
-    id: 'canvas.send', title: 'Send notes to the thread', description: "Send the canvas's pending notes to its thread, as one message.", expose: ['ui', 'cli'],
+    id: 'canvas.send', title: 'Send notes to the thread', description: "Send the canvas's pending notes, and frames picked to go with them, to its thread, as one message.", expose: ['ui', 'cli'],
     // The picture: the marked frames with their marks drawn on, as the pane drew it (a PNG).
     params: obj({
       thread, note: opt(str({ description: 'your own words to go with the marks' })),
       attachments: opt(arr(obj({ name: str(), mimeType: lit('image/png'), data: str({ minLength: 1 }) }), { maxItems: 1 })),
+      selection: opt(arr(str(), { maxItems: 50, description: 'frames to send along (ids: r2a), each with its picture' })),
     }),
-    run: ({ thread, note, attachments }) => send(thread, attachments?.[0], note),
+    run: ({ thread, note, attachments, selection }) => send(thread, { ...(attachments?.[0] ? { picture: attachments[0] } : {}), ...(note ? { note } : {}), ...(selection ? { selection } : {}) }),
   }))
 
   superego.action(defineAction({
@@ -677,7 +685,7 @@ function setup(superego: DaemonApi, generator: Generator) {
       }),
     ],
     sections: [section('canvas', () => [
-      'The canvas sits beside the thread (pane kind "canvas"); name it to the user as a link, [the canvas](pane:canvas), which opens it. It holds the brief, then rounds of frames, each a picture: a live page captured, an image made from a prompt, or a reference image the user dropped or pasted in. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
+      'The canvas sits beside the thread (pane kind "canvas"); name it to the user as a link, [the canvas](pane:canvas), which opens it. It holds the brief, then rounds of frames, each a picture: a live page captured, an image made from a prompt, or a reference image the user dropped or pasted in. The user moves them, marks them, prompts from them, and sends you the marks and frames they selected as one message, with the picture of each selected frame.',
       'When you explore visual directions on a running page (a dev server), put each round on it with canvas_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. A card shows on the canvas as a short note, cut after a dozen lines or so: put your read and questions first, the detail after. To make or change images, use canvas_generate, from frames on the canvas where it builds on them. Answer sent marks in a new round, and canvas_resolve each mark.',
     ].join(' '))],
   }))
