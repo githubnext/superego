@@ -173,6 +173,19 @@ function siteOn(id: string, root: string, { lead, model = `${id}-model` }: { lea
     },
   })
 }
+it("names the project in its conversation's draft, with no profile chip; another draft there names its profile", async () => {
+  localStorage.clear()
+  ui = await mountUi({ window: true, machines: [siteOn('local', '/dev/site')] })
+  await ui.registry.router.dispatch('thread.draft', leadDraft)
+  await ui.until(() => Boolean(chip('Model')), 'its chips')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.placeholder).toBe('Message Site…')
+  expect(chip('Profile')).toBeUndefined()
+  const { conversation: _, ...plain } = leadDraft
+  await ui.registry.router.dispatch('thread.draft', plain)
+  await ui.until(() => chip('Profile') === 'lead', 'its profile')
+  expect($<HTMLTextAreaElement>('.thread-draft textarea')!.placeholder).toBe('Message lead…')
+})
+
 /** The machine menu's rows: each machine, "offline" where it's out of reach, ✓ where the draft is. */
 const machineRows = () => $$('.machine-menu [role="menuitemradio"]').map((row) =>
   `${row.querySelector('.superego-menu__text')!.textContent}${row.hasAttribute('data-disabled') ? ' (offline)' : ''}${row.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`)
@@ -191,7 +204,9 @@ it("lists the machines with a folder of the draft's project, and moves it to ano
   } finally {
     spy.mockRestore()
   }
-  await ui.registry.router.dispatch('thread.draft', { ...leadDraft, heading: 'Lead Site', note: "box's lead: “Old”" })
+  // A draft in the project that isn't its conversation, to show its profile chip too.
+  const { conversation: _, ...plain } = leadDraft
+  await ui.registry.router.dispatch('thread.draft', { ...plain, heading: 'Lead Site', note: "box's lead: “Old”" })
   await ui.until(() => chip('Model') === 'local-model' && chip('Machine') === 'local', "local's")
   expect($('.thread-draft__title')?.textContent).toBe('Lead Site')
   // First beside Attach, before the profile, model and thinking.

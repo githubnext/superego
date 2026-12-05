@@ -27,6 +27,7 @@
 - On a phone, the drawer is the desktop sidebar, a little bigger, with the thread peeking out beside it. Swipe a thread's line to pin it, archive it or see more. All threads is a full-height sheet.
 - Maximize is remembered per thread: come back to a thread you left maximized and it still is.
 - The title bar names a project's conversation after the project, with its icon. Superego's shows its mark.
+- A project's conversation, before its first message, asks you to message the project by its name, with no profile chip: it runs on the project's Conversation profile.
 - Home has Give me a briefing beside its modes: Superego says what needs you, what landed, what's running and what runs next, across every project and machine.
 - All schedules opens from ⌘K, and from Home's Next up heading.
 - The pane map in the title bar shows what's in view: drag it to scroll the panes, or click a bar to jump to a pane.

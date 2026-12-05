@@ -181,6 +181,8 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const at = [draft.cwd && shortPath(draft.cwd), own && draft.note?.trim()].filter(Boolean).join(' · ')
   /** The profile it runs as: picked, else the folder's default (none while that isn't known). */
   const runs = profileOf(how.shownProfile, how.fallback)
+  // A project's conversation is the project: messaged by its name, its profile no chip of its own (naming.md).
+  const placeholder = draft.conversation ? `Message ${draftTitle(draft)}…` : runs ? `Message ${runs}…` : 'What should it work on?'
   // The draft without its own picks; and as it's to start, with what's picked (for what's under it).
   const { profile: _profile, model: _model, thinking: _thinking, ...unpicked } = draft
   const starting: ThreadDraft = {
@@ -229,9 +231,9 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
         {at && <p className="thread-draft__where superego-selectable">{at}</p>}
       </header>
       <ComposerBox className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
-        inputRef={input} aria-label="Message" autoFocus placeholder={runs ? `Message ${runs}…` : 'What should it work on?'} disabled={busy}
+        inputRef={input} aria-label="Message" autoFocus placeholder={placeholder} disabled={busy}
         action={<SendButton disabled={busy || !sendable} onClick={() => void send()} />}
-        footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} /></> }}
+        footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} profile={!draft.conversation} /></> }}
         onError={(message) => setError({ message })}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing) {

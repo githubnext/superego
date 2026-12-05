@@ -1,8 +1,9 @@
-// A draft (run by `test/look.sh <dir> draft`): a project's empty lead conversation, its machine, profile, model and
-// thinking as chips beside Attach and the openers under its composer (`suggestions.opening`, stubbed on its way to the
-// machine: no model is asked); the machine's menu open (workbox, a machine of make-believe, has a folder of the project
-// too), then the profile's, then the model's; light and dark. Shots into $SUPEREGO_SHOWCASE_OUT: `draft`,
-// `draft-machines`, `draft-profiles`, `draft-models`.
+// A draft (run by `test/look.sh <dir> draft`): a project's empty conversation, "Message Hamster Farm…" in its box, its
+// machine, model and thinking as chips beside Attach (no profile: the project's conversation runs on its own) and the
+// openers under its composer (`suggestions.opening`, stubbed on its way to the machine: no model is asked); the
+// machine's menu open (workbox, a machine of make-believe, has a folder of the project too), then the model's; light
+// and dark. The folder under its heading shown as ~/hamster-farm, not the scene's temporary one. Shots into
+// $SUPEREGO_SHOWCASE_OUT: `draft`, `draft-machines`, `draft-models`.
 import { app, ipcMain } from 'electron'
 import { openApp } from './harness.mjs'
 
@@ -21,7 +22,7 @@ app.on('web-contents-created', (_event, contents) => {
   }
 })
 
-// How the lead conversation might open, as the suggestions extension's quick side call would say it.
+// How the project's conversation might open, as the suggestions extension's quick side call would say it.
 const OPENERS = ['Review the breeding branch before it merges', 'Plan the itch.io launch', 'Triage the three open bug reports']
 const handle = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machines'
@@ -47,11 +48,15 @@ await openApp({ name: 'draft', timeout: 180_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.psb [data-project="${project.id}"]'))`, 'its row')
   await run(`document.querySelector('.psb [data-project="${project.id}"]').click()`)
   await until(`document.querySelector('.thread-draft__title')?.textContent === 'Hamster Farm'`, 'its conversation')
-  await until(`Boolean(document.querySelector('.thread-draft [aria-label="Machine"]')) && Boolean(document.querySelector('.thread-draft [aria-label="Profile"]')) && document.querySelector('.thread-draft [aria-label="Model"]')?.textContent !== 'Loading…'`, 'its chips')
+  await until(`Boolean(document.querySelector('.thread-draft [aria-label="Machine"]')) && document.querySelector('.thread-draft [aria-label="Model"]')?.textContent !== 'Loading…'`, 'its chips')
   await until(`document.querySelectorAll('.thread-draft .suggestions__item').length === ${OPENERS.length}`, 'its openers')
+  const said = await run(`({ placeholder: document.querySelector('.thread-draft textarea').placeholder, profile: Boolean(document.querySelector('.thread-draft [aria-label="Profile"]')) })`)
+  if (said.placeholder !== 'Message Hamster Farm…' || said.profile) throw new Error(`draft: the project's conversation should say "Message Hamster Farm…" with no profile chip, not ${JSON.stringify(said)}`)
+  // Its folder as a user's would read, in place of the scene's temporary one (the same text again: React leaves it be).
+  await run(`document.querySelector('.thread-draft__where').textContent = '~/hamster-farm'`)
   await run(`document.activeElement?.blur()`)
   await t.both('draft')
-  for (const [menu, chip, open] of [['machines', 'Machine', '.machine-menu'], ['profiles', 'Profile', '.profile-menu'], ['models', 'Model', '.model-picker__popover']]) {
+  for (const [menu, chip, open] of [['machines', 'Machine', '.machine-menu'], ['models', 'Model', '.model-picker__popover']]) {
     for (const theme of ['light', 'dark']) {
       await t.theme(theme)
       await t.mouse(`.thread-draft [aria-label="${chip}"]`)

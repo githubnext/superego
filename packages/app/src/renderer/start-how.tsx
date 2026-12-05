@@ -154,14 +154,14 @@ export function useStartHow({ machine, cwd, how, setHow, source, onError, onMode
 export type StartHowState = ReturnType<typeof useStartHow>
 
 /**
- * The picks as the composer's quiet controls, beside Attach: the profile (what it runs as), the model, and the thinking
- * where the model offers it.
+ * The picks as the composer's quiet controls, beside Attach: the profile (what it runs as; none with `profile` false),
+ * the model, and the thinking where the model offers it.
  */
-export function StartChips({ machine, start, disabled }: { machine: MachineEntry; start: StartHowState; disabled?: boolean }) {
+export function StartChips({ machine, start, disabled, profile = true }: { machine: MachineEntry; start: StartHowState; disabled?: boolean; profile?: boolean }) {
   const { models, levels, how: { model, thinking } } = start
   return (
     <>
-      {start.profiles && <ProfileMenu profiles={start.profiles} fallback={start.fallback} value={start.shownProfile} onChange={start.pickProfile} disabled={disabled} />}
+      {profile && start.profiles && <ProfileMenu profiles={start.profiles} fallback={start.fallback} value={start.shownProfile} onChange={start.pickProfile} disabled={disabled} />}
       <ModelPicker chip label="Model" catalog={models} value={model}
         nullLabel={start.defaultLabel} nullShown={start.defaultName ?? 'Default model'} placeholder={start.modelsAsked ? 'No models' : 'Loading…'}
         agents={start.pickedKind ? { only: start.pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }}
