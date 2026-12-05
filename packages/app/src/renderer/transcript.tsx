@@ -233,10 +233,9 @@ function Sent({ entry, blocks, context = 0, className, origin = {}, opening = fa
     <>
       {text && <Markdown text={sentWords(found, text, { machine: here.machine, thread: here.thread })} breaks />}
       {(drawn.length > 0 || files.length > 0) && (
-        <div className="msg__files">
+        <Files files={files} entry={entry}>
           {drawn.map(({ reader: { component: Component, owner }, items }) => <Contained key={`${owner.profile ?? ''}/${owner.extension}`} name={owner.extension} scope={owner.profile} inline>{Component && <Component {...here} items={items} />}</Contained>)}
-          <Files files={files} entry={entry} />
-        </div>
+        </Files>
       )}
       {children}
     </>
@@ -281,27 +280,34 @@ export function foldedLine(text: string): string {
   return plainLine(first.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^(>\s*)+|^[-*+]\s+|^\d+[.)]\s+/, ''))
 }
 
-/** The files that went with a message (its `entry`). */
-function Files({ files, entry }: { files: ReturnType<typeof splitMessage>['files']; entry: number }) {
+/**
+ * The files that went with a message (its `entry`), under what extensions drew of it (`marks`): those and its other files
+ * as chips on a row of their own, its images on the next, so a chip never stands as tall as an image beside it.
+ */
+function Files({ files, entry, children: marks }: { files: ReturnType<typeof splitMessage>['files']; entry: number; children: ReactNode[] }) {
   const { machine, thread } = useContext(Here)
   const [open, setOpen] = useState<number>()
   const images = useMemo(() => files.flatMap((file) => file.image ? [imageIn(file.image, entry, file.image.block, file.name)] : []), [files, entry])
-  let shown = 0
+  const others = files.filter((file) => !file.image)
   return (
     <>
-      {/* An image shows as itself, its name on hover, and opens in the lightbox; other files as a chip with their name. */}
-      {files.map((file, index) => {
-        if (file.image) {
-          const at = shown++
-          return <ImageFrame key={`${file.path}-${index}`} machine={machine} thread={thread.id} image={images[at]!} className="image-frame--inline image-frame--attachment" cropTall onOpen={() => setOpen(at)} />
-        }
-        return (
-          <span key={`${file.path}-${index}`} className="attachment" title={file.path}>
-            <span className="attachment__icon"><FileIcon size={14} aria-hidden /></span>
-            <span className="attachment__name">{file.name}</span>
-          </span>
-        )
-      })}
+      {(marks.length > 0 || others.length > 0) && (
+        <div className="msg__files">
+          {marks}
+          {others.map((file, index) => (
+            <span key={`${file.path}-${index}`} className="attachment" title={file.path}>
+              <span className="attachment__icon"><FileIcon size={14} aria-hidden /></span>
+              <span className="attachment__name">{file.name}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {/* An image shows as itself, its name on hover, and opens in the lightbox. */}
+      {images.length > 0 && (
+        <div className="msg__files msg__files--images">
+          {images.map((image, at) => <ImageFrame key={at} machine={machine} thread={thread.id} image={image} className="image-frame--inline image-frame--attachment" cropTall onOpen={() => setOpen(at)} />)}
+        </div>
+      )}
       {open !== undefined && <Lightbox machine={machine} thread={thread.id} images={images} start={open} onClose={() => setOpen(undefined)} />}
     </>
   )

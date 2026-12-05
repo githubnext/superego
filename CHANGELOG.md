@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Projects sidebar: projects with no threads sit under an Inactive heading at the end, which folds them out of the way (remembered for the window).
+- A skill's badge or a file sent with a message sits on its own row above the message's images, no longer stretched as tall as an image beside it.
 - Lead's board: a lane's proof shots open in the image viewer, to zoom and go through with ←/→, for lanes on other machines too.
 - Settings shows what a choice's options do instead of hiding them in a menu: Panes and Group changes by intent as small pictures of each layout, Serve the app and Claude Agent's Permission mode as options with a line on each.
 - Settings looks sharper: an icon by each page, its machine picked from a card with its colour, and every section (Providers, Extensions, Shortcuts and the rest) on cards on a ground of their own, under quiet titles.

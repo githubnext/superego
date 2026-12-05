@@ -222,6 +222,32 @@ it("gives a sent message's readers what the agent alone was told with it, never 
   expect($('.msg-from .md')!.textContent).toBe('Rerun them.')
 })
 
+it("puts a sent message's chips (what a reader drew, its files) on a row of their own, its images on the next", async () => {
+  // As a skill's badge beside a screenshot: on one row, the badge stood as tall as the image.
+  const reader = defineUiExtension({
+    name: 'skills',
+    setup(superego) {
+      superego.composer.sentWith({
+        read: (blocks) => blocks[0]?.text?.includes('$unslop') ? { items: ['unslop'], blocks: [] } : undefined,
+        component: ({ items }) => createElement('span', { className: 'skill-chip' }, items.join()),
+      })
+    },
+  })
+  const thread = await daemon.thread('hello', { title: 'PR' })
+  ui = await mountUi({ window: true, extensions: [checksUi, reader], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => answers().some((a) => a?.includes('echo: hello')), 'the first answer')
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  await daemon.call('thread.send', { thread: thread.id, text: '$unslop the site', attachments: [{ name: 'shot.png', mimeType: 'image/png', data: png }, { name: 'plan.md', mimeType: 'text/markdown', data: btoa('# plan\n') }] })
+  await ui.until(() => Boolean($('.skill-chip')) && Boolean($('.image-frame--attachment')), 'the badge and the image')
+  const rows = $$('.msg__files').filter((row) => row.closest('.msg') === $('.skill-chip')!.closest('.msg'))
+  expect(rows).toHaveLength(2)
+  expect(rows[0]!.querySelector('.skill-chip')).not.toBeNull()
+  expect(rows[0]!.querySelector('.attachment__name')!.textContent).toBe('plan.md')
+  expect(rows[0]!.querySelector('.image-frame--attachment')).toBeNull()
+  expect(rows[1]!.className).toContain('msg__files--images')
+  expect([...rows[1]!.children].every((child) => child.classList.contains('image-frame--attachment'))).toBe(true)
+})
+
 it('opens a header chip with a menu as a menu', async () => {
   const thread = await daemon.thread('hello', { title: 'PR' })
   ui = await mountUi({ window: true, extensions: [checksUi], machines: [daemon], select: { thread: thread.id } })

@@ -1742,8 +1742,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 
 
 /* Attachments: chips, an image's with its thumbnail; waiting above the composer, then under the message they went with. */
-.composer__files, .msg__files { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A row of them keeps each its own height: a chip never stretches to an image's beside it. */
+.composer__files, .msg__files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .composer__files { margin: 0 0 8px; }
+/* Under a message: its chips (what extensions drew, its files) on a row, its images on the next. */
 .msg__files { margin-top: 6px; justify-content: flex-end; }
 .attachment { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 3px 6px 3px 3px; border-radius: 7px; background: color-mix(in srgb, var(--superego-text) 6%, transparent); font-size: var(--superego-text-sm); }
 .attachment img { width: 28px; height: 28px; object-fit: cover; border-radius: 5px; }
