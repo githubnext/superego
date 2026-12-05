@@ -1,19 +1,19 @@
 // The sidebar (run by `test/look.sh <dir> projects-sidebar`), on real projects and threads. Before any project: what one
 // is, New project, and the folders threads ran in, Superego and Settings at its foot. Then five projects made with
-// `project.create` (an emoji, brnbw.com's icon by name, Tuna's an image; Field notes not started), their conversations:
+// `project.create` (an emoji, githubnext.com's icon by name, dinky's an image; Field notes not started), their conversations:
 // Hamster Farm's a Lead at work as the lead scene has it (lanes working, done and asking, a decision on its board, its own
-// question), Superego's with three lanes working, Garden planner's asking, brnbw.com's having answered, Tuna's quiet.
+// question), Superego's with three lanes working, Garden planner's asking, githubnext.com's having answered, dinky's quiet.
 // Hamster Farm has two earlier threads, and three threads run outside any project, one answered and unread (Superego's row
 // says so).
 // A second machine, workbox, made up on its way to the window (as states.mjs makes up its own): Superego there too, with
-// a lead of its own at work and a side thread; Tuna's folder there, nothing running (so Tuna reads as on this computer);
+// a lead of its own at work and a side thread; dinky's folder there, nothing running (so dinky reads as on this computer);
 // Notebook only there (its chip after its name). Shots, light and dark, into $SUPEREGO_SHOWCASE_OUT: `empty` (the
 // sidebar before any project), `open` (the window, Hamster Farm's lead and board), `sidebar` (the sidebar alone: every
 // project's threads under it, its lead's lanes first, a step in; Superego's a line per machine's lead, each with its lanes
 // under it, workbox's chip after its titles, and a lane this computer's lead started on workbox under this computer's
 // lead, chipped, one of its lanes working in a folder of no project and one of workbox's lanes with a lane of its own,
 // a step further; three threads pinned above the projects), `several` (Superego open), `remote-lane` (that lane shown: the
-// title bar names its lead, on this computer), `thread-menu` (a thread's right-click: Pin), `menu` (Tuna's right-click, New lead on ▸ open: this computer
+// title bar names its lead, on this computer), `thread-menu` (a thread's right-click: Pin), `menu` (dinky's right-click, New lead on ▸ open: this computer
 // with its lead, workbox with a folder), `keyboard` (⌃T: the keyboard a row down from the selected one,
 // its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Hamster Farm and Superego folded to their rows, Superego's lead shown kept in sight),
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
@@ -26,9 +26,9 @@ import { app, ipcMain } from 'electron'
 import { MOD, openApp } from './harness.mjs'
 import { openPhone } from './phone.mjs'
 import { CHILDREN, EARLIER, LEAD, PLAN, REQUEST } from './showcase/lead.mjs'
-import { BRNBW, FRIDAY, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
+import { NEXT, FRIDAY, GARDEN, LANES } from './showcase/projects-sidebar.mjs'
 
-const TUNA = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2b5fd9"/><path d="M12 33c6-9 17-13 28-10l10-7-2 10c3 2 4 4 4 7-6 8-20 12-32 6l-8 5 1-8z" fill="#fff"/><circle cx="43" cy="29" r="2.4" fill="#2b5fd9"/></svg>`
+const DINKY = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#16181d"/><rect x="11" y="14" width="19" height="36" rx="3" fill="#e8e6df"/><rect x="34" y="14" width="19" height="16" rx="3" fill="#e8e6df"/><rect x="34" y="34" width="19" height="16" rx="3" fill="#f0b429"/></svg>`
 
 // workbox: a machine of make-believe. Offline until this computer's projects are made (its projects name theirs), then
 // connected long enough to be heard, then gone.
@@ -103,12 +103,12 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
     await t.shot(`empty-${theme}`, sidebar)
   }
 
-  // The projects, in the order they were made (newest first in the sidebar): Tuna's icon an image.
+  // The projects, in the order they were made (newest first in the sidebar): dinky's icon an image.
   const projects = {}
-  projects.tuna = await t.call('action.run', { id: 'project.create', params: { path: folder('tuna'), name: 'Tuna', image: { name: 'tuna.svg', data: Buffer.from(TUNA).toString('base64') } } })
-  await until(`Boolean(document.querySelector('.psb [data-project="${projects.tuna.id}"]'))`, 'the first project')
+  projects.dinky = await t.call('action.run', { id: 'project.create', params: { path: folder('dinky'), name: 'dinky', image: { name: 'dinky.svg', data: Buffer.from(DINKY).toString('base64') } } })
+  await until(`Boolean(document.querySelector('.psb [data-project="${projects.dinky.id}"]'))`, 'the first project')
   for (const [key, path, name, icon] of [
-    ['fieldnotes', folder('fieldnotes'), 'Field notes', '📓'], ['brnbw', folder('brnbw'), 'brnbw.com', 'globe'],
+    ['fieldnotes', folder('fieldnotes'), 'Field notes', '📓'], ['next', folder('githubnext.com'), 'githubnext.com', 'globe'],
     ['garden', folder('garden'), 'Garden planner', '🌱'], ['superego', folder('superego'), 'Superego', '🪐'], ['farm', farm, 'Hamster Farm', '🐹'],
   ]) projects[key] = await make(path, name, icon)
   const remember = (project, thread) => t.call('action.run', { id: 'project.update', params: { id: project.id, conversation: thread.id } })
@@ -118,13 +118,13 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const superego = await start({ cwd: folder('superego'), title: 'Projects in the core', profile: 'lead', conversation: true })
   for (const [title, prompt] of LANES) await start({ cwd: folder('superego'), parent: superego.id, title, prompt, noProfile: true })
   await start({ cwd: folder('../superego-profiles'), parent: superego.id, title: 'Lead profile: lanes elsewhere', noProfile: true })
-  // Garden planner: its lead asking. brnbw.com: its lead answered, not yet read. Tuna: quiet.
+  // Garden planner: its lead asking. githubnext.com: its lead answered, not yet read. dinky: quiet.
   const garden = await start({ cwd: folder('garden'), title: 'Photo journal', prompt: GARDEN, noProfile: true })
   await remember(projects.garden, garden)
-  const brnbw = await start({ cwd: folder('brnbw'), title: 'Spring refresh', prompt: BRNBW, noProfile: true })
-  await remember(projects.brnbw, brnbw)
-  const tuna = await start({ cwd: folder('tuna'), title: 'Combo mode polish', noProfile: true })
-  await remember(projects.tuna, tuna)
+  const next = await start({ cwd: folder('githubnext.com'), title: 'Projects page refresh', prompt: NEXT, noProfile: true })
+  await remember(projects.next, next)
+  const dinky = await start({ cwd: folder('dinky'), title: 'Accordion mode polish', noProfile: true })
+  await remember(projects.dinky, dinky)
 
   // Hamster Farm: its lead at work, as the lead scene has it.
   const lead = await start({ cwd: farm, title: LEAD, profile: 'lead' })
@@ -138,7 +138,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
 
   await until(`${word(projects.superego.id)} === '3 lanes working'`, "Superego's lanes at work", 60_000)
   await until(`${word(projects.garden.id)} === 'needs you'`, 'Garden planner asking', 60_000)
-  await until(`${word(projects.brnbw.id)} === 'unread'`, "brnbw.com's news", 60_000)
+  await until(`${word(projects.next.id)} === 'unread'`, "githubnext.com's news", 60_000)
   await until(`document.querySelector('.psb [data-project="${projects.fieldnotes.id}"] .psb-word')?.textContent === 'Not started'`, 'Field notes, not started')
 
   // Hamster Farm opened: its lead, the board beside, its earlier threads under it.
@@ -152,12 +152,12 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await t.settled()
   await t.both('open', end)
 
-  // workbox comes: Superego led there too, Tuna there without a lead, Notebook only there.
+  // workbox comes: Superego led there too, dinky there without a lead, Notebook only there.
   const at = (project, root, rest = {}) => ({ ...project, paths: [root], settings: {}, ...rest })
   const sup = { root: '/home/me/superego', project: { id: projects.superego.id } }
   WORKBOX.projects = [
     at(projects.superego, sup.root, { conversations: { 'workbox-id': 'wb-lead' } }),
-    at(projects.tuna, '/home/me/tuna'),
+    at(projects.dinky, '/home/me/dinky'),
     { id: 'notebook', name: 'Notebook', icon: '📔', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/home/me/notebook'], conversations: { 'workbox-id': 'nb-lead' } },
   ]
   // A lane this computer's Superego lead started on workbox (`parentAt`): under that lead, workbox's chip after it.
@@ -218,10 +218,10 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await t.shot('thread-menu', sidebar)
   t.key('Escape', [])
   await until(`!document.querySelector('.psb-thread-menu')`, 'the menu closed')
-  // Tuna's right-click, Start on ▸: workbox (a folder, not started there), in its colour; Open on ▸ this computer.
-  await run(`document.querySelector('.psb [data-project="${projects.tuna.id}"]').scrollIntoView({ block: 'center' })`)
-  await t.mouse(`.psb [data-project="${projects.tuna.id}"]`, { button: 'right' })
-  await until(`Boolean(document.querySelector('.psb-row-menu'))`, "Tuna's menu")
+  // dinky's right-click, Start on ▸: workbox (a folder, not started there), in its colour; Open on ▸ this computer.
+  await run(`document.querySelector('.psb [data-project="${projects.dinky.id}"]').scrollIntoView({ block: 'center' })`)
+  await t.mouse(`.psb [data-project="${projects.dinky.id}"]`, { button: 'right' })
+  await until(`Boolean(document.querySelector('.psb-row-menu'))`, "dinky's menu")
   const startOn = `[...document.querySelectorAll('.psb-row-menu [aria-haspopup="menu"]')].find((el) => el.textContent.trim() === 'Start on')`
   await run(`${startOn}.setAttribute('data-look', 'start-on')`)
   await t.mouse(`.psb-row-menu [data-look="start-on"]`)

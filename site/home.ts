@@ -1,165 +1,113 @@
-// The home page: what Superego is, one configured workbench (a Lead) with marker rings on the parts that
-// were asked for, what's built in, and what an extension can add. The screenshot is `app/test/look.sh <dir> lead`'s
-// lead-wide frame, 1440×900 (site/shots.sh); rings are in that frame's points.
+// The home page: a short letter saying what Superego is and who it's for, the window under it, then one piece of work
+// followed from asking to merging, each step with the screenshot that shows it, then what else comes with it and the
+// extension API it's built on. The pictures are look.sh scenes in the showcase project (site/shots.sh), light and dark,
+// in site/shots/; `shots` here names them with their sizes.
 
-/** A part of the screenshot, ringed and numbered, and what was asked for to get it. */
-type Callout = { ring: [cx: number, cy: number, rx: number, ry: number]; asked: string }
+type Shot = { name: string; width: number; height: number; alt: string }
 
-const callouts: Callout[] = [
+const shots = {
+  projects: { name: 'projects', width: 1920, height: 1200, alt: "The Superego window: the sidebar with each project and what it's doing, a project's conversation asking two questions, and its board of the work beside it" },
+  draft: { name: 'draft', width: 1920, height: 1200, alt: "A project's conversation before its first message, with three suggested ways to start under the message box" },
+  lead: { name: 'lead', width: 1920, height: 1200, alt: "A project's conversation with its lanes' reports, its lanes under it in the sidebar, and its board beside it" },
+  board: { name: 'board', width: 760, height: 1400, alt: 'The board: what landed above the Now line, lanes branching off below it, one asking a question with its options, two on other machines, one ready to land' },
+  question: { name: 'question', width: 1920, height: 1327, alt: "A decision at the end of a project's conversation, with three options, answered there and on the board at once" },
+  phone: { name: 'phone', width: 1206, height: 2622, alt: 'The sidebar on a phone' },
+  browser: { name: 'browser', width: 1920, height: 1179, alt: 'The agent working through a page in the browser pane: each step a thumbnail, and a question when the page needs you to sign in' },
+} satisfies Record<string, Shot>
+
+/** One piece of work, start to finish: each step's title, what it says, and its picture (`side`: beside the words). */
+type Step = { title: string; body: string; shot?: Shot; side?: boolean; extra?: Shot }
+
+const steps: Step[] = [
   {
-    ring: [168, 240, 118, 78],
-    asked: '…hands each part of the work to a thread of its own, four at most at a time, and tells me as each one finishes.',
+    title: 'Open a project',
+    body: `<p>A project is a repository, on this Mac or on any machine you reach over ssh. Click it to open its <b>conversation</b>, where you talk to one agent about the whole project. That agent doesn't write the code itself. It plans, starts other agents to do the work, and keeps track of them.</p>
+<p>Before your first message, it suggests where to start, from what's unfinished in the repository.</p>`,
+    shot: shots.draft,
   },
   {
-    ring: [1172, 305, 252, 82],
-    asked: '…puts decisions on a board for me to answer when I get to them, instead of stopping to ask.',
+    title: 'Say what you want',
+    body: `<p>“Let's get Hamster Farm out: a seed shop, breeding, and publish it on itch.io.” Hamster Farm splits that into <b>lanes</b>: one agent per piece, each in its own git worktree on its own branch, a few at a time. Each lane reports back when it finishes, fails or has a question.</p>`,
+    shot: shots.lead,
   },
   {
-    ring: [603, 655, 322, 102],
-    asked: "…asks me in the thread only when it can't go on without an answer.",
+    title: 'Keep an eye on the board',
+    body: `<p>Beside the conversation is its <b>board</b>: the plan drawn as a git graph. What has merged sits above <b>Now</b>. Lanes at work branch off below it, each saying what it's doing right now: testing, pushing, deploying.</p>
+<p>Lanes can run on your other machines too (“start it on workbox”). They show up here the same way, with that machine's name.</p>`,
+    shot: shots.board,
+    side: true,
   },
   {
-    ring: [1172, 632, 252, 138],
-    asked: "…shows a board beside the thread: the plan in waves, how each thread is doing, and what's waiting on me.",
+    title: 'Answer when it asks',
+    body: `<p>When the project or a lane needs a decision, the question waits on the board with its options, and in the conversation. Answer it in either place and it's gone from both. Or answer from your phone.</p>`,
+    shot: shots.question,
+    extra: shots.phone,
+  },
+  {
+    title: 'Look at it',
+    body: `<p>The agent opens the game in a browser beside the thread, clicks through it, and shows you each step. It asks before it goes to a site beyond your machine, and you can take the page back at any time.</p>
+<p>For anything visual, it can put its ideas on a canvas as pictures: you circle, draw on and pin notes to them, and send them back as one message.</p>`,
+    shot: shots.browser,
+  },
+  {
+    title: 'Merge when it’s good',
+    body: `<p>A lane that's done <b>lands</b>: its branch goes onto your main branch as a fast-forward, in your own checkout. It won't land one over uncommitted changes, and it doesn't push. Want to OK each one first? Tell it so, and it waits for you on the board. Or press Land yourself.</p>`,
   },
 ]
 
-const builtIn: [string, string][] = [
-  ['Threads that keep going', 'A daemon on each machine runs them, with the window closed too.'],
-  ['Every machine', 'Projects on any machine you reach over ssh, beside this Mac’s.'],
+const alsoIn: [string, string][] = [
+  ['Your models', 'Claude, GPT and others, with your own API keys or your ChatGPT subscription. Or your Claude Code.'],
+  ['Every machine', 'Projects on any machine you reach over ssh, in the same sidebar. A daemon on each keeps work going with the window closed.'],
   ['Phone and browser', 'The same window, over Tailscale or your own network.'],
-  ['Any model', 'Claude, GPT and the rest, with an API key or your ChatGPT subscription.'],
-  ['Worktrees', 'A thread can work in a git worktree of its own.'],
+  ['Servers and tests', 'Dev servers and test runs the agent starts. It hears when one finishes or fails.'],
+  ['Schedules', '“Check CI every 30 minutes”, “remind me at 9”.'],
+  ['Pull requests', 'Their checks and reviews beside the thread. The agent hears when a check fails.'],
+  ['Changes, files, terminal', 'The diff, an editor and a shell, beside the thread.'],
+  ['Questions and forms', 'The agent asks with options, and shows tables and small dashboards of its own.'],
   ['MCP servers', 'Linear, GitHub, Sentry and the like, signed in to once per machine.'],
+  ['The Superego agent', 'At the foot of the sidebar. Ask it how the app works, or to change a setting. Other work it hands to a new thread.'],
 ]
 
-/** What a profile is made of. */
-const profileHas = [
-  'A prompt: who the agent is and how it works',
-  'A model, and how hard it thinks',
-  'The extensions it uses, and the built-ins it goes without',
-  'Its MCP servers',
-  'Another profile to start from',
-]
-
-/** What an extension can add. */
-const extensionHas = [
-  'Tools for the agent, and lines in its prompt',
-  'Panes beside the thread',
-  'Ways for the agent to ask and show: questions, forms, cards',
-  'What happens as a thread starts, finishes or is archived',
-  'Threads that start and look after other threads',
-  'Marks in the sidebar, commands, shortcuts, settings',
-]
-
-/** Where profiles live, and so who has them. */
-const profileHome: [string, string][] = [
-  ['Yours', 'In <code>~/.superego/profiles</code>, for every project on that machine.'],
-  ['Your team’s', 'In a project’s <code>.superego/profiles</code>, in the repo: everyone who clones it gets it, once they allow it.'],
-  ['Someone else’s', 'Installed from a git repo, like mine above.'],
-]
-
-/**
- * A ring drawn with a marker: one confident stroke going round once and a bit more, the second pass drifting off the
- * first, thin where the pen lands and lifts and full in between. Drawn as a filled outline so the width can vary.
- * Seeded, so every build draws the same rings.
- */
-function ring([cx, cy, rx, ry]: Callout['ring'], seed: number): string {
-  let state = seed * 9301 + 49297
-  const random = () => ((state = (state * 16807) % 2147483647) / 2147483647)
-  const turns = 1.25 + random() * 0.35
-  const start = Math.PI * (0.7 + random() * 0.5)
-  const tilt = (random() - 0.5) * 0.08
-  const drift = 0.04 + random() * 0.04 // how far the second pass wanders from the first
-  const shift = [(random() - 0.5) * 0.06 * rx, (random() - 0.5) * 0.12 * ry]
-  const phase = random() * Math.PI * 2
-  const steps = 180
-  const centre: [number, number][] = []
-  for (let i = 0; i <= steps; i++) {
-    const p = i / steps
-    const t = start + p * turns * Math.PI * 2
-    const k = 1 + 0.03 * Math.sin(2 * t + phase) + drift * p
-    const x = rx * k * Math.cos(t)
-    const y = ry * k * Math.sin(t)
-    centre.push([
-      cx + shift[0]! * p + x * Math.cos(tilt) - y * Math.sin(tilt),
-      cy + shift[1]! * p + x * Math.sin(tilt) + y * Math.cos(tilt),
-    ])
-  }
-  // Each point pushed out to either side by half the pen's width there, along the curve's normal.
-  const width = (p: number) => 1 + 3.6 * Math.pow(Math.sin(Math.PI * p), 0.5)
-  const left: string[] = []
-  const right: string[] = []
-  centre.forEach(([x, y], i) => {
-    const [ax, ay] = centre[Math.max(0, i - 1)]!
-    const [bx, by] = centre[Math.min(steps, i + 1)]!
-    const length = Math.hypot(bx - ax, by - ay) || 1
-    const [nx, ny] = [-(by - ay) / length, (bx - ax) / length]
-    const half = width(i / steps) / 2
-    left.push(`${(x + nx * half).toFixed(1)} ${(y + ny * half).toFixed(1)}`)
-    right.push(`${(x - nx * half).toFixed(1)} ${(y - ny * half).toFixed(1)}`)
-  })
-  return `M${left.join(' L')} L${right.reverse().join(' L')}Z`
+/** A screenshot in both themes, the dark one when the page is dark. */
+function picture(o: { base: string }, shot: Shot, className = 'shot') {
+  const src = (theme: string) => `${o.base}shots/${shot.name}-${theme}.webp`
+  return `<figure class="${className}"><picture><source media="(prefers-color-scheme: dark)" srcset="${src('dark')}"><img src="${src('light')}" alt="${shot.alt}" width="${shot.width}" height="${shot.height}" loading="lazy"></picture></figure>`
 }
 
 export function homeBody(o: { base: string; download: string; repo: string }) {
-  const W = 1440
-  const H = 900
-  const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(2)}%`
-  const rings = callouts.map((c, i) => `<path d="${ring(c.ring, i + 1)}"/>`).join('')
-  const numbers = callouts
-    .map((c, i) => {
-      const [cx, cy, rx, ry] = c.ring
-      return `<span class="mark" style="left:${pc(cx - rx * 0.92, W)};top:${pc(cy - ry * 0.92, H)}" aria-hidden="true">${i + 1}</span>`
-    })
-    .join('')
+  const step = (s: Step, i: number) => `<section class="step${s.side ? ' side' : ''}">
+<div class="words">
+<h2><span class="n">${i + 1}</span>${s.title}</h2>
+${s.body}
+</div>
+${!s.shot ? '' : s.extra ? `<div class="pair">${picture(o, s.shot)}${picture(o, s.extra, 'shot phone')}</div>` : picture(o, s.shot, s.side ? 'shot tall' : 'shot')}
+</section>`
   return `<main class="home">
+<div class="letter">
 <h1>Superego</h1>
-<p class="tagline">An agent workbench you make your own.</p>
-<p class="sub">A small shell for running agents: threads, panes beside them, and machines to run them on. The rest is profiles and extensions, which you get by asking an agent for them.</p>
-<p class="links"><a class="button" href="${o.download}">Download</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
-<p class="byline">An experimental project by <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></p>
+<p class="deck">A macOS app for working with coding agents, so you don’t have to invent how to work with coding agents.</p>
+<p>Instead of juggling a dozen terminals, stray git worktrees, a browser and whatever shell scripts you wrote last Tuesday: open a project, say what you want, and let it split the work across agents running side by side.</p>
+<p>Stay zoomed out on the overview (or your phone) while it’s going well. Drop into the diff, the built-in browser or a screenshot you can draw on when the details matter. Merge when it’s good.</p>
+<p class="links"><a class="button" href="${o.download}">Download for macOS</a><a href="${o.base}docs/">Docs</a><a href="${o.repo}">GitHub</a></p>
+<p class="byline">Claude, GPT, any model · Your other machines over ssh · By <a href="https://github.com/mikker"><img src="${o.base}mikker.png" alt="" width="20" height="20">mikker</a> at <a href="https://githubnext.com"><img src="${o.base}githubnext.png" alt="" width="20" height="20">GitHub Next</a></p>
+</div>
 
-<figure class="shot">
-<picture><source media="(prefers-color-scheme: dark)" srcset="${o.base}screenshot-dark.webp"><img src="${o.base}screenshot-light.webp" alt="The Superego window: a project's conversation with its lanes in the sidebar, a question in the thread, and a board of the work beside it" width="2880" height="1800"></picture>
-<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${rings}</svg>
-${numbers}
-</figure>
-<p class="asked-intro">I wanted a <em>lead</em> for my projects, so I asked it “Make a new extension that…”</p>
-<ol class="asked">
-${callouts.map((c) => `<li>${c.asked}</li>`).join('\n')}
-</ol>
-<p class="take">It ships with Superego as Lead: pick it in New thread, or ask for your own.</p>
+${picture(o, shots.projects, 'shot hero')}
 
-<section>
-<h2>Built in</h2>
+<h2 class="day">A piece of work, from asking to merging</h2>
+${steps.map(step).join('\n')}
+
+<section class="also">
+<h2>Also in the box</h2>
 <dl class="grid">
-${builtIn.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('\n')}
+${alsoIn.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('\n')}
 </dl>
 </section>
 
-<section>
-<h2>Profiles and extensions</h2>
-<div class="columns">
-<div>
-<h3>A profile is an agent</h3>
-<ul class="adds">
-${profileHas.map((a) => `<li>${a}</li>`).join('\n')}
-</ul>
-<p><a href="${o.base}docs/profiles/">Profiles</a></p>
-</div>
-<div>
-<h3>An extension is what it can do</h3>
-<ul class="adds">
-${extensionHas.map((a) => `<li>${a}</li>`).join('\n')}
-</ul>
-<p>Worktrees, the terminal and the Superego agent are extensions too. <a href="${o.base}docs/extensions/">Extensions</a></p>
-</div>
-</div>
-<p class="where-intro">Share one with your team, or build your own dream house.</p>
-<dl class="grid">
-${profileHome.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('\n')}
-</dl>
+<section class="yours">
+<h2>Built on its own extension API</h2>
+<p>A project's conversation and its board, the browser, the canvas and the Superego agent are built on the same extension API yours would be. Change how one works, or ask an agent to make you a new one. Keep it to yourself, or commit it to the repository so your team gets it too.</p>
+<p><a href="${o.base}docs/profiles/">Profiles</a> · <a href="${o.base}docs/extensions/">Extensions</a></p>
 </section>
 </main>`
 }

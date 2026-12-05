@@ -189,7 +189,7 @@ ${DEV ? `<script>new EventSource('/__reload').onmessage = () => location.reload(
 }
 
 const DESCRIPTION =
-  'An agent workbench you make your own: a small shell for running agents, on this Mac or over ssh, with panes beside them. The rest is profiles and extensions.'
+  "A macOS app for working with coding agents: tell a project what you want, and it splits the work across agents in their own git worktrees, asks when it needs you, and merges what's done."
 
 function home() {
   return layout({ title: 'Superego', body: homeBody({ base: BASE, download: DOWNLOAD, repo: REPO }) })
@@ -288,8 +288,8 @@ export function build() {
   rmSync(OUT, { recursive: true, force: true })
   mkdirSync(OUT, { recursive: true })
   writeFileSync(join(OUT, 'style.css'), `${appTokens()}\n${readFileSync(join(SITE, 'style.css'), 'utf8')}`)
-  // The window, from `app/test/look.sh <dir> lead` (site/shots.sh makes them).
-  for (const shot of ['screenshot-light.webp', 'screenshot-dark.webp']) cpSync(join(SITE, shot), join(OUT, shot))
+  // The home page's screenshots, from app/test/look.sh's scenes (site/shots.sh makes them).
+  cpSync(join(SITE, 'shots'), join(OUT, 'shots'), { recursive: true })
   // The byline's avatars, from avatars.githubusercontent.com.
   for (const avatar of ['mikker.png', 'githubnext.png']) cpSync(join(SITE, avatar), join(OUT, avatar))
   // The link preview: the README's header scene at 1200×630 (site/shots.sh).

@@ -1,6 +1,6 @@
 // The projects-sidebar scene's script (test/projects-sidebar.mjs, run by `test/look.sh <dir> projects-sidebar`): the
 // lead scene's turns, for Hamster Farm's lead at work, and the other projects' leads: Superego's three lanes at work (a long
-// `sleep` each), Garden planner's lead asking, brnbw.com's having answered. Each turn names its thread by text from its
+// `sleep` each), Garden planner's lead asking, githubnext.com's having answered. Each turn names its thread by text from its
 // first message (replay.ts's `thread`). `node projects-sidebar.mjs <turns.jsonl>` writes the replay file.
 import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -18,7 +18,7 @@ export const LANES = [
   ['Icon picker', 'Give New project an icon picker: emoji and Phosphor names.'],
 ]
 export const GARDEN = 'Plan the photo journal for the garden planner.'
-export const BRNBW = 'Write the Tuna case study for the spring refresh.'
+export const NEXT = 'Refresh the projects page with this year’s prototypes.'
 /** A thread outside any project, answered and not yet read: the foot's unread. */
 export const FRIDAY = 'Draft the Friday update from this week’s merges.'
 
@@ -32,7 +32,7 @@ export const turns = [
       options: [{ label: 'iCloud Drive', description: 'On every device' }, { label: 'Its own folder', description: 'Simpler to back up' }],
     }),
   ]),
-  turn(BRNBW, [text('The Tuna case study is ready to look at on localhost:4321. Nothing waits on you.')]),
+  turn(NEXT, [text('The projects page has this year’s prototypes, ready to look at on localhost:3000. Nothing waits on you.')]),
   turn(FRIDAY, [text('Drafted: three merges this week, the Projects sidebar the headline. It’s in friday.md.')]),
 ]
 

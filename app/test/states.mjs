@@ -81,11 +81,11 @@ await openApp({ name: 'states', timeout: 240_000 }, async (t) => {
   await t.resize(1200, 760)
   const home = process.env.SUPEREGO_HOME
   const superego = join(home, 'superego')
-  const tuna = join(home, 'tuna')
+  const notebook = join(home, 'notebook')
   const scratch = join(home, 'scratch')
-  for (const dir of [superego, tuna, scratch]) mkdirSync(dir, { recursive: true })
+  for (const dir of [superego, notebook, scratch]) mkdirSync(dir, { recursive: true })
   const make = (path, name, icon) => t.call('action.run', { id: 'project.create', params: { path, name, icon } })
-  const projects = { superego: await make(superego, 'Superego', '🪐'), tuna: await make(tuna, 'Tuna', '🐟') }
+  const projects = { superego: await make(superego, 'Superego', '🪐'), notebook: await make(notebook, 'Notebook', '📔') }
   const ids = {}
   const start = async (cwd, title, parent) => {
     ids[title] = (await t.call('thread.start', { cwd, title, noProfile: true, ...(parent ? { parent: ids[parent] } : {}) })).id
@@ -95,8 +95,8 @@ await openApp({ name: 'states', timeout: 240_000 }, async (t) => {
     [superego, '@ mentions in the composer'], [superego, 'Lead'],
     [superego, 'Pinned threads stay in their projects', 'Lead'], [superego, 'Release notes for 0.9', 'Lead'],
     [superego, 'Threads list: collapse projects', 'Lead'], [superego, 'Design: one language for thread states', 'Lead'],
-    [tuna, 'Sentry overview'], [tuna, 'Design: the staff board as an overview'], [tuna, 'Staff board'],
-    [tuna, 'Picker keys', 'Staff board'], [tuna, 'Lint pass', 'Staff board'],
+    [notebook, 'Sentry overview'], [notebook, 'Design: the staff board as an overview'], [notebook, 'Staff board'],
+    [notebook, 'Picker keys', 'Staff board'], [notebook, 'Lint pass', 'Staff board'],
     [scratch, 'What is listening on 5173?'], [scratch, 'Convert the HEIC photos'],
   ]) await start(cwd, title, parent)
   // Lead is Superego's conversation: its row's, its offshoots its lanes.
@@ -136,8 +136,8 @@ await openApp({ name: 'states', timeout: 240_000 }, async (t) => {
   const word = (id) => `document.querySelector('.psb-row[data-project="${id}"] .psb-row__line')?.textContent`
 
   await select('Design: one language for thread states')
-  // The rows' words: Superego's lanes asking (Release notes), Tuna's question unread, workbox's offline.
-  await until(`${word(projects.superego.id)}?.endsWith('needs you') && ${word(projects.tuna.id)}?.includes('needs you') && ${word('tremolo')}?.includes('offline')`, "the rows' words")
+  // The rows' words: Superego's lanes asking (Release notes), Notebook's question unread, workbox's offline.
+  await until(`${word(projects.superego.id)}?.endsWith('needs you') && ${word(projects.notebook.id)}?.includes('needs you') && ${word('tremolo')}?.includes('offline')`, "the rows' words")
   await both('states-window')
   await both('states-sidebar', `document.querySelector('.app__sidebar')`)
   for (const [file, title] of [['working', 'Fix flaky sync test'], ['question', 'Design: the staff board as an overview'], ['failed', 'Smoke split by area']]) {

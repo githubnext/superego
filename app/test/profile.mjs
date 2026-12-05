@@ -204,7 +204,7 @@ await openApp({ name: 'profile', timeout: (MINUTES + 45) * 60_000, shots: OUT, m
     await run(`${row(title)}.click()`)
     await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)}`, `${title} shown`)
   }
-  const elsewhere = [join(process.env.SUPEREGO_HOME, 'tuna'), join(process.env.SUPEREGO_HOME, 'notes-app')]
+  const elsewhere = [join(process.env.SUPEREGO_HOME, 'dinky'), join(process.env.SUPEREGO_HOME, 'notes-app')]
   for (const dir of elsewhere) mkdirSync(dir, { recursive: true })
 
   // Their turns in the order they're scripted (test/profile/turns.mjs).

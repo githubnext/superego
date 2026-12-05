@@ -12,7 +12,7 @@ const checkout = (name) => {
   const path = join(home, 'dev', name)
   mkdirSync(path, { recursive: true })
   execFileSync('git', ['init', '-q', path])
-  execFileSync('git', ['-C', path, 'remote', 'add', 'origin', 'git@github.com:brnbw/hamster-farm.git'])
+  execFileSync('git', ['-C', path, 'remote', 'add', 'origin', 'git@github.com:acme/hamster-farm.git'])
   return path
 }
 
