@@ -585,7 +585,7 @@ function setup(superego: DaemonApi, generator: Generator) {
       }),
     ],
     sections: [section('canvas', () => [
-      'The canvas sits beside the thread (pane kind "canvas"): the brief, then rounds of frames, each a picture: a live page captured, or an image made from a prompt. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
+      'The canvas sits beside the thread (pane kind "canvas"); name it to the user as a link, [the canvas](pane:canvas), which opens it. It holds the brief, then rounds of frames, each a picture: a live page captured, or an image made from a prompt. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
       'When you explore visual directions on a running page (a dev server), put each round on it with canvas_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. A card shows on the canvas as a short note, cut after a dozen lines or so: put your read and questions first, the detail after. To make or change images, use canvas_generate, from frames on the canvas where it builds on them. Answer sent marks in a new round, and canvas_resolve each mark.',
     ].join(' '))],
   }))

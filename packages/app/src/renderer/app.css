@@ -1533,6 +1533,13 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .md__tool.is-failed { color: var(--superego-status-error); }
 @media (hover: none) { .md__tool { opacity: 1; } }
 .md a.md__file--code:hover { text-decoration: none; }
+/* A pane a message names (the board, the canvas): its kind's icon, then the words, in the link colour; it opens beside. */
+.md a.md__pane-ref { display: inline-flex; align-items: baseline; gap: .25em; color: var(--superego-link); text-decoration: none; cursor: pointer; }
+/* No baseline of its own: its bottom on the text's, cap height tall, as the web link's pane button. */
+.md__pane-ref svg { flex: none; align-self: center; height: .95em; width: auto; }
+.md a.md__pane-ref:hover .md__pane-ref__text { text-decoration: underline; text-underline-offset: 2px; }
+.md a.md__pane-ref.md__file--missing { cursor: default; }
+.md a.md__pane-ref.md__file--missing .md__pane-ref__text { text-decoration: line-through; }
 .md a.md__file--code:hover code { text-decoration: underline; text-underline-offset: 2px; }
 
 

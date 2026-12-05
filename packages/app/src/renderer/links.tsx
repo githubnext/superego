@@ -1,7 +1,8 @@
 // Links in Markdown, claimed by handlers (`superego.link`): what a link of a kind looks like and what following it does.
 // The core claims the files a thread names (`[[wikilinks]]`, relative links, code that reads as a path) and web pages,
 // as defaults: a thread's profile is asked first, then the extensions, so either can claim these its own way (the
-// obsidian profile's notes). The threads extension claims threads (`thread:<id>`). Messages, a file's rendered text and
+// obsidian profile's notes). The core claims panes too (`pane:<kind>`: the board, the canvas, Changes), each opened
+// beside the thread, or brought forward. The threads extension claims threads (`thread:<id>`). Messages, a file's rendered text and
 // the editor's live preview all follow links through the same handlers (`linkHandler`, `follow`).
 // They stay the core's, not the files' or browser extensions': both are optional, and a link to a file or a page
 // must work in a thread that goes without them (a file opens in the core's editor, a page in the browser).
@@ -13,8 +14,8 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client, has } from './client.ts'
 import { knownFile } from './known-files.ts'
 import type { LinkAttributes, LinkHandler, LinkProps, LinkWhere, UiApi } from './extension-api.ts'
-import { scopeOfEntry, useRegistry, whose } from './registry.tsx'
-import { fileKind, folderKind, urlKind } from './lookups.ts'
+import { scopeOfEntry, useRegistry, whose, type Registry, type Where } from './registry.tsx'
+import { fileKind, folderKind, paneKind, urlKind } from './lookups.ts'
 import { Contained } from './contained.tsx'
 import { looksLikePath, resolve } from './markdown-html.ts'
 import { shortPath } from './short-path.ts'
@@ -96,8 +97,31 @@ export function useLinkPlace(machine: MachineEntry, thread: ThreadInfo, { near, 
     void registry.router.dispatch('pane.open', { thread: thread.id, kind, ...(host ? { title: host } : {}), params: { url } }, { machine, source })
       .catch((error) => console.error(error))
   }, [])
+  const openPane = useCallback(async (kind: string): Promise<string | undefined> => {
+    const { machineId: machine, thread, source, registry } = latest.current
+    const found = paneToOpen(registry, kind, { machine, thread })
+    if ('problem' in found) return found.problem
+    // The same pane, where it's open already (`pane.open` finds it); the window moves its focus into it either way.
+    try { await registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine, source }) } catch (error) { return (error as Error).message }
+    return undefined
+  }, [])
   const linkThread = useMemo(() => thread, [thread.id, thread.profile?.dir, String(thread.without)])
-  return useMemo(() => ({ machine: machineId, thread: linkThread, openFile, ...(locates ? { file } : {}), ...(web ? { openUrl } : {}) }), [machineId, linkThread, locates, web])
+  return useMemo(() => ({ machine: machineId, thread: linkThread, openFile, openPane, ...(locates ? { file } : {}), ...(web ? { openUrl } : {}) }), [machineId, linkThread, locates, web])
+}
+
+const PANE = 'pane:'
+/** The pane kind a `pane:<kind>` link names. */
+const paneOf = (href: string) => href.slice(PANE.length)
+
+/**
+ * The pane kind a `pane:<kind>` link opens for `where`: one the thread has (its profile's, or an extension's it goes
+ * with) that shows something by itself, without params (`menu`, as the pane menu offers it). Else why not.
+ */
+export function paneToOpen(registry: Registry, kind: string, where: Where): { pane: Registry['panes'][number] } | { problem: string } {
+  const pane = kind ? paneKind(registry, kind, where) : undefined
+  if (!pane) return { problem: `no ${kind || 'such'} pane here` }
+  if (!pane.menu) return { problem: 'this pane opens only on something to show' }
+  return { pane }
 }
 
 /** By thread: one window draws one transcript (Shell's ThreadView), so a thread's links are one view's. */
@@ -154,6 +178,38 @@ export function registerLinks(core: UiApi) {
     },
     target: shortUrl,
   })
+  core.link({
+    scheme: 'pane',
+    // Claimed wherever panes open, a kind not here too: drawn struck through, saying so, not dropped.
+    match: (href, kind, where) => kind === 'link' && Boolean(where.openPane) && href.toLowerCase().startsWith(PANE),
+    render: PaneLink,
+    // Beside the thread, ⌘ or not: there's nowhere else for a pane.
+    open: (href, { openPane }) => openPane!(paneOf(href)),
+    target: (href) => `${paneOf(href)} pane`,
+  })
+}
+
+/**
+ * A pane a message names (`[the board](pane:lead-board)`): its words after its kind's icon (a pane's, where it has
+ * none), in the link colour, opening it beside the thread. A kind the thread hasn't, or one that needs params, is
+ * struck through, saying why.
+ */
+function PaneLink({ href, children, where, open, attributes }: LinkProps) {
+  const registry = useRegistry()
+  const [problem, setProblem] = useState<string>()
+  const kind = paneOf(href)
+  const at = where.machine && where.thread ? { machine: where.machine, thread: where.thread } : undefined
+  const found = at ? paneToOpen(registry, kind, at) : { problem: 'not in a thread' }
+  const why = 'problem' in found ? found.problem : problem
+  const Icon = 'pane' in found ? found.pane.icon ?? SquareSplitHorizontalIcon : undefined
+  const named = at && paneKind(registry, kind, at)?.title
+  const title = typeof named === 'string' ? named : kind
+  return (
+    <a {...attributes} href="#" className={['md__pane-ref', attributes?.className, why && 'md__file--missing'].filter(Boolean).join(' ')} title={why ? `${title}: ${why}` : title}
+      onClick={(e) => { e.preventDefault(); if ('pane' in found) void open(false).then(setProblem) }}>
+      {Icon && <Icon aria-hidden />}<span className="md__pane-ref__text">{children}</span>
+    </a>
+  )
 }
 
 /** A file or folder a message names. One that can't be opened says why, and looks it. */

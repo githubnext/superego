@@ -163,7 +163,7 @@ export const turns = [
     }),
     call('pane_open', { kind: 'lead-board' }),
   ]),
-  turn(lead, [text('All three are running. The board has the plan, and one question for you when you have a moment: where the game lives.')]),
+  turn(lead, [text('All three are running. [The board](pane:lead-board) has the plan, and one question for you when you have a moment: where the game lives.')]),
   // Publishing's report, alone: landed and archived without a word (its report and proof stay on the board), a line
   // in the thread.
   turn(lead, [call('lane_land', { thread: `{{thread:${publish.title}}}` })]),

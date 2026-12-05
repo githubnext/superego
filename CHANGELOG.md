@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Agents link the panes they mention (the board, the canvas, Changes): click one to open it beside the thread.
+
 ## 0.9.0
 
 - **Upgrade:** Ego is now the Superego agent. `superego do ego.ask` and `ego.clear` are `superego-agent.ask` and `superego-agent.clear`, and a profile that leaves out `ego` should say `superego-agent`. Your conversation with it is kept.

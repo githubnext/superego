@@ -26,6 +26,7 @@ machine    this computer, or one reached over ssh
   ([thread tools](../packages/cli/skill/thread-tools.md)). A child is nested under its parent and reports back when it
   finishes, fails or waits on a question.
 - **Thread links.** `[title](thread:<id>)` in a message links to a thread; `⌘`-click opens it beside.
+- **Pane links.** `[the board](pane:lead-board)` in a message opens that pane beside the thread, or brings it forward.
 
 ## Projects
 

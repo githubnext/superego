@@ -330,7 +330,9 @@ claims it:
    and `thread:<machine>/<id>` by machine name or id);
 3. **the core's**: files a thread names (relative links, inline code that reads as a path, `wikilink:`) open in the
    pane kind that takes the file; web pages (`http:`, `https:`, `mailto:`) open in the browser, or beside in a pane
-   with `urls: true` (Browser).
+   with `urls: true` (Browser); panes (`pane:<kind>`, a kind with `menu: true`: `[the board](pane:lead-board)`) open
+   beside the thread, or come forward where they're open (`openPane`, API ^5.76). Agents are told to link the panes
+   they mention; an extension's prompt section can name its own (`[the canvas](pane:canvas)`).
 
 Unclaimed links open in the browser; in HTML, an unclaimed scheme's links are dropped. To open links your own way,
 claim them: nothing else to switch off.
@@ -340,7 +342,7 @@ claim them: nothing else to switch off.
 | | |
 |---|---|
 | `match` | a scheme (`'ticket:'`), a pattern (`/^https:\/\/linear\.app\//`), or `(href, kind, where) => boolean`, which also sees inline code (`kind: 'code'`, its text as `href`) |
-| `open(href, { machine, thread, beside, kind, openFile, openUrl })` | follow one: a click (⌘: `beside`) or from ⌃O. Return (or resolve to) a string to say why it couldn't: the link is struck through with it |
+| `open(href, { machine, thread, beside, kind, openFile, openUrl, openPane })` | follow one: a click (⌘: `beside`) or from ⌃O. Return (or resolve to) a string to say why it couldn't: the link is struck through with it |
 | `render` | gets `{ href, children, code, title, where, open(beside) }`; default: a link that follows it |
 | `target(href)` | where it goes, in ⌃O's list |
 | `scheme` | the scheme a pattern or test claims (`'ticket'`), so HTML files keep its links |

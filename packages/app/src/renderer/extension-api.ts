@@ -271,6 +271,11 @@ export type LinkWhere = {
   file?(name: string): { path: string; folder?: boolean; line?: number } | null | undefined
   /** Open a web page in a pane beside the thread; there only where some pane kind shows web pages. */
   openUrl?(url: string): void
+  /**
+   * (API ^5.76) Open a pane of `kind` beside the thread, one that shows something without params (`PaneKind.menu`), or bring it
+   * forward where it's open; resolves to why it couldn't (no such kind here, or one that needs params).
+   */
+  openPane?(kind: string): Promise<string | undefined>
 }
 
 /** A link's attributes besides where it goes, what it says and its title. */

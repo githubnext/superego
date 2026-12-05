@@ -14,6 +14,9 @@ const MARKDOWN_PROMPT = [
   'Fenced code blocks are syntax-highlighted by their language tag (```ts, ```bash, ```diff, …), so always tag the language.',
 ].join('\n')
 
+/** How the agent names a pane in a message, for the window to draw it as one to open (links.tsx's `pane:` links). */
+export const PANE_LINKS = 'When you mention one of these that takes no params to the user, link it as `[its name](pane:<kind>)` (`[Changes](pane:diff)`): a click opens it beside the thread, or brings it forward.'
+
 /** What a thread's transcript says of the images left out of what its model was sent (see model-images.ts). */
 export function omittedNote(omitted: readonly OmittedImage[]) {
   const asked = omitted.some((image) => image.refused) ? `Asked it again without ${omitted.length === 1 ? 'it' : 'them'}.` : ''
@@ -88,7 +91,10 @@ export function coreExtensions({ agentsDir, where, panesOf, leftOut, loadable, o
     })],
     sections: [section('panes', ({ conversationId }) => {
       const kinds = panesOf(String(conversationId))
-      return `Panes you can open beside this conversation with pane_open, by kind:\n${kinds.map(({ kind, about }) => `- "${kind}": ${about}`).join('\n')}`
+      return [
+        `Panes you can open beside this conversation with pane_open, by kind:\n${kinds.map(({ kind, about }) => `- "${kind}": ${about}`).join('\n')}`,
+        PANE_LINKS,
+      ].join('\n')
     })],
   })
   return [
