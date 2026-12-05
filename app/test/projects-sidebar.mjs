@@ -16,6 +16,8 @@
 // title bar names its lead, on this computer), `thread-menu` (a thread's right-click: Pin), `menu` (dinky's right-click, New lead on ▸ open: this computer
 // with its lead, workbox with a folder), `keyboard` (⌃T: the keyboard a row down from the selected one,
 // its first lane), `lead-folded` (workbox's lead's lanes folded by its caret), `folded` (Hamster Farm and Superego folded to their rows, Superego's lead shown kept in sight),
+// `inactive-open` (scrolled to the projects' end: Field notes, not started, under Inactive) and `inactive-folded` (Inactive
+// folded by its heading, Field notes out of sight),
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
 // `phone-end` (on a phone, paired by Web access, workbox there too: the drawer, Superego's lead open, its leads' lanes under them, then scrolled to its end;
@@ -271,6 +273,25 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   }
   for (const id of [projects.farm.id, projects.superego.id]) await run(`document.querySelector('.psb [data-project="${id}"] .psb-caret').click()`)
   await until(`document.querySelectorAll('.psb-project .psb-row.is-folded').length === 0`, 'unfolded')
+  // Inactive, at the projects' end: Field notes (not started) under its heading, then folded by it, out of sight, the
+  // heading saying how many.
+  const inactiveHead = `document.querySelector('.psb-inactive__head')`
+  const toEnd = () => run(`document.querySelector('.psb__body').scrollTop = 1e6`)
+  await toEnd()
+  await t.settled()
+  await t.shot('inactive-open', sidebar)
+  await run(`${inactiveHead}.click()`)
+  await until(`${inactiveHead}?.getAttribute('aria-expanded') === 'false' && !document.querySelector('.psb-inactive .psb-row')`, 'Inactive folded')
+  await run(`document.activeElement?.blur()`)
+  await toEnd()
+  await t.settled()
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`inactive-folded-${theme}`, sidebar)
+  }
+  await t.theme('light')
+  await run(`${inactiveHead}.click()`)
+  await until(`${inactiveHead}?.getAttribute('aria-expanded') === 'true'`, 'Inactive unfolded')
   // Garden planner pinned (yours, every window's): first, a pin after its name.
   const pinProjects = (ids) => run(`window.superego.call('app', 'app.settings.set', { key: 'projects.pins', value: ${JSON.stringify(ids)} })`)
   await pinProjects([projects.garden.id])

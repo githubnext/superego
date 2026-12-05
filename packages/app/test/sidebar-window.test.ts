@@ -231,6 +231,48 @@ it('steps through it as it shows them with ⌘⇧] and ⌘⇧[, shown or hidden'
   await ui!.until(() => shownSidebar() === LIST, 'the sidebar shown')
 })
 
+it('folds the inactive projects under an Inactive heading, kept across reloads, the one open in sight; none while focused or without any', async () => {
+  const head = () => $('.psb-inactive__head')
+  const twoIdle = [...PROJECTS, project('garden', 'Garden', 0)]
+  await mount(machine(twoIdle))
+  await ui!.until(() => names().length === 4, 'the projects')
+  // After the rest, under its heading: Inactive, how many, open.
+  expect(head()?.querySelector('.psb-inactive__name')?.textContent).toBe('Inactive')
+  expect(head()?.querySelector('.psb-inactive__count')?.textContent).toBe('2')
+  expect(head()?.getAttribute('aria-expanded')).toBe('true')
+  expect(head()?.classList.contains('superego-selectable')).toBe(false)
+  expect($$('.psb-inactive .psb-row').map((el) => el.dataset.project)).toEqual(['field', 'garden'])
+  // A click folds them away, kept for this window across reloads (with the folds); ⌘1–⌘9 and ↑ ↓ pass them by.
+  head()!.click()
+  await ui!.until(() => names().join() === 'Site,Tuna', 'Inactive folded')
+  expect(head()?.getAttribute('aria-expanded')).toBe('false')
+  expect(head()?.querySelector('.psb-inactive__count')?.textContent).toBe('2')
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('sidebar.folds'))!) ?? '[]')).toEqual(['inactive'])
+  expect(await ui!.press('mod+3')).toBeUndefined()
+  await ui!.select({ thread: 'tuna-lead' })
+  row('tuna')!.focus()
+  await ui!.key('down')
+  await ui!.until(() => document.activeElement === head(), 'down from Tuna: the heading, no project under it')
+  // The one whose empty conversation shows stays in sight, folded.
+  await ui!.dispatch('thread.draft', { machine: 'local', cwd: '/dev/field', title: 'Field notes', heading: 'Field notes', conversation: true, profile: 'lead' })
+  await ui!.until(() => names().join() === 'Site,Tuna,Field notes', 'Field notes in sight, its conversation shown')
+  // → unfolds, ← folds, on the heading.
+  head()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await ui!.until(() => names().length === 4, 'unfolded by →')
+  head()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await ui!.until(() => head()?.getAttribute('aria-expanded') === 'false', 'folded by ←')
+  // Focused on an inactive project: it alone, no heading.
+  await ui!.dispatch('project.focus', { project: 'garden' })
+  await ui!.until(() => names().join() === 'Garden', 'focused on Garden')
+  expect(head()).toBeNull()
+})
+
+it('has no Inactive heading without an inactive project', async () => {
+  await mount(machine(PROJECTS.filter((p) => p.id !== 'field')))
+  await ui!.until(() => names().length === 2, 'the projects')
+  expect($('.psb-inactive')).toBeNull()
+})
+
 it("marks the open project's unread threads", async () => {
   const threadList = listed().map((t) => t.id === 'Earlier 2' ? { ...t, status: { state: 'done' as const } } : t)
   await mount(machine(PROJECTS, threadList))

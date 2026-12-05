@@ -293,13 +293,34 @@ export function focusOn(rows: readonly ProjectRow[], pinned: readonly PinnedAt[]
 }
 
 /**
- * What folds, by project id (and `PINNED`, the Pinned section; `threadFold`, a thread with others under it): a folded
- * project shows its row (and its word) alone.
+ * What folds, by project id (and `PINNED`, the Pinned section; `INACTIVE`, the Inactive one; `threadFold`, a thread
+ * with others under it): a folded project shows its row (and its word) alone.
  */
 export type Folded = ReadonlySet<string>
 
 /** The Pinned section's fold, among the projects' ids. */
 export const PINNED = 'pinned'
+
+/** The Inactive section's fold, among the projects' ids. */
+export const INACTIVE = 'inactive'
+
+/** Whether a row is listed under Inactive: idle (no thread anywhere) and not pinned (the pinned stay on top). */
+export const inactive = (row: ProjectRow) => row.idle && !row.pinned
+
+/**
+ * The rows the sidebar shows: with Inactive folded, the inactive left out but the one open (`keep`, by id: its empty
+ * conversation shown), as a folded project keeps the thread shown in sight. Focused on a project, it shows anyway.
+ */
+export function shownRows(rows: readonly ProjectRow[], folded: Folded, keep?: string): ProjectRow[] {
+  if (!folded.has(INACTIVE)) return [...rows]
+  return rows.filter((row) => !inactive(row) || row.open || row.id === keep)
+}
+
+/** The project whose empty conversation is shown (`draft`, a conversation's: on a machine, in a folder of it), if any. */
+export function draftedRow(rows: readonly ProjectRow[], draft: { machine: string; cwd?: string | undefined; conversation?: boolean | undefined } | undefined): ProjectRow | undefined {
+  if (!draft?.conversation || !draft.cwd) return undefined
+  return rows.find((row) => row.machines.some((seat) => seat.id === draft.machine && seat.path === draft.cwd))
+}
 
 /** A pinned thread where it is: whether the window reaches its machine, and the project it's in (else its folder's name). */
 export type PinnedAt = At & { online: boolean; where: string }

@@ -28,7 +28,8 @@
 // machine's until its profile names it so. Before any project: what one is, New project, and the folders you've used,
 // each to make a project of. A row's right-click: Start on ▸ (or Open on ▸) a machine with a folder of it, Pin
 // project, Focus on project, Edit project, and Project settings… (its default profile, and what extensions declared). Projects with no
-// threads anywhere (as last heard) are idle: a group of their own after the rest, dimmed. Focus on project (its
+// threads anywhere (as last heard) are idle: after the rest under Inactive, dimmed, which folds them away (kept as
+// folds are; the one shown stays). Focus on project (its
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
@@ -55,7 +56,8 @@ import {
 import { conversationOn } from './conversation.ts'
 import { leadDraft, machineName, otherLeads } from './draft.ts'
 import {
-  ago, focusOn, foldable, homely, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold,
+  ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
+  shownRows, sidebarSteps, threadFold,
   under, usedFolders, wordOf, type At, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type Word,
 } from './model.ts'
@@ -116,10 +118,12 @@ function useOtherLeads() {
 
 /**
  * The model: `all`, every project's row; `rows` and `pinned`, what shows (focused on a project, its row and its pinned
- * threads: `focusOn`); `focus`, the project focused on, if it's listed; `steps`, what ⌘⇧[ and ⌘⇧] step through.
+ * threads: `focusOn`; Inactive folded, the inactive but the one open: `shownRows`); `inactive`, how many projects the
+ * Inactive section holds (none while focused); `focus`, the project focused on, if it's listed; `steps`, what ⌘⇧[ and
+ * ⌘⇧] step through.
  */
 export type SidebarModel = {
-  sources: Source[]; ready: boolean; all: ProjectRow[]; rows: ProjectRow[]; pinned: PinnedAt[]; outside: At[]; outsideUnder: Map<string, At[]>; folded: Folded; focus?: ProjectRow
+  sources: Source[]; ready: boolean; all: ProjectRow[]; rows: ProjectRow[]; inactive: number; pinned: PinnedAt[]; outside: At[]; outsideUnder: Map<string, At[]>; folded: Folded; focus?: ProjectRow
   steps: SidebarSteps
   /** While something narrows it: how many of the projects' threads it hides and shows. */
   narrowed: { hidden: number; shown: number }
@@ -133,7 +137,7 @@ const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 
 /** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
 let last: {
-  machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
+  machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; draft: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
   projectPins: unknown; focus: string | null; narrowing: Narrowing | undefined; model: SidebarModel
 } | undefined
 
@@ -167,7 +171,7 @@ export function useSidebarModel(): SidebarModel {
   const machines = useMachines()
   const projects = useAllProjects({ offline: true })
   const threads = useAllThreads()
-  const { selection } = useSelection()
+  const { selection, draft } = useSelection()
   const sort = sortStore.use()
   const recent: Recent = recentStore.use()
   const folds = foldStore.use()
@@ -178,21 +182,26 @@ export function useSidebarModel(): SidebarModel {
   const shownPins = showPinned === false || narrowing ? [] : threadPins
   const pins = shownPins.map((pin) => `${pin.machine}/${pin.thread}`).join(' ')
   const picked = selection ? `${selection.machine}/${selection.thread}` : ''
+  // A project's empty conversation shown: its row stays in sight under a folded Inactive.
+  const drafting = draft?.conversation ? `${draft.machine}\u0000${draft.cwd ?? ''}` : ''
   // The projects pinned (yours, every window's), first pinned first; and the one this window is focused on.
   const projectPins = useProjectPins()
   const focus = focusStore.use()
-  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
+  if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.draft === drafting && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
     && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing) return last.model
   const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({ machine, projects: projects[machine.id], threads: threads[machine.id] })), narrowing, selection)
   const { rows: all, outside, outsideUnder } = projectRows(sources, selection, sort, recent, projectPins)
   const folded: Folded = new Set(folds)
-  const { rows, pinned: pinnedAt } = focusOn(all, pinnedRows(sources, all, shownPins), focus)
+  const { rows: focusedRows, pinned: pinnedAt } = focusOn(all, pinnedRows(sources, all, shownPins), focus)
+  // Focused on a project, it shows whatever it is: no Inactive section.
+  const rows = focus ? focusedRows : shownRows(focusedRows, folded, draftedRow(focusedRows, draft)?.id)
   const focused = all.find((row) => row.id === focus)
   const model: SidebarModel = {
-    sources, ready: projects.local !== undefined, all, rows, pinned: pinnedAt, outside, outsideUnder, folded, ...(focused ? { focus: focused } : {}),
+    sources, ready: projects.local !== undefined, all, rows, inactive: focus ? 0 : focusedRows.filter(inactive).length,
+    pinned: pinnedAt, outside, outsideUnder, folded, ...(focused ? { focus: focused } : {}),
     steps: sidebarSteps(rows, selection, folded, pinnedAt), narrowed: { hidden, shown },
   }
-  last = { machines, projects, threads, selection: picked, sort, recent, folds, pins, projectPins, focus, narrowing, model }
+  last = { machines, projects, threads, selection: picked, draft: drafting, sort, recent, folds, pins, projectPins, focus, narrowing, model }
   return model
 }
 
@@ -236,12 +245,15 @@ export function useOpenProject() {
 /** The sidebar. `onCommands`: on a phone, ⌘ at the Settings row's end opens Commands (there's no ⌘K to press). */
 export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands?: () => void }) {
   const { sources, ready, all, rows, pinned, outside, outsideUnder, folded, focus } = model
+  // Inactive projects under a heading of their own that folds them (`INACTIVE`); none to hold, or focused, no heading.
+  const sectioned = model.inactive > 0
+  const top = sectioned ? rows.filter((row) => !inactive(row)) : rows
   const focusing = focusStore.use()
   // A fold of a project no longer listed (deleted), or a thread (archived), goes, once every machine has said what it has.
   const heard = ready && sources.every((s) => s.projects !== undefined && s.threads !== undefined)
   useEffect(() => {
     if (!heard) return
-    const listed = new Set([PINNED, ...all.flatMap((row) => [row.id, ...row.threads.map(threadFold)])])
+    const listed = new Set([PINNED, INACTIVE, ...all.flatMap((row) => [row.id, ...row.threads.map(threadFold)])])
     const gone = [...folded].filter((id) => !listed.has(id))
     if (gone.length) setFold(gone, false)
   }, [heard, all, folded])
@@ -266,15 +278,15 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       {ready && pinned.length > 0 && <Pinned pinned={pinned} rows={all} folded={folded.has(PINNED)} />}
       {!ready ? null : all.length === 0 ? <Empty sources={sources} /> : (
         <div className="psb-list">
-          {rows.filter((row) => !row.idle || row.pinned).map((row) => (
+          {top.map((row) => (
             <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
           ))}
-          {rows.some((row) => row.idle && !row.pinned) && (
-            <div className="psb-idle">
-              {rows.filter((row) => row.idle && !row.pinned).map((row) => (
+          {sectioned && (
+            <Inactive count={model.inactive} folded={folded.has(INACTIVE)}>
+              {rows.filter(inactive).map((row) => (
                 <Row key={row.id} row={row} folds={folded} folded={folded.has(row.id)} failed={failed} />
               ))}
-            </div>
+            </Inactive>
           )}
         </div>
       )}
@@ -779,6 +791,31 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
       </List>
       {problem && <div className="psb__problem superego-selectable" role="alert">{problem}</div>}
     </section>
+  )
+}
+
+/**
+ * The inactive projects (no thread anywhere, as last heard; not pinned), after the rest under a heading of their own,
+ * set apart by a hairline: "Inactive" and how many, a caret before it. It folds by a click on the heading, or ← and →,
+ * as Pinned does: folded, only the one open (its empty conversation shown) stays.
+ */
+function Inactive({ count, folded, children }: { count: number; folded: boolean; children: ReactNode }) {
+  const foldKeys = (event: KeyboardEvent<HTMLLIElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    event.preventDefault()
+    setFold([INACTIVE], event.key === 'ArrowLeft')
+  }
+  return (
+    <div className={`psb-inactive ${folded ? 'is-folded' : ''}`}>
+      <List>
+        <ListItem className={`psb-inactive__head ${folded ? 'is-folded' : ''}`} aria-expanded={!folded} onKeyDown={foldKeys}
+          leading={<CaretRightIcon className="psb-inactive__caret" size={10} weight="bold" aria-hidden />}
+          trailing={<span className="psb-inactive__count">{count}</span>} onClick={() => setFold([INACTIVE], !folded)}>
+          <span className="psb-inactive__name">Inactive</span>
+        </ListItem>
+      </List>
+      <div className="psb-idle">{children}</div>
+    </div>
   )
 }
 

@@ -5,7 +5,7 @@
 import { expect, it } from 'vitest'
 import { testThread } from '../../sdk/src/testing.ts'
 import type { Project, Status, ThreadInfo } from '@superego/protocol'
-import { focusOn, foldable, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/renderer/sidebar/model.ts'
+import { draftedRow, focusOn, foldable, INACTIVE, inactive, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, shownRows, sidebarSteps, threadFold, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/renderer/sidebar/model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -364,6 +364,23 @@ it('puts idle projects (no threads, as last heard) after the rest, in the order 
   // A lead or any thread open is enough: Tuna, with one thread and no lead, isn't idle either.
   expect(sidebarSteps(rows('created'), undefined).threads.map((s) => s.thread)).toEqual(['site-lead', 'tuna-side'])
   expect(sidebarSteps(rows('created', 'connected'), undefined).threads.map((s) => s.thread)).toEqual(['far-lead', 'site-lead', 'tuna-side'])
+})
+
+it('leaves the inactive out under a folded Inactive, but the pinned and the one open or drafted', () => {
+  const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 3, { 'mac-daemon': 'site-lead' }), project('new', 'New', 2), project('old', 'Old', 1), project('kept', 'Kept', 0)], threads: [t('site-lead', { in: 'site' })] }]
+  const rows = projectRows(sources, undefined, 'created', {}, ['kept']).rows
+  expect(rows.filter(inactive).map((r) => r.id)).toEqual(['new', 'old'])
+  // Unfolded, every row; folded, the inactive gone, the pinned idle one kept.
+  expect(shownRows(rows, new Set()).map((r) => r.id)).toEqual(['kept', 'site', 'new', 'old'])
+  expect(shownRows(rows, new Set([INACTIVE])).map((r) => r.id)).toEqual(['kept', 'site'])
+  // Its empty conversation shown (a draft in its folder, on its machine): it stays in sight.
+  const drafted = draftedRow(rows, { machine: 'local', cwd: '/dev/old', conversation: true })
+  expect(drafted?.id).toBe('old')
+  expect(draftedRow(rows, { machine: 'local', cwd: '/dev/old' })).toBeUndefined()
+  expect(draftedRow(rows, { machine: 'box', cwd: '/dev/old', conversation: true })).toBeUndefined()
+  expect(shownRows(rows, new Set([INACTIVE]), drafted?.id).map((r) => r.id)).toEqual(['kept', 'site', 'old'])
+  // Stepping goes through what's shown: the folded away aren't there.
+  expect(sidebarSteps(shownRows(rows, new Set([INACTIVE])), undefined, new Set([INACTIVE])).threads.map((s) => s.thread)).toEqual(['site-lead'])
 })
 
 /** What a row shows under it, as `[thread, depth]` (a lead's line `lead:` before it; folded, `+` after it). */
