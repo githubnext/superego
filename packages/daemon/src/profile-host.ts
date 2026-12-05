@@ -321,6 +321,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to allow.' })
       const hash = await allowances.allow(ref)
       await publishAllowed()
+      // Settings → Profiles says whether each may run.
+      settings.invalidate('profiles')
       return { ...ref, hash }
     },
   }))
@@ -419,6 +421,9 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       const shadows = shadowing(roots)
       return Promise.all([...found.values()].map((ref) => describeProfile(ref, roots, allowances, profileKeys, [...shadows.get(ref.dir) ?? [], ...extensions.problemsOfProfile(ref.dir)])))
     },
+    // Read and hashed, every profile: not again as an unrelated setting changes. It reads no setting's value (what it
+    // depends on says so itself: sources, allowances, extensions' problems).
+    dataReads: [],
   })
 
   /**

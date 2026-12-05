@@ -136,7 +136,7 @@ only to its own threads.
 
 | | |
 |---|---|
-| `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot; or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current. A profile's half's is there while its profile is loaded: [declare](#declared-settings) a plain one instead |
+| `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot (for watchers, again only once a setting it reads changes: an async one's are `dataReads: [keys]`, else any); or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current. A profile's half's is there while its profile is loaded: [declare](#declared-settings) a plain one instead |
 | `settings.get(key)`, `settings.snapshot()`, `settings.onChange(fn)` | read any setting; all, with sections (a `value` section's as `data`); hear changes |
 | `secrets.get(key)`, `secrets.onChange(key, fn)` | (API ^5.8) one of its own `secret` settings, or undefined while unset; hear it set, replaced or cleared. See [Secrets](#secrets) |
 | `dir` | (API ^5.8) its folder, `<dataDir>/extensions/<name>`, made 0700 when first read: JSON files, a `node:sqlite` database, a cache. Kept through teardown, being switched off and its profile going (`superego extensions` lists orphaned ones). The Superego agent never reads its files, so the extension's own credentials (a refresh token) may go there |

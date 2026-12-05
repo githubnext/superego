@@ -22,7 +22,8 @@ export function serveSettings(registry: SettingsRegistry, notify: (params: Notif
         try {
           do {
             again = false
-            const value = await registry.snapshot()
+            // Sections' data read again only where what it depends on changed.
+            const value = await registry.snapshot({ cached: true })
             const json = JSON.stringify(value)
             if (json !== last && subs.has(sub)) { last = json; notify({ sub, value }) }
           } while (again && subs.has(sub))

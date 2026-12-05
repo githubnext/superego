@@ -249,3 +249,53 @@ it('rewrites what it keeps once, for a migration, keys no setting declares too',
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(heard).toBeGreaterThan(0)
 })
+
+describe('SettingsRegistry data', () => {
+  it("keeps sections' data for watchers until what it depends on changes", async () => {
+    const settings = new SettingsRegistry(new MemorySettingsStore())
+    const reads = { plain: 0, reading: 0, slow: 0, said: 0 }
+    settings.register({ id: 'a', title: 'A', settings: [{ key: 'a.on', title: 'On', default: false, type: { type: 'boolean' } }], data: () => { reads.plain++; return reads.plain } })
+    settings.register({ id: 'b', title: 'B', settings: [], data: () => { reads.reading++; return settings.get<boolean>('a.on') } })
+    settings.register({ id: 'c', title: 'C', settings: [{ key: 'c.n', title: 'N', default: 0, type: { type: 'number' } }], data: async () => { await flush(); reads.slow++; return reads.slow } })
+    settings.register({ id: 'd', title: 'D', settings: [], dataReads: [], data: async () => { await flush(); reads.said++; return reads.said } })
+    const count = () => ({ ...reads })
+    await settings.snapshot({ cached: true })
+    expect(count()).toEqual({ plain: 1, reading: 1, slow: 1, said: 1 })
+    // Nothing changed: all kept.
+    await settings.snapshot({ cached: true })
+    expect(count()).toEqual({ plain: 1, reading: 1, slow: 1, said: 1 })
+    // c's own value: c's, and the async one that doesn't say what it reads; not a's, b's (reads a.on) or d's.
+    await settings.set('c.n', 2)
+    await settings.snapshot({ cached: true })
+    expect(count()).toEqual({ plain: 1, reading: 1, slow: 2, said: 1 })
+    // a.on: a's (its own), b's (reads it), c's (unknown).
+    await settings.set('a.on', true)
+    const snapshot = await settings.snapshot({ cached: true })
+    expect(count()).toEqual({ plain: 2, reading: 2, slow: 3, said: 1 })
+    expect(snapshot.sections.find((s) => s.id === 'b')!.data).toBe(true)
+    // One section invalidated: its alone; all of them: every one.
+    settings.invalidate('d')
+    await settings.snapshot({ cached: true })
+    expect(count()).toEqual({ plain: 2, reading: 2, slow: 3, said: 2 })
+    settings.invalidate()
+    await settings.snapshot({ cached: true })
+    expect(count()).toEqual({ plain: 3, reading: 3, slow: 4, said: 3 })
+    // A snapshot that isn't a watcher's reads it all afresh.
+    await settings.snapshot()
+    expect(count()).toEqual({ plain: 4, reading: 4, slow: 5, said: 4 })
+  })
+
+  it("shares data being read between snapshots, and doesn't keep a failed read", async () => {
+    const settings = new SettingsRegistry(new MemorySettingsStore())
+    let reads = 0
+    let fail = true
+    settings.register({ id: 'a', title: 'A', settings: [], data: async () => { reads++; await flush(); if (fail) throw new Error('nope'); return reads } })
+    await expect(settings.snapshot({ cached: true })).rejects.toThrow('nope')
+    fail = false
+    const [one, two] = await Promise.all([settings.snapshot({ cached: true }), settings.snapshot({ cached: true })])
+    expect(reads).toBe(2)
+    expect(one.sections[0]!.data).toBe(2)
+    expect(two.sections[0]!.data).toBe(2)
+  })
+})
+

@@ -1,6 +1,8 @@
 // The settings registry: sections of typed settings registered by whoever owns them, values kept in one store.
 // Types can be computed (a model list that depends on which providers are signed in), so the registry resolves them
-// whenever a snapshot is taken; `invalidate()` tells watchers that something they depend on changed.
+// whenever a snapshot is taken; `invalidate()` tells watchers that something they depend on changed. Sections' `data`
+// (which can be slow: every profile read and hashed) is kept between the snapshots watchers are sent as things change,
+// and read again only when what it depends on did (see `snapshot`).
 //
 // A `secret` setting's value isn't kept with the others: it's in a `SecretStore` (the machine's keychain, or an encrypted
 // file), and what the registry tells anyone (`get`, a snapshot) is only whether it's set. Its value is read with
@@ -39,8 +41,17 @@ export type SectionSpec = {
   tab?: AppSettingsTab
   settings: SettingSpec[]
   ui?: string
-  /** Read-only state for the custom component, read with each snapshot. */
+  /**
+   * Read-only state for the custom component, read with each snapshot: again for a watcher only once something it may
+   * depend on changed (`invalidate()`, this section's `invalidate(id)`, or a setting's value it reads).
+   */
   data?: () => Json | Promise<Json>
+  /**
+   * The settings whose values an asynchronous `data` depends on (its reads after an `await`, which the registry doesn't
+   * see): another setting's value changing keeps its data as it was. Left out, any value changing reads it again. A
+   * synchronous `data`'s reads (`get`, `isSet`) are seen as it runs; these are added to them.
+   */
+  dataReads?: string[]
   /**
    * Or the live value its custom component draws from (`<extension>.<key>`), instead of `data`: it reaches the
    * component as its `data`, kept current as the value changes, and isn't sent again with every snapshot.
@@ -172,6 +183,10 @@ export class SettingsRegistry {
   #closed = false
   #saving = new Set<Promise<void>>()
   #profiles: ProfileOptions = () => []
+  /** Sections' data as last read, by section id, with the settings it read (undefined: unknown, so any). */
+  #data = new Map<string, { value: Promise<Json | undefined>; reads: Set<string> | undefined }>()
+  /** The settings a section's `data` reads while it runs (see `#readData`). */
+  #reading: Set<string> | undefined
 
   /** `secrets`: where `secret` settings' values are kept; without it, none can be registered. */
   constructor(store: SettingsStore = new MemorySettingsStore(), secrets?: SecretStore) {
@@ -232,6 +247,7 @@ export class SettingsRegistry {
    * set: its value only `secret(key)` reads.
    */
   get<T extends Json>(key: string): T {
+    this.#reading?.add(key)
     const spec = this.#settings.get(key)
     if (isSecret(spec)) return this.#secrets!.has(key) as T
     return (key in this.#values ? this.#values[key] : resolveDefault(spec)) as T
@@ -241,7 +257,7 @@ export class SettingsRegistry {
   spec(key: string): SettingSpec | undefined { return this.#settings.get(key) }
 
   /** Whether a value was chosen, rather than the default applying (a secret: whether it's set). */
-  isSet(key: string) { return isSecret(this.#settings.get(key)) ? this.#secrets!.has(key) : key in this.#values }
+  isSet(key: string) { this.#reading?.add(key); return isSecret(this.#settings.get(key)) ? this.#secrets!.has(key) : key in this.#values }
 
   /** Whether `key` is a `secret` setting, as registered now. */
   isSecret(key: string) { return isSecret(this.#settings.get(key)) }
@@ -360,7 +376,19 @@ export class SettingsRegistry {
     const saving = this.#store.save(this.#values)
     this.#saving.add(saving)
     try { await saving } finally { this.#saving.delete(saving) }
-    this.invalidate()
+    this.#valuesChanged(keys)
+  }
+
+  /**
+   * Values changed (`keys`): the data of the sections that may depend on them is read again (theirs; read by their
+   * `data`; any, by an async `data` that doesn't say what it reads), the rest kept; watchers told.
+   */
+  #valuesChanged(keys: string[]) {
+    for (const [id, data] of this.#data) {
+      const section = this.#sections.get(id)
+      if (!data.reads || !section || keys.some((key) => data.reads!.has(key) || section.settings.some((s) => s.key === key))) this.#data.delete(id)
+    }
+    this.#notify()
   }
 
   /**
@@ -385,7 +413,32 @@ export class SettingsRegistry {
     await Promise.allSettled(this.#saving)
   }
 
-  async snapshot(): Promise<SettingsSnapshot> {
+  /**
+   * A section's data: as last read, if `cached` and nothing it depends on changed since; else read now (and kept). The
+   * settings it reads are followed while it runs synchronously; an async one's are its `dataReads`, or unknown.
+   */
+  #readData(section: SectionSpec, cached: boolean): Promise<Json | undefined> {
+    const kept = this.#data.get(section.id)
+    if (cached && kept) return kept.value
+    if (!section.data) return Promise.resolve(undefined)
+    const reads = new Set<string>(section.dataReads)
+    this.#reading = reads
+    let given: Json | Promise<Json>
+    try { given = section.data() } catch (error) { return Promise.reject(error) } finally { this.#reading = undefined }
+    const async = given instanceof Promise
+    const value = Promise.resolve(given)
+    const entry = { value, reads: async && !section.dataReads ? undefined : reads }
+    this.#data.set(section.id, entry)
+    // One that fails isn't kept: the next snapshot reads it again.
+    value.catch(() => { if (this.#data.get(section.id) === entry) this.#data.delete(section.id) })
+    return value
+  }
+
+  /**
+   * Every section, its settings as they are now, and their values. `cached`: sections' data as last read where nothing
+   * it depends on changed since (for watchers, told of each change); else all of it read afresh.
+   */
+  async snapshot({ cached = false }: { cached?: boolean } = {}): Promise<SettingsSnapshot> {
     const sections: SectionInfo[] = []
     for (const section of this.#sections.values()) {
       const settings = section.settings.map((spec): SettingInfo => {
@@ -403,7 +456,7 @@ export class SettingsRegistry {
           ...(problem ? { problem } : {}),
         }
       })
-      const data = await section.data?.()
+      const data = await this.#readData(section, cached)
       sections.push({
         id: section.id, title: section.title, order: section.order ?? 100, settings,
         ...(section.description ? { description: section.description } : {}),
@@ -424,8 +477,17 @@ export class SettingsRegistry {
     return () => { this.#listeners.delete(listener) }
   }
 
-  /** Something settings depend on changed (or a value did): tell watchers once, after the current tick. */
-  invalidate(): void {
+  /**
+   * Something settings depend on changed: tell watchers once, after the current tick. `section`: only that section's
+   * data depends on it (the rest is kept as it was read); left out, any section's may.
+   */
+  invalidate(section?: string): void {
+    if (section === undefined) this.#data.clear()
+    else this.#data.delete(section)
+    this.#notify()
+  }
+
+  #notify(): void {
     if (this.#queued) return
     this.#queued = true
     queueMicrotask(() => {
