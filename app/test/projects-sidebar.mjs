@@ -314,7 +314,9 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   const { p, phone, both } = await openPhone(t, { script: `(() => {
     const WORKBOX = ${JSON.stringify({ ...workbox, state: 'connected' })}, PROJECTS = ${JSON.stringify(WORKBOX.projects)}, THREADS = ${JSON.stringify(WORKBOX.threads)}
     const watching = new Set()
-    const listed = (value) => Array.isArray(value) && value.some((m) => m?.id === 'local') ? [...value.filter((m) => m.id !== 'workbox'), WORKBOX] : value
+    // This computer by a name of the scene's, not the hostname of whichever machine shoots it.
+    const here = (m) => m.id === 'local' && m.machine ? { ...m, label: 'macbook', machine: { ...m.machine, hostname: 'macbook' } } : m
+    const listed = (value) => Array.isArray(value) && value.some((m) => m?.id === 'local') ? [...value.filter((m) => m.id !== 'workbox').map(here), WORKBOX] : value
     const Native = WebSocket
     window.WebSocket = class extends Native {
       send(line) {
@@ -334,6 +336,7 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
             const said = JSON.parse(data)
             if (watching.has(said.id) && said.result) { watching.delete(said.id); said.result.value = listed(said.result.value) }
             if (said.method === 'machines.changed') said.params.value = listed(said.params.value)
+            if (said.result?.machine?.hostname) said.result.machine.hostname = 'macbook'
             data = JSON.stringify(said)
           } catch { /* not JSON: passed on as it came */ }
           listen({ data })

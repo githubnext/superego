@@ -113,6 +113,8 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   })
   await t.resize(1400, 860)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
+  // The farm a project, as a user's would be: its row in the sidebar, its name in the title bar (not its folder).
+  await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   const { id } = await run(`window.superego.call('local', 'thread.start', { cwd: ${JSON.stringify(project)}, title: 'Check search and buying' })`)
   await until(`Boolean(${threadRow('Check search and buying')})`, 'the thread listed')
   await run(`${threadRow('Check search and buying')}.click()`)
