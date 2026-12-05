@@ -79,7 +79,7 @@ export const BADGE = 'notifications.badge'
 
 /** The app's Notifications settings, on the desktop and in a browser alike. */
 export const NOTIFICATION_SETTINGS: SectionSpec = {
-  id: 'notifications', title: 'Notifications', order: 62,
+  id: 'notifications', title: 'Notifications', order: 62, tab: 'notifications',
   settings: [
     { key: NOTIFY, title: 'Notify when a thread finishes, fails or needs you', default: true, description: 'While the window is in the background.', type: { type: 'boolean' } },
     { key: BADGE, title: 'Show unread count on the app icon', default: true, type: { type: 'boolean' } },

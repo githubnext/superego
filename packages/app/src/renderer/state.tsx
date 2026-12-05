@@ -20,7 +20,7 @@ import { useProjectList, type Project } from './projects.ts'
 import { PINS, pinsOf, stillListed, type Pin } from './pins.ts'
 import { showSidebar, sidebarShown, sidebarStateOf, type SidebarMode, type SidebarShown } from './sidebar-mode.ts'
 import { TIGHT, useMedia } from './media.ts'
-import { GENERAL } from './settings/tabs.ts'
+import { FIRST } from './settings/tabs.ts'
 import { pruneWebViews } from './kept-web-views.ts'
 import { asHeard, heardNow, readHeard, rememberHeard, type Heard } from './heard.ts'
 import { GONE_FROM_PROJECTS, withGone } from './gone.ts'
@@ -244,7 +244,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const selection = shownHeld && 'thread' in shownHeld ? shownHeld.thread : undefined
   const draft = shownHeld && 'draft' in shownHeld ? shownHeld.draft : undefined
   const [settingsOpen, setSettingsOpen] = useLocalState('settings.open', false)
-  const [settingsTarget, setSettingsTarget] = useLocalState('settings.target', GENERAL)
+  const [settingsTarget, setSettingsTarget] = useLocalState('settings.target', FIRST)
   const [settingsAtTab, setSettingsAtTab] = useState(false)
   const openSettings = useCallback((open = true, atTab = false) => { setSettingsOpen(open); setSettingsAtTab(open && atTab) }, [setSettingsOpen])
   const settingsState = useMemo<SettingsState>(() => ({

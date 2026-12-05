@@ -1,29 +1,44 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
-// Settings in the window drawn whole (superego/testing's mountUi) over a real daemon: the app's settings on three tabs
-// (General, Appearance, Hotkeys; an extension's under General unless it names another), a link into a machine's
-// Providers landing on its tab, a shortcut recorded for an action (the old one stops, the new one runs it, a clash
-// shows, Reset all), the accent colour and fonts applied, and a provider signed in with an API key (a wrong one refused,
-// as it's tried first) and out again.
+// Settings in the window drawn whole (superego/testing's mountUi) over a real daemon: its two groups down the side,
+// This app's pages (Appearance, Workspace, Notifications, Shortcuts, App & CLI; an extension's on App & CLI unless it
+// names another) and the Machine group's (a machine picked, or All machines, on four pages, then Manage machines…);
+// links landing on their page; the search; a shortcut recorded for an action (the old one stops, the new one runs it,
+// a clash shows, Reset all), the fonts applied, and a provider signed in with an API key (a wrong one refused, as it's
+// tried first) and out again.
 import { createServer } from 'node:http'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { defineWindowAction } from '../src/renderer/actions.tsx'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
+import { fakeMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 const css = (variable: string) => document.documentElement.style.getPropertyValue(variable)
 
-const tab = (title: string) => $$('.settings__nav [role="tab"]').find((t) => t.textContent?.trim() === title)
+const tabs = () => $$('.settings__nav [role="tab"]')
+const tab = (title: string) => tabs().find((t) => t.textContent?.trim() === title)
+const active = () => $('.settings__nav [role="tab"][data-active]')?.textContent?.trim()
 const headings = () => $$('.settings__content h2').map((h) => h.textContent)
-/** Open a tab of Settings, once its sections have loaded. */
+const pageTitle = () => $('.settings__page-head h1')?.textContent
+/** Open a page of Settings, once its sections have loaded. */
 const go = async (title: string) => {
   tab(title)!.click()
-  await ui.until(() => Boolean(tab(title)?.hasAttribute('data-active')) && !$('.settings__content')?.textContent?.includes('Loading…'), title)
+  await ui.until(() => active() === title && pageTitle() === title && !$('.settings__content')?.textContent?.includes('Loading…'), title)
+}
+/** Pick a machine (by its id, or `$all`) in the Machine group. */
+const pick = (machine: string) => {
+  const select = $('.settings__machine select') as HTMLSelectElement
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, machine)
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+}
+const search = async (text: string) => {
+  const field = $('.settings__search-field') as HTMLInputElement
+  field.focus()
+  await ui.type('.settings__search-field', text)
 }
 
-// An app extension with settings of its own: one section left to General, one on Appearance.
+// An app extension with settings of its own: one section left to App & CLI, one on Appearance.
 const extension = defineUiExtension({
   name: 'moonlit', title: 'Moonlit',
   setup(superego) {
@@ -38,43 +53,97 @@ beforeEach(async () => {
   daemon = await testDaemon({ model: 'echo' })
   ui = await mountUi({ window: true, machines: [daemon], extensions: [extension] })
   $('.app__settings')!.click()
-  await ui.until(() => Boolean(tab('General')?.hasAttribute('data-active')) && headings().length > 0, 'Settings, on General')
+  await ui.until(() => active() === 'Appearance' && Boolean($('[data-key="app.theme"]')), 'Settings, on Appearance')
 })
 afterEach(async () => { await ui.unmount(); await daemon.close() })
 
-it('splits the app’s settings over General, Appearance and Hotkeys, an extension’s under General unless it says', async () => {
-  expect($$('.settings__nav [role="tab"]').map((t) => t.textContent?.trim()).slice(0, 4)).toEqual(['General', 'Appearance', 'Hotkeys', 'Machines'])
-  // General: everything that isn't Appearance or Hotkeys, the extension's own among it.
-  await ui.until(() => headings().includes('Moonlit'), 'the extension’s settings under General')
-  expect(headings()).toContain('Notifications')
-  expect(headings()).not.toContain('Appearance')
-  expect(headings()).not.toContain('Glow')
-  expect($('[data-key="app.font.interface"]')).toBeNull()
-  expect($('.keymap')).toBeNull()
-
-  // Appearance: its settings, under no heading saying it again, and the section that asked to be there.
-  await go('Appearance')
-  await ui.until(() => Boolean($('[data-key="app.font.interface"]') && $('[data-key="app.theme"]') && $('[data-key="app.layout"]') && $('[data-key="moonlit.glow"]')), 'Appearance’s settings')
+it('groups its pages: This app’s, then the Machine group’s, the app’s sections each on theirs, an extension’s on App & CLI unless it says', async () => {
+  expect($$('.settings__nav .settings__group-title').map((t) => t.textContent)).toEqual(['This app', 'Machine'])
+  expect(tabs().map((t) => t.textContent?.trim())).toEqual([
+    'Appearance', 'Workspace', 'Notifications', 'Shortcuts', 'App & CLI',
+    'Models & Providers', 'Agents & Profiles', 'Extensions & MCP', 'Remote & Access', 'Manage machines…',
+  ])
+  // Appearance: the theme and fonts, under no heading saying it again, and the section that asked to be there.
+  await ui.until(() => Boolean($('[data-key="app.font.interface"]') && $('[data-key="moonlit.glow"]')), 'Appearance’s settings')
+  expect($('.settings__page-sub')?.textContent).toBe('This app')
   expect(headings()).toEqual(['Glow'])
+  expect($('[data-key="app.panes.layout"]')).toBeNull()
   expect($('[data-key="moonlit.howl"]')).toBeNull()
 
-  // Hotkeys: the shortcuts alone.
-  await go('Hotkeys')
+  await go('Workspace')
+  await ui.until(() => Boolean($('[data-key="app.panes.layout"]') && $('[data-key="app.layout"]') && $('[data-key="app.code.wrap"]')), 'Workspace’s settings')
+  expect(headings()).toEqual(expect.arrayContaining(['Navigation', 'Changes']))
+  expect($('[data-key="app.font.interface"]')).toBeNull()
+
+  await go('Notifications')
+  expect($('[data-key="notifications.enabled"]')).not.toBeNull()
+  expect(headings()).not.toContain('Notifications')
+
+  // Shortcuts: the shortcuts alone.
+  await go('Shortcuts')
   await ui.until(() => Boolean($('.keymap [data-action="app.sidebar"]')), 'the shortcuts')
   expect(headings()).toEqual([])
-  expect($('[data-key="app.font.interface"]')).toBeNull()
+
+  // App & CLI: whatever names no page, the extension's own among it.
+  await go('App & CLI')
+  await ui.until(() => headings().includes('Moonlit'), 'the extension’s settings on App & CLI')
+  expect(headings()).not.toContain('Glow')
+  expect($('.keymap')).toBeNull()
 })
 
-it('opens on the tab a link names, from whichever it was left on', async () => {
-  await go('Hotkeys')
-  // A link to a machine's Providers (a composer's Sign in again, say): Settings, at that machine's tab.
-  ui.registry.router.register(defineWindowAction({ id: 'test.providers', title: 'Providers', run: (_p, c) => c.openSettings('local') }))
-  await ui.dispatch('test.providers')
-  await ui.until(() => Boolean($('.settings__nav-machine[data-active]')?.textContent?.includes('local')) && Boolean($('.provider')), 'the machine’s Providers')
+it('opens on the page a link names, from whichever it was left on', async () => {
+  await go('Shortcuts')
+  // A link to a machine's Providers (a composer's Sign in again, say): Settings, at that machine's Models & Providers.
+  let at = 'local'
+  ui.registry.router.register(defineWindowAction({ id: 'test.open', title: 'Open', run: (_p, c) => c.openSettings(at) }))
+  await ui.dispatch('test.open')
+  await ui.until(() => active() === 'Models & Providers' && Boolean($('.provider')), 'the machine’s Providers')
+  expect(($('.settings__machine select') as HTMLSelectElement).value).toBe('local')
+  expect($('.settings__page-sub')?.textContent).toContain('On local')
+  at = 'local#remote'
+  await ui.dispatch('test.open')
+  await ui.until(() => active() === 'Remote & Access' && Boolean($('[data-section="web"]')), 'its Web access')
+  expect($('[data-section="providers"]')).toBeNull()
+  at = '$machines'
+  await ui.dispatch('test.open')
+  await ui.until(() => active() === 'Manage machines…' && Boolean($('.machine-row')), 'Machines')
+  // Back to an app page, the Machine group keeps the page it was on.
+  await go('Appearance')
+  expect(tab('Remote & Access')).toBeDefined()
+  await go('Remote & Access')
+})
+
+it('finds settings across the app and the machine, each under its page, Escape emptying the search', async () => {
+  await ui.key('mod+f')
+  await ui.until(() => document.activeElement === $('.settings__search-field'), '⌘F at the search')
+  await search('wrap')
+  await ui.until(() => Boolean($('.settings__found [data-key="app.diffs.wrap"]')), 'the wrapping found')
+  expect($$('.settings__found-where').map((w) => w.textContent)).toEqual(['Workspace'])
+  // Only what's found: not the rest of Workspace.
+  expect($('[data-key="app.panes.layout"]')).toBeNull()
+  // A change there is a change.
+  $('[data-key="app.diffs.wrap"] [role="switch"]')!.click()
+  await ui.until(() => $('[data-key="app.diffs.wrap"] [role="switch"]')?.getAttribute('aria-checked') === 'true', 'wrapping on')
+
+  await search('provider')
+  await ui.until(() => $$('.settings__found-where').some((w) => w.textContent?.startsWith('Models & Providers')) && Boolean($('.settings__found .provider')), 'the machine’s Providers found')
+  await search('zzzz-nothing')
+  await ui.until(() => !$('.settings__found') && Boolean($('.settings__empty')?.textContent?.includes('zzzz-nothing')), 'nothing found')
+  // Escape empties it, and the page is back; again, Settings goes.
+  $('.settings__search-field')!.focus()
+  await ui.key('escape')
+  await ui.until(() => ($('.settings__search-field') as HTMLInputElement).value === '' && pageTitle() === 'Appearance', 'the search emptied')
+  expect($('.settings')).not.toBeNull()
+
+  // A page's name in the finds goes there.
+  await search('mono')
+  await ui.until(() => Boolean($('.settings__found-where')), 'the mono font found')
+  $('.settings__found-where')!.click()
+  await ui.until(() => pageTitle() === 'Appearance' && ($('.settings__search-field') as HTMLInputElement).value === '', 'Appearance')
 })
 
 it('records a shortcut for an action: a bare key refused, the old one off, the new one on, a clash shown, all reset', async () => {
-  await go('Hotkeys')
+  await go('Shortcuts')
   const keys = (id: string) => $(`[data-action="${id}"] .keymap__keys`)
   // Whether the window keeps its sidebar collapsed: what app.sidebar changes, Settings being in front of it.
   const hidden = () => Object.entries(localStorage).some(([key, value]) => key.endsWith('.sidebar') && value === '"collapsed"')
@@ -99,7 +168,6 @@ it('records a shortcut for an action: a bare key refused, the old one off, the n
 })
 
 it('applies the fonts', async () => {
-  await go('Appearance')
   await ui.dispatch('app.settings.set', { key: 'app.font.mono', value: 'Menlo' })
   await ui.until(() => css('--superego-mono').includes('Menlo'), 'the mono font applied')
 })
@@ -121,7 +189,7 @@ it('signs a provider in with an API key, tried first, puts the flow away, and si
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   try {
     await daemon.call('providers.save', { name: 'Mock', baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, models: ['m'] })
-    $$('.settings__nav button').find((b) => b.textContent?.includes('local'))!.click()
+    await go('Models & Providers')
     const mock = () => $$('.provider').find((p) => p.textContent?.startsWith('Mock'))!
     const button = (label: string) => [...mock().querySelectorAll('button')].find((b) => b.textContent === label)
     const signIn = async (key: string) => {
@@ -145,36 +213,39 @@ it('signs a provider in with an API key, tried first, puts the flow away, and si
   } finally { server.close() }
 })
 
-it('goes through its sections as tabs: the arrow keys move down the list, a click opens one', async () => {
-  const tabs = () => $$('.settings__nav [role="tab"]')
+it('goes through its pages as tabs: the arrow keys move down the list, past the machine picked, a click opens one', async () => {
   expect($('.settings__nav')!.getAttribute('role')).toBe('tablist')
   expect(tabs().map((t) => t.getAttribute('aria-selected'))[0]).toBe('true')
   tabs()[0]!.focus()
   tabs()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
-  await ui.until(() => document.activeElement === tabs()[1], 'Appearance focused')
-  tabs()[3]!.click()
-  await ui.until(() => tabs()[3]!.hasAttribute('data-active') && $('.settings__content')?.getAttribute('role') === 'tabpanel', 'Machines open')
+  await ui.until(() => document.activeElement === tabs()[1], 'Workspace focused')
+  // On down the list, past the Machine group's title and its machine, to its first page.
+  for (const at of [2, 3, 4, 5]) {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    await ui.until(() => document.activeElement === tabs()[at], tabs()[at]!.textContent!)
+  }
+  tabs()[9]!.click()
+  await ui.until(() => tabs()[9]!.hasAttribute('data-active') && $('.settings__content')?.getAttribute('role') === 'tabpanel', 'Machines open')
 })
 
-it('opens each tab at its top, not scrolled as the last one was', async () => {
-  const general = $('.settings__content')!
-  general.scrollTop = 400
-  await go('Appearance')
-  expect($('.settings__content')).not.toBe(general)
+it('opens each page at its top, not scrolled as the last one was', async () => {
+  const first = $('.settings__content')!
+  first.scrollTop = 400
+  await go('Workspace')
+  expect($('.settings__content')).not.toBe(first)
   expect($('.settings__content')!.scrollTop).toBe(0)
 })
 
-it('opens a machine’s tab on its settings at once, again too, and keeps them greyed, where they were, while it’s away', async () => {
-  const machineTab = () => $('.settings__nav-machine')!
-  machineTab().click()
+it('opens a machine’s page on its settings at once, again too, and keeps them greyed, where they were, while it’s away', async () => {
+  await go('Models & Providers')
   // Watched since Settings opened: there already, never Loading….
   await ui.until(() => Boolean($('.provider')), 'the machine’s settings')
-  await go('General')
+  await go('Appearance')
   let loading = false
   const seen = new MutationObserver(() => { loading ||= Boolean($('.settings__content')?.textContent?.includes('Loading…')) })
   seen.observe(document.body, { subtree: true, childList: true, characterData: true })
-  machineTab().click()
-  await ui.until(() => machineTab().hasAttribute('data-active') && Boolean($('.provider')), 'the machine’s tab again')
+  tab('Models & Providers')!.click()
+  await ui.until(() => active() === 'Models & Providers' && Boolean($('.provider')), 'the machine’s page again')
   seen.disconnect()
   expect(loading).toBe(false)
   // Away: the same page, greyed and out of reach, under a word on why; back, as it was.
@@ -188,4 +259,25 @@ it('opens a machine’s tab on its settings at once, again too, and keeps them g
   expect($('.settings__stale')).toBeNull()
   expect($('.settings-section')).toBe(section)
   expect(section.hasAttribute('inert')).toBe(false)
+})
+
+it('switches the Machine group between machines and All machines, on the page it was on', async () => {
+  await ui.unmount()
+  ui = await mountUi({ window: true, machines: [daemon, fakeMachine({ id: 'box' })], extensions: [extension] })
+  $('.app__settings')!.click()
+  await ui.until(() => Boolean($('.settings__machine select')), 'Settings')
+  expect([...($('.settings__machine select') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['local', 'box', 'All machines'])
+  await go('Remote & Access')
+  pick('box')
+  await ui.until(() => active() === 'Remote & Access' && Boolean($('.settings__page-sub')?.textContent?.includes('On box')), 'box’s Remote & Access')
+  expect($('.settings__content')!.textContent).toContain('Nothing here on box.')
+  pick('$all')
+  await go('Models & Providers')
+  await ui.until(() => Boolean($('[data-key="agent.model"]')), 'every machine’s model')
+  expect($('.settings__content')!.textContent).toContain('Changes go to the 2 machines connected now: local, box.')
+  expect($('[data-key="agent.model"]')!.textContent).toContain('Only on local.')
+  // Only this page's: not the machine's name, on Remote & Access.
+  expect($('[data-section="machine"]')).toBeNull()
+  await ui.setMachine('box', { state: 'disconnected' })
+  await ui.until(() => Boolean($('.settings__content')?.textContent?.includes('Changes go to 1 machine connected now: local.')), 'one machine')
 })

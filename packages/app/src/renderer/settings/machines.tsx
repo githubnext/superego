@@ -1,6 +1,6 @@
-// Settings → Machines (the machines this app connects to: this computer, and any reached over ssh) and Settings → All
-// machines (every connected machine's settings at once).
-import { useEffect, useState } from 'react'
+// Settings → Machines (the machines this app connects to: this computer, and any reached over ssh) and All machines'
+// pages (every connected machine's settings at once).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { remoteCommand, type Json, type SettingsSnapshot } from '@superego/protocol'
 import { Button, CaretRightIcon, ColourSwatches, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superego/ui'
 import type { AllowedUi } from '@superego/client'
@@ -14,6 +14,7 @@ import { useAllowedUi, useDeclinedUi } from '../profile-ui.ts'
 import { RevokedUiNotice, sizeOf } from '../profile-ui-notice.tsx'
 import { Setting } from './controls.tsx'
 import { APP } from '../../shared/app-settings.ts'
+import { sectionPage, type MachinePage } from './tabs.ts'
 
 /** A machine's connection, as a status glyph. */
 export const machineGlyph = (state: MachineEntry['state']): GlyphShape =>
@@ -220,7 +221,6 @@ export function Machines({ machines, onOpen }: { machines: MachineEntry[]; onOpe
 
   return (
     <section className="settings-section">
-      <h2>Machines</h2>
       <p className="settings__note">
         {web ? <>The machines {serving} reaches. Add, remove and update them in the desktop app there, or with <code>{appConfig.id} machines</code>.</>
           : <>Each machine runs its own {appConfig.name}, with its own threads, models and credentials.</>}
@@ -255,48 +255,60 @@ export function Machines({ machines, onOpen }: { machines: MachineEntry[]; onOpe
   )
 }
 
-/** Report each machine's settings snapshot up, so the parent can merge them; hooks can't run in a loop. */
-function MachineSnapshot({ id, onSnapshot }: { id: string; onSnapshot(id: string, snapshot: SettingsSnapshot | undefined): void }) {
-  const snapshot = useSettings(id, true)
-  useEffect(() => { onSnapshot(id, snapshot) }, [snapshot])
-  useEffect(() => () => onSnapshot(id, undefined), [])
+/** Report a machine's settings snapshot up, so the parent can merge them; hooks can't run in a loop. */
+function MachineSnapshot({ machine, onSnapshot }: { machine: MachineEntry; onSnapshot(id: string, snapshot: SettingsSnapshot | undefined): void }) {
+  const snapshot = useSettings(machine.id, machine.state === 'connected')
+  useEffect(() => { onSnapshot(machine.id, snapshot) }, [snapshot])
+  useEffect(() => () => onSnapshot(machine.id, undefined), [])
   return null
 }
 
 /**
- * Edit every connected machine's settings at once. A bulk edit, not a stored default: it changes the machines connected
- * now; machines that are offline or added later keep their own values.
+ * Edit every connected machine's settings at once, those on a machine's `page`. A bulk edit, not a stored default: it
+ * changes the machines connected now; machines that are offline or added later keep their own values.
  */
-export function AllMachines({ machines }: { machines: MachineEntry[] }) {
-  const dispatch = useRegistry().router.dispatch
+export function AllMachines({ machines, page }: { machines: MachineEntry[]; page: MachinePage }) {
   const [snapshots, setSnapshots] = useState<Record<string, SettingsSnapshot>>({})
-  const onSnapshot = (id: string, snapshot: SettingsSnapshot | undefined) => setSnapshots((all) => {
+  const onSnapshot = useCallback((id: string, snapshot: SettingsSnapshot | undefined) => setSnapshots((all) => {
+    if (all[id] === snapshot) return all
     const { [id]: _, ...rest } = all
     return snapshot ? { ...rest, [id]: snapshot } : rest
-  })
-  const label = (id: string) => machines.find((m) => m.id === id)?.label ?? id
-  const sections = mergeSettings(snapshots)
-  const apply = async (setting: MergedSetting, value: Json) => {
-    const results = await Promise.allSettled(setting.machines.map((id) => dispatch('settings.set', { key: setting.key, value }, { machine: id, source: 'all machines' })))
-    const failed = results.flatMap((result, index) => result.status === 'rejected' ? [`${label(setting.machines[index]!)}: ${(result.reason as Error).message}`] : [])
-    if (failed.length) throw new Error(failed.join('; '))
-  }
+  }), [])
+  const sections = useMemo(() => mergeSettings(snapshots).filter((s) => sectionPage(s) === page), [snapshots, page])
+  const labels = machines.map((m) => m.label)
   return (
     <>
-      {machines.map((m) => <MachineSnapshot key={m.id} id={m.id} onSnapshot={onSnapshot} />)}
+      {machines.map((m) => <MachineSnapshot key={m.id} machine={m} onSnapshot={onSnapshot} />)}
       <p className="settings__note">
-        Changes go to the {machines.length} machines connected now: {machines.map((m) => m.label).join(', ')}.
+        Changes go to {machines.length === 1 ? '1 machine' : `the ${machines.length} machines`} connected now: {labels.join(', ')}.
         Machines that are offline or added later keep their own settings. Model lists show only what every machine offers.
       </p>
+      {Object.keys(snapshots).length > 0 && sections.length === 0 && <p className="settings__note">Nothing on this page can be changed on every machine at once.</p>}
       {sections.map((section) => (
-        <section key={section.id} className="settings-section">
+        <section key={section.id} className="settings-section" data-section={section.id}>
           <h2>{section.title}</h2>
-          {section.settings.map((setting) => (
-            <Setting key={setting.key} setting={setting} value={setting.value} mixed={setting.mixed} apply={(value) => apply(setting, value)}
-              note={setting.machines.length < machines.length ? `Only on ${setting.machines.map(label).join(', ')}.` : undefined} />
-          ))}
+          <div className="settings-card">
+            {section.settings.map((setting) => <MergedRow key={setting.key} setting={setting} machines={machines} />)}
+          </div>
         </section>
       ))}
     </>
+  )
+}
+
+/** One setting of every machine's: changed on each that has it, its `apply` the same while the setting is. */
+function MergedRow({ setting, machines }: { setting: MergedSetting; machines: MachineEntry[] }) {
+  const dispatch = useRegistry().router.dispatch
+  const known = useRef(machines)
+  known.current = machines
+  const label = (id: string) => known.current.find((m) => m.id === id)?.label ?? id
+  const apply = useCallback(async (value: Json) => {
+    const results = await Promise.allSettled(setting.machines.map((id) => dispatch('settings.set', { key: setting.key, value }, { machine: id, source: 'all machines' })))
+    const failed = results.flatMap((result, index) => result.status === 'rejected' ? [`${label(setting.machines[index]!)}: ${(result.reason as Error).message}`] : [])
+    if (failed.length) throw new Error(failed.join('; '))
+  }, [dispatch, setting])
+  return (
+    <Setting setting={setting} value={setting.value} mixed={setting.mixed} apply={apply}
+      note={setting.machines.length < machines.length ? `Only on ${setting.machines.map(label).join(', ')}.` : undefined} />
   )
 }

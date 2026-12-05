@@ -294,11 +294,13 @@ import type { ExtensionAbout } from './app.ts'
  * a bundled extension's requests with a sign-in (Codex's), made by the daemon, the token never handed over.
  * 5.76: `pane:<kind>` links (the core's): `LinkWhere.openPane(kind)`, opening a pane kind that shows something by
  * itself beside the thread, or bringing it forward, for a link handler to follow one the place's way.
+ * 5.77: an app section's Settings page may be `workspace` or `notifications` too (`AppSettingsTab`); an older app shows
+ * it on General.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.76.0'
+export const EXTENSION_API = '5.77.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

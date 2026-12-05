@@ -100,7 +100,7 @@ await openApp({ name: 'machines', timeout: 180_000 }, async (t) => {
   await t.theme('light')
   await t.click('.psb-settings')
   await until(`Boolean(document.querySelector('.settings__nav'))`, 'Settings')
-  await t.click('.settings__nav button', 'Machines')
+  await t.click('.settings__nav button', 'Manage machines…')
   await until(`document.querySelectorAll('.machine-row').length === 3 && (document.querySelector('.settings')?.textContent.includes('lead') || Boolean(document.querySelector('.machine-row__ui-summary')))`, 'three machines, mbp\'s profile UIs')
   const section = `document.querySelector('.machine-row').closest('.settings-section')`
   const both = async (file) => {

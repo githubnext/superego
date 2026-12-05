@@ -24,7 +24,7 @@ export default defineUiExtension({
     superego.slot('overlay', UnreadOverlay)
     superego.slot('home.section', NeedsYou, { order: 10 })
     superego.appSettings({
-      id: 'unread', title: 'Unread', order: 61,
+      id: 'unread', title: 'Unread', order: 61, tab: 'workspace',
       settings: [{ key: SCOPE, title: 'Next unread thread (⌘.)', default: 'all', type: 'choice', options: [
         { value: 'all', label: 'In every project' }, { value: 'project', label: 'In this project' },
       ] }],

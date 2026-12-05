@@ -37,8 +37,8 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await run(`window.superego.call('local', 'settings.set', { key: 'agent.favourites', value: ['openai/gpt-6.1-sol', 'ollama/qwen3:32b', 'mistral/mistral-large-latest', 'anthropic/claude-opus-5-5'] })`)
 
   await t.click('.app__settings')
-  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'This computer')`, 'Settings')
-  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'This computer').click()`)
+  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Models & Providers')`, 'Settings')
+  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Models & Providers').click()`)
   await until(`!!document.querySelector('.providers__find')`, 'Providers')
   const providers = `document.querySelector('.providers').closest('section, .settings-section')?.scrollIntoView() ?? document.querySelector('.providers').scrollIntoView()`
   await t.both('favourites', `document.querySelector('.favourites').scrollIntoView({ block: 'center' })`)

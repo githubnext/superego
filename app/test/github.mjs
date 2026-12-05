@@ -414,8 +414,8 @@ await openApp({ name: 'github', timeout: 300_000 }, async (t) => {
 
   // Settings → GitHub: gh signed in.
   await t.click('.app__settings')
-  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'This computer')`, 'Settings')
-  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'This computer').click()`)
+  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Extensions & MCP')`, 'Settings')
+  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Extensions & MCP').click()`)
   await until(`document.querySelector('.github-settings')?.textContent.includes('Signed in as mikker')`, 'Settings → GitHub')
   const section = `document.querySelector('.github-settings').closest('.settings-section')`
   for (const theme of ['light', 'dark']) {

@@ -28,8 +28,8 @@ await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
 
   // Settings → This computer → Profiles: yours picked.
   await t.click('.app__settings')
-  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'This computer')`, 'Settings')
-  await t.click('.settings__nav button', 'This computer')
+  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Agents & Profiles')`, 'Settings')
+  await t.click('.settings__nav button', 'Agents & Profiles')
   await until(`[...document.querySelectorAll('.settings-section h2')].some((h) => h.textContent === 'Profiles') && !!document.querySelector('.profile-row')`, 'Profiles')
   await t.both('settings-profiles', `[...document.querySelectorAll('.settings-section h2')].find((h) => h.textContent === 'Profiles').closest('.settings-section').scrollIntoView({ block: 'start' })`)
   t.key('Escape', [])

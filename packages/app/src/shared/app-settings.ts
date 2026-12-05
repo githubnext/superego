@@ -84,8 +84,8 @@ export function retiredAppSettings(values: Readonly<Record<string, Json>>): Reco
 }
 
 /**
- * Register the app's own sections in `settings`: Appearance and Hotkeys (each a tab of Settings of its own) and
- * Notifications everywhere; on the desktop (`desktop`, with whether it's macOS), Menu bar too. `themes`: where imported themes are kept, listed as Appearance's data (none: no imports).
+ * Register the app's own sections in `settings`: Appearance, Workspace, Shortcuts and Notifications (each on a page of
+ * Settings of its own) everywhere; on the desktop (`desktop`, with whether it's macOS), Menu bar too, by Notifications. `themes`: where imported themes are kept, listed as Appearance's data (none: no imports).
  */
 export function registerAppSettings(settings: SettingsRegistry, { desktop, themes }: { desktop?: { app: AppConfig; mac: boolean }; themes?: ThemeStore } = {}) {
   // A failure leaves the old values where they were, read by nothing (the pins not yet copied): tried again as the app
@@ -101,6 +101,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
     id: 'appearance', title: 'Appearance', order: 50, tab: 'appearance',
     data: async () => (themes ? await themes.list() : { themes: [], problems: [] }) satisfies ImportedThemes as unknown as Json,
     settings: [
+      ...THEME_SETTINGS,
       { key: INTERFACE_FONT, title: 'Interface font', default: null, type: { type: 'font', nullLabel: 'System' } },
       {
         key: TEXT_SIZE, title: 'Text size', default: 'base',
@@ -110,7 +111,11 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
         key: MONO_FONT, title: 'Monospace font', default: null, description: 'Code, tool output and paths.',
         type: { type: 'font', monospace: true, nullLabel: 'System monospace' },
       },
-      ...THEME_SETTINGS,
+    ],
+  })
+  settings.register({
+    id: 'workspace', title: 'Workspace', order: 51, tab: 'workspace',
+    settings: [
       PANE_LAYOUT_SETTING,
       {
         key: PANE_KEEP_THREAD, title: 'Keep thread in view', default: true,
@@ -124,7 +129,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
     ],
   })
   settings.register({
-    id: 'hotkeys', title: 'Hotkeys', order: 65, tab: 'hotkeys',
+    id: 'hotkeys', title: 'Shortcuts', order: 65, tab: 'hotkeys',
     settings: [{
       key: KEYMAP, title: 'Shortcuts', default: {},
       description: 'Every action that runs without asking for more. Click a shortcut and press new keys; ⌫ removes it, Esc keeps it.',
@@ -135,7 +140,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
   if (!desktop) return
   const { app, mac } = desktop
   settings.register({
-    id: 'menu-bar', title: 'Menu bar', order: 70,
+    id: 'menu-bar', title: 'Menu bar', order: 70, tab: 'notifications',
     description: 'Agents run in the background either way; quitting the app never stops them.',
     settings: [
       {

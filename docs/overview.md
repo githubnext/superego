@@ -65,7 +65,7 @@ machine    this computer, or one reached over ssh
 
 ## Panes
 
-Panes sit beside the thread, as columns or stacked as tabs (Settings → Appearance → Panes, or `⌘⇧\`). They're kept
+Panes sit beside the thread, as columns or stacked as tabs (Settings → Workspace → Panes, or `⌘⇧\`). They're kept
 with the thread, so every client shows the same ones; the agent opens them too (`pane_open`). Maximize one with its
 tab's button, a double click on its title or `⌘⇧↩`; `Esc` restores it. Each thread remembers its own: back on a
 thread left maximized, it still is.
@@ -160,5 +160,5 @@ Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine 
 | `⌘⇧W` | Close the window (Superego keeps running) |
 | `⌘,` | Settings |
 
-Every key runs an action: change them in Settings → Hotkeys, find them in `⌘K`, run one from a shell with
+Every key runs an action: change them in Settings → Shortcuts, find them in `⌘K`, run one from a shell with
 `superego do <id>`.

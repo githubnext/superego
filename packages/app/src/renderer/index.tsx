@@ -106,13 +106,13 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
     core.settings('sites', SitePermissions)
     core.settings('about', About)
     core.appSettings({
-      id: 'navigation', title: 'Navigation', order: 60,
+      id: 'navigation', title: 'Navigation', order: 60, tab: 'workspace',
       settings: [
         { key: SHOW_PINNED, title: 'Show pinned', default: true, type: 'boolean' },
       ],
     })
     core.appSettings({
-      id: 'diff', title: 'Changes', order: 63,
+      id: 'diff', title: 'Changes', order: 63, tab: 'workspace',
       settings: [
         { key: INTENTS_SETTING, title: 'Group changes by intent', default: 'off', type: 'choice', options: INTENTS_MODES,
           description: "Offers By intent in Changes and a pull request's Files: its changes grouped by what each part is for, by the thread's model." },

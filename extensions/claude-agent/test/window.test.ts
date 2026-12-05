@@ -122,12 +122,11 @@ it("makes Claude Code the machine's default when it's used in setup, Claude Agen
   expect(asked.params).not.toHaveProperty('profile')
 })
 
-/** Settings, on this machine's tab, once Claude Agent's section says what's there. */
+/** Settings, on this machine's Agents & Profiles, once Claude Agent's section says what's there. */
 async function settings(what: string) {
   $('.app__settings')!.click()
-  // At this machine's tab, once it's there: the machines come after the window's own.
-  const tab = () => $$('.settings__nav [role="tab"]').find((b) => b.textContent?.includes('local'))
-  await ui!.until(() => Boolean(tab()), "Settings, with this machine's tab")
+  const tab = () => $$('.settings__nav [role="tab"]').find((b) => b.textContent === 'Agents & Profiles')
+  await ui!.until(() => Boolean(tab()), "Settings, with the machine's pages")
   tab()!.click()
   await ui!.until(() => Boolean($('.claude-agent-settings')?.textContent?.includes(what)), what)
   return $('.claude-agent-settings')!.closest('.settings-section')!.textContent ?? ''

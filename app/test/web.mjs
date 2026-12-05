@@ -39,7 +39,7 @@ await openApp({ name: 'web', timeout: 180_000 }, async (t) => {
 
   await run(`document.querySelector('.app__settings').click()`)
   await until(`Boolean(document.querySelector('.settings__nav'))`, 'Settings')
-  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.includes('This computer')).click()`)
+  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Remote & Access').click()`)
   await until(`document.querySelectorAll('.web-device').length === 2`, 'the devices')
   await both('web-devices')
   await run(`[...document.querySelectorAll('.web-access button')].find((b) => b.textContent === 'Pair a device').click()`)

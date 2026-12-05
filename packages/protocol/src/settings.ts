@@ -65,10 +65,12 @@ export type SettingInfo = Exclude<SettingType, { type: 'profile' }> & {
 }
 
 /**
- * The tabs of the app's own Settings an app section can show under: General, unless it says otherwise. A machine's
- * sections have a tab each of their own, the machine's, and go without.
+ * The pages of the app's own Settings an app section can show under: `appearance`, `workspace` (panes, wrapping, the
+ * sidebar, what the window offers), `notifications` (and where the app sits: the menu bar), `hotkeys` (Shortcuts), or
+ * `general` (App & CLI, where a section that names none goes). A machine's sections go without: the client puts them
+ * on its machine pages by their ids. (`workspace` and `notifications`: API ^5.77; an older app shows them on General.)
  */
-export type AppSettingsTab = 'general' | 'appearance' | 'hotkeys'
+export type AppSettingsTab = 'general' | 'appearance' | 'workspace' | 'notifications' | 'hotkeys'
 
 export type SectionInfo = {
   id: string

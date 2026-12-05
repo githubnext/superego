@@ -97,8 +97,8 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1100, 760] }, asy
 
   // Settings → Claude Agent: Claude Code on this computer, signed in.
   await t.click('.psb-settings')
-  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'This computer')`, 'Settings')
-  await t.run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'This computer').click()`)
+  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Agents & Profiles')`, 'Settings')
+  await t.run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Agents & Profiles').click()`)
   await until(`document.querySelector('.claude-agent-settings')?.textContent.includes('Signed in with your Claude Max plan')`, 'Settings → Claude Agent')
   await t.both('claude-agent-settings', `document.querySelector('.claude-agent-settings').closest('.settings-section').scrollIntoView({ block: 'center' })`)
   t.key('Escape', [])

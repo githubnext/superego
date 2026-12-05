@@ -49,7 +49,7 @@ await openApp({ name: 'mcp', timeout: 180_000 }, async (t) => {
   // Settings → MCP servers.
   await run(`document.querySelector('.app__settings').click()`)
   await until(`Boolean(document.querySelector('.settings__nav'))`, 'Settings')
-  await click('.settings__nav button', 'This computer')
+  await click('.settings__nav button', 'Extensions & MCP')
   await until(`document.querySelectorAll('.mcp-server').length >= 6`, 'the servers')
   await both('mcp-settings', `document.querySelector('.mcp-servers')?.closest('.settings-section')?.scrollIntoView({ block: 'start' })`)
   await both('mcp-settings-end', `document.querySelector('.mcp-servers__add')?.scrollIntoView({ block: 'end' })`)

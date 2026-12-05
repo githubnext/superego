@@ -53,7 +53,7 @@ export default async function permissions(t) {
 
   // Settings lists the site, with what it may use; Remove forgets it.
   await t.click('.app__settings')
-  await t.click('.settings__nav button', 'General')
+  await t.click('.settings__nav button', 'App & CLI')
   const listed = `[...document.querySelectorAll('.site-permission')].find((row) => row.textContent.includes(${JSON.stringify(site)}))`
   await t.until(`${listed}?.textContent.includes('Allowed: Notifications, Apps on this') && ${listed}.textContent.includes('Blocked: Camera')`, 'the site in Settings')
   await t.run(`${listed}.querySelector('button').click()`)

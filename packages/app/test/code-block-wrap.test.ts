@@ -58,7 +58,7 @@ it('flips the setting for its kind from a block, every block of that kind follow
   expect(setting(TEXT_WRAP)).toBe(false)
 })
 
-it('follows the settings as changed anywhere (Settings → Appearance, another window)', async () => {
+it('follows the settings as changed anywhere (Settings → Workspace, another window)', async () => {
   await ui.dispatch('app.settings.set', { key: TEXT_WRAP, value: false }, { machine: APP })
   await ui.dispatch('app.settings.set', { key: CODE_WRAP, value: true }, { machine: APP })
   await ui.until(() => wrapped().join() === 'true,false,false', 'the blocks the other way')

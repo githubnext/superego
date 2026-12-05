@@ -56,10 +56,10 @@ it("keeps a secret setting's value out of the log, and any while the window does
   ui = await mountUi({ window: true, machines: [machine('box', false)] })
   await ui.until(() => ui!.registry.router.all('box').some((a) => a.id === 'settings.set'), "the machine's actions")
   await ui.dispatch('settings.set', { key: 'keys.name', value: 'unknown yet' }, { machine: 'box' })
-  // Settings, at the machine's tab: the window has its settings.
+  // Settings, at the machine's page with its section: the window has its settings.
   $$('.app__settings')[0]!.click()
-  await ui.until(() => $$('.settings__nav button').some((b) => b.textContent?.includes('box')), 'Settings')
-  $$('.settings__nav button').find((b) => b.textContent?.includes('box'))!.click()
+  await ui.until(() => $$('.settings__nav button').some((b) => b.textContent === 'Extensions & MCP'), 'Settings')
+  $$('.settings__nav button').find((b) => b.textContent === 'Extensions & MCP')!.click()
   await ui.until(() => $$('[data-key="keys.name"]').length > 0, "the machine's settings")
   for (const key of ['keys.masked', 'keys.token', 'keys.name']) await ui.dispatch('settings.set', { key, value: 'sk-hush' }, { machine: 'box' })
   expect(logged()).toEqual([

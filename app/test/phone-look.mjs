@@ -342,9 +342,9 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await p.run(`document.querySelector('.app__drawer .app__settings').click()`)
   await p.until(`!!document.querySelector('.settings__groups')`, 'Settings’ list')
   await both('settings')
-  // A page of it: General's.
-  await tap('.settings__row', 'General')
-  await p.until(`!!document.querySelector('.settings--list .settings-section .setting')`, 'Settings → General')
+  // A page of it: Workspace's.
+  await tap('.settings__row', 'Workspace')
+  await p.until(`!!document.querySelector('.settings--list .settings-section .setting')`, 'Settings → Workspace')
   await both('settings-page')
   // The window crossing to a wide one and back (an iPad turned, a browser widened) moves Settings' page rather than
   // drawing it afresh: the same control, the tab's page in the pane and back in the sheet, still scrolled.

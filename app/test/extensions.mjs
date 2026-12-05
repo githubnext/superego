@@ -52,8 +52,8 @@ await openApp({ name: 'extensions', timeout: 180_000, firstRun: true }, async (t
   await t.click('.setup__foot button', 'Done')
   await until(`!document.querySelector('.setup')`, 'setup done')
   await t.click('.app__settings')
-  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'This computer')`, 'Settings')
-  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'This computer').click()`)
+  await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Extensions & MCP')`, 'Settings')
+  await run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Extensions & MCP').click()`)
   await until(`Boolean(document.querySelector('.extensions__start'))`, 'Settings → Extensions')
   const section = `document.querySelector('.extensions__start').closest('.settings-section').scrollIntoView({ block: 'start' }); 0`
   await until(`document.querySelector('[data-extension="github"]')?.classList.contains('is-changed')`, 'GitHub marked')

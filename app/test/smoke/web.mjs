@@ -8,7 +8,7 @@ export default async function web(t, s) {
   await t.call('settings.set', { key: 'web.port', value: port })
   await t.call('settings.set', { key: 'web.access', value: 'local' })
   await t.click('.app__settings')
-  await t.run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.includes('This computer')).click()`)
+  await t.click('.settings__nav button', 'Remote & Access')
   await t.until(`[...document.querySelectorAll('.web-access button')].some((b) => b.textContent === 'Pair a device')`, 'Pair a device')
   await t.click('.web-access button', 'Pair a device')
   await t.until(`Boolean(document.querySelector('.web-pair__qr svg'))`, 'a pairing link and its QR code')
@@ -73,9 +73,9 @@ export default async function web(t, s) {
   await b.click('.app__mobilebar button')
   await b.until(`Boolean(document.querySelector('.app__drawer .app__settings'))`, 'Settings at the foot of the drawer')
   await b.click('.app__drawer .app__settings')
-  // As iOS's Settings: a list of its tabs, a row opening its page.
-  await b.until(`Boolean(document.querySelector('.settings__groups .settings__row'))`, 'Settings on a phone, its list')
-  await b.click('.settings__row', 'Appearance')
+  // As iOS's Settings: a list of its pages in two groups, a row opening its page.
+  await b.until(`Boolean(document.querySelector('.settings__groups .settings__row')) && [...document.querySelectorAll('.settings__group-title')].map((g) => g.textContent).join() === 'This app,Machine'`, 'Settings on a phone, its list')
+  await b.click('.settings__row', 'Workspace')
   await b.until(`[...document.querySelectorAll('.setting[data-key="app.layout"] button')].some((b) => b.textContent === 'Edit layout…')`, 'the layout in Settings')
   await b.click('.setting[data-key="app.layout"] button', 'Edit layout…')
   await b.until(`Boolean(document.querySelector('.layout-editor__text')) && !document.querySelector('.settings')`, "the browser's layout in a dialog")

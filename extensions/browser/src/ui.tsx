@@ -123,7 +123,7 @@ export default defineUiExtension({
     // Whether the agent may use a site, or put files into a page there: the thread's asks.
     superego.asks(useBrowserAsks)
     superego.appSettings({
-      id: 'browser', title: 'Browser', order: 62,
+      id: 'browser', title: 'Browser', order: 62, tab: 'workspace',
       settings: [{
         key: SEARCH_ENGINE, title: 'Search engine', default: DEFAULT_SEARCH_ENGINE, type: 'choice',
         options: Object.entries(SEARCH_ENGINES).map(([value, { label }]) => ({ value, label })),

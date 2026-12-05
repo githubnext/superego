@@ -66,7 +66,7 @@ What each half of an extension registers, a line each. The [guide](guide.md) bui
 | `work(divide)` | split a run of work into titled parts; bundled only |
 | `action(defineAction({ id, keys, when, run }))` | a window action with keys, in ⌘K while `when(context)` holds; a profile's only while one of its threads is shown |
 | `store('open', initial, { persist })` → `get`, `set`, `use()` | state its actions and components share, kept as `<name>.open` |
-| `appSettings({ id, settings, tab? })` | per-user settings in Settings → General (or `tab`); `useAppSetting(key)`, `context.appSetting(key)`; bundled only |
+| `appSettings({ id, settings, tab? })` | per-user settings in Settings → App & CLI (or `tab`: `appearance`, `workspace`, `notifications`, `hotkeys`); `useAppSetting(key)`, `context.appSetting(key)`; bundled only |
 | `settings(ui, Component)` | draw under a settings section naming `ui` |
 | `dispatch(id, params, { machine })` | run an action outside React |
 

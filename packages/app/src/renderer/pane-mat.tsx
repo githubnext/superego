@@ -5,7 +5,7 @@
 // last, a way to ask the agent to show its work there. With nothing of the thread's own to suggest: the mat, the ask,
 // and the pane picker's key. Past the last pane, what the panes leave of a wide window is the mat too, bare: they're
 // what's being worked on, and what it'd offer is the pane menu's anyway. The ruler's corner hides it for every thread
-// (Settings → Appearance brings it back). Quiet: it never competes with the thread.
+// (Settings → Workspace brings it back). Quiet: it never competes with the thread.
 import { isValidElement, useEffect, useState, type ComponentType } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
 import { CaretRightIcon, SparkleIcon, Tooltip, XIcon } from '@superego/ui'

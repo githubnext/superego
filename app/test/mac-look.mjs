@@ -151,6 +151,7 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await t.resize(700, 700)
   await until(`(() => { const [a, b] = document.querySelectorAll('.settings__nav [role="tab"]'); return b?.getBoundingClientRect().top > a.getBoundingClientRect().bottom - 1 })()`, 'Settings’ tabs down the side')
   const top = await run(`document.querySelector('.settings__nav [role="tab"]').getBoundingClientRect().top - document.querySelector('.settings__nav').getBoundingClientRect().top`)
-  if (top > 20) t.fail(`narrow, Settings' first tab ${top}px down its list`)
+  // Under This app's title, no further.
+  if (top > 40) t.fail(`narrow, Settings' first tab ${top}px down its list`)
   await both('settings-narrow')
 })

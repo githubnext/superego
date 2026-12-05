@@ -5,8 +5,10 @@ import { writeFileSync } from 'node:fs'
 
 export default async function settings(t, s) {
   await t.click('.app__settings')
-  await t.click('.settings__nav button', 'General')
-  await t.until(`document.querySelector('.settings__content')?.textContent.includes('Notifications') && document.querySelector('.settings__content').textContent.includes('Menu bar')`, 'General')
+  // Two groups down the side: This app's pages, then the Machine group's.
+  await t.until(`[...document.querySelectorAll('.settings__nav [role="tab"]')].map((b) => b.textContent.trim()).join('|') === 'Appearance|Workspace|Notifications|Shortcuts|App & CLI|Models & Providers|Agents & Profiles|Extensions & MCP|Remote & Access|Manage machines…'`, "Settings' pages")
+  await t.click('.settings__nav button', 'Notifications')
+  await t.until(`Boolean(document.querySelector('[data-key="notifications.enabled"]')) && document.querySelector('.settings__content').textContent.includes('Menu bar')`, 'Notifications')
   await t.click('.settings__nav button', 'Appearance')
   await t.until(`Boolean(document.querySelector('[data-key="app.font.interface"]'))`, 'Appearance')
   // Fonts: the picker lists installed families (the harness's, here; it needs a user gesture), and a choice sets the
@@ -22,7 +24,7 @@ export default async function settings(t, s) {
   await t.until(`document.documentElement.style.getPropertyValue('--superego-mono').includes('Menlo')`, 'mono font applied')
 
   // Machines: add one over ssh that can't connect; it shows its error, then goes away again.
-  await t.click('.settings__nav button', 'Machines')
+  await t.click('.settings__nav button', 'Manage machines…')
   await t.call('machine.add', { label: 'Nowhere', target: 'superego-smoke.invalid' }, 'app')
   await t.until(`[...document.querySelectorAll('.machine-row')].some((row) => row.querySelector('input')?.value === 'Nowhere' && /disconnected/.test(row.textContent))`, 'ssh machine listed with its error')
   // Removed from its ··· menu.
@@ -38,7 +40,13 @@ export default async function settings(t, s) {
   await t.until(`[...document.querySelectorAll('.machine-row')].some((row) => row.querySelector('input')?.value === 'Second' && row.dataset.state === 'connected')`, 'second machine connected', 120_000)
   // All machines: a disagreement shows as Mixed, and one change reaches both.
   await t.call('settings.set', { key: 'agent.model', value: 'faux/faux-1' })
-  await t.click('.settings__nav button', 'All machines')
+  // All machines, picked in the Machine group: on its Models & Providers.
+  await t.click('.settings__nav button', 'Models & Providers')
+  await t.run(`(() => {
+    const select = document.querySelector('.settings__machine select')
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, [...select.options].find((o) => o.textContent === 'All machines').value)
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
   await t.until(`document.querySelector('[data-key="agent.model"]')?.textContent.includes('Mixed')`, 'mixed model across machines')
   await t.run(`(() => {
     const select = document.querySelector('[data-key="agent.model"] select')
@@ -50,7 +58,11 @@ export default async function settings(t, s) {
   const secondModel = await t.run(`window.superego.call('${s.second}', 'settings.watch', {}).then((r) => r.value.values['agent.model'])`)
   if (secondModel !== 'faux/faux-1') t.fail(`second machine model is ${secondModel}`)
   await t.until(`window.superego.machines().then((list) => list.filter((m) => m.state === 'connected').length === 2)`, 'both machines connected')
-  await t.run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.includes('This computer')).click()`)
+  await t.run(`(() => {
+    const select = document.querySelector('.settings__machine select')
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, [...select.options].find((o) => o.textContent === 'This computer').value)
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
   await t.until(`document.querySelector('.settings')?.textContent.includes('Providers') && [...document.querySelectorAll('[data-key="agent.model"] option')].some((o) => o.value === 'faux/faux-1')`, "this computer's settings, with its model choices")
 
   // The menu bar: on by default; "Hide Dock icon" needs it; turning it off takes the item away.
@@ -63,6 +75,14 @@ export default async function settings(t, s) {
   const refused = await t.run(`window.superego.call('app', 'app.settings.set', { key: 'app.hideDock', value: true }).then(() => 'set', (e) => e.message)`)
   if (process.platform === 'darwin' && !/menu bar/.test(refused)) t.fail(`hide dock without menu bar: ${refused}`)
   await t.call('app.settings.set', { key: 'app.menuBar', value: true }, 'app')
+
+  // The search: ⌘F, what's found under its page, Escape empties it.
+  t.key('f')
+  await t.until(`document.activeElement?.classList.contains('settings__search-field')`, 'the search focused')
+  await t.type('.settings__search-field', 'menu bar')
+  await t.until(`[...document.querySelectorAll('.settings__found-where')].some((w) => w.textContent === 'Notifications') && Boolean(document.querySelector('.settings__found [data-key="app.menuBar"]'))`, 'the menu bar found')
+  t.key('Escape', [])
+  await t.until(`document.querySelector('.settings__search-field')?.value === '' && !document.querySelector('.settings__found') && Boolean(document.querySelector('.settings'))`, 'the search emptied')
 
   // Restart: new daemon code on disk (faked with an extra file in the build) shows "Restart required"; restarting
   // brings up a daemon of that build, with the threads still there.

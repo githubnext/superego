@@ -5,6 +5,7 @@
 - Agents link the panes they mention (the board, the canvas, Changes): click one to open it beside the thread.
 - Canvas: drop or paste images (PNG, JPEG, WebP, GIF) onto the board to add them as frames you can mark up, prompt from and send.
 - Settings stays put: tabs open on their settings at once, a machine that drops keeps its page (greyed) until it's back, switches and choices change as you click, and Text size applies where you let go of the slider.
+- Settings is laid out anew: this app's settings on Appearance, Workspace, Notifications, Shortcuts and App & CLI, and a machine's (picked at the side, or All machines) on Models & Providers, Agents & Profiles, Extensions & MCP and Remote & Access. Search them all from the top of the side (⌘F).
 
 ## 0.9.0
 

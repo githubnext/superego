@@ -43,7 +43,7 @@ export default async function reopen(t) {
   await openNotice(t, 'auth', 'the rejected key')
   await t.until(`document.querySelector('${notice('auth')}')?.textContent.startsWith('faux rejected the API key on Second.2 threads are waiting.')`, 'the rejected key, in full')
   await t.click(`${notice('auth')} button`, 'Sign in again')
-  await t.until(`document.querySelector('.settings__nav-machine[data-active]')?.textContent.includes('Second') && document.querySelector('.settings')?.textContent.includes('Providers')`, "sign in again: that machine's Providers")
+  await t.until(`document.querySelector('.settings__machine select')?.selectedOptions[0]?.textContent === 'Second' && document.querySelector('.settings__nav [data-active]')?.textContent === 'Models & Providers' && document.querySelector('.settings')?.textContent.includes('Providers')`, "sign in again: that machine's Providers")
   t.key('Escape', [])
   await t.until(`!document.querySelector('.settings')`, 'Settings left')
   writeFileSync(secondAuth, JSON.stringify({}))
