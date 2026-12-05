@@ -2,7 +2,7 @@
 // what they're made from and past anything in their way, and the lines between: one curve, or a trunk into a junction
 // with an elbow down into each.
 import { expect, it } from 'vitest'
-import { addPrompt, arrange, edgesOf, keyOf, migrate, placeItems, removeFrames, spotFor } from '../src/model.ts'
+import { addImages, addPrompt, arrange, edgesOf, keyOf, migrate, placeItems, removeFrames, spotFor } from '../src/model.ts'
 import { CANVAS_V, EMPTY, type Canvas, type Frame } from '../src/shared.ts'
 
 const page = (id: string): Frame => ({ id, letter: id.at(-1)!.toUpperCase(), label: id, url: `http://localhost/${id}`, viewport: { width: 1280, height: 800 }, scheme: 'light' })
@@ -53,4 +53,32 @@ it("puts a prompt's images right of what they're made from, past what's in the w
 
   const gone = removeFrames(next, ['r2a', 'r2b'])
   expect(gone.rounds.map((r) => r.id)).toEqual(['r1'])
+})
+
+it("puts added images where they were dropped, in the view's middle past what's there, or after the ones added before", () => {
+  const photo = { label: 'photo', viewport: { width: 4000, height: 3000 } }
+  const icon = { label: 'icon', viewport: { width: 200, height: 100 } }
+  // Dropped: the first centred on the point, the next to its right on the same line; a big photo drawn 1536 wide.
+  const dropped = addImages(canvas, [photo, icon], { at: { x: 5000, y: 6000 } })
+  expect(dropped.round).toMatchObject({ id: 'r2', n: 2, kind: 'Added images' })
+  const [a, b] = dropped.frames
+  expect(a).toMatchObject({ id: 'r2a', letter: 'A', label: 'photo', kind: 'image', added: true, url: '', viewport: photo.viewport, capturing: true, pos: { x: 5000 - 768, y: 6000 - 576, w: 1536 } })
+  expect(b).toMatchObject({ id: 'r2b', pos: { x: 5000 + 768 + 80, y: 6000 - 50, w: 200 } })
+  // Added images are drawn from nothing: no lines into them.
+  expect(arrange(dropped.canvas).edges).toEqual([])
+
+  // More after them, in the same round, right of what it has.
+  const more = addImages(dropped.canvas, [icon], { round: 'r2' })
+  expect(more.frames[0]).toMatchObject({ id: 'r2c', letter: 'C', pos: { x: 5000 + 768 + 80 + 200 + 80, w: 200 } })
+  expect(more.canvas.rounds.map((r) => r.id)).toEqual(['r1', 'r2'])
+  expect(more.canvas.rounds[1]!.frames.map((f) => f.id)).toEqual(['r2a', 'r2b', 'r2c'])
+  expect(() => addImages(canvas, [icon], { round: 'r1' })).toThrow(/No round r1 of added images/)
+
+  // Pasted in the middle of a view over the first round: moved down, clear of it.
+  const pasted = addImages(canvas, [icon], { centre: { x: 1500, y: 500 } })
+  const r1 = arrange(canvas).bounds
+  expect(pasted.frames[0]!.pos!.x).toBe(1400)
+  expect(pasted.frames[0]!.pos!.y).toBeGreaterThan(r1.y + r1.h)
+  // In an empty spot, centred there.
+  expect(addImages(canvas, [icon], { centre: { x: -5000, y: -5000 } }).frames[0]!.pos).toEqual({ x: -5100, y: -5050, w: 200 })
 })

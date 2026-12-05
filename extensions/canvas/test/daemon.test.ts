@@ -5,10 +5,10 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { png } from '@superego/daemon/image-fixtures'
+import { gif, jpeg, png, webp } from '@superego/daemon/image-fixtures'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superego/sdk/testing'
-import { describeCanvas, canvasExtension, type GenerateRequest } from '../src/daemon.ts'
-import { CANVAS, EMPTY, describeMark, KEY_SETTING, outbox, payloadBlock, type Canvas, type Mark } from '../src/shared.ts'
+import { checkAdded, describeCanvas, canvasExtension, type GenerateRequest } from '../src/daemon.ts'
+import { askText, CANVAS, EMPTY, describeMark, KEY_SETTING, MAX_ADDED_BYTES, outbox, payloadBlock, type Canvas, type Mark } from '../src/shared.ts'
 
 const PNG = Buffer.from(png(64, 40)).toString('base64')
 const base = 'http://localhost:5173'
@@ -40,12 +40,14 @@ function stills() {
 function generator(fail?: string) {
   const asked: Omit<GenerateRequest, 'inputs'>[] = []
   const inputs: number[] = []
+  const types: string[][] = []
   return {
-    asked, inputs,
+    asked, inputs, types,
     generate: async (request: GenerateRequest) => {
       const { inputs: given, ...rest } = request
       asked.push(rest)
       inputs.push(given.length)
+      types.push(given.map((i) => i.mimeType))
       if (fail) throw new Error(fail)
       return Array.from({ length: request.n }, () => Buffer.from(png(30, 20)))
     },
@@ -99,7 +101,7 @@ describe('what a send says', () => {
       '1. On “Proof rows, in the lane” (round 4), 84% across and 19% down: “Should this say Mark done?”',
       '2. On “As a pencil sketch” (round 5), 50% across and 50% down: “Darker”',
       '',
-      "Where each marked frame came from (a page's URL and viewport, or an image's prompt and inputs) is in the payload.",
+      "Where each marked frame came from (a page's URL and viewport, an image's prompt and inputs, or the name of an image the user added) is in the payload.",
       'Attached: marks-round-5.png: each marked frame with its marks drawn on.',
       'Answer in a new round (canvas_add for pages, canvas_generate for images), and resolve each mark with canvas_resolve.',
     ].join('\n'))
@@ -441,5 +443,102 @@ describe('the canvas, in a daemon', () => {
       await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.error))
       expect(canvas.value!.rounds[0]!.frames[0]!.error).toMatch(/^Codex \(ChatGPT plan\)'s sign-in couldn't be renewed \(.*invalid_grant.*\): sign in again in Settings → Providers$/)
     })
+  })
+})
+
+describe('images the user drops or pastes', () => {
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
+
+  it('puts them where they were dropped or pasted, kept as they came, served as their type, read and prompted from', async () => {
+    const gen = generator()
+    daemon = await testDaemon({
+      extensions: [canvasExtension({ generate: gen.generate })],
+      model: [say('Drop them in.'), callTool('canvas_read', {}), callTool('canvas_generate', { prompt: 'In this style', from: ['r1b'] }), say('Done.')],
+    })
+    await daemon.dispatch('secrets.set', { key: KEY_SETTING, value: 'sk-test' })
+    const thread = await daemon.thread('References')
+    const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+
+    // Dropped: three at once, each its own kind, the size its header gives (not the one said), the type its bytes are.
+    const dropped = await daemon.dispatch<{ round: string; frames: string[] }>('canvas.addImages', {
+      thread: thread.id, at: { x: 100, y: 200 },
+      images: [
+        { data: b64(png(64, 40)), mimeType: 'image/png', name: 'mood board.png', width: 1, height: 1 },
+        { data: b64(jpeg(300, 200)), mimeType: 'image/png', name: 'photo.JPG' },
+        { data: b64(webp(120, 90)), name: 'icon.webp' },
+      ],
+    })
+    expect(dropped).toEqual({ round: 'r1', frames: ['r1a', 'r1b', 'r1c'] })
+    await canvas.until((c) => Boolean(c.rounds[0]?.frames.every((f) => f.snapshot)))
+    const round = canvas.value!.rounds[0]!
+    expect(canvas.value!.title).toBe('images')
+    expect(round).toMatchObject({ id: 'r1', n: 1, kind: 'Added images' })
+    expect(round.frames.map((f) => [f.id, f.label, f.kind, f.added, f.url, f.viewport, f.capturing, f.snapshot?.split('.').pop()])).toEqual([
+      ['r1a', 'mood board', 'image', true, '', { width: 64, height: 40 }, undefined, 'png'],
+      ['r1b', 'photo', 'image', true, '', { width: 300, height: 200 }, undefined, 'jpg'],
+      ['r1c', 'icon', 'image', true, '', { width: 120, height: 90 }, undefined, 'webp'],
+    ])
+    expect(round.frames[0]!.pos).toEqual({ x: 68, y: 180, w: 64 })
+    expect(round.frames[0]!.snapshot).toMatch(/^r1a-\d+\.png$/)
+    const served = async (frame: string) => daemon!.call<{ data: string; mimeType: string }>('canvas.snapshot', { thread: thread.id, frame })
+    expect(await served('r1a')).toEqual({ data: b64(png(64, 40)), mimeType: 'image/png' })
+    expect(await served('r1b')).toEqual({ data: b64(jpeg(300, 200)), mimeType: 'image/jpeg' })
+    expect((await served('r1c')).mimeType).toBe('image/webp')
+
+    // Pasted, with no name: a GIF, in the middle of the view; then more after the first drop's.
+    await daemon.dispatch('canvas.addImages', { thread: thread.id, centre: { x: 5000, y: 5000 }, images: [{ data: b64(gif(50, 50)) }] })
+    await daemon.dispatch('canvas.addImages', { thread: thread.id, round: 'r1', images: [{ data: b64(png(10, 10)), name: 'dot.png' }] })
+    await canvas.until((c) => c.rounds.length === 2 && c.rounds.every((r) => r.frames.every((f) => f.snapshot)))
+    expect(canvas.value!.rounds[1]!.frames[0]).toMatchObject({ id: 'r2a', label: 'Pasted image', pos: { x: 4975, y: 4975, w: 50 } })
+    expect((await served('r2a')).mimeType).toBe('image/gif')
+    expect(canvas.value!.rounds[0]!.frames.map((f) => f.id)).toEqual(['r1a', 'r1b', 'r1c', 'r1d'])
+
+    // What the agent reads of them, and makes an image from one: the JPEG goes as a JPEG.
+    await daemon.send(thread, 'Look at these')
+    await daemon.idle(thread)
+    const calls = await daemon.toolCalls(thread)
+    const read = calls.find((c) => c.name === 'canvas_read')!.result!.text
+    expect(read).toContain('Round 1: Added images')
+    expect(read).toContain('- r1b B image the user added "photo" 300x200, picture')
+    expect(read).toContain('- r2a A image the user added "Pasted image" 50x50, picture')
+    expect(calls.find((c) => c.name === 'canvas_generate')!.result).toMatchObject({ isError: false, text: expect.stringContaining('Made round 3') })
+    expect(gen.types).toEqual([['image/jpeg']])
+
+    // A GIF isn't something OpenAI makes images from: said, and no round made for it.
+    await expect(daemon.dispatch('canvas.generate', { thread: thread.id, prompt: 'Like this', from: ['r2a'] })).rejects.toThrow('r2a is a GIF: images are made from PNG, JPEG or WebP pictures.')
+    expect(canvas.value!.rounds.map((r) => r.id)).toEqual(['r1', 'r2', 'r3'])
+
+    // Marked and sent: where it came from is its name.
+    const marked = { ...canvas.value!, marks: [mark('m1', { kind: 'note', x: 0.5, y: 0.5 }, 'This palette', 'pending', 'r1a')] }
+    expect(outbox(marked, { picture: false })!.payload.marks[0]!.on).toMatchObject({ id: 'r1a', name: 'mood board', source: { added: { name: 'mood board', size: '64x40' } } })
+    expect(describeMark(marked, marked.marks[0]!)).toBe('On “mood board” (round 1), 50% across and 50% down: “This palette”')
+    expect(askText(marked, { prompt: 'More like it', from: ['r1a'], n: 2 })).toContain('- r1a “mood board”: an image the user added (64x40)')
+    await expect(daemon.dispatch('canvas.recapture', { thread: thread.id, frame: 'r1a' })).rejects.toThrow('r1a is an image you added, not a page.')
+
+    // Taken off, its file goes too.
+    await daemon.dispatch('canvas.remove', { thread: thread.id, frames: ['r1b'] })
+    await expect(served('r1b')).rejects.toThrow(/No picture of r1b/)
+  })
+
+  it("says which won't do, and adds none of them then", async () => {
+    daemon = await testDaemon({ extensions: [canvasExtension({ generate: generator().generate })] })
+    const thread = await daemon.thread('References')
+    const add = (images: object[], more: object = {}) => daemon!.dispatch('canvas.addImages', { thread: thread.id, images, ...more })
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>').toString('base64')
+    await expect(add([{ data: b64(png(5, 5)), name: 'ok.png' }, { data: svg, name: 'logo.svg' }])).rejects.toThrow("“logo.svg” isn't a PNG, JPEG, WebP or GIF (it's SVG).")
+    await expect(add([{ data: Buffer.from('hello').toString('base64'), mimeType: 'image/png' }])).rejects.toThrow("The pasted image isn't a PNG, JPEG, WebP or GIF.")
+    await expect(add([{ data: b64(png(5, 5)) }], { round: 'r7' })).rejects.toThrow('No round r7 of added images to add to.')
+    await expect(add([])).rejects.toThrow()
+    expect(await daemon.watch<Canvas>(CANVAS, { scope: thread.id }).then((w) => w.value)).toEqual(EMPTY)
+
+    // Too big, or empty, or of no size it says: checked before it's kept.
+    const big = Buffer.alloc(MAX_ADDED_BYTES + 1)
+    Buffer.from(png(5, 5)).copy(big)
+    expect(() => checkAdded({ data: big.toString('base64'), name: 'huge.png' })).toThrow('“huge.png” is 16 MB: images up to 16 MB go on the canvas.')
+    expect(() => checkAdded({ data: '', name: 'none.png' })).toThrow('“none.png” is empty.')
+    // A JPEG whose header gives no size: the window's measure stands in; without one, it's said.
+    const sizeless = b64(jpeg(0, 0))
+    expect(checkAdded({ data: sizeless, width: 30, height: 20 }).image).toEqual({ label: 'Pasted image', viewport: { width: 30, height: 20 } })
+    expect(() => checkAdded({ data: sizeless, name: 'x.jpg' })).toThrow("“x.jpg”'s size couldn't be read from it.")
   })
 })

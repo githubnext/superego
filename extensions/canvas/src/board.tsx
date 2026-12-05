@@ -32,6 +32,11 @@ export type BoardProps = {
   onUnmark(mark: string): void
   /** Take frames off the canvas. */
   onRemove?(frames: string[]): void
+  /**
+   * Pictures put on the board: dropped (`at` the world point they were dropped on), or pasted (`centre`, the view's
+   * middle; `pasted`, so they're named as such). Every file dropped or pasted, images or not: the host says what won't do.
+   */
+  onAddImages?(files: File[], place: { at: { x: number; y: number } } | { centre: { x: number; y: number } }, pasted: boolean): void
   /** Make images from a prompt and the selected frames. */
   onPrompt?(ask: PromptAsk): void
   /** Ask the agent for a round of pages from a prompt and the selected frames. */
@@ -268,6 +273,9 @@ export function Board(props: BoardProps) {
   const [focus, setFocus] = useState<string | undefined>()
   const [toast, setToast] = useState<string | undefined>()
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(undefined), 3000); return () => clearTimeout(t) }, [toast])
+  // Files dragged over the board: a drop zone over it. Entered and left once for each element they pass over, so counted.
+  const [dropping, setDropping] = useState(false)
+  const dragDepth = useRef(0)
 
   // Selection of things that went away goes too.
   useEffect(() => {
@@ -521,6 +529,53 @@ export function Board(props: BoardProps) {
     }
   }
 
+  /** Whether a drag carries files (not words or a link from the page), for a board that takes them. */
+  const carriesFiles = (e: React.DragEvent) => Boolean(props.onAddImages) && Array.from(e.dataTransfer?.types ?? []).includes('Files')
+  const drag = {
+    onDragEnter(e: React.DragEvent<HTMLDivElement>) {
+      if (!carriesFiles(e)) return
+      e.preventDefault()
+      dragDepth.current++
+      setDropping(true)
+    },
+    onDragOver(e: React.DragEvent<HTMLDivElement>) {
+      if (!carriesFiles(e)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+    },
+    onDragLeave(e: React.DragEvent<HTMLDivElement>) {
+      if (!carriesFiles(e)) return
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (!dragDepth.current) setDropping(false)
+    },
+    onDrop(e: React.DragEvent<HTMLDivElement>) {
+      if (!carriesFiles(e)) return
+      e.preventDefault()
+      dragDepth.current = 0
+      setDropping(false)
+      const files = Array.from(e.dataTransfer.files)
+      if (!files.length) return
+      const [x, y] = toWorld(e.clientX, e.clientY)
+      box.current?.focus({ preventScroll: true })
+      props.onAddImages!(files, { at: { x: r3(x), y: r3(y) } }, false)
+    },
+  }
+
+  /** ⌘V on the board (not in a field): the pictures on the clipboard, in the middle of the view. */
+  function paste(e: React.ClipboardEvent<HTMLDivElement>) {
+    if (!props.onAddImages) return
+    const target = e.target as HTMLElement
+    if (target.closest('textarea, input, select, [contenteditable]:not([contenteditable="false"])')) return
+    const data = e.clipboardData
+    const files = data.files?.length ? Array.from(data.files)
+      : Array.from(data.items ?? []).flatMap((item) => item.kind === 'file' ? item.getAsFile() ?? [] : [])
+    if (!files.length) return
+    e.preventDefault()
+    const r = box.current!.getBoundingClientRect()
+    const [x, y] = toWorld(r.left + size.w / 2, r.top + size.h / 2 - 40)
+    props.onAddImages(files, { centre: { x: r3(x), y: r3(y) } }, true)
+  }
+
   const frames = a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame')
   const selectedFrames = frames.filter((f) => selected.has(f.key))
 
@@ -602,6 +657,7 @@ export function Board(props: BoardProps) {
       className={`sc is-${panning ? 'hand' : tool}${gesture?.kind === 'pan' || gesture?.kind === 'pinch' ? ' is-panning' : ''}${dragging ? ' is-dragging' : ''}${readingAs ? ` is-reading-${readingAs}` : ''}`}
       style={{ '--sc-drawer': `${readingAs === 'drawer' ? DRAWER_W + 12 : 0}px` } as React.CSSProperties}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={lost} onLostPointerCapture={lost}
+      {...drag} onPaste={paste}
       onDoubleClick={(e) => {
         // A finger's double tap is the board's own (some browsers send dblclick for it too, some don't).
         if (lastPointer.current === 'touch') return
@@ -720,6 +776,8 @@ export function Board(props: BoardProps) {
       </div>
 
       {!a.items.length && <div className="sc__empty">{props.onPrompt || props.onAsk ? 'Describe what to make below, or let the agent put frames here.' : 'The agent puts the brief and each round here.'}</div>}
+
+      {dropping && <div className="sc__drop" aria-hidden><span>Drop images to add them</span></div>}
 
       <div className="sc__head" data-sc-stop>
         <b>{canvas.title || 'Canvas'}</b>
@@ -970,9 +1028,9 @@ function NoteReader({ as, card, round, at, of, body, srcOf, marks, number, onCom
 
 function FrameView({ item, style, src, problem }: { item: Extract<Item, { kind: 'frame' }>; style: React.CSSProperties; src?: string; problem?: string }) {
   const f = item.frame
-  const making = f.kind === 'image' ? 'Generating…' : 'Capturing…'
+  const making = f.added ? 'Adding…' : f.kind === 'image' ? 'Generating…' : 'Capturing…'
   const none = f.capturing ? making
-    : f.error ? <>Couldn't {f.kind === 'image' ? 'make' : 'capture'} it: {f.error}</>
+    : f.error ? <>Couldn't {f.added ? 'add' : f.kind === 'image' ? 'make' : 'capture'} it: {f.error}</>
     : problem ? <>Couldn't load its picture: {problem}</>
     : 'No picture yet'
   return (
@@ -1202,7 +1260,7 @@ function Focus({ frames, at, srcOf, onGo, onClose, onUse, canPrompt }: {
       <div className="sc-focus__about">
         <span className="sc-focus__id">{at.id}</span>
         {at.prompt ? <span className="superego-selectable">“{at.prompt}”{at.inputs?.length ? <> from {at.inputs.join(', ')}</> : null}{at.model ? <em> · {at.model}</em> : null}</span>
-          : <span className="superego-selectable">{at.url}</span>}
+          : <span className="superego-selectable">{at.added ? `${at.label}, added` : at.url}</span>}
         {canPrompt && <button type="button" className="sc-btn" onClick={() => onUse(at.id)}>Use in a prompt</button>}
       </div>
     </div>
@@ -1220,6 +1278,6 @@ const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
   { id: 'pen', label: 'Pen', key: 'P', icon: svg(<path d="M3 13c2-1 2.5-4 4.5-6s4-2.5 5.5-4M3 13l1-3" />) },
 ]
 
-export const helpText = 'V select · H hand (or hold space) · C pin a note · O circle · P pen · drag the background to select · ⇧1 fit · ⇧2 zoom to selection · Enter or double-click to focus · / prompt · Delete removes'
+export const helpText = 'V select · H hand (or hold space) · C pin a note · O circle · P pen · drag the background to select · ⇧1 fit · ⇧2 zoom to selection · Enter or double-click to focus · / prompt · Delete removes · drop or paste images to add them'
 
 export type { Arranged }

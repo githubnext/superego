@@ -9,6 +9,7 @@ import {
 import { ShapesIcon } from '@superego/ui'
 import { Board, type ChoiceProps, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
+import { batches, readImages } from './files.ts'
 import { migrate } from './model.ts'
 import { about, CANVAS, PANE, pending, type Canvas } from './shared.ts'
 import './styles.css'
@@ -76,6 +77,23 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   const act = useCallback(<T,>(id: string, params: Record<string, unknown>) =>
     (dispatch(id, { thread: thread.id, ...params }, { machine: machine.id }) as Promise<T>).catch((error: unknown) => { fail(error); return undefined }), [dispatch, machine.id, thread.id, fail])
 
+  /**
+   * Pictures dropped or pasted: those that won't do said (the rest still added), the rest sent in groups small enough
+   * for one message each, the first where they were put and the others after it in the same round.
+   */
+  const addImages = useCallback(async (files: File[], place: { at: { x: number; y: number } } | { centre: { x: number; y: number } }, pasted: boolean) => {
+    try {
+      const { images, problems } = await readImages(files, { pasted })
+      if (problems.length) fail(new Error(problems.join(' ')))
+      let round: string | undefined
+      for (const group of batches(images)) {
+        const done = await act<{ round: string }>('canvas.addImages', { images: group, ...(round ? { round } : place) })
+        if (!done) return
+        round = done.round
+      }
+    } catch (error) { fail(error) }
+  }, [act, fail])
+
   const pictures = usePictures(machine, thread.id, canvas)
   const [saved, setSaved] = useLocalState<View | null>(`canvas.view.v4.${thread.id}`, null)
   const [sending, setSending] = useState(false)
@@ -95,6 +113,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onEditMark={(mark, change) => void act('canvas.editMark', { mark, ...change })}
         onUnmark={(mark) => void act('canvas.unmark', { mark })}
         onRemove={(frames) => void act('canvas.remove', { frames })}
+        onAddImages={(files, place, pasted) => void addImages(files, place, pasted)}
         onPrompt={(ask: PromptAsk) => void act('canvas.generate', {
           prompt: ask.prompt, from: ask.inputs, n: ask.options.n, width: ask.options.size.width, height: ask.options.size.height,
           quality: ask.options.quality, centre: ask.centre,

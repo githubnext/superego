@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The Canvas pane over a real daemon: the canvas the agent made drawn as pictures with labels, the notes pinned on them,
 // Send taking a note to go with them and sending it all, and a prompt from the bar making an image from the selection.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { png } from '@superego/daemon/image-fixtures'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
 import { canvasExtension, type GenerateRequest } from '../src/daemon.ts'
@@ -14,6 +14,7 @@ const base = 'http://localhost:5173'
 let daemon: TestDaemon | undefined
 let window: TestWindow | undefined
 afterEach(async () => {
+  vi.unstubAllGlobals()
   await window?.unmount()
   await daemon?.close()
   window = daemon = undefined
@@ -90,4 +91,35 @@ it('draws the canvas, sends the notes with a note of the user\'s, asks for pages
   expect(asked).toEqual([expect.objectContaining({ prompt: 'As a pencil sketch', n: 1, quality: 'low' })])
   await window.until(() => document.querySelectorAll('.sc-frame img').length === 3, 'the image drawn')
   expect(page.find('.sc__edges path')).toBeTruthy()
+})
+
+it('adds pictures dropped and pasted on the board, drawn as frames; says which files won\'t do', async () => {
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 64, height: 40, close() {} }))
+  daemon = await testDaemon({ extensions: [canvasExtension()], model: [say('Drop them in.')] })
+  const thread = await daemon.thread('References')
+  const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+  await daemon.dispatch('canvas.open', { thread: thread.id })
+  window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
+  const page = window.window!
+  await window.until(() => Boolean(page.find('.sc')), 'the board')
+  const board = document.querySelector<HTMLElement>('.sc')!
+  const bytes = new Uint8Array(png(64, 40))
+
+  // Pasted with a file that isn't a picture: the picture goes on, the other is named.
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files: [new File([bytes], 'image.png', { type: 'image/png' }), new File(['hi'], 'notes.txt', { type: 'text/plain' })], items: [] } })
+  board.dispatchEvent(paste)
+  await canvas.until((c) => Boolean(c.rounds[0]?.frames[0]?.snapshot))
+  expect(canvas.value!.rounds[0]).toMatchObject({ kind: 'Added images', frames: [{ id: 'r1a', label: 'Pasted image', added: true, viewport: { width: 64, height: 40 } }] })
+  await window.until(() => page.text().includes("The pasted image isn't a PNG, JPEG, WebP or GIF."), 'what was left out')
+  await window.until(() => document.querySelectorAll('.sc-frame img').length === 1, 'the picture drawn')
+  expect(document.querySelector<HTMLImageElement>('.sc-frame img')!.alt).toBe('Pasted image')
+
+  // Dropped: its name its label.
+  const drop = new Event('drop', { bubbles: true, cancelable: true })
+  Object.defineProperties(drop, { dataTransfer: { value: { types: ['Files'], files: [new File([bytes], 'mood.png', { type: 'image/png' })] } }, clientX: { value: 10 }, clientY: { value: 10 } })
+  board.dispatchEvent(drop)
+  await canvas.until((c) => Boolean(c.rounds[1]?.frames[0]?.snapshot))
+  expect(canvas.value!.rounds[1]!.frames[0]).toMatchObject({ id: 'r2a', label: 'mood', added: true })
+  await window.until(() => document.querySelectorAll('.sc-frame img').length === 2, 'both drawn')
 })

@@ -9,11 +9,11 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, type DaemonApi, type ProviderSignIn } from '@superego/daemon'
+import { defineAction, defineDaemonExtension, sniff, type DaemonApi, type ProviderSignIn } from '@superego/daemon'
 import { RpcError, type Json } from '@superego/protocol'
-import { addPrompt, arrange, migrate, placeItems, removeFrames, spotFor } from './model.ts'
+import { addImages, addPrompt, arrange, migrate, placeItems, removeFrames, spotFor, type AddedImage, type AddedPlace } from './model.ts'
 import {
-  about, askText, CANVAS, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, noteOf, outbox, PANE,
+  about, ADDED_TYPES, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, noteOf, outbox, PANE,
   payloadBlock, pending, pictureName, type Canvas, type Frame, type Mark, type Pos, type Quality, type Round, type Scheme, type Shape,
 } from './shared.ts'
 
@@ -24,8 +24,10 @@ const CODEX = 'openai-codex'
 
 /** What images are made with: an OpenAI API key, or the user's ChatGPT plan through their Codex sign-in. */
 export type ImageAuth = { key: string } | { codex: ProviderSignIn }
-/** What an image generator is asked: a prompt, the pictures it's made from (PNGs), how many, their size and quality. */
-export type GenerateRequest = { prompt: string; inputs: Buffer[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; auth: ImageAuth }
+/** A picture an image is made from: its bytes and their type (PNG, JPEG or WebP, as OpenAI takes them). */
+export type InputImage = { data: Buffer; mimeType: string }
+/** What an image generator is asked: a prompt, the pictures it's made from, how many, their size and quality. */
+export type GenerateRequest = { prompt: string; inputs: InputImage[]; n: number; size: { width: number; height: number }; quality: Quality; model: string; auth: ImageAuth }
 /** What it gives back: each image, a PNG. */
 export type Generator = (request: GenerateRequest, signal: AbortSignal) => Promise<Buffer[]>
 
@@ -44,7 +46,7 @@ async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRe
   if (inputs.length) {
     const form = new FormData()
     for (const [k, v] of Object.entries({ model, prompt, n: String(n), size: sized, quality })) form.set(k, v)
-    inputs.forEach((png, i) => form.append('image[]', new Blob([new Uint8Array(png)], { type: 'image/png' }), `input-${i + 1}.png`))
+    inputs.forEach(({ data, mimeType }, i) => form.append('image[]', new Blob([new Uint8Array(data)], { type: mimeType }), `input-${i + 1}.${extOf(mimeType)}`))
     res = await fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal })
   } else {
     res = await fetch('https://api.openai.com/v1/images/generations', {
@@ -60,7 +62,7 @@ async function imagesApi({ prompt, inputs, n, size, quality, model }: GenerateRe
 
 /** The ChatGPT plan's image route, through the Codex sign-in (the daemon adds the token): as the Codex CLI asks it. */
 async function codexImages({ prompt, inputs, n, size, quality, model }: GenerateRequest, codex: ProviderSignIn, signal: AbortSignal): Promise<Buffer[]> {
-  const images = inputs.map((png) => ({ image_url: `data:image/png;base64,${png.toString('base64')}` }))
+  const images = inputs.map(({ data, mimeType }) => ({ image_url: `data:${mimeType};base64,${data.toString('base64')}` }))
   const res = await codex.fetch(inputs.length ? 'images/edits' : 'images/generations', {
     method: 'POST', signal,
     headers: { 'content-type': 'application/json' },
@@ -89,6 +91,36 @@ function routeWords(out: Record<string, unknown>, text: string): string | undefi
 
 /** A PNG's size, from its header. */
 const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
+
+const extOf = (mimeType: string) => ADDED_TYPES[mimeType as AddedType] ?? 'png'
+/** The pictures OpenAI makes images from. */
+const INPUT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`
+
+/** A picture the user added, as it came: base64, the type it said it was, its file's name, the size the window measured. */
+export type AddedFile = { data: string; mimeType?: string; name?: string; width?: number; height?: number }
+/** One that will do: its bytes, its type (by its bytes, not its name), the file it's kept as, its label and size. */
+type Checked = { bytes: Buffer; mimeType: AddedType; ext: string; image: AddedImage }
+
+/** An added picture read and checked: one of ADDED_TYPES by its bytes, no bigger than MAX_ADDED_BYTES, its size known. */
+export function checkAdded(file: AddedFile): Checked {
+  const name = file.name?.trim()
+  const called = name ? `“${name}”` : 'The pasted image'
+  const bytes = Buffer.from(file.data, 'base64')
+  if (!bytes.length) throw new RpcError('invalid_params', `${called} is empty.`)
+  if (bytes.length > MAX_ADDED_BYTES) throw new RpcError('invalid_params', `${called} is ${megabytes(bytes.length)}: images up to ${megabytes(MAX_ADDED_BYTES)} go on the canvas.`)
+  const kind = sniff(bytes)
+  if (!kind || !(kind.mimeType in ADDED_TYPES)) {
+    throw new RpcError('invalid_params', `${called} isn't a PNG, JPEG, WebP or GIF${kind ? ` (it's ${kind.ext.toUpperCase()})` : ''}.`)
+  }
+  // The header's size, else what the window measured.
+  const width = kind.width ?? file.width
+  const height = kind.height ?? file.height
+  if (!width || !height) throw new RpcError('invalid_params', `${called}'s size couldn't be read from it.`)
+  const mimeType = kind.mimeType as AddedType
+  const label = name ? name.replace(/\.[a-z0-9]{2,5}$/i, '') || name : PASTED_LABEL
+  return { bytes, mimeType, ext: ADDED_TYPES[mimeType], image: { label, viewport: { width, height } } }
+}
 
 export type CanvasOptions = { generate?: Generator }
 
@@ -184,14 +216,20 @@ function setup(superego: DaemonApi, generator: Generator) {
   async function generate(thread: string, spec: GenerateSpec): Promise<{ round: Round; done: Promise<string[]> }> {
     const auth = await authOf()
     const model = superego.settings.get<string | null>(MODEL_SETTING) || DEFAULT_MODEL
+    // The pictures it's made from, read first: one that's missing, or of a kind OpenAI doesn't take, stops it before its round is made.
+    const before = await read(thread)
+    const inputs = await Promise.all(spec.from.map(async (id): Promise<InputImage> => {
+      const found = frameOf(before, id)
+      if (!found) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
+      if (!found.frame.snapshot) throw new RpcError('failed', `${id} has no picture yet to make an image from.`)
+      const data = await readFile(fileOf(thread, found.frame.snapshot)).catch(() => undefined)
+      if (!data) throw new RpcError('not_found', `${id}'s picture is gone: capture or add it again.`)
+      const mimeType = sniff(data)?.mimeType ?? 'image/png'
+      if (!INPUT_TYPES.has(mimeType)) throw new RpcError('invalid_params', `${id} is ${mimeType === 'image/gif' ? 'a GIF' : mimeType}: images are made from PNG, JPEG or WebP pictures.`)
+      return { data, mimeType }
+    }))
     let round: Round | undefined
-    let inputs: Buffer[] = []
     await edit(thread, (canvas) => {
-      for (const id of spec.from) {
-        const found = frameOf(canvas, id)
-        if (!found) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
-        if (!found.frame.snapshot) throw new RpcError('failed', `${id} has no picture yet to make an image from.`)
-      }
       const a = arrange(canvas)
       // Without a place asked for: under everything there is.
       const fallback = spec.centre ?? (a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 })
@@ -200,8 +238,6 @@ function setup(superego: DaemonApi, generator: Generator) {
       round = made.round
       return { ...made.canvas, title: canvas.title || 'images' }
     })
-    const canvas = await read(thread)
-    inputs = await Promise.all(spec.from.map((id) => readFile(fileOf(thread, frameOf(canvas, id)!.frame.snapshot!))))
     const made = round!
     const done = (async () => {
       try {
@@ -229,6 +265,40 @@ function setup(superego: DaemonApi, generator: Generator) {
       }
     })()
     return { round: made, done }
+  }
+
+  // ── Adding images ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Pictures the user dropped or pasted, put on the canvas where `place` says: each checked first (none is added if one
+   * won't do, and the error names it), then its frame made, then its file kept beside the snapshots.
+   */
+  async function addFiles(thread: string, files: AddedFile[], place: AddedPlace): Promise<{ round: Round; frames: Frame[] }> {
+    const checked = files.map(checkAdded)
+    let made: { round: Round; frames: Frame[] } | undefined
+    await edit(thread, (canvas) => {
+      let next
+      try { next = addImages(canvas, checked.map((c) => c.image), place) } catch (error) { throw new RpcError('invalid_params', (error as Error).message) }
+      made = { round: next.round, frames: next.frames }
+      return { ...next.canvas, title: canvas.title || 'images' }
+    })
+    const { round, frames } = made!
+    const at = Date.now()
+    const names = frames.map((f, i) => `${f.id}-${at}.${checked[i]!.ext}`)
+    try {
+      await Promise.all(checked.map((c, i) => save(thread, names[i]!, c.bytes)))
+    } catch (error) {
+      const message = `Couldn't keep it: ${(error as Error).message}`
+      console.error(`canvas: adding images in thread ${thread}: ${message}`)
+      const ids = new Set(frames.map((f) => f.id))
+      await edit(thread, (c) => ({ ...c, rounds: c.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => ids.has(f.id) ? { ...settle(f), error: message } : f) })) }))
+      throw new RpcError('failed', message)
+    }
+    const kept = new Map(frames.map((f, i) => [f.id, names[i]!]))
+    await edit(thread, (c) => ({
+      ...c, rounds: c.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => kept.has(f.id) ? { ...settle(f), snapshot: kept.get(f.id)!, captured: at } : f) })),
+    }))
+    return { round, frames }
   }
 
   // ── Adding pages ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -352,7 +422,7 @@ function setup(superego: DaemonApi, generator: Generator) {
     if (!found?.frame.snapshot) throw new RpcError('not_found', `No picture of ${frame} yet.`)
     const data = await readFile(fileOf(thread, found.frame.snapshot)).catch(() => undefined)
     if (!data) throw new RpcError('not_found', `${frame}'s picture is gone: capture or make it again.`)
-    return { data: data.toString('base64'), mimeType: 'image/png' }
+    return { data: data.toString('base64'), mimeType: sniff(data)?.mimeType ?? 'image/png' }
   }, { params: obj({ thread, frame: str() }) })
 
   // Whether images can be made here: the pane's prompt box says how to set a key when they can't.
@@ -464,11 +534,33 @@ function setup(superego: DaemonApi, generator: Generator) {
   }))
 
   superego.action(defineAction({
+    id: 'canvas.addImages', title: 'Add images to the canvas',
+    description: 'Put pictures (PNG, JPEG, WebP or GIF, base64) on the canvas as frames: dropped at a point, in the middle of the view, or after the ones added before.',
+    expose: ['ui', 'cli'],
+    params: obj({
+      thread,
+      images: arr(obj({
+        data: str({ minLength: 1, description: 'the picture, base64' }),
+        mimeType: opt(str()), name: opt(str({ description: "its file's name, its label without the extension" })),
+        width: opt(int({ minimum: 1 })), height: opt(int({ minimum: 1 })),
+      }), { minItems: 1, maxItems: MAX_ADDED }),
+      at: opt(obj({ x: num(), y: num() }, { description: 'dropped here (world units): the first centred on it, the rest to its right' })),
+      centre: opt(obj({ x: num(), y: num() }, { description: "the view's middle: the row centred there, moved down past what's there" })),
+      round: opt(str({ description: 'a round of added images to add these to, right of its frames' })),
+    }),
+    async run({ thread, images, at, centre, round }) {
+      const place: AddedPlace = round ? { round } : at ? { at } : centre ? { centre } : {}
+      const made = await addFiles(thread, images, place)
+      return { round: made.round.id, frames: made.frames.map((f) => f.id) }
+    },
+  }))
+
+  superego.action(defineAction({
     id: 'canvas.recapture', title: 'Capture a frame again', expose: ['ui', 'cli'], params: obj({ thread, frame: str() }),
     async run({ thread, frame }) {
       const found = frameOf(await read(thread), frame)
       if (!found) throw new RpcError('not_found', `No frame ${frame}.`)
-      if (found.frame.kind === 'image') throw new RpcError('invalid_params', `${frame} is a generated image, not a page.`)
+      if (found.frame.kind === 'image') throw new RpcError('invalid_params', `${frame} is ${found.frame.added ? 'an image you added' : 'a generated image'}, not a page.`)
       const error = await captureFrame(thread, found.frame)
       if (error) throw new RpcError('failed', error)
       return null
@@ -536,7 +628,7 @@ function setup(superego: DaemonApi, generator: Generator) {
       }),
       defineTool({
         name: 'canvas_generate',
-        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages or images, by id) as the pictures to work from: a new round of its own, its images beside what they're made from. It answers once they're made, with their ids.",
+        description: "Make images on this thread's canvas from a prompt, and from frames already on it (pages, images, or pictures the user added, by id) as the pictures to work from: a new round of its own, its images beside what they're made from. It answers once they're made, with their ids.",
         parameters: obj({
           prompt: str({ description: 'what to make, or what to change about the frames it starts from' }),
           from: opt(arr(str(), { description: 'frames to make it from, by id: r2a' })),
@@ -577,7 +669,7 @@ function setup(superego: DaemonApi, generator: Generator) {
       }),
       defineTool({
         name: 'canvas_read',
-        description: "This thread's canvas as it stands: each round, its cards and frames (a page's id, label, URL and capture; an image's prompt and what it was made from), and the user's marks (id, where, what they say, sent or resolved).",
+        description: "This thread's canvas as it stands: each round, its cards and frames (a page's id, label, URL and capture; an image's prompt and what it was made from; an image the user added, by its name), and the user's marks (id, where, what they say, sent or resolved).",
         parameters: obj({}),
         async execute(_args, api) {
           return text(describeCanvas(await read(threadOf(api))))
@@ -585,7 +677,7 @@ function setup(superego: DaemonApi, generator: Generator) {
       }),
     ],
     sections: [section('canvas', () => [
-      'The canvas sits beside the thread (pane kind "canvas"); name it to the user as a link, [the canvas](pane:canvas), which opens it. It holds the brief, then rounds of frames, each a picture: a live page captured, or an image made from a prompt. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
+      'The canvas sits beside the thread (pane kind "canvas"); name it to the user as a link, [the canvas](pane:canvas), which opens it. It holds the brief, then rounds of frames, each a picture: a live page captured, an image made from a prompt, or a reference image the user dropped or pasted in. The user moves them, marks them, prompts from them, and sends the marks to you as one message.',
       'When you explore visual directions on a running page (a dev server), put each round on it with canvas_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. A card shows on the canvas as a short note, cut after a dozen lines or so: put your read and questions first, the detail after. To make or change images, use canvas_generate, from frames on the canvas where it builds on them. Answer sent marks in a new round, and canvas_resolve each mark.',
     ].join(' '))],
   }))
@@ -601,9 +693,10 @@ export function describeCanvas(canvas: Canvas): string {
     if (round.from?.length) out.push(`Builds on: ${round.from.join(', ')}`)
     for (const card of round.cards) out.push(`Card ${card.id}: ${card.text.replace(/\n+/g, ' / ')}`)
     for (const f of round.frames) {
-      const making = f.kind === 'image' ? 'making' : 'capturing'
-      const state = f.capturing ? making : f.error ? `${f.kind === 'image' ? 'not made' : 'not captured'}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'
-      const what = f.kind === 'image'
+      const making = f.added ? 'adding' : f.kind === 'image' ? 'making' : 'capturing'
+      const state = f.capturing ? making : f.error ? `${f.added ? 'not added' : f.kind === 'image' ? 'not made' : 'not captured'}: ${f.error}` : f.snapshot ? 'picture' : 'no picture'
+      const what = f.added ? `image the user added ${JSON.stringify(f.label)} ${f.viewport.width}x${f.viewport.height}`
+        : f.kind === 'image'
         ? `image ${JSON.stringify(f.prompt ?? '')}${f.inputs?.length ? ` from ${f.inputs.join(', ')}` : ''} ${f.viewport.width}x${f.viewport.height}`
         : `${JSON.stringify(f.label)} ${f.url} ${f.viewport.width}x${f.viewport.height} ${f.scheme}`
       out.push(`- ${f.id} ${f.letter} ${what}, ${state}${f.pick ? `, ${f.pick}` : ''}`)

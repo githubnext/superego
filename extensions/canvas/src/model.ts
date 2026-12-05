@@ -1,7 +1,7 @@
 // The free canvas's model: where every frame, card and brief note is (put by hand, else in its round's row), the curves
 // of what was made from what, and the pure edits the board makes (move, resize, add a prompt's round). No React, no
 // Superego: the Canvas pane, the lab and the daemon share it.
-import { CANVAS_V, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Viewport } from './shared.ts'
+import { ADDED_KIND, CANVAS_V, PASTED_LABEL, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Viewport } from './shared.ts'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 
@@ -292,29 +292,83 @@ export function spotFor(a: Arranged, inputs: string[], n: number, size: Viewport
   const h = frameHeight(size, w)
   const total = { w: n * w + (n - 1) * IMAGE_GAP, h }
   const from = inputs.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
-  let x: number
-  let y: number
-  if (from.length) {
-    const b = boundsOf(from)
-    x = b.x + b.w + BESIDE
-    y = b.y
-  } else {
-    x = fallback.x - total.w / 2
-    y = fallback.y - total.h / 2
-  }
+  if (!from.length) return clearOf(a, { x: fallback.x - total.w / 2, y: fallback.y - total.h / 2 }, total, 'down')
+  const b = boundsOf(from)
+  return clearOf(a, { x: b.x + b.w + BESIDE, y: b.y }, total, 'right')
+}
+
+/** A box `total` big at `at` (its top left), moved right or down past whatever's there, with room for labels. */
+function clearOf(a: Arranged, at: { x: number; y: number }, total: { w: number; h: number }, way: 'right' | 'down') {
+  let { x, y } = at
   for (let tries = 0; tries < 40; tries++) {
     const box = { x: x - 60, y: y - LABEL - 40, w: total.w + 120, h: total.h + LABEL + 100 }
     const hit = a.items.filter((i) => intersects(i.rect, box))
     if (!hit.length) break
-    if (from.length) x = Math.max(...hit.map((i) => i.rect.x + i.rect.w)) + GAP
+    if (way === 'right') x = Math.max(...hit.map((i) => i.rect.x + i.rect.w)) + GAP
     else y = Math.max(...hit.map((i) => i.rect.y + i.rect.h)) + LABEL + GAP
   }
   return { x, y }
+}
+
+/** The widest an added image is drawn at first (world units): a big photo as wide as a generated landscape. */
+export const ADDED_W = 1536
+
+/** An image the user added: its label and its size in pixels. */
+export type AddedImage = { label: string; viewport: Viewport }
+
+/**
+ * Where added images go: `at`, a point dropped on (the first centred on it, the rest in a row to its right, each
+ * centred on its line); `centre`, the middle of the view (the row centred there, moved down past what's there);
+ * `round`, appended to one added before (in a row right of its frames). Without any, under everything there is.
+ */
+export type AddedPlace = { at: { x: number; y: number } } | { centre: { x: number; y: number } } | { round: string } | Record<string, never>
+
+/** Images the user dropped or pasted: a round of their own (or more of one), each put where `place` says, waiting for its file (`capturing`). */
+export function addImages(canvas: Canvas, images: AddedImage[], place: AddedPlace): { canvas: Canvas; round: Round; frames: Frame[] } {
+  const a = arrange(canvas)
+  const sizes = images.map((i) => { const w = Math.min(i.viewport.width, ADDED_W); return { w, h: frameHeight(i.viewport, w) } })
+  const total = { w: sizes.reduce((s, z) => s + z.w, 0) + (sizes.length - 1) * IMAGE_GAP, h: Math.max(...sizes.map((z) => z.h)) }
+  let round: Round
+  let left: number
+  let middle: number
+  if ('round' in place) {
+    const found = canvas.rounds.find((r) => r.id === place.round)
+    if (!found?.frames.some((f) => f.added)) throw new Error(`No round ${place.round} of added images to add to.`)
+    round = found
+    const b = boundsOf(found.frames.flatMap((f) => a.byKey.get(keyOf.frame(f.id))?.rect ?? []))
+    left = b.x + b.w + IMAGE_GAP
+    middle = b.y + b.h / 2
+  } else {
+    const n = canvas.rounds.reduce((m, r) => Math.max(m, r.n), 0) + 1
+    round = { id: `r${n}`, n, kind: ADDED_KIND, at: Date.now(), cards: [], frames: [] }
+    if ('at' in place) {
+      left = place.at.x - sizes[0]!.w / 2
+      middle = place.at.y
+    } else {
+      const centre = 'centre' in place ? place.centre : a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 }
+      const spot = clearOf(a, { x: centre.x - total.w / 2, y: centre.y - total.h / 2 }, total, 'down')
+      left = spot.x
+      middle = spot.y + total.h / 2
+    }
+  }
+  if (round.frames.length + images.length > LETTERS.length) throw new Error(`A round holds ${LETTERS.length} frames at most: add fewer images at once.`)
+  let x = left
+  const frames = images.map((image, k): Frame => {
+    const letter = LETTERS[round.frames.length + k]!
+    const { w, h } = sizes[k]!
+    const pos = { x: Math.round(x), y: Math.round(middle - h / 2), w }
+    x += w + IMAGE_GAP
+    return { id: `${round.id}${letter.toLowerCase()}`, letter, label: image.label, url: '', kind: 'image', added: true, viewport: image.viewport, scheme: 'light', pos, capturing: true }
+  })
+  const next = { ...round, frames: [...round.frames, ...frames] }
+  const rounds = round.frames.length ? canvas.rounds.map((r) => r.id === round.id ? next : r) : [...canvas.rounds, next]
+  return { canvas: { ...canvas, rounds }, round: next, frames }
 }
 
 /** A frame's name for its label: its label, else its prompt, else its address, without the scheme. */
 export function frameTitle(frame: Frame) {
   if (frame.label) return frame.label
   if (frame.prompt) return frame.prompt
+  if (frame.added) return PASTED_LABEL
   return frame.url.replace(/^https?:\/\//, '').replace(/\/$/, '')
 }

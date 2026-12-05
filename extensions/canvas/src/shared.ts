@@ -26,6 +26,17 @@ export const IMAGE_SIZES = [
 ] as const
 export type Quality = 'low' | 'medium' | 'high'
 
+/** The pictures the user can drop or paste onto the canvas, by type, and the file each is kept as. */
+export const ADDED_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as const
+export type AddedType = keyof typeof ADDED_TYPES
+/** The most one may be (bytes): its base64 still goes in one message to the daemon. */
+export const MAX_ADDED_BYTES = 16 * 1024 * 1024
+/** The most added at once. */
+export const MAX_ADDED = 20
+/** The round dropped or pasted images make. */
+export const ADDED_KIND = 'Added images'
+export const PASTED_LABEL = 'Pasted image'
+
 /** Where a frame's page is laid out when it's captured, and its colour scheme. */
 export type Viewport = { width: number; height: number }
 export type Scheme = 'light' | 'dark'
@@ -42,8 +53,10 @@ export type Frame = {
   url: string
   /** A page's viewport; a generated image's size in pixels. */
   viewport: Viewport
-  /** 'image': generated from `prompt` (and `inputs`), not captured. Default 'page'. */
+  /** 'image': generated from `prompt` (and `inputs`), or `added` by the user; not captured. Default 'page'. */
   kind?: 'page' | 'image'
+  /** An image the user dropped or pasted onto the canvas (its label its file's name), not one made from a prompt. */
+  added?: boolean
   /** A generated image's prompt, the frames it was made from (ids), and the model that made it. */
   prompt?: string
   inputs?: string[]
@@ -205,8 +218,11 @@ export type Outbox = {
 export type Source =
   | { url: string; viewport: string; scheme: Scheme; captured?: string }
   | { image: { prompt: string; inputs: string[]; size: string; model?: string } }
+  | { added: { name: string; size: string } }
 
-export const sourceOf = (frame: Frame): Source => frame.kind === 'image'
+export const sourceOf = (frame: Frame): Source => frame.added
+  ? { added: { name: frame.label, size: `${frame.viewport.width}x${frame.viewport.height}` } }
+  : frame.kind === 'image'
   ? { image: { prompt: frame.prompt ?? '', inputs: frame.inputs ?? [], size: `${frame.viewport.width}x${frame.viewport.height}`, ...(frame.model ? { model: frame.model } : {}) } }
   : {
     url: frame.url, viewport: `${frame.viewport.width}x${frame.viewport.height}`, scheme: frame.scheme,
@@ -248,7 +264,7 @@ export function outbox(canvas: Canvas, { picture, note }: { picture: boolean; no
     '',
     ...lines,
     '',
-    'Where each marked frame came from (a page\'s URL and viewport, or an image\'s prompt and inputs) is in the payload.',
+    'Where each marked frame came from (a page\'s URL and viewport, an image\'s prompt and inputs, or the name of an image the user added) is in the payload.',
     ...(picture ? [`Attached: ${pictureName(round)}: each marked frame with its marks drawn on.`] : []),
     'Answer in a new round (canvas_add for pages, canvas_generate for images), and resolve each mark with canvas_resolve.',
   ].join('\n')
@@ -291,7 +307,8 @@ export function askText(canvas: Canvas, ask: PagesAsk): string {
     const found = frameOf(canvas, id)
     if (!found) return `- ${id}`
     const { frame } = found
-    const where = frame.kind === 'image' ? `an image made from ${quote(frame.prompt ?? '')}` : frame.url
+    const where = frame.added ? `an image the user added (${frame.viewport.width}x${frame.viewport.height})`
+      : frame.kind === 'image' ? `an image made from ${quote(frame.prompt ?? '')}` : frame.url
     return `- ${id} “${frameName(found.round, frame)}”: ${where}`
   })
   const n = `${ask.n} variant${ask.n === 1 ? '' : 's'}`

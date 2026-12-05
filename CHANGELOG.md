@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Agents link the panes they mention (the board, the canvas, Changes): click one to open it beside the thread.
+- Canvas: drop or paste images (PNG, JPEG, WebP, GIF) onto the board to add them as frames you can mark up, prompt from and send.
 
 ## 0.9.0
 

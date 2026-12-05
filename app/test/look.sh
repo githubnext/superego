@@ -117,7 +117,7 @@
 #   view; opened again on a kept view that shows none of them, fitted again; the merge round's note (a long read, a
 #   wide table) at 40% and 25%, read in full in the drawer (a wide pane; words of it picked and commented on) and over
 #   the board (a narrow one); a pen stroke at 100% and 400%, checked thin; "Generate more…" on Pages and on Images with
-#   no key; the tools with their keys; Send's box for a note to go with the marks (canvas.mjs).
+#   no key; the tools with their keys; a picture dragged over the board (its drop zone) and dropped; Send's box for a note to go with the marks (canvas.mjs).
 # - `work-folds`: a thread's task group, its fold's chevron after its title on its line (nothing in the gutter), at a
 #   normal width and a narrow one, closed and opened; folded by a click and by Enter and Space (work-folds.mjs).
 set -e

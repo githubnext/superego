@@ -2,7 +2,7 @@
 // round on its canvas; the pane it opens beside the thread draws the cards and the frames' pictures, fitted into view.
 // Closed and opened again on a view that shows none of it, it's fitted again. Then the merge round's card at 100% and
 // 60%, read in the drawer (a wide pane, words of it picked and commented on) and over the board (a narrow one), a pen stroke at 400% (checked as thin as at 100%), "Generate more…" on Pages and on Images with no key, the
-// tools with their keys, and Send's box for a note. Into $SUPEREGO_SHOWCASE_OUT as canvas-*.png.
+// tools with their keys, a picture dragged over the board and dropped on it, and Send's box for a note. Into $SUPEREGO_SHOWCASE_OUT as canvas-*.png.
 import { createServer } from 'node:http'
 import { openApp } from './harness.mjs'
 import { ASK, PORT, VARIANTS } from './showcase/canvas-setup.mjs'
@@ -153,6 +153,31 @@ await openApp({ name: 'canvas', timeout: 180_000 }, async (t) => {
   await until(`!document.querySelector('.sc-gen__note')`, 'pages')
   await t.shot('canvas-generate-pages', `document.querySelector('.sc-gen')`)
   await t.shot('canvas-tools', `document.querySelector('.sc__tools')`)
+
+  // A picture dragged over the board from outside: a drop zone; dropped, a frame where it landed, named by its file.
+  await run(`(async () => {
+    const el = document.createElement('canvas')
+    el.width = 1200; el.height = 800
+    const g = el.getContext('2d')
+    const grad = g.createLinearGradient(0, 0, 1200, 800)
+    grad.addColorStop(0, '#f2a65a'); grad.addColorStop(1, '#5b7cfa')
+    g.fillStyle = grad; g.fillRect(0, 0, 1200, 800)
+    const blob = await new Promise((done) => el.toBlob(done, 'image/png'))
+    window.__drop = new DataTransfer()
+    window.__drop.items.add(new File([blob], 'reference.png', { type: 'image/png' }))
+    const sc = document.querySelector('.sc')
+    const r = sc.getBoundingClientRect()
+    window.__at = { clientX: r.left + r.width * 0.6, clientY: r.top + r.height * 0.45 }
+    sc.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: window.__drop, ...window.__at }))
+    sc.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__drop, ...window.__at }))
+  })()`)
+  await until(`Boolean(document.querySelector('.sc__drop'))`, 'the drop zone')
+  await t.settled()
+  await t.shot('canvas-drop-zone')
+  await run(`document.querySelector('.sc').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.__drop, ...window.__at }))`)
+  await until(`!document.querySelector('.sc__drop') && [...document.querySelectorAll('.sc-frame img')].some((i) => i.alt === 'reference')`, 'the dropped picture drawn', 20_000)
+  await t.settled()
+  await t.shot('canvas-dropped')
 
   // Send: a note to go with the marks, if any; nothing else to decide.
   await run(`[...document.querySelectorAll('.sc__head button')].find((b) => b.textContent.startsWith("Send ")).click()`)

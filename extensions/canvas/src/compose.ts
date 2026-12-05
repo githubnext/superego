@@ -1,6 +1,7 @@
 // The picture a send attaches (marks on the agent's notes are words only): each marked frame's snapshot, its marks drawn on and numbered as the message lists
 // them, one under another, with the frame's name over it. Drawn in the window (the daemon has no canvas); where it
 // can't draw (no 2D canvas), there's no picture and the message says so.
+import { ADDED_W } from './model.ts'
 import { frameName, frameOf, type Canvas, type Mark } from './shared.ts'
 
 export const ORANGE = '#e5873a'
@@ -29,8 +30,9 @@ export async function compose(canvas: Canvas, marks: Mark[], snapshot: (frame: s
   if (!frames.length) return undefined
   const pieces = await Promise.all(frames.map(async ({ round, frame }) => {
     const picture = await loadImage(await snapshot(frame.id))
-    // At the frame's own size (a page's viewport, not its 2× capture), so marks and words read the same on every frame.
-    const scale = Math.min(1, frame.viewport.width / picture.width)
+    // At the frame's own size (a page's viewport, not its 2× capture; an added picture no wider than it's first drawn),
+    // so marks and words read the same on every frame.
+    const scale = Math.min(1, (frame.added ? Math.min(frame.viewport.width, ADDED_W) : frame.viewport.width) / picture.width)
     const image = { el: picture, width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) }
     const mine = marks.filter((m) => m.on === frame.id)
     // Room for notes beside the page.
