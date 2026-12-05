@@ -9,3 +9,4 @@
 - Rebase once, right before reporting; a clean rebase needs no checks again (after conflicts, the resolved files' tests and typecheck).
 - Checks in the foreground with a timeout, their result in the transcript (`| tail -20`, `set -o pipefail`), not only a file. A flake that isn't yours: rerun that file alone, once.
 - Time out long commands; no `compare -subimage-search`.
+- Load (busy loops, parallel full runs, reproducing a flake) goes on workbox, never the user's Mac: a scratch worktree there, removed after.
