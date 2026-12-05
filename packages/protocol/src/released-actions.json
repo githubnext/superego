@@ -1029,6 +1029,24 @@
     ],
     "additionalProperties": false
   },
+  "thread.fork": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      },
+      "before": {
+        "type": "integer"
+      },
+      "at": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "thread"
+    ],
+    "additionalProperties": false
+  },
   "extensions.grantKey": {
     "type": "object",
     "properties": {

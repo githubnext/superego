@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fork a thread at one of its messages (`thread.fork`): a new thread with the conversation up to it, or up to just before it to write it again, in the same folder with the same profile, model and settings; the original stays as it is, archived or working.
+- Start a fresh thread from one in a worktree on its project's profile: it no longer fails to find the profile.
 - Projects sidebar: projects with no threads sit under an Inactive heading at the end, which folds them out of the way (remembered for the window).
 - A skill's badge or a file sent with a message sits on its own row above the message's images, no longer stretched as tall as an image beside it.
 - Lead's board: a lane's proof shots open in the image viewer, to zoom and go through with ←/→, for lanes on other machines too.

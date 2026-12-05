@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename } from 'node:path'
-import { InboxDoc, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState } from '@earendil-works/pi-durable'
+import { InboxDoc, type Conversation, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type InboxItem, type LiveState, type Tx } from '@earendil-works/pi-durable'
 import { CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, linkTo, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Exposure, type Json, type MessageData, type MessageOrigin, type NewThread, type Note, type Pane, type ProviderRejection, type ReturnedMessage, type ThreadFailure, type ThreadInfo, WAKES_PER_HOUR } from '@superego/protocol'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
@@ -103,6 +103,13 @@ export function commandOf(args: unknown): string | undefined {
  * `from`: the thread whose agent asked, through its shell's command line, when that isn't its parent.
  */
 export type ThreadStart = Omit<NewThread, 'attachments'> & { attachments?: Attachment[]; hidden?: string; by?: string; exposure?: Exposure; from?: string }
+/**
+ * How a thread is made, besides what it's started with (`thread.fork`, `thread.handoff`): `profile`, the very profile
+ * another thread runs (found where it is, not by name from the folder: a worktree hasn't its checkout's untracked
+ * project profiles); `fork`, its conversation another's up to entry `at` (with that one's `cleared` and `lean`); `note`,
+ * said first in its transcript.
+ */
+type Made = { profile?: ProfileRef; fork?: { conversation: Conversation; at: EntryId; cleared?: number; lean?: boolean }; note?: string }
 
 export function createThreads(host: Host, { harness, extensions, profiles, installed }: { harness: Harness; extensions: ExtensionHost; profiles: ProfileHost; installed: InstalledHost }) {
   const { options, agent, mounted, changed, defaultCwd, profileSources, folderOf } = host
@@ -745,13 +752,14 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const old = info(id, m)
     const transcript = transcriptOf((await m.conversation.context(context)).messages)
     const written = await writeHandoff(id, transcript)
+    const profile = await profileFor(id)
     const fresh = await startThread({
-      cwd: m.meta.cwd, title: `${old.title.replace(/ \(continued\)$/, '')} (continued)`, ...(m.meta.profile ? { profile: m.meta.profile.name } : {}),
+      cwd: m.meta.cwd, title: `${old.title.replace(/ \(continued\)$/, '')} (continued)`, noProfile: true,
       ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}), ...(m.meta.parent ? { parent: m.meta.parent } : {}),
       ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
       // Where the old one worked: not a worktree of its own.
       options: { worktrees: false },
-    })
+    }, { ...(profile ? { profile } : {}) })
     const ext = clone(m.meta.ext)
     await updateMeta(fresh.id, (meta) => {
       meta.continues = id
@@ -765,6 +773,42 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     await note(id, `Continued in ${linkTo(fresh)}.`)
     await submit(fresh.id, handoffMessage(linkTo(old), written), randomUUID(), undefined, [], { from: id })
     return { thread: fresh.id }
+  }
+  /**
+   * Branch a thread (`thread.fork`): a new one with its conversation up to an entry of its transcript, as pi-durable forks
+   * it (the model sees what it saw then), in the same folder, with its profile, model, thinking, parent and what it goes
+   * without. `at`: up to and with that entry (Fork after this); `before`: up to the entry before it (Fork & edit), or,
+   * with nothing before it in the transcript, an empty thread. The original stays as it is: its transcript, children and
+   * extensions' state (its worktree, which the fork works in without owning). Archived or working, it can be forked:
+   * what's committed is.
+   */
+  async function fork(id: string, { before, at }: { before?: number; at?: number }) {
+    const m = await get(id)
+    if (m.meta.agent) throw new RpcError('invalid', `${extensions.kindTitle(m.meta.agent)} threads can't be forked`)
+    if (m.meta.hidden) throw new RpcError('invalid', 'An extension\'s own thread can\'t be forked')
+    if ((before === undefined) === (at === undefined)) throw new RpcError('invalid', 'Fork at an entry, or before one: one of them')
+    const entry = (before ?? at)!
+    const shown = await entryOf(m, entry)
+    if (!shown) throw new RpcError('not_found', `No entry ${entry} in thread ${id}'s transcript`)
+    // Before the first entry of its transcript (since it was last cleared), nothing is kept: an empty thread.
+    const from = at !== undefined ? shown : (await m.conversation.entries({ order: 'descending', maxEntryId: (entry - 1) as EntryId }, 1, undefined, context)).items[0]
+    const kept = from && Number(from.id) >= (m.meta.cleared ?? 0) ? from.id : undefined
+    const source = info(id, m)
+    const profile = await profileFor(id)
+    const fresh = await startThread({
+      cwd: m.meta.cwd, title: `${source.title.replace(/ \(fork\)$/, '')} (fork)`, noProfile: true,
+      ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}),
+      ...(m.meta.parent ? { parent: m.meta.parent } : {}), ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
+      ...(m.meta.without?.length ? { without: m.meta.without } : {}),
+      // Where the original works: not a worktree of its own.
+      options: { worktrees: false },
+    }, { note: `Forked from ${linkTo(source)}.`, ...(profile ? { profile } : {}), ...(kept !== undefined ? { fork: { conversation: m.conversation, at: kept, cleared: m.meta.cleared, lean: m.meta.lean } } : {}) })
+    return { thread: fresh.id }
+  }
+  /** Entry `id` of a thread's transcript: none that isn't, or came before it was last cleared. */
+  async function entryOf(m: Mounted, id: number) {
+    if (!Number.isInteger(id) || id < (m.meta.cleared ?? 0)) return undefined
+    return (await m.conversation.entries({ minEntryId: id as EntryId, maxEntryId: id as EntryId }, 1, undefined, context)).items[0]
   }
   /** The handoff a thread's model writes from its transcript; why it couldn't, when it couldn't. */
   async function writeHandoff(id: string, transcript: string): Promise<{ summary: string } | { failed: string; transcript: string }> {
@@ -919,7 +963,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
    * may move it (a worktree) and give it state.
    */
-  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart) {
+  async function startThread({ cwd, title, model: given, thinking, prompt, attachments, profile: profileName, noProfile, parent, parentAt, options: asked, without: leaving, hidden, by, exposure, from, conversation }: ThreadStart, how: Made = {}) {
     // Uploads are inline again by now (see connection.ts).
     const dir = folderOf(cwd)
     if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) throw new RpcError('invalid', `No folder ${dir} on ${hostname()}`)
@@ -939,7 +983,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const fallback = !named && !noProfile && !hidden && !givenKind ? await profiles.defaultRefFor(dir) : undefined
     // With no model and no profile, the machine's default: another kind's (Claude Code's, picked in setup) starts it on
     // that kind. Refused while that kind can't run here, never started on another provider instead.
-    const kindDefault = !given && !named && !fallback && !hidden ? await agent.kindDefault() : undefined
+    const kindDefault = !given && !named && !fallback && !hidden && !how.fork ? await agent.kindDefault() : undefined
     if (kindDefault?.unavailable) throw new RpcError('model_unavailable', kindDefault.unavailable, { hint: 'Pick another model with Set up models.' })
     const ownModel = given ?? kindDefault?.model
     const modelKind = given ? givenKind : ownModel ? await extensions.kindOfModel(ownModel) : undefined
@@ -956,11 +1000,13 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     // Started on another kind's model with no profile named, the kind's own; that one made first if need be.
     const own = modelKind ? extensions.kindProfile(modelKind) : undefined
     if (own && (named ?? own.name) === own.name) await own.make()
-    const ref = hidden ? undefined : named ? findProfile(dir, profileSources.roots(), named) : own ? findProfile(dir, profileSources.roots(), own.name) : fallback
+    const ref = hidden ? undefined : how.profile ?? (named ? findProfile(dir, profileSources.roots(), named) : own ? findProfile(dir, profileSources.roots(), own.name) : fallback)
     const loaded = ref ? await profiles.profileOf(ref) : undefined
     // Its kind of agent, for its whole life: only one that's here.
     const kind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
     if (kind && !extensions.runnerOf(kind, new Set())) throw new RpcError('invalid', `Profile ${ref!.name} runs on ${kind}, which isn't here`, { hint: `Turn on the extension that has ${kind} in Settings.` })
+    // A conversation of Superego's own goes on in Superego's own agent.
+    if (kind && how.fork) throw new RpcError('invalid', `Profile ${ref!.name} runs on ${extensions.kindTitle(kind)} now: this thread can't be forked with it`)
     // A model is its kind's: one of another kind's isn't this thread's to run with.
     if (ownModel && modelKind !== kind) {
       const runsOn = ref ? `The ${ref.name} profile runs on ${extensions.kindTitle(kind)}` : `Without a profile, a thread runs on ${extensions.kindTitle(kind)}`
@@ -1007,7 +1053,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),
         ...(parentAt ? { parentAt: { machine: parentAt.machine, thread: parentAt.thread } } : {}),
         ...(without.length ? { without } : {}), ...(hidden ? { hidden: true, owner: hidden } : {}),
-      }, { conversation: Boolean(conversation) && !by && !exposure && !from })
+      }, { conversation: Boolean(conversation) && !by && !exposure && !from, ...how })
     } catch (error) {
       for (const hook of took.reverse()) {
         try {
@@ -1026,20 +1072,33 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (prompt?.trim() || attachments?.length) await submit(id, prompt ?? '', randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) })
     return info(id, await get(id))
   }
-  /** A new thread with `meta`: its id, once extensions were told it's there (`started`). */
-  /** `conversation`: the user started it from a window as its project's conversation (see `claimConversation`). */
-  async function createThread(meta: ThreadMeta, { conversation = false }: { conversation?: boolean } = {}) {
+  /**
+   * A new thread with `meta`: its id, once extensions were told it's there (`started`). `conversation`: the user started
+   * it from a window as its project's conversation (see `claimConversation`). `fork`: its conversation another's up to
+   * entry `at`, as pi-durable forks it, with none of that one's metadata (which a fork copies) but what's said here.
+   * `note`: said first in its transcript, seen.
+   */
+  async function createThread(meta: ThreadMeta, { conversation = false, fork, note }: Made & { conversation?: boolean } = {}) {
     const { model, thinkingLevel } = await extensions.agentOf(undefined, meta)
     // Another kind of agent's thread has no model of Superego's: its runner answers.
     const runner = runnerOf(meta, new Set())
-    const made = await harness.createConversation({
-      ownership: { kind: 'ownerless' },
+    const options = {
+      ownership: { kind: 'ownerless' as const },
       agent: { ...(runner ? { runner } : model ? { model } : {}), ...(thinkingLevel && !runner ? { thinkingLevel } : {}), cwd: meta.cwd },
-      init: async (tx, created) => {
-        Object.assign(await tx.doc(ThreadDoc, created), meta)
+      init: async (tx: Tx, created: ConversationId) => {
+        const doc = await tx.doc(ThreadDoc, created)
+        for (const key of Object.keys(doc)) delete (doc as Record<string, unknown>)[key]
+        Object.assign(doc, meta)
+        if (fork) {
+          // Its transcript as the original's showed it; sent as lean, if that one was.
+          if (fork.cleared !== undefined) doc.cleared = fork.cleared
+          if (fork.lean) doc.lean = true
+        }
+        if (note) doc.seen = { entryId: Number((await tx.appendEntry(created, { kind: NOTE_ENTRY, data: { text: note } })).id) }
         ;(await tx.doc(Catalog)).ids.push(created)
       },
-    }, context)
+    }
+    const made = fork ? await fork.conversation.fork(fork.at, options, context) : await harness.createConversation(options, context)
     const m = await mount(made.id)
     changed()
     await tell('started', String(made.id))
@@ -1368,7 +1427,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
 
   return {
-    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

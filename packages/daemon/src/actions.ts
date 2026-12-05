@@ -87,6 +87,12 @@ export function registerCoreActions(host: Host, { harness, machine, threads, fil
     run: ({ thread: id }) => threads.handoff(id),
   }))
   router.register(defineAction({
+    id: 'thread.fork', title: 'Fork the thread', expose: ['ui', 'cli'], ...thread,
+    description: 'Branch a thread at an entry of its transcript: a new thread whose conversation is the original\'s up to `at` (with it), or up to just `before` it (none before it: an empty thread), in the same folder, with its profile, model, thinking and parent. The original stays as it is, archived or working. Answers with the new `thread`.',
+    params: obj({ thread: str(), before: opt(int()), at: opt(int()) }),
+    run: ({ thread: id, before, at }) => threads.fork(id, { ...(before !== undefined ? { before } : {}), ...(at !== undefined ? { at } : {}) }),
+  }))
+  router.register(defineAction({
     id: 'thread.stop', title: 'Stop the agent', expose: ['ui', 'cli', 'outside'], ...thread,
     description: 'Stop a thread\'s agent mid-turn, and the messages waiting their turn. The thread stays, and takes messages again. `returned`: the user\'s own waiting messages (none of another thread\'s or an extension\'s, which are withdrawn), in order, to write again: each its `content` and `attachments`.',
     params: obj({ thread: str() }),

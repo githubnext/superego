@@ -359,6 +359,48 @@ it("gives a profile's threads worktrees through its options, unless a thread is 
   await daemon.close()
 })
 
+it("leaves a thread's worktree its own when it's forked: the fork works in it, and archiving the fork keeps it", async () => {
+  repository()
+  // A profile that gives its threads worktrees: not a fork, which works where the original does.
+  mkdirSync(join(dir, '.superego', 'profiles', 'default'), { recursive: true })
+  writeFileSync(join(dir, '.superego', 'profiles', 'default', 'profile.ts'), "export default { options: { worktrees: true } }\n")
+  const daemon = await open([], { dataDir: join(dir, 'data'), model: 'echo' })
+  await daemon.call('profile.allow', { cwd: dir })
+  const thread = await start(daemon, { cwd: dir, title: 'Tree', prompt: 'one' })
+  const tree = treeOf(thread)!
+  await daemon.call('thread.read', { thread: thread.id, wait: true })
+  const { value } = await daemon.call<{ value: { entries: { id: number; kind: string }[] } }>('thread.watch', { thread: thread.id })
+  const { thread: id } = await daemon.call<{ thread: string }>('thread.fork', { thread: thread.id, at: value.entries.at(-1)!.id })
+  const fork = (await find(daemon, id))!
+  expect(fork.cwd).toBe(tree.path)
+  expect(treeOf(fork)).toBeUndefined()
+  expect((await archive(daemon, id)).notes).toEqual({})
+  expect(existsSync(tree.path)).toBe(true)
+  expect(treeOf(await find(daemon, thread.id))).toEqual(tree)
+  // The original's archiving still takes it.
+  expect((await archive(daemon, thread.id)).notes.worktrees).toMatch(/^Removed the worktree /)
+  expect(existsSync(tree.path)).toBe(false)
+  await daemon.close()
+})
+
+it("hands a thread in a worktree, on its project's profile, off to a fresh one that takes the worktree over", async () => {
+  repository()
+  // Untracked, the project's profile isn't in the worktree: the fresh one runs the old one's all the same.
+  mkdirSync(join(dir, '.superego', 'profiles', 'default'), { recursive: true })
+  writeFileSync(join(dir, '.superego', 'profiles', 'default', 'profile.ts'), "export default { options: { worktrees: true } }\n")
+  const daemon = await open([], { dataDir: join(dir, 'data'), model: 'echo' })
+  await daemon.call('profile.allow', { cwd: dir })
+  const thread = await start(daemon, { cwd: dir, title: 'Tree', prompt: 'one' })
+  const tree = treeOf(thread)!
+  await daemon.call('thread.read', { thread: thread.id, wait: true })
+  const { thread: id } = await daemon.call<{ thread: string }>('thread.handoff', { thread: thread.id })
+  const fresh = (await find(daemon, id))!
+  expect(fresh).toMatchObject({ cwd: tree.path, profile: thread.profile })
+  expect(treeOf(fresh)).toEqual(tree)
+  expect(treeOf(await find(daemon, thread.id))).toBeUndefined()
+  await daemon.close()
+})
+
 it("brings a thread back without its worktree when there's no checkout to restore it from", async () => {
   repository()
   const daemon = await open()
