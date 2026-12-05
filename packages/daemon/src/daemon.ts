@@ -10,14 +10,15 @@ import { homedir, hostname, platform } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { createRegistry, Harness, type Storage } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
-import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
-import { AUTH_REJECTED, Lifetime, ONBOARDED, createRouter, threadEnv, type AppConfig, type MachineInfo, type RpcPeer } from '@superego/protocol'
+import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite'
+import { AUTH_REJECTED, Lifetime, ONBOARDED, createRouter, threadEnv, type AppConfig, type Json, type MachineInfo, type RpcPeer } from '@superego/protocol'
 import { SettingsRegistry, type SettingsStore } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
 import { moveRenamed } from './renamed.ts'
 import { registerCoreActions } from './actions.ts'
 import { createAgentSettings, type LocalServer } from './agent-settings.ts'
 import { createAuthFlows } from './auth-flows.ts'
+import { openDatabase } from './database.ts'
 import { readCommit } from './build.ts'
 import { Clients, type Via } from './clients.ts'
 import { Pages } from './pages.ts'
@@ -29,7 +30,7 @@ import type { DaemonExtension } from './extension.ts'
 import { threadFiles } from './files.ts'
 import { createWindowImages } from './window-images.ts'
 import { serveClient } from './handlers.ts'
-import { context, type DaemonContext, type Host } from './host.ts'
+import { context, stateOf, type DaemonContext, type Host } from './host.ts'
 import { createInstalledHost } from './installed.ts'
 import { createProfileHost } from './profile-host.ts'
 import { registerProjects } from './project-actions.ts'
@@ -43,6 +44,7 @@ import { createRelay, type MachineReach } from './relay.ts'
 import * as sdk from './sdk.ts'
 import { keepsRunning, type Service } from './service.ts'
 import { FileSecretStore } from './secrets.ts'
+import { registerStorage, WORKTREES, worktreeOf } from './storage.ts'
 import { createThreads } from './threads.ts'
 import { Values } from './values.ts'
 import { openWebAccess } from './web-access.ts'
@@ -211,7 +213,10 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
   // The user's installed extensions: set up once the bundled ones are, and again as their files change.
   const installed = createInstalledHost(host, extensions)
-  const storage = options.storage ?? await openNodeSqliteStorage(join(options.dataDir, `${options.app.id}.sqlite`))
+  // The threads' database, kept at hand to compact it (Settings → Storage); unless storage was given (a test's memory).
+  const databaseFile = join(options.dataDir, `${options.app.id}.sqlite`)
+  const database = options.storage ? undefined : await openDatabase(databaseFile)
+  const storage = options.storage ?? await SqliteStorage.open(database!.db)
   const harness = await Harness.open(storage, {
     models: agent.models,
     registry: host.registry,
@@ -265,6 +270,23 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   }))
   const { outsideMayStart } = registerCoreActions(host, { harness, machine, threads, files, relay })
   daemonLife.add(registerProjects(host))
+  registerStorage(host.router, settings, {
+    dataDir: options.dataDir,
+    ...(database ? { database: { file: databaseFile, compact: database.compact } } : {}),
+    async threads() {
+      const all = (await Promise.all([false, true].flatMap((archived) => [false, true].map((hidden) => threads.list({ archived, hidden }))))).flat()
+      return Promise.all(all.map(async (t) => {
+        const worktree = worktreeOf(stateOf((await threads.get(t.id)).meta, WORKTREES))
+        return { id: t.id, archived: Boolean(t.archived), ...(t.archivedAt ? { archivedAt: t.archivedAt } : {}), ...(worktree ? { worktree } : {}) }
+      }))
+    },
+    // As archiving would have left it: removed, at its tip, for unarchiving to make again (see extensions/worktrees).
+    forgetWorktree: (thread, commit) => threads.editState(thread, WORKTREES, (tree) => {
+      if (!tree || typeof tree !== 'object' || Array.isArray(tree)) return tree
+      const { dirty: _dirty, ...rest } = tree as Record<string, Json>
+      return { ...rest, removed: true, ...(commit ? { commit } : {}) }
+    }).then(() => {}),
+  })
   // This machine's projects kept in step with those of every machine it reaches (project-sync.ts).
   if (options.reach) daemonLife.add(syncProjects(host.projects, relay, (problem) => console.error(`Projects: ${problem}`)))
 

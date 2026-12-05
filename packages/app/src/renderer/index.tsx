@@ -24,6 +24,7 @@ import { About } from './about.tsx'
 import { SitePermissions } from './site-permissions.tsx'
 import { WebAccess } from './web-access.tsx'
 import { ConnectedClients } from './connected.tsx'
+import { Storage } from './settings/storage.tsx'
 import { Shell } from './Shell.tsx'
 import { PINS, SHOW_PINNED } from './pins.ts'
 import { PROJECT_PINS } from './sidebar/state.ts'
@@ -100,6 +101,7 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
     core.settings('models', ModelFavourites)
     core.settings('web', WebAccess)
     core.settings('clients', ConnectedClients)
+    core.settings('storage', Storage)
     core.settings('profiles', Profiles)
     core.settings('extensions', ExtensionsSettings)
     core.settings('command-line', CommandLine)

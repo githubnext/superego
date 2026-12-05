@@ -557,6 +557,46 @@
     ],
     "additionalProperties": false
   },
+  "storage.compact": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "storage.pruneMedia": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "additionalProperties": false
+  },
+  "storage.removeWorktrees": {
+    "type": "object",
+    "properties": {
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "dirty": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "storage.usage": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "additionalProperties": false
+  },
   "thread.archive": {
     "type": "object",
     "properties": {

@@ -33,7 +33,7 @@ export const MACHINE_PAGES: { page: MachinePage; title: string; sections: string
   { page: 'models', title: 'Models & Providers', sections: ['model', 'model.favourites', 'providers'] },
   { page: 'agents', title: 'Agents & Profiles', sections: ['profiles', 'claude-agent', 'outside'] },
   { page: 'extensions', title: 'Extensions & MCP', sections: ['extensions', 'mcp-servers', 'github', 'schedules', 'canvas'] },
-  { page: 'remote', title: 'Remote & Access', sections: ['web', 'clients', 'machine'] },
+  { page: 'remote', title: 'Remote & Access', sections: ['web', 'clients', 'machine', 'storage'] },
 ]
 /** The machine page a machine's section shows on. */
 export const sectionPage = (section: Pick<SectionInfo, 'id'>): MachinePage =>

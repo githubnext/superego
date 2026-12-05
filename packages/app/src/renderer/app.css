@@ -926,6 +926,14 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .web-pair__actions { display: flex; gap: 6px; }
 .web-device { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--superego-border); }
 .web-device__actions { display: flex; gap: 6px; flex: none; }
+/* Settings → a machine → Storage (settings/storage.tsx): when it was measured and Refresh over a card of rows, a
+   leftover worktree's under Worktrees, set in; what a cleanup freed under its row. */
+.storage__head { display: flex; align-items: center; justify-content: space-between; gap: var(--superego-space-2); min-height: 28px; margin-top: 6px; }
+.storage__row--nested { padding-left: 14px; }
+.storage__path { font-family: var(--superego-mono); font-size: var(--superego-text-xs); overflow-wrap: anywhere; }
+.storage__warn { color: var(--superego-status-blocked-text); font-size: calc(12px * var(--superego-text-scale)); margin: 2px 0; }
+.storage__done { color: var(--superego-status-success); font-size: calc(12px * var(--superego-text-scale)); margin: 2px 0; }
+.storage__actions { display: flex; gap: 6px; }
 
 /* Phones and narrow windows: one column, the sidebar a drawer, nothing hovering where a thumb goes. */
 /* On a phone (the narrow layout's width, media.ts's NARROW, under a finger) text reads 15% bigger, on top of the Text

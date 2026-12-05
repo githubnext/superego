@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings → a machine → Remote & Access → Storage: see what its database, worktrees, attachments and canvas images take, and free space: archived threads' files, worktrees they left behind, and compacting the database.
 - Agents link the panes they mention (the board, the canvas, Changes): click one to open it beside the thread.
 - Canvas: drop or paste images (PNG, JPEG, WebP, GIF) onto the board to add them as frames you can mark up, prompt from and send.
 - Settings stays put: tabs open on their settings at once, a machine that drops keeps its page (greyed) until it's back, switches and choices change as you click, and Text size applies where you let go of the slider.

@@ -38,6 +38,8 @@ export const RESERVED = new Set([
   'outside', 'onboarding',
   // A connection's own (heartbeat, channels), who is connected, and the machines this one reaches.
   'ping', 'ch', 'clients', 'client', 'machine', 'machines', 'relay',
+  // What its data folder holds, and cleaning it up (Settings → Storage).
+  'storage',
   // Not a namespace: an extension of this name would have the machine's preset (`extensions.preset`) as its switch.
   'preset',
 ])
