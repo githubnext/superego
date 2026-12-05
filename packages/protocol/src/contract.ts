@@ -286,9 +286,11 @@ import type { ExtensionAbout } from './app.ts'
  * project the sidebar lists the shown thread under), and `superego/unstable` lost `useFold`, `fold`, `shownRows`,
  * `NarrowedFooter`, `showProject`, `SORT`, `sortOf`, `GROUP_BY_NAME`, `groupProjects` and `unreadList` (`useProjects().projects`
  * and the protocol's `unreadThreads` instead): each refuses with the word as it's read,
- * called or imported ("useFold is gone in 5.75: the sidebar folds its own projects"). The daemon half's
- * `providerKey(provider)`: the API key the user stored for a provider in Settings → Providers (not an OAuth sign-in's),
- * for a bundled extension only.
+ * called or imported ("useFold is gone in 5.75: the sidebar folds its own projects"). Provider keys: the daemon half's
+ * `providers` (its own, listed in Settings → Providers with a key field, `ProviderAuthInfo.extension`) and
+ * `providerKeys` (others' it reads), and `providerKey(provider, { ask? })`: a provider's API key (stored, else from the
+ * login shell's environment; never an OAuth sign-in's token but a key-minting one's), its own freely, another's once
+ * the user allows it (`extensions.grantKey`, `KEY_ASKS`, `KeyReader`), any for a bundled one.
  * Minor: something added (an extension that uses it asks for `^3.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

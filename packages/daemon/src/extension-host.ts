@@ -7,7 +7,7 @@ import { defineExtension, type Extension, hook, ToolTask } from '@earendil-works
 import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, EXTENSION_API, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
-  lit, obj, parseVersion, RpcError, union, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
+  bool, lit, obj, parseVersion, RpcError, str, union, UNVERSIONED, DATA_VIEWS, KEY_ASKS, type KeyAsk, type KeyReader, type DataViewInfo, type ExtensionAbout, type ExtensionGroup, type ExtensionReport, type ExtensionsReport, type Json,
   type AgentKindMenu, type RpcPeer, type ThreadInfo, WAITING_FACT,
 } from '@superego/protocol'
 import type { SectionSpec, SettingSpec } from '@superego/settings'
@@ -24,6 +24,7 @@ import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
 import { openJsonFile } from './json-file.ts'
 import { appEnv } from './paths.ts'
+import { ProviderGrants } from './provider-grants.ts'
 
 /**
  * Names no extension can take: the core's own namespaces (its methods, actions and settings are `<namespace>.<…>`), so
@@ -66,6 +67,8 @@ type ExtensionRecord = {
   ready: boolean
   /** What it registered, for the inspector. */
   registered: Map<string, string[]>
+  /** The other providers whose keys it reads (`providerKeys`). */
+  keys?: string[]
 }
 
 /**
@@ -621,27 +624,120 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     return name
   }
 
+  // ── Provider keys ──────────────────────────────────────────────────────────────────────────────────────────────────
+  // Who may read another provider's key (`providerKey`, a provider in `providerKeys`): the user's say, kept, and what
+  // the window asks them now (KEY_ASKS), each a first read of an extension waiting for the answer.
+
+  const grants = new ProviderGrants(options.dataDir)
+  const setKeyAsks = values.core(KEY_ASKS, [])
+  /** The asks waiting, by extension and provider: what the window shows, and each read waiting on it. */
+  const keyAsks = new Map<string, { ask: KeyAsk; waiting: Set<(granted: boolean | undefined) => void> }>()
+  const publishKeyAsks = () => setKeyAsks([...keyAsks.values()].map((a): KeyAsk => a.ask) as Json)
+  /** How long a first read waits for the user's answer before it fails (the ask stays until it's answered). */
+  const KEY_ASK_WAIT = 5 * 60_000
+  /**
+   * Ask the user whether `ask.extension` may read `ask.provider`'s key, once however many reads wait on it: their answer
+   * (true, allowed), or false once refused, or undefined when it's waited `KEY_ASK_WAIT` or the extension is torn down.
+   */
+  function askForKey(ask: Omit<KeyAsk, 'at'>, signal: AbortSignal): Promise<boolean | undefined> {
+    const id = `${ask.extension}\0${ask.provider}`
+    let entry = keyAsks.get(id)
+    if (!entry) {
+      keyAsks.set(id, entry = { ask: { ...ask, at: Date.now() }, waiting: new Set() })
+      publishKeyAsks()
+    }
+    const waiting = entry.waiting
+    return new Promise((resolve) => {
+      const done = (granted: boolean | undefined) => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', gone)
+        waiting.delete(done)
+        resolve(granted)
+      }
+      const timer = setTimeout(() => done(undefined), KEY_ASK_WAIT)
+      timer.unref?.()
+      // Torn down: its asks go with it.
+      const gone = () => {
+        done(undefined)
+        if (keyAsks.get(id)?.waiting === waiting) { keyAsks.delete(id); publishKeyAsks() }
+      }
+      if (signal.aborted) return gone()
+      signal.addEventListener('abort', gone, { once: true })
+      waiting.add(done)
+    })
+  }
+  /** The user's answer for an extension and a provider: kept, and told to the reads waiting on it. */
+  async function grantKey(extension: string, provider: string, granted: boolean) {
+    await grants.set(extension, provider, granted)
+    const id = `${extension}\0${provider}`
+    const entry = keyAsks.get(id)
+    if (entry) {
+      keyAsks.delete(id)
+      publishKeyAsks()
+      for (const done of [...entry.waiting]) done(granted)
+    }
+    settings.invalidate()
+  }
+  router.register(defineAction({
+    id: 'extensions.grantKey', title: "Let an extension read a provider's key", expose: ['ui', 'cli'], consent: true,
+    description: "Allow (`granted: true`) or refuse and revoke (`false`) an extension reading a provider's API key it declared in its providerKeys.",
+    params: obj({ extension: str(), provider: str(), granted: bool() }),
+    async run({ extension, provider, granted }) { await grantKey(extension, provider, granted); return null },
+  }))
+  /**
+   * Who reads a provider's key, or asks to: the bundled extensions that declare it (they read without asking), and
+   * every other that declares it now or was answered before, with the answer.
+   */
+  function readersOf(provider: string): KeyReader[] {
+    const readers = new Map<string, KeyReader>()
+    for (const record of records.values()) {
+      if (!record.keys?.includes(provider)) continue
+      const always = !record.profiles && (record.source === 'core' || record.source === 'bundled')
+      const granted = grants.get(record.about.name, provider)
+      readers.set(record.about.name, { extension: record.about.name, title: record.about.title ?? record.about.name, ...(always ? { always: true as const } : granted !== undefined ? { granted } : {}) })
+    }
+    for (const [extension, given] of Object.entries(grants.all())) {
+      if (readers.has(extension) || given[provider] === undefined) continue
+      readers.set(extension, { extension, title: records.get(extension)?.about.title ?? extension, granted: given[provider] })
+    }
+    return [...readers.values()].sort((a, b) => a.title.localeCompare(b.title))
+  }
+  host.agent.useReaders(readersOf)
+  /** The keys an extension listed in Settings → Extensions reads, each with its provider's name and the user's say. */
+  const keysOf = (name: string) => {
+    const record = records.get(name)
+    if (!record?.keys?.length) return []
+    const always = record.source === 'core' || record.source === 'bundled'
+    return record.keys.map((provider) => {
+      const granted = grants.get(name, provider)
+      return { provider, name: host.agent.providerName(provider) ?? provider, ...(always ? { always: true } : granted !== undefined ? { granted } : {}) }
+    })
+  }
+
   /**
    * The settings sections daemon halves declare (`settings`), by the half's name: registered while anything holds them
    * (the half set up, or the profile host for a profile the user can pick, not set up yet), as the last to declare them
    * says. One file's: another file's half of the same name declaring them is refused.
    */
   const declared = new Map<string, { file: string; said: string; holders: number; undo: () => void }>()
-  /** Hold `extension`'s declared sections (from `file`) registered, until the returned release. */
+  /**
+   * Hold `extension`'s declared sections (from `file`) registered, until the returned release; and its providers
+   * (`providers`), listed in Settings → Providers.
+   */
   function declareSettings(extension: DaemonExtension, file: string): () => void {
     const { name } = extension
-    if (!extension.settings?.length) return () => {}
+    if (!extension.settings?.length && !extension.providers?.length) return () => {}
     let entry = declared.get(name)
     if (entry && entry.file !== file) throw new Error(`Extension ${name}: its settings are declared by ${entry.file} already`)
-    const said = JSON.stringify(extension.settings)
+    const said = JSON.stringify([extension.settings, extension.providers, extension.title])
     if (entry?.said !== said) {
       const owns = (key: string) => key === name || key.startsWith(`${name}.`)
-      for (const section of extension.settings) {
+      for (const section of extension.settings ?? []) {
         for (const key of [section.id, ...section.settings.map((s) => s.key)]) {
           if (!owns(key)) throw new Error(`Extension ${name} must name its settings "${name}.<key>", not "${key}"`)
         }
       }
-      const specs = extension.settings.map(({ settings: list, ...section }): SectionSpec => ({
+      const specs = (extension.settings ?? []).map(({ settings: list, ...section }): SectionSpec => ({
         ...section,
         settings: list.map(({ hidden, type, default: initial, ...setting }) => ({
           ...setting, ...(hidden ? { hidden: () => true } : {}),
@@ -654,6 +750,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       const undo = () => { for (const step of undos.splice(0)) step() }
       try {
         for (const spec of specs) undos.push(settings.register(spec))
+        if (extension.providers?.length) undos.push(host.agent.declareProviders({ name, title: extension.title ?? name }, extension.providers))
       } catch (error) {
         undo()
         declared.delete(name)
@@ -697,7 +794,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     if (taken) throw refuse(`Pane kind ${taken} is already described`)
     const registered = new Map<string, string[]>()
     const note = (kind: string, what: string) => { registered.set(kind, [...registered.get(kind) ?? [], what]) }
-    const record: ExtensionRecord = { about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), ready: false, registered }
+    const keys = Array.isArray(extension.providerKeys) ? [...new Set(extension.providerKeys.filter((p): p is string => typeof p === 'string' && p !== ''))] : []
+    const record: ExtensionRecord = { about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), ready: false, registered, ...(keys.length ? { keys } : {}) }
     for (const kind of Object.keys(record.about.panes ?? {})) note('pane kinds', kind)
     records.set(extension.name, record)
     // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
@@ -722,6 +820,8 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       throw refuse((error as Error).message)
     }
     for (const section of extension.settings ?? []) note('settings', section.id)
+    for (const provider of extension.providers ?? []) note('providers', provider.id)
+    for (const provider of keys) note('provider keys', provider)
     /** Whether a profile has this half: set up for it now, or listed by it (or what it extends) all the same. */
     const isMine = async (ref: ProfileRef) => Boolean(profiles?.has(ref.dir) || (from.file && await later.profiles().lists(ref, from.file)))
     const ownKey = (key: string) => {
@@ -785,10 +885,21 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       },
       agentsDir: host.agentsDir,
       loginEnv: host.loginEnv,
-      async providerKey(provider) {
-        // A provider's key is the user's money, and its owner's to share: only with code that ships with the app.
-        if (profiles || (from.source !== 'core' && from.source !== 'bundled')) throw new Error(`Extension ${extension.name}: only a bundled extension reads a provider's key, not ${profiles || from.source === 'profile' ? "a profile's" : 'an installed one'}`)
-        return host.agent.storedKey(provider)
+      async providerKey(provider, { ask = true } = {}) {
+        // A provider's key is the user's money: code that ships with the app reads any, an extension its own providers',
+        // and another's only once the user says so.
+        const bundled = !profiles && (from.source === 'core' || from.source === 'bundled')
+        if (bundled || host.agent.ownerOf(provider) === extension.name) return host.agent.providerKey(provider)
+        const title = extension.title ?? extension.name
+        const name = host.agent.providerName(provider) ?? provider
+        if (!keys.includes(provider)) throw new RpcError('not_allowed', `Extension ${extension.name} reads only the keys it declares: add '${provider}' to its providerKeys`)
+        const where = profiles || from.source === 'profile' ? `Settings → Providers, on ${name}'s row` : `Settings → Extensions, on ${title}'s row`
+        const granted = grants.get(extension.name, provider)
+        if (granted === true) return host.agent.providerKey(provider)
+        if (granted === false) throw new RpcError('not_allowed', `${title} isn't allowed your ${name} API key: allow it in ${where}`)
+        if (!ask) throw new RpcError('not_allowed', `${title} isn't allowed your ${name} API key yet: allow it in ${where}`)
+        if (await askForKey({ extension: extension.name, title, provider, name }, life.signal)) return host.agent.providerKey(provider)
+        throw new RpcError('not_allowed', `${title} isn't allowed your ${name} API key: allow it in ${where}`)
       },
       images: {
         async fit({ data, mimeType }, limits) {
@@ -1234,7 +1345,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   let unregisterSwitches = () => {}
   const registerSwitches = () => {
     unregisterSwitches()
-    unregisterSwitches = registerExtensionSettings(settings, switchable(), (name) => problems.get(name) ?? [])
+    unregisterSwitches = registerExtensionSettings(settings, switchable(), (name) => problems.get(name) ?? [], keysOf)
   }
   // Turning one off changes what threads go without, and what this machine offers: clients are told both.
   let switches = ''

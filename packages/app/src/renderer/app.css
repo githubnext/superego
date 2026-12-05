@@ -615,6 +615,11 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .provider-form__models textarea { flex: 1; }
 .provider-form__foot { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
 .provider-form__foot .setting__error { margin-right: auto; }
+/* The extensions that read a provider's key (on its row), the keys an extension reads (on its row in Extensions). */
+.key-grants { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.key-grant { display: flex; align-items: center; gap: 6px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.key-grant.is-granted .key-grant__what { color: var(--superego-text); }
+.key-grant .superego-button { min-height: 20px; padding: 0 6px; font-size: var(--superego-text-xs); }
 /* The model menu (model-picker.tsx). */
 .model-picker__button { min-width: 180px; max-width: 280px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .model-picker__popover { width: 340px; display: flex; flex-direction: column; gap: 6px; padding: 8px; }

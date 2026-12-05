@@ -11,7 +11,7 @@ import { createModels, getSupportedThinkingLevels, clampThinkingLevel, type Mode
 import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth'
 import type { ModelRef } from '@earendil-works/pi-durable'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
-import { RpcError, type AgentKindMenu, type AppConfig, type AuthEvent, type CustomProviderInput, type ModelCatalog, type ModelTest, type AuthPrompt, type ProviderAuthInfo, type SettingOption, type SetupProbe } from '@superego/protocol'
+import { RpcError, type AgentKindMenu, type AppConfig, type AuthEvent, type CustomProviderInput, type ModelCatalog, type ModelTest, type AuthPrompt, type KeyReader, type ProviderAuthInfo, type SettingOption, type SetupProbe } from '@superego/protocol'
 import type { SettingsRegistry } from '@superego/settings'
 import type { LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
@@ -25,7 +25,8 @@ import { withoutSubscriptionAuth, withoutSubscriptionEnv } from './claude-subscr
 import { writeAtomic } from './write-atomic.ts'
 import type { AuthFlowEvent, AuthFlows } from './auth-flows.ts'
 import { FIRST, RECOMMENDED, recommendedOf } from './recommended.ts'
-import { builtins, checkBaseUrl, customProvider, fetchModelIds, idFor, keyOf, keyShape, modelsFile, OAUTH, type CustomProviderConfig } from './providers.ts'
+import { builtins, checkBaseUrl, customProvider, fetchModelIds, idFor, KEY_SIGN_INS, keyOf, keyShape, modelsFile, OAUTH, type CustomProviderConfig } from './providers.ts'
+import type { ExtensionProvider } from './extension.ts'
 
 /** A local model server, as setup looks for one: at its usual address, unless told otherwise (tests). */
 export type LocalServer = { id: string; name: string; baseUrl: string }
@@ -137,6 +138,9 @@ function gated<T extends Provider>(provider: T, blocks: () => string | undefined
   }
   return wrapStreams(provider, (call, model, ...rest) => blocks() !== undefined ? refuse(model) : call(model, ...rest))
 }
+
+/** A provider an extension declared (`DaemonExtension.providers`), as kept here: whose it is, its env as a list. */
+type DeclaredProvider = { id: string; name: string; url?: string; env: string[]; extension: { name: string; title: string } }
 
 /** What the scripted model answers to a stored key that starts with "reject": Anthropic's, for a key it doesn't know. */
 const REJECTED = '401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'
@@ -258,10 +262,23 @@ export type AgentSettings = {
   /** A provider's credentials as stored now, as a hash: what a run starting now runs with. */
   credentialOf(provider: string): string
   /**
-   * The API key stored for a provider (Settings → Providers, auth.json): only a key the user gave, never an OAuth
-   * sign-in's token nor one found in the environment. Undefined without one.
+   * A provider's API key (`superego.providerKey`): the one stored (Settings → Providers, auth.json), or a sign-in's that
+   * is a key (OpenRouter's), else its variable in the login shell's environment, then the daemon's (a model provider's
+   * `*_API_KEY` ones; an extension's provider, its `env`). Never an OAuth sign-in's token. Undefined without one.
    */
-  storedKey(provider: string): Promise<string | undefined>
+  providerKey(provider: string): Promise<string | undefined>
+  /**
+   * Declare an extension's providers (`DaemonExtension.providers`), listed in Settings → Providers with a key field
+   * until the returned undo. Refused (thrown) for an id that isn't the extension's name or `<name>.<what>`, or is a
+   * model provider's.
+   */
+  declareProviders(extension: { name: string; title: string }, providers: ExtensionProvider[]): () => void
+  /** The extension whose provider `provider` is (declared now), if it is one. */
+  ownerOf(provider: string): string | undefined
+  /** How Settings names a provider (a model provider's, an extension's), if it's known here. */
+  providerName(provider: string): string | undefined
+  /** Who reads each provider's key, or asks to: given once the extension host is there, for Settings → Providers. */
+  useReaders(readers: (provider: string) => KeyReader[]): void
   /** Hear a provider's credentials change: stored or removed here, or auth.json edited by hand. */
   onCredentials(listener: (provider: string) => void): () => void
   /** The rejected providers whose credentials changed since (while the daemon was down, say): to retry. */
@@ -329,6 +346,12 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     custom = Object.fromEntries(Object.entries(next).filter(([id]) => models.getProvider(id)))
   }
   await loadCustom()
+
+  /** The providers extensions declared, by id (`declareProviders`). */
+  const declaredProviders = new Map<string, DeclaredProvider>()
+  let readersOf: (provider: string) => KeyReader[] = () => []
+  /** A variable of the login shell's environment as last read, else the daemon's. */
+  const envValue = (name: string) => shellEnv[name]?.trim() || process.env[name]?.trim() || undefined
 
   /** The providers in the order a default is picked from: the preferred ones first, then the rest by name. */
   const ordered = () => {
@@ -496,8 +519,9 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     id: 'providers', title: 'Providers', order: 20, ui: 'providers',
     description: `Credentials are stored on this machine in ${join(dataDir, 'auth.json')}; providers you add, in ${file.path}.`,
     settings: [],
-    data: () => models.getProviders().filter((p) => p.id !== 'faux' && p.id !== 'replay').map((provider): ProviderAuthInfo => {
+    data: () => [...models.getProviders().filter((p) => p.id !== 'faux' && p.id !== 'replay').map((provider): ProviderAuthInfo => {
       const auth = authed.get(provider.id)
+      const readers = readersOf(provider.id)
       const shape = shapes.get(provider.id)
       const config = custom[provider.id]
       return {
@@ -509,8 +533,20 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
         ...(auth ? { auth: { type: auth.type, ...(auth.source ? { source: auth.source } : {}) } } : {}),
         models: auth ? usable(provider.id).length : models.getModels(provider.id).length,
         ...(config ? { custom: { baseUrl: config.baseUrl, models: config.models.map((m) => m.id) } } : {}),
+        ...(readers.length ? { readers } : {}),
       }
-    }),
+    }), ...[...declaredProviders.values()].map((declared): ProviderAuthInfo => {
+      const has = stored.has(declared.id)
+      const variable = has ? undefined : declared.env.find((name) => envValue(name))
+      const readers = readersOf(declared.id)
+      return {
+        id: declared.id, name: declared.name, stored: has, apiKey: true, models: 0, extension: declared.extension,
+        ...(declared.env.length ? { env: declared.env } : {}),
+        ...(has ? { auth: { type: 'api_key' as const } } : variable ? { auth: { type: 'api_key' as const, source: variable } } : {}),
+        ...(declared.url ? { url: declared.url } : {}),
+        ...(readers.length ? { readers } : {}),
+      }
+    })],
   })
 
   await refreshAuth()
@@ -650,6 +686,19 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     kindDefault,
     kindModel: kindSet,
     login(provider, type, emit, { key, check, domain } = {}) {
+      const declared = declaredProviders.get(provider)
+      if (declared) {
+        if (type !== 'api_key') throw new RpcError('unsupported', `${declared.name} takes an API key`)
+        // Kept as it's given: no model of its own to try it on.
+        return flows.start(emit, async (flow) => {
+          const given = (key ?? await flow.prompt({ type: 'secret', message: `${declared.name} API key` })).trim()
+          if (!given) throw new RpcError('invalid', `No ${declared.name} API key given`)
+          await credentials.modify(provider, async () => ({ type: 'api_key', key: given }))
+          await refreshAuth()
+          seen.set(provider, hashOf(await credentials.read(provider).catch(() => undefined)))
+          credentialsChanged(provider)
+        })
+      }
       if (!models.getProviders().some((p) => p.id === provider)) throw new RpcError('unknown_provider', `No provider ${provider}`)
       if (type === 'oauth' && !OAUTH.has(provider)) throw new RpcError('unsupported', `Sign-in is not offered for ${provider}; use an API key`)
       // One sign-in to a provider at a time: an earlier one not finished (its window closed, say) is cancelled, and
@@ -734,13 +783,15 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       return { usable: kind ? !kind.unavailable : works(), fromEnv, local }
     },
     async logout(provider) {
-      await models.logout(provider)
+      if (declaredProviders.has(provider)) await credentials.delete(provider)
+      else await models.logout(provider)
       await refreshAuth()
     },
     async saveProvider({ id: given, name, baseUrl, key, models: ids }) {
       const id = given ?? idFor(name)
       if (!name.trim()) throw new RpcError('invalid', 'A provider needs a name')
       if (!id) throw new RpcError('invalid', `${name} has no letters or digits to make an id of`)
+      if (!given && declaredProviders.has(id)) throw new RpcError('invalid', `There's a provider ${id} already, ${declaredProviders.get(id)!.extension.title}'s: give this one another name`)
       if (given ? !custom[given] : models.getProvider(id)) {
         throw new RpcError('invalid', given ? `${given} isn't a provider you added` : `There's a provider ${id} already: give this one another name`)
       }
@@ -789,10 +840,48 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       return true
     },
     credentialOf: storedNow,
-    async storedKey(provider) {
+    async providerKey(provider) {
       const stored = await credentials.read(provider)
-      return stored?.type === 'api_key' && stored.key?.trim() ? stored.key.trim() : undefined
+      const kept = stored?.type === 'api_key' ? stored.key : stored?.type === 'oauth' && KEY_SIGN_INS.has(provider) ? stored.access : undefined
+      if (kept?.trim()) return kept.trim()
+      // Its variables: an extension's provider's own; a model provider's API keys only (not ANTHROPIC_OAUTH_TOKEN's kind).
+      const names = declaredProviders.get(provider)?.env ?? (shapes.get(provider)?.env ?? []).filter((name) => name.endsWith('_API_KEY'))
+      if (!names.length) return undefined
+      const read = await options.loginEnv?.()
+      const shell = read && 'env' in read ? read.env : {}
+      for (const name of names) {
+        const value = shell[name]?.trim() || process.env[name]?.trim()
+        if (value) return value
+      }
+      return undefined
     },
+    declareProviders(extension, list) {
+      const ids = list.map((p) => p?.id)
+      for (const [at, declared] of list.entries()) {
+        const id = declared?.id
+        if (typeof id !== 'string' || (id !== extension.name && !id.startsWith(`${extension.name}.`)) || !/^[a-z0-9][a-z0-9.-]*$/.test(id)) {
+          throw new Error(`Extension ${extension.name} must name its providers "${extension.name}" or "${extension.name}.<what>", not "${String(id)}"`)
+        }
+        if (typeof declared.name !== 'string' || !declared.name.trim()) throw new Error(`Extension ${extension.name}: its provider ${id} needs a name`)
+        if (models.getProvider(id)) throw new Error(`Extension ${extension.name}: ${id} is a model provider's id`)
+        if (ids.indexOf(id) !== at) throw new Error(`Extension ${extension.name} declares its provider ${id} twice`)
+        const owner = declaredProviders.get(id)?.extension.name
+        if (owner && owner !== extension.name) throw new Error(`Extension ${extension.name}: the provider ${id} is ${owner}'s`)
+      }
+      const mine = list.map((p): DeclaredProvider => {
+        const env = (typeof p.env === 'string' ? [p.env] : Array.isArray(p.env) ? p.env : []).filter((name) => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+        return { id: p.id, name: p.name.trim(), env, extension, ...(typeof p.url === 'string' && /^https?:\/\//.test(p.url) ? { url: p.url } : {}) }
+      })
+      for (const declared of mine) declaredProviders.set(declared.id, declared)
+      settings.invalidate()
+      return () => {
+        for (const declared of mine) if (declaredProviders.get(declared.id) === declared) declaredProviders.delete(declared.id)
+        settings.invalidate()
+      }
+    },
+    ownerOf: (provider) => declaredProviders.get(provider)?.extension.name,
+    providerName: (provider) => models.getProvider(provider)?.name ?? declaredProviders.get(provider)?.name,
+    useReaders(readers) { readersOf = readers; settings.invalidate() },
     changedSinceRejected: () => rejections.all().filter((r) => r.credential !== (seen.get(r.provider) ?? '')).map((r) => r.provider),
     onCredentials(listener) {
       credentialListeners.add(listener)

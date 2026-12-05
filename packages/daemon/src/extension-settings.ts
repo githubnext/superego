@@ -7,21 +7,29 @@ import type { SettingsRegistry } from '@superego/settings'
 import { hashProfile, loadProfile, type Allowances, type ProfileKeys, type ProfileRef, type UserRoot } from './profiles.ts'
 
 /**
+ * A provider's key an extension reads (its `providerKeys`), as its row in Settings → Extensions says: `granted` the
+ * user's say (unset, not asked yet), `always` for a bundled one, which needs none.
+ */
+export type ExtensionKey = { provider: string; name: string; granted?: boolean; always?: boolean }
+
+/**
  * The machine's preset (`extensions.preset`, Full unless picked) and one switch per optional extension,
  * `extensions.<name>`: what the preset says of it until the user changes it, so one that's new follows the preset; an
  * experimental one, in no preset, says its own (on unless `'off'`). Both drawn by the section's own component
  * (`extensions`), from the rows it's given. A switch applies from a thread's next message.
  */
-export function registerExtensionSettings(settings: SettingsRegistry, extensions: ExtensionAbout[], problemsOf: (name: string) => string[] = () => []) {
+export function registerExtensionSettings(settings: SettingsRegistry, extensions: ExtensionAbout[], problemsOf: (name: string) => string[] = () => [], keysOf: (name: string) => ExtensionKey[] = () => []) {
   const optional = extensions.filter((e) => !e.required)
   const preset = () => settings.get<ExtensionPreset>(EXTENSIONS_PRESET)
   return settings.register({
     id: 'extensions', title: 'Extensions', order: 70, ui: 'extensions',
     description: 'What threads here are given. A profile can do without more.',
-    // Each with what went wrong in it since it was set up (`problems`), drawn under its switch.
+    // Each with what went wrong in it since it was set up (`problems`), drawn under its switch, and the other providers'
+    // keys it reads (`keys`), each allowed or not.
     data: () => optional.map(({ name, title, description, group, core, experimental }): Json => ({
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(group ? { group } : {}), ...(core ? { core } : {}), ...(experimental ? { experimental } : {}),
       ...(problemsOf(name).length ? { problems: problemsOf(name) } : {}),
+      ...(keysOf(name).length ? { keys: keysOf(name) } : {}),
     })),
     settings: [
       {

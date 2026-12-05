@@ -144,7 +144,7 @@ only to its own threads.
 | `dataDir`, `agentsDir` | the data folder (`~/.superego`); the agents' folder (`~/.agents`, or `SUPEREGO_AGENTS`): `skills/`, `AGENTS.md` |
 | `images.fit(image, limits?)` | (API ^5.12) an image (`{ data, mimeType }`, base64) fitted within `{ maxWidth, maxHeight, maxBytes, jpegQuality }` (unset: 2000×2000, 4.5 MB, 80), as the core fits what it sends a model: as it is when it fits, else scaled down and encoded again (PNG, then JPEG at falling qualities). `{ data, mimeType, resized? }`, or undefined when it can't be. On a worker |
 | `loginEnv()` | (API ^5.11) the user's login shell's environment (`zsh -ilc`: their `~/.zshrc`'s keys, the PATH with mise's, Homebrew's and npm's programs), which a daemon started from the Dock lacks: `{ env }`, or `{ error }` when the shell didn't answer. Read once by the daemon; a failed read is tried again by the next to ask |
-| `providerKey(provider)` | (API ^5.75) the API key the user stored for a provider in Settings → Providers (`'openai'`, `'anthropic'`, …), for calling that provider's API yourself: undefined without one. Only a key they gave, never an OAuth sign-in's token (a ChatGPT or Claude subscription) nor one from the environment (`loginEnv()` has that). Bundled only: an installed extension or a profile's is refused |
+| `providerKey(provider, { ask? })` | (API ^5.75) a provider's API key, to call its API yourself: stored in Settings → Providers, else from the login shell's environment. Your own providers' (`providers`) freely, another's (`providerKeys`) once the user allows it: [keys](keys.md) |
 
 ### Declared settings
 

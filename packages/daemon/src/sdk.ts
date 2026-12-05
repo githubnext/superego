@@ -8,7 +8,7 @@
 export { defineDaemonExtension, defineAction } from './extension.ts'
 export type {
   DaemonExtension, DaemonApi, AgentChoice, AgentPart, AgentPartsAnswer, AgentPartsThread, ExtensionEntry, LiveValue, ScopedValue, ThreadState, ThreadHooks, ThreadStarting,
-  ThreadDraft, OutgoingMessage, MessageBlock, SendTransform, MentionResolve, MentionTarget, ThreadNotice, WakeBudget, Woken, StatusContribution, ArchiveNote, ArchiveNotes, AuthFlow, AuthFlowEvent, RunRecord, ToolCallRecord, ThreadActivity, SettingsSection, MachineDraft, MachinePatch,
+  ThreadDraft, OutgoingMessage, MessageBlock, SendTransform, MentionResolve, MentionTarget, ThreadNotice, WakeBudget, Woken, StatusContribution, ArchiveNote, ArchiveNotes, AuthFlow, AuthFlowEvent, RunRecord, ToolCallRecord, ThreadActivity, SettingsSection, ExtensionProvider, MachineDraft, MachinePatch,
   GitFetched, GitMirror, GitPlaces,
   Completion, CompletionRequest, CompletionTier,
 } from './extension.ts'

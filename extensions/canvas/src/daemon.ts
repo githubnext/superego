@@ -55,6 +55,8 @@ export function canvasExtension(options: CanvasOptions = {}) {
   const generator = options.generate ?? openai
   return defineDaemonExtension({
     ...about,
+    // Bundled, it reads the key without asking; declared all the same, so Settings says it does.
+    providerKeys: ['openai'],
     settings: [{
       id: 'canvas', title: 'Canvas', description: 'Images made on the canvas, by OpenAI.',
       settings: [
@@ -111,17 +113,15 @@ function setup(superego: DaemonApi, generator: Generator) {
   // ── Generating ───────────────────────────────────────────────────────────────────────────────────────────────────
 
   /**
-   * The OpenAI key images are made with: Canvas's setting, else the one stored in Settings → Providers, else
-   * OPENAI_API_KEY from the user's login shell or the daemon's environment. Without one, why: no key anywhere, or the
-   * login shell that couldn't be read (so whether it sets one isn't known).
+   * The OpenAI key images are made with: Canvas's setting, else the OpenAI API key `providerKey` finds (Settings →
+   * Providers', else OPENAI_API_KEY from the user's login shell or the daemon's environment). Without one, why: no key
+   * anywhere, or the login shell that couldn't be read (so whether it sets one isn't known).
    */
   async function findKey(): Promise<{ key: string } | { why: string }> {
     const set = await superego.secrets.get(KEY_SETTING)
     if (set) return { key: set }
-    const stored = await superego.providerKey('openai')
-    if (stored) return { key: stored }
     const login = await superego.loginEnv()
-    const key = ('env' in login ? login.env.OPENAI_API_KEY : undefined) || process.env.OPENAI_API_KEY
+    const key = await superego.providerKey('openai')
     if (key) return { key }
     if ('error' in login) return { why: `${login.error}, so OPENAI_API_KEY couldn't be looked for there. Add an OpenAI API key in Settings → Providers or Settings → Canvas, or try again.` }
     return { why: NO_KEY }

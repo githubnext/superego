@@ -118,7 +118,26 @@ export type ProviderAuthInfo = {
   models: number
   /** One the user added (an OpenAI-compatible endpoint, in models.json): its base URL and model ids. */
   custom?: { baseUrl: string; models: string[] }
+  /** (5.75) An extension's provider (`DaemonExtension.providers`): no models, a key for that extension to use. */
+  extension?: { name: string; title: string }
+  /** (5.75) Where to get a key for it. */
+  url?: string
+  /** (5.75) The extensions that read its key, or want to (`providerKeys`), and whether they may. */
+  readers?: KeyReader[]
 }
+
+/**
+ * (5.75) An extension that reads a provider's key, or asks to: `granted` true, allowed; false, refused (or revoked);
+ * unset, not answered yet (its first read asks). `always`: a bundled one, which reads keys without asking.
+ */
+export type KeyReader = { extension: string; title: string; granted?: boolean; always?: true }
+
+/**
+ * (5.75) What a machine asks the user now (its `KEY_ASKS` value): an extension that tried to read a provider's key it
+ * declared it wants (`providerKeys`), not yet allowed or refused. Answered with `extensions.grantKey`.
+ */
+export type KeyAsk = { extension: string; title: string; provider: string; name: string; at: number }
+export const KEY_ASKS = 'extensions.keyAsks'
 
 /**
  * An OpenAI-compatible provider to add (`providers.save`), or one added before to change (`id`). `key`: its API key,

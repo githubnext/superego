@@ -4,7 +4,9 @@
 import { EXTENSIONS_PRESET, extensionSwitch, type ExtensionAbout, type ExtensionGroup, type ExtensionPreset, type SettingsSnapshot } from '@superego/protocol'
 
 /** An optional extension on a machine: what it is (its `about`), whether it's on, and whether its preset turns it on. */
-export type ExtensionRow = Pick<ExtensionAbout, 'name' | 'group' | 'core' | 'experimental'> & { title: string; description?: string; on: boolean; preset: boolean; problems?: string[] }
+export type ExtensionRow = Pick<ExtensionAbout, 'name' | 'group' | 'core' | 'experimental'> & { title: string; description?: string; on: boolean; preset: boolean; problems?: string[]; keys?: RowKey[] }
+/** A provider's key an extension reads (its `providerKeys`): `granted` the user's say (unset, not asked yet), `always` a bundled one's. */
+export type RowKey = { provider: string; name: string; granted?: boolean; always?: boolean }
 /** What a machine starts from, and its optional extensions. */
 export type Extensions = { preset: ExtensionPreset; rows: ExtensionRow[] }
 /** What the machine's switches add up to: a preset as it is, or `custom`, one with changes. */
@@ -14,7 +16,7 @@ export type Picked = ExtensionPreset | 'custom'
 export function extensionsOf(snapshot: SettingsSnapshot | undefined): Extensions | undefined {
   const section = snapshot?.sections.find((s) => s.id === 'extensions')
   if (!section || !Array.isArray(section.data)) return undefined
-  const rows = (section.data as (Pick<ExtensionAbout, 'name' | 'title' | 'description' | 'group' | 'core' | 'experimental'> & { problems?: string[] })[]).flatMap((about): ExtensionRow[] => {
+  const rows = (section.data as (Pick<ExtensionAbout, 'name' | 'title' | 'description' | 'group' | 'core' | 'experimental'> & { problems?: string[]; keys?: RowKey[] })[]).flatMap((about): ExtensionRow[] => {
     const setting = section.settings.find((s) => s.key === extensionSwitch(about.name))
     if (!setting) return []
     return [{ ...about, title: about.title ?? about.name, on: snapshot!.values[setting.key] === true, preset: setting.default === true }]

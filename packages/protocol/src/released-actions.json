@@ -989,6 +989,26 @@
     ],
     "additionalProperties": false
   },
+  "extensions.grantKey": {
+    "type": "object",
+    "properties": {
+      "extension": {
+        "type": "string"
+      },
+      "provider": {
+        "type": "string"
+      },
+      "granted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "extension",
+      "provider",
+      "granted"
+    ],
+    "additionalProperties": false
+  },
   "extensions.preset": {
     "type": "object",
     "properties": {

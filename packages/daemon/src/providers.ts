@@ -27,6 +27,13 @@ const LEFT_OUT = new Set(['openai-codex', 'typesafe'])
  */
 export const OAUTH = new Set(['openai', 'github-copilot', 'openrouter'])
 
+/**
+ * Providers whose sign-in gives an API key, kept as an OAuth credential (its `access`): OpenRouter's mints a key the
+ * user controls, for exactly this. What an extension asking for the provider's key (`providerKey`) may be given; no
+ * other sign-in's token is ever (a ChatGPT or Claude subscription's, Copilot's).
+ */
+export const KEY_SIGN_INS = new Set(['openrouter'])
+
 /** Every built-in provider Superego offers, freshly made, with what each needs to work in the built app. */
 export function builtins(): Provider[] {
   return builtinProviders().filter((provider) => !LEFT_OUT.has(provider.id)).map((provider) => {

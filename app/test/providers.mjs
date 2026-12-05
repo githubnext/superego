@@ -1,7 +1,26 @@
 // Screenshots of providers and models (run by test/look.sh <dir> providers): Settings → Providers with some signed in,
-// one added, the rest searched; Settings → Favourite models; ⌘N's model menu, its favourites first, one starred and
-// one signed out.
+// one added, an installed extension's own (Replicate, its key's field open), the rest searched; that extension asking
+// for the OpenAI key at the sidebar's foot, the ask on its row in Settings → Extensions, then allowed there and on
+// OpenAI's row; Settings → Favourite models; ⌘N's model menu, its favourites first, one starred and one signed out.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { openApp } from './harness.mjs'
+
+// A Replicate-style extension, installed: its own provider, and OpenAI's key it asks for.
+const replicate = join(process.env.SUPEREGO_HOME, 'user-extensions', 'replicate')
+mkdirSync(replicate, { recursive: true })
+writeFileSync(join(replicate, 'daemon.ts'), `import { defineAction, defineDaemonExtension, obj } from 'superego'
+export default defineDaemonExtension({
+  name: 'replicate', title: 'Replicate images', description: 'Images and video from models on Replicate.', api: '^5.75',
+  providers: [{ id: 'replicate', name: 'Replicate', url: 'https://replicate.com/account/api-tokens', env: 'REPLICATE_API_TOKEN' }],
+  providerKeys: ['openai'],
+  setup(superego) {
+    superego.action(defineAction({ id: 'replicate.prompt', title: 'Read the OpenAI key', params: obj({}), async run() {
+      return superego.providerKey('openai').then(() => 'read', (error) => error.message)
+    } }))
+  },
+})
+`)
 
 await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   const { run, until } = t
@@ -26,6 +45,26 @@ await openApp({ name: 'providers', timeout: 180_000 }, async (t) => {
   await run(`(() => { const input = document.querySelector('.providers__find input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, 'goo'); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await until(`document.querySelectorAll('.provider.is-compact').length < 5`, 'searched')
   await t.both('providers-search', providers)
+  await run(`(() => { const input = document.querySelector('.providers__find input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  // The extension's provider, among the first, its key's field open.
+  const replicateRow = `[...document.querySelectorAll('.provider')].find((row) => row.textContent.includes('for Replicate images'))`
+  await until(`!!${replicateRow}`, "Replicate's row")
+  await run(`[...${replicateRow}.querySelectorAll('.superego-button')].find((b) => b.textContent === 'API key…').click()`)
+  await until(`!!${replicateRow}.querySelector('input[name="key"]')`, "Replicate's key field")
+  await t.both('providers-extension', `${replicateRow}.scrollIntoView({ block: 'center' })`)
+  t.key('Escape', [])
+
+  // Its first read of the OpenAI key asks, at the sidebar's foot, and on its row in Settings → Extensions.
+  void run(`window.superego.call('local', 'action.run', { id: 'replicate.prompt', params: {} }); 0`)
+  await until(`!!document.querySelector('.key-ask-notice')`, 'the ask')
+  const extensionRow = `document.querySelector('[data-extension="replicate"]')`
+  await until(`!!${extensionRow}?.querySelector('.key-grant')`, "the ask on Replicate's row")
+  await t.both('extension-key-ask', `${extensionRow}.scrollIntoView({ block: 'center' })`)
+  await run(`[...${extensionRow}.querySelectorAll('.key-grant .superego-button')].find((b) => b.textContent === 'Allow').click()`)
+  await until(`!document.querySelector('.key-ask-notice') && !!${extensionRow}.querySelector('.key-grant.is-granted')`, 'allowed')
+  await t.both('extension-key-allowed', `${extensionRow}.scrollIntoView({ block: 'center' })`)
+  const openaiRow = `[...document.querySelectorAll('.provider')].find((row) => row.querySelector('.key-grant'))`
+  await t.both('providers-readers', `${openaiRow}.scrollIntoView({ block: 'center' })`)
   await t.click('.providers__find .superego-button')
   await until(`!!document.querySelector('.provider-form')`, 'the add form')
   await t.both('providers-add', providers)

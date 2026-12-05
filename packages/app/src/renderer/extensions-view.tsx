@@ -7,6 +7,7 @@ import { CheckIcon, SegmentedControl, Switch } from '@superego/ui'
 import { useSettings } from './client.ts'
 import { changes, customLine, extensionsOf, grouped, picked, PRESET_TITLES, presetLine, type ExtensionRow, type Extensions, type Picked } from './extension-presets.ts'
 import { useUnloadedUis } from './profile-ui.ts'
+import { KeyGrants } from './settings/key-grants.tsx'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import mikkel2x from './assets/mikkel@2x.png?url'
 import mikkel3x from './assets/mikkel@3x.png?url'
@@ -40,7 +41,7 @@ function useFailure(): [string | undefined, (what: string, change: () => Promise
  * The switches, under their groups' headings (`headings`): each with its name (and its id, `ids`, for profile authors),
  * a line on what it does, and an experimental one tagged. `mark`: a switch that differs from the preset is filled.
  */
-export function ExtensionSwitches({ rows, onTurn, ids = false, mark = false, headings = true }: { rows: ExtensionRow[]; onTurn(row: ExtensionRow, on: boolean): void; ids?: boolean; mark?: boolean; headings?: boolean }) {
+export function ExtensionSwitches({ rows, onTurn, ids = false, mark = false, headings = true, machine }: { rows: ExtensionRow[]; onTurn(row: ExtensionRow, on: boolean): void; ids?: boolean; mark?: boolean; headings?: boolean; machine?: string }) {
   const changed = new Set(mark ? changes(rows).map((row) => row.name) : [])
   return (
     <div className="extensions">
@@ -58,6 +59,7 @@ export function ExtensionSwitches({ rows, onTurn, ids = false, mark = false, hea
                   </div>
                   {row.description && <div className="extensions__detail" title={row.description}>{row.description}</div>}
                   {row.problems?.map((problem) => <div key={problem} className="setting__error superego-selectable">{problem}</div>)}
+                  {machine && row.keys && <KeyGrants machine={machine} of="extension" grants={row.keys.map((key) => ({ ...key, extension: row.name, title: row.title }))} />}
                 </div>
                 <Switch label={row.title} checked={row.on} onChange={(on) => onTurn(row, on)} />
               </li>
@@ -162,7 +164,7 @@ export function ExtensionsSettings({ target }: { target: string; section: Sectio
             onChange={(preset) => { if (preset !== 'custom') run('Picking extensions', () => change.pick(preset)) }} />
         </div>
       </div>
-      <ExtensionSwitches rows={extensions.rows} ids mark onTurn={(row, on) => run(`Turning ${row.title} ${on ? 'on' : 'off'}`, () => change.turn(row, on))} />
+      <ExtensionSwitches rows={extensions.rows} ids mark machine={target} onTurn={(row, on) => run(`Turning ${row.title} ${on ? 'on' : 'off'}`, () => change.turn(row, on))} />
     </>
   )
 }

@@ -63,6 +63,31 @@ export type DaemonExtension = ExtensionAbout & {
    * Settings shows them. `settings.register` is for sections that need code (a computed type, `data`).
    */
   settings?: SettingsSection[]
+  /**
+   * (API ^5.75) Providers of its own, whose API keys the user keeps in Settings → Providers beside the model providers'
+   * (auth.json), for it to read with `superego.providerKey(id)` without asking. Each id is its name, or `<name>.<what>`
+   * for a second one, and no model provider's. Declared as its `settings` are: listed while it's set up, a profile's
+   * from the daemon's start.
+   */
+  providers?: ExtensionProvider[]
+  /**
+   * (API ^5.75) The other providers whose API keys it reads (`'openai'`, `'openrouter'`, another extension's): each the
+   * user allows once, on its row in Settings → Extensions, or as its first `providerKey` call asks in the window. A
+   * bundled extension reads any without asking; declaring them still says so.
+   */
+  providerKeys?: string[]
+}
+
+/** (API ^5.75) A provider an extension declares (`providers`): a key the user gives it in Settings → Providers. */
+export type ExtensionProvider = {
+  /** Its id, where its key is kept: the extension's name, or `<name>.<what>`. */
+  id: string
+  /** How Settings names it: `Replicate`. */
+  name: string
+  /** Where the user gets a key: `https://replicate.com/account/api-tokens`. */
+  url?: string
+  /** Where else its key may be, read from the user's login shell and then the daemon's environment: `REPLICATE_API_TOKEN`. */
+  env?: string | string[]
 }
 
 /**
@@ -466,12 +491,16 @@ export type DaemonApi = {
    */
   loginEnv(): Promise<LoginEnv>
   /**
-   * (API ^5.75) The API key the user stored for a provider in Settings → Providers (`'openai'`, `'anthropic'`, …), for
-   * an extension that calls that provider's API itself (Canvas's images): undefined when there's none. Only a key they
-   * gave: never an OAuth sign-in's token (a ChatGPT or Claude subscription), nor one from the environment (read that
-   * with `loginEnv()`). Bundled extensions only: an installed or a profile's one is refused.
+   * (API ^5.75) A provider's API key, for calling its API yourself: the one the user keeps in Settings → Providers, else
+   * its variable in their login shell's environment, then the daemon's (`OPENAI_API_KEY`; a provider of yours, its
+   * `env`). Undefined when there's none. An API key only: never an OAuth sign-in's token (a ChatGPT or Claude
+   * subscription), but for a sign-in that mints a key (OpenRouter's).
+   *
+   * Your own providers' (`providers`) you read freely, a bundled extension any. Another's needs the user's say, once:
+   * declare it in `providerKeys`, and the first call asks in the window, waiting for the answer (`ask: false`: fails at
+   * once instead, for a check that mustn't wait). Refused, revoked or never answered, it throws, saying where to allow it.
    */
-  providerKey(provider: string): Promise<string | undefined>
+  providerKey(provider: string, options?: { ask?: boolean }): Promise<string | undefined>
   /**
    * (API ^5.12) Fit an image (base64) within `limits`, as the core fits every image it sends a model: as it is when it
    * fits, else scaled down and encoded again (PNG, then JPEG at falling qualities, whichever fits `maxBytes` first).

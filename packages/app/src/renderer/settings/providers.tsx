@@ -1,6 +1,7 @@
 // Settings → a machine → Providers: signing in and out of each, adding OpenAI-compatible ones of the user's own, and
 // what's waiting on one that turned the machine away. Those signed in come first; the rest (some forty) after a search
-// field, a line each.
+// field, a line each. An extension's providers (a key for it to use) are among the first, and on any provider's row,
+// the extensions that read its key, each to allow or revoke.
 import { useEffect, useRef, useState } from 'react'
 import { AUTH_REJECTED, type ProviderAuthInfo, type ProviderRejection, type SectionInfo } from '@superego/protocol'
 import { Button, TextField } from '@superego/ui'
@@ -13,6 +14,7 @@ import { useMachines } from '../state.tsx'
 import { has } from '../client.ts'
 import { openSetup } from '../Setup.tsx'
 import { ProviderForm } from './provider-form.tsx'
+import { KeyGrants } from './key-grants.tsx'
 
 export function Providers({ target, section }: { target: string; section: SectionInfo }) {
   const dispatch = useRegistry().router.dispatch
@@ -42,7 +44,7 @@ export function Providers({ target, section }: { target: string; section: Sectio
     })
 
   const byName = (a: ProviderAuthInfo, b: ProviderAuthInfo) => a.name.localeCompare(b.name)
-  const isUp = (p: ProviderAuthInfo) => Boolean(p.auth || p.stored || p.custom || rejected?.some((r) => r.provider === p.id))
+  const isUp = (p: ProviderAuthInfo) => Boolean(p.auth || p.stored || p.custom || p.extension || p.readers?.length || rejected?.some((r) => r.provider === p.id))
   const up = providers.filter(isUp).sort(byName)
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const rest = providers.filter((p) => !isUp(p) && words.every((w) => `${p.name} ${p.id}`.toLowerCase().includes(w))).sort(byName)
@@ -57,6 +59,7 @@ export function Providers({ target, section }: { target: string; section: Sectio
             <div className="settings__note">{describe(provider)}</div>
             {rejection && <div className="setting__error">{rejection.summary}. {waitingPhrase(rejection.threads.length)}</div>}
             {problem?.provider === provider.id && <div className="setting__error">{problem.message}</div>}
+            {!compact && provider.readers && <KeyGrants machine={target} of="provider" grants={provider.readers.map((r) => ({ ...r, provider: provider.id, name: provider.name }))} />}
           </div>
           <div className="provider__actions">
             {keyFor === provider.id ? (
@@ -66,6 +69,7 @@ export function Providers({ target, section }: { target: string; section: Sectio
               </form>
             ) : (
               <>
+                {provider.url && !provider.auth && <a className="superego-button superego-button--ghost" href={provider.url} target="_blank" rel="noreferrer">Get a key</a>}
                 {provider.oauth && <Button onClick={() => start(provider.id, 'oauth')}>{provider.oauth}</Button>}
                 {provider.apiKey && <Button onClick={() => provider.keyFlow ? start(provider.id, 'api_key') : setKeyFor(provider.id)}>{provider.keyFlow ? 'Set up…' : 'API key…'}</Button>}
                 {provider.stored && <Button onClick={() => void run(provider.id, 'auth.signOut', { provider: provider.id })}>Sign out</Button>}
@@ -105,6 +109,10 @@ export function Providers({ target, section }: { target: string; section: Sectio
 }
 
 function describe(provider: ProviderAuthInfo) {
+  if (provider.extension) {
+    const key = !provider.auth ? 'No key' : provider.auth.source ? `API key · ${provider.auth.source}` : 'API key'
+    return `${key} · for ${provider.extension.title}`
+  }
   const models = `${provider.models} model${provider.models === 1 ? '' : 's'}`
   if (!provider.auth) return models
   const how = provider.auth.type === 'oauth' ? 'Signed in' : provider.auth.source === 'no key' ? 'No key' : 'API key'
