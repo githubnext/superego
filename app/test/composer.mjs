@@ -1,5 +1,6 @@
 // Screenshots of the composer and what's around it (run by `test/look.sh <dir> composer`): idle with suggestions, a
-// file waiting, the agent working with messages queued and one typed to steer, questions waiting (two options and five), archived, @ mentions
+// file waiting, more typed than the box holds (scrolled to its end: the scrollbar down the box's edge, above Send and
+// Steer), the agent working with messages queued and one typed to steer, questions waiting (two options and five), archived, @ mentions
 // offered and sent, and the narrow layout; light and dark. Into $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
 import { writeFileSync } from 'node:fs'
@@ -25,6 +26,9 @@ const turns = [
 process.env.SUPEREGO_REPLAY = process.env.SUPEREGO_MODEL.slice('replay:'.length)
 process.env.SUPEREGO_MODEL = 'faux'
 writeFileSync(process.env.SUPEREGO_REPLAY, turns.map((message) => JSON.stringify({ at: 0, provider: 'x', model: 'x', message: { role: 'assistant', ...message } })).join('\n') + '\n')
+
+// More than the box holds.
+const LONG = Array.from({ length: 14 }, (_, i) => `Paragraph ${i + 1}: loading reads a beta save's leftAt as milliseconds, but the beta wrote seconds.`).join('\n\n')
 
 await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   const { run, until } = t
@@ -99,6 +103,10 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await both('idle-file')
   await type('')
   await run(`document.querySelector('.attachment__remove')?.click()`)
+  await type(LONG)
+  await run(`document.querySelector('.composer textarea').scrollTop = 1e6`)
+  await both('idle-long')
+  await type('')
 
   // The echo model, to go back to for the mentions below once the recording is used up.
   const echo = await run(`window.superego.call('local', 'settings.watch', {}).then((s) => s.value.values['agent.model'] ?? null)`)
@@ -116,6 +124,10 @@ await openApp({ name: 'composer', timeout: 180_000 }, async (t) => {
   await type('also check split panes, not just beside')
   await both('working-queued')
   await phone('working-queued-narrow')
+  await type(LONG)
+  await run(`document.querySelector('.composer textarea').scrollTop = 1e6`)
+  await both('working-long')
+  await phone('working-long-narrow')
   await type('')
   await both('working')
 

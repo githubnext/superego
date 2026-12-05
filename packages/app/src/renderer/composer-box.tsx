@@ -138,6 +138,27 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
     onKeyDown(event)
   }
 
+  // The action pinned in the box's bottom-right corner, over the words: they keep clear of it by its size (the textarea's
+  // right padding, and its scrollbar stopping above it), so the scrollbar runs down the box's edge, not beside the action.
+  const composer = useRef<HTMLDivElement>(null)
+  const actionBox = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = composer.current, node = actionBox.current
+    if (!box || !node) return
+    const measure = () => {
+      box.style.setProperty('--composer-action-width', `${node.offsetWidth}px`)
+      box.style.setProperty('--composer-action-height', `${node.offsetHeight}px`)
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(node)
+    return () => {
+      watch.disconnect()
+      box.style.removeProperty('--composer-action-width')
+      box.style.removeProperty('--composer-action-height')
+    }
+  }, [Boolean(action)])
+
   // The box: the words, what goes with them, and the one button at their end.
   const box = (
     <div className="dock__box">
@@ -166,12 +187,12 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
           ))}
         </div>
       )}
-      <div className="composer">
+      <div className="composer" ref={composer}>
         <TextArea ref={setInput} rows={1} value={text} disabled={disabled} aria-label={aria['aria-label']} autoFocus={autoFocus} autoComplete="off"
           onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => { if (open && e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files) } }}
           placeholder={placeholder} />
-        {action}
+        {action && <div className="composer__action" ref={actionBox}>{action}</div>}
       </div>
     </div>
   )

@@ -496,8 +496,14 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .dock:has(.dock__join) .dock__above { margin-bottom: 0; }
 .dock:has(.dock__join) .dock__box { border-radius: 0 0 20px 20px; clip-path: inset(0 -48px -48px -48px); }
 .dock__join { border-radius: 20px 20px 0 0; border-bottom: 1px solid var(--superego-line); clip-path: inset(-48px -48px 0 -48px); }
-.composer { display: flex; gap: var(--superego-space-2); align-items: flex-end; font-size: var(--superego-text-body); }
-.composer .superego-textarea { line-height: 22px; padding: 3px 0; min-height: 28px; }
+/* The words across the whole box, the action (Send, Steer, Unarchive) pinned in its bottom-right corner over them: the
+   words keep clear of it by its width (composer-box.tsx measures it), and their scrollbar runs down the box's edge,
+   stopping above it. One line is as tall as the action, so it sits level with it. */
+.composer { position: relative; font-size: var(--superego-text-body); --composer-action-width: 0px; --composer-action-height: 0px; }
+.composer .superego-textarea { display: block; line-height: 22px; padding: 3px 0; min-height: 28px; scrollbar-gutter: stable;
+  padding-right: max(0px, var(--composer-action-width) + var(--superego-space-2) - 10px); }
+.composer .superego-textarea::-webkit-scrollbar-track { margin-bottom: calc(var(--composer-action-height) + 4px); }
+.composer__action { position: absolute; right: 0; bottom: 0; display: flex; }
 .composer .superego-textarea::placeholder { color: var(--superego-faint); }
 /* Send and Answer: an arrow, in a round button that fills in once there's something to send. */
 .composer__send { width: 28px; height: 28px; min-height: 28px; border-radius: 999px; box-shadow: none; background: var(--superego-accent); color: var(--superego-accent-text); }
@@ -1079,9 +1085,9 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .composer__plus:active:not(:disabled) { transform: scale(1.08); transition-duration: .08s; }
 .app.is-narrow .dock__box { min-height: 44px; border-radius: 22px; padding: 6px 6px 6px 16px; }
 .app.is-narrow .dock:has(.dock__join) .dock__box { border-radius: 0 0 22px 22px; }
-.app.is-narrow .composer { align-items: flex-end; font-size: calc(17px * var(--superego-text-size)); }
+.app.is-narrow .composer { font-size: calc(17px * var(--superego-text-size)); }
 /* A line of words as tall as send (32px), so one line sits at the capsule's middle, level with + and send. */
-.app.is-narrow .composer .superego-textarea { line-height: 22px; padding: 5px 0; min-height: 32px; }
+.app.is-narrow .composer .superego-textarea { line-height: 22px; padding-block: 5px; min-height: 32px; }
 .app.is-narrow .composer__send { width: 32px; height: 32px; min-height: 32px; }
 .app.is-narrow .composer__send:disabled { background: none; color: var(--superego-faint); }
 .app.is-narrow .composer__steer, .app.is-narrow .composer__unarchive { height: 32px; min-height: 32px; }
