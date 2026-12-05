@@ -1,13 +1,14 @@
 // Settings' controls: one setting's row, drawn by its type, and the controls only Settings uses (a stepped slider, a
 // colour field, the layout's buttons).
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { Json, SettingInfo } from '@superego/protocol'
+import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import type { Json, SettingInfo, SettingOption } from '@superego/protocol'
 import { Button, FontPicker, Select, Slider, Switch, TextField } from '@superego/ui'
 import { fonts } from '../fonts.ts'
 import { Keymap } from '../Keymap.tsx'
 import { useRegistry } from '../registry.tsx'
 import { useSettingsDialog } from '../state.tsx'
 import { ThemePicker } from '../themes.tsx'
+import { CHOICE_PREVIEWS } from './choice-previews.tsx'
 
 /** The layout's row: to its text, and back to the defaults. Always here, whatever the layout hides. */
 function LayoutControl() {
@@ -68,10 +69,15 @@ export const Setting = memo(function Setting({ setting, value, apply, mixed, not
   const shown = optimistic.shown
   if (optimistic.pending) mixed = false
   const disabled = Boolean(setting.disabled)
+  const previews = CHOICE_PREVIEWS[setting.key]
+  const options = setting.type === 'choice' && !setting.slider && !setting.nullable && setting.options.length <= MAX_SPELLED_OUT
+    && (previews || setting.options.some((o) => o.description)) ? setting.options : undefined
   let control
   switch (setting.type) {
     case 'boolean': control = <Switch label={setting.title} checked={!mixed && shown === true} disabled={disabled} onChange={change} />; break
-    case 'choice': control = setting.slider
+    case 'choice': control = options
+      ? <Choices label={setting.title} options={options} previews={previews} value={typeof shown === 'string' ? shown : null} disabled={disabled} onChange={change} />
+      : setting.slider
       ? <StepSlider label={setting.title} options={setting.options} value={typeof shown === 'string' ? shown : null} disabled={disabled} onChange={change} />
       : <Select aria-label={setting.title} options={setting.options} value={typeof shown === 'string' ? shown : null} disabled={disabled}
       placeholder={mixed ? 'Mixed' : undefined} nullLabel={setting.nullable ? setting.nullLabel ?? 'Default' : undefined} onChange={change} />; break
@@ -93,7 +99,7 @@ export const Setting = memo(function Setting({ setting, value, apply, mixed, not
     case 'secret': control = <SecretField label={setting.title} isSet={value === true} placeholder={setting.placeholder} disabled={disabled} apply={(next) => { setError(undefined); return apply(next).catch((e: Error) => { setError(e.message); throw e }) }} />; break
   }
   return (
-    <div className="setting" data-key={setting.key}>
+    <div className={options ? 'setting setting--choices' : 'setting'} data-key={setting.key}>
       <div className="setting__label">
         <div>{setting.title}</div>
         {(setting.description || setting.disabled) && <div className="settings__note">{setting.disabled ?? setting.description}</div>}
@@ -105,6 +111,49 @@ export const Setting = memo(function Setting({ setting, value, apply, mixed, not
     </div>
   )
 })
+
+/** A choice with this many options or fewer, any of them described (or drawn), shows them all, not a menu. */
+const MAX_SPELLED_OUT = 5
+
+/**
+ * A choice spelled out: each option a radio with its name and what it does (and, with `previews`, a drawing of it, the
+ * options side by side as cards). None checked when `value` is none of them (the machines differ). Arrow keys move the
+ * choice, as a radio group's do; the checked one (or the first) is the one Tab reaches.
+ */
+function Choices({ label, options, previews, value, disabled, onChange }: {
+  label: string; options: SettingOption[]; previews: Record<string, ReactNode> | undefined; value: string | null; disabled: boolean
+  onChange(value: string): void
+}) {
+  const id = useId()
+  const buttons = useRef<(HTMLButtonElement | null)[]>([])
+  const at = options.findIndex((o) => o.value === value)
+  const pick = (index: number) => { if (index !== at) onChange(options[index]!.value) }
+  const onKeyDown = (event: KeyboardEvent, index: number) => {
+    const last = options.length - 1
+    const to = { ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: last }[event.key]
+    if (to === undefined) return
+    event.preventDefault()
+    const next = to > last ? 0 : to < 0 ? last : to
+    buttons.current[next]?.focus()
+    pick(next)
+  }
+  return (
+    <div role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} className={previews ? 'choices choices--previews' : 'choices'}>
+      {options.map((option, index) => (
+        <button key={option.value} ref={(el) => { buttons.current[index] = el }} type="button" role="radio" className="choice"
+          aria-checked={index === at} aria-labelledby={`${id}-${index}`} aria-describedby={option.description ? `${id}-${index}-d` : undefined}
+          tabIndex={index === Math.max(at, 0) ? 0 : -1} disabled={disabled} onClick={() => pick(index)} onKeyDown={(e) => onKeyDown(e, index)}>
+          {previews?.[option.value]}
+          <span className="choice__mark" aria-hidden />
+          <span className="choice__text">
+            <span id={`${id}-${index}`} className="choice__label">{option.label}</span>
+            {option.description && <span id={`${id}-${index}-d`} className="choice__description">{option.description}</span>}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
 
 /**
  * A secret (`apply`: its value, or null to clear it): the window never has it back, so set, it shows as Set with Replace

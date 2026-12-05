@@ -125,7 +125,8 @@ export async function openWebAccess({ options, settings, router, clients, relay,
     description: 'Use this machine from a browser or a phone: it serves the app and its threads to the devices you pair.',
     settings: [
       { key: 'web.access', title: 'Serve the app', default: 'off', type: { type: 'choice', options: [
-        { value: 'off', label: 'Off' }, { value: 'local', label: 'To this computer' }, { value: 'tailscale', label: 'Over Tailscale' },
+        { value: 'off', label: 'Off' }, { value: 'local', label: 'To this computer', description: 'Browsers on this computer, at localhost.' },
+        { value: 'tailscale', label: 'Over Tailscale', description: 'Your devices on your tailnet, over HTTPS.' },
       ] }, consent: true, disabled: () => options.webRoot ? undefined : 'This daemon has no web app to serve.' },
       { key: 'web.port', title: 'Port', default: 7777, type: { type: 'number', min: 1024, max: 65535, step: 1 } },
       { key: 'web.tailscale.socket', title: 'Tailnet', default: '', consent: true,

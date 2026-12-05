@@ -155,7 +155,7 @@ Under an empty lead conversation, Prompt suggestions (the `suggestions` extensio
 asks that machine's Quick model, or a light model of its provider (none: no openers, never the default model), with
 the folder named from your home (`~/dev/site`), its branch, uncommitted and unpushed work, recent commit subjects, open
 tk tickets' titles, and the titles and last answers of the project's other leads on that machine. Leads on your other
-machines go too only with **Use other machines' conversations for openers** on (Settings → Workspace → Prompt suggestions): what
+machines go too only with **Include other machines in starter prompts** on (Settings → Workspace → Prompt suggestions): what
 they said would reach this machine's model.
 
 ## How far a profile's UI reaches

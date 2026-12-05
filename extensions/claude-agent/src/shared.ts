@@ -88,12 +88,12 @@ export const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'bypa
 export type PermissionMode = (typeof PERMISSION_MODES)[number]
 /** The modes Settings offers as the machine's default, each as said there; `auto` unless the user picks another. */
 export const DEFAULT_MODES = [
-  { value: 'default', label: 'Ask before tools it isn’t allowed' },
-  { value: 'acceptEdits', label: 'Accept edits' },
-  { value: 'plan', label: 'Plan first' },
-  { value: 'auto', label: 'Auto' },
-  { value: 'bypassPermissions', label: 'Allow all' },
-] as const satisfies readonly { value: PermissionMode; label: string }[]
+  { value: 'default', label: 'Ask', description: 'Asks before any tool its settings don’t allow.' },
+  { value: 'acceptEdits', label: 'Accept edits', description: 'Edits files without asking; asks before other tools.' },
+  { value: 'plan', label: 'Plan first', description: 'Reads and plans, then asks you to approve the plan before changing anything.' },
+  { value: 'auto', label: 'Auto', description: 'Claude Code runs what it judges safe and stops at what’s risky.' },
+  { value: 'bypassPermissions', label: 'Allow all', description: 'Runs every tool without asking.' },
+] as const satisfies readonly { value: PermissionMode; label: string; description: string }[]
 /**
  * Where Claude Code reads its settings from (its `CLAUDE.md`, skills, hooks, MCP servers): the user's own, and the
  * folder's (`project`, `local`) once the user allowed them; a profile may narrow them.

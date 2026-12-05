@@ -21,7 +21,8 @@ export type SettingType =
   | { type: 'number'; min?: number; max?: number; step?: number }
   /**
    * One of `options`; `null` is allowed when `nullable`, shown as `nullLabel`. `slider`: drawn as steps along a slider,
-   * in the options' order (a scale, like sizes), rather than a menu.
+   * in the options' order (a scale, like sizes), rather than a menu. A few options (five at most, not `nullable`), any of
+   * them with a `description`, show all at once, each with its description, rather than in a menu.
    */
   | { type: 'choice'; options: SettingOption[]; nullable?: boolean; nullLabel?: string; slider?: boolean }
   /** A font family installed where the client runs, or `null` for the default. The client lists the fonts. */

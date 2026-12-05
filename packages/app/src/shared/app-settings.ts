@@ -57,8 +57,11 @@ export const LAYOUT_SETTING = {
 } as const satisfies SettingSpec
 
 export const PANE_LAYOUT_SETTING: SettingSpec = {
-  key: PANE_LAYOUT, title: 'Panes', default: 'scroll', description: 'Stacked, they share one column, as tabs.',
-  type: { type: 'choice', options: [{ value: 'scroll', label: 'Scroll' }, { value: 'stack', label: 'Stack' }] },
+  key: PANE_LAYOUT, title: 'Panes', default: 'scroll',
+  type: { type: 'choice', options: [
+    { value: 'scroll', label: 'Scroll', description: 'Panes sit side by side and scroll horizontally.' },
+    { value: 'stack', label: 'Stack', description: 'Panes share one column with tabs at the top.' },
+  ] },
 }
 
 /** The section whose data says why the retired settings couldn't be taken out (`{ problem }`), if they couldn't. */

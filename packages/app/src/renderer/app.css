@@ -634,6 +634,53 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .profile-row__scope { margin-left: 4px; padding: 1px 6px; border-radius: 4px; background: var(--superego-hover); color: var(--superego-muted); font-size: var(--superego-text-xs); }
 .setting__control { flex: none; }
 .setting__control .superego-select { max-width: 280px; }
+/* A choice spelled out (controls.tsx's Choices): under its setting's name, the full width, each option a radio with its
+   name and what it does; drawn ones (choice-previews.tsx) as cards side by side, the drawing over the words. */
+.setting--choices { flex-direction: column; align-items: stretch; gap: 10px; }
+.setting--choices > .setting__control { flex: none; min-width: 0; container-type: inline-size; }
+.choices { display: flex; flex-direction: column; border-radius: 8px; box-shadow: 0 0 0 1px var(--superego-line); overflow: hidden; }
+.choice { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 2px 10px; width: 100%; margin: 0; padding: 8px 12px; border: 0; background: none; font: inherit; color: var(--superego-text); text-align: left; cursor: default; -webkit-tap-highlight-color: transparent; }
+.choices:not(.choices--previews) > .choice + .choice { box-shadow: inset 0 1px 0 var(--superego-line); }
+.choice:not(:disabled):hover { background: var(--superego-hover); }
+.choice:disabled { opacity: .5; }
+.choice__mark { position: relative; width: 16px; height: 16px; margin-top: calc((1lh - 16px) / 2); border-radius: 50%; background: var(--superego-control); box-shadow: var(--superego-control-edge); }
+.choice[aria-checked="true"] .choice__mark { background: var(--superego-accent); box-shadow: none; }
+.choice[aria-checked="true"] .choice__mark::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #fff; }
+.choice__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.choice__label { font-weight: 500; }
+.choice__description { font-size: calc(12px * var(--superego-text-scale)); color: var(--superego-muted); }
+.choices--previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; border-radius: 0; box-shadow: none; overflow: visible; }
+.choices--previews > .choice { grid-template-rows: auto 1fr; padding: 8px 10px 10px; border-radius: 10px; box-shadow: 0 0 0 1px var(--superego-line); }
+.choices--previews > .choice[aria-checked="true"] { box-shadow: 0 0 0 2px var(--superego-accent); background: color-mix(in srgb, var(--superego-accent) 6%, transparent); }
+.choices--previews .choice-preview { grid-column: 1 / -1; display: block; width: 100%; height: auto; margin-bottom: 8px; }
+/* Too narrow for cards side by side (a phone): one under another, each its drawing beside its words. */
+@container (max-width: 480px) {
+  .choices--previews { grid-template-columns: 1fr; gap: 8px; }
+  .choices--previews > .choice { grid-template-columns: 100px 16px minmax(0, 1fr); grid-template-rows: none; align-items: center; padding: 8px 12px 8px 8px; }
+  .choices--previews .choice-preview { grid-column: auto; margin: 0 2px 0 0; }
+  .choices--previews .choice__mark { margin-top: 0; }
+}
+/* The drawings, in the theme's colours. */
+.choice-preview .cp-window { fill: var(--superego-bg); }
+.choice-preview .cp-window-edge { fill: none; stroke: var(--superego-line); }
+.choice-preview :is(.cp-line, .cp-arrow) { fill: var(--superego-faint); opacity: .55; }
+.choice-preview .cp-strong { fill: var(--superego-muted); }
+.choice-preview .cp-add { fill: var(--superego-diff-added); }
+.choice-preview .cp-del { fill: var(--superego-diff-removed); }
+.choice-preview .cp-add-bg { fill: var(--superego-diff-added-bg); }
+.choice-preview .cp-del-bg { fill: var(--superego-diff-removed-bg); }
+.choice-preview .cp-file { fill: var(--superego-fill); }
+.choice-preview .cp-card { fill: var(--superego-raised); stroke: var(--superego-line); stroke-width: .75; }
+.choice-preview :is(.cp-side, .cp-thread) { fill: var(--superego-surface); }
+.choice-preview .cp-rule { stroke: var(--superego-line); }
+.choice-preview .cp-number { fill: #fff; font: 600 5px var(--superego-font); }
+.choice-preview .cp-selected { fill: none; stroke: var(--superego-accent); stroke-width: 1; }
+.choice-preview .cp-pane { fill: var(--superego-bg); stroke: var(--superego-border); stroke-width: .75; }
+.choice-preview .cp-bubble { fill: var(--superego-bubble, var(--superego-selected)); }
+.choice-preview .cp-composer { fill: var(--superego-bg); stroke: var(--superego-border); stroke-width: .75; }
+.choice-preview .cp-tab { fill: var(--superego-fill); }
+.choice-preview .cp-tab.is-current { fill: var(--superego-accent); opacity: .8; }
+.choice-preview .cp-arrow { fill: none; stroke: var(--superego-muted); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; opacity: 1; }
 .step-slider { display: flex; flex-direction: column; gap: 2px; width: 220px; }
 /* The names sit under the stops: the first and last at the track's ends, the rest spaced evenly between. */
 .step-slider__stops { display: flex; justify-content: space-between; font-size: var(--superego-text-xs); color: var(--superego-faint); }
@@ -1267,6 +1314,9 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .settings--list :is(.setting, .provider, .profile-row):not(:is(.setting, .provider, .profile-row) + *) { border-top-left-radius: var(--phone-card-radius); border-top-right-radius: var(--phone-card-radius); }
   .settings--list :is(.setting, .provider, .profile-row):not(:has(+ :is(.setting, .provider, .profile-row))) { border-bottom-left-radius: var(--phone-card-radius); border-bottom-right-radius: var(--phone-card-radius); }
   .settings--list :is(.setting, .provider, .profile-row) + :is(.setting, .provider, .profile-row)::before { content: ''; position: absolute; top: 0; right: 0; left: var(--superego-space-4); border-top: .5px solid var(--phone-separator); }
+  .settings--list .setting--choices { flex-direction: column; align-items: stretch; }
+  .settings--list .choices:not(.choices--previews) { border-radius: 10px; box-shadow: 0 0 0 .5px var(--phone-separator); }
+  .settings--list .choice { padding-block: 10px; }
   .settings--list .setting__control .superego-select { min-height: 32px; padding-left: 0; padding-right: 22px; border-radius: 0; background-color: transparent; box-shadow: none; font-weight: 400; color: var(--superego-muted); }
 }
 /* Menus under a finger on a phone, as iOS 26's: glass, rounder, rows a finger high in Body size. */

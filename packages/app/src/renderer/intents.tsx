@@ -24,8 +24,10 @@ import { PaneTabs } from './pane-header.tsx'
 /** The app setting: whether panes offer changes by intent, and drawn how. */
 export const INTENTS_SETTING = 'diff.intents'
 export type IntentsMode = 'off' | 'cards' | 'outline'
-export const INTENTS_MODES: { value: IntentsMode; label: string }[] = [
-  { value: 'off', label: 'Off' }, { value: 'cards', label: 'Cards' }, { value: 'outline', label: 'Outline beside the diff' },
+export const INTENTS_MODES: { value: IntentsMode; label: string; description: string }[] = [
+  { value: 'off', label: 'Off', description: 'File by file only.' },
+  { value: 'cards', label: 'Cards', description: "Stacked summary cards, expanding into each group's hunks." },
+  { value: 'outline', label: 'Outline', description: 'Numbered outline beside the full diff; click a group to filter.' },
 ]
 
 /** How the changes show in a pane: file by file, or by intent. */
