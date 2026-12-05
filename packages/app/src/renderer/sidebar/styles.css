@@ -41,7 +41,7 @@
 /* A machine, after a name or a title: two letters in its colour (the muted text's, without one) on a tint of it. */
 .psb-chip { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 16px; padding: 0 3px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: .02em; color: var(--superego-muted); background: color-mix(in srgb, currentColor 14%, transparent); cursor: default; align-self: center; }
 .psb-row.is-open .psb-chip, .psb .is-unread + .psb-chip { font-weight: 600; }
-/* Folding, as Threads: a caret after the name (a thread's line, after its title), shown on hover and while folded (pointing right). */
+/* Folding, as Threads: a caret after the name (a thread's line, after its title), shown on hover and while folded (pointing right); a project's always. */
 .psb-caret { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -2px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--superego-faint); cursor: default; opacity: 0; transition: opacity .1s; align-self: center; }
 .psb-caret svg { transform: rotate(90deg); transition: transform .12s; }
 .psb-caret:hover { color: var(--superego-text); background: var(--superego-hover); }
@@ -49,6 +49,8 @@
 :is(.psb-row, .psb-pinned__head, .psb-foot__head, .psb-other).is-folded .psb-caret svg { transform: none; }
 @media (hover: hover) { :is(.psb-row, .psb-pinned__head, .psb-foot__head, .psb-other):is(:hover, :focus-visible) .psb-caret { opacity: 1; } }
 @media (hover: none) { .psb-caret { opacity: 1; } }
+/* A project's row shows its caret always (Ledger ⌄), not only on hover. */
+.psb-row .psb-caret { opacity: 1; }
 /* A project only on machines the window doesn't reach, as last heard: greyed, as Threads has a machine offline. */
 .psb .psb-row.is-stale { opacity: .55; }
 .psb-row__line { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: var(--superego-text-xs); color: var(--superego-muted); white-space: nowrap; }
