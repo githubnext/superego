@@ -370,9 +370,9 @@ const ClockMark = () => (
 )
 
 /** A node's mark on its rail. */
-function NodeMark({ mark }: { mark: Mark | 'now' | 'more' }) {
+function NodeMark({ mark, busy = false }: { mark: Mark | 'now' | 'more'; busy?: boolean }) {
   if (mark === 'scheduled') return <ClockMark />
-  const shape = mark === 'now' ? 'working' : mark === 'asks' || mark === 'gate' ? 'question' : mark === 'ready' ? 'done'
+  const shape = mark === 'now' ? (busy ? 'working' : 'done') : mark === 'asks' || mark === 'gate' ? 'question' : mark === 'ready' ? 'done'
     : mark === 'failed' ? 'error' : mark === 'dropped' || mark === 'archived' || mark === 'away' ? 'idle'
     : mark === 'done' || mark === 'decided' ? 'landed'
     : mark === 'planned' || mark === 'queued' || mark === 'more' ? 'queued' : mark
@@ -936,9 +936,11 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </div>
   )
 
-  const dot = (key: string, track: number, mark: Mark | 'now' | 'more') => (
-    <span className="lead-board__dot" data-node={key} data-ring={RING[mark]} style={{ left: col(track) - 7, '--r': `${RING[mark]}px` } as CSSProperties}><NodeMark mark={mark} /></span>
-  )
+  const nowBusy = thread.status.state === 'working' || Boolean(mine?.own)
+  const dot = (key: string, track: number, mark: Mark | 'now' | 'more') => {
+    const r = mark === 'now' && !nowBusy ? RING.ready : RING[mark]
+    return <span className="lead-board__dot" data-node={key} data-ring={r} style={{ left: col(track) - 7, '--r': `${r}px` } as CSSProperties}><NodeMark mark={mark} busy={mark === 'now' ? nowBusy : false} /></span>
+  }
   /** Its title, a link to its thread (on its machine), and the machine's chip after it for a lane on another. */
   const titleOf = (node: Node) => {
     const there = childFor(node)?.remote

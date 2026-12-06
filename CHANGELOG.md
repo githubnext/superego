@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lead's board: the Now mark only spins while the project's conversation is actually working, and rests as a still dot when idle.
 - New thread (⌘N) starts with your projects: pick one, and the machine where it's on several; Any folder… for anywhere else.
 - Projects sidebar: a thread on the project's conversation profile that isn't its conversation (one from ⌘N, say) stays under Threads when you open it, instead of jumping up to stand in for the conversation.
 - Menus and popovers (including Canvas's right-click menu) now have a crisp border and concentric corner radii with their highlighted rows.

@@ -108,11 +108,14 @@ it("says on the Now line what the lead itself is at: a check on main, say; not i
   const run = t.daemon!.send(lead.id, 'Check main')
   await watched.until((b) => b.own?.intent === 'test', "the lead's check on the board")
   const line = () => pane.find('.lead-board__now .lead-board__doing')
+  const nowMark = () => pane.find('.lead-board__now .lead-board__mark--now')
   await t.window!.until(() => line()?.textContent === `Testbash · ${check}`, 'Test on the Now line')
+  expect(nowMark()?.classList.contains('superego-status--working')).toBe(true)
   checking.release()
   await run
   await watched.until((b) => !b.own, 'gone once it is done')
   await t.window!.until(() => !line(), 'the Now line bare')
+  await t.window!.until(() => Boolean(nowMark()?.classList.contains('superego-status--done')), 'Now mark stops spinning when idle')
 }, 20_000)
 
 it('starts lanes without the thread tools, and never as a Lead: as the folder default otherwise, or the setting', async () => {
