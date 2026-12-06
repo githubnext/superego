@@ -132,7 +132,7 @@ it('says on a frame that its picture could not be read', async () => {
   window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
   await window.until(() => document.querySelectorAll('.sc-frame img').length === 4, 'the pictures there are')
   await window.until(() => Boolean(document.querySelector('[data-sc-item="f:r1c"] [role="alert"]')), 'r1c saying why')
-  expect(document.querySelector('[data-sc-item="f:r1c"]')!.textContent).toBe("Couldn't load its picture: r1c's picture is gone: capture or make it again.")
+  expect(document.querySelector('[data-sc-item="f:r1c"]')!.textContent).toBe("Couldn't load its picture: r1c's picture is gone: capture, make or add it again.")
 })
 
 it('says Images need a key, without one; takes the tools\' keys back on the board; keeps lines as wide on the screen at any zoom', async () => {

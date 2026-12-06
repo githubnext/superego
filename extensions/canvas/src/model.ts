@@ -192,8 +192,8 @@ function bundle(sources: string[], targets: string[], rectOf: (id: string) => Re
   const src = ss.map((p) => p[1])
   const dst = ts.map((p) => p[1])
   // The way is chosen with a label's room as it is at 100% at most, so zooming out doesn't change it.
-  const chosen = pickWay(src, dst, Math.min(gap, LABEL), walls)
-  return draw(src, dst, chosen, gap, Math.min(gap, LABEL)).map(({ d, dot }) => dot ? { ids, d, dot } : { ids, d })
+  const fit = Math.min(gap, LABEL)
+  return draw(src, dst, pickWay(src, dst, fit, walls), gap, fit).map(({ d, dot }) => dot ? { ids, d, dot } : { ids, d })
 }
 
 /** A frame with the room for its label above it. */
@@ -431,6 +431,9 @@ export function addPrompt(canvas: Canvas, spec: PromptSpec): { canvas: Canvas; r
   return { canvas: { ...canvas, rounds: [...canvas.rounds, round] }, round }
 }
 
+/** Where new things go when no place is asked for: under everything there is. */
+export const underAll = (a: Arranged) => a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 }
+
 /** Where a prompt's images go: right of its inputs (moved right past anything in the way), else at `fallback` (moved down). */
 export function spotFor(a: Arranged, inputs: string[], n: number, size: Viewport, fallback: { x: number; y: number }) {
   const w = size.width
@@ -490,7 +493,7 @@ export function addImages(canvas: Canvas, images: AddedImage[], place: AddedPlac
       left = place.at.x - sizes[0]!.w / 2
       middle = place.at.y
     } else {
-      const centre = 'centre' in place ? place.centre : a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 }
+      const centre = 'centre' in place ? place.centre : underAll(a)
       const spot = clearOf(a, { x: centre.x - total.w / 2, y: centre.y - total.h / 2 }, total, 'down')
       left = spot.x
       middle = spot.y + total.h / 2

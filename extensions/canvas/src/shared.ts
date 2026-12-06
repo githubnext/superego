@@ -37,6 +37,14 @@ export const MAX_ADDED = 20
 export const ADDED_KIND = 'Added images'
 export const PASTED_LABEL = 'Pasted image'
 
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`
+/** What's wrong with a picture added, in words, the window's and the daemon's alike: by its file's name, else as pasted. */
+export const addedProblem = {
+  called: (name?: string) => name ? `“${name}”` : 'The pasted image',
+  kind: (called: string, was?: string) => `${called} isn't a PNG, JPEG, WebP or GIF${was ? ` (it's ${was})` : ''}.`,
+  size: (called: string, bytes: number) => `${called} is ${megabytes(bytes)}: images up to ${megabytes(MAX_ADDED_BYTES)} go on the canvas.`,
+}
+
 /** Where a frame's page is laid out when it's captured, and its colour scheme. */
 export type Viewport = { width: number; height: number }
 export type Scheme = 'light' | 'dark'
@@ -260,7 +268,7 @@ export type Payload = {
 /** A selected frame's picture, as it's attached: its id and its snapshot's kind (`r2a.png`, `r1b.jpg`). */
 export const framePictureName = (frame: string, snapshot: string) => `${frame}${/\.[a-z0-9]+$/i.exec(snapshot)?.[0] ?? '.png'}`
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const list = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 
 /**

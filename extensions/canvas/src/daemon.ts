@@ -11,9 +11,9 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { arr, int, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, sniff, type DaemonApi, type ProviderSignIn } from '@superego/daemon'
 import { RpcError, type Json } from '@superego/protocol'
-import { addImages, addPrompt, arrange, migrate, placeItems, removeFrames, spotFor, type AddedImage, type AddedPlace } from './model.ts'
+import { addImages, addPrompt, arrange, migrate, placeItems, removeFrames, spotFor, underAll, type AddedImage, type AddedPlace } from './model.ts'
 import {
-  about, ADDED_TYPES, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, noteOf, outbox, PANE,
+  about, ADDED_TYPES, addedProblem, askText, CANVAS, MAX_ADDED, MAX_ADDED_BYTES, PASTED_LABEL, type AddedType, DEFAULT_MODEL, DEFAULT_VIEWPORT, EMPTY, describeMark, frameOf, IMAGE_SIZES, KEY_SETTING, lastRound, MODEL_SETTING, noteOf, outbox, PANE,
   payloadBlock, pending, pictureName, type Canvas, type Frame, type Mark, type Pos, type Quality, type Round, type Scheme, type Shape,
 } from './shared.ts'
 
@@ -95,7 +95,6 @@ const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.rea
 const extOf = (mimeType: string) => ADDED_TYPES[mimeType as AddedType] ?? 'png'
 /** The pictures OpenAI makes images from. */
 const INPUT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
-const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`
 
 /** A picture the user added, as it came: base64, the type it said it was, its file's name, the size the window measured. */
 export type AddedFile = { data: string; mimeType?: string; name?: string; width?: number; height?: number }
@@ -105,14 +104,12 @@ type Checked = { bytes: Buffer; mimeType: AddedType; ext: string; image: AddedIm
 /** An added picture read and checked: one of ADDED_TYPES by its bytes, no bigger than MAX_ADDED_BYTES, its size known. */
 export function checkAdded(file: AddedFile): Checked {
   const name = file.name?.trim()
-  const called = name ? `“${name}”` : 'The pasted image'
+  const called = addedProblem.called(name)
   const bytes = Buffer.from(file.data, 'base64')
   if (!bytes.length) throw new RpcError('invalid_params', `${called} is empty.`)
-  if (bytes.length > MAX_ADDED_BYTES) throw new RpcError('invalid_params', `${called} is ${megabytes(bytes.length)}: images up to ${megabytes(MAX_ADDED_BYTES)} go on the canvas.`)
+  if (bytes.length > MAX_ADDED_BYTES) throw new RpcError('invalid_params', addedProblem.size(called, bytes.length))
   const kind = sniff(bytes)
-  if (!kind || !(kind.mimeType in ADDED_TYPES)) {
-    throw new RpcError('invalid_params', `${called} isn't a PNG, JPEG, WebP or GIF${kind ? ` (it's ${kind.ext.toUpperCase()})` : ''}.`)
-  }
+  if (!kind || !(kind.mimeType in ADDED_TYPES)) throw new RpcError('invalid_params', addedProblem.kind(called, kind?.ext.toUpperCase()))
   // The header's size, else what the window measured.
   const width = kind.width ?? file.width
   const height = kind.height ?? file.height
@@ -158,9 +155,17 @@ function setup(superego: DaemonApi, generator: Generator) {
   // A file that's gone already is what removing it wanted.
   const drop = (thread: string, name: string) => rm(fileOf(thread, name), { force: true })
 
-  const setFrame = (thread: string, id: string, change: (frame: Frame) => Frame) => edit(thread, (canvas) => ({
-    ...canvas, rounds: canvas.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => f.id === id ? change(f) : f) })),
+  /** Change the frames `change` answers for; undefined leaves one as it is. */
+  const editFrames = (thread: string, change: (frame: Frame) => Frame | undefined) => edit(thread, (canvas) => ({
+    ...canvas, rounds: canvas.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => change(f) ?? f) })),
   }))
+  const setFrame = (thread: string, id: string, change: (frame: Frame) => Frame) => editFrames(thread, (f) => f.id === id ? change(f) : undefined)
+  /** A frame's picture as it's kept, and its type by its bytes. */
+  const pictureOf = async (thread: string, id: string, snapshot: string) => {
+    const data = await readFile(fileOf(thread, snapshot)).catch(() => undefined)
+    if (!data) throw new RpcError('not_found', `${id}'s picture is gone: capture, make or add it again.`)
+    return { data, mimeType: sniff(data)?.mimeType ?? 'image/png' }
+  }
   const settle = ({ capturing: _, ...rest }: Frame): Frame => rest
 
   // ── Capturing ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -222,18 +227,14 @@ function setup(superego: DaemonApi, generator: Generator) {
       const found = frameOf(before, id)
       if (!found) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
       if (!found.frame.snapshot) throw new RpcError('failed', `${id} has no picture yet to make an image from.`)
-      const data = await readFile(fileOf(thread, found.frame.snapshot)).catch(() => undefined)
-      if (!data) throw new RpcError('not_found', `${id}'s picture is gone: capture or add it again.`)
-      const mimeType = sniff(data)?.mimeType ?? 'image/png'
+      const { data, mimeType } = await pictureOf(thread, id, found.frame.snapshot)
       if (!INPUT_TYPES.has(mimeType)) throw new RpcError('invalid_params', `${id} is ${mimeType === 'image/gif' ? 'a GIF' : mimeType}: images are made from PNG, JPEG or WebP pictures.`)
       return { data, mimeType }
     }))
     let round: Round | undefined
     await edit(thread, (canvas) => {
       const a = arrange(canvas)
-      // Without a place asked for: under everything there is.
-      const fallback = spec.centre ?? (a.items.length ? { x: a.bounds.x + 400, y: a.bounds.y + a.bounds.h + 320 } : { x: 0, y: 0 })
-      const at = spotFor(a, spec.from, spec.n, spec.size, fallback)
+      const at = spotFor(a, spec.from, spec.n, spec.size, spec.centre ?? underAll(a))
       const made = addPrompt(canvas, { prompt: spec.prompt, inputs: spec.from, n: spec.n, size: spec.size, model, at })
       round = made.round
       return { ...made.canvas, title: canvas.title || 'images' }
@@ -291,13 +292,11 @@ function setup(superego: DaemonApi, generator: Generator) {
       const message = `Couldn't keep it: ${(error as Error).message}`
       console.error(`canvas: adding images in thread ${thread}: ${message}`)
       const ids = new Set(frames.map((f) => f.id))
-      await edit(thread, (c) => ({ ...c, rounds: c.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => ids.has(f.id) ? { ...settle(f), error: message } : f) })) }))
+      await editFrames(thread, (f) => ids.has(f.id) ? { ...settle(f), error: message } : undefined)
       throw new RpcError('failed', message)
     }
     const kept = new Map(frames.map((f, i) => [f.id, names[i]!]))
-    await edit(thread, (c) => ({
-      ...c, rounds: c.rounds.map((r) => ({ ...r, frames: r.frames.map((f) => kept.has(f.id) ? { ...settle(f), snapshot: kept.get(f.id)!, captured: at } : f) })),
-    }))
+    await editFrames(thread, (f) => { const snapshot = kept.get(f.id); return snapshot ? { ...settle(f), snapshot, captured: at } : undefined })
     return { round, frames }
   }
 
@@ -399,13 +398,12 @@ function setup(superego: DaemonApi, generator: Generator) {
   async function send(thread: string, { picture, note, selection = [] }: { picture?: { name: string; mimeType: string; data: string }; note?: string; selection?: string[] }) {
     const canvas = await read(thread)
     for (const id of selection) if (!frameOf(canvas, id)) throw new RpcError('not_found', `No frame ${id} on the canvas.`)
-    const box = outbox(canvas, { picture: Boolean(picture), selection, ...(note ? { note } : {}) })
+    const box = outbox(canvas, { picture: Boolean(picture), selection, note })
     if (!box) throw new RpcError('invalid_params', 'Nothing to send: mark a frame or select one first.')
     const round = lastRound(canvas)
     const frames = await Promise.all(box.pictures.map(async (p) => {
-      const data = await readFile(fileOf(thread, p.snapshot)).catch(() => undefined)
-      if (!data) throw new RpcError('not_found', `${p.frame}'s picture is gone: capture or add it again.`)
-      return { name: p.name, mimeType: sniff(data)?.mimeType ?? 'image/png', data: data.toString('base64') }
+      const { data, mimeType } = await pictureOf(thread, p.frame, p.snapshot)
+      return { name: p.name, mimeType, data: data.toString('base64') }
     }))
     const attachments = [...(picture && box.marks.length ? [{ ...picture, name: pictureName(round) }] : []), ...frames]
     await superego.threads.send(thread, box.text, { context: payloadBlock(box), ...(attachments.length ? { attachments } : {}) })
@@ -427,9 +425,8 @@ function setup(superego: DaemonApi, generator: Generator) {
   superego.method('canvas.snapshot', async ({ thread, frame }: { thread: string; frame: string }) => {
     const found = frameOf(await read(thread), frame)
     if (!found?.frame.snapshot) throw new RpcError('not_found', `No picture of ${frame} yet.`)
-    const data = await readFile(fileOf(thread, found.frame.snapshot)).catch(() => undefined)
-    if (!data) throw new RpcError('not_found', `${frame}'s picture is gone: capture or make it again.`)
-    return { data: data.toString('base64'), mimeType: sniff(data)?.mimeType ?? 'image/png' }
+    const { data, mimeType } = await pictureOf(thread, frame, found.frame.snapshot)
+    return { data: data.toString('base64'), mimeType }
   }, { params: obj({ thread, frame: str() }) })
 
   // Whether images can be made here: the pane's prompt box says how to set a key when they can't.
@@ -527,7 +524,7 @@ function setup(superego: DaemonApi, generator: Generator) {
       attachments: opt(arr(obj({ name: str(), mimeType: lit('image/png'), data: str({ minLength: 1 }) }), { maxItems: 1 })),
       selection: opt(arr(str(), { maxItems: 50, description: 'frames to send along (ids: r2a), each with its picture' })),
     }),
-    run: ({ thread, note, attachments, selection }) => send(thread, { ...(attachments?.[0] ? { picture: attachments[0] } : {}), ...(note ? { note } : {}), ...(selection ? { selection } : {}) }),
+    run: ({ thread, note, attachments, selection }) => send(thread, { picture: attachments?.[0], note, selection }),
   }))
 
   superego.action(defineAction({

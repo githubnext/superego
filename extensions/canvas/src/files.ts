@@ -1,27 +1,25 @@
 // Pictures dropped or pasted onto the board, read in the window before they go to the daemon: each checked for its
 // kind and size, measured (decoded, so one the browser can't read says so here), a GIF flattened to a PNG of its first
 // frame (OpenAI makes images from PNG, JPEG or WebP), as base64; and grouped so no message to the daemon is too big.
-import { ADDED_TYPES, MAX_ADDED, MAX_ADDED_BYTES } from './shared.ts'
+import { ADDED_TYPES, addedProblem, MAX_ADDED, MAX_ADDED_BYTES } from './shared.ts'
 
 /** A picture ready for `canvas.addImages`. A pasted one has no name: it's labelled "Pasted image". */
 export type ReadImage = { data: string; mimeType: string; name?: string; width: number; height: number }
-
-const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`
 
 /** The files' pictures, and what's wrong with those that won't do, in words, one each. */
 export async function readImages(files: File[], { pasted = false } = {}): Promise<{ images: ReadImage[]; problems: string[] }> {
   const take = files.slice(0, MAX_ADDED)
   const read = await Promise.all(take.map(async (file): Promise<ReadImage | string> => {
-    const called = pasted || !file.name ? 'The pasted image' : `“${file.name}”`
-    if (!(file.type in ADDED_TYPES)) return `${called} isn't a PNG, JPEG, WebP or GIF.`
-    if (file.size > MAX_ADDED_BYTES) return `${called} is ${mb(file.size)}: images up to ${mb(MAX_ADDED_BYTES)} go on the canvas.`
+    const name = pasted ? '' : file.name
+    const called = addedProblem.called(name)
+    if (!(file.type in ADDED_TYPES)) return addedProblem.kind(called)
+    if (file.size > MAX_ADDED_BYTES) return addedProblem.size(called, file.size)
     const size = await measure(file).catch(() => undefined)
     if (!size) return `${called} couldn't be read as an image.`
     const flat = file.type === 'image/gif' ? await flatten(file, size) : undefined
-    const blob = flat ?? file
     return {
-      data: await base64(blob), mimeType: flat ? 'image/png' : file.type, width: size.width, height: size.height,
-      ...(pasted || !file.name ? {} : { name: file.name }),
+      data: await base64(flat ?? file), mimeType: flat ? 'image/png' : file.type, width: size.width, height: size.height,
+      ...(name ? { name } : {}),
     }
   }))
   // In the order they came, then those past the most.

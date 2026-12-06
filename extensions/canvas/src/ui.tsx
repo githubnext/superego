@@ -7,11 +7,11 @@ import {
   type MachineEntry, type PaneProps, type ThreadInfo,
 } from '@superego/app/ui'
 import { ShapesIcon, Switch } from '@superego/ui'
-import { Board, type ChoiceProps, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
+import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
 import { frameTitle, migrate } from './model.ts'
-import { about, CANVAS, frameOf, PANE, pending, type Canvas, type Frame } from './shared.ts'
+import { about, CANVAS, frameOf, PANE, pending, plural, type Canvas, type Frame } from './shared.ts'
 import './styles.css'
 
 export default defineUiExtension({
@@ -78,12 +78,12 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
     (dispatch(id, { thread: thread.id, ...params }, { machine: machine.id }) as Promise<T>).catch((error: unknown) => { fail(error); return undefined }), [dispatch, machine.id, thread.id, fail])
 
   /**
-   * Pictures dropped or pasted: those that won't do said (the rest still added), the rest sent in groups small enough
-   * for one message each, the first where they were put and the others after it in the same round.
+   * Pictures dropped or pasted (those in the view's centre): those that won't do said (the rest still added), the rest
+   * sent in groups small enough for one message each, the first where they were put and the others after it in the same round.
    */
-  const addImages = useCallback(async (files: File[], place: { at: { x: number; y: number } } | { centre: { x: number; y: number } }, pasted: boolean) => {
+  const addImages = useCallback(async (files: File[], place: DropPlace) => {
     try {
-      const { images, problems } = await readImages(files, { pasted })
+      const { images, problems } = await readImages(files, { pasted: 'centre' in place })
       if (problems.length) fail(new Error(problems.join(' ')))
       let round: string | undefined
       for (const group of batches(images)) {
@@ -136,7 +136,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
         onEditMark={(mark, change) => void act('canvas.editMark', { mark, ...change })}
         onUnmark={(mark) => void act('canvas.unmark', { mark })}
         onRemove={(frames) => void act('canvas.remove', { frames })}
-        onAddImages={(files, place, pasted) => void addImages(files, place, pasted)}
+        onAddImages={(files, place) => void addImages(files, place)}
         onPrompt={(ask: PromptAsk) => void act('canvas.generate', {
           prompt: ask.prompt, from: ask.inputs, n: ask.options.n, width: ask.options.size.width, height: ask.options.size.height,
           quality: ask.options.quality, centre: ask.centre,
@@ -244,9 +244,7 @@ function MenuChoice<T extends string | number>({ label, value, options, onChange
 
 /** What a send takes, in words: "2 notes and 1 frame", "2 frames", "1 note". */
 function sentWords({ sent, frames }: { sent: number; frames: number }): string {
-  const notes = sent ? `${sent} note${sent === 1 ? '' : 's'}` : ''
-  const shown = frames ? `${frames} frame${frames === 1 ? '' : 's'}` : ''
-  return [notes, shown].filter(Boolean).join(' and ') || 'nothing'
+  return [...(sent ? [plural(sent, 'note')] : []), ...(frames ? [plural(frames, 'frame')] : [])].join(' and ') || 'nothing'
 }
 
 /**

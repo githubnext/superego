@@ -4,7 +4,7 @@
 // the Canvas pane and the lab mount it, each giving it the canvas and what to do with each change.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ContextMenu, Menu, underFinger } from '@superego/ui'
-import { pending, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
+import { pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
   arrange, BOARD_SCALE, boundsOf, edgesOf, frameHeight, frameTitle, intersects, keyOf, NOTE_H, type Arranged, type Heights, type Item, type Rect,
 } from './model.ts'
@@ -34,9 +34,9 @@ export type BoardProps = {
   onRemove?(frames: string[]): void
   /**
    * Pictures put on the board: dropped (`at` the world point they were dropped on), or pasted (`centre`, the view's
-   * middle; `pasted`, so they're named as such). Every file dropped or pasted, images or not: the host says what won't do.
+   * middle). Every file dropped or pasted, images or not: the host says what won't do.
    */
-  onAddImages?(files: File[], place: { at: { x: number; y: number } } | { centre: { x: number; y: number } }, pasted: boolean): void
+  onAddImages?(files: File[], place: DropPlace): void
   /** Make images from a prompt and the selected frames. */
   onPrompt?(ask: PromptAsk): void
   /** Ask the agent for a round of pages from a prompt and the selected frames. */
@@ -103,6 +103,12 @@ const SIZES: { label: string; size: Viewport }[] = [
   { label: 'Landscape', size: { width: 1536, height: 1024 } },
   { label: 'Portrait', size: { width: 1024, height: 1536 } },
 ]
+
+/** Where pictures put on the board go: dropped `at` a world point, or pasted in the view's `centre`. */
+export type DropPlace = { at: { x: number; y: number } } | { centre: { x: number; y: number } }
+
+/** Whether a key or a paste is a field's: typed into it, not the board's. */
+const inField = (e: React.SyntheticEvent) => Boolean((e.target as HTMLElement).closest('textarea, input, select, [contenteditable]:not([contenteditable="false"])'))
 
 /** A Mac's ⌃-click is a right-click: the context menu's, not a press on the board. */
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || navigator.userAgent)
@@ -579,15 +585,13 @@ export function Board(props: BoardProps) {
       if (!files.length) return
       const [x, y] = toWorld(e.clientX, e.clientY)
       box.current?.focus({ preventScroll: true })
-      props.onAddImages!(files, { at: { x: r3(x), y: r3(y) } }, false)
+      props.onAddImages!(files, { at: { x: r3(x), y: r3(y) } })
     },
   }
 
   /** ⌘V on the board (not in a field): the pictures on the clipboard, in the middle of the view. */
   function paste(e: React.ClipboardEvent<HTMLDivElement>) {
-    if (!props.onAddImages || !ours(e)) return
-    const target = e.target as HTMLElement
-    if (target.closest('textarea, input, select, [contenteditable]:not([contenteditable="false"])')) return
+    if (!props.onAddImages || !ours(e) || inField(e)) return
     const data = e.clipboardData
     const files = data.files?.length ? Array.from(data.files)
       : Array.from(data.items ?? []).flatMap((item) => item.kind === 'file' ? item.getAsFile() ?? [] : [])
@@ -595,14 +599,14 @@ export function Board(props: BoardProps) {
     e.preventDefault()
     const r = box.current!.getBoundingClientRect()
     const [x, y] = toWorld(r.left + size.w / 2, r.top + size.h / 2 - 40)
-    props.onAddImages(files, { centre: { x: r3(x), y: r3(y) } }, true)
+    props.onAddImages(files, { centre: { x: r3(x), y: r3(y) } })
   }
 
   const frames = a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame')
   const selectedFrames = frames.filter((f) => selected.has(f.key))
 
   function key(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (!ours(e) || (e.target as HTMLElement).closest('textarea, input, select')) return
+    if (!ours(e) || inField(e)) return
     if (e.key === ' ') { setSpace(true); e.preventDefault(); return }
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key === 'a') { setSelected(new Set(a.items.map((i) => i.key))); e.preventDefault(); return }
@@ -882,7 +886,7 @@ export function Board(props: BoardProps) {
           <span className="sc-sendwrap">
             <button type="button" className={`sc-btn${waiting.length || selectedFrames.length ? ' is-primary' : ''}`} disabled={!waiting.length && !selectedFrames.length}
               onClick={() => props.onSend?.(props.sendPanel ? null : selectedFrames.map((f) => f.id))} aria-expanded={Boolean(props.sendPanel)}>
-              {waiting.length ? `Send ${waiting.length} note${waiting.length === 1 ? '' : 's'}` : selectedFrames.length ? `Send ${selectedFrames.length} selected` : 'No notes to send'}
+              {waiting.length ? `Send ${plural(waiting.length, 'note')}` : selectedFrames.length ? `Send ${selectedFrames.length} selected` : 'No notes to send'}
             </button>
             {props.sendPanel}
           </span>

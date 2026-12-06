@@ -82,7 +82,7 @@ it('shows a drop zone while files are over the board, and puts them where they w
   const files = [file('a.png'), file('b.jpg', 'image/jpeg')]
   expect(fire(frame, dragEvent('drop', { files, x: 150, y: 70 })).defaultPrevented).toBe(true)
   expect(zone()).toBeNull()
-  expect(added).toEqual([[files, { at: { x: 1000, y: 500 } }, false]])
+  expect(added).toEqual([[files, { at: { x: 1000, y: 500 } }]])
 })
 
 it('takes pictures pasted on the board, in the middle of the view; not those pasted into a field', () => {
@@ -90,7 +90,7 @@ it('takes pictures pasted on the board, in the middle of the view; not those pas
   // happy-dom lays nothing out: the board is 0×0 at 0, 0, its middle 40 above that for the prompt bar.
   const files = [file('image.png')]
   expect(fire(board(), pasteEvent(files)).defaultPrevented).toBe(true)
-  expect(added).toEqual([[files, { centre: { x: -500, y: -600 } }, true]])
+  expect(added).toEqual([[files, { centre: { x: -500, y: -600 } }]])
 
   // Words pasted: the board's paste isn't theirs.
   expect(fire(board(), pasteEvent([])).defaultPrevented).toBe(false)
