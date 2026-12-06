@@ -998,6 +998,25 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .new-project__known b { font-weight: 600; }
 .new-project__known-detail { color: var(--superego-muted); font-size: var(--superego-text-sm); margin-top: 2px; }
 .new-project__known-pick { display: block; width: 100%; margin-top: var(--superego-space-1); }
+.clone-project__title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.clone-project__title b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clone-project__machine { font-weight: 600; }
+.clone-project__from { margin: calc(-1 * var(--superego-space-2)) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.clone-project__note { margin: 0; padding: var(--superego-space-2) var(--superego-space-3); border-radius: var(--superego-radius-lg); background: color-mix(in srgb, var(--superego-accent) 8%, transparent); font-size: var(--superego-text-sm); }
+.clone-project__remember { align-items: flex-start; font-size: var(--superego-text-sm); }
+.clone-project__remember input { margin-top: 2px; }
+.clone-project__remember code { font: var(--superego-text-xs) var(--superego-mono); overflow-wrap: anywhere; }
+/* A machine's dot, in its colour (as the sidebar's menus have it), and a project's folder there: Edit project's Machines. */
+.machine-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; color: var(--superego-muted); background: currentColor; }
+.edit-project__machines { display: flex; flex-direction: column; gap: var(--superego-space-1); }
+.edit-project__machines ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); }
+.edit-project__machine { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 34px; padding: 3px 6px 3px 10px; font-size: var(--superego-text-sm); }
+.edit-project__machine + .edit-project__machine { border-top: 1px solid var(--superego-border); }
+.edit-project__machine-name { flex: none; font-weight: 500; }
+.edit-project__machine-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.edit-project__machine-missing { flex: 1; color: var(--superego-faint); }
+.machine-menu .superego-menu__text { display: inline-flex; align-items: center; gap: 7px; }
+.new-thread__clone { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 
 .folder-field { position: relative; }
 .folder-field .superego-field { width: 100%; }

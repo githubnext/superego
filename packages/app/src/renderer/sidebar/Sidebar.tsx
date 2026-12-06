@@ -27,7 +27,8 @@
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
 // machine's until its profile names it so. Before any project: what one is, New project, and the folders you've used,
 // each to make a project of. A row's right-click: Start on ▸ (or Open on ▸) a machine with a folder of it, Pin
-// project, Focus on project, Edit project, and Project settings… (its default profile, and what extensions declared). Projects with no
+// project, Focus on project, Edit project, Project settings… (its default profile, and what extensions declared), and Clone to ▸ a
+// connected machine it isn't on yet. Projects with no
 // threads anywhere (as last heard) are idle: after the rest under Inactive, dimmed, which folds them away (kept as
 // folds are; the one shown stays). Focus on project (its
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
@@ -39,12 +40,13 @@ import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
   MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, StatusGlyph, Tooltip, XIcon, type GlyphShape,
 } from '@superego/ui'
-import { useAppSetting, useValue } from '../client.ts'
+import { has, useAppSetting, useValue } from '../client.ts'
 import { useNarrow } from '../media.ts'
 import { useShortcut } from '../keys.ts'
 import { isPinned, SHOW_PINNED } from '../pins.ts'
 import { ProjectIcon } from '../project-icon.tsx'
 import { ProjectSettingsDialog } from '../project-settings.tsx'
+import { CloneProjectDialog } from '../CloneProject.tsx'
 import { Slot } from '../placement.tsx'
 import { useRegistry } from '../registry.tsx'
 import { conversationPanes } from '../lookups.ts'
@@ -612,7 +614,8 @@ function LineCaret({ line }: { line: Line }) {
  * one item: Open conversation, or Start conversation. Then Pin project (or Unpin: yours, every window's,
  * `PROJECT_PINS`), Focus on project (or Show all projects: this window's). Then Edit project (its name and icon) and,
  * Project settings… (its default profile, and what extensions declared), on its first machine the window reaches (this computer, if it's
- * here); machines keep the project in step from there.
+ * here); machines keep the project in step from there. Then Clone to ▸ the connected machines it isn't on yet (on one,
+ * Clone to <it>…), from that machine (CloneProject.tsx).
  */
 function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; onLead(seat: Seat): void; children: ReactNode }) {
   const { editProject, newThread } = useShell()
@@ -620,9 +623,13 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
   const home = row.machines.find((m) => m.online)
   const runs = seatOf(row)
   const startOn = runs?.online ? runs : home
-  const machine = useMachines().find((m) => m.id === home?.id)
+  const machines = useMachines()
+  const machine = machines.find((m) => m.id === home?.id)
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
   const [settings, setSettings] = useState(false)
+  // The machines it could be cloned onto (from `home`), and the one picked, its dialog open.
+  const targets = home ? machines.filter((m) => m.state === 'connected' && has(m, 'project-clone') && !row.machines.some((s) => s.id === m.id)) : []
+  const [cloneTo, setCloneTo] = useState<string>()
   const focused = focusStore.use() === row.id
   const [projectPins, setProjectPins] = useAppSetting<string[]>(PROJECT_PINS)
   const togglePin = () => {
@@ -644,9 +651,23 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
           {home && <Menu.Separator />}
           {home && <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>}
           {home && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
+          {targets.length === 1 && <Menu.Item data-machine={targets[0]!.id} onClick={() => setCloneTo(targets[0]!.id)}>Clone to {targets[0]!.label}…</Menu.Item>}
+          {targets.length > 1 && (
+            <Menu.SubmenuRoot>
+              <Menu.SubmenuTrigger>Clone to</Menu.SubmenuTrigger>
+              <Menu.SubmenuPopup className="psb-lead-menu">
+                {targets.map((m) => (
+                  <Menu.Item key={m.id} data-machine={m.id} onClick={() => setCloneTo(m.id)}>
+                    <span className="psb-dot" style={machineStyle(m.colour)} aria-hidden />{m.label}…
+                  </Menu.Item>
+                ))}
+              </Menu.SubmenuPopup>
+            </Menu.SubmenuRoot>
+          )}
         </ContextMenu.Popup>
       </ContextMenu.Root>
       {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}
+      {cloneTo && home && <CloneProjectDialog projectId={row.id} sourceMachine={home.id} targetMachine={cloneTo} onClose={() => setCloneTo(undefined)} />}
     </>
   )
 }

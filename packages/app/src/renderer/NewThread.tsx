@@ -7,11 +7,14 @@
 // add fields of their own (worktrees' checkbox), each sent as `options[<extension>]`. Another kind of agent's model
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
 // offers that kind's models alone: a thread runs on one kind for its whole life.
+// A project not yet on every connected machine has + beside its machine: Clone it onto another (CloneProject.tsx;
+// + <its name> where there's one), the dialog then on that machine, in the clone.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Attachment, Json, ThreadInfo } from '@superego/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
-import { autoFocusOnOpen, Button, Dialog, FolderSimpleIcon, MachineName, SegmentedControl, Select } from '@superego/ui'
+import { autoFocusOnOpen, Button, Dialog, FolderSimpleIcon, MachineName, machineStyle, Menu, PlusIcon, SegmentedControl, Select } from '@superego/ui'
+import { CloneProjectDialog } from './CloneProject.tsx'
 import { has, machine as client } from './client.ts'
 import { startMachines } from './machine-pick.tsx'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
@@ -157,6 +160,10 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   // In a project, on the machine picked where it has a folder there, else its first; anywhere else, the machine picked.
   const seat = project && (project.seats.find((s) => s.machine.id === machineId) ?? project.seats[0])
   const machine = seat?.machine ?? machines.find((m) => m.id === machineId) ?? machines[0]
+  // The connected machines the project could be cloned onto (those without a folder of it), and the one picked.
+  const row = project && projects.find((r) => r.id === project.id)
+  const cloneTargets = seat ? machines.filter((m) => has(m, 'project-clone') && !row?.machines.some((s) => s.id === m.id)) : []
+  const [cloneTo, setCloneTo] = useState<string>()
 
   // The folders each machine's threads worked in, archived ones too (asked for once a machine is picked).
   const [archived, setArchived] = useState<Record<string, ThreadInfo[] | Failure>>({})
@@ -308,6 +315,24 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
                       options={project!.seats.map(({ machine: m }) => ({ value: m.id, label: m.label, content: <MachineName machine={m} /> }))} />
                     <kbd>{keyLabel(choiceKeys(KEYS.machine))}</kbd>
                   </> : <MachineName className="new-thread__machine" machine={seat.machine} />}
+                  {cloneTargets.length === 1 && (
+                    <Button variant="ghost" className="new-thread__clone" title={`Clone ${project!.name} to ${cloneTargets[0]!.label}`}
+                      aria-label={`Clone to ${cloneTargets[0]!.label}`} onClick={() => setCloneTo(cloneTargets[0]!.id)}>
+                      <PlusIcon size={11} aria-hidden />{cloneTargets[0]!.label}
+                    </Button>
+                  )}
+                  {cloneTargets.length > 1 && (
+                    <Menu.Root>
+                      <Menu.Trigger className="superego-button superego-button--ghost new-thread__clone"><PlusIcon size={11} aria-hidden />Clone to…</Menu.Trigger>
+                      <Menu.Popup className="machine-menu">
+                        {cloneTargets.map((m) => (
+                          <Menu.Item key={m.id} data-machine={m.id} onClick={() => setCloneTo(m.id)}>
+                            <span className="machine-dot" style={machineStyle(m.colour)} aria-hidden />{m.label}
+                          </Menu.Item>
+                        ))}
+                      </Menu.Popup>
+                    </Menu.Root>
+                  )}
                   <span className="new-thread__path superego-selectable" title={seat.path}><bdi>{seat.path}</bdi></span>
                 </div>
               )}
@@ -376,6 +401,11 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
           </div>
         )}
       </div>
+      {/* Outside the body: its keys (⌘⏎, ⌃digits) aren't this dialog's. */}
+      {cloneTo && project && seat && (
+        <CloneProjectDialog projectId={project.id} sourceMachine={seat.machine.id} targetMachine={cloneTo} onClose={() => setCloneTo(undefined)}
+          onCloned={({ machine: on }) => { setProjectPicked(project.id); pickMachine(on) }} />
+      )}
       {!narrow && (
         <footer className="new-thread__foot">
           <Button onClick={onClose}>Cancel</Button>
