@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-// ⌘N's dialog drawn whole over real daemons: the prompt, the composer it is in a thread, files and all, then the machine,
-// a folder on it from those its threads worked in (archived ones' too), the profile, model and thinking; each field a
-// ⌃digit away.
+// ⌘N's dialog drawn whole over real daemons: where (a project, on one of the machines with a folder of it; or any
+// folder: the machine, then a folder on it from those its threads worked in, archived ones' too), the prompt, the
+// composer it is in a thread, files and all, then the profile, model and thinking; each field a ⌃digit away.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +31,7 @@ const folders = async (...names: string[]) => Promise.all(names.map(async (name)
   return join(dir, name)
 }))
 
-it('goes field to field by its choice keys (⌃1–⌃6, Alt off macOS), and offers the folders each machine worked in, archived threads’ too', async () => {
+it('goes field to field by its choice keys (⌃2–⌃7 with no project, Alt off macOS), and offers the folders each machine worked in, archived threads’ too', async () => {
   const [ledger, notes, garden] = await folders('ledger', 'notes', 'garden')
   const local = await testDaemon({ model: 'echo' })
   const box = await testDaemon({ model: 'echo' })
@@ -49,9 +49,11 @@ it('goes field to field by its choice keys (⌃1–⌃6, Alt off macOS), and off
   await ui.until(() => folder() === notes, 'the folder its threads worked in last')
   // Each field's key, shown beside its name.
   expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(
-    ['Prompt⌃6', 'Machine⌃1', 'Folder⌃2', 'Profile⌃3', 'Model⌃4', 'Thinking⌃5'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Alt+')))
+    ['Machine⌃2', 'Folder⌃3', 'Prompt⌃4', 'Profile⌃5', 'Model⌃6', 'Thinking⌃7'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Alt+')))
 
-  await ui.key('choice+2')
+  // No project: nothing to pick one from.
+  expect($('.new-thread__projects')).toBeNull()
+  await ui.key('choice+3')
   expect(focused()).toBe('Folder')
   await ui.until(() => listed().join() === 'notes,ledger', "the machine's folders, the archived thread's after")
   await ui.type('.new-thread [aria-label="Folder"]', 'led')
@@ -61,20 +63,20 @@ it('goes field to field by its choice keys (⌃1–⌃6, Alt off macOS), and off
   expect(listed()).toEqual([])
 
   // Another machine: its own folders.
-  await ui.key('choice+1')
+  await ui.key('choice+2')
   expect(focused()).toBe('Machine')
   const machine = $<HTMLSelectElement>('.new-thread [aria-label="Machine"]')!
   machine.value = 'box'
   machine.dispatchEvent(new (machine.ownerDocument.defaultView as unknown as typeof globalThis).Event('change', { bubbles: true }))
   await ui.until(() => folder() === garden, "the other machine's last folder")
 
-  for (const [key, field] of [['choice+6', 'Prompt'], ['choice+3', 'Profile']] as const) {
+  for (const [key, field] of [['choice+4', 'Prompt'], ['choice+5', 'Profile']] as const) {
     await ui.until(() => !$<HTMLSelectElement>(`.new-thread [aria-label="${field}"]`)?.disabled, `${field} ready`)
     await ui.key(key)
     expect(focused()).toBe(field)
   }
   // Esc with the folder's list open closes only the list.
-  await ui.key('choice+2')
+  await ui.key('choice+3')
   await ui.until(() => listed().length > 0, 'the list open')
   await ui.key('escape')
   expect(Boolean($('.new-thread'))).toBe(true)
@@ -151,4 +153,102 @@ it("opened before the window has its threads: fills the folder in as they're lis
   await ui.until(() => folder() === ledger, 'the folder, once the threads are listed')
   await ui.until(() => Boolean($('.app__main .thread .composer textarea')), 'the thread drawn behind')
   expect(focused()).toBe('Machine')
+})
+
+const project = (daemon: TestDaemon, params: Record<string, unknown>) => daemon.call<{ id: string }>('action.run', { id: 'project.create', params })
+const pill = (name: string) => $$('.new-thread__project').find((p) => p.lastElementChild?.textContent === name)
+/** A pill pressed, as a pointer does: focused, then clicked. */
+const choose = (name: string) => { const p = pill(name)!; p.focus(); p.click() }
+const path = () => $('.new-thread__path')?.textContent
+const machines = () => $$('.new-thread__seat .superego-segmented__item').map((b) => `${b.textContent}${b.hasAttribute('data-pressed') ? '*' : ''}`)
+
+it('picks a project first: on a machine with a folder of it (a switch where there are several), any folder after them', async () => {
+  const [ledger, boxLedger, notes] = await folders('ledger', 'box-ledger', 'notes')
+  const local = await testDaemon({ model: 'echo' })
+  const box = await testDaemon({ model: 'echo' })
+  daemons = [local, box]
+  // Ledger on both machines (the box joining this computer's), Notes on the box alone.
+  const made = await project(local, { path: ledger, name: 'Ledger', icon: '🧾' })
+  const records = await local.call<{ id: string }[]>('action.run', { id: 'project.records', params: {} })
+  await box.call('action.run', { id: 'project.join', params: { project: records.find((r) => r.id === made.id), path: boxLedger } })
+  await project(box, { path: notes, name: 'Notes' })
+  ui = await mountUi({ window: true, machines: [local, daemonMachine(box, 'box')] })
+  await ui.until(() => $$('.psb-project').length === 2, 'the projects listed')
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread__projects')), 'the dialog')
+
+  // The first listed, picked; on this computer, in its folder there; the prompt to write.
+  const pills = () => $$('.new-thread__project').map((p) => `${p.lastElementChild?.textContent}${p.getAttribute('aria-checked') === 'true' ? '*' : ''}`)
+  expect(pills().at(-1)).toBe('Any folder…')
+  expect(pills().filter((p) => p.endsWith('*'))).toHaveLength(1)
+  choose('Ledger')
+  await ui.until(() => path() === ledger, "Ledger's folder here")
+  expect(machines()).toEqual(['local*', 'box'])
+  expect($('.new-thread [aria-label="Folder"]')).toBeNull()
+  expect($$('.new-thread__label').map((label) => label.textContent)).toEqual(
+    ['Project⌃1', 'Prompt⌃4', 'Profile⌃5', 'Model⌃6', 'Thinking⌃7'].map((l) => navigator.platform.startsWith('Mac') ? l : l.replace('⌃', 'Alt+')))
+
+  // The box: its folder of it.
+  $$('.new-thread__seat .superego-segmented__item')[1]!.click()
+  await ui.until(() => path() === boxLedger, "Ledger's folder on the box")
+  // Keys: the project, the machine.
+  await ui.key('choice+1')
+  expect(document.activeElement?.textContent).toBe('🧾Ledger')
+  await ui.key('choice+2')
+  expect(document.activeElement?.textContent).toBe('box')
+
+  // On one machine: that machine named, no switch.
+  choose('Notes')
+  await ui.until(() => path() === notes, "Notes' folder")
+  expect(machines()).toEqual([])
+  expect($('.new-thread__machine')?.textContent).toBe('box')
+
+  // Any folder: the machine and a folder on it.
+  choose('Any folder…')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Folder"]')), 'the folder field')
+  expect($<HTMLSelectElement>('.new-thread [aria-label="Machine"]')!.value).toBe('box')
+  expect(path()).toBeUndefined()
+  await ui.key('choice+3')
+  expect(focused()).toBe('Folder')
+  await ui.key('escape')
+
+  // Back to Ledger, on the box still, and started there with ⌘⏎.
+  choose('Ledger')
+  await ui.until(() => path() === boxLedger, 'Ledger on the box')
+  await ui.key('mod+enter')
+  await ui.until(() => !$('.new-thread'), 'started')
+  const [thread] = await box.call<{ cwd: string }[]>('thread.list', {})
+  expect(thread!.cwd).toBe(boxLedger)
+
+  // Next time: Ledger again, where it was last.
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread__projects')), 'the dialog again')
+  expect(pill('Ledger')?.getAttribute('aria-checked')).toBe('true')
+})
+
+it("opened for a thread's folder: its project picked where it's one's, any folder where it isn't", async () => {
+  const [ledger, scratch] = await folders('ledger', 'scratch')
+  const local = await testDaemon({ model: 'echo' })
+  daemons = [local]
+  await project(local, { path: ledger, name: 'Ledger' })
+  const inLedger = await local.thread(undefined, { cwd: ledger })
+  const loose = await local.thread(undefined, { cwd: scratch })
+  ui = await mountUi({ window: true, machines: [local], select: { thread: inLedger.id } })
+  await ui.until(() => Boolean($('.app__main .thread')), 'the thread shown')
+  await ui.key('mod+n')
+  await ui.until(() => path() === ledger, 'its project')
+  expect(pill('Ledger')?.getAttribute('aria-checked')).toBe('true')
+  expect(focused()).toBe('Prompt')
+  expect($('.new-thread__machine')?.textContent).toBe('local')
+  await ui.key('escape')
+  await ui.until(() => !$('.new-thread'), 'closed')
+
+  await ui.unmount()
+  ui = await mountUi({ window: true, machines: [local], select: { thread: loose.id } })
+  await ui.until(() => Boolean($('.app__main .thread')), 'the loose thread shown')
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Folder"]')), 'any folder')
+  expect(pill('Any folder…')?.getAttribute('aria-checked')).toBe('true')
+  expect(folder()).toBe(scratch)
+  expect(focused()).toBe('Prompt')
 })

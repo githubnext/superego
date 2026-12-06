@@ -620,7 +620,7 @@ it("starts a new thread in the project from its right-click", async () => {
   expect($$('.psb-row-menu .superego-menu__item')[0]?.textContent).toContain('New thread')
   menuItem('New thread')!.click()
   await ui!.until(() => Boolean($('.new-thread')), 'New thread')
-  await ui!.until(() => [...document.querySelectorAll<HTMLInputElement>('.new-thread input')].some((input) => input.value.includes('/dev/site')), 'in its folder')
+  await ui!.until(() => $('.new-thread__project[aria-checked="true"]')?.dataset.project === 'site' && $('.new-thread__path')?.textContent === '/dev/site', 'in its folder')
 })
 
 it('keeps a machine offline listed, muted, and a project only there greyed, in its place', async () => {

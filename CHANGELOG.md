@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New thread (⌘N) starts with your projects: pick one, and the machine where it's on several; Any folder… for anywhere else.
 - Projects sidebar: a thread on the project's conversation profile that isn't its conversation (one from ⌘N, say) stays under Threads when you open it, instead of jumping up to stand in for the conversation.
 - Menus and popovers (including Canvas's right-click menu) now have a crisp border and concentric corner radii with their highlighted rows.
 - Canvas: right-click a frame to send it to the thread, open it in a Browser pane, capture it again, zoom to it, copy its reference, prompt, URL or image, save its image or remove it (all the selected frames, when it's one of them); a note to read it or copy its Markdown; the brief to copy it.

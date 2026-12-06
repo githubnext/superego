@@ -903,7 +903,25 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* Each field's name, and the key that goes to it at its end. */
 .new-thread__label { display: flex; align-items: baseline; gap: var(--superego-space-2); font-size: var(--superego-text-sm); font-weight: 500; }
 .new-thread__label kbd { font: var(--superego-text-xs) var(--superego-mono); font-weight: 400; color: var(--superego-faint); }
-/* Under the prompt, where (the machine, then the folder, wider), and how (profile, model, thinking), each a row. */
+/* Where, over the prompt: the projects as pills, Any folder… last and dashed; the one picked over the machine it's on
+   (a segmented control where it's on several) and its folder, quiet, in a strip under them. Any folder: the machine,
+   then the folder, wider. Under the prompt, how (profile, model, thinking), each a row. */
+.new-thread__projects { display: flex; flex-wrap: wrap; gap: 6px; }
+.new-thread__project { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--superego-border); border-radius: 8px;
+  background: var(--superego-fill); font: inherit; font-size: var(--superego-text-ui); font-weight: 500; color: var(--superego-muted); cursor: default; transition: background-color .12s, border-color .12s, color .12s; }
+.new-thread__project > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-thread__project > .project-icon { flex: none; }
+.new-thread__project:hover { background: var(--superego-hover); color: var(--superego-text); }
+.new-thread__project[aria-checked="true"] { border-color: var(--superego-accent); background: color-mix(in srgb, var(--superego-accent) 16%, transparent); color: var(--superego-text); }
+.new-thread__project:focus-visible { outline: 2px solid var(--superego-ring); outline-offset: 1px; }
+.new-thread__project--any { border-style: dashed; background: none; color: var(--superego-faint); }
+.new-thread__project--any[aria-checked="true"] { border-style: solid; }
+.new-thread__seat { display: flex; align-items: center; gap: var(--superego-space-2); min-width: 0; min-height: 34px; margin-top: 4px; padding: 3px 10px 3px 4px; border: 1px solid var(--superego-border); border-radius: 8px;
+  background: var(--superego-fill); font-size: var(--superego-text-sm); }
+.new-thread__seat > kbd { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
+.new-thread__machine { flex: none; padding-left: 6px; font-weight: 500; }
+/* Cut short at its start, where it's long: its folder's own name is at its end. */
+.new-thread__path { flex: 1; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: right; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
 .new-thread__where { display: grid; grid-template-columns: minmax(140px, 1fr) 2.6fr; gap: var(--superego-space-3); }
 .new-thread__how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--superego-space-3); }
 .new-thread__where .superego-select, .new-thread__how .superego-select { width: 100%; }
@@ -1286,6 +1304,15 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .new-thread__composer:focus-within .dock__box { outline: none; }
   .new-thread__composer .composer__plus { background: var(--phone-cell); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
   .new-thread__composer .composer .superego-textarea { min-height: calc(3 * 22px + 6px); }
+  /* The projects: pills a finger's height, the picked one's machine and folder a card under them. */
+  .new-thread__field[data-field="project"] > .new-thread__label { margin: 0 var(--superego-space-4); font-size: calc(13px * var(--superego-text-size)); color: var(--superego-muted); }
+  .new-thread__field[data-field="project"] > :not(.new-thread__label) { flex: none; }
+  .new-thread__projects { gap: 8px; }
+  .new-thread__project { height: 36px; padding: 0 14px 0 11px; border-radius: 18px; border-color: transparent; background: var(--phone-cell); font-size: calc(15px * var(--superego-text-size)); }
+  .new-thread__project--any { border-color: var(--phone-separator); background: none; }
+  .new-thread__seat { min-height: 48px; margin-top: 6px; padding: 6px var(--superego-space-4) 6px 8px; border: 0; border-radius: var(--phone-card-radius); background: var(--phone-cell); font-size: inherit; }
+  .new-thread__seat .superego-segmented__item { height: 32px; padding: 0 12px; }
+  .new-thread__seat > kbd { display: none; }
   /* Settings as iOS's: its tabs in inset groups, each row opening its page (SettingsView.tsx); a page's sections as
      inset groups too, the section's title over its card and its settings rows in it, a hairline between them. */
   .settings { background: var(--phone-grouped); }
@@ -1335,7 +1362,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 }
 /* Keys a finger has no use for: the hints at New thread's fields, its Start and the composer's Queue and Stop. A
    keyboard brings them back (touch.ts). */
-:root[data-finger] :is(.new-thread__label, .new-thread__foot, .dock__action, .dock__pill) kbd { display: none; }
+:root[data-finger] :is(.new-thread__label, .new-thread__seat, .new-thread__foot, .dock__action, .dock__pill) kbd { display: none; }
 
 .thread__tools { display: inline-flex; align-items: center; gap: var(--superego-space-2); flex: 0 1 auto; min-width: 0; }
 .thread__tools > * { flex: none; }

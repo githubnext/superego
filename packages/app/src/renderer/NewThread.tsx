@@ -1,7 +1,8 @@
-// The New thread dialog: what to work on first, in the composer a thread has (files, skills, mentions), then where
-// (the machine, then a folder on it) and how (the profile, model and thinking; unset, the folder's default profile and
-// that machine's settings), each taken from the thread shown. A thread is named from its prompt, and renamed later.
-// ⌃1–⌃6 go to each field, as labelled; ⏎ in the prompt or ⌘⏎ anywhere starts it.
+// The New thread dialog: where first (a project, as the sidebar lists them, on one of the machines with a folder of it;
+// or any folder: the machine, then a folder on it), then what to work on, in the composer a thread has (files, skills,
+// mentions), then how (the profile, model and thinking; unset, the folder's default profile and that machine's
+// settings), each taken from the thread shown. A thread is named from its prompt, and renamed later.
+// ⌃1–⌃7 go to each field, as labelled; ⏎ in the prompt or ⌘⏎ anywhere starts it.
 // A project's profile that isn't allowed yet (it runs that repo's code) can be allowed here, and started. Extensions
 // add fields of their own (worktrees' checkbox), each sent as `options[<extension>]`. Another kind of agent's model
 // (Claude Agent's group, where the machine has it) picks the profile that runs on it, and a profile of such a kind
@@ -10,7 +11,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Attachment, Json, ThreadInfo } from '@superego/protocol'
 import { useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
-import { autoFocusOnOpen, Button, Dialog, Select } from '@superego/ui'
+import { autoFocusOnOpen, Button, Dialog, FolderSimpleIcon, MachineName, SegmentedControl, Select } from '@superego/ui'
 import { has, machine as client } from './client.ts'
 import { startMachines } from './machine-pick.tsx'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
@@ -24,13 +25,36 @@ import { NO_PICKS, useStartHow, type StartHow } from './start-how.tsx'
 import { FolderField, recentFolders, type FolderFieldHandle } from './folder-field.tsx'
 import { NoModel } from './Setup.tsx'
 import { useNarrow } from './media.ts'
+import { ProjectIcon } from './project-icon.tsx'
+import type { ProjectRow } from './sidebar/model.ts'
+import type { MachineEntry } from '../shared/bridge.ts'
 
-/** The machine the last thread started from here was on. Every window's. */
-type Last = { machine?: string }
+/** The machine the last thread started from here was on, and its project (null: any folder). Every window's. */
+type Last = { machine?: string; project?: string | null }
 
-/** Each field's key: ⌃ and its number, in the order they're shown. */
-const KEYS = { machine: 1, folder: 2, profile: 3, model: 4, thinking: 5, prompt: 6 } as const
+/**
+ * Each field's key: ⌃ and its number, in the order they're shown; one not shown skips its number (the machine where the
+ * project is on one, the folder of a project).
+ */
+const KEYS = { project: 1, machine: 2, folder: 3, prompt: 4, profile: 5, model: 6, thinking: 7 } as const
 type FieldName = keyof typeof KEYS
+
+/** A project a thread can start in: as the sidebar lists it, with the machines the window reaches that have a folder of it. */
+type ProjectChoice = { id: string; name: string; icon?: string; seats: { machine: MachineEntry; path: string }[] }
+
+/**
+ * The projects a thread can start in, in the sidebar's order (its rows, `useSidebarModel().all`): each on the machines
+ * here with a folder of it, this computer first.
+ */
+function useProjectChoices(all: readonly ProjectRow[], machines: readonly MachineEntry[]): ProjectChoice[] {
+  return useMemo(() => all.flatMap((row): ProjectChoice[] => {
+    const seats = row.machines.flatMap((seat) => {
+      const machine = machines.find((m) => m.id === seat.id)
+      return machine && seat.online && seat.path ? [{ machine, path: seat.path }] : []
+    })
+    return seats.length ? [{ id: row.id, name: row.name, ...(row.icon ? { icon: row.icon } : {}), seats }] : []
+  }), [all, machines])
+}
 
 /**
  * What a thread started beside `thread` takes after it: its machine and project, profile, model, thinking, and what
@@ -75,7 +99,34 @@ function Field({ name, label, children, className = '' }: { name: FieldName; lab
 
 type Failure = { kind?: string; message: string }
 
-export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadStart; onClose(): void }) {
+/**
+ * The projects as a row of pills, one picked, and Any folder… after them (`null`): a radio group, arrow keys moving
+ * along it and picking as they go.
+ */
+function ProjectPills({ choices, value, onChange }: { choices: readonly ProjectChoice[]; value: string | null; onChange(id: string | null): void }) {
+  const pill = (id: string | null, children: ReactNode, className = '') => (
+    <button key={id ?? ''} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1}
+      className={`new-thread__project ${className}`} data-project={id ?? undefined} onClick={() => onChange(id)}>{children}</button>
+  )
+  return (
+    <div className="new-thread__projects" role="radiogroup" aria-label="Project" onKeyDown={(event) => {
+      const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+      if (!step) return
+      event.preventDefault()
+      const ids = [...choices.map((c) => c.id), null]
+      const next = ids[(ids.indexOf(value) + step + ids.length) % ids.length]!
+      onChange(next)
+      const group = event.currentTarget
+      requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked=true]')?.focus())
+    }}>
+      {choices.map((c) => pill(c.id, <><ProjectIcon machine={c.seats[0]!.machine.id} project={c} size={14} /><span>{c.name}</span></>))}
+      {pill(null, <><FolderSimpleIcon size={14} aria-hidden /><span>Any folder…</span></>, 'new-thread__project--any')}
+    </div>
+  )
+}
+
+/** `projects`: the sidebar's rows (`useSidebarModel().all`), the projects to pick from in its order. */
+export function NewThreadDialog({ start: asked, projects = [], onClose }: { start: NewThreadStart; projects?: readonly ProjectRow[]; onClose(): void }) {
   const machines = startMachines(useMachines())
   const threads = useAllThreads()
   const { select, selection, thread: shown } = useSelection()
@@ -91,7 +142,21 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   })
   const [machineId, setMachineId] = useState(start.machine && machines.some((m) => m.id === start.machine) ? start.machine
     : machines.some((m) => m.id === last.machine) ? last.machine! : 'local')
-  const machine = machines.find((m) => m.id === machineId) ?? machines[0]
+
+  // The project picked (null: any folder). Until one is, the one it started in (any folder where its folder is none's),
+  // else the last one picked, else the first listed: worked out again as the projects are heard.
+  const choices = useProjectChoices(projects, machines)
+  const [projectPicked, setProjectPicked] = useState<string | null>()
+  const auto = () => {
+    if (start.cwd) return choices.find((c) => c.seats.some((s) => s.machine.id === start.machine && s.path === start.cwd))?.id ?? null
+    if (last.project === null) return null
+    return (choices.find((c) => c.id === last.project) ?? choices.find((c) => c.seats.some((s) => s.machine.id === machineId)) ?? choices[0])?.id ?? null
+  }
+  const wanted = projectPicked === undefined ? auto() : projectPicked
+  const project = choices.find((c) => c.id === wanted)
+  // In a project, on the machine picked where it has a folder there, else its first; anywhere else, the machine picked.
+  const seat = project && (project.seats.find((s) => s.machine.id === machineId) ?? project.seats[0])
+  const machine = seat?.machine ?? machines.find((m) => m.id === machineId) ?? machines[0]
 
   // The folders each machine's threads worked in, archived ones too (asked for once a machine is picked).
   const [archived, setArchived] = useState<Record<string, ThreadInfo[] | Failure>>({})
@@ -115,7 +180,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   // The folder typed or picked; until then, the one it started in, else the machine's last (filled in as its threads
   // are listed: the dialog can open before the window has them).
   const [chosen, setCwd] = useState(start.machine === machineId && start.cwd ? start.cwd : undefined)
-  const cwd = chosen ?? folders[0] ?? ''
+  const cwd = seat ? seat.path : chosen ?? folders[0] ?? ''
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
   const [files, setFiles] = useState<Attachment[]>([])
   const [error, setError] = useState<Failure>()
@@ -133,11 +198,11 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   const folderField = useRef<FolderFieldHandle>(null)
   /** Go to a field, as its key does: the folder with its list open. */
   const focus = (name: FieldName) => name === 'folder' ? folderField.current?.open()
-    : body.current?.querySelector<HTMLElement>(`[data-field="${name}"] :is(input:not([type=file]), select, textarea, [role=combobox]):not(:disabled)`)?.focus()
-  // It opens where it's still to be decided: with a folder already (the thread shown's, or the project the sidebar's +
-  // was for), what to work on there; else the machine (where there's a choice), then the folder. Under a finger none
-  // takes it (no keyboard over the dialog).
-  const [first] = useState<FieldName | null>(() => !autoFocusOnOpen() ? null : start.cwd ? 'prompt' : machines.length > 1 ? 'machine' : 'folder')
+    : body.current?.querySelector<HTMLElement>(`[data-field="${name}"] :is(input:not([type=file]), select, textarea, [role=combobox], [role=radio][aria-checked=true], [aria-pressed=true]):not(:disabled)`)?.focus()
+  // It opens where it's still to be decided: with a folder already (the thread shown's, the project the sidebar's +
+  // was for, or a project picked for it), what to work on there; else the machine (where there's a choice), then the
+  // folder. Under a finger none takes it (no keyboard over the dialog).
+  const [first] = useState<FieldName | null>(() => !autoFocusOnOpen() ? null : start.cwd || project ? 'prompt' : machines.length > 1 ? 'machine' : 'folder')
 
   /** The machine and folder the profile was last set for. */
   const pickedIn = useRef<string | undefined>(undefined)
@@ -164,11 +229,20 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
   const { models, modelsFailed, profiles: profileList, profilesFailed, fallback, shownProfile, picked, pickedKind, levels, defaultLabel } = how
 
   const pickMachine = (id: string) => {
+    if (id === machine?.id) return
     setMachineId(id)
     // Each machine has its own models; what was picked on another doesn't carry over.
     setPicks((was) => ({ ...was, model: null, thinking: null }))
-    // Nor the folder: it's that machine's last.
+    // Nor the folder: it's that machine's last (or its folder of the project).
     setCwd(undefined)
+  }
+  /** A project (null: any folder), on the machine it's on already where it has a folder there. */
+  const pickProject = (id: string | null) => {
+    setProjectPicked(id)
+    const next = choices.find((c) => c.id === id)
+    if (next && machine && !next.seats.some((s) => s.machine.id === machine.id)) pickMachine(next.seats[0]!.machine.id)
+    else if (machine) setMachineId(machine.id)
+    if (!next) setCwd(undefined)
   }
 
   const create = async ({ allow = false } = {}) => {
@@ -186,7 +260,7 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
           ...(start.title && machine.id === start.machine ? { title: start.title } : {}), options: fieldOptions,
         }, { prompt: text, attachments: files }),
       }, { machine: machine.id, source: 'new thread' }) as ThreadInfo
-      setLast({ machine: machine.id })
+      setLast({ machine: machine.id, project: project?.id ?? null })
       setDraft('')
       onClose()
       select({ machine: machine.id, thread: created.id })
@@ -223,6 +297,35 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
       actions={narrow && <Button variant="primary" className="new-thread__start" disabled={!machine || busy} onClick={() => void create()}>Start</Button>}>
       <div ref={body} className="new-thread__body" onKeyDown={onKeyDown}>
         {!machine ? <p className="new-thread__note">No machine is connected.</p> : <>
+          {choices.length > 0 && (
+            <div className="new-thread__field" data-field="project">
+              <span className="new-thread__label" onClick={() => focus('project')}>Project<kbd>{keyLabel(choiceKeys(KEYS.project))}</kbd></span>
+              <ProjectPills choices={choices} value={project?.id ?? null} onChange={pickProject} />
+              {seat && (
+                <div className="new-thread__seat" data-field="machine">
+                  {project!.seats.length > 1 ? <>
+                    <SegmentedControl label="Machine" className="new-thread__machines" value={seat.machine.id} onChange={pickMachine}
+                      options={project!.seats.map(({ machine: m }) => ({ value: m.id, label: m.label, content: <MachineName machine={m} /> }))} />
+                    <kbd>{keyLabel(choiceKeys(KEYS.machine))}</kbd>
+                  </> : <MachineName className="new-thread__machine" machine={seat.machine} />}
+                  <span className="new-thread__path superego-selectable" title={seat.path}><bdi>{seat.path}</bdi></span>
+                </div>
+              )}
+            </div>
+          )}
+          {!seat && <div className="new-thread__where">
+            <Field name="machine" label="Machine">
+              <Select aria-label="Machine" autoFocus={first === 'machine'} options={machines.map((m) => ({ value: m.id, label: m.label }))} value={machine.id}
+                onChange={(value) => { if (value) pickMachine(value) }} />
+            </Field>
+            <Field name="folder" label="Folder" className="new-thread__folder">
+              <div className="new-thread__row">
+                <FolderField ref={folderField} value={cwd} onChange={setCwd} folders={folders} problem={archivedProblem?.message} autoFocus={first === 'folder'} />
+                {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
+              </div>
+            </Field>
+          </div>}
+
           <div className="new-thread__field" data-field="prompt">
             <span className="new-thread__label" onClick={() => focus('prompt')}>Prompt<kbd>{keyLabel(choiceKeys(KEYS.prompt))}</kbd></span>
             <ComposerBox className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={draft} setText={setDraft} files={files} setFiles={setFiles}
@@ -235,19 +338,6 @@ export function NewThreadDialog({ start: asked, onClose }: { start: NewThreadSta
                   if (event.currentTarget.value.trim() || files.length) void create()
                 }
               }} />
-          </div>
-
-          <div className="new-thread__where">
-            <Field name="machine" label="Machine">
-              <Select aria-label="Machine" autoFocus={first === 'machine'} options={machines.map((m) => ({ value: m.id, label: m.label }))} value={machine.id}
-                onChange={(value) => { if (value) pickMachine(value) }} />
-            </Field>
-            <Field name="folder" label="Folder" className="new-thread__folder">
-              <div className="new-thread__row">
-                <FolderField ref={folderField} value={cwd} onChange={setCwd} folders={folders} problem={archivedProblem?.message} autoFocus={first === 'folder'} />
-                {machine.id === 'local' && !window.superego.web && <Button onClick={() => void browse()}>Browse…</Button>}
-              </div>
-            </Field>
           </div>
 
           <div className="new-thread__how">

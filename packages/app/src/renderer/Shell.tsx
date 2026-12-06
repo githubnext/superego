@@ -258,7 +258,7 @@ export function Shell() {
       <LayoutEditor />
       {inspecting && <InspectLayer where={tab === 'settings' ? undefined : selection ? { machine: selection.machine, thread: selection.thread } : undefined} />}
       {log && <ActionLog router={registry.router.router} onClose={() => setLog(false)} />}
-      {newThread.start && <NewThreadDialog start={newThread.start} onClose={newThread.close} />}
+      {newThread.start && <NewThreadDialog start={newThread.start} projects={model.all} onClose={newThread.close} />}
       {newProject.start && <NewProjectDialog start={newProject.start} onClose={newProject.close} />}
       {editProject.at && <EditProjectDialog at={editProject.at} onClose={editProject.close} />}
     </div>
