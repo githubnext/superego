@@ -20,6 +20,8 @@ afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear(
 
 const now = Date.now()
 const minutes = (n: number) => now - n * 60_000
+/** Midday yesterday (local time), so `old` is always Yesterday whatever time of day the test runs. */
+const yesterday = () => { const d = new Date(now); d.setDate(d.getDate() - 1); d.setHours(12, 0, 0, 0); return d.getTime() }
 const lead: ProfileRef = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
 const ledger: Project = { id: 'ledger', name: 'Ledger', settings: {}, conversations: { 'local-daemon': 'conv' }, conversationProfile: 'lead', createdAt: 1, updatedAt: 1, paths: ['/dev/ledger'], icon: '🧾' }
 const inside = (id: string, title: string, rest: Partial<ThreadInfo> = {}) => testThread({
@@ -31,7 +33,7 @@ const threads = (): ThreadInfo[] => [
   inside('lane', 'Deploy to GitHub Pages', { parent: 'conv', status: { state: 'working' }, activeAt: minutes(5), createdAt: minutes(200) }),
   outside('scratch', 'What is listening on 5173?', '/home/me/dev/scratch', { activeAt: minutes(12), createdAt: minutes(100) }),
   outside('mail', 'Mail', '/home/me', { activeAt: minutes(30), createdAt: minutes(400) }),
-  inside('old', 'Fix the date parsing', { activeAt: now - 26 * 60 * 60_000, createdAt: now - 30 * 60 * 60_000 }),
+  inside('old', 'Fix the date parsing', { activeAt: yesterday(), createdAt: yesterday() - 4 * 60 * 60_000 }),
 ]
 const mount = async (methods: Record<string, (params: any) => unknown> = {}) => {
   const m = fakeMachine({
