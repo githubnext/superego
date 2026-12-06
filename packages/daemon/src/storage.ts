@@ -82,6 +82,14 @@ export const storagePaths = (dataDir: string) => ({
   worktrees: join(dataDir, 'worktrees'),
 })
 
+/** What a call on a path answers, or `none` when the path isn't there. */
+const unlessGone = <T>(none: T) => (error: NodeJS.ErrnoException): T => {
+  if (error.code === 'ENOENT') return none
+  throw error
+}
+/** The entries of a folder, by name; none when it isn't there. */
+const entriesOf = (dir: string) => plainFs.readdir(dir, { withFileTypes: true }).catch(unlessGone([]))
+
 const sum = (tallies: Tally[]): Tally => tallies.reduce((a, b) => ({ bytes: a.bytes + b.bytes, count: a.count + b.count }), { bytes: 0, count: 0 })
 
 /**
@@ -100,7 +108,7 @@ export async function measure(path: string): Promise<{ bytes: number; files: num
     }
     bytes += stats.blocks !== undefined ? stats.blocks * 512 : stats.size
   }
-  const top = await plainFs.lstat(path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error })
+  const top = await plainFs.lstat(path).catch(unlessGone(undefined))
   if (!top) return { bytes, files }
   take(top)
   if (!top.isDirectory()) return { bytes, files: 1 }
@@ -108,13 +116,9 @@ export async function measure(path: string): Promise<{ bytes: number; files: num
   const queue = [path]
   const worker = async () => {
     for (let dir = queue.pop(); dir !== undefined; dir = queue.pop()) {
-      const entries = await plainFs.readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return []
-        throw error
-      })
-      for (const entry of entries) {
+      for (const entry of await entriesOf(dir)) {
         const inner = join(dir, entry.name)
-        const stats = await plainFs.lstat(inner).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error })
+        const stats = await plainFs.lstat(inner).catch(unlessGone(undefined))
         if (!stats) continue
         take(stats)
         if (stats.isDirectory()) queue.push(inner)
@@ -123,19 +127,9 @@ export async function measure(path: string): Promise<{ bytes: number; files: num
     }
   }
   // Each worker takes folders as the others find them, until none are left.
-  let running: Promise<void>[] = []
-  do {
-    running = Array.from({ length: Math.min(16, queue.length) }, worker)
-    await Promise.all(running)
-  } while (queue.length)
+  do { await Promise.all(Array.from({ length: Math.min(16, queue.length) }, worker)) } while (queue.length)
   return { bytes, files }
 }
-
-/** The entries of a folder, by name; none when it isn't there. */
-const entriesOf = (dir: string) => plainFs.readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-  if (error.code === 'ENOENT') return []
-  throw error
-})
 
 /** git in `cwd`: its output, or its own message as the error. */
 function git(cwd: string, args: string[]): Promise<string> {
@@ -147,6 +141,8 @@ function git(cwd: string, args: string[]): Promise<string> {
 const remove = (path: string) => plainFs.rm(path, { recursive: true, force: true })
 
 type Whose = { kind: 'active' } | { kind: 'archived'; at: number; thread: string } | { kind: 'orphaned' }
+const whose = (thread: StoredThread | undefined): Whose =>
+  !thread ? { kind: 'orphaned' } : thread.archived ? { kind: 'archived', at: thread.archivedAt ?? 0, thread: thread.id } : { kind: 'active' }
 
 export function registerStorage(router: Router<DaemonContext>, settings: SettingsRegistry, host: StorageHost) {
   const paths = storagePaths(host.dataDir)
@@ -165,14 +161,12 @@ export function registerStorage(router: Router<DaemonContext>, settings: Setting
     const byId = new Map(threads.map((t) => [t.id, t]))
     const trees = new Map<string, StoredThread>()
     for (const t of threads) if (t.worktree) trees.set(resolve(t.worktree), t)
-    const whose = (thread: StoredThread | undefined): Whose =>
-      !thread ? { kind: 'orphaned' } : thread.archived ? { kind: 'archived', at: thread.archivedAt ?? 0, thread: thread.id } : { kind: 'active' }
-    return { threads, byId, trees, whose }
+    return { threads, byId, trees }
   }
   type Census = Awaited<ReturnType<typeof census>>
 
   /** A folder of threads' folders: each measured, with whose it is. Anything else in it (a stray file) is no thread's. */
-  async function mediaIn(dir: string, { byId, whose }: Census) {
+  async function mediaIn(dir: string, { byId }: Census) {
     const found: { path: string; whose: Whose; bytes: number; files: number }[] = []
     for (const entry of await entriesOf(dir)) {
       const path = join(dir, entry.name)
@@ -291,15 +285,11 @@ export function registerStorage(router: Router<DaemonContext>, settings: Setting
       const byPath = new Map(leftover.map((l) => [l.path, l]))
       const errors: CleanupError[] = []
       const skipped: { path: string; changes: number | null }[] = []
-      let targets: LeftoverWorktree[]
-      if (asked) {
-        targets = []
-        for (const path of asked.map((p) => resolve(p))) {
-          const found = byPath.get(path)
-          if (found) targets.push(found)
-          else errors.push({ path, message: known.trees.has(path) ? 'It belongs to a thread in use.' : "It isn't a leftover worktree here." })
-        }
-      } else targets = leftover
+      const targets = !asked ? leftover : asked.map((p) => resolve(p)).flatMap((path) => {
+        const found = byPath.get(path)
+        if (!found) errors.push({ path, message: known.trees.has(path) ? 'It belongs to a thread in use.' : "It isn't a leftover worktree here." })
+        return found ?? []
+      })
       let removed = 0
       let bytes = 0
       for (const tree of targets) {

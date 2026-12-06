@@ -59,13 +59,9 @@ type ShellState = {
   rejections: Record<string, ProviderRejection[] | undefined>
   selection: Selection | undefined
   select(selection: Selection | undefined): void
-  settingsOpen: boolean
-  /** Whether Settings was opened at a tab of its own asking (a machine's Providers), not as it was left: on a phone it
-   * then opens on that tab, not on its list of them. */
-  settingsAtTab: boolean
+  /** Settings opened or closed; `atTab`: at a page of its own asking (a machine's Providers), not as it was left. */
   openSettings(open?: boolean, atTab?: boolean): void
-  /** The tab Settings shows (see settings/tabs.ts), kept from last time. */
-  settingsTarget: string
+  /** Going to a page of Settings (its target, see settings/tabs.ts). */
   setSettingsTarget(target: string): void
   newThread: NewThreadStart | undefined
   openNewThread(start?: NewThreadStart | false): void
@@ -116,7 +112,11 @@ const Context = createContext<ShellState | undefined>(undefined)
  * drawn again as threads change: the machines, Settings' own state, and the thread selected.
  */
 const MachinesContext = createContext<MachineEntry[] | undefined>(undefined)
-type SettingsState = { open: boolean; atTab: boolean; target: string; setTarget(target: string): void; openSettings(open?: boolean, atTab?: boolean): void; close(): void }
+/**
+ * Settings' own state: whether it's `open`; whether it was opened `atTab`, at a page of its own asking (a machine's
+ * Providers), so a phone opens on that page rather than its list; the page it shows (`target`), kept from last time.
+ */
+type SettingsState = { open: boolean; atTab: boolean; target: string; setTarget(target: string): void; close(): void }
 const SettingsContext = createContext<SettingsState | undefined>(undefined)
 const SelectionContext = createContext<{ selection: Selection | undefined } | undefined>(undefined)
 
@@ -248,7 +248,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [settingsAtTab, setSettingsAtTab] = useState(false)
   const openSettings = useCallback((open = true, atTab = false) => { setSettingsOpen(open); setSettingsAtTab(open && atTab) }, [setSettingsOpen])
   const settingsState = useMemo<SettingsState>(() => ({
-    open: settingsOpen, atTab: settingsAtTab, target: settingsTarget, setTarget: setSettingsTarget, openSettings, close: () => openSettings(false),
+    open: settingsOpen, atTab: settingsAtTab, target: settingsTarget, setTarget: setSettingsTarget, close: () => openSettings(false),
   }), [settingsOpen, settingsAtTab, settingsTarget, setSettingsTarget, openSettings])
   const selectionState = useMemo(() => ({ selection }), [selection])
   const [newThread, setNewThread] = useState<NewThreadStart>()
@@ -358,7 +358,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const exists = (p: Place) => 'settings' in p || ('draft' in p ? machines.some((m) => m.id === p.draft.machine)
     : Boolean(hiddenAll[p.thread.machine]?.some((t) => t.id === p.thread.thread)) || Boolean(threads[p.thread.machine]?.some((t) => t.id === p.thread.thread)))
   const value = useMemo<ShellState>(() => ({
-    machines, threads, rejections, selection, settingsOpen, settingsAtTab, newThread, newProject, editProject, projects, projectLists, heard, pins, sidebarShown: sidebarShown(sidebarMode, tight), archived, hidden, hiddenAll, narrowing,
+    machines, threads, rejections, selection, newThread, newProject, editProject, projects, projectLists, heard, pins, sidebarShown: sidebarShown(sidebarMode, tight), archived, hidden, hiddenAll, narrowing,
     canBack: Boolean(step(history, -1, place, exists)),
     canForward: Boolean(step(history, 1, place, exists)),
     go: (by) => {
@@ -392,7 +392,6 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setHeld({ draft: next })
     },
     openSettings,
-    settingsTarget,
     setSettingsTarget,
     openNewThread: (start = {}) => setNewThread(start === false ? undefined : start),
     openNewProject: (start = {}) => setNewProject(start === false ? undefined : start),
@@ -405,7 +404,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSidebarKept(next.state)
       setSidebarOpenTight(next.openTight)
     },
-  }), [machines, threads, rejections, selection, settingsOpen, settingsAtTab, settingsTarget, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
+  }), [machines, threads, rejections, selection, settingsOpen, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
   return (
     <MachinesContext.Provider value={machines}><SettingsContext.Provider value={settingsState}><SelectionContext.Provider value={selectionState}>
     <Context.Provider value={value}>

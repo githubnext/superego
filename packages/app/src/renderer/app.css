@@ -1297,14 +1297,12 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .settings__cluster { display: flex; flex-direction: column; gap: 6px; }
   .settings--list .settings__group-title { padding: 0 var(--superego-space-4); font-size: calc(13px * var(--superego-text-size)); font-weight: 400; letter-spacing: normal; text-transform: none; color: var(--superego-muted); }
   .settings--list .settings__search-key { display: none; }
-  .settings--list .settings__search-field { padding-right: 28px; }
   .settings--list .settings__nav-icon { width: 20px; height: 20px; }
-  .settings__row--picker .settings__machine { gap: 8px; }
   .settings__row--picker .settings__machine-mark { width: 20px; }
-  .settings--list .settings__search-field { min-height: 36px; border: 0; border-radius: 10px; background: var(--phone-fill); box-shadow: none; font-size: calc(17px * var(--superego-text-size)); padding-left: 30px; }
+  .settings--list .settings__search-field { min-height: 36px; border: 0; border-radius: 10px; background: var(--phone-fill); box-shadow: none; font-size: calc(17px * var(--superego-text-size)); padding-left: 30px; padding-right: 28px; }
   .settings--list .settings__search-icon { left: 10px; }
   .settings--list .settings__groups > .settings__content { padding: 0; }
-  .settings__row--picker .settings__machine { flex: 1; }
+  .settings__row--picker .settings__machine { flex: 1; gap: 8px; }
   .settings__row--picker .superego-select { min-height: 44px; border: 0; background-color: transparent; box-shadow: none; padding-left: 0; font-size: inherit; color: var(--superego-text); }
   .settings--list .settings-card { display: contents; }
   .settings--list .settings__page-head { margin: 8px var(--superego-space-4) 0; }

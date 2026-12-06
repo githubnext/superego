@@ -60,11 +60,9 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
   const editable = machines.filter((m) => m.state === 'connected')
   // The Machine group's machine (or All machines) and page: the target's, or as it was last left for an app page.
   const [keptMachine, setKeptMachine] = useLocalState('settings.machine', machineTarget(enabled.find((m) => m.id === 'local')?.id ?? enabled[0]?.id ?? 'local'))
-  const scopeTarget = 'machine' in at ? target : openTarget(keptMachine, machines)
   useEffect(() => { if ('machine' in at && target !== keptMachine) setKeptMachine(target) }, [target])
-  const scope = readTarget(scopeTarget)
-  const scoped = scope && 'machine' in scope ? scope : { machine: enabled[0]?.id ?? 'local', page: 'models' as MachinePage }
-  const several = enabled.length > 1
+  const left = readTarget(openTarget(keptMachine, machines))
+  const scoped = 'machine' in at ? at : left && 'machine' in left ? left : { machine: enabled[0]?.id ?? 'local', page: 'models' as MachinePage }
   useEffect(() => {
     if (!pane) return
     // Escape that something in it took (a picker closing, a field) stays there.
@@ -137,7 +135,7 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
   const searchField = <SearchField ref={search} query={query} onQuery={setQuery} />
   // The machine picked for the Machine group: picking one opens its page, the one the group was on.
   const picker = enabled.length > 0 && (
-    <MachinePicker machines={enabled} all={several || scoped.machine === ALL} value={scoped.machine}
+    <MachinePicker machines={enabled} all={enabled.length > 1 || scoped.machine === ALL} value={scoped.machine}
       onPick={(id) => setTarget(machineTarget(id, scoped.page))} />
   )
 
@@ -268,7 +266,7 @@ function AppPage({ tab, title }: { tab: SectionInfo['tab']; title: string }) {
       <PageHeader title={title} subtitle="This app" />
       {!snapshot ? <p className="settings__note">Loading…</p>
         // Its heading goes where the page already says it (Appearance on Appearance).
-        : sections!.map((section) => <Section key={section.id} machine={undefined} target={APP} section={section} values={snapshot.values} heading={section.title !== title} stale={false} />)}
+        : sections!.map((section) => <Section key={section.id} machine={undefined} section={section} values={snapshot.values} heading={section.title !== title} />)}
     </>
   )
 }
@@ -290,7 +288,7 @@ function MachinePageView({ machine, page, title }: { machine: MachineEntry; page
         {stale && <p className="settings__note settings__stale" role="status">{machine.label} is {machine.state}: its settings as they were, to change once it’s back.</p>}
         {sections.length === 0 && <p className="settings__note">Nothing here on {machine.label}.</p>}
         {sections.map((section) => (
-          <Section key={section.id} machine={machine} target={machine.id} section={section} values={snapshot!.values} heading={section.title !== title} stale={stale} />
+          <Section key={section.id} machine={machine} section={section} values={snapshot!.values} heading={section.title !== title} />
         ))}
       </>}
     </>
@@ -318,7 +316,7 @@ function AppFound({ words, onGo }: { words: string[]; onGo(target: string): void
   const snapshot = useSettings(APP, true)
   if (!snapshot) return null
   return APP_TABS.map((t) => (
-    <Found key={t.tab} where={t.title} title={t.title} target={appTarget(t.tab)} onGo={onGo} endpoint={APP} machine={undefined} values={snapshot.values}
+    <Found key={t.tab} where={t.title} title={t.title} target={appTarget(t.tab)} onGo={onGo} machine={undefined} values={snapshot.values}
       sections={snapshot.sections.filter((s) => sectionTab(s) === t.tab && shows(s)).flatMap((s) => searchSection(s, words, t.title) ?? [])} />
   ))
 }
@@ -328,22 +326,21 @@ function MachineFound({ machine, words, onGo }: { machine: MachineEntry; words: 
   if (!snapshot) return null
   return MACHINE_PAGES.map((p) => (
     <Found key={p.page} where={<>{p.title} <span className="settings__found-machine">· {machine.label}</span></>} title={p.title} target={machineTarget(machine.id, p.page)}
-      onGo={onGo} endpoint={machine.id} machine={machine} values={snapshot.values}
+      onGo={onGo} machine={machine} values={snapshot.values}
       sections={snapshot.sections.filter((s) => sectionPage(s) === p.page && shows(s)).flatMap((s) => searchSection(s, words, p.title) ?? [])} />
   ))
 }
 
 /** A page's sections found, under the page's name (`where`), which goes there. */
-function Found({ where, title, target, onGo, endpoint, machine, values, sections }: {
-  where: ReactNode; title: string; target: string; onGo(target: string): void; endpoint: string; machine: MachineEntry | undefined; values: SettingsSnapshot['values']; sections: SectionInfo[]
+function Found({ where, title, target, onGo, machine, values, sections }: {
+  where: ReactNode; title: string; target: string; onGo(target: string): void; machine: MachineEntry | undefined; values: SettingsSnapshot['values']; sections: SectionInfo[]
 }) {
   if (!sections.length) return null
   return (
     <div className="settings__found">
       <button type="button" className="settings__found-where" onClick={() => onGo(target)}>{where}<CaretRightIcon size={11} weight="bold" aria-hidden /></button>
       {sections.map((section) => (
-        <Section key={section.id} machine={machine} target={endpoint} section={section} values={values} heading={section.title !== title}
-          stale={Boolean(machine && machine.state !== 'connected')} />
+        <Section key={section.id} machine={machine} section={section} values={values} heading={section.title !== title} />
       ))}
     </div>
   )
@@ -378,14 +375,16 @@ function scroller(el: HTMLElement): HTMLElement | undefined {
   }
 }
 
-type SectionProps = { machine: MachineEntry | undefined; target: string; section: SectionInfo; values: SettingsSnapshot['values']; heading: boolean; stale: boolean }
+type SectionProps = { machine: MachineEntry | undefined; section: SectionInfo; values: SettingsSnapshot['values']; heading: boolean }
 
 /**
- * A section of settings, drawn again only as it changes: its section (kept the same where a new snapshot didn't change
- * it, see client.ts's useSettings), its settings' values, its machine's connection. Greyed and out of reach while
- * `stale` (its machine gone away). Its settings on a card, its own component under them.
+ * A section of settings, its machine's (none: the app's), drawn again only as it changes: its section (kept the same
+ * where a new snapshot didn't change it, see client.ts's useSettings), its settings' values, its machine's connection.
+ * Greyed and out of reach while its machine is away. Its settings on a card, its own component under them.
  */
-const Section = memo(function Section({ machine, target, section, values, heading, stale }: SectionProps) {
+const Section = memo(function Section({ machine, section, values, heading }: SectionProps) {
+  const target = machine?.id ?? APP
+  const stale = machine !== undefined && machine.state !== 'connected'
   const registry = useRegistry()
   const custom = section.ui ? settingsEntry(registry, section.ui, target) : undefined
   const Custom = custom?.component
@@ -405,7 +404,7 @@ const Section = memo(function Section({ machine, target, section, values, headin
       {Custom && <Contained name={section.ui!} scope={custom!.owner.profile}><Custom target={target} section={given} /></Contained>}
     </section>
   )
-}, (a, b) => a.target === b.target && a.section === b.section && a.heading === b.heading && a.stale === b.stale
+}, (a, b) => a.section === b.section && a.heading === b.heading
   && a.machine?.id === b.machine?.id && a.machine?.state === b.machine?.state
   && a.section.settings.every((s) => Object.is(a.values[s.key], b.values[s.key])))
 

@@ -183,7 +183,7 @@ export class SettingsRegistry {
   #closed = false
   #saving = new Set<Promise<void>>()
   #profiles: ProfileOptions = () => []
-  /** Sections' data as last read, by section id, with the settings it read (undefined: unknown, so any). */
+  /** Sections' data as last read, by section id, with the settings it depends on (undefined: unknown, so any). */
   #data = new Map<string, { value: Promise<Json | undefined>; reads: Set<string> | undefined }>()
   /** The settings a section's `data` reads while it runs (see `#readData`). */
   #reading: Set<string> | undefined
@@ -376,18 +376,8 @@ export class SettingsRegistry {
     const saving = this.#store.save(this.#values)
     this.#saving.add(saving)
     try { await saving } finally { this.#saving.delete(saving) }
-    this.#valuesChanged(keys)
-  }
-
-  /**
-   * Values changed (`keys`): the data of the sections that may depend on them is read again (theirs; read by their
-   * `data`; any, by an async `data` that doesn't say what it reads), the rest kept; watchers told.
-   */
-  #valuesChanged(keys: string[]) {
-    for (const [id, data] of this.#data) {
-      const section = this.#sections.get(id)
-      if (!data.reads || !section || keys.some((key) => data.reads!.has(key) || section.settings.some((s) => s.key === key))) this.#data.delete(id)
-    }
+    // The data of the sections that may depend on them is read again, the rest kept.
+    for (const [id, { reads }] of this.#data) if (!reads || keys.some((key) => reads.has(key))) this.#data.delete(id)
     this.#notify()
   }
 
@@ -414,14 +404,15 @@ export class SettingsRegistry {
   }
 
   /**
-   * A section's data: as last read, if `cached` and nothing it depends on changed since; else read now (and kept). The
-   * settings it reads are followed while it runs synchronously; an async one's are its `dataReads`, or unknown.
+   * A section's data: as last read, if `cached` and nothing it depends on changed since; else read now (and kept). It
+   * depends on its own settings, and those it reads: followed while it runs synchronously; an async one's are its
+   * `dataReads`, or unknown.
    */
   #readData(section: SectionSpec, cached: boolean): Promise<Json | undefined> {
     const kept = this.#data.get(section.id)
     if (cached && kept) return kept.value
     if (!section.data) return Promise.resolve(undefined)
-    const reads = new Set<string>(section.dataReads)
+    const reads = new Set<string>([...section.settings.map((s) => s.key), ...section.dataReads ?? []])
     this.#reading = reads
     let given: Json | Promise<Json>
     try { given = section.data() } catch (error) { return Promise.reject(error) } finally { this.#reading = undefined }

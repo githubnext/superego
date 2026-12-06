@@ -28,7 +28,7 @@ function LayoutControl() {
  * as it (or, once applied, as anything: changed since, elsewhere), and goes back to `value` if applying fails, with
  * `fail` told why. A later change takes over from one still under way.
  */
-export function usePending<T extends Json>(value: T, apply: (value: T) => Promise<unknown>, fail: (error: Error) => void) {
+function usePending<T extends Json>(value: T, apply: (value: T) => Promise<unknown>, fail: (error: Error) => void) {
   const [pending, setPending] = useState<{ value: T; given: T; applied: boolean; n: number }>()
   const count = useRef(0)
   const given = useRef(value)
