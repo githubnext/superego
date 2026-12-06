@@ -543,6 +543,50 @@
     ],
     "additionalProperties": false
   },
+  "project.cloneTarget": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "remote": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "project.clone": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "object",
+        "properties": {}
+      },
+      "url": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project",
+      "url"
+    ],
+    "additionalProperties": false
+  },
   "settings.set": {
     "type": "object",
     "properties": {

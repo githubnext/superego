@@ -111,8 +111,11 @@ export function newerMachineSettings(a: ProjectRecord, b: ProjectRecord): boolea
   return Object.entries(a.machineSettings ?? {}).some(([machine, own]) => own.updatedAt > (b.machineSettings?.[machine]?.updatedAt ?? -1))
 }
 
+/** A repository's `origin` as git has it, if it has one. */
+const originOf = (root: string) => git(root, ['remote', 'get-url', 'origin']).then((url) => url || undefined, () => undefined)
+
 /** A repository's `origin`, as projects keep it. */
-const remoteOf = (root: string) => git(root, ['remote', 'get-url', 'origin']).then(normalizeRemote, () => undefined)
+const remoteOf = async (root: string) => { const url = await originOf(root); return url ? normalizeRemote(url) : undefined }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -598,9 +601,10 @@ export class Projects {
   async folder(path: string): Promise<ProjectFolder> {
     this.ok()
     const root = await this.#rootOf(path)
-    const remote = await remoteOf(root)
+    const originUrl = await originOf(root)
+    const remote = originUrl ? normalizeRemote(originUrl) : undefined
     const owner = this.#records.find((r) => r.paths.includes(root))
-    return { root, ...(remote ? { remote } : {}), ...(owner ? { project: owner.id } : {}) }
+    return { root, ...(remote ? { remote } : {}), ...(originUrl ? { originUrl } : {}), ...(owner ? { project: owner.id } : {}) }
   }
 
   /** Add a path on this machine to a project (a folder: its repository's main checkout, for one in a repository). */
@@ -864,7 +868,7 @@ export class Projects {
 }
 
 /** Why another machine's word for a project won't do, if it won't. */
-function recordProblem(r: ProjectRecord): string | undefined {
+export function recordProblem(r: ProjectRecord): string | undefined {
   if (!isObject(r) || typeof r.id !== 'string' || !ID.test(r.id)) return 'its id must be letters, digits, - and _ (3 to 64)'
   if (!isObject(r.settings)) return 'its settings must be an object'
   if (typeof r.createdAt !== 'number' || typeof r.updatedAt !== 'number') return 'it needs createdAt and updatedAt'

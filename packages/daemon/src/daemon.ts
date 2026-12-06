@@ -11,7 +11,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { createRegistry, Harness, type Storage } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite'
-import { AUTH_REJECTED, Lifetime, ONBOARDED, createRouter, threadEnv, type AppConfig, type Json, type MachineInfo, type RpcPeer } from '@superego/protocol'
+import { AUTH_REJECTED, Lifetime, MACHINE_PROJECTS_DIR, ONBOARDED, createRouter, threadEnv, type AppConfig, type Json, type MachineInfo, type RpcPeer } from '@superego/protocol'
 import { SettingsRegistry, type SettingsStore } from '@superego/settings'
 import { FileSettingsStore } from '@superego/settings/file'
 import { moveRenamed } from './renamed.ts'
@@ -133,6 +133,9 @@ export type Daemon = {
 /** The setting naming this machine, as it calls itself to the others (Settings → This machine → Name). */
 export const MACHINE_NAME = 'machine.name'
 
+/** The setting of where projects cloned onto this machine go (Settings → This machine → Projects folder; see protocol's projects.ts). */
+export { MACHINE_PROJECTS_DIR }
+
 /**
  * This machine's identity, created once and kept in the data dir: two daemons starting at once agree on whichever
  * wrote it first (see writeOnce).
@@ -175,6 +178,9 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     settings: [{
       key: MACHINE_NAME, title: 'Name', default: '', type: { type: 'string', placeholder: shortHost },
       description: "What this machine calls itself to the others: what a lead here tells its lanes on another machine, say. Empty: its hostname.",
+    }, {
+      key: MACHINE_PROJECTS_DIR, title: 'Projects folder', default: '', type: { type: 'string', placeholder: '~/dev' },
+      description: "Where projects cloned onto this machine go. Empty: the folder most of its projects are in, else your home folder.",
     }],
   })
   const host: Host = {

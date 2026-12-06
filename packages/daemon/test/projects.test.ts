@@ -1,13 +1,16 @@
 // Projects (projects.ts): made explicitly, or a repository with a committed .superego/project.json; the user's own
 // record over that file; a thread's project by its root; the actions, the live value, and the daemon SDK.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, NOTE_ENTRY, normalizeRemote, obj, projectIconKind, PROJECT_SETTINGS, PROJECTS, PROTOCOL_VERSION, str, type ExtensionsReport, type Project, type ProjectSettingInfo, type RpcPeer, type ThreadInfo } from '@superego/protocol'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { defineApp, MACHINE_PROJECTS_DIR, NOTE_ENTRY, normalizeRemote, obj, projectIconKind, PROJECT_SETTINGS, PROJECTS, PROTOCOL_VERSION, str, type ExtensionsReport, type Project, type ProjectClone, type ProjectSettingInfo, type RpcPeer, type SettingsSnapshot, type ThreadInfo } from '@superego/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonExtension } from '../src/index.ts'
+import { cloneFolderName, inferProjectsDir } from '../src/project-clone.ts'
 import { until } from './until.ts'
 
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
@@ -283,9 +286,9 @@ it("keeps each machine's own settings apart from the shared ones, and says what 
   expect(settings.value.filter((s) => s.extension !== 'core')).toMatchObject([{ key: 'runsOn', machine: true }])
 
   // A folder before it's a project: its root and remote; after, the project it's in.
-  expect(await run(peer, 'project.folder', { path: join(repo, 'src') })).toEqual({ root: repo, remote: 'github.com/acme/acme' })
+  expect(await run(peer, 'project.folder', { path: join(repo, 'src') })).toEqual({ root: repo, remote: 'github.com/acme/acme', originUrl: 'git@github.com:acme/acme.git' })
   const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme', apart: ['elsewhere'] })
-  expect(await run(peer, 'project.folder', { path: repo })).toEqual({ root: repo, remote: 'github.com/acme/acme', project: made.id })
+  expect(await run(peer, 'project.folder', { path: repo })).toEqual({ root: repo, remote: 'github.com/acme/acme', originUrl: 'git@github.com:acme/acme.git', project: made.id })
   // Made apart from another project of the repository: never joined to it by its remote.
   expect((await run<{ id: string; apart?: string[] }[]>(peer, 'project.records')).find((r) => r.id === made.id)?.apart).toEqual(['elsewhere'])
 
@@ -565,4 +568,132 @@ it("moves the lead threads an older daemon kept (every machine's leadThread) to 
   console.log = log
   expect(logged.filter((l) => l.includes('lead threads'))).toEqual([])
   await close()
+})
+
+describe('cloning a project onto this machine', () => {
+  /** A repository with a commit, pushed to a bare one (`dir/origin/acme.git`): what a clone is made from. */
+  const bare = () => {
+    const origin = join(dir, 'origin', 'acme.git')
+    mkdirSync(dirname(origin), { recursive: true })
+    execFileSync('git', ['init', '-q', '--bare', origin])
+    writeFileSync(join(repo, 'README.md'), 'acme\n')
+    git(repo, 'add', '.')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'first')
+    git(repo, 'remote', 'add', 'origin', origin)
+    git(repo, 'push', '-q', 'origin', 'HEAD:main')
+    execFileSync('git', ['--git-dir', origin, 'symbolic-ref', 'HEAD', 'refs/heads/main'])
+    return origin
+  }
+  const record = (extra: Record<string, unknown> = {}) => ({ id: 'acme-proj', name: 'Acme', icon: '🚀', settings: { anything: 1 }, createdAt: 1, updatedAt: 5, ...extra })
+
+  it('is a setting of this machine, the folder clones go in', async () => {
+    const { peer, close } = await open()
+    const { value } = await peer.call<{ value: SettingsSnapshot }>('settings.watch', {})
+    const section = value.sections.find((s) => s.id === 'machine')!
+    expect(section.settings.map((s) => s.key)).toEqual(['machine.name', MACHINE_PROJECTS_DIR])
+    expect(value.values[MACHINE_PROJECTS_DIR]).toBe('')
+    expect(await peer.call<{ features: string[] }>('hello', { client: 'test', version: PROTOCOL_VERSION })).toMatchObject({ features: expect.arrayContaining(['project-clone']) })
+
+    // Unset, no projects: home.
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme Inc', url: 'git@github.com:acme/widgets.git' }))
+      .toEqual({ path: join(homedir(), 'widgets'), dir: homedir(), configured: false })
+    // Unset: the folder most projects are in.
+    for (const name of ['a', 'b']) {
+      mkdirSync(join(dir, 'code', name), { recursive: true })
+      await run(peer, 'project.create', { path: join(dir, 'code', name) })
+    }
+    await run(peer, 'project.create', { path: repo })
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme Inc' })).toEqual({ path: join(dir, 'code', 'acme-inc'), dir: join(dir, 'code'), configured: false })
+    // Set: that, `~` expanded.
+    await peer.call('settings.set', { key: MACHINE_PROJECTS_DIR, value: '~/dev' })
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme', url: 'https://github.com/acme/acme.git/' }))
+      .toEqual({ path: join(homedir(), 'dev', 'acme'), dir: join(homedir(), 'dev'), configured: true })
+    await peer.call('settings.set', { key: MACHINE_PROJECTS_DIR, value: dir })
+    // A path given: that one.
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme', path: join(dir, 'elsewhere', 'x') })).toEqual({ path: join(dir, 'elsewhere', 'x'), dir: join(dir, 'elsewhere'), configured: true })
+    // A checkout of it there: the same repository, by its remote or its URL; anything else, a conflict; an empty folder is free.
+    git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git')
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme', remote: 'github.com/acme/acme' })).toMatchObject({ path: repo, existing: 'same-repo' })
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme', url: 'git@github.com:acme/acme.git' })).toMatchObject({ path: repo, existing: 'same-repo' })
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme', remote: 'github.com/acme/other' })).toMatchObject({ path: repo, existing: 'conflict' })
+    expect(await run(peer, 'project.cloneTarget', { name: 'Acme', remote: 'github.com/acme/acme', id: 'not-it' })).toMatchObject({ existing: 'conflict' })
+    expect(await run(peer, 'project.cloneTarget', { name: 'Code', remote: 'github.com/acme/acme' })).toMatchObject({ path: join(dir, 'code'), existing: 'conflict' })
+    mkdirSync(join(dir, 'empty'))
+    expect(await run(peer, 'project.cloneTarget', { name: 'Empty' })).toEqual({ path: join(dir, 'empty'), dir, configured: true })
+    await close()
+  })
+
+  it("tells a folder's origin as git has it", async () => {
+    const { peer, close } = await open()
+    expect(await run(peer, 'project.folder', { path: repo })).toEqual({ root: repo })
+    git(repo, 'remote', 'add', 'origin', 'ssh://git@github.com:2222/acme/acme.git')
+    expect(await run(peer, 'project.folder', { path: repo })).toEqual({ root: repo, remote: 'github.com/acme/acme', originUrl: 'ssh://git@github.com:2222/acme/acme.git' })
+    await close()
+  })
+
+  it("clones a project into this machine's projects folder, as that project", async () => {
+    const origin = bare()
+    const { peer, close } = await open()
+    mkdirSync(join(dir, 'dev'))
+    await peer.call('settings.set', { key: MACHINE_PROJECTS_DIR, value: join(dir, 'dev') })
+    const cloned = await run<ProjectClone>(peer, 'project.clone', { project: record({ remote: 'github.com/acme/acme' }), url: origin })
+    const dest = join(dir, 'dev', 'acme')
+    expect(cloned).toEqual({ path: dest, attached: false, project: expect.objectContaining({ id: 'acme-proj', name: 'Acme', icon: '🚀', remote: 'github.com/acme/acme', settings: { anything: 1 }, paths: [dest] }) })
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toBe('acme\n')
+    expect(git(dest, 'remote', 'get-url', 'origin').toString().trim()).toBe(origin)
+    expect((await run<Project[]>(peer, 'project.list')).map((p) => [p.id, p.paths])).toEqual([['acme-proj', [dest]]])
+    expect((await projectOf(peer, dest)).id).toBe('acme-proj')
+
+    // Again: the checkout there is taken as it is.
+    expect(await run<ProjectClone>(peer, 'project.clone', { project: record(), url: origin })).toMatchObject({ path: dest, attached: true, project: { id: 'acme-proj', paths: [dest] } })
+    await close()
+  })
+
+  it('takes a checkout of it at the folder given as it is, by its remote', async () => {
+    git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/acme.git')
+    writeFileSync(join(repo, 'mine.txt'), 'untouched')
+    const { peer, close } = await open()
+    const attached = await run<ProjectClone>(peer, 'project.clone', { project: record({ remote: 'github.com/acme/acme' }), url: 'https://nowhere.invalid/acme.git', path: repo })
+    expect(attached).toMatchObject({ path: repo, attached: true, project: { id: 'acme-proj', name: 'Acme', paths: [repo] } })
+    expect(readFileSync(join(repo, 'mine.txt'), 'utf8')).toBe('untouched')
+    await close()
+  })
+
+  it("refuses a folder that's something else, and says why git couldn't clone", async () => {
+    const { peer, close } = await open()
+    git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/other.git')
+    writeFileSync(join(repo, 'mine.txt'), 'untouched')
+    await expect(run(peer, 'project.clone', { project: record({ remote: 'github.com/acme/acme' }), url: 'git@github.com:acme/acme.git', path: repo }))
+      .rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining("already exists and isn't a checkout of Acme") })
+    writeFileSync(join(dir, 'file'), 'x')
+    await expect(run(peer, 'project.clone', { project: record(), url: 'git@github.com:acme/acme.git', path: join(dir, 'file') })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(run(peer, 'project.clone', { project: { id: 'x' }, url: 'u', path: join(dir, 'y') })).rejects.toMatchObject({ kind: 'invalid' })
+
+    // A clone that fails: git's own word, nothing left behind, never waiting on a prompt.
+    const dest = join(dir, 'missing')
+    const failed = run(peer, 'project.clone', { project: record(), url: join(dir, 'no-such.git'), path: dest })
+    await expect(failed).rejects.toMatchObject({ kind: 'failed', message: expect.stringMatching(/^Couldn't clone .*no-such\.git into .*missing: .*does not exist/) })
+    expect(String(await failed.catch((e: Error) => e.message)).includes('Cloning into')).toBe(false)
+    expect(existsSync(dest)).toBe(false)
+    // One that would ask for credentials fails instead.
+    const server = createServer((_req, res) => { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }); res.end() })
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/acme.git`
+    await expect(run(peer, 'project.clone', { project: record(), url, path: dest })).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('terminal prompts disabled') })
+    server.close()
+    expect(existsSync(dest)).toBe(false)
+    expect(await run(peer, 'project.list')).toEqual([])
+    await close()
+  })
+})
+
+it('works out where projects are kept, and what a clone is called', () => {
+  expect(inferProjectsDir([], '/home/u')).toBeUndefined()
+  expect(inferProjectsDir(['/home/u/dev/a', '/home/u/dev/b', '/home/u/work/c', '/home/u'], '/home/u')).toBe('/home/u/dev')
+  expect(inferProjectsDir(['/home/u/work/c', '/home/u/dev/a'], '/home/u')).toBe('/home/u/work')
+  expect(cloneFolderName('git@github.com:acme/widgets.git', 'X')).toBe('widgets')
+  expect(cloneFolderName('https://github.com/acme/widgets/', 'X')).toBe('widgets')
+  expect(cloneFolderName('git@host:widgets.git', 'X')).toBe('widgets')
+  expect(cloneFolderName(undefined, 'Acme Inc!')).toBe('acme-inc')
+  expect(cloneFolderName('..', '')).toBe('project')
 })

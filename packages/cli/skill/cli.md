@@ -75,6 +75,7 @@ superego actions log                            # the latest runs, from anywhere
 | `project.folder` `path` | what a folder would be as a project: its root, its remote, and the project it's in already (none there: `not_found` if `create` would make it) |
 | `project.addPath` `id path`, `project.removePath` `id path`, `project.remove` `id` | its paths on this machine; remove it (its threads stay, outside any project) |
 | `project.records`, `project.join` `project path?`, `project.unjoin` `id` | projects as machines share them; take one in (with `path`: at that folder; else by its remote); undo a join by remote |
+| `project.cloneTarget` `name url? remote? id? path?`, `project.clone` `project url path?` | where a clone of another machine's project would go here (`path`; in `dir`, the `machine.projectsDir` setting when `configured`, else where most projects are, else home; `existing`: `same-repo` or `conflict`); clone it there (`url`: its `originUrl`) and join it, or take a checkout there as it is (`attached`) |
 | `superego-agent.ask` `prompt?` | ask Superego's own agent (one hidden thread per machine) |
 | `superego-agent.clear` | empty the Superego agent's thread |
 

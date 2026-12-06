@@ -99,9 +99,30 @@ export type ProjectSettingInfo = { key: string; title: string; description?: str
 /**
  * What a folder on a machine would be as a project (`project.folder`): its root (its repository's main checkout, else
  * itself), its repository's `origin` (normalized, as `Project.remote`), and the project it's in already there, if any.
- * New project offers to add it to another machine's project with that remote rather than make a second.
+ * New project offers to add it to another machine's project with that remote rather than make a second. `originUrl`:
+ * that `origin` as git has it (`git@github.com:acme/acme.git`), to clone it from elsewhere (`project.clone`'s `url`).
  */
-export type ProjectFolder = { root: string; remote?: string; project?: string }
+export type ProjectFolder = { root: string; remote?: string; originUrl?: string; project?: string }
+
+/**
+ * The machine setting of the folder projects cloned there land in (`project.clone` without a `path`): a full path, or
+ * one from `~`. Empty: the folder most of its projects are in, else its home folder.
+ */
+export const MACHINE_PROJECTS_DIR = 'machine.projectsDir'
+
+/**
+ * Where a project would be cloned on a machine (`project.cloneTarget`): `path`, the folder it would be (full, `~`
+ * expanded), in `dir`. `configured`: `dir` is the machine's `machine.projectsDir`, not worked out from its projects or
+ * home. `existing`: something is there already: `same-repo`, a checkout of it (`project.clone` takes it as it is),
+ * else `conflict` (it refuses). Unset: nothing there, or an empty folder, which it clones into.
+ */
+export type ProjectCloneTarget = { path: string; dir: string; configured: boolean; existing?: 'same-repo' | 'conflict' }
+
+/**
+ * What `project.clone` did: the project here after, the folder it's at, and whether that was a checkout of it already
+ * (`attached`), taken as it was, rather than cloned.
+ */
+export type ProjectClone = { project: Project; path: string; attached: boolean }
 
 /** The core's live value of a machine's projects (`Project[]`), as they change. */
 export const PROJECTS = 'projects'

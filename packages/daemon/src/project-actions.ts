@@ -1,8 +1,9 @@
 // The core's project actions (`project.*`) and live values (PROJECTS, PROJECT_SETTINGS): this machine's projects
 // (projects.ts), as windows, the command line and outside agents use them.
-import { arr, bool, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectRecord } from '@superego/protocol'
+import { arr, bool, MACHINE_PROJECTS_DIR, nullable, obj, opt, PROJECT_SETTINGS, PROJECTS, RpcError, str, type Json, type Project, type ProjectFolder, type ProjectIconImage, type ProjectClone, type ProjectCloneTarget, type ProjectRecord } from '@superego/protocol'
 import { defineAction } from './extension.ts'
 import type { Host } from './host.ts'
+import { cloneProject, cloneTarget } from './project-clone.ts'
 import { checkFolder, makeFolder } from './project-folder.ts'
 
 export function registerProjects(host: Host) {
@@ -48,7 +49,7 @@ export function registerProjects(host: Host) {
   }))
   router.register(defineAction({
     id: 'project.folder', title: 'What a folder would be as a project', expose: ['ui', 'cli'],
-    description: "A folder on this machine (`path`) as a project would take it: its root (its repository's main checkout, else the folder), its repository's remote (normalized), and the project it's in already here, if any. No folder there: `not_found` when project.create's `create` would make it, else `invalid` saying why.",
+    description: "A folder on this machine (`path`) as a project would take it: its root (its repository's main checkout, else the folder), its repository's remote (normalized) and `originUrl` (its origin as git has it, to clone it from), and the project it's in already here, if any. No folder there: `not_found` when project.create's `create` would make it, else `invalid` saying why.",
     params: obj({ path: str() }),
     async run({ path }): Promise<ProjectFolder> {
       const folder = folderOf(path)
@@ -99,6 +100,21 @@ export function registerProjects(host: Host) {
     description: "Take in a project of another machine's (`project`, as its project.records gives it): kept in step with this machine's of the same id (the newer kept); with `path`, a folder here added to it (made here if need be); else joined by its remote, by a project or folders here with exactly that remote. The project here after, or null.",
     params: obj({ project: obj({}, { open: true }), path: opt(str()) }),
     run: async ({ project, path }) => (await projects.join(project as unknown as ProjectRecord, path ? folderOf(path) : undefined)) ?? null,
+  }))
+  const projectsDir = () => host.settings.get<string>(MACHINE_PROJECTS_DIR) ?? ''
+  router.register(defineAction({
+    id: 'project.cloneTarget', title: 'Where a project would be cloned', expose: ['ui', 'cli'],
+    description: "Where project.clone would put a project named `name` (cloned from `url`, its remote `remote`; `id`: its id) on this machine: `{ path, dir, configured, existing? }`. `path`: the folder, full; given, `~` expanded; else in `dir`, the machine.projectsDir setting (`configured`), else the folder most projects here are in, else home, named as git clone would. `existing`: something's there: `same-repo`, a checkout of it (project.clone takes it as it is), else `conflict`.",
+    params: obj({ name: str(), url: opt(str()), remote: opt(str()), id: opt(str()), path: opt(str()) }),
+    run: ({ name, url, remote, id, path }): Promise<ProjectCloneTarget> => cloneTarget(projects, projectsDir(), {
+      name, ...(url ? { url } : {}), ...(remote ? { remote } : {}), ...(id ? { id } : {}), ...(path ? { path } : {}),
+    }),
+  }))
+  router.register(defineAction({
+    id: 'project.clone', title: "Clone another machine's project here", expose: ['ui', 'cli'],
+    description: "Clone another machine's project here: `url` (its origin, as project.folder's `originUrl` says) into `path` (else where project.cloneTarget says), joined to `project` (as project.records gives it: its id, name, icon and settings). A checkout of it there already is joined as it is (`attached`); anything else there is refused. git never asks for credentials: a clone that needs them fails. `{ project, path, attached }`.",
+    params: obj({ project: obj({}, { open: true }), url: str(), path: opt(str()) }),
+    run: ({ project, url, path }): Promise<ProjectClone> => cloneProject(projects, projectsDir(), { project: project as unknown as ProjectRecord, url, ...(path ? { path } : {}) }),
   }))
   router.register(defineAction({
     id: 'project.unjoin', title: "Undo joining a project by its remote", expose: ['ui', 'cli'],
