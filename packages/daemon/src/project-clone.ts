@@ -59,20 +59,18 @@ type Of = { id?: string; remote?: string; url?: string }
 
 /**
  * What's at `path` for a clone of `of` there: nothing (or an empty folder), which it clones into; a checkout of it
- * already, its root (in no other project); or something else, said why.
+ * already, its root (in no other project); or something else (`conflict`).
  */
-async function found(projects: Projects, path: string, of: Of): Promise<{ is: 'free' } | { is: 'same-repo' } | { is: 'conflict'; why: string }> {
+async function found(projects: Projects, path: string, of: Of): Promise<'free' | 'same-repo' | 'conflict'> {
   const what = await stat(path).then((s) => s.isDirectory() ? 'folder' : 'file', (e: NodeJS.ErrnoException) => e.code === 'ENOENT' ? 'none' : 'unreadable')
-  if (what === 'none') return { is: 'free' }
-  if (what === 'file') return { is: 'conflict', why: `${shortPath(path)} is a file` }
-  if (what === 'unreadable') return { is: 'conflict', why: `${shortPath(path)} can't be read` }
-  if (!(await readdir(path)).length) return { is: 'free' }
+  if (what === 'none') return 'free'
+  if (what !== 'folder') return 'conflict'
+  if (!(await readdir(path)).length) return 'free'
   const folder = await projects.folder(path)
   const root = await realpath(path)
   const same = folder.root === root && ((of.remote && folder.remote === of.remote) || (of.url && folder.originUrl === of.url.trim()))
-  if (!same) return { is: 'conflict', why: `${shortPath(path)} is there already, and isn't a checkout of it` }
-  if (folder.project && of.id && folder.project !== of.id) return { is: 'conflict', why: `${shortPath(path)} is another project's already` }
-  return { is: 'same-repo' }
+  if (!same || (folder.project && of.id && folder.project !== of.id)) return 'conflict'
+  return 'same-repo'
 }
 
 /** Where a clone of a project would go here (`project.cloneTarget`), and what's there already. */
@@ -81,7 +79,7 @@ export async function cloneTarget(projects: Projects, setting: string, { name, p
   const { dir, configured } = projectsDir(setting, projects.list().flatMap((p) => p.paths))
   const dest = path?.trim() ? expand(path) : join(dir, cloneFolderName(of.url, name))
   const there = await found(projects, dest, of)
-  return { path: dest, dir: path?.trim() ? dirname(dest) : dir, configured, ...(there.is === 'free' ? {} : { existing: there.is }) }
+  return { path: dest, dir: path?.trim() ? dirname(dest) : dir, configured, ...(there === 'free' ? {} : { existing: there }) }
 }
 
 /** What git said when a clone failed, without its progress: its `fatal:` and `error:` lines, else all it said. */

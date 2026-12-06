@@ -96,9 +96,10 @@ export function CloneProjectDialog({ projectId, sourceMachine, targetMachine, on
         ...(source.record.remote ? { remote: source.record.remote } : {}), ...(asked ? { path: asked } : {}),
       }, { machine: targetMachine, source: 'clone project' }).then((said) => {
         if (!live) return
+        const next = said as ProjectCloneTarget
         setProblem(undefined)
-        setTarget({ ...said as ProjectCloneTarget, asked })
-        if (asked === undefined) setPath((said as ProjectCloneTarget).path)
+        setTarget({ ...next, asked })
+        if (asked === undefined) setPath(next.path)
       }, (e: Error) => {
         if (!live) return
         console.error(`Asking ${targetMachine} where ${name} would be cloned`, e)
