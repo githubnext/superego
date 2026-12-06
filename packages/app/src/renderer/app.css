@@ -529,14 +529,13 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .composer__stop-mark { width: 8px; height: 8px; border-radius: 2px; background: var(--superego-status-error); }
 /* Sent while the agent works, not yet in: a slim row each over the box, saying when it goes in, taken back with ×. */
 .dock__queued { display: flex; flex-direction: column; gap: 4px; margin: 0 6px 8px; }
-.queued-row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 4px 0 10px; border-radius: var(--superego-radius); box-shadow: inset 0 0 0 1px var(--superego-line); background: var(--superego-bg); font-size: var(--superego-text-sm); color: var(--superego-muted); }
+.queued-row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 4px 0 10px; border-radius: var(--superego-radius); box-shadow: inset 0 0 0 1px var(--superego-line); background: var(--superego-bg); font-size: var(--superego-text-sm); color: var(--superego-muted); outline: none; }
 .queued-row > svg { flex: none; color: var(--superego-faint); }
 .queued-row__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queued-row__when { flex: none; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 .queued-row__action { width: 18px; height: 18px; min-height: 18px; padding: 0; border-radius: 4px; box-shadow: none; background: none; color: var(--superego-faint); }
 .queued-row__action:hover { color: var(--superego-text); background: var(--superego-hover); }
 .queued-row__now + .queued-row__remove { margin-left: -6px; }
-.queued-row { outline: none; }
 .queued-row[data-reached]:focus { box-shadow: var(--superego-region-ring); color: var(--superego-text); }
 .queued-row__keys { -webkit-user-select: none; user-select: none; }
 .queued-row:not([data-reached]:focus) > .queued-row__keys, .queued-row[data-reached]:focus > .queued-row__when:not(.queued-row__keys) { display: none; }

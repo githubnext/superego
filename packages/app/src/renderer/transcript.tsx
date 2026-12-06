@@ -2,7 +2,7 @@
 // into runs and tasks, each tool call drawn as its tool's row describes it or as an extension draws it.
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type ThreadInfo } from '@superego/protocol'
+import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type Result, type ThreadInfo } from '@superego/protocol'
 import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
@@ -24,7 +24,7 @@ import { RevealCall } from './reveal.ts'
 import { has } from './client.ts'
 import { copyText } from './copy-text.ts'
 import { writeInComposer } from './composer-items.ts'
-import { composerOf, isReached, NAV, reach, stepFrom, unreach } from './message-nav.ts'
+import { composerOf, isReached, navStop, reach, stopKey } from './message-nav.ts'
 
 /** A message in the conversation, as the model sees it. */
 export type Message = { role: string; content: string | Block[]; toolCallId?: string; isError?: boolean; details?: unknown; timestamp?: number }
@@ -287,7 +287,7 @@ function YourMessage({ className, entry, text, children }: { className: string; 
     }
   }
   const fork = (edit: boolean) => run(edit ? 'Fork & edit' : 'Fork', async () => {
-    const { thread: fresh } = await registry.router.dispatch('thread.fork', { thread: thread.id, ...edit ? { before: entry } : { at: entry } }, { machine: machine.id, source: 'transcript' }) as { thread: string }
+    const { thread: fresh } = await registry.router.dispatch('thread.fork', { thread: thread.id, ...edit ? { before: entry } : { at: entry } }, { machine: machine.id, source: 'transcript' }) as Result<'thread.fork'>
     // Its words wait in the new thread's draft, taken as its composer shows.
     if (edit && words) writeInComposer({ machine: machine.id, thread: fresh }, words)
     await select(fresh)
@@ -307,22 +307,17 @@ function YourMessage({ className, entry, text, children }: { className: string; 
     setTimeout(() => setSaid(undefined), 1200)
   })
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const bubble = event.currentTarget
-    if (event.target !== bubble) return
-    if (stepFrom(event, bubble)) { event.preventDefault(); return }
-    if (!isReached(bubble) || event.metaKey || event.ctrlKey || event.altKey) return
-    const key = event.key.toLowerCase()
+    const key = stopKey(event)
     const take = (act: () => unknown) => { event.preventDefault(); void act() }
     if (key === 'e' && forkable) take(() => fork(true))
     else if (key === 'f' && forkable) take(() => fork(false))
-    else if ((key === 'r' || event.key === 'Enter') && reusable) take(reuse)
+    else if ((key === 'r' || key === 'enter') && reusable) take(reuse)
     else if (key === 'c') take(copy)
   }
   const keys = [forkable && 'e Fork & edit', forkable && 'f Fork', reusable && 'r Reuse', 'c Copy', 'esc'].filter(Boolean).join(' · ')
   return (
     // Its keys (or what was just done) in a pill under it while it's reached (app.css): drawn, not part of its words.
-    <div ref={bubble} className={`${className} ${said ? 'is-said' : ''}`} tabIndex={-1} {...{ [NAV]: '' }} data-keys={said ?? keys}
-      onMouseDown={(e) => unreach(e.currentTarget)} onBlur={(e) => unreach(e.currentTarget)} onKeyDown={onKeyDown}>
+    <div ref={bubble} className={`${className} ${said ? 'is-said' : ''}`} {...navStop} data-keys={said ?? keys} onKeyDown={onKeyDown}>
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="msg__menu">

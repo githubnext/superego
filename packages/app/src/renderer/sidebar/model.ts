@@ -309,10 +309,10 @@ export const inactive = (row: ProjectRow) => row.idle && !row.pinned
 
 /**
  * The rows the sidebar shows: with Inactive folded, the inactive left out but the one open (`keep`, by id: its empty
- * conversation shown), as a folded project keeps the thread shown in sight. Focused on a project, it shows anyway.
+ * conversation shown), as a folded project keeps the thread shown in sight.
  */
-export function shownRows(rows: readonly ProjectRow[], folded: Folded, keep?: string): ProjectRow[] {
-  if (!folded.has(INACTIVE)) return [...rows]
+export function shownRows(rows: ProjectRow[], folded: Folded, keep?: string): ProjectRow[] {
+  if (!folded.has(INACTIVE)) return rows
   return rows.filter((row) => !inactive(row) || row.open || row.id === keep)
 }
 

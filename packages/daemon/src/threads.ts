@@ -50,6 +50,8 @@ export const noticeForAgent = (from: string, text: string) => {
 }
 
 const originOf = ({ by, from, exposure }: MessageOrigin): MessageOrigin => ({ ...(by ? { by } : {}), ...(from ? { from } : {}), ...(exposure ? { exposure } : {}) })
+/** Whose a message waiting its turn is (its entry's origin); none for what isn't a message. */
+const queuedOrigin = (item: InboxItem) => item.entry?.kind === MESSAGE_ENTRY ? originOf((item.entry.data ?? {}) as MessageOrigin) : undefined
 
 /**
  * How the message tool call `callId` answers came, by a thread's transcript, newest entry first: the input before the
@@ -752,14 +754,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const old = info(id, m)
     const transcript = transcriptOf((await m.conversation.context(context)).messages)
     const written = await writeHandoff(id, transcript)
-    const profile = await profileFor(id)
-    const fresh = await startThread({
-      cwd: m.meta.cwd, title: `${old.title.replace(/ \(continued\)$/, '')} (continued)`, noProfile: true,
-      ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}), ...(m.meta.parent ? { parent: m.meta.parent } : {}),
-      ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
-      // Where the old one worked: not a worktree of its own.
-      options: { worktrees: false },
-    }, { ...(profile ? { profile } : {}) })
+    const fresh = await startFrom(id, m, 'continued')
     const ext = clone(m.meta.ext)
     await updateMeta(fresh.id, (meta) => {
       meta.continues = id
@@ -782,7 +777,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * extensions' state (its worktree, which the fork works in without owning). Archived or working, it can be forked:
    * what's committed is.
    */
-  async function fork(id: string, { before, at }: { before?: number; at?: number }) {
+  async function fork(id: string, { before, at }: { before?: number | undefined; at?: number | undefined }) {
     const m = await get(id)
     if (m.meta.agent) throw new RpcError('invalid', `${extensions.kindTitle(m.meta.agent)} threads can't be forked`)
     if (m.meta.hidden) throw new RpcError('invalid', 'An extension\'s own thread can\'t be forked')
@@ -793,17 +788,26 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     // Before the first entry of its transcript (since it was last cleared), nothing is kept: an empty thread.
     const from = at !== undefined ? shown : (await m.conversation.entries({ order: 'descending', maxEntryId: (entry - 1) as EntryId }, 1, undefined, context)).items[0]
     const kept = from && Number(from.id) >= (m.meta.cleared ?? 0) ? from.id : undefined
-    const source = info(id, m)
+    const fresh = await startFrom(id, m, 'fork', { ...(m.meta.without?.length ? { without: m.meta.without } : {}) }, {
+      note: `Forked from ${linkTo(info(id, m))}.`,
+      ...(kept !== undefined ? { fork: { conversation: m.conversation, at: kept, cleared: m.meta.cleared, lean: m.meta.lean } } : {}),
+    })
+    return { thread: fresh.id }
+  }
+  /**
+   * A thread made from thread `id` (`m`), as a handoff or a fork makes one: titled as it is with ` (<suffix>)` (once),
+   * in its folder (where it works: not a worktree of its own), with its very profile (`profileFor`), model, thinking
+   * and parent; `without`, what it goes without, and `how`, as `startThread` takes them.
+   */
+  async function startFrom(id: string, m: Mounted, suffix: string, without: Pick<ThreadStart, 'without'> = {}, how: Made = {}) {
+    const { title } = info(id, m)
     const profile = await profileFor(id)
-    const fresh = await startThread({
-      cwd: m.meta.cwd, title: `${source.title.replace(/ \(fork\)$/, '')} (fork)`, noProfile: true,
+    return startThread({
+      cwd: m.meta.cwd, title: title.endsWith(` (${suffix})`) ? title : `${title} (${suffix})`, noProfile: true,
       ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}),
       ...(m.meta.parent ? { parent: m.meta.parent } : {}), ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
-      ...(m.meta.without?.length ? { without: m.meta.without } : {}),
-      // Where the original works: not a worktree of its own.
-      options: { worktrees: false },
-    }, { note: `Forked from ${linkTo(source)}.`, ...(profile ? { profile } : {}), ...(kept !== undefined ? { fork: { conversation: m.conversation, at: kept, cleared: m.meta.cleared, lean: m.meta.lean } } : {}) })
-    return { thread: fresh.id }
+      options: { worktrees: false }, ...without,
+    }, { ...how, ...(profile ? { profile } : {}) })
   }
   /** Entry `id` of a thread's transcript: none that isn't, or came before it was last cleared. */
   async function entryOf(m: Mounted, id: number) {
@@ -1087,13 +1091,14 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       agent: { ...(runner ? { runner } : model ? { model } : {}), ...(thinkingLevel && !runner ? { thinkingLevel } : {}), cwd: meta.cwd },
       init: async (tx: Tx, created: ConversationId) => {
         const doc = await tx.doc(ThreadDoc, created)
-        for (const key of Object.keys(doc)) delete (doc as Record<string, unknown>)[key]
-        Object.assign(doc, meta)
         if (fork) {
-          // Its transcript as the original's showed it; sent as lean, if that one was.
+          // Forked, it starts with the original's: none of that is this one's but its transcript as the original showed
+          // it (cleared), sent as lean if that one was.
+          for (const key of Object.keys(doc)) delete (doc as Record<string, unknown>)[key]
           if (fork.cleared !== undefined) doc.cleared = fork.cleared
           if (fork.lean) doc.lean = true
         }
+        Object.assign(doc, meta)
         if (note) doc.seen = { entryId: Number((await tx.appendEntry(created, { kind: NOTE_ENTRY, data: { text: note } })).id) }
         ;(await tx.doc(Catalog)).ids.push(created)
       },
@@ -1206,7 +1211,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (item.mode === 'write') continue
       const back = await yoursBack(id, item)
       if (back) returned.push(back)
-      else withdrawn.push(item.entry?.kind === MESSAGE_ENTRY ? originOf((item.entry.data ?? {}) as MessageOrigin) : {})
+      else withdrawn.push(queuedOrigin(item) ?? {})
     }
     if (withdrawn.length) {
       await note(id, `Stopped: ${await withdrawnFrom(withdrawn)} withdrawn.`)
@@ -1219,7 +1224,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * (no `by` or `from`); undefined for another thread's or an extension's.
    */
   async function yoursBack(id: string, item: Exclude<InboxItem, { mode: 'write' }>): Promise<ReturnedMessage | undefined> {
-    const origin = item.entry?.kind === MESSAGE_ENTRY ? originOf((item.entry.data ?? {}) as MessageOrigin) : undefined
+    const origin = queuedOrigin(item)
     if (!origin || origin.by || origin.from) return undefined
     const content = item.content as ReturnedMessage['content']
     const { attachments, gone } = await attachmentsIn(attachmentsDir(options.dataDir, id), content)

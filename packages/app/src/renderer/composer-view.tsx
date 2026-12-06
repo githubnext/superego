@@ -3,7 +3,7 @@
 // can take what's typed (`useComposerClaim`) or put words in it (`useComposer`).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { InboxState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, type Attachment, type MessageOrigin, type ReturnedMessage, type ThreadInfo } from '@superego/protocol'
+import { MESSAGE_ENTRY, type Attachment, type MessageOrigin, type Result, type ThreadInfo } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
@@ -22,7 +22,7 @@ import type { ComposerCommand } from './composer.ts'
 import { ArchiveFailed } from './clear-thread.ts'
 import { giveBack, onGivenBack, takeBack } from './returned.ts'
 import { has } from './client.ts'
-import { backToComposer, isReached, NAV, stepFrom, unreach, upFromComposer } from './message-nav.ts'
+import { backToComposer, navStop, stopKey, upFromComposer } from './message-nav.ts'
 import { ProfileSwitch } from './profile-pick.tsx'
 import { UnarchiveButton } from './thread-actions.tsx'
 import type { Message } from './transcript.tsx'
@@ -83,14 +83,13 @@ const transcriptOf = (prompt: Element) => prompt.closest('.dock')?.parentElement
  * Each is a stop for ↑ and ↓ from the composer (message-nav.ts), taking e, ⏎ and ⌫ there; and has those in a menu.
  */
 function Queued({ machine, thread, inbox, onError, onTaken }: { machine: MachineEntry; thread: ThreadInfo; inbox: InboxState | undefined; onError(message: string): void; onTaken(): void }) {
-  const dispatch = useRegistry().router.dispatch
   const items = (inbox?.items ?? []).filter((item) => item.mode !== 'write')
   if (!items.length) return null
   const firstFollowUp = items.find((item) => item.mode === 'followUp')
   return (
     <div className="dock__queued">
       {items.map((item) => (
-        <QueuedRow key={String(item.id)} machine={machine} thread={thread} item={item} dispatch={dispatch} onError={onError} onTaken={onTaken}
+        <QueuedRow key={String(item.id)} machine={machine} thread={thread} item={item} onError={onError} onTaken={onTaken}
           when={item.mode === 'steer' ? 'Steers after this step' : item === firstFollowUp ? 'Queued · next' : 'Queued'} />
       ))}
     </div>
@@ -98,11 +97,11 @@ function Queued({ machine, thread, inbox, onError, onTaken }: { machine: Machine
 }
 
 type Waiting = Exclude<InboxState['items'][number], { mode: 'write' }>
-type Withdrawn = { status: 'withdrawn' | 'placed' | 'settled'; returned?: ReturnedMessage } | null
 
-function QueuedRow({ machine, thread, item, when, dispatch, onError, onTaken }: {
-  machine: MachineEntry; thread: ThreadInfo; item: Waiting; when: string; dispatch: ReturnType<typeof useRegistry>['router']['dispatch']; onError(message: string): void; onTaken(): void
+function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
+  machine: MachineEntry; thread: ThreadInfo; item: Waiting; when: string; onError(message: string): void; onTaken(): void
 }) {
+  const dispatch = useRegistry().router.dispatch
   const content = item.content as Message['content']
   const { text, files } = splitMessage(typeof content === 'string' ? [{ type: 'text', text: content }] : content)
   const words = text.trim().split('\n')[0] || (files.length === 1 ? files[0]!.name : `${files.length} files`)
@@ -118,7 +117,7 @@ function QueuedRow({ machine, thread, item, when, dispatch, onError, onTaken }: 
   /** Taken back to change: its words and files in the composer, after what's typed (returned.ts), the caret after them. */
   const edit = async () => {
     try {
-      const withdrawn = await call('thread.withdraw') as Withdrawn
+      const withdrawn = await call('thread.withdraw') as Result<'thread.withdraw'>
       if (withdrawn?.status !== 'withdrawn' || !withdrawn.returned) {
         onError(withdrawn?.status === 'placed' ? 'That message went in already: it\'s in the transcript.' : 'That message isn\'t waiting any more.')
         return
@@ -131,20 +130,15 @@ function QueuedRow({ machine, thread, item, when, dispatch, onError, onTaken }: 
     }
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const row = event.currentTarget
-    if (event.target !== row) return
-    if (stepFrom(event, row)) { event.preventDefault(); return }
-    if (!isReached(row) || event.metaKey || event.ctrlKey || event.altKey) return
-    const key = event.key.toLowerCase()
+    const key = stopKey(event), row = event.currentTarget
     if (key === 'e' && editable) { event.preventDefault(); void edit() }
-    else if (event.key === 'Enter' && item.mode === 'followUp') { event.preventDefault(); act('thread.steer', row) }
-    else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); act('thread.withdraw', row) }
+    else if (key === 'enter' && item.mode === 'followUp') { event.preventDefault(); act('thread.steer', row) }
+    else if (key === 'backspace' || key === 'delete') { event.preventDefault(); act('thread.withdraw', row) }
   }
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger>
-        <div className="queued-row" tabIndex={-1} {...{ [NAV]: '' }} aria-label={`Waiting: ${words}`}
-          onMouseDown={(e) => unreach(e.currentTarget)} onBlur={(e) => unreach(e.currentTarget)} onKeyDown={onKeyDown}>
+        <div className="queued-row" {...navStop} aria-label={`Waiting: ${words}`} onKeyDown={onKeyDown}>
           <ListIcon size={13} aria-hidden />
           <span className="queued-row__text" title={text}>{words}</span>
           <span className="queued-row__when">{when}</span>
@@ -182,8 +176,13 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const [text, setText] = useLocalState(`draft.${machine.id}.${thread.id}`, '', { shared: true })
   const [error, setError] = useState<{ kind?: string; message: string }>()
   const input = useRef<HTMLTextAreaElement>(null)
-  /** The box takes the keyboard, the caret after what it holds (once what was just put in it is drawn). */
-  const focusAtEnd = () => requestAnimationFrame(() => { const box = input.current; if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length) } })
+  /** The box takes the keyboard, the caret at `caret` (else after what it holds), once what was just put in it is drawn. */
+  const focusAt = (caret?: number) => requestAnimationFrame(() => {
+    const box = input.current
+    if (!box) return
+    box.focus()
+    box.setSelectionRange(caret ?? box.value.length, caret ?? box.value.length)
+  })
   // Archived, it can be read, not written to, until it's brought back (the Unarchive button where Send would be).
   const archived = Boolean(thread.archived)
   const disabled = machine.state !== 'connected' || archived
@@ -202,23 +201,20 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const focusAsked = useFocusAsked(where)
   useEffect(() => {
     if (!focusAsked) return
+    const box = input.current
+    let typed = box?.value ?? text, caret: number | undefined
     // Words put in from elsewhere (Inspect mode's identifiers, a pane's mention) go where the caret was left, a space
     // either side; the caret after them.
     const inserted = takeInserted(where)
-    if (inserted.length) {
-      const box = input.current
-      const typed = box?.value ?? text
-      const next = box ? insertWords(typed, box.selectionStart, box.selectionEnd, inserted.join(' ')) : insertWords(typed, typed.length, typed.length, inserted.join(' '))
-      setText(next.text)
-      requestAnimationFrame(() => { const box = input.current; if (box) { box.focus(); box.setSelectionRange(next.caret, next.caret) } })
-    }
+    if (inserted.length) ({ text: typed, caret } = insertWords(typed, box?.selectionStart ?? typed.length, box?.selectionEnd ?? typed.length, inserted.join(' ')))
     // Words to send again or change (a sent message reused, one forked to write again): after what's typed, the caret after them.
     const written = takeWritten(where)
-    if (written.length) {
-      setText(afterTyped(input.current?.value ?? text, written))
-      focusAtEnd()
+    if (written.length) { typed = afterTyped(typed, written); caret = typed.length }
+    if (caret !== undefined) {
+      setText(typed)
+      focusAt(caret)
     }
-    input.current?.focus()
+    box?.focus()
     focusTaken(where)
   }, [focusAsked, where])
   // Messages you'd queued, given back as the thread was stopped from this window: after what's typed, each its own
@@ -257,7 +253,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     text,
     fill(next) {
       setText(next)
-      requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length) })
+      focusAt()
     },
     send(next) { void sendRef.current('steer', next) },
     suggest,
@@ -378,9 +374,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (claim?.keyDown?.(event, text)) { event.preventDefault(); return }
     // ↑ from the empty box, or its very start: up to the messages waiting their turn, then the ones you sent (message-nav.ts).
-    const box = event.currentTarget
-    if (event.key === 'ArrowUp' && !claim && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
-      && (!box.value || (box.selectionStart === 0 && box.selectionEnd === 0)) && upFromComposer(box)) { event.preventDefault(); return }
+    if (!claim && upFromComposer(event)) return
     if (suggested && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
@@ -447,7 +441,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
           </Button>
         )}
       </div>
-      {!archived && <Queued machine={machine} thread={thread} inbox={inbox} onError={(message) => setError({ message })} onTaken={focusAtEnd} />}
+      {!archived && <Queued machine={machine} thread={thread} inbox={inbox} onError={(message) => setError({ message })} onTaken={() => focusAt()} />}
       <div className="dock__above">
         <Slot name="composer.above" props={{ machine, thread }} />
         {/* What the composer answers, joined to it: under whatever else waits above it. */}

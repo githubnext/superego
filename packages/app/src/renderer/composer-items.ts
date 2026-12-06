@@ -44,7 +44,23 @@ export function addToComposer(where: Where, item: ComposerItem) {
   changed()
 }
 
+/** Words put in a thread's draft from elsewhere, by key, for its composer to take: inserted where the caret was, or written after what's typed. */
 const inserted = new Map<string, string[]>()
+const written = new Map<string, string[]>()
+/** `text` waiting in `words` for the thread's composer, which is asked to take the keyboard. */
+function put(words: Map<string, string[]>, where: Where, text: string) {
+  const key = keyOf(where)
+  words.set(key, [...words.get(key) ?? [], text])
+  focusAsked = { key, at: Date.now() }
+  changed()
+}
+/** What waits in `words` for the thread's composer, taken. */
+function take(words: Map<string, string[]>, where: Where): string[] {
+  const key = keyOf(where)
+  const texts = words.get(key) ?? []
+  words.delete(key)
+  return texts
+}
 
 /**
  * Put `text` in the draft of `thread` on `machine`, where its caret was left (in place of what was selected; after
@@ -52,43 +68,25 @@ const inserted = new Map<string, string[]>()
  * identifier picked in Inspect mode, a pane's mention (`usePaneMention`), say.
  */
 export function insertInComposer(where: Where, text: string) {
-  const key = keyOf(where)
-  inserted.set(key, [...inserted.get(key) ?? [], text])
-  focusAsked = { key, at: Date.now() }
-  changed()
+  put(inserted, where, text)
 }
-
-const written = new Map<string, string[]>()
 
 /**
  * Write `text` in the draft of `thread` on `machine` to send again or change: its own paragraph after what's typed, the
  * caret after it, and its composer given the keyboard (once it shows, if it doesn't yet: a thread just forked, say).
  */
 export function writeInComposer(where: Where, text: string) {
-  const key = keyOf(where)
-  written.set(key, [...written.get(key) ?? [], text])
-  focusAsked = { key, at: Date.now() }
-  changed()
+  put(written, where, text)
 }
 
 /** What `writeInComposer` wrote in the thread's draft since it was last asked: the composer takes it into the draft. */
-export function takeWritten(where: Where): string[] {
-  const key = keyOf(where)
-  const texts = written.get(key) ?? []
-  written.delete(key)
-  return texts
-}
+export const takeWritten = (where: Where) => take(written, where)
 
 /** `typed` with `texts` after it, each its own paragraph. */
 export const afterTyped = (typed: string, texts: readonly string[]) => [typed.trim() ? typed.trimEnd() : '', ...texts].filter(Boolean).join('\n\n')
 
 /** What `insertInComposer` put in the thread's draft since it was last asked: the composer takes it into the draft. */
-export function takeInserted(where: Where): string[] {
-  const key = keyOf(where)
-  const texts = inserted.get(key) ?? []
-  inserted.delete(key)
-  return texts
-}
+export const takeInserted = (where: Where) => take(inserted, where)
 
 /**
  * `typed` with `words` put in from `start` to `end` (what was selected goes), a space from the word before and one

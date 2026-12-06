@@ -908,7 +908,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     </span>
   )
 
-  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined; lane?: string | undefined }) => opened[itemKey] && (note || changes?.files.length || said || proven) && (
+  const inspectBlock = (itemKey: string, note: HeldNote | undefined, changes: WorktreeChanges | undefined, said?: string, proven?: { proof: Proof; child: Child | undefined; lane: string | undefined }) => opened[itemKey] && (note || changes?.files.length || said || proven) && (
     <div className="lead-board__inspect superego-selectable">
       {said && <Markdown text={said} compact />}
       {proven && (

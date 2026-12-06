@@ -806,7 +806,7 @@ function Inactive({ count, folded, children }: { count: number; folded: boolean;
     setFold([INACTIVE], event.key === 'ArrowLeft')
   }
   return (
-    <div className={`psb-inactive ${folded ? 'is-folded' : ''}`}>
+    <div className="psb-inactive">
       <List>
         <ListItem className={`psb-inactive__head ${folded ? 'is-folded' : ''}`} aria-expanded={!folded} onKeyDown={foldKeys}
           trailing={<><span className="psb-inactive__count">{count}</span><CaretRightIcon className="psb-inactive__caret" size={11} aria-hidden /></>}
