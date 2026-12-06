@@ -201,15 +201,6 @@ export const isLane = (at: At, leads: readonly At[]) => {
 }
 
 /**
- * A machine's conversation as it starts: the thread shown, top-level on the project's conversation profile there, while
- * that machine names none yet. The core names it a moment after it starts; meanwhile it's no other thread.
- */
-function starting(project: Project, at: Source['machine'], threads: readonly At[], selection: Picked | undefined): At | undefined {
-  if (selection?.machine !== at.id || !project.conversationProfile) return undefined
-  return threads.find((t) => isAt(selection, t) && !t.thread.parent && !t.thread.parentAt && t.thread.profile?.name === project.conversationProfile)
-}
-
-/**
  * The rows, in a stable order (the pinned first, as pinned (`pins`, project ids); then newest project first, or by name;
  * the idle after the rest), and the top-level threads outside any project (a thread started by another is counted with
  * it), most recently active first, with those each started (`outsideUnder`, by its key; newest first). `recent`: the lead last opened in each project, which its row opens while there's
@@ -230,9 +221,10 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
   const rows = [...records.values()].map(({ project, on }): ProjectRow => {
     const mine = threads.filter((at) => projectOf.get(keyOf(at)) === project.id)
     on.sort((a, b) => Number(b.machine.id === 'local') - Number(a.machine.id === 'local'))
-    // Each machine's lead, as that machine's own record of the project names it.
+    // Each machine's lead, as that machine's own record of the project names it, and nothing else: what's shown never
+    // makes a thread it (a conversation started is named before `thread.start` answers).
     const machines = on.map(({ project, machine }): Seat => {
-      const lead = leadOf(project, machine, mine) ?? starting(project, machine, mine, selection)
+      const lead = leadOf(project, machine, mine)
       return {
         id: machine.id, label: machine.label, ...(machine.colour ? { colour: machine.colour } : {}), path: project.paths[0] ?? '',
         ...(project.conversationProfile ? { conversationProfile: project.conversationProfile } : {}),

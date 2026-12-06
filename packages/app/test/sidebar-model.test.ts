@@ -159,17 +159,20 @@ it("skips a machine offline's leads and threads when stepping", () => {
   expect(threads.map((s) => `${s.machine}/${s.thread}`)).toEqual(['local/mac-lead', 'local/side'])
 })
 
-it("takes a Lead thread just started, shown, for its machine's lead until the machine names it", () => {
+it("never makes a thread its machine's lead for being shown: a top-level one on the conversation profile the machine doesn't name stays with the others", () => {
+  // ⌘N on Lead, or one from before the last conversation was archived: the machine names none.
   const sources = (named: Record<string, string>): Source[] => [{ machine: local, projects: [project('site', 'Site', 1, named)], threads: [
-    t('started', { in: 'site', profile: lead }), t('older', { in: 'site', profile: lead }),
+    t('plain', { in: 'site', profile: lead, createdAt: 2 }), t('older', { in: 'site', profile: lead }),
   ] }]
-  const shown = { machine: 'local', thread: 'started' }
-  const [row] = projectRows(sources({}), shown, 'created').rows
-  expect(row!.lead?.thread.id).toBe('started')
-  expect(row!.others.map((o) => o.thread.id)).toEqual(['older'])
-  // Not shown: no lead yet. Named another: that one.
-  expect(projectRows(sources({}), undefined, 'created').rows[0]!.lead).toBeUndefined()
-  expect(projectRows(sources({ 'mac-daemon': 'older' }), shown, 'created').rows[0]!.lead?.thread.id).toBe('older')
+  for (const shown of [undefined, { machine: 'local', thread: 'plain' }, { machine: 'local', thread: 'older' }]) {
+    const [row] = projectRows(sources({}), shown, 'created').rows
+    expect(row!.lead).toBeUndefined()
+    expect(row!.others.map((o) => o.thread.id)).toEqual(['plain', 'older'])
+    // Named: that one, whatever's shown.
+    const [named] = projectRows(sources({ 'mac-daemon': 'older' }), shown, 'created').rows
+    expect(named!.lead?.thread.id).toBe('older')
+    expect(named!.others.map((o) => o.thread.id)).toEqual(['plain'])
+  }
 })
 
 it("says a project whose leads are all on machines offline is there, not new", () => {

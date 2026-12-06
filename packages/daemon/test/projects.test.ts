@@ -417,8 +417,13 @@ it("names a project's conversation on this machine: a top-level thread on its co
   // Outside the project: nothing.
   await peer.call('thread.start', { cwd: dir, conversation: true })
   expect(await named()).toBeUndefined()
-  // Its first at its top level, on its conversation profile (none here), started as its conversation: it.
+  // Its first at its top level, on its conversation profile (none here), started as its conversation: it, told watchers
+  // before `thread.start` answers (a window never lists it as another thread of the project first).
+  const watched = await peer.call<{ sub: string; value: Project[] }>('value.watch', { key: PROJECTS })
+  let now = watched.value
+  peer.on('value.changed', (p: { sub: string; value: unknown }) => { if (p.sub === watched.sub) now = p.value as Project[] })
   const first = await peer.call<ThreadInfo>('thread.start', { cwd: join(repo, 'src'), conversation: true })
+  expect(now.find((p) => p.id === made.id)?.conversations?.[me]).toBe(first.id)
   expect(await named()).toBe(first.id)
   // Not another while that one's there, nor a thread it started, nor one on another profile.
   await peer.call('thread.start', { cwd: repo, conversation: true })

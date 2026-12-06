@@ -645,6 +645,23 @@ it('keeps a machine offline listed, muted, and a project only there greyed, in i
   expect(names()).toEqual(before)
 })
 
+it("keeps a thread on the conversation profile its machine doesn't name with the others, shown or not", async () => {
+  // Field notes names no conversation; two Lead threads in it (⌘N's, say), neither it.
+  const threads = [...listed(), inside('plain', 'field', { title: 'Plain', profile: lead, createdAt: now - 1000 }), inside('older', 'field', { title: 'Older', profile: lead })]
+  await mount(machine(PROJECTS, threads))
+  await ui!.until(() => Boolean(row('field')), "Field notes' row")
+  const field = () => $$('.psb-project[data-of="field"] .psb-other').map((el) => el.dataset.thread)
+  const before = { lines: field(), word: line('field') }
+  expect(before.lines).toEqual(['local/plain', 'local/older'])
+  for (const id of ['plain', 'older', 'plain']) {
+    $(`.psb-project[data-of="field"] .psb-other[data-thread="local/${id}"]`)!.click()
+    await ui!.until(() => $(`.psb-project[data-of="field"] .psb-other[data-thread="local/${id}"]`)?.classList.contains('is-selected') === true, `${id} shown`)
+    expect(field()).toEqual(before.lines)
+    expect(line('field')).toBe(before.word)
+    expect(row('field')?.querySelector('.psb-row__work')).toBeNull()
+  }
+})
+
 it("folds a project to its row and word by its caret, as Threads does, skips what's folded when stepping, and keeps it", async () => {
   await mountTwo()
   await ui!.until(() => leadLines('site').length === 2, 'a line per lead')
