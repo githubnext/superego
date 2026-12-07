@@ -4,9 +4,10 @@
 // it printed, and passes keys and sizes back. Native libghostty on the desktop is a later step (docs/design.md, Next).
 // Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { call, channel as openChannel, defineAction, defineUiExtension, has, PaneButton, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
+import { call, channel as openChannel, defineAction, defineUiExtension, has, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
 import { autoFocusOnOpen, TerminalIcon } from '@superego/ui'
 import './styles.css'
+import { createDoubleEsc, isReenterKey } from './keys.ts'
 import { about, Framing, IO, MENTION, numberOf, RESIZE, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
 import { lookOf, sameLook, type Look } from './theme.ts'
 
@@ -100,6 +101,9 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
   const { look, problem: lookProblem } = useLook(host)
   const [problem, setProblem] = useState<string>()
   const [attempt, setAttempt] = useState(0)
+  // The pane's column holds the focus while the terminal isn't capturing keys (released with double-Escape):
+  // host shortcuts work, and Return puts the keyboard back into the terminal.
+  const [waiting, setWaiting] = useState(false)
   const connected = machine.state === 'connected'
   const status = (useValue<TerminalStatuses>(machine, STATUS, { scope: thread.id }) ?? {})[pane.id]
   usePaneMention({ kind: MENTION, id: pane.id })
@@ -109,6 +113,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
     const element = host.current
     if (!element || !connected || !look) return
     setProblem(undefined)
+    setWaiting(false)
     let disposed = false
     let channel: BridgeChannel | undefined
     const cleanups: (() => void)[] = []
@@ -124,11 +129,73 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
         const buffer = term.buffer.active
         return Array.from({ length: buffer.length }, (_, y) => buffer.getLine(y)?.translateToString(true) ?? '').join('\n').trimEnd()
       } })
-      term.attachCustomKeyEventHandler(windowTakes)
-      // What the terminal doesn't pass on is its own: kept from the window's shortcuts.
-      const own = (event: KeyboardEvent) => { if (!windowTakes(event)) event.stopPropagation() }
+      const column = element.closest<HTMLElement>('[data-column]')
+      const doubleEsc = createDoubleEsc()
+      let releasedEvent: KeyboardEvent | undefined
+      const release = () => {
+        if (!column) return
+        column.focus({ preventScroll: true })
+        setWaiting(true)
+      }
+      // Double-Escape releases keyboard capture to the pane's column without sending the second Escape to the shell
+      // (single Escape stays the terminal's for vim, readline, and TUIs).
+      term.attachCustomKeyEventHandler((event) => {
+        if (windowTakes(event)) {
+          doubleEsc.reset()
+          return true
+        }
+        if (doubleEsc.onKeyDown(event)) {
+          releasedEvent = event
+          release()
+          return true
+        }
+        return false
+      })
+      // What the terminal doesn't pass on is its own: kept from the window's shortcuts. The second Escape of a
+      // double-Escape is also stopped so it doesn't bubble to window handlers (e.g. restoring a maximized pane).
+      const own = (event: KeyboardEvent) => {
+        if (event === releasedEvent) {
+          releasedEvent = undefined
+          event.stopPropagation()
+          return
+        }
+        if (!windowTakes(event)) event.stopPropagation()
+      }
       element.addEventListener('keydown', own)
       cleanups.push(() => element.removeEventListener('keydown', own))
+      // While the column holds focus (released), Return re-enters the terminal; focusing back into the screen or
+      // leaving the column clears the released state and resets the double-Escape window.
+      if (column) {
+        const onColumnKey = (event: KeyboardEvent) => {
+          if (event.target !== column || !isReenterKey(event)) return
+          event.preventDefault()
+          event.stopPropagation()
+          term.focus()
+        }
+        const onFocusIn = (event: FocusEvent) => {
+          if (event.target === column) {
+            doubleEsc.reset()
+            setWaiting(true)
+          } else if (event.target instanceof Node && element.contains(event.target)) {
+            setWaiting(false)
+          }
+        }
+        const onFocusOut = (event: FocusEvent) => {
+          const next = event.relatedTarget
+          if (!(next instanceof Node) || !column.contains(next)) {
+            doubleEsc.reset()
+            setWaiting(false)
+          }
+        }
+        column.addEventListener('keydown', onColumnKey)
+        column.addEventListener('focusin', onFocusIn)
+        column.addEventListener('focusout', onFocusOut)
+        cleanups.push(() => {
+          column.removeEventListener('keydown', onColumnKey)
+          column.removeEventListener('focusin', onFocusIn)
+          column.removeEventListener('focusout', onFocusOut)
+        })
+      }
       const fit = new ghostty.FitAddon()
       term.loadAddon(fit)
       fit.fit()
@@ -162,7 +229,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
       channel.onClose((reason) => { if (!disposed) setProblem(reason ?? 'The terminal closed.') })
       // The pane took the focus before the terminal was there: it's the terminal's now (as a field's on open: not
       // under a finger, where the keyboard would come up; a tap on the terminal brings it).
-      if (autoFocusOnOpen() && element.closest('[data-column]')?.contains(document.activeElement)) term.focus()
+      if (autoFocusOnOpen() && column?.contains(document.activeElement)) term.focus()
     })().catch((error: Error) => { if (!disposed) setProblem(error.message) })
     return () => {
       disposed = true
@@ -174,6 +241,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
 
   return (
     <div className="terminal-pane">
+      {waiting && <PaneHeader><PaneNote>↩ to type</PaneNote></PaneHeader>}
       {/* Focusable before the terminal is in it: the pane's focus (going to it, or back to a thread with it focused) lands
           here, and the terminal takes it from here once it's there. */}
       <div ref={host} className="terminal-pane__screen" data-focus tabIndex={-1} />

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Terminal panes: press Escape twice quickly to release keyboard capture back to Superego (Return re-enters the terminal).
 - Lead's board now opens automatically only when lanes, a plan, or a decision appear instead of opening empty on every project click.
 - Fix live-reloading Browser panes stealing keyboard focus while typing in another pane.
 - A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.
