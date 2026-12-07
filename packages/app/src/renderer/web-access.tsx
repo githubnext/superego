@@ -11,7 +11,7 @@ type Device = { id: string; name: string; created: number; lastSeen: number; add
 type Tailscale =
   | { state: 'starting' | 'missing' | 'logged-out' }
   | { state: 'no-https' | 'busy' | 'error'; message?: string }
-  | { state: 'serving'; url: string; name: string; owner?: string }
+  | { state: 'serving'; url: string; name: string; via?: 'socket' | 'loopback'; owner?: string }
 type Data = { url?: string | null; tailscale?: Tailscale | null; devices?: Device[]; error?: string | null }
 type Ticket = { link: string; code: string; expires: number }
 
@@ -31,7 +31,9 @@ function TailscaleState({ tailscale }: { tailscale: Tailscale }) {
     case 'logged-out': return <p className="setting__error">Tailscale isn’t logged in on this machine.</p>
     case 'no-https': return <p className="setting__error">Tailscale won’t serve here: turn on HTTPS certificates for the tailnet (admin console → DNS).{tailscale.message ? ` ${tailscale.message}` : ''}</p>
     case 'busy': case 'error': return <p className="setting__error">{tailscale.message}</p>
-    case 'serving': return null
+    case 'serving': return tailscale.via === 'loopback'
+      ? <p className="settings__note">Serving over loopback: pair each device with a link or code.</p>
+      : null
   }
 }
 

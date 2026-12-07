@@ -40,7 +40,7 @@ export async function openWebAccess({ options, settings, router, clients, relay,
   let webError: string | undefined
   /** Tailscale serve: how setting it up went, and while it serves, what requests through it look like. */
   let tailscale: TailscaleState | undefined
-  let served: Omit<ServedByTailscale, 'whois'> & { port: number; target: string; socket?: string } | undefined
+  let served: Omit<ServedByTailscale, 'whois'> & { port: number; target?: string; socket?: string } | undefined
   /** The tailnet devices requests came from lately, by address: asked of tailscaled once in a while, not each request. */
   let nodes = new Map<string, { at: number; node: Promise<TailnetNode | undefined> }>()
   const nodeAt = (address: string) => {
@@ -107,13 +107,19 @@ export async function openWebAccess({ options, settings, router, clients, relay,
         webError = (error as Error).message
       }
       if (web && access === 'tailscale') {
-        if (!target) tailscale = { state: 'error', message: `The data folder's path (${options.dataDir}) is too long for the socket Tailscale serve proxies to: use a shorter one.` }
-        else {
-          tailscale = { state: 'starting' }
-          settings.invalidate()
-          const ends = { port: web.port, target }
-          tailscale = await startServe(ends, socket)
-          if (tailscale.state === 'serving') served = { name: tailscale.name, ...(tailscale.owner ? { owner: tailscale.owner } : {}), ...ends, ...(socket ? { socket } : {}) }
+        tailscale = { state: 'starting' }
+        settings.invalidate()
+        const ends = { port: web.port, ...(target ? { target } : {}) }
+        tailscale = await startServe(ends, socket, {
+          // Make the web server accept requests for `name` over `via` before the reachability probe fires.
+          onReady: ({ name, via, owner }) => {
+            served = { name, via, ...(owner ? { owner } : {}), ...ends, ...(socket ? { socket } : {}) }
+          },
+        })
+        if (tailscale.state === 'serving') {
+          served = { name: tailscale.name, via: tailscale.via, ...(tailscale.owner ? { owner: tailscale.owner } : {}), ...ends, ...(socket ? { socket } : {}) }
+        } else {
+          served = undefined
         }
       }
     }

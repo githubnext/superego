@@ -48,6 +48,11 @@ export const GRANT_IDLE = 15 * 60 * 1000
 export type ServedByTailscale = {
   /** This machine's name on the tailnet. */
   name: string
+  /**
+   * How serve reaches this daemon: `'socket'` (its private Unix socket, where serve's X-Forwarded-For is trusted) or
+   * `'loopback'` (127.0.0.1:<port>, where X-Forwarded-For is never trusted and only paired cookies are accepted).
+   */
+  via?: 'socket' | 'loopback'
   /** The machine's owner's Tailscale login: their devices may be approved without pairing (see web-devices.ts). */
   owner?: string
   /** The tailnet device at an address. */
@@ -157,12 +162,23 @@ export async function serveWeb({ root, port, devices, tailscale, serveSocket, or
     const chosen = origin?.()
     const isChosen = Boolean(chosen && sameHost(chosen, host))
     const name = hostname(host).toLowerCase()
+    const ts = tailscale?.()
     if (viaServe) {
       // Serve's socket, while serve isn't (or no longer) set up to proxy there: nothing to believe its headers by.
-      const ts = tailscale?.()
-      if (!ts || (!isChosen && name !== ts.name.toLowerCase())) return undefined
+      if (!ts || ts.via === 'loopback' || (!isChosen && name !== ts.name.toLowerCase())) return undefined
       const address = header(request, 'x-forwarded-for')?.split(',')[0]?.trim() || 'tailnet'
       return { path, search, address, origin: isChosen ? chosen! : `https://${ts.name}`, serve: ts }
+    }
+    // When Tailscale serves over loopback (e.g. macOS sandboxed Network Extension), accept requests for Tailscale's
+    // `<name>.ts.net` (via Host or X-Forwarded-Host) with `origin: https://<name>` and `serve: undefined`: X-Forwarded-For
+    // is NOT trusted on TCP loopback, so only paired device cookies are admitted.
+    if (ts?.via === 'loopback') {
+      const forwardedHost = header(request, 'x-forwarded-host') ?? ''
+      const tsOrigin = `https://${ts.name}`
+      const matchesTs = sameHost(tsOrigin, host) || (Boolean(forwardedHost) && sameHost(tsOrigin, forwardedHost))
+      if (matchesTs) {
+        return { path, search, address: request.socket.remoteAddress ?? 'unknown', origin: isChosen ? chosen! : tsOrigin }
+      }
     }
     if (!isChosen && !LOOPBACK_NAMES.has(name)) return undefined
     return { path, search, address: request.socket.remoteAddress ?? 'unknown', origin: isChosen ? chosen! : `http://${host}` }
@@ -305,11 +321,15 @@ export async function serveWeb({ root, port, devices, tailscale, serveSocket, or
     if (!('who' in admission)) return deny(admission.refused === 'limited' ? '429 Too Many Requests' : '401 Unauthorized')
     if (socket.destroyed) return
     const { who } = admission
-    // For the client list: a device by its name (a tailnet device's, Tailscale's). Through serve, it's on another
-    // computer of the tailnet; otherwise on this one (Web access listens on loopback).
+    // For the client list: a device by its name (a tailnet device's, Tailscale's). Through serve (socket or loopback),
+    // it's on another computer of the tailnet; otherwise on this one (Web access listens on loopback).
     const device = devices.list().find((d) => d.id === who)
-    const via: Via = { via: device?.tailscale ? 'tailscale' : 'web', device: who, label: device?.name ?? 'A browser', elsewhere: Boolean(caller.serve),
-      ...(caller.serve ? { tailnet: caller.serve.name } : {}) }
+    const ts = tailscale?.()
+    const viaTailscaleLoopback = !caller.serve && ts?.via === 'loopback' && caller.origin === `https://${ts.name}`
+    const elsewhere = Boolean(caller.serve || viaTailscaleLoopback)
+    const tailnet = caller.serve?.name ?? (viaTailscaleLoopback ? ts.name : undefined)
+    const via: Via = { via: device?.tailscale ? 'tailscale' : 'web', device: who, label: device?.name ?? 'A browser', elsewhere,
+      ...(tailnet ? { tailnet } : {}) }
     sockets.handleUpgrade(request, socket, head, (ws) => {
       live.set(ws, who)
       // Full past 1 MiB unsent, as a socket's write says; each sent message checks whether there's room again.

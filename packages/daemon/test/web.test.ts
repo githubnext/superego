@@ -12,7 +12,7 @@ import { defineApp, PROTOCOL_VERSION, RpcError, type Hello, type SettingsSnapsho
 import { MemorySettingsStore } from '@superego/settings'
 import { connectSocket, listen, openDaemon } from '../src/index.ts'
 import { GRANT_IDLE, serveWeb, webOrigin, type ServedByTailscale, type WebServer } from '../src/web.ts'
-import { otherInstances, type TailnetNode } from '../src/tailscale.ts'
+import { otherInstances, startServe, type ServeProbe, type TailnetNode } from '../src/tailscale.ts'
 import { DEVICE_TTL, FAILURES, TICKET_TTL, WAITING_TTL, WebDevices, deviceName } from '../src/web-devices.ts'
 import { until } from './until.ts'
 
@@ -464,6 +464,44 @@ describe('the web server', () => {
       expect((await http(viaServe(), '/rpc', { headers: { ...through('100.64.0.8'), cookie: cookieFrom(own) } })).status).toBe(204)
     })
 
+    it('serves over loopback without trusting X-Forwarded-For or Tailscale node approval when via is loopback', async () => {
+      // Simulate sandboxed macOS Tailscale.app falling back to http://127.0.0.1:<port>.
+      ts = { name, via: 'loopback', owner: 'me@example.com', whois: async (address) => tailnet[address] }
+      // Even if a request somehow arrived on the unix socket while via === 'loopback', it's refused.
+      expect((await http(viaServe(), '/rpc', { headers: through('100.64.0.7') })).status).toBe(403)
+      // On loopback, requests naming Tailscale's host (Host or X-Forwarded-Host) are accepted with origin https://<name>,
+      // but X-Forwarded-For is ignored and Tailscale node approval is NOT active (no waiting entry, no owner auto-auth).
+      expect((await http(web.port, '/', { headers: { host: name } })).status).toBe(200)
+      expect((await http(web.port, '/', { headers: { host: `127.0.0.1:${web.port}`, 'x-forwarded-host': name } })).status).toBe(200)
+      const unauthed = await http(web.port, '/rpc', { headers: { host: name, 'x-forwarded-for': '100.64.0.7', 'tailscale-user-login': 'me@example.com' } })
+      expect([unauthed.status, unauthed.body]).toEqual([401, ''])
+      expect(devices.list()).toEqual([])
+      // Pairing works with Origin: https://<name> and issues a Secure cookie.
+      const pairedRes = await http(web.port, '/pair', {
+        method: 'POST',
+        body: JSON.stringify({ ticket: devices.pair().ticket }),
+        headers: { host: name, origin: `https://${name}`, 'x-forwarded-for': '100.64.0.7' },
+      })
+      expect(pairedRes.status).toBe(200)
+      expect(String(pairedRes.headers['set-cookie'])).toContain('; Secure')
+      const cookie = cookieFrom(pairedRes)
+      // Wrong origin (http instead of https) is still refused.
+      expect((await http(web.port, '/pair', {
+        method: 'POST',
+        body: JSON.stringify({ ticket: devices.pair().ticket }),
+        headers: { host: name, origin: `http://${name}` },
+      })).status).toBe(403)
+      // Paired cookie works for /rpc, WebSocket upgrade, and artifacts over https://<name> (whether Host or X-Forwarded-Host carries it).
+      expect((await http(web.port, '/rpc', { headers: { host: name, cookie } })).status).toBe(204)
+      expect((await http(web.port, '/rpc', { headers: { host: `127.0.0.1:${web.port}`, 'x-forwarded-host': name, cookie } })).status).toBe(204)
+      expect((await socket(web.port, { host: name, origin: `https://${name}`, cookie })).result).toBe('open')
+      expect((await socket(web.port, { host: `127.0.0.1:${web.port}`, 'x-forwarded-host': name, origin: `https://${name}`, cookie })).result).toBe('open')
+      expect((await socket(web.port, { host: name, origin: `http://${name}`, cookie })).result).toBe('403')
+      const art = await http(web.port, '/artifact/t1/page.html', { headers: { host: name, cookie } })
+      expect(art.status).toBe(302)
+      expect((await http(web.port, String(art.headers.location), { headers: { host: name } })).status).toBe(200)
+    })
+
     it('holds an artifact grant to the tailnet device it was given to', async () => {
       // A paired device's: its page's files from that device alone, not another of the tailnet's, nor loopback.
       const friend = through('100.64.0.9')
@@ -613,6 +651,7 @@ describe('the daemon’s web access', () => {
 
   describe('over Tailscale (a stub tailscale on PATH)', () => {
     let path: string | undefined
+    let skipProbe: string | undefined
     let log: string
     const stub = async (status: object) => {
       const bin = join(dir, 'bin')
@@ -639,8 +678,16 @@ esac
       await chmod(join(bin, 'tailscale'), 0o755)
       path = process.env.PATH
       process.env.PATH = `${bin}:${path}`
+      skipProbe = process.env.SUPEREGO_TAILSCALE_SKIP_PROBE
+      process.env.SUPEREGO_TAILSCALE_SKIP_PROBE = '1'
     }
-    afterEach(() => { if (path !== undefined) process.env.PATH = path; path = undefined })
+    afterEach(() => {
+      if (path !== undefined) process.env.PATH = path
+      path = undefined
+      if (skipProbe === undefined) delete process.env.SUPEREGO_TAILSCALE_SKIP_PROBE
+      else process.env.SUPEREGO_TAILSCALE_SKIP_PROBE = skipProbe
+      skipProbe = undefined
+    })
     const running = {
       Version: '1.94.0-t1234-g5678', BackendState: 'Running', CertDomains: ['box.tail1234.ts.net'],
       Self: { DNSName: 'box.tail1234.ts.net.', HostName: 'box', UserID: 1, TailscaleIPs: ['100.64.0.1'] },
@@ -691,8 +738,7 @@ esac
 
     it('says what keeps Tailscale from serving', async () => {
       const port = 20000 + Math.floor(Math.random() * 20000)
-      // A tailscaled too old to proxy to a Unix socket is one that can't serve it (its message says to update it).
-      for (const [status, state] of [[{ ...running, BackendState: 'NeedsLogin' }, 'logged-out'], [{ ...running, CertDomains: null }, 'no-https'], [{ ...running, Version: '1.92.3-tabc-gdef' }, 'error']] as const) {
+      for (const [status, state] of [[{ ...running, BackendState: 'NeedsLogin' }, 'logged-out'], [{ ...running, CertDomains: null }, 'no-https']] as const) {
         await stub(status)
         const { section, close } = await open({ 'web.access': 'tailscale' as never, 'web.port': port as never })
         await until(async () => ((await section()).data as { tailscale?: { state: string } }).tailscale?.state === state)
@@ -701,6 +747,14 @@ esac
         await close()
         process.env.PATH = path!
       }
+      // A tailscaled older than 1.94 (no `unix:` support) falls back cleanly to loopback TCP.
+      await stub({ ...running, Version: '1.92.3-tabc-gdef' })
+      const older = await open({ 'web.access': 'tailscale' as never, 'web.port': port as never })
+      await until(async () => ((await older.section()).data as { tailscale?: { state: string } }).tailscale?.state === 'serving')
+      expect((await older.section()).data).toMatchObject({ tailscale: { state: 'serving', via: 'loopback' } })
+      expect(await readFile(log, 'utf8')).toContain(`http://127.0.0.1:${port}`)
+      await older.close()
+      process.env.PATH = path!
       // Not installed at all.
       const saved = process.env.PATH
       process.env.PATH = join(dir, 'nowhere')
@@ -709,6 +763,40 @@ esac
       expect((await section()).data).toMatchObject({ tailscale: { state: 'missing' } })
       await close()
       process.env.PATH = saved
+    })
+
+    it('falls back to loopback when the Unix socket probe returns 502, and errors if loopback is also unreachable', async () => {
+      await stub(running)
+      const port = 20000 + Math.floor(Math.random() * 20000)
+      const target = join(dir, 'web', 'tailscale.sock')
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const errored = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        // 1. Socket returns 502 (e.g. macOS App Sandbox), loopback succeeds -> falls back to loopback.
+        const probed: string[] = []
+        const ready: string[] = []
+        const fallbackProbe: ServeProbe = async (url, via) => {
+          probed.push(`${via}:${url}`)
+          return via === 'socket' ? { ok: false, status: 502, message: `Tailscale serve returned HTTP 502 for ${url}` } : { ok: true }
+        }
+        const res = await startServe({ port, target }, undefined, {
+          probe: fallbackProbe,
+          onReady: ({ via }) => ready.push(via),
+        })
+        expect(res).toEqual({ state: 'serving', url: 'https://box.tail1234.ts.net', name: 'box.tail1234.ts.net', via: 'loopback' })
+        expect(probed).toEqual(['socket:https://box.tail1234.ts.net', 'loopback:https://box.tail1234.ts.net'])
+        expect(ready).toEqual(['socket', 'loopback'])
+        const proxy = (JSON.parse(await readFile(join(dir, 'serve.json'), 'utf8')) as { Web: Record<string, { Handlers: Record<string, { Proxy: string }> }> }).Web['box.tail1234.ts.net:443']!.Handlers['/']!.Proxy
+        expect(proxy).toBe(`http://127.0.0.1:${port}`)
+
+        // 2. Both socket and loopback fail reachability -> surfaces an error instead of silently claiming Serving.
+        const brokenProbe: ServeProbe = async (url) => ({ ok: false, status: 502, message: `Tailscale serve returned HTTP 502 for ${url}` })
+        const broken = await startServe({ port, target }, undefined, { probe: brokenProbe })
+        expect(broken).toMatchObject({ state: 'error', message: expect.stringContaining('HTTP 502') })
+      } finally {
+        warned.mockRestore()
+        errored.mockRestore()
+      }
     })
 
     it('says how to set serve up when tailscaled lets only root serve to a socket, and uses it once set up', async () => {

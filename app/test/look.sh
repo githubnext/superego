@@ -258,6 +258,7 @@ for skill in commit:'Write commit messages in the house style.' release:'Cut a r
   printf -- '---\nname: %s\ndescription: %s\n---\n\nDo it.\n' "${skill%%:*}" "${skill#*:}" > "$SUPEREGO_AGENTS/skills/${skill%%:*}/SKILL.md"
 done
 if [ "$2" = web ]; then
+  export SUPEREGO_TAILSCALE_SKIP_PROBE=1
   mkdir -p "$SUPEREGO_HOME/bin"
   cp test/showcase/tailscale.sh "$SUPEREGO_HOME/bin/tailscale"
   chmod +x "$SUPEREGO_HOME/bin/tailscale"
