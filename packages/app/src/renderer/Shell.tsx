@@ -154,7 +154,7 @@ export function Shell() {
     back: history.back, forward: history.forward,
   })
   useAppearance()
-  useWindowControls(app)
+  useWindowControls(app, narrow ? 'mobilebar' : 'titlebar')
   const fullScreen = useAppEvents(useKeyRouting())
   const setup = useSetup()
 
@@ -210,6 +210,7 @@ export function Shell() {
                 )
                 : <span className="app__mobiletitle">{registry.app.name}</span>}
               <Button className="app__barbutton" onClick={() => openNewThread()} aria-label="New thread"><NotePencilIcon size={20} aria-hidden /></Button>
+              {overlay && <AppMenuButton narrow />}
             </div>
             {/* The edge to swipe it out from: the thread's, not a pane's (the terminal's first column, the editor's
                 gutter, a page), so in the row of columns, where a pane scrolling in takes it away; with no thread,

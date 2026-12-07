@@ -122,21 +122,21 @@ export function windowButtons(macOS = process.platform === 'darwin' ? process.ge
  * title bar, which keeps room for them. `overlay`: no system title bar nor menu bar; the system's buttons (minimise,
  * maximise, close) drawn over the end of the page's title bar (Electron's titleBarOverlay), which keeps room for them
  * there (CSS's env(titlebar-area-*)), and the app menu behind a button at its start. macOS has `mac`, every other
- * system `overlay`; SUPEREGO_WINDOW_CHROME (`mac` or `overlay`) says which, whatever the system: the test harness draws
- * macOS's on Linux.
+ * system `overlay`. Headless (tests), `globalThis.superegoWindowChrome` says which for the windows opened while it's
+ * set, whatever the system: the test harness draws macOS's on Linux.
  */
 export type WindowChrome = 'mac' | 'overlay'
-export function windowChrome(platform: string = process.platform, env: Record<string, string | undefined> = process.env): WindowChrome {
-  const chosen = env.SUPEREGO_WINDOW_CHROME
+export function windowChrome(platform: string = process.platform, chosen?: unknown): WindowChrome {
   if (chosen === 'mac' || chosen === 'overlay') return chosen
   return platform === 'darwin' ? 'mac' : 'overlay'
 }
 
 /**
- * The overlay's buttons as the page's title bar has them: as tall as it, on no ground of their own (the bar's shows
- * through), their symbols in `symbolColor` (the bar's text, sent by the page as its theme changes: `app.titleBar`).
+ * The overlay's buttons as the page's title bar has them: as tall as it (`height`, in the window's points: the page's
+ * pixels times its zoom), on no ground of their own (the bar's shows through), their symbols in `symbolColor` (the
+ * bar's text). The page sends both as its theme, its bar or its zoom changes: `app.titleBar`.
  */
-export const overlayStyle = (symbolColor: string) => ({ height: TITLEBAR, color: '#00000000', symbolColor })
+export const overlayStyle = (symbolColor: string, height = TITLEBAR) => ({ height, color: '#00000000', symbolColor })
 
 /** A window's options for its frame (windowChrome): until its page says, the overlay's symbols follow the system's light or dark. */
 export function frameOptions(chrome: WindowChrome, dark: boolean): BrowserWindowConstructorOptions {
@@ -200,7 +200,7 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
     const at: Partial<Bounds> = bounds ? placeOn(bounds, screen.getAllDisplays().map((d) => d.workArea))
       : beside ? { x: beside.x + 24, y: beside.y + 24, width: beside.width, height: beside.height } : {}
     const opened = list.open(id)
-    const chrome = windowChrome()
+    const chrome = windowChrome(process.platform, headless ? (globalThis as { superegoWindowChrome?: unknown }).superegoWindowChrome : undefined)
     const browser = new BrowserWindow({
       width: at.width ?? 1100, height: at.height ?? 760, minWidth: 600, minHeight: 400,
       ...(at.x !== undefined && at.y !== undefined ? { x: at.x, y: at.y } : {}),

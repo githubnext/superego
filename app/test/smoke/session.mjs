@@ -109,10 +109,10 @@ export default async function session(t, s) {
   // end: the app menu's button where the traffic lights are, the sidebar's after it.
   {
     const main = t.win()
-    process.env.SUPEREGO_WINDOW_CHROME = 'overlay'
+    globalThis.superegoWindowChrome = 'overlay'
     t.key('n', ['mod', 'shift'])
     const second = await t.until(() => BrowserWindow.getAllWindows().find((w) => w !== main), 'cmd+shift+n to open a window')
-    process.env.SUPEREGO_WINDOW_CHROME = 'mac'
+    globalThis.superegoWindowChrome = 'mac'
     const m = t.on(() => main.webContents, 'first window')
     const w2 = t.on(() => second.webContents, 'second window')
     const titled = (title) => `document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)}`
@@ -122,6 +122,20 @@ export default async function session(t, s) {
       return menu && menu.left === 12 && sidebar.left >= menu.right
     })()`, "the overlay window's title bar not starting with the app menu's button, then the sidebar's")
     await m.check(`!document.querySelector('.app.has-overlay, .app__menu-button')`, 'the first window framed for an overlay')
+    // Narrow (at its smallest, zoomed in), its bar keeps clear of the system's buttons, which are as tall as it at that
+    // zoom, and has the app menu's button.
+    const [width, height] = second.getSize()
+    second.setSize(600, 500)
+    second.webContents.setZoomFactor(1.5)
+    await w2.until(`Boolean(document.querySelector('.app.is-narrow .app__mobilebar .app__menu-button--bar'))`, 'the narrow overlay window with the app menu in its bar')
+    await w2.until(`(() => {
+      const area = navigator.windowControlsOverlay.getTitlebarAreaRect(), bar = document.querySelector('.app__mobilebar')
+      return area.width > 0 && area.right < innerWidth && Math.abs(area.height - bar.getBoundingClientRect().height) < 1
+        && [...bar.querySelectorAll('button')].every((button) => button.getBoundingClientRect().right <= area.right)
+    })()`, "the narrow bar's buttons clear of the system's, and those as tall as the bar")
+    second.webContents.setZoomFactor(1)
+    second.setSize(width, height)
+    await w2.until(`!document.querySelector('.app.is-narrow')`, 'the overlay window wide again')
     await w2.check(`!/[?&](seed|first)=/.test(location.search)`, 'the new window kept its seed, or is first')
     await w2.run(`${row('panes')}.click()`)
     await w2.until(titled('panes'), 'its own thread')

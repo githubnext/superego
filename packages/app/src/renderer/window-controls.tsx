@@ -1,8 +1,8 @@
 // The window's frame where the system draws its buttons over the title bar (main/app-windows.ts's `overlay` chrome:
 // Linux, Windows): their symbols in the bar's colours, and the app menu, which has no menu bar there, behind a button
 // at the bar's start, where macOS has its traffic lights.
-import { useEffect } from 'react'
-import { IconButton, ListIcon } from '@superego/ui'
+import { useEffect, type MouseEvent } from 'react'
+import { Button, DotsThreeIcon, IconButton, ListIcon } from '@superego/ui'
 import { APP } from '../shared/app-settings.ts'
 import { watchTheme } from './appearance.ts'
 
@@ -19,30 +19,42 @@ function hex(color: string): string | undefined {
   return `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** The system's buttons drawn in the title bar's text colour, followed as the theme changes. */
-export function useWindowControls(bar: HTMLElement | null) {
+/**
+ * The system's buttons drawn in the title bar's text colour and as tall as the bar the window shows (the narrow
+ * layout's is taller), followed as the theme, the bar (`bar`: which one shows) and the page's zoom change.
+ */
+export function useWindowControls(app: HTMLElement | null, bar: 'titlebar' | 'mobilebar') {
   useEffect(() => {
-    if (!overlay || !bar) return
+    if (!overlay || !app) return
     let sent = ''
     const send = () => {
-      const symbolColor = hex(getComputedStyle(bar).color)
-      if (!symbolColor || symbolColor === sent) return
-      sent = symbolColor
-      window.superego.call(APP, 'app.titleBar', { symbolColor }).catch((error: unknown) => console.error('The window\'s buttons\' colour:', error))
+      const symbolColor = hex(getComputedStyle(app).color)
+      const height = app.querySelector(`.app__${bar}`)?.getBoundingClientRect().height
+      if (!height) return
+      // The zoom too: the bar's height in the window's points changes with it.
+      const said = `${symbolColor} ${height} ${devicePixelRatio}`
+      if (!symbolColor || said === sent) return
+      sent = said
+      window.superego.call(APP, 'app.titleBar', { symbolColor, height }).catch((error: unknown) => console.error('The window\'s buttons:', error))
     }
     send()
-    return watchTheme(send)
-  }, [bar])
+    // Zooming resizes the page.
+    addEventListener('resize', send)
+    const unwatch = watchTheme(send)
+    return () => { removeEventListener('resize', send); unwatch() }
+  }, [app, bar])
 }
 
-/** The app menu (File, Edit, View, Window), as the system draws it, under the button. */
-export function AppMenuButton() {
-  return (
-    <IconButton label="Menu" className="app__menu-button" onClick={(event) => {
-      const { left, bottom } = event.currentTarget.getBoundingClientRect()
-      window.superego.call(APP, 'app.menu', { x: left, y: bottom + 4 }).catch((error: unknown) => console.error('The app menu:', error))
-    }}>
-      <ListIcon size={16} aria-hidden />
-    </IconButton>
-  )
+const openMenu = (event: MouseEvent<HTMLElement>) => {
+  const { left, bottom } = event.currentTarget.getBoundingClientRect()
+  window.superego.call(APP, 'app.menu', { x: left, y: bottom + 4 }).catch((error: unknown) => console.error('The app menu:', error))
+}
+
+/**
+ * The app menu (File, Edit, View, Window), as the system draws it, under the button. In the narrow layout's bar, one of
+ * its round buttons at the end, before the system's: ··· there, as ≡ is the drawer's.
+ */
+export function AppMenuButton({ narrow = false }: { narrow?: boolean }) {
+  if (narrow) return <Button className="app__barbutton app__menu-button--bar" aria-label="Menu" onClick={openMenu}><DotsThreeIcon size={20} weight="bold" aria-hidden /></Button>
+  return <IconButton label="Menu" className="app__menu-button" onClick={openMenu}><ListIcon size={16} aria-hidden /></IconButton>
 }

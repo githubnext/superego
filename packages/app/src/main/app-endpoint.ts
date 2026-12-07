@@ -79,10 +79,11 @@ export function appMethods(window: AppWindow, { settings, router, service, updat
     },
     'app.updateMachine': ({ machine }) => machines.update(machine, window.browser),
     async 'app.desktop'() { return desktop.state() },
-    async 'app.titleBar'({ symbolColor }) {
+    async 'app.titleBar'({ symbolColor, height }) {
       if (window.chrome !== 'overlay' || window.browser.isDestroyed()) return null
       if (!/^#[0-9a-f]{6}$/i.test(symbolColor)) throw new RpcError('invalid', `Not a colour: ${symbolColor}`)
-      window.browser.setTitleBarOverlay(overlayStyle(symbolColor))
+      if (!(height > 0 && height < 1000)) throw new RpcError('invalid', `Not a title bar's height: ${height}`)
+      window.browser.setTitleBarOverlay(overlayStyle(symbolColor, Math.round(height * window.contents.getZoomFactor())))
       return null
     },
     async 'app.menu'({ x, y }) {

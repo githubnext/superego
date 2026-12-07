@@ -289,9 +289,9 @@ export type AppHandlers = {
   'app.desktop'(): Promise<{ menuBar: boolean; dockHidden: boolean }>
   /**
    * Where the system draws the window's buttons over the title bar (main/app-windows.ts's `overlay` chrome): the colour
-   * of their symbols, the bar's text, as the page's theme has it now.
+   * of their symbols, the bar's text, as the page's theme has it now; and the bar's height in the page's CSS pixels.
    */
-  'app.titleBar'(params: { symbolColor: string }): Promise<null>
+  'app.titleBar'(params: { symbolColor: string; height: number }): Promise<null>
   /** The app menu, where the window has no menu bar: popped up at `x`, `y` (the page's CSS pixels). */
   'app.menu'(params: { x: number; y: number }): Promise<null>
 }

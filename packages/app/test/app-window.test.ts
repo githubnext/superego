@@ -18,7 +18,7 @@ function setUp() {
   const router = createRouter<AppActionContext>()
   const notifier = { notify: vi.fn(), refreshBadge: vi.fn() }
   const sent: { method: string; params: unknown }[] = []
-  const browser = { isFullScreen: () => false, isDestroyed: () => false, setTitleBarOverlay: vi.fn(), webContents: { isDestroyed: () => false, send: (_channel: string, event: { method: string; params: unknown }) => sent.push(event) } }
+  const browser = { isFullScreen: () => false, isDestroyed: () => false, setTitleBarOverlay: vi.fn(), webContents: { getZoomFactor: () => 1, isDestroyed: () => false, send: (_channel: string, event: { method: string; params: unknown }) => sent.push(event) } }
   const window = new AppWindow('w1', browser as never, (window) => appMethods(window, {
     settings, router, notifier,
     service: { state: { phase: 'current', busy: false, deferred: false } },
@@ -106,12 +106,12 @@ describe("the window's buttons", () => {
 
 describe("the window's frame", () => {
   it("is macOS's own on macOS, the system's buttons over the title bar elsewhere, unless chosen", () => {
-    expect(windowChrome('darwin', {})).toBe('mac')
-    expect(windowChrome('linux', {})).toBe('overlay')
-    expect(windowChrome('win32', {})).toBe('overlay')
-    expect(windowChrome('linux', { SUPEREGO_WINDOW_CHROME: 'mac' })).toBe('mac')
-    expect(windowChrome('darwin', { SUPEREGO_WINDOW_CHROME: 'overlay' })).toBe('overlay')
-    expect(windowChrome('linux', { SUPEREGO_WINDOW_CHROME: 'other' })).toBe('overlay')
+    expect(windowChrome('darwin')).toBe('mac')
+    expect(windowChrome('linux')).toBe('overlay')
+    expect(windowChrome('win32')).toBe('overlay')
+    expect(windowChrome('linux', 'mac')).toBe('mac')
+    expect(windowChrome('darwin', 'overlay')).toBe('overlay')
+    expect(windowChrome('linux', 'other')).toBe('overlay')
   })
 
   it('has the overlay as tall as the title bar, on its ground, its symbols light or dark', () => {
@@ -120,13 +120,17 @@ describe("the window's frame", () => {
     expect(frameOptions('overlay', false).titleBarOverlay).toMatchObject({ symbolColor: '#27272a' })
   })
 
-  it("takes the overlay's symbols in the colour the page sends, only where there's an overlay", async () => {
+  it("takes the overlay's symbols in the colour the page sends, as tall as its bar at its zoom, only where there's an overlay", async () => {
     const { window, browser } = setUp()
-    await window.methods['app.titleBar']({ symbolColor: '#111111' })
+    await window.methods['app.titleBar']({ symbolColor: '#111111', height: 48 })
     expect(browser.setTitleBarOverlay).not.toHaveBeenCalled()
     window.chrome = 'overlay'
-    await window.methods['app.titleBar']({ symbolColor: '#eeeeee' })
+    await window.methods['app.titleBar']({ symbolColor: '#eeeeee', height: 48 })
     expect(browser.setTitleBarOverlay).toHaveBeenCalledWith({ height: 48, color: '#00000000', symbolColor: '#eeeeee' })
-    await expect(window.methods['app.titleBar']({ symbolColor: 'red' })).rejects.toThrow(RpcError)
+    browser.webContents.getZoomFactor = () => 1.44
+    await window.methods['app.titleBar']({ symbolColor: '#eeeeee', height: 52 })
+    expect(browser.setTitleBarOverlay).toHaveBeenLastCalledWith({ height: 75, color: '#00000000', symbolColor: '#eeeeee' })
+    await expect(window.methods['app.titleBar']({ symbolColor: 'red', height: 48 })).rejects.toThrow(RpcError)
+    await expect(window.methods['app.titleBar']({ symbolColor: '#eeeeee', height: Number.NaN })).rejects.toThrow(RpcError)
   })
 })

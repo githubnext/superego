@@ -59,9 +59,9 @@ const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /**
  * The windows framed as on macOS (windowChrome in app-windows.ts), whatever the system: the traffic lights' room at the
  * title bar's start (drawn in by `lights`), as the look scripts' screenshots and the title bar's checks expect. A run
- * that sets SUPEREGO_WINDOW_CHROME itself (`overlay`) gets that instead.
+ * may set it to `overlay` for the windows it opens next.
  */
-process.env.SUPEREGO_WINDOW_CHROME ??= 'mac'
+globalThis.superegoWindowChrome ??= 'mac'
 /** SUPEREGO_SLOW_WAITS=<ms>: each wait that took longer is logged, to see where a run's time goes. */
 const SLOW = Number(process.env.SUPEREGO_SLOW_WAITS) || 0
 
