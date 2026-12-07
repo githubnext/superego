@@ -1124,10 +1124,12 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
 .app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: env(safe-area-inset-top) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); }
 .app__mobilebar > * { transition: opacity .2s; }
-/* In the desktop app's window it's the window's title bar: it drags, and where the system draws its buttons over it
-   (the overlay), it keeps their room at its end (--controls), its own ··· (the app menu) just before them. */
+/* In the desktop app's window it's the window's title bar: it drags, and keeps the window's buttons' room: macOS's at
+   its start (--lights, the system centring them on it: useWindowControls), or, where the system draws them over its
+   end (the overlay), there (--controls), its own ··· (the app menu) just before them. */
 .app:not(.is-web) .app__mobilebar { -webkit-app-region: drag; }
 .app:not(.is-web) .app__mobilebar :is(button, a) { -webkit-app-region: no-drag; }
+.app:not(.is-web, .is-full-screen, .has-overlay) .app__mobilebar { padding-left: var(--lights); }
 .app.has-overlay .app__mobilebar { padding-right: calc(var(--superego-space-2) + var(--controls)); }
 /* While the drawer's open, its buttons out of the way: they'd sit over the drawer's edge. */
 .app__mobilebar.is-covered > * { opacity: 0; pointer-events: none; }

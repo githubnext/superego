@@ -1,9 +1,9 @@
 // The window's look, for tuning it (run by `test/look.sh <dir> mac-look`): threads in the sidebar, one shown with
 // markdown, a code block and tool calls, the Diff pane beside it and words in the composer; a thread's menu open; the
-// sidebar collapsed to its column (in a narrow window too) and hidden, full screen; Settings, in a narrow window too.
-// No rail: the sidebar's button right after the window's buttons. In light and dark, into $SUPEREGO_SHOWCASE_OUT as
-// main-, collapsed-, collapsed-narrow-, hidden-, fullscreen-collapsed-, fullscreen-main-, menu-, settings- and
-// settings-narrow-<light|dark>.png; close-ups of the top left corner and the title bar's row as main-, collapsed-,
+// sidebar collapsed to its column (in a narrow window too) and hidden, full screen; a window as narrow as a phone;
+// Settings, in a narrow window too. No rail: the sidebar's button right after the window's buttons. In light and dark,
+// into $SUPEREGO_SHOWCASE_OUT as main-, collapsed-, collapsed-narrow-, phone-narrow-, hidden-, fullscreen-collapsed-,
+// fullscreen-main-, menu-, settings- and settings-narrow-<light|dark>.png; close-ups of the top left corner and the title bar's row as main-, collapsed-,
 // hidden- and fullscreen-…-corner- and -row-<light|dark>.png.
 import { openApp } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
@@ -105,7 +105,24 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await clear('narrow, collapsed')
   await level('narrow, collapsed')
   await both('collapsed-narrow')
+  // As narrow as a phone (a window can't be: at its narrowest, zoomed in): the bar's first button (the drawer's) past
+  // the window's buttons, which the page's zoom doesn't reach, the system centring them on the bar (windowButtons).
+  await t.resize(600, 700)
+  await t.zoom(1.25)
+  await until(`Boolean(document.querySelector('.app.is-narrow .app__mobilebar'))`, 'the narrow layout')
+  await run(`(() => {
+    const lights = document.getElementById('lights'), size = lights.firstChild.getBoundingClientRect().height
+    lights.dataset.top = lights.style.top
+    lights.style.zoom = 0.8
+    lights.style.top = Math.round((document.querySelector('.app__mobilebar').getBoundingClientRect().height * 1.25 - size) / 2) + 'px'
+  })()`)
+  const first = await run(`document.querySelector('.app__mobilebar button').getBoundingClientRect().left * 1.25`)
+  if (first < lights.right + 8) t.fail(`narrow, the bar's first button at ${first}pt, under the window's buttons (they end at ${lights.right})`)
+  await both('phone-narrow')
+  await run(`(() => { const lights = document.getElementById('lights'); Object.assign(lights.style, { zoom: '', top: lights.dataset.top }) })()`)
+  await t.zoom(1)
   await t.resize(1440, 960)
+  await until(`!document.querySelector('.app.is-narrow')`, 'wide again')
   // Hidden (its edge dragged past the column): nothing down the side.
   await run(`(() => { const h = document.querySelector('.app__edge'); const r = h.getBoundingClientRect(); const x = r.left, y = r.top + r.height / 2
     h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y }))

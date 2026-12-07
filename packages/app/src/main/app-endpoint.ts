@@ -8,7 +8,7 @@ import type { AppHandlers } from '../shared/bridge.ts'
 import type { LayoutView } from '../shared/layout.ts'
 import type { ServiceAction } from '../shared/service.ts'
 import type { AppUpdates } from './app-updates.ts'
-import { overlayStyle, windowState, type AppWindow, type Windows } from './app-windows.ts'
+import { overlayStyle, windowButtons, windowState, type AppWindow, type Windows } from './app-windows.ts'
 import { buildsDiffer } from './build.ts'
 import type { commandLine } from './command-line.ts'
 import type { Desktop } from './desktop.ts'
@@ -80,10 +80,13 @@ export function appMethods(window: AppWindow, { settings, router, service, updat
     'app.updateMachine': ({ machine }) => machines.update(machine, window.browser),
     async 'app.desktop'() { return desktop.state() },
     async 'app.titleBar'({ symbolColor, height }) {
-      if (window.chrome !== 'overlay' || window.browser.isDestroyed()) return null
+      if (window.browser.isDestroyed()) return null
       if (!/^#[0-9a-f]{6}$/i.test(symbolColor)) throw new RpcError('invalid', `Not a colour: ${symbolColor}`)
       if (!(height > 0 && height < 1000)) throw new RpcError('invalid', `Not a title bar's height: ${height}`)
-      window.browser.setTitleBarOverlay(overlayStyle(symbolColor, Math.round(height * window.contents.getZoomFactor())))
+      const points = Math.round(height * window.contents.getZoomFactor())
+      if (window.chrome === 'overlay') window.browser.setTitleBarOverlay(overlayStyle(symbolColor, points))
+      // macOS's own buttons on the bar's middle, wherever zoom or the narrow layout's taller bar puts it.
+      else if (process.platform === 'darwin') window.browser.setWindowButtonPosition(windowButtons(undefined, points).position)
       return null
     },
     async 'app.menu'({ x, y }) {

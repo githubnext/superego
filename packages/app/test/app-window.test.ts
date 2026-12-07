@@ -18,7 +18,7 @@ function setUp() {
   const router = createRouter<AppActionContext>()
   const notifier = { notify: vi.fn(), refreshBadge: vi.fn() }
   const sent: { method: string; params: unknown }[] = []
-  const browser = { isFullScreen: () => false, isDestroyed: () => false, setTitleBarOverlay: vi.fn(), webContents: { getZoomFactor: () => 1, isDestroyed: () => false, send: (_channel: string, event: { method: string; params: unknown }) => sent.push(event) } }
+  const browser = { isFullScreen: () => false, isDestroyed: () => false, setTitleBarOverlay: vi.fn(), setWindowButtonPosition: vi.fn(), webContents: { getZoomFactor: () => 1, isDestroyed: () => false, send: (_channel: string, event: { method: string; params: unknown }) => sent.push(event) } }
   const window = new AppWindow('w1', browser as never, (window) => appMethods(window, {
     settings, router, notifier,
     service: { state: { phase: 'current', busy: false, deferred: false } },
@@ -101,6 +101,8 @@ describe("the window's buttons", () => {
   it('are centred on the title bar, at the size macOS draws them', () => {
     expect(windowButtons('15.5')).toEqual({ position: { x: 18, y: 18 }, size: 12 })
     expect(windowButtons('26.1')).toEqual({ position: { x: 18, y: 17 }, size: 14 })
+    // The narrow layout's bar (52), zoomed in.
+    expect(windowButtons('26.1', 65)).toEqual({ position: { x: 18, y: 26 }, size: 14 })
   })
 })
 
@@ -132,5 +134,21 @@ describe("the window's frame", () => {
     expect(browser.setTitleBarOverlay).toHaveBeenLastCalledWith({ height: 75, color: '#00000000', symbolColor: '#eeeeee' })
     await expect(window.methods['app.titleBar']({ symbolColor: 'red', height: 48 })).rejects.toThrow(RpcError)
     await expect(window.methods['app.titleBar']({ symbolColor: '#eeeeee', height: Number.NaN })).rejects.toThrow(RpcError)
+  })
+
+  it("puts macOS's buttons on the middle of the bar the page has, at its zoom", async () => {
+    const { window, browser } = setUp()
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    Object.assign(process, { getSystemVersion: () => '26.1' })
+    try {
+      browser.webContents.getZoomFactor = () => 1.25
+      await window.methods['app.titleBar']({ symbolColor: '#111111', height: 52 })
+      expect(browser.setWindowButtonPosition).toHaveBeenCalledWith({ x: 18, y: 26 })
+      expect(browser.setTitleBarOverlay).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+      delete (process as { getSystemVersion?: unknown }).getSystemVersion
+    }
   })
 })

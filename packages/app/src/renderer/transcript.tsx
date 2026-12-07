@@ -5,6 +5,7 @@ import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/p
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type Result, type ThreadInfo } from '@superego/protocol'
 import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, XIcon } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
+import { keyLabel } from '../shared/shortcuts.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
 import { useRegistry } from './registry.tsx'
 import { useShortcut } from './keys.ts'
@@ -314,18 +315,18 @@ function YourMessage({ className, entry, text, children }: { className: string; 
     else if ((key === 'r' || key === 'enter') && reusable) take(reuse)
     else if (key === 'c') take(copy)
   }
-  const keys = [forkable && 'e Fork & edit', forkable && 'f Fork', reusable && 'r Reuse', 'c Copy', 'esc'].filter(Boolean).join(' · ')
+  const keys = [forkable && `${keyLabel('e')} Fork & edit`, forkable && `${keyLabel('f')} Fork`, reusable && `${keyLabel('r')} Reuse`, `${keyLabel('c')} Copy`, keyLabel('escape')].filter(Boolean).join(' · ')
   return (
     // Its keys (or what was just done) in a pill under it while it's reached (app.css): drawn, not part of its words.
     <div ref={bubble} className={`${className} ${said ? 'is-said' : ''}`} {...navStop} data-keys={said ?? keys} onKeyDown={onKeyDown}>
       <ContextMenu.Root>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
         <ContextMenu.Popup className="msg__menu">
-          {forkable && <Menu.Item hint="E" onClick={() => void fork(true)}>Fork & edit</Menu.Item>}
-          {forkable && <Menu.Item hint="F" onClick={() => void fork(false)}>Fork from here</Menu.Item>}
+          {forkable && <Menu.Item hint={keyLabel('e')} onClick={() => void fork(true)}>Fork & edit</Menu.Item>}
+          {forkable && <Menu.Item hint={keyLabel('f')} onClick={() => void fork(false)}>Fork from here</Menu.Item>}
           {forkable && <Menu.Separator />}
-          {reusable && <Menu.Item hint="R" onClick={() => void reuse()}>Reuse in composer</Menu.Item>}
-          <Menu.Item hint="C" onClick={() => void copy()}>Copy</Menu.Item>
+          {reusable && <Menu.Item hint={keyLabel('r')} onClick={() => void reuse()}>Reuse in composer</Menu.Item>}
+          <Menu.Item hint={keyLabel('c')} onClick={() => void copy()}>Copy</Menu.Item>
         </ContextMenu.Popup>
       </ContextMenu.Root>
       {problem && <div className="msg__problem" role="alert">{problem}</div>}

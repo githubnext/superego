@@ -1,7 +1,8 @@
 // The menu bar item: the app's icon (and a count when threads want a look) while the "Show in menu bar" setting is on.
 // Its menu shows what the agents are doing on every machine and is the way back to the app when no window is open.
-// The icon is the app's `resources/trayTemplate.png` (with an @2x beside it): black on transparent, which macOS tints
-// for the menu bar it sits in. Without one, the app's glyph is drawn as text.
+// On macOS the icon is the app's `resources/trayTemplate.png` (with an @2x beside it): black on transparent, which macOS
+// tints for the menu bar it sits in. Elsewhere nothing tints it, and panels are dark or light, so it's the app's own
+// icon, a light tile that reads on either. Without one, the app's glyph is drawn as text (macOS only).
 import { existsSync } from 'node:fs'
 import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron'
 import { statusWord, unread, type AppConfig, type ThreadInfo } from '@superego/protocol'
@@ -57,10 +58,11 @@ export class MenuBar {
     if (!app.isReady()) throw new Error('Cannot create Tray before app is ready')
     if (this.#headless) { this.#headlessShown = true; return }
     if (!this.#tray) {
-      // A template image, or else just text: either way it takes the menu bar's own colour, light or dark.
+      // On macOS a template image, or else just text: either way it takes the menu bar's own colour, light or dark.
       const image = this.#icon ? nativeImage.createFromPath(this.#icon) : nativeImage.createEmpty()
-      image.setTemplateImage(true)
-      this.#tray = new Tray(image)
+      if (process.platform === 'darwin') image.setTemplateImage(true)
+      // The app icon is 256px; a panel shows a few dozen, twice that on HiDPI.
+      this.#tray = new Tray(process.platform === 'darwin' || image.isEmpty() ? image : image.resize({ width: 64, height: 64, quality: 'best' }))
       this.#tray.setToolTip(this.#app.name)
     }
     const machines = this.#model.machines().filter((m) => m.state !== 'disabled')

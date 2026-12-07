@@ -64,7 +64,7 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
     quitAndStop: () => void service.quitAndStop(),
     service: () => service.state,
     restart: () => void service.act('restart'),
-  }, headless, join(resources, 'trayTemplate.png'))
+  }, headless, join(resources, mac ? 'trayTemplate.png' : 'linux-icons/256x256.png'))
 
   /** The Dock icon shows while a window is open, unless hidden in Settings; with no window it goes, if the menu bar has Superego. */
   function refresh() {

@@ -143,7 +143,7 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
           <span className="queued-row__text" title={text}>{words}</span>
           <span className="queued-row__when">{when}</span>
           {/* In its place while it's reached (app.css). */}
-          <span className="queued-row__when queued-row__keys" aria-hidden>{[editable && 'e Edit', item.mode === 'followUp' && `${keyLabel('enter')} Send now`, `${keyLabel('backspace')} Take back`, keyLabel('escape')].filter(Boolean).join(' · ')}</span>
+          <span className="queued-row__when queued-row__keys" aria-hidden>{[editable && `${keyLabel('e')} Edit`, item.mode === 'followUp' && `${keyLabel('enter')} Send now`, `${keyLabel('backspace')} Take back`, keyLabel('escape')].filter(Boolean).join(' · ')}</span>
           {item.mode === 'followUp' && (
             <IconButton label="Send now" className="queued-row__action queued-row__now" onClick={() => act('thread.steer')}>
               <ArrowElbowRightIcon size={12} aria-hidden />
@@ -155,7 +155,7 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Popup className="queued-row__menu">
-        {editable && <Menu.Item hint="E" onClick={() => void edit()}>Edit</Menu.Item>}
+        {editable && <Menu.Item hint={keyLabel('e')} onClick={() => void edit()}>Edit</Menu.Item>}
         {item.mode === 'followUp' && <Menu.Item hint={keyLabel('enter')} onClick={() => act('thread.steer')}>Send now</Menu.Item>}
         <Menu.Item hint={keyLabel('backspace')} onClick={() => act('thread.withdraw')}>Take back</Menu.Item>
       </ContextMenu.Popup>
@@ -427,7 +427,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
           )}
           {busy && (
             <Button variant="ghost" className="dock__action composer__stop" onClick={() => void abort()}>
-              <span className="composer__stop-mark" aria-hidden />Stop<kbd>esc</kbd>
+              <span className="composer__stop-mark" aria-hidden />Stop<kbd>{keyLabel('escape')}</kbd>
             </Button>
           )}
         </>,

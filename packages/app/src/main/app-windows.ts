@@ -109,13 +109,13 @@ export function windowState(state: unknown): Record<string, string> | undefined 
 const TITLEBAR = 48
 
 /**
- * Where macOS draws the window's buttons (the traffic lights): their centre on the middle of the title bar (48pt,
- * --superego-titlebar), the line everything in the bar is centred on (app.css). They're 14pt across since macOS 26, 12pt
- * before.
+ * Where macOS draws the window's buttons (the traffic lights): their centre on the middle of the title bar (`height`
+ * points: 48, --superego-titlebar, until the page says otherwise with `app.titleBar`), the line everything in the bar
+ * is centred on (app.css). They're 14pt across since macOS 26, 12pt before.
  */
-export function windowButtons(macOS = process.platform === 'darwin' ? process.getSystemVersion() : '') {
+export function windowButtons(macOS = process.platform === 'darwin' ? process.getSystemVersion() : '', height = TITLEBAR) {
   const size = Number(macOS.split('.')[0]) >= 26 ? 14 : 12
-  return { position: { x: 18, y: (TITLEBAR - size) / 2 }, size }
+  return { position: { x: 18, y: Math.round((height - size) / 2) }, size }
 }
 
 /**
@@ -135,7 +135,8 @@ export function windowChrome(platform: string = process.platform, chosen?: unkno
 /**
  * The overlay's buttons as the page's title bar has them: as tall as it (`height`, in the window's points: the page's
  * pixels times its zoom), on no ground of their own (the bar's shows through), their symbols in `symbolColor` (the
- * bar's text). The page sends both as its theme, its bar or its zoom changes: `app.titleBar`.
+ * bar's text). The page sends both as its theme, its bar or its zoom changes: `app.titleBar` (which, on macOS, moves
+ * the traffic lights to the bar's middle instead).
  */
 export const overlayStyle = (symbolColor: string, height = TITLEBAR) => ({ height, color: '#00000000', symbolColor })
 

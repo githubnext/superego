@@ -223,6 +223,9 @@ export default async function session(t, s) {
   t.key('Right', ['mod', 'alt'])
   await t.until(`document.activeElement?.matches('.thread__scroll')`, 'focus back to the thread')
   t.key('Left', ['mod', 'alt'])
+  // There before the prompt's asked for: off macOS that's a focus() in the page, which can run before a key sent
+  // just ahead of it is handled, the key then taking the focus on from the prompt.
+  await t.until(`document.activeElement?.matches('.app__sidebar .superego-list-item')`, 'focus to the sidebar again')
   await toPrompt('ctrl+i to the prompt')
   t.key('Escape', [])
   await t.until(`document.activeElement?.matches('.thread__scroll')`, 'esc from the prompt to the thread')

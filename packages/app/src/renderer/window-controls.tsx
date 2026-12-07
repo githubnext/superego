@@ -20,12 +20,13 @@ function hex(color: string): string | undefined {
 }
 
 /**
- * The system's buttons drawn in the title bar's text colour and as tall as the bar the window shows (the narrow
- * layout's is taller), followed as the theme, the bar (`bar`: which one shows) and the page's zoom change.
+ * The system's buttons on the bar the window shows (the narrow layout's is taller): the overlay's in the title bar's
+ * text colour and as tall as it, macOS's on its middle; followed as the theme, the bar (`bar`: which one shows) and the
+ * page's zoom change.
  */
 export function useWindowControls(app: HTMLElement | null, bar: 'titlebar' | 'mobilebar') {
   useEffect(() => {
-    if (!overlay || !app) return
+    if (window.superego.web || !app) return
     let sent = ''
     const send = () => {
       const symbolColor = hex(getComputedStyle(app).color)

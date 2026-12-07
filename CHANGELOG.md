@@ -20,6 +20,9 @@
 - On Linux and Windows, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols; on macOS, Return shows as ⏎ everywhere.
 - On Linux, shortcut hints spell keys out (Ctrl+Enter, Alt+Click, Backspace) instead of Mac symbols.
 - An extension that fails to start no longer stops Superego: its row in Settings → Extensions says why, with Try again.
+- On Linux, the tray shows Superego's app icon, which reads on dark panels as well as light ones.
+- On macOS, a window narrow enough for the phone layout keeps its traffic lights clear of the Projects button, centred on the bar.
+- A sent or queued message's key hints are capitalised like the rest (E Fork & edit, C Copy, Esc).
 
 ## 0.11.0
 
