@@ -2,8 +2,15 @@
 
 ## Unreleased
 
-- Antigravity (experimental): threads can run on your own Antigravity CLI (agy), signed in with your Google account. Pick one of its models, answer what it asks to do in the thread, and see agy in Settings → Antigravity.
-- Show distinct icons in the Open in pane menu and the pane picker (⌘⇧P), including icons for Changes, Processes, and Lead's Board.
+## 0.11.0
+
+### Core
+
+- Show distinct icons in the Open in pane menu, the pane picker (⌘⇧P) and the phone thread sheet, including icons for Changes, Processes and Lead's Board.
+
+### Extensions
+
+- **Antigravity (experimental).** Run threads on your own Antigravity CLI (`agy`), signed in with your Google account: pick one of its models, approve or deny what it asks to do in the thread, and check its status and settings in Settings → Antigravity.
 
 ## 0.10.0
 
