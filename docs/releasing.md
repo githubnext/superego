@@ -77,11 +77,23 @@ The AppImage updates itself with electron-updater's `AppImageUpdater`
 - **Installing:** Restart stops the daemon, replaces the file, quits, and starts the AppImage again, with the arguments
   this one had, once the app has exited (a shell waits for it: Electron's `app.relaunch` helper runs from the app's
   mount, gone by then; the shell closes what it inherited first, or the old runtime's keepalive pipe would keep the old
-  mount and the replaced file for as long as the new app runs). Quitting with an update downloaded replaces the file too, without starting it. Replacing is
-  atomic (`replaceAppImage`): the update is copied beside the AppImage as `<file>.new`, made executable, checked
-  (`verifyUpdate`, where a signature check would go: today only electron-updater's sha512 against the feed), then
-  renamed over it. A failure leaves the old file and says why in plain words (the folder isn't writable, the disk is
-  full), and Restart can be tried again.
+  mount and the replaced file for as long as the new app runs). Quitting with an update downloaded replaces the file
+  too, without starting it. Replacing is atomic (`replaceAppImage`): the update is copied beside the AppImage as
+  `<file>.new`, made executable, checked (`verifyUpdate`, below), then renamed over it. A failure leaves the old file
+  and says why in plain words (the folder isn't writable, the disk is full), and Restart can be tried again.
+- **Signed with Superego's own key.** The feed's sha512 comes from the same release as the file, so proves nothing
+  about who made it (the Mac has Squirrel's Developer ID check; Linux has no such thing). So `pnpm release` signs each
+  AppImage with an ed25519 key and uploads the signature beside it, `Superego-linux-<arch>.AppImage.sig`, with the
+  packages and before the feed. The app downloads it with the update and checks the download against the public key
+  built into it (`UPDATE_PUBLIC_KEY` in [packages/app/src/update-key.ts](../packages/app/src/update-key.ts)), and
+  again on the copy about to replace the AppImage (`verifyUpdate` in
+  [appimage-updates.ts](../packages/app/src/main/appimage-updates.ts)). A missing or wrong signature fails the
+  download, said in the notice and Settings → About ("The update isn't installed. It has no signature…" / "Its
+  signature doesn't match…"); nothing is installed. Signatures and the public key are minisign's format
+  ([update-signature.ts](../packages/app/src/update-signature.ts)), so a release can be checked by hand:
+  `minisign -Vm Superego-linux-x64.AppImage -P RWQpoUhFhHmpvYugeVh5+VWfRNJQ9t4G1xD/gZW0TgIpVgR9aZoAclpL`.
+  `SUPEREGO_UPDATE_KEY=<public key>` makes a build that isn't a release's (`pnpm package`, no `updateFeed` in it)
+  trust another key, to try an update signed by a throwaway one; a release's build ignores it.
 - **The daemon and the command line run from the AppImage file, not from the app's mount** (`appImageCommand` in
   [@superego/daemon's appimage.ts](../packages/daemon/src/appimage.ts)): the mount (`/tmp/.mount_*`) goes once the
   process that made it exits, and an update replaces the file it came from. Each of them mounts the AppImage again for
@@ -158,10 +170,28 @@ one source of every URL the feeds name; this checkout's GitHub repository must b
 
 To try one by hand without touching your own daemon: `SUPEREGO_HOME=$(mktemp -d) ./Superego-linux-x64.AppImage`.
 
+### The update signing key
+
+`pnpm update-key <file>` makes a key pair: the secret key goes to `<file>` (mode 600; it won't overwrite one), and it
+prints the public key, which goes into `UPDATE_PUBLIC_KEY` in
+[packages/app/src/update-key.ts](../packages/app/src/update-key.ts). The current key's secret half is
+`~/.config/superego/update-signing.key` on workbox, the Linux release machine.
+
+- **Keep the secret key off GitHub** (no repository, no Actions secret): on the machines that run `pnpm release` on
+  Linux (x64 and arm64), mode 600, and a backup somewhere offline (a password manager will do). Anyone with it can
+  ship code to every Linux user; without it, nobody can update them.
+- **Releasing** reads it from `--signing-key <file>` (`pnpm release 0.3.0 --signing-key ~/.config/superego/update-signing.key`)
+  or the key itself in `SUPEREGO_UPDATE_SIGNING_KEY`, and stops before building without it, or with a key that isn't
+  the one the commit's `update-key.ts` names. `--no-publish` builds without it (unsigned) if there's none.
+- **Changing the key** (lost, or leaked): a new pair, its public key into `update-key.ts`, released. Apps built
+  before trust only the old key: they can't update to a release signed by the new one, and need downloading again by
+  hand. A leaked key means saying so to users.
+
 ### Trying a Linux update locally
 
 Two AppImages, the update's daemon code changed (a changed log line will do) so the daemon's restart shows, a feed on
-a local HTTP server, and a data dir and a `HOME` of their own, so neither touches your daemon or your `superego`.
+a local HTTP server, signed by a throwaway key the app is told to trust (`SUPEREGO_UPDATE_KEY`), and a data dir and a
+`HOME` of their own, so neither touches your daemon or your `superego`.
 Python's server doesn't serve byte ranges, so the download falls back to the whole file (its log says so); a server
 that serves several at once (multipart/byteranges) shows the download of only what changed.
 
@@ -171,10 +201,15 @@ cd app && pnpm exec electron-vite build && node scripts/package.ts --version 0.0
 cp dist/Superego-linux-x64.AppImage $T/feed/
 node --input-type=module -e "import { linuxUpdateFeed } from '@superego/app/package'; process.stdout.write(linuxUpdateFeed({
   version: '0.0.2', appImage: '$T/feed/Superego-linux-x64.AppImage', url: 'Superego-linux-x64.AppImage' }))" > $T/feed/latest-linux.yml
+# A throwaway key, and the update's signature by it.
+pnpm update-key $T/test.key | tail -3 > $T/test.pub
+node --input-type=module -e "import { signFile } from '@superego/app/update-signature'; import { readFileSync } from 'node:fs'
+  process.stdout.write(signFile('$T/feed/Superego-linux-x64.AppImage', readFileSync('$T/test.key', 'utf8')))" > $T/feed/Superego-linux-x64.AppImage.sig
 # Undo the daemon change, then the app to update.
 pnpm exec electron-vite build && node scripts/package.ts --version 0.0.1 && cp dist/Superego-linux-x64.AppImage $T/apps/
 (cd $T/feed && python3 -m http.server 8765 --bind 127.0.0.1 &)
-HOME=$T/userhome SUPEREGO_HOME=$T/home SUPEREGO_UPDATE_FEED=http://127.0.0.1:8765/ $T/apps/Superego-linux-x64.AppImage
+HOME=$T/userhome SUPEREGO_HOME=$T/home SUPEREGO_UPDATE_FEED=http://127.0.0.1:8765/ SUPEREGO_UPDATE_KEY="$(cat $T/test.pub)" \
+  $T/apps/Superego-linux-x64.AppImage
 ```
 
 About 10 seconds in, the sidebar's foot shows "Superego 0.0.2 is ready". Install the command line (Settings → App &
@@ -318,4 +353,5 @@ sg extension new foo && sg extension test foo && sg extension new bar --ui && sg
   commands that finish it by hand, with the zip's and `update.json`'s paths; run those rather than releasing again.
 - **A released app doesn't update:** Settings → About shows the last check's error; the app's console has each
   failure (`Updating the app (check|download|install): …`). `curl -L <updateFeed>` shows what it read. A signature
-  error means the new build isn't signed by the same Developer ID as the running one.
+  error means the new build isn't signed by the same Developer ID as the running one; on Linux, that the release's
+  `.sig` is missing or not by the key in `update-key.ts` (`minisign -Vm <AppImage> -P <key>` says which).

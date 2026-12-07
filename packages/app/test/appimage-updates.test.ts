@@ -13,6 +13,7 @@ import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import { CLOSE_INHERITED } from '@superego/daemon/client'
 import { AppImageFileUpdater, appImageIO, cantReplace, listen, replaceAppImage, startWhenGone, withAppImage } from '../src/main/appimage-updates.ts'
 import { Updates } from '../src/main/updates.ts'
+import { generateUpdateKey, signFile } from '../src/update-signature.ts'
 
 let root: string
 
@@ -53,34 +54,66 @@ describe('withAppImage', () => {
   })
 })
 
+/** Superego's key, made for the tests, and an update's signature by it (or by another key). */
+const key = generateUpdateKey()
+const otherKey = generateUpdateKey()
+const UPDATE_URL = 'https://example.com/releases/v0.0.2/Superego-linux-x64.AppImage'
+
+/** The signature of `content` as an AppImage, by `secretKey`. */
+function signatureOf(content: string, secretKey = key.secretKey) {
+  const file = join(root, 'to-sign')
+  writeFileSync(file, content)
+  const signature = signFile(file, secretKey)
+  rmSync(file)
+  return signature
+}
+
+/** An updater of `file`, whose signature downloads get `signature` (404 when undefined). */
+function updaterOf(file: string, signature: string | undefined, restart = vi.fn()) {
+  const fetched: string[] = []
+  const updater = new AppImageFileUpdater({
+    file, restart, publicKey: key.publicKey,
+    fetch: async (url) => {
+      fetched.push(url)
+      return signature === undefined ? { status: 404, ok: false, text: async () => '' } : { status: 200, ok: true, text: async () => signature }
+    },
+  }, adapter())
+  updater.logger = null
+  return { updater, fetched, restart }
+}
+
+/** The library's download of `content` as the update, as its AppImage task does: reading APPIMAGE as it starts. */
+function download(updater: AppImageFileUpdater, content: string, seen?: { oldFile?: string }) {
+  const url = new URL(UPDATE_URL)
+  const info = { version: '0.0.2', files: [{ url: url.href, sha512: 'x' }], path: url.href, sha512: 'x', releaseDate: '' }
+  return (updater as unknown as { executeDownload(options: unknown): Promise<unknown> }).executeDownload({
+    fileExtension: 'AppImage',
+    fileInfo: { url, info: info.files[0] },
+    downloadUpdateOptions: { updateInfoAndProvider: { info, provider: {} }, requestHeaders: {}, cancellationToken: {} },
+    task: async (to: string) => {
+      if (seen) seen.oldFile = process.env.APPIMAGE
+      await Promise.resolve()
+      writeFileSync(to, content)
+    },
+  })
+}
+
 describe('AppImageFileUpdater', () => {
-  it('downloads with the old file known, and installs over it in place, to start again from it', async () => {
+  it('downloads with the old file known, and installs a signed update over it in place, to start again from it', async () => {
     const file = join(root, 'Apps', 'Superego-0.0.1-linux-x64.AppImage')
     mkdirSync(join(root, 'Apps'))
     writeFileSync(file, 'old', { mode: 0o755 })
-    const restart = vi.fn()
-    const updater = new AppImageFileUpdater(file, restart, adapter())
-    updater.logger = null
+    const { updater, fetched, restart } = updaterOf(file, signatureOf('new'))
     expect(updater.isUpdaterActive()).toBe(true)
     const downloaded = vi.fn()
     updater.on('update-downloaded', downloaded)
 
-    // The library's download, which reads APPIMAGE as its task starts, for the old file to download the difference from.
-    let oldFile: string | undefined
-    const url = new URL('https://example.com/releases/v0.0.2/Superego-linux-x64.AppImage')
-    const info = { version: '0.0.2', files: [{ url: url.href, sha512: 'x' }], path: url.href, sha512: 'x', releaseDate: '' }
-    await (updater as unknown as { executeDownload(options: unknown): Promise<unknown> }).executeDownload({
-      fileExtension: 'AppImage',
-      fileInfo: { url, info: info.files[0] },
-      downloadUpdateOptions: { updateInfoAndProvider: { info, provider: {} }, requestHeaders: {}, cancellationToken: {} },
-      task: async (to: string) => {
-        oldFile = process.env.APPIMAGE
-        await Promise.resolve()
-        writeFileSync(to, 'new')
-      },
-    })
-    expect(oldFile).toBe(file)
+    const seen: { oldFile?: string } = {}
+    await download(updater, 'new', seen)
+    expect(seen.oldFile).toBe(file)
     expect(process.env.APPIMAGE).toBeUndefined()
+    // Its signature, from beside it.
+    expect(fetched).toEqual([`${UPDATE_URL}.sig`])
     expect(downloaded).toHaveBeenCalledWith(expect.objectContaining({ version: '0.0.2' }))
 
     // Restart (quitAndInstall's install, before it quits): the update goes where the AppImage is, under its name, with
@@ -94,12 +127,8 @@ describe('AppImageFileUpdater', () => {
   it('installs as the app quits, without starting it again', async () => {
     const file = join(root, 'Superego-linux-x64.AppImage')
     writeFileSync(file, 'old')
-    const restart = vi.fn()
-    const updater = new AppImageFileUpdater(file, restart, adapter())
-    updater.logger = null
-    Object.defineProperty(updater, 'installerPath', { get: () => join(root, 'downloaded') })
-    Object.defineProperty(updater, 'downloadedUpdateHelper', { get: () => ({ downloadedFileInfo: {} }) })
-    writeFileSync(join(root, 'downloaded'), 'new')
+    const { updater, restart } = updaterOf(file, signatureOf('new'))
+    await download(updater, 'new')
     expect(updater.install(true, false)).toBe(true)
     expect(readFileSync(file, 'utf8')).toBe('new')
     expect(restart).not.toHaveBeenCalled()
@@ -108,14 +137,60 @@ describe('AppImageFileUpdater', () => {
   it('says so when there is nothing to install, and stays', async () => {
     const file = join(root, 'Superego-linux-x64.AppImage')
     writeFileSync(file, 'old')
-    const restart = vi.fn()
-    const updater = new AppImageFileUpdater(file, restart, adapter())
-    updater.logger = null
+    const { updater, restart } = updaterOf(file, signatureOf('new'))
     const errors: Error[] = []
     updater.on('error', (error) => errors.push(error))
     expect(updater.install(true, true)).toBe(false)
     expect(errors.map((error) => error.message)).toEqual([expect.stringMatching(/No update filepath|Nothing downloaded/)])
     expect(readFileSync(file, 'utf8')).toBe('old')
+    expect(restart).not.toHaveBeenCalled()
+  })
+})
+
+describe('an update\'s signature', () => {
+  /** A download that fails: nothing ready, nothing installed, the AppImage as it was. */
+  async function refused(signature: string | undefined, content = 'new') {
+    const file = join(root, 'Superego-linux-x64.AppImage')
+    writeFileSync(file, 'old')
+    const { updater, restart } = updaterOf(file, signature)
+    const downloaded = vi.fn()
+    updater.on('update-downloaded', downloaded)
+    const failure = await download(updater, content).then(() => undefined, (error: Error) => error.message)
+    expect(downloaded).not.toHaveBeenCalled()
+    expect(updater.install(true, true)).toBe(false)
+    expect(readFileSync(file, 'utf8')).toBe('old')
+    expect(restart).not.toHaveBeenCalled()
+    return failure
+  }
+
+  it('missing, the download fails and nothing is installed', async () => {
+    expect(await refused(undefined)).toBe(`The update isn't installed. It has no signature (${UPDATE_URL}.sig).`)
+  })
+
+  it('of another file, the download fails and nothing is installed', async () => {
+    expect(await refused(signatureOf('something else'))).toBe('The update isn\'t installed. Its signature doesn\'t match: the file isn\'t the one Superego signed.')
+  })
+
+  it('by another key, the download fails and nothing is installed', async () => {
+    expect(await refused(signatureOf('new', otherKey.secretKey))).toMatch(/^The update isn't installed\. It's signed by another key \([0-9A-F]{16}\), not Superego's/)
+  })
+
+  it('unreadable, the download fails and nothing is installed', async () => {
+    expect(await refused('not a signature')).toBe('The update isn\'t installed. Its signature is unreadable.')
+  })
+
+  it('is checked again on the copy about to replace the AppImage: a download changed since is refused, the AppImage kept', async () => {
+    const file = join(root, 'Superego-linux-x64.AppImage')
+    writeFileSync(file, 'old')
+    const { updater, restart } = updaterOf(file, signatureOf('new'))
+    const errors: Error[] = []
+    updater.on('error', (error) => errors.push(error))
+    await download(updater, 'new')
+    writeFileSync((updater as unknown as { installerPath: string }).installerPath, 'tampered')
+    expect(updater.install(true, true)).toBe(false)
+    expect(errors.map((error) => error.message)).toEqual(['The update isn\'t installed. Its signature doesn\'t match: the file isn\'t the one Superego signed.'])
+    expect(readFileSync(file, 'utf8')).toBe('old')
+    expect(readdirSync(root)).not.toContain('Superego-linux-x64.AppImage.new')
     expect(restart).not.toHaveBeenCalled()
   })
 })
@@ -167,7 +242,7 @@ describe('replaceAppImage', () => {
     const before = statSync(file).ino
     // A process that has the old file open (the running app's mount) goes on reading it whole.
     const open = openSync(file, 'r')
-    replaceAppImage(downloaded, file)
+    replaceAppImage(downloaded, file, () => {})
     const buffer = Buffer.alloc(3)
     readSync(open, buffer, 0, 3, 0)
     closeSync(open)
@@ -182,7 +257,7 @@ describe('replaceAppImage', () => {
   it('leaves the AppImage as it was, and says why plainly, when it fails', () => {
     const file = join(root, 'Superego-linux-x64.AppImage')
     writeFileSync(file, 'old')
-    expect(() => replaceAppImage(join(root, 'gone'), file)).toThrow(`Couldn't replace ${file}: it's gone, or the downloaded update is.`)
+    expect(() => replaceAppImage(join(root, 'gone'), file, () => {})).toThrow(`Couldn't replace ${file}: it's gone, or the downloaded update is.`)
     expect(readFileSync(file, 'utf8')).toBe('old')
     expect(existsSync(`${file}.new`)).toBe(false)
   })
@@ -206,7 +281,7 @@ describe('a folder the AppImage can\'t be replaced in', () => {
     writeFileSync(file, 'old')
     writeFileSync(join(root, 'downloaded'), 'new')
     chmodSync(folder, 0o555)
-    expect(() => replaceAppImage(join(root, 'downloaded'), file)).toThrow(`Couldn't replace ${file}: ${folder} isn't writable. Move it somewhere you can write to, then try again.`)
+    expect(() => replaceAppImage(join(root, 'downloaded'), file, () => {})).toThrow(`Couldn't replace ${file}: ${folder} isn't writable. Move it somewhere you can write to, then try again.`)
     expect(readFileSync(file, 'utf8')).toBe('old')
     expect(readdirSync(folder)).toEqual(['Superego-linux-x64.AppImage'])
   })
@@ -281,8 +356,7 @@ describe('a release without this architecture\'s feed', () => {
     class NodeExecutor extends HttpExecutor {
       createRequest(options: RequestOptions, callback: (response: IncomingMessage) => void) { return request(options, callback) }
     }
-    const updater = new AppImageFileUpdater(join(root, 'Superego.AppImage'), vi.fn(), adapter())
-    updater.logger = null
+    const { updater } = updaterOf(join(root, 'Superego.AppImage'), undefined)
     Object.assign(updater, { httpExecutor: new NodeExecutor() })
     updater.setFeedURL({ provider: 'generic', url: `http://127.0.0.1:${port}/releases/latest/download/` })
     const updates = new Updates('0.0.1', appImageIO(updater, { online: () => true, prepare: async () => true, recover: vi.fn(), changed() {} }))

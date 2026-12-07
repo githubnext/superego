@@ -15,6 +15,10 @@
 //
 // Replacing the file needs the folder it's in to be writable: one that isn't (/opt, say) doesn't update at all
 // (`cantReplace`), rather than download an update it can't install.
+//
+// And an update must be signed by Superego's key (update-signature.ts): its signature (`<AppImage>.sig`, beside it in
+// the release) is downloaded with it and checked twice, once downloaded (a bad one fails the download, never `ready`)
+// and on the very copy about to replace the AppImage (`verifyUpdate`). Missing or wrong, nothing's installed.
 import { spawn } from 'node:child_process'
 import { accessSync, chmodSync, constants, copyFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -22,37 +26,89 @@ import { AppImageUpdater, type AppUpdater } from 'electron-updater'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import type { InstallOptions } from 'electron-updater/out/BaseUpdater'
 import { CLOSE_INHERITED } from '@superego/daemon/client'
+import { verifyFile } from '../update-signature.ts'
 import type { UpdaterIO } from './updates.ts'
 
 type DownloadTask = Parameters<AppImageUpdater['executeDownload']>[0]
 
+export type AppImageUpdaterOptions = {
+  /** The AppImage the app runs from: what an update replaces. */
+  file: string
+  /** Installed to restart onto (Restart, not quitting): the app quits next, to start again from `file`. */
+  restart(file: string): void
+  /** The public key updates must be signed by (update-key.ts's, minisign's format). */
+  publicKey: string
+  /** GET `url`: the update's signature (Electron's net.fetch in the app). */
+  fetch(url: string): Promise<{ status: number; ok: boolean; text(): Promise<string> }>
+}
+
+/** An update refused: its signature is missing or doesn't verify. Said as it is, nothing installed. */
+export class UpdateRefused extends Error {
+  constructor(reason: string) {
+    super(`The update isn't installed. ${reason}`)
+  }
+}
+
 export class AppImageFileUpdater extends AppImageUpdater {
   readonly file: string
-  /** Installed to restart onto (Restart, not quitting): the app quits next, to start again from `file`. */
-  readonly #restart: (file: string) => void
+  readonly #options: AppImageUpdaterOptions
+  /** The signature of the update being downloaded, or downloaded: its `.sig` file's text. */
+  #signature: string | undefined
 
-  constructor(file: string, restart: (file: string) => void, app?: AppAdapter) {
+  constructor(options: AppImageUpdaterOptions, app?: AppAdapter) {
     super(null, app)
-    this.file = file
-    this.#restart = restart
+    this.file = options.file
+    this.#options = options
   }
 
   // Made only for an AppImage, which the library would tell by APPIMAGE.
   override isUpdaterActive() { return true }
 
-  protected override executeDownload(options: DownloadTask) {
+  protected override async executeDownload(options: DownloadTask) {
+    this.#signature = undefined
+    this.#signature = await this.#fetchSignature(`${options.fileInfo.url.href}.sig`)
     return super.executeDownload({
       ...options,
-      // The library's task reads APPIMAGE as it starts, for the old file to download the difference from.
-      task: (...args) => withAppImage(this.file, () => options.task(...args)),
+      // The library's task reads APPIMAGE as it starts, for the old file to download the difference from. Once it's
+      // downloaded, the file's checked: a bad signature fails the download, and the library removes it.
+      task: async (...args) => {
+        await withAppImage(this.file, () => options.task(...args))
+        this.verifyUpdate(args[0])
+      },
     })
+  }
+
+  async #fetchSignature(url: string): Promise<string> {
+    let response: Awaited<ReturnType<AppImageUpdaterOptions['fetch']>>
+    try {
+      response = await this.#options.fetch(url)
+    } catch (error) {
+      throw new UpdateRefused(`Its signature couldn't be downloaded (${url}: ${error instanceof Error ? error.message : String(error)}).`)
+    }
+    if (response.status === 404) throw new UpdateRefused(`It has no signature (${url}).`)
+    if (!response.ok) throw new UpdateRefused(`Its signature couldn't be downloaded (${url}: HTTP ${response.status}).`)
+    return response.text()
+  }
+
+  /**
+   * The one place an update is checked before it replaces the AppImage: throws `UpdateRefused` unless `file` (the
+   * download, then the copy about to be renamed over the AppImage) is signed by the app's key. electron-updater has
+   * checked it against the feed's sha512 too, which comes from the same place, so proves nothing on its own.
+   */
+  verifyUpdate(file: string) {
+    if (this.#signature === undefined) throw new UpdateRefused('Its signature wasn\'t downloaded.')
+    try {
+      verifyFile(file, this.#signature, this.#options.publicKey)
+    } catch (error) {
+      throw new UpdateRefused(error instanceof Error ? error.message : String(error))
+    }
   }
 
   protected override doInstall(options: InstallOptions): boolean {
     const downloaded = this.installerPath
     if (!downloaded) throw new Error('Nothing downloaded to install')
-    replaceAppImage(downloaded, this.file)
-    if (options.isForceRunAfter) this.#restart(this.file)
+    replaceAppImage(downloaded, this.file, (copy) => this.verifyUpdate(copy))
+    if (options.isForceRunAfter) this.#options.restart(this.file)
     return true
   }
 }
@@ -81,30 +137,23 @@ export function cantReplace(file: string): string | undefined {
 
 /**
  * Put the update `downloaded` in place of the AppImage `file`, under its name: copied beside it as `<file>.new` (the
- * download may be on another file system), made executable, checked (`verifyUpdate`), then renamed over it, which is
- * atomic. The download goes once it's in place. A failure leaves `file` as it was, and says why plainly.
+ * download may be on another file system), made executable, checked (`verify`: throws to refuse it), then renamed
+ * over it, which is atomic. The download goes once it's in place. A failure leaves `file` as it was, and says why
+ * plainly.
  */
-export function replaceAppImage(downloaded: string, file: string) {
+export function replaceAppImage(downloaded: string, file: string, verify: (copy: string) => void) {
   const next = `${file}.new`
   try {
     copyFileSync(downloaded, next)
     chmodSync(next, (statSync(file).mode & 0o777) | 0o755)
-    verifyUpdate(next)
+    verify(next)
     renameSync(next, file)
   } catch (error) {
     rmSync(next, { force: true })
+    if (error instanceof UpdateRefused) throw error
     throw new Error(installFailure(error, file), { cause: error })
   }
   rmSync(downloaded, { force: true })
-}
-
-/**
- * The one place an update is checked before it replaces the AppImage: `file` is the copy about to be renamed over it,
- * as it will run. Throw to refuse it. electron-updater has checked it against the feed's sha512 already; a signature
- * check (the feed's, or the AppImage's own) goes here.
- */
-export function verifyUpdate(file: string): void {
-  void file
 }
 
 /** What went wrong replacing `file`, as the user reads it. */

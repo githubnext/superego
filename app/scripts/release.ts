@@ -18,18 +18,22 @@
 // own; nothing is cross-built). The tag and the release must be there already. After them goes the architecture's
 // feed, latest-linux.yml (x64) or latest-linux-arm64.yml, which the released AppImage updates from: the package's feed
 // is the folder of the app config's `updateFeed`, the newest release's files. Until it's there, a Linux app finds no
-// update (a missing feed is no update), so the Mac's release needn't wait for it.
+// update (a missing feed is no update), so the Mac's release needn't wait for it. The AppImage is signed with
+// Superego's update key (update-signature.ts), its signature uploaded beside it (`<AppImage>.sig`): the secret key from
+// `--signing-key <file>`, or SUPEREGO_UPDATE_SIGNING_KEY; it must be the key the commit's app trusts (update-key.ts),
+// and without it nothing is uploaded.
 //
 // Where it all goes is the app config's `updateFeed`'s repository (`releaseRepo`): origin must be it.
 //
 // `--no-publish` stops before anything is uploaded or tagged: the package, to try out. On Linux it builds the tag if
-// there is one, else main.
+// there is one, else main, and signs it if it has the key.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superego/app/package'
-import { linuxUploads, releaseRepo, releaseUrls } from '@superego/app/release'
+import { linuxSigningKey, linuxUploads, publicKeyInSource, releaseArgs, releaseRepo, releaseUrls } from '@superego/app/release'
+import { parseSecretKey, signFile, verifyFile } from '@superego/app/update-signature'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
 
@@ -50,10 +54,8 @@ const fail = (message: string): never => {
 }
 
 const latest = read('git', ['tag', '--list', 'v*', '--sort=-v:refname']).split('\n')[0] || 'none yet'
-const args = process.argv.slice(2)
-const publish = !args.includes('--no-publish')
-const version = args.find((arg) => !arg.startsWith('--'))?.replace(/^v/, '') ?? ''
-if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) fail(`usage: pnpm release <version> [--no-publish]   (e.g. 0.1.0; the latest is ${latest})`)
+const { version, publish, signingKeyFile } = releaseArgs(process.argv.slice(2))
+if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) fail(`usage: pnpm release <version> [--no-publish] [--signing-key <file>]   (e.g. 0.1.0; the latest is ${latest})`)
 const tag = `v${version}`
 if (process.platform !== 'darwin' && process.platform !== 'linux') fail(`Releasing is on macOS (the release) and Linux (its Linux packages), not ${process.platform}.`)
 let repo = ''
@@ -107,6 +109,18 @@ if (process.platform === 'linux') {
     if (!succeeds('gh', ['release', 'view', tag, '--repo', repo])) fail(`There's no GitHub release for ${tag}: release it on a Mac first (pnpm release ${version}).`)
   }
   const commit = read('git', ['rev-parse', `${tagged ? tag : 'main'}^{commit}`])
+  // The key the AppImage is signed with: the one the commit's app checks its updates against. Without it nothing's
+  // uploaded; a build to try out goes unsigned.
+  let signingKey: string | undefined
+  try {
+    signingKey = linuxSigningKey({
+      file: signingKeyFile, env: process.env, readFile: (path) => readFileSync(path, 'utf8'), parse: parseSecretKey,
+      appPublicKey: publicKeyInSource(read('git', ['show', `${commit}:packages/app/src/update-key.ts`])),
+    })
+  } catch (error) {
+    if (publish || signingKeyFile !== undefined) fail((error as Error).message)
+    console.warn(`Not signing the AppImage: ${(error as Error).message}`)
+  }
   console.log(`Building ${tag} for Linux (${process.arch}): ${tagged ? tag : 'main'} at ${read('git', ['log', '-1', '--format=%h %s', commit])}`)
   // The feed's folder: where update.json is, beside which goes this architecture's latest-linux*.yml.
   const { tree, files: packages } = build(commit, ['--update-feed', urls.feedFolder], (dist) => {
@@ -114,8 +128,15 @@ if (process.platform === 'linux') {
     for (const file of files) if (!existsSync(file)) throw new Error(`No ${basename(file)} in ${dist}`)
     // The feed names this release's AppImage by its tag, not the newest release's: a release published meanwhile
     // can't pair this feed with another AppImage.
+    const appImage = files[0]!
+    // Its signature, beside it: checked here as the app will, by the key it trusts.
+    if (signingKey) {
+      writeFileSync(`${appImage}.sig`, signFile(appImage, signingKey))
+      verifyFile(appImage, readFileSync(`${appImage}.sig`, 'utf8'), parseSecretKey(signingKey).publicKey)
+      files.push(`${appImage}.sig`)
+    }
     const feed = join(dist, linuxUpdateFeedName(process.arch))
-    writeFileSync(feed, linuxUpdateFeed({ version, appImage: files[0]!, url: urls.file(basename(files[0]!)) }))
+    writeFileSync(feed, linuxUpdateFeed({ version, appImage, url: urls.file(basename(appImage)) }))
     return [...files, feed]
   })
   const feed = packages.pop()!

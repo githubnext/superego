@@ -16,6 +16,8 @@ import type { UpdateState } from '../shared/updates.ts'
 import type { Service } from './service.ts'
 import type { MoveWording } from './translocation.ts'
 import { Updates, type UpdaterIO } from './updates.ts'
+import { parsePublicKey } from '../update-signature.ts'
+import { UPDATE_PUBLIC_KEY } from '../update-key.ts'
 import { AppImageFileUpdater, appImageIO, cantReplace, listen, startWhenGone } from './appimage-updates.ts'
 
 const FIRST_CHECK = 10_000
@@ -32,20 +34,45 @@ export function updaterFor(platform: NodeJS.Platform, appImage: string | undefin
  * Where this app's updates come from: `updateFeed` in its package.json, which a release's build writes there (on macOS
  * the app config's `updateFeed`, on Linux the folder it's in), or `<ID>_UPDATE_FEED` (a feed of test builds, say). None
  * but in a packaged app (`dir`, its out/main, in an app.asar): `app.isPackaged` is true of `pnpm dev`'s Electron too.
+ * `release`: a release's build (its package.json has the feed).
  */
-export function updateFeed(appConfig: AppConfig, dir: string): string | undefined {
+export function updateFeed(appConfig: AppConfig, dir: string): { url: string; release: boolean } | undefined {
   const override = appEnv(appConfig)('UPDATE_FEED')
   // Not passed on to the daemon this starts, nor its agents.
   delete process.env[envName(appConfig, 'UPDATE_FEED')]
   if (!/\.asar([/\\]|$)/.test(dir)) return undefined
-  if (override) return override
+  let feed: unknown
   try {
-    const { updateFeed: feed } = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { updateFeed?: unknown }
-    return typeof feed === 'string' && feed ? feed : undefined
+    ({ updateFeed: feed } = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { updateFeed?: unknown })
   } catch (error) {
     console.error(`Updates are off: the app's package.json can't be read (${error instanceof Error ? error.message : String(error)})`)
     return undefined
   }
+  const release = typeof feed === 'string' && feed !== ''
+  if (override) return { url: override, release }
+  return release ? { url: feed as string, release } : undefined
+}
+
+/**
+ * The public key Linux updates must be signed by: the one built in (update-key.ts), or `<ID>_UPDATE_KEY` in a build
+ * that isn't a release's (`release` false: packaged here, to try an update signed by a throwaway key). A release's
+ * build never takes another key.
+ */
+export function updatePublicKey(appConfig: AppConfig, release: boolean): string {
+  const override = appEnv(appConfig)('UPDATE_KEY')
+  delete process.env[envName(appConfig, 'UPDATE_KEY')]
+  if (!override) return UPDATE_PUBLIC_KEY
+  if (release) {
+    console.error(`Updating the app: ${envName(appConfig, 'UPDATE_KEY')} is ignored by a release's build: its updates are checked against the key built in`)
+    return UPDATE_PUBLIC_KEY
+  }
+  try {
+    parsePublicKey(override)
+  } catch (error) {
+    console.error(`Updating the app: ${envName(appConfig, 'UPDATE_KEY')} isn't a public key (${error instanceof Error ? error.message : String(error)}): the key built in it is`)
+    return UPDATE_PUBLIC_KEY
+  }
+  return override
 }
 
 export type AppUpdates = ReturnType<typeof createAppUpdates>
@@ -67,7 +94,9 @@ export function createAppUpdates({ app: appConfig, headless, translocated, appIm
   const updater = updaterFor(process.platform, appImage)
   const packaged = headless ? undefined : updateFeed(appConfig, import.meta.dirname)
   if (packaged && !updater && process.platform === 'linux') console.error(`Updates are off: only ${appConfig.name}'s AppImage updates itself, not the tar.gz's (${process.execPath})`)
-  const released = updater && packaged
+  const released = updater && packaged?.url
+  // Read either way: not passed on to the daemon either.
+  const publicKey = updatePublicKey(appConfig, packaged?.release ?? true)
   // A released app run from a temporary copy: no feed until it's moved.
   // Or an AppImage that can't replace itself where it is.
   const unwritable = released && updater === 'appimage' ? cantReplace(appImage!) : undefined
@@ -81,10 +110,15 @@ export function createAppUpdates({ app: appConfig, headless, translocated, appIm
     recover: () => service.relink(),
     changed,
   } satisfies Partial<UpdaterIO>
-  const appImageUpdater = feed && updater === 'appimage' ? new AppImageFileUpdater(appImage!, (file) => {
-    // Installed, and the app quits next: its windows come back in the new one, started from the file as this one was.
-    quitting()
-    startWhenGone(file, process.argv.slice(1))
+  const appImageUpdater = feed && updater === 'appimage' ? new AppImageFileUpdater({
+    file: appImage!,
+    restart(file) {
+      // Installed, and the app quits next: its windows come back in the new one, started from the file as this one was.
+      quitting()
+      startWhenGone(file, process.argv.slice(1))
+    },
+    publicKey,
+    fetch: (url) => net.fetch(url, { cache: 'no-store' }),
   }) : undefined
   const io: UpdaterIO | undefined = !feed ? undefined : appImageUpdater ? appImageIO(appImageUpdater, common) : {
     ...common,

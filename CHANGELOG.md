@@ -8,6 +8,7 @@
 - Superego for Linux: an AppImage and a tar.gz, for x64 and arm64, beside the Mac app in each release.
 - On Linux, the AppImage updates itself.
 - On Linux, Check for Updates… is in the Help menu, and an AppImage kept in a folder it can't write to (like /opt) says to move it instead of updating.
+- On Linux, updates are signed with Superego's own key, and one that isn't is refused.
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
 - On Linux and Windows, the Window menu no longer offers macOS's Zoom, which did nothing there.
 - On Linux, the window's minimise, maximise and close buttons sit in its title bar, and the app menu opens from a button at its start.
