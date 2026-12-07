@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdirSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { watchFiles } from '@superego/daemon/client'
 import { RpcError } from '@superego/protocol'
 import { isColour, nextColour, withColours, type MachineConfig } from './shared.ts'
@@ -52,11 +52,11 @@ export class MachineStore {
   /** Reload when another process changes the file. Watches the directory, since saves replace the file. */
   watch() {
     if (this.#watcher) return
-    const name = this.#path.split('/').at(-1)!
-    const dir = this.#path.slice(0, -name.length - 1)
+    const name = basename(this.#path)
+    const dir = dirname(this.#path)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     if (this.#read().uncoloured) this.#keepColours()
-    this.#watcher = watchFiles(dir, [name, this.#herePath.split('/').at(-1)!], () => {
+    this.#watcher = watchFiles(dir, [name, basename(this.#herePath)], () => {
       // Read while a save is under way, the file is as it was before it: that would undo the change being saved. The
       // save's own rename is heard once it's done.
       if (this.#unsaved) return
@@ -142,7 +142,7 @@ export class MachineStore {
     const texts = files.map(([path, value]) => [path, JSON.stringify(value, null, 2) + '\n'] as const)
     this.#unsaved++
     const saved = this.#saving.then(async () => {
-      await mkdir(this.#path.slice(0, this.#path.lastIndexOf('/')), { recursive: true, mode: 0o700 })
+      await mkdir(dirname(this.#path), { recursive: true, mode: 0o700 })
       for (const [path, text] of texts) {
         const temp = `${path}.${process.pid}.tmp`
         await writeFile(temp, text, { mode: 0o600 })

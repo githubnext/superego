@@ -24,6 +24,7 @@ export async function writePlugin(dir: string, skills: readonly string[]) {
   await writeFile(join(dir, '.claude-plugin', 'plugin.json'), `${JSON.stringify({
     name: PLUGIN, description: "Superego's own skills, for its Claude Agent threads",
   }, null, 2)}\n`)
-  for (const skill of skills) await symlink(resolve(skill), join(dir, 'skills', await skillName(skill)), 'dir')
+  // A junction on Windows: a directory symlink there needs Developer Mode or an elevated process; other systems ignore it.
+  for (const skill of skills) await symlink(resolve(skill), join(dir, 'skills', await skillName(skill)), 'junction')
   return dir
 }

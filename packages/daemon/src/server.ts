@@ -3,6 +3,7 @@ import { createConnection, createServer, type Server, type Socket } from 'node:n
 import { dirname } from 'node:path'
 import { lineSplitter, RpcPeer } from '@superego/protocol'
 import type { Daemon } from './daemon.ts'
+import { isPipe } from './paths.ts'
 
 /** Whether something answers on `path`. */
 export function isListening(path: string) {
@@ -13,14 +14,15 @@ export function isListening(path: string) {
   })
 }
 
-/** Serve `daemon` on a unix socket only this user can reach. SSH is the only way in from elsewhere. */
+/** Serve `daemon` on a unix socket only this user can reach (a named pipe on Windows). SSH is the only way in from elsewhere. */
 export async function listen(daemon: Daemon, path: string): Promise<Server> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+  const pipe = isPipe(path)
+  if (!pipe) await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   if (await isListening(path)) throw new Error(`A daemon is already listening on ${path}`)
-  await rm(path, { force: true })
+  if (!pipe) await rm(path, { force: true })
   const server = createServer((socket) => attach(daemon, socket))
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(path, resolve))
-  await chmod(path, 0o600)
+  if (!pipe) await chmod(path, 0o600)
   return server
 }
 

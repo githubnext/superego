@@ -4,15 +4,17 @@
 import { chmod, mkdir, rm } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { dirname } from 'node:path'
+import { isPipe } from '@superego/daemon/client'
 import { lineSplitter, RpcPeer, type Router } from '@superego/protocol'
 import type { AppActionContext } from './app-endpoint.ts'
 
 export type AppSocket = { close(): void }
 
 export async function serveAppSocket(path: string, router: Router<AppActionContext>): Promise<AppSocket> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+  const pipe = isPipe(path)
+  if (!pipe) await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   // One app per data dir (the single-instance lock), so what's there is a socket left by one that didn't close.
-  await rm(path, { force: true })
+  if (!pipe) await rm(path, { force: true })
   const server: Server = createServer((socket) => {
     socket.setEncoding('utf8')
     const peer = new RpcPeer((line) => socket.destroyed || socket.write(line))
@@ -26,11 +28,11 @@ export async function serveAppSocket(path: string, router: Router<AppActionConte
   })
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(path, resolve))
   server.on('error', (error) => console.error('app socket:', error))
-  await chmod(path, 0o600)
+  if (!pipe) await chmod(path, 0o600)
   return {
     close() {
       server.close()
-      void rm(path, { force: true }).catch((error) => console.error('app socket:', error))
+      if (!pipe) void rm(path, { force: true }).catch((error) => console.error('app socket:', error))
     },
   }
 }

@@ -35,6 +35,8 @@ export function shellEnv(env: NodeJS.ProcessEnv = process.env): Record<string, s
 
 /** The user's shell, as a login shell (so it reads their profile even under a service or a bare ssh). */
 export function userShell(): Shell {
+  // Windows has no login shell to read: Windows PowerShell, there on every install, unless SHELL names another.
+  if (process.platform === 'win32') return { file: process.env.SHELL || 'powershell.exe', args: ['-NoLogo'] }
   let file = process.env.SHELL
   if (!file) try { file = userInfo().shell ?? undefined } catch { /* no passwd entry */ }
   return { file: file || '/bin/sh', args: ['-l'] }

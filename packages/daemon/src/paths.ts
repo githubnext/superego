@@ -11,10 +11,17 @@ export const appEnv = (app: AppConfig) => (key: string): string | undefined => p
 /** Where the app keeps its data: `<ID>_HOME`, else `~/.<id>`. */
 export const defaultDataDir = (app: AppConfig) => appEnv(app)('HOME') ?? join(homedir(), `.${app.id}`)
 
-/** The daemon's socket: inside the data dir when the path fits a socket's ~104 bytes, else in tmp. */
+/** Windows has no unix sockets for Node to listen on: a named pipe, one per data dir. */
+const pipePath = (name: string, dataDir: string) => `\\\\.\\pipe\\${name}-${createHash('sha256').update(dataDir).digest('hex').slice(0, 16)}`
+
+/** Whether `path` is a Windows named pipe rather than a file: nothing to make, remove or chmod. */
+export const isPipe = (path: string) => path.startsWith('\\\\.\\pipe\\')
+
+/** The daemon's socket: inside the data dir when the path fits a socket's ~104 bytes, else in tmp; a pipe on Windows. */
 export function socketPath(app: AppConfig, dataDir: string) {
   const override = appEnv(app)('SOCKET')
   if (override) return override
+  if (process.platform === 'win32') return pipePath(app.id, dataDir)
   const inside = join(dataDir, `${app.id}.sock`)
   if (Buffer.byteLength(inside) < 100) return inside
   return join(tmpdir(), `${app.id}-${createHash('sha256').update(dataDir).digest('hex').slice(0, 16)}.sock`)
@@ -25,6 +32,7 @@ export function socketPath(app: AppConfig, dataDir: string) {
  * dir when the path fits, else in tmp. One app per data dir, so one socket.
  */
 export function appSocketPath(app: AppConfig, dataDir: string) {
+  if (process.platform === 'win32') return pipePath(`${app.id}-app`, dataDir)
   const inside = join(dataDir, `${app.id}-app.sock`)
   if (Buffer.byteLength(inside) < 100) return inside
   return join(tmpdir(), `${app.id}-app-${createHash('sha256').update(dataDir).digest('hex').slice(0, 16)}.sock`)
@@ -108,7 +116,7 @@ export function spawnDaemon(dataDir: string, [program, ...args]: string[], env: 
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   if (!claimStart(dataDir)) return () => daemonStarting(dataDir)
   const log = openSync(join(dataDir, 'daemon.log'), 'a')
-  const child = spawn(program!, args, { detached: true, stdio: ['ignore', log, log], env })
+  const child = spawn(program!, args, { detached: true, windowsHide: true, stdio: ['ignore', log, log], env })
   closeSync(log)
   let exited = false
   child.once('exit', () => { exited = true }).once('error', () => { exited = true }).unref()

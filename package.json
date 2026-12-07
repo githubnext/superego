@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.14.0",
   "scripts": {
-    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "prepare": "node -e \"try { require('node:child_process').execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { stdio: 'ignore' }) } catch {}\"",
     "typecheck": "node scripts/check.ts --inputs typecheck tsc -b",
     "test": "node scripts/check.ts --inputs tests vitest run",
     "test:related": "node scripts/check.ts --inputs tests vitest related --run",

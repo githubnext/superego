@@ -1,7 +1,7 @@
 // Transports to a daemon. Locally, its unix socket. Elsewhere, `ssh -T <target> <command>`, where the command
 // (`<id> connect --start` by default) splices stdio to that machine's daemon, or any command doing the same (`via`).
 // ssh does all authentication; transports parse nothing but lines.
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { connectSocket, isListening } from '@superego/daemon/client'
 import { lineSplitter, RpcError, RpcPeer } from '@superego/protocol'
 import type { Transport } from './link.ts'
@@ -10,6 +10,8 @@ import { classifySsh, controlPath, linkArgs } from './ssh.ts'
 import type { MachineConfig } from './shared.ts'
 
 export type { Transport } from './link.ts'
+
+const windows = process.platform === 'win32'
 
 /**
  * The daemon on this computer, at `socket`. `start` launches one when nothing answers (how depends on the client: the
@@ -38,6 +40,8 @@ export function openSsh(target: string, command: string, control?: string): Prom
 
 /** A machine behind any shell command that pipes stdin and stdout to a daemon. */
 export function openVia(command: string): Promise<Transport> {
+  // On Windows, cmd.exe reads the command, given as it was written (verbatim: Node's quoting is for programs, not cmd).
+  if (windows) return openStdio(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], true)
   return openStdio('/bin/sh', ['-c', command])
 }
 
@@ -45,12 +49,13 @@ export function openVia(command: string): Promise<Transport> {
 const running = new Set<() => void>()
 let reaping = false
 
-function openStdio(program: string, args: string[]): Promise<Transport> {
+function openStdio(program: string, args: string[], verbatim = false): Promise<Transport> {
   const name = program === 'ssh' ? 'ssh' : 'via'
   return new Promise((resolve, reject) => {
     // A process group of its own, so closing kills all of it: a via command's own children too (`sh -c` runs them), which
     // would otherwise keep the pipes open, and this process with them. With no terminal of its own, ssh can't prompt.
-    const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    // Windows has no process groups (`detached` there is a console window of its own): its tree is killed by pid instead.
+    const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: !windows, windowsHide: true, windowsVerbatimArguments: verbatim })
     let stderr = ''
     const peer = new RpcPeer((line) => !child.stdin.writable || child.stdin.write(line))
     child.stdin.on('drain', () => peer.drain())
@@ -65,6 +70,10 @@ function openStdio(program: string, args: string[]): Promise<Transport> {
     // Until its pipes close, not only until it exits: what it left running holds them.
     const kill = () => {
       if (ended || !child.pid) return
+      if (windows) {
+        spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+        return
+      }
       try {
         process.kill(-child.pid, 'SIGTERM')
       } catch {
