@@ -170,7 +170,19 @@ export default async function browser(t) {
   shell.openExternal = openExternal
 
   // Behind another pane in a stack, the page isn't shown at all.
+  writeFileSync(join(home, 'notes.md'), 'editing beside browser\n')
   await t.call('pane.open', { thread, kind: 'editor', params: { path: 'notes.md' } })
+  // Live-reloading an unfocused Browser pane (e.g. dev server calling location.reload()) must not steal focus from an Editor pane beside it.
+  await t.until(`Boolean(document.querySelector('.cm-content'))`, 'editor mounted')
+  await t.click('.cm-content')
+  await t.until(`Boolean(document.activeElement?.closest('.cm-editor'))`, 'editor focused')
+  const reloadsBefore = await page().executeJavaScript(`window.__reloadMark = (window.__reloadMark || 0) + 1`, true)
+  if (reloadsBefore !== 1) t.fail(`unexpected reload mark ${reloadsBefore}`)
+  await page().executeJavaScript(`location.reload()`, true)
+  await t.until(async () => page()?.isLoading() === false && await page().executeJavaScript(`window.__reloadMark === undefined`, true), 'unfocused browser pane reloaded')
+  await t.settled()
+  if (!await t.run(`Boolean(document.activeElement?.closest('.cm-editor'))`)) t.fail('browser reload stole DOM focus from the editor')
+  if (page().isFocused()) t.fail('browser reload stole native focus to the page')
   await t.click('.strip__layout [aria-label="Stack panes"]')
   await t.until(`Boolean(document.querySelector('.panes--stack'))`, 'stacked')
   await t.until(() => !viewShown(), 'hidden behind the editor')

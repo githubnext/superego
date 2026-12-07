@@ -130,6 +130,12 @@ type Held = AskingView & {
   intent?: { at: number; redo(): void }
   /** Until when it may be left without asking: the user said to leave. */
   leaving?: number
+  /**
+   * Who had the window's keyboard focus as a cross-document navigation began in this unfocused view: Electron 45's
+   * WebContentsView takes native focus on commit (firing `focus` twice before `did-navigate`), so it's given back here
+   * instead of pulling the pane's focus away from what the user is typing in.
+   */
+  restoreFocus?: WebContents
 }
 
 /** A window's handle on a pane's page that another window has: where its pane would draw it, to take it there. */
@@ -462,6 +468,14 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
         contents.stop()
         return
       }
+      // Remember who holds focus in the window before this unfocused view commits and Electron steals native focus.
+      // Keep the first holder across redirects until the navigation ends or the user explicitly focuses this view.
+      if (entry.window && !contents.isFocused() && !entry.restoreFocus) {
+        const holder = entry.window.contents.isFocused()
+          ? entry.window.contents
+          : [...held.values()].find((v) => v !== entry && v.window === entry.window && !v.view.webContents.isDestroyed() && v.view.webContents.isFocused())?.view.webContents
+        if (holder && !holder.isDestroyed()) entry.restoreFocus = holder
+      }
       // The page goes: what it asked goes unanswered (no).
       entry.dialogs.clear()
       entry.error = undefined
@@ -473,12 +487,14 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
     })
     contents.on('did-start-loading', () => reached(PROGRESS.started))
     contents.on('did-navigate', () => {
+      entry.restoreFocus = undefined
       reached(PROGRESS.committed)
       // A new document isn't under the last one's emulation: it's put under it again.
       if (entry.emulated) contents.enableDeviceEmulation(entry.emulated)
     })
     contents.on('dom-ready', () => reached(PROGRESS.parsed))
     contents.on('did-stop-loading', () => {
+      entry.restoreFocus = undefined
       entry.progress = undefined
       changed()
     })
@@ -486,6 +502,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
     contents.on('did-fail-load', (_event, code, description, failed, isMainFrame) => {
       // -3: aborted, by another load taking its place (a click before the last one finished), not failed.
       if (!isMainFrame || code === -3) return
+      entry.restoreFocus = undefined
       entry.error = { code, description, url: failed }
       changed()
     })
@@ -508,14 +525,26 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
       })
     })
     contents.on('render-process-gone', (_event, details) => {
+      entry.restoreFocus = undefined
       entry.dialogs.clear()
       console.error(`Web view ${contents.getURL()} gone: ${details.reason}`)
       entry.error = { code: details.exitCode, description: `The page ${details.reason === 'oom' ? 'ran out of memory' : 'crashed'}`, url: contents.getURL() }
       changed()
     })
-    contents.on('focus', () => tell(entry, { type: 'focus' }))
+    contents.on('focus', () => {
+      if (entry.restoreFocus) {
+        if (!entry.restoreFocus.isDestroyed() && entry.window && !entry.window.browser.isDestroyed()) entry.restoreFocus.focus()
+        return
+      }
+      tell(entry, { type: 'focus' })
+    })
     // A click in the page takes it from the agent driving it (pages.ts tells the agent's own clicks apart).
-    contents.on('before-mouse-event', (_event, mouse) => { if (mouse.type === 'mouseDown') entry.page?.input('mouse', { x: mouse.x, y: mouse.y }) })
+    contents.on('before-mouse-event', (_event, mouse) => {
+      if (mouse.type === 'mouseDown') {
+        entry.restoreFocus = undefined
+        entry.page?.input('mouse', { x: mouse.x, y: mouse.y })
+      }
+    })
     load(entry, url)
     return entry
   }
@@ -523,6 +552,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
   /** Close `entry` for good: its session ends, its window lets go of it, and any other window's handle on it. */
   function destroy(entry: Held) {
     const contents = entry.view.webContents
+    entry.restoreFocus = undefined
     clearTimeout(entry.settling)
     clearTimeout(entry.closing)
     entry.dialogs.clear()
@@ -548,6 +578,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
    */
   function give(entry: Held, window: AppWindow, id: string) {
     const from = entry.window, fromId = entry.id
+    entry.restoreFocus = undefined
     clearTimeout(entry.closing)
     entry.closing = undefined
     stubs.delete(stubKey(window, id))
@@ -590,6 +621,7 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
     }
     if (entry.page?.inUse()) {
       if (!window.browser.isDestroyed()) window.browser.contentView.removeChildView(entry.view)
+      entry.restoreFocus = undefined
       entry.window = undefined
       entry.id = undefined
       entry.placed = false
@@ -826,8 +858,10 @@ export function serveWebViews({ windowOf, linkOf, sites, pages, back }: WebViews
           break
         case 'stop': view.page?.input('toolbar'); contents.stop(); break
         case 'focus':
-          if (args[0]) contents.focus()
-          else if (contents.isFocused()) window.contents.focus()
+          if (args[0]) {
+            view.restoreFocus = undefined
+            contents.focus()
+          } else if (contents.isFocused()) window.contents.focus()
           break
         case 'reveal': if (saved.has(args[0] as string)) shell.showItemInFolder(args[0] as string); break
         // The user's click in the pane's ask: only a window's page gets here, never an agent.
