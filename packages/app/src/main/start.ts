@@ -63,7 +63,7 @@ export function startApp(appConfig: AppConfig) {
   // are files beside them (<dataDir>/themes), listed with Appearance.
   const themes = themeFiles(dataDir, () => settings.invalidate())
   const settings = new SettingsRegistry(new FileSettingsStore(join(dataDir, 'app-settings.json')))
-  registerAppSettings(settings, { desktop: { app: appConfig, mac: process.platform === 'darwin' }, themes })
+  registerAppSettings(settings, { desktop: { app: appConfig, platform: process.platform }, themes })
   // The layout as text: layout.json, read in as it's saved, and what's wrong with it told to the windows.
   const layoutFile = new LayoutFile(dataDir, settings, () => settings.invalidate())
   settings.register({
@@ -105,7 +105,7 @@ export function startApp(appConfig: AppConfig) {
   // the machines), so each is made from those before it, and its callbacks may name those after it: none calls one
   // while it's being made (each Options type says so), and nothing starts before every part is made (app.whenReady).
   /** The user's windows coming and going, the app quitting (lifecycle.ts). */
-  const lifecycle = createLifecycle({ windowsOpen: () => windows.all().length, allClosed: () => desktop.allClosed(), reopen: () => windows.reopen() })
+  const lifecycle = createLifecycle({ windowsOpen: () => windows.all().length, allClosed: () => void desktop.allClosed(), reopen: () => windows.reopen() })
   /** The pane pages the agent may drive (pages.ts): served to this computer's daemon, registered by the web views. */
   const pages = createPages({
     sites: { always: (machine, site) => sites.agentAllowed(machine, site) },

@@ -8,6 +8,7 @@ import { HIDE_DOCK, MENU_BAR } from '../shared/app-settings.ts'
 import type { Windows } from './app-windows.ts'
 import type { Machines } from './machines.ts'
 import { MenuBar } from './menu-bar.ts'
+import { trayShows } from './tray-host.ts'
 import type { Pages } from './pages.ts'
 import type { Service } from './service.ts'
 import type { AppUpdates } from './app-updates.ts'
@@ -81,10 +82,15 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
   }
   settings.onChange(refresh)
 
+  /**
+   * Whether the app stays without windows, in the menu bar (the tray): with it on, and where it shows. Headless (tests),
+   * as if it shows. A desktop with no tray (GNOME without an extension) would leave the app running with no way back.
+   */
+  const staysInTray = async () => menuBarOn() && (headless || await trayShows())
   // Every quit quits: the menu bar's Quit, SIGTERM (Electron turns it into app.quit), logout. Only the ⌘Q menu item
   // is softer: with the menu bar on, it closes the windows and leaves the app there, put away to come back as they were.
-  const quitKey = () => {
-    if (!menuBarOn() || headless) return app.quit()
+  const quitKey = async () => {
+    if (headless || !await staysInTray()) return app.quit()
     windows.putAway()
   }
   /** File → New Window: the window in front runs its own action (it starts the new one as a copy of itself). */
@@ -105,7 +111,7 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
         ...checkForUpdates,
         { type: 'separator' }, { role: 'services' }, { type: 'separator' },
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
-        { label: `Quit ${appConfig.name}`, accelerator: 'CommandOrControl+Q', click: quitKey },
+        { label: `Quit ${appConfig.name}`, accelerator: 'CommandOrControl+Q', click: () => void quitKey() },
       ],
     } satisfies MenuItemConstructorOptions] : []),
     // The window's own action has the shortcut (Settings → Shortcuts): the menu shows it without taking it first.
@@ -113,7 +119,7 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
       label: 'File',
       submenu: [
         { label: 'New Window', accelerator: 'CommandOrControl+Shift+N', registerAccelerator: false, click: newWindow },
-        ...(mac ? [] : [{ type: 'separator' as const }, { label: 'Quit', accelerator: 'CommandOrControl+Q', click: quitKey }]),
+        ...(mac ? [] : [{ type: 'separator' as const }, { label: 'Quit', accelerator: 'CommandOrControl+Q', click: () => void quitKey() }]),
       ],
     },
     { role: 'editMenu' },
@@ -149,10 +155,10 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
       setMenu()
       refresh()
     },
-    /** With the menu bar on, Superego stays there without windows; without it, closing the last window quits (except on macOS). */
-    allClosed() {
+    /** With the menu bar on, Superego stays there without windows; without it (or a tray), closing the last window quits (except on macOS). */
+    async allClosed() {
       refresh()
-      if (!mac && !menuBarOn()) app.quit()
+      if (!mac && !await staysInTray()) app.quit()
     },
     /** How the app sits on the desktop now: for the smoke test. */
     state: () => ({ menuBar: menuBar.shown, dockHidden: mac && dockHidden() }),

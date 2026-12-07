@@ -65,9 +65,15 @@ export default async function settings(t, s) {
   })()`)
   await t.until(`document.querySelector('.settings')?.textContent.includes('Providers') && [...document.querySelectorAll('[data-key="agent.model"] option')].some((o) => o.value === 'faux/faux-1')`, "this computer's settings, with its model choices")
 
-  // The menu bar: on by default; "Hide Dock icon" needs it; turning it off takes the item away.
+  // The menu bar (a tray off macOS): on by default but on Linux, where a desktop may have no tray; "Hide Dock icon"
+  // needs it; turning it off takes the item away.
   const desktop = () => t.call('app.desktop', {}, 'app')
-  if (!(await desktop()).menuBar) t.fail('menu bar item not up by default')
+  const onByDefault = process.platform !== 'linux'
+  if ((await desktop()).menuBar !== onByDefault) t.fail(`menu bar item ${onByDefault ? 'not up' : 'up'} by default`)
+  if (!onByDefault) {
+    await t.call('app.settings.set', { key: 'app.menuBar', value: true }, 'app')
+    await t.until(`window.superego.call('app', 'app.desktop', {}).then((d) => d.menuBar)`, 'the tray item up')
+  }
   await t.call('app.settings.set', { key: 'app.hideDock', value: true }, 'app')
   if (process.platform === 'darwin' && !(await desktop()).dockHidden) t.fail('dock not hidden')
   await t.call('app.settings.set', { key: 'app.menuBar', value: false }, 'app')
@@ -79,7 +85,7 @@ export default async function settings(t, s) {
   // The search: ⌘F, what's found under its page, Escape empties it.
   t.key('f')
   await t.until(`document.activeElement?.classList.contains('settings__search-field')`, 'the search focused')
-  await t.type('.settings__search-field', 'menu bar')
+  await t.type('.settings__search-field', process.platform === 'darwin' ? 'menu bar' : 'tray')
   await t.until(`[...document.querySelectorAll('.settings__found-where')].some((w) => w.textContent === 'Notifications') && Boolean(document.querySelector('.settings__found [data-key="app.menuBar"]'))`, 'the menu bar found')
   t.key('Escape', [])
   await t.until(`document.querySelector('.settings__search-field')?.value === '' && !document.querySelector('.settings__found') && Boolean(document.querySelector('.settings'))`, 'the search emptied')

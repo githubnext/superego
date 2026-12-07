@@ -89,9 +89,9 @@ export function retiredAppSettings(values: Readonly<Record<string, Json>>): Reco
 
 /**
  * Register the app's own sections in `settings`: Appearance, Workspace, Shortcuts and Notifications (each on a page of
- * Settings of its own) everywhere; on the desktop (`desktop`, with whether it's macOS), Menu bar too, by Notifications. `themes`: where imported themes are kept, listed as Appearance's data (none: no imports).
+ * Settings of its own) everywhere; on the desktop (`desktop`, with its platform), Menu bar (Tray off macOS) too, by Notifications. `themes`: where imported themes are kept, listed as Appearance's data (none: no imports).
  */
-export function registerAppSettings(settings: SettingsRegistry, { desktop, themes }: { desktop?: { app: AppConfig; mac: boolean }; themes?: ThemeStore } = {}) {
+export function registerAppSettings(settings: SettingsRegistry, { desktop, themes }: { desktop?: { app: AppConfig; platform: string }; themes?: ThemeStore } = {}) {
   // A failure leaves the old values where they were, read by nothing (the pins not yet copied): tried again as the app
   // next starts, and said in the windows meanwhile (its section's data, RETIRED_SETTINGS).
   let retiring: string | undefined
@@ -142,14 +142,19 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
   })
   settings.register(NOTIFICATION_SETTINGS)
   if (!desktop) return
-  const { app, mac } = desktop
+  const { app, platform } = desktop
+  const mac = platform === 'darwin'
+  // Linux's desktops may have no tray at all (GNOME without an extension): there it's off until chosen, and closing the
+  // windows quits where no tray shows (main/desktop.ts).
   settings.register({
-    id: 'menu-bar', title: 'Menu bar', order: 70, tab: 'notifications',
+    id: 'menu-bar', title: mac ? 'Menu bar' : 'Tray', order: 70, tab: 'notifications',
     description: 'Agents run in the background either way; quitting the app never stops them.',
     settings: [
       {
-        key: MENU_BAR, title: 'Show in menu bar', default: true,
-        description: `${app.glyph ?? app.name} in the menu bar while ${app.name} runs, with the threads that need you. Closing the windows (or ${keyLabel('mod+q')}) leaves it there.`,
+        key: MENU_BAR, title: mac ? 'Show in menu bar' : 'Show in tray', default: platform !== 'linux',
+        description: mac
+          ? `${app.glyph ?? app.name} in the menu bar while ${app.name} runs, with the threads that need you. Closing the windows (or ${keyLabel('mod+q')}) leaves it there.`
+          : `${app.name} in the tray while it runs, with the threads that need you. Where your desktop has a tray, closing the windows (or ${keyLabel('mod+q')}) leaves it running there.`,
         type: { type: 'boolean' },
       },
       {

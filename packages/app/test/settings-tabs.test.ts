@@ -11,7 +11,7 @@ import { ALL, appTab, appTarget, FIRST, MACHINES, machineTarget, openTarget, rea
 
 it('puts the app’s sections on their pages: Appearance, Workspace, Notifications and Shortcuts, the rest on App & CLI', async () => {
   const settings = new SettingsRegistry()
-  registerAppSettings(settings, { desktop: { app: { id: 'superego', name: 'Superego' }, mac: true } })
+  registerAppSettings(settings, { desktop: { app: { id: 'superego', name: 'Superego' }, platform: 'darwin' } })
   settings.register({ id: 'orders', title: 'Orders', settings: [] })
   const tabs = Object.fromEntries((await settings.snapshot()).sections.map((s) => [s.id, sectionTab(s)]))
   expect(tabs).toEqual({
