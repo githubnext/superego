@@ -5,7 +5,7 @@ import { createRouter, defineAction, obj, RpcError, str } from '@superego/protoc
 import { MemorySettingsStore, SettingsRegistry } from '@superego/settings'
 
 vi.mock('electron', () => ({}))
-const { AppWindow, windowButtons } = await import('../src/main/app-windows.ts')
+const { AppWindow, frameOptions, windowButtons, windowChrome } = await import('../src/main/app-windows.ts')
 const { appMethods, callApp } = await import('../src/main/app-endpoint.ts')
 type AppWindow = InstanceType<typeof AppWindow>
 type AppActionContext = import('../src/main/app-endpoint.ts').AppActionContext
@@ -18,14 +18,14 @@ function setUp() {
   const router = createRouter<AppActionContext>()
   const notifier = { notify: vi.fn(), refreshBadge: vi.fn() }
   const sent: { method: string; params: unknown }[] = []
-  const browser = { isFullScreen: () => false, webContents: { isDestroyed: () => false, send: (_channel: string, event: { method: string; params: unknown }) => sent.push(event) } }
+  const browser = { isFullScreen: () => false, isDestroyed: () => false, setTitleBarOverlay: vi.fn(), webContents: { isDestroyed: () => false, send: (_channel: string, event: { method: string; params: unknown }) => sent.push(event) } }
   const window = new AppWindow('w1', browser as never, (window) => appMethods(window, {
     settings, router, notifier,
     service: { state: { phase: 'current', busy: false, deferred: false } },
     updates: { state: { phase: 'off', version: '0.0.0' } },
     machines: {} as never, windows: {} as never, desktop: {} as never, build: undefined,
   }))
-  return { settings, router, notifier, sent, window }
+  return { settings, router, notifier, sent, window, browser }
 }
 
 /** A channel held for the window, as ipc.ts holds it. */
@@ -101,5 +101,32 @@ describe("the window's buttons", () => {
   it('are centred on the title bar, at the size macOS draws them', () => {
     expect(windowButtons('15.5')).toEqual({ position: { x: 18, y: 18 }, size: 12 })
     expect(windowButtons('26.1')).toEqual({ position: { x: 18, y: 17 }, size: 14 })
+  })
+})
+
+describe("the window's frame", () => {
+  it("is macOS's own on macOS, the system's buttons over the title bar elsewhere, unless chosen", () => {
+    expect(windowChrome('darwin', {})).toBe('mac')
+    expect(windowChrome('linux', {})).toBe('overlay')
+    expect(windowChrome('win32', {})).toBe('overlay')
+    expect(windowChrome('linux', { SUPEREGO_WINDOW_CHROME: 'mac' })).toBe('mac')
+    expect(windowChrome('darwin', { SUPEREGO_WINDOW_CHROME: 'overlay' })).toBe('overlay')
+    expect(windowChrome('linux', { SUPEREGO_WINDOW_CHROME: 'other' })).toBe('overlay')
+  })
+
+  it('has the overlay as tall as the title bar, on its ground, its symbols light or dark', () => {
+    expect(frameOptions('mac', false)).toMatchObject({ titleBarStyle: 'hiddenInset' })
+    expect(frameOptions('overlay', true)).toEqual({ titleBarStyle: 'hidden', titleBarOverlay: { height: 48, color: '#00000000', symbolColor: '#e4e4e7' } })
+    expect(frameOptions('overlay', false).titleBarOverlay).toMatchObject({ symbolColor: '#27272a' })
+  })
+
+  it("takes the overlay's symbols in the colour the page sends, only where there's an overlay", async () => {
+    const { window, browser } = setUp()
+    await window.methods['app.titleBar']({ symbolColor: '#111111' })
+    expect(browser.setTitleBarOverlay).not.toHaveBeenCalled()
+    window.chrome = 'overlay'
+    await window.methods['app.titleBar']({ symbolColor: '#eeeeee' })
+    expect(browser.setTitleBarOverlay).toHaveBeenCalledWith({ height: 48, color: '#00000000', symbolColor: '#eeeeee' })
+    await expect(window.methods['app.titleBar']({ symbolColor: 'red' })).rejects.toThrow(RpcError)
   })
 })

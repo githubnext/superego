@@ -8,9 +8,13 @@
 .app__drag :is(button, a, input, select, textarea, summary, [role="button"], [contenteditable]) { -webkit-app-region: no-drag; }
 .app__body { flex: 1; display: flex; min-height: 0; }
 /* The window's buttons (macOS's traffic lights, see trafficLightPosition): the room the title bar keeps for them at its
-   start. None in a browser, nor full screen. */
+   start. None in a browser, nor full screen. Where the system draws them over the bar's end instead (Linux, Windows:
+   windowChrome in app-windows.ts), that start holds the app menu's button, full screen too, and the bar keeps the
+   system's buttons' room at its end (--controls: the window's width past the title bar's area, none without them). */
 .app { --lights: 84px; }
 .app:is(.is-web, .is-full-screen) { --lights: 12px; }
+.app.has-overlay { --lights: 42px; }
+:root { --controls: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
 /* The side: drawn once behind the sidebar (and the title bar over it, the window's buttons in its corner), as wide as
    it is, flush to the window's top, left and bottom. Its fill is the window's ground, as the title bar's and the
    sheets' gutters are beside a thread, so the side and the title bar are one chrome; always the ground (not --behind),
@@ -65,13 +69,16 @@
 /* The title bar: past the window's buttons and the sidebar's (or, with the sidebar open, past the side), where you
    are; the thread's columns and what it says about itself at the right. With the sidebar open, the side runs up behind
    the window's buttons, the sidebar's button after them, back and forward at its right edge. */
-.app__titlebar { position: relative; height: var(--superego-titlebar); display: flex; align-items: center; gap: var(--superego-space-3); min-width: 0; padding: 0 12px 0 var(--lights); container-type: inline-size; overflow: hidden; }
+.app__titlebar { position: relative; height: var(--superego-titlebar); display: flex; align-items: center; gap: var(--superego-space-3); min-width: 0; padding: 0 calc(12px + var(--controls)) 0 var(--lights); container-type: inline-size; overflow: hidden; }
 /* On a tablet's home screen the page runs up under the status bar: the bar starts below it, its ground running up. */
 .app.is-web .app__titlebar { height: calc(var(--superego-titlebar) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__titlebar { padding-left: calc(var(--side-width) + var(--superego-space-3)); }
 /* The sidebar's button: right after the window's buttons, shown or hidden; with the sidebar open, over the side. */
 .app__sidebar-button { flex: none; width: 26px; height: 26px; min-height: 26px; margin-right: -4px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
 .app__sidebar-button:hover { background: var(--superego-hover); color: var(--superego-text); }
+/* The app menu's button, where macOS has its traffic lights (window-controls.tsx), as quiet as the sidebar's. */
+.app__menu-button { position: absolute; top: 50%; left: 12px; translate: 0 -50%; width: 26px; height: 26px; min-height: 26px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
+.app__menu-button:hover { background: var(--superego-hover); color: var(--superego-text); }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { position: absolute; top: 50%; left: var(--lights); margin: 0; translate: 0 -50%; }
 .app.is-web.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { top: calc(50% + env(safe-area-inset-top) / 2); }
 /* Short of room, the bar gives way in one order (overflow.tsx): its items keep their size and go, in turn, to the ···
@@ -1273,6 +1280,7 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
   .superego-dialog__header { padding-top: calc(env(safe-area-inset-top) + 10px); padding-right: max(10px, env(safe-area-inset-right)); padding-left: max(16px, env(safe-area-inset-left)); }
   /* Filling the desktop app's window, a dialog's header is its title bar: past the traffic lights, and it drags. */
   :root:has(.app:not(.is-web, .is-full-screen)) .superego-dialog__header { min-height: var(--superego-titlebar); padding-left: 84px; -webkit-app-region: drag; }
+  :root:has(.app.has-overlay) .superego-dialog__header { padding-left: 16px; padding-right: calc(10px + var(--controls)); }
   :root:has(.app:not(.is-web)) .superego-dialog__header :is(button, a, input, select, [role="button"]) { -webkit-app-region: no-drag; }
   .setting, .provider, .profile-row, .web-device, .web-pair { flex-wrap: wrap; }
 }

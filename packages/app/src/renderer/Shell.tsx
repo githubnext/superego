@@ -40,6 +40,7 @@ import { NewProjectDialog } from './NewProject.tsx'
 import { EditProjectDialog } from './EditProject.tsx'
 import { SetupPage, useSetup } from './Setup.tsx'
 import { useWindowContext } from './window-context.ts'
+import { AppMenuButton, overlay, useWindowControls } from './window-controls.tsx'
 import { bindings, shortcutOf, useActions, useShortcut, type Keymap } from './keys.ts'
 import { useAllThreads, useDraft, useHistory, useEditProjectDialog, useMachines, useNewProjectDialog, useNewThreadDialog, useSelection, useProjects, useSettingsDialog, useShell, useSidebar, useThreadSheet, type Selection } from './state.tsx'
 import { Sidebar, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
@@ -153,6 +154,7 @@ export function Shell() {
     back: history.back, forward: history.forward,
   })
   useAppearance()
+  useWindowControls(app)
   const fullScreen = useAppEvents(useKeyRouting())
   const setup = useSetup()
 
@@ -162,15 +164,17 @@ export function Shell() {
     {narrow && <div className="app__drag" />}
     <Sidebar model={model} {...(narrow ? { onCommands: openCommands } : {})} />
   </>
-  // Wide: across the top a title bar (the window's buttons and the sidebar's, then where you are, the thread's columns
+  // Wide: across the top a title bar (the window's buttons, or the app menu's where the system draws its own at the
+  // end, and the sidebar's, then where you are, the thread's columns
   // and what the thread says about itself); down the left the sidebar; the rest holds the thread and its panes. Narrow:
   // one column under a bar of its own, the sidebar a drawer.
   return (
     <OverflowProvider value={narrow ? null : overflow}>
-    <div className={`app ${sideOpen ? 'has-sidebar' : ''} ${collapsed ? 'is-collapsed' : ''} ${narrow ? 'is-narrow' : ''} ${window.superego.web ? 'is-web' : ''} ${fullScreen ? 'is-full-screen' : ''} ${sidebarEdge.hiding ? 'is-hiding' : ''}`}
+    <div className={`app ${sideOpen ? 'has-sidebar' : ''} ${collapsed ? 'is-collapsed' : ''} ${narrow ? 'is-narrow' : ''} ${window.superego.web ? 'is-web' : ''} ${overlay ? 'has-overlay' : ''} ${fullScreen ? 'is-full-screen' : ''} ${sidebarEdge.hiding ? 'is-hiding' : ''}`}
       style={narrow ? undefined : sidebarEdge.style} ref={setApp}>
       {!narrow && (
         <header className="app__drag app__titlebar overflow-bar" ref={overflow.setBar}>
+          {overlay && <AppMenuButton />}
           <SidebarButton shown={shownAs} onToggle={() => sidebar.show()} />
           <BackForward />
           <PlacedViews place="titlebar" frame={withContextMenu('titlebar')} />
@@ -268,7 +272,7 @@ export function Shell() {
 }
 
 /**
- * The sidebar's button, right after the window's buttons (macOS's traffic lights; elsewhere, the title bar's start):
+ * The sidebar's button, right after the window's buttons (macOS's traffic lights; elsewhere, the app menu's):
  * collapses the open sidebar to its column and expands it again, a hidden one coming back collapsed (⌘/).
  */
 function SidebarButton({ shown, onToggle }: { shown: SidebarShown; onToggle(): void }) {

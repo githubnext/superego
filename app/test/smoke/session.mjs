@@ -105,14 +105,23 @@ export default async function session(t, s) {
   await t.check(`(() => { const back = document.querySelector('.app__back').getBoundingClientRect(), forward = document.querySelector('.app__forward').getBoundingClientRect(), list = document.querySelector('.app__sidebar').getBoundingClientRect(); return back.left >= 76 && Math.abs(list.right - 10 - forward.right) < 1 })()`, "back and forward not at the list's right edge")
 
   // ⌘⇧N: another window, starting as a copy of this one; then each goes its own way, and closing it closes only it.
+  // It's framed as on Linux and Windows (windowChrome in app-windows.ts), the system's buttons over its title bar's
+  // end: the app menu's button where the traffic lights are, the sidebar's after it.
   {
     const main = t.win()
+    process.env.SUPEREGO_WINDOW_CHROME = 'overlay'
     t.key('n', ['mod', 'shift'])
     const second = await t.until(() => BrowserWindow.getAllWindows().find((w) => w !== main), 'cmd+shift+n to open a window')
+    process.env.SUPEREGO_WINDOW_CHROME = 'mac'
     const m = t.on(() => main.webContents, 'first window')
     const w2 = t.on(() => second.webContents, 'second window')
     const titled = (title) => `document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)}`
     await w2.until(titled('elsewhere'), 'the new window, a copy of the first')
+    await w2.check(`(() => {
+      const menu = document.querySelector('.app.has-overlay .app__menu-button')?.getBoundingClientRect(), sidebar = document.querySelector('.app__sidebar-button').getBoundingClientRect()
+      return menu && menu.left === 12 && sidebar.left >= menu.right
+    })()`, "the overlay window's title bar not starting with the app menu's button, then the sidebar's")
+    await m.check(`!document.querySelector('.app.has-overlay, .app__menu-button')`, 'the first window framed for an overlay')
     await w2.check(`!/[?&](seed|first)=/.test(location.search)`, 'the new window kept its seed, or is first')
     await w2.run(`${row('panes')}.click()`)
     await w2.until(titled('panes'), 'its own thread')

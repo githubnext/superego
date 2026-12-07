@@ -9,7 +9,8 @@ export function appDark() {
   return dark !== light ? dark : matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-function watchTheme(changed: () => void) {
+/** Call `changed` as the app's theme may have changed: the system's light or dark, or the theme the page is given. */
+export function watchTheme(changed: () => void) {
   const query = matchMedia('(prefers-color-scheme: dark)')
   query.addEventListener('change', changed)
   const observer = new MutationObserver(changed)

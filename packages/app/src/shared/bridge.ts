@@ -287,6 +287,13 @@ export type AppHandlers = {
   'app.updateMachine'(params: { machine: string }): Promise<{ updated: boolean }>
   /** How the app sits on the desktop now: for the smoke test. */
   'app.desktop'(): Promise<{ menuBar: boolean; dockHidden: boolean }>
+  /**
+   * Where the system draws the window's buttons over the title bar (main/app-windows.ts's `overlay` chrome): the colour
+   * of their symbols, the bar's text, as the page's theme has it now.
+   */
+  'app.titleBar'(params: { symbolColor: string }): Promise<null>
+  /** The app menu, where the window has no menu bar: popped up at `x`, `y` (the page's CSS pixels). */
+  'app.menu'(params: { x: number; y: number }): Promise<null>
 }
 /**
  * The ones a page in a browser answers too (web-bridge.ts): the rest are the desktop's alone (its windows, folders,

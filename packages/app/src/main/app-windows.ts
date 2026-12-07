@@ -2,7 +2,7 @@
 // (its subscriptions, shortcuts, the thread it shows, what waits to be shown in it, its channels), torn down in one
 // place as its page loads again or it closes. Kept between launches by WindowList (windows.ts), and reopened as they were left.
 import { join } from 'node:path'
-import { app, BrowserWindow, screen, session, shell, type Input, type WebContents } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen, session, shell, type BrowserWindowConstructorOptions, type Input, type WebContents } from 'electron'
 import type { AppConfig, Channel } from '@superego/protocol'
 import { CHANNEL, type AppHandlers, type SuperegoEvent, type ThreadRef } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
@@ -45,6 +45,8 @@ export class AppWindow {
   readonly views = new Map<string, { close(): void }>()
   /** Its methods on the app's endpoint. */
   readonly methods: AppHandlers
+  /** How its frame is drawn (windowChrome). */
+  chrome: WindowChrome = 'mac'
 
   constructor(id: string, browser: BrowserWindow, methods: (window: AppWindow) => AppHandlers) {
     this.id = id
@@ -102,15 +104,45 @@ export function windowState(state: unknown): Record<string, string> | undefined 
   return entries.reduce((size, [key, value]) => size + key.length + (value as string).length, 0) > 200_000 ? undefined : Object.fromEntries(entries) as Record<string, string>
 }
 
+/** The page's title bar's height (--superego-titlebar), in points. */
+const TITLEBAR = 48
+
 /**
  * Where macOS draws the window's buttons (the traffic lights): their centre on the middle of the title bar (48pt,
  * --superego-titlebar), the line everything in the bar is centred on (app.css). They're 14pt across since macOS 26, 12pt
  * before.
  */
 export function windowButtons(macOS = process.platform === 'darwin' ? process.getSystemVersion() : '') {
-  const titlebar = 48
   const size = Number(macOS.split('.')[0]) >= 26 ? 14 : 12
-  return { position: { x: 18, y: (titlebar - size) / 2 }, size }
+  return { position: { x: 18, y: (TITLEBAR - size) / 2 }, size }
+}
+
+/**
+ * How a window's frame is drawn. `mac`: macOS's own, its buttons (the traffic lights) inset at the start of the page's
+ * title bar, which keeps room for them. `overlay`: no system title bar nor menu bar; the system's buttons (minimise,
+ * maximise, close) drawn over the end of the page's title bar (Electron's titleBarOverlay), which keeps room for them
+ * there (CSS's env(titlebar-area-*)), and the app menu behind a button at its start. macOS has `mac`, every other
+ * system `overlay`; SUPEREGO_WINDOW_CHROME (`mac` or `overlay`) says which, whatever the system: the test harness draws
+ * macOS's on Linux.
+ */
+export type WindowChrome = 'mac' | 'overlay'
+export function windowChrome(platform: string = process.platform, env: Record<string, string | undefined> = process.env): WindowChrome {
+  const chosen = env.SUPEREGO_WINDOW_CHROME
+  if (chosen === 'mac' || chosen === 'overlay') return chosen
+  return platform === 'darwin' ? 'mac' : 'overlay'
+}
+
+/**
+ * The overlay's buttons as the page's title bar has them: as tall as it, on no ground of their own (the bar's shows
+ * through), their symbols in `symbolColor` (the bar's text, sent by the page as its theme changes: `app.titleBar`).
+ */
+export const overlayStyle = (symbolColor: string) => ({ height: TITLEBAR, color: '#00000000', symbolColor })
+
+/** A window's options for its frame (windowChrome): until its page says, the overlay's symbols follow the system's light or dark. */
+export function frameOptions(chrome: WindowChrome, dark: boolean): BrowserWindowConstructorOptions {
+  return chrome === 'mac'
+    ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons().position }
+    : { titleBarStyle: 'hidden', titleBarOverlay: overlayStyle(dark ? '#e4e4e7' : '#27272a') }
 }
 
 /** Its callbacks are never called while it's being made: what they reach may be made after it. */
@@ -168,17 +200,18 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
     const at: Partial<Bounds> = bounds ? placeOn(bounds, screen.getAllDisplays().map((d) => d.workArea))
       : beside ? { x: beside.x + 24, y: beside.y + 24, width: beside.width, height: beside.height } : {}
     const opened = list.open(id)
+    const chrome = windowChrome()
     const browser = new BrowserWindow({
       width: at.width ?? 1100, height: at.height ?? 760, minWidth: 600, minHeight: 400,
       ...(at.x !== undefined && at.y !== undefined ? { x: at.x, y: at.y } : {}),
       title: appConfig.name,
-      titleBarStyle: 'hiddenInset',
-      trafficLightPosition: windowButtons().position,
+      ...frameOptions(chrome, nativeTheme.shouldUseDarkColors),
       backgroundColor: '#09090b',
       show: !headless,
       webPreferences: { preload: join(import.meta.dirname, '../preload/preload.cjs'), sandbox: true, contextIsolation: true },
     })
     const window = new AppWindow(opened.id, browser, methods)
+    window.chrome = chrome
     const contents = browser.webContents
     attachContextMenu(contents, { dev: !app.isPackaged })
     // Links (sign-in pages, docs) open in the browser, never in the app.
@@ -230,8 +263,8 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
     browser.on('focus', () => { list.focused(opened.id); lookedAtChanged() })
     browser.on('blur', () => lookedAtChanged())
     // The page learns which window it is (its storage is kept by that, see local-state.ts) from its address, which
-    // a reload keeps; whether it's the app's first; and once, what it starts with.
-    const query: Record<string, string> = { window: opened.id, ...(opened.first ? { first: '1' } : {}), ...(seed ? { seed: JSON.stringify(seed) } : {}) }
+    // a reload keeps; how its frame is drawn (windowChrome); whether it's the app's first; and once, what it starts with.
+    const query: Record<string, string> = { window: opened.id, ...(chrome === 'overlay' ? { chrome } : {}), ...(opened.first ? { first: '1' } : {}), ...(seed ? { seed: JSON.stringify(seed) } : {}) }
     if (process.env.ELECTRON_RENDERER_URL) void browser.loadURL(`${process.env.ELECTRON_RENDERER_URL}?${new URLSearchParams(query)}`)
     else void browser.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query })
     if (!bounds) moved()
