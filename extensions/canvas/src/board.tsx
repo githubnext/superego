@@ -197,11 +197,10 @@ export function Board(props: BoardProps) {
   }), [])
   // While the view moves, the world is one layer (smooth); once it rests, it's drawn again at the zoom (sharp).
   const [moving, setMoving] = useState(false)
-  const rest = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => {
     setMoving(true)
-    clearTimeout(rest.current)
-    rest.current = setTimeout(() => setMoving(false), 160)
+    const rest = setTimeout(() => setMoving(false), 160)
+    return () => clearTimeout(rest)
   }, [view])
   // Kept once it's been moved (by the user, or fitted): the view it starts at is no one's choice.
   const onView = props.onView
