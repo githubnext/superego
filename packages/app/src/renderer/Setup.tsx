@@ -625,7 +625,7 @@ function Chosen({ machine, provider, name, detail, catalog, onCatalog, onTalks }
             onChange={(next) => { if (next && next !== value) change('agent.model', next) }}
             onStar={(next) => change('agent.favourites', next)} />
         )}
-        <p className="setup__note">{kind ? 'New threads run on your Claude Code.' : 'Starred models come first in the model menus.'}</p>
+        <p className="setup__note">{kind ? `New threads run on your ${name}.` : 'Starred models come first in the model menus.'}</p>
         {error && <p className="setup__error" role="alert">{error}</p>}
       </section>
       {!kind && (

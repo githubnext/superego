@@ -72,7 +72,7 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | `load` | extensions loaded on request ([bundled.md](bundled.md), installed ones too) that its threads have from their first turn, by name: their tools and instructions there without the agent loading them. With `extends`, its own list replaces the other's |
 | `options` | what its threads ask extensions for, as `thread.start`'s `options` (a thread's own win): `{ worktrees: true }` gives each a git worktree. Not for threads they start ([thread-tools.md](thread-tools.md#what-a-child-gets)) |
 | `model`, `thinking` | apply where a thread hasn't chosen its own |
-| `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life; see [Claude Agent](#claude-agent) |
+| `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life; see [Claude Agent](#claude-agent), [Antigravity Agent](#antigravity-agent) |
 | `extends` | `'user:<name>'`: start from your profile of that name; `'app:<name>'`: from Superego's. Its extensions, prompt, UI and panes come along, and its `without` unless this one says its own; a project's profile may extend either |
 
 **Extensions' keys.** A bundled extension can add a key (`superego.profileKey`, [daemon.md](daemon.md));
@@ -312,6 +312,24 @@ superego profile revoke-ui default -m box    # Settings → Machines lists them 
 | `settingSources` | Claude Code's `user`, `project`, `local`: narrows what it loads, never adding a folder's not allowed |
 | `allowedTools`, `disallowedTools` | Claude Code's tool lists |
 | `model`, `effort` | an alias or id; `low` … `max`. Apply where a thread didn't pick its own |
+
+## Antigravity Agent
+
+`agent: 'antigravity-agent'` (experimental) runs the user's own Antigravity CLI (`agy acp`), signed in with its own
+`agy acp --login`.
+
+- Picking an Antigravity model (`antigravity-agent/gemini-4-hydrogen`, as `agy models` lists the plan's, where `agy` is
+  installed) starts a thread on the user's `antigravity` profile, `{ agent: 'antigravity-agent' }`, made then if missing.
+- Superego's model and tools don't apply: Antigravity runs its own, asking before those its mode says to (Allow, Deny,
+  or Always allow when it offers it). The profile's `prompt` is appended to Antigravity's.
+
+`antigravityAgent: { mode, sandbox, model, effort }`:
+
+| Key | |
+|---|---|
+| `mode` | `default`, `accept-edits`, `auto` or `plan`; unset: the machine's (Settings → Antigravity; `auto` by default) |
+| `sandbox` | `true`: `agy acp --sandbox`, its terminal restricted |
+| `model`, `effort` | a base id (`gemini-4-hydrogen`); `low` … `max`. Apply where a thread didn't pick its own |
 
 ## An example
 

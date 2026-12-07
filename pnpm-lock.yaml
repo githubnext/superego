@@ -204,6 +204,9 @@ importers:
       '@superego/agent-ui':
         specifier: workspace:*
         version: link:../extensions/agent-ui
+      '@superego/antigravity-agent':
+        specifier: workspace:*
+        version: link:../extensions/antigravity-agent
       '@superego/app':
         specifier: workspace:*
         version: link:../packages/app
@@ -362,6 +365,9 @@ importers:
       '@superego/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@superego/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
     devDependencies:
       '@superego/sdk':
         specifier: workspace:*
@@ -1309,6 +1315,9 @@ importers:
 
   packages/sdk:
     dependencies:
+      '@superego/antigravity-agent':
+        specifier: workspace:*
+        version: link:../../extensions/antigravity-agent
       '@superego/app':
         specifier: workspace:*
         version: link:../app

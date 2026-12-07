@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Antigravity (experimental): threads can run on your own Antigravity CLI (agy), signed in with your Google account. Pick one of its models, answer what it asks to do in the thread, and see agy in Settings → Antigravity.
+
 ## 0.10.0
 
 ### Projects

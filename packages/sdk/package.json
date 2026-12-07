@@ -15,6 +15,7 @@
     "./runner": "./src/runner/main.ts"
   },
   "dependencies": {
+    "@superego/antigravity-agent": "workspace:*",
     "@superego/app": "workspace:*",
     "@superego/claude-agent": "workspace:*",
     "@superego/client": "workspace:*",

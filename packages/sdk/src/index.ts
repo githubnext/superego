@@ -11,6 +11,7 @@ export * from '@superego/daemon/sdk'
 // profile's, below, are this entry's own.
 export { defineDaemonExtension, defineAction, type DaemonExtension, type DaemonApi } from '@superego/daemon/sdk'
 import type { ProfileSpec as CoreProfileSpec } from '@superego/daemon/sdk'
+import type { AntigravityAgentOptions } from '@superego/antigravity-agent/shared'
 import type { ClaudeAgentOptions } from '@superego/claude-agent/shared'
 import type { ProfileServers } from '@superego/mcp-servers/shared'
 import type { ProfileSuggestions } from '@superego/suggestions/profile'
@@ -43,6 +44,11 @@ export type ProfileSpec = CoreProfileSpec & {
    * `settingSources`, `allowedTools`, `disallowedTools`, `model` and `effort`.
    */
   claudeAgent?: ClaudeAgentOptions
+  /**
+   * The antigravity-agent extension's: how its Antigravity threads run (`agent: 'antigravity-agent'`): `mode`,
+   * `sandbox`, `model` and `effort`.
+   */
+  antigravityAgent?: AntigravityAgentOptions
 }
 
 /** Identity for type inference: `export default defineProfile({ … })`. */

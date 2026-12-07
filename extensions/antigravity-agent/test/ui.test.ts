@@ -1,0 +1,197 @@
+// Antigravity Agent's UI half in a window: what Antigravity waits on, at the end of the transcript and answered from
+// there; over the composer, the notice while a thread waits for agy to be signed in; Settings → Antigravity over a real
+// daemon on a fake agy (signed in, signed out with a terminal to sign in, not installed); and agy on first-run setup.
+import { afterEach, expect, it } from 'vitest'
+import { defineAction, defineDaemonExtension } from '@superego/daemon'
+import { arr, obj, str } from '@superego/protocol'
+import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superego/sdk/testing'
+import { antigravityAgent } from '../src/daemon.ts'
+import { choicesOf } from '../src/approval.tsx'
+import { INSTALL } from '../src/settings.tsx'
+import { AGY, ANSWER, CHECK, SIGNED_OUT, TERMINAL, WAITING, type AgyCheck, type Approval } from '../src/shared.ts'
+import antigravityUi from '../src/ui.tsx'
+import { fakeAgy, type FakeAgy } from './fake.ts'
+
+const thread = testThread({ id: '1' })
+let ui: TestWindow | undefined
+let daemon: TestDaemon | undefined
+let fake: FakeAgy | undefined
+afterEach(async () => {
+  await ui?.unmount()
+  ui = undefined
+  await daemon?.close()
+  daemon = undefined
+  fake?.remove()
+  fake = undefined
+})
+
+const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
+const $$ = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+const option = (label: string) => $$('.ask-option').find((b) => b.textContent?.includes(label)) as HTMLButtonElement
+
+const run: Approval = {
+  id: 'call_1', thread: thread.id, at: 1, tool: 'run_command', title: 'cat notes.txt', preview: 'cat notes.txt\nwc -l notes.txt', kind: 'execute',
+  always: 'Always allow cat',
+}
+
+/** The thread shown in a window, its approvals waiting; `answer` stands in for the daemon's. */
+async function shown(waiting: Approval[], answer: (params: { id: string; choice: string }) => unknown = () => null) {
+  const machine = fakeMachine({
+    extensions: ['antigravity-agent'], threads: [thread], values: { [WAITING]: { [thread.id]: waiting } } as never,
+    methods: { [ANSWER]: answer, 'thread.send': () => ({ submission: 's1' }) },
+  })
+  ui = await mountUi({ window: true, extensions: [antigravityUi], machines: [machine], select: { thread: thread.id } })
+  await ui.until(() => Boolean($('.thread .ask') && $('.dock .answering')), 'the approval waiting')
+  return machine
+}
+const answered = (machine: ReturnType<typeof fakeMachine>) => machine.calls.filter((c) => c.method === 'action.run' && (c.params as { id: string }).id === ANSWER).map((c) => (c.params as { params: unknown }).params)
+
+it('shows what Antigravity asks at the end of the thread, with Allow, Deny and Always, and answers it', async () => {
+  const machine = await shown([run])
+  const card = $('.thread .ask')!
+  expect(card.textContent).toContain('Permission')
+  expect(card.querySelector('.ask__question')!.textContent).toBe('cat notes.txt')
+  expect(card.querySelector('.antigravity-agent-approval__preview')!.textContent).toBe('cat notes.txt\nwc -l notes.txt')
+  expect($$('.ask-option .ask-option__label').map((l) => l.textContent)).toEqual(['Allow', 'Deny', 'Always allow cat'])
+  expect($('.dock .answering')!.textContent).toBe('Answering:cat notes.txt')
+  option('Allow').click()
+  await ui!.until(() => answered(machine).length === 1, 'the answer')
+  expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'allow' }])
+})
+
+it('answers Always and Deny as picked, and offers no Always where Antigravity offers none', async () => {
+  expect(choicesOf({ ...run, always: undefined }).map((c) => c.label)).toEqual(['Allow', 'Deny'])
+  const machine = await shown([run, { ...run, id: 'call_2', at: 2, always: undefined, preview: 'cat notes.txt', title: 'cat notes.txt' }])
+  option('Always allow cat').click()
+  await ui!.until(() => answered(machine).length === 1, 'Always')
+  expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'always' }])
+  await ui!.unmount()
+  const second = await shown([{ ...run, always: undefined, preview: 'cat notes.txt' }])
+  // Its preview is its title: said once.
+  expect($('.antigravity-agent-approval__preview')).toBeNull()
+  expect($$('.ask-option .ask-option__label').map((l) => l.textContent)).toEqual(['Allow', 'Deny'])
+  option('Deny').click()
+  await ui!.until(() => answered(second).length === 1, 'Deny')
+  expect(answered(second)).toEqual([{ id: 'call_1', choice: 'deny' }])
+})
+
+it('denies with what is typed in the composer, sending it on as the thread\'s next message', async () => {
+  const machine = await shown([run])
+  await ui!.type('.composer textarea', 'Use rg instead')
+  await ui!.key('enter')
+  await ui!.until(() => machine.calls.some((c) => c.method === 'action.run' && (c.params as { id: string }).id === 'thread.send'), 'the message')
+  expect(answered(machine)).toEqual([{ id: 'call_1', choice: 'deny' }])
+  expect(machine.calls.find((c) => (c.params as { id: string }).id === 'thread.send')!.params).toMatchObject({ params: { thread: thread.id, text: 'Use rg instead', whenBusy: 'followUp' } })
+})
+
+it("says on the card when an answer couldn't be given", async () => {
+  await shown([run], () => { throw new Error('That is no longer waiting') })
+  option('Allow').click()
+  await ui!.until(() => Boolean($('.thread .ask .ask__error')), 'the failure')
+  expect($('.thread .ask .ask__error')!.textContent).toBe('That is no longer waiting')
+})
+
+it("says Antigravity isn't signed in, opening agy acp --login beside the thread, and looking again", async () => {
+  let check: AgyCheck = { installed: true, path: '/bin/agy', loggedIn: false, models: [] }
+  const machine = fakeMachine({
+    extensions: ['antigravity-agent'], threads: [thread], values: { [SIGNED_OUT]: { [thread.id]: true } } as never,
+    methods: { [TERMINAL]: () => ({ id: 'p1' }), [CHECK]: () => check },
+  })
+  ui = await mountUi({ extensions: [antigravityUi], machines: [machine] })
+  const drawn = await ui.render({ slot: 'composer.above', thread: thread.id })
+  expect(drawn.text()).toContain('Antigravity isn’t signed in.')
+  await drawn.click('Sign in to Antigravity')
+  expect(machine.calls.find((c) => c.method === 'action.run')?.params).toMatchObject({ id: TERMINAL, params: { thread: thread.id } })
+  await drawn.click('Check again')
+  await ui.until(() => drawn.text().includes('Still not signed in.'), 'the look')
+  check = { ...check, loggedIn: false, error: 'agy models timed out' }
+  await drawn.click('Check again')
+  await ui.until(() => drawn.text().includes('agy models timed out'), 'why it could not tell')
+})
+
+it('says nothing over the composer of a thread not waiting for sign-in', async () => {
+  const machine = fakeMachine({ extensions: ['antigravity-agent'], threads: [thread], values: { [SIGNED_OUT]: {} } as never })
+  ui = await mountUi({ extensions: [antigravityUi], machines: [machine] })
+  expect((await ui.render({ slot: 'composer.above', thread: thread.id })).text()).toBe('')
+})
+
+// ── Over a daemon with a fake agy ─────────────────────────────────────────────────────────────────────────────────
+
+/** The terminal's action, standing in: what it was asked to run. */
+const ran: unknown[] = []
+const terminal = defineDaemonExtension({
+  name: 'terminal', setup(superego) {
+    superego.action(defineAction({ id: 'terminal.run', title: 'Run', params: obj({ thread: str(), command: arr(str()) }), run: (params) => { ran.push(params); return { id: 'p1' } } }))
+  },
+})
+
+/** A window on a daemon with Antigravity on a fake agy (`signedIn`), or none (`undefined`), once it has looked at it. */
+async function open(signedIn: boolean | undefined) {
+  if (signedIn !== undefined) fake = fakeAgy({ signedIn })
+  const path = fake?.path
+  daemon = await testDaemon({ model: 'echo', extensions: [antigravityAgent({ executable: async () => path }), terminal] })
+  await (await daemon.watch<AgyCheck | null>(AGY)).until((check) => check !== null, 'agy looked at')
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [antigravityUi] })
+}
+
+/** Settings, on this machine's Agents & Profiles, once Antigravity's section says `what`. */
+async function settings(what: string) {
+  $('.app__settings')!.click()
+  const tab = () => $$('.settings__nav [role="tab"]').find((b) => b.textContent === 'Agents & Profiles')
+  await ui!.until(() => Boolean(tab()), "Settings, with the machine's pages")
+  tab()!.click()
+  await ui!.until(() => Boolean($('.antigravity-agent-settings')?.textContent?.includes(what)), what)
+  return $('.antigravity-agent-settings')!.closest('.settings-section')!.textContent ?? ''
+}
+
+it('shows agy in Settings: its version, where it is, that it is signed in and its models', async () => {
+  await open(true)
+  const text = await settings('Signed in')
+  expect(text).toContain('agy 1.5.25')
+  expect(text).toContain(fake!.path)
+  expect(text).toContain('Gemini 4 Neon')
+  expect(text).toContain('Gemini 4 Hydrogen')
+  expect(text).toContain('Mode')
+  expect(text).toContain('Threads at once')
+  expect(text).toContain("Google's terms")
+  expect(text).not.toContain('Open a terminal')
+  // Check again looks at agy again.
+  const again = () => $$('.antigravity-agent-settings button').find((b) => b.textContent === 'Check again') as HTMLButtonElement | undefined
+  await ui!.until(() => Boolean(again() && !again()!.disabled), 'the look as it was shown done')
+  const looks = fake!.log().filter((m) => m.argv?.[0] === 'models').length
+  again()!.click()
+  await ui!.until(() => fake!.log().filter((m) => m.argv?.[0] === 'models').length > looks && !again()!.disabled, 'looked at again')
+})
+
+it('says how to sign in when agy is signed out, and opens agy acp --login in a terminal beside a thread there', async () => {
+  await open(false)
+  const thread = await daemon!.thread()
+  const text = await settings('Not signed in')
+  expect(text).toContain('Run agy acp --login (or agy) in a terminal.')
+  ran.length = 0
+  $$('.antigravity-agent-settings button').find((b) => b.textContent === 'Open a terminal')!.click()
+  await ui!.until(() => ran.length === 1 && !$('.settings'), 'the terminal opened, and the thread shown')
+  expect(ran).toEqual([{ thread: thread.id, command: [fake!.path, 'acp', '--login'] }])
+})
+
+it("says how to install agy when it isn't installed", async () => {
+  await open(undefined)
+  const text = await settings("agy isn't installed here")
+  expect($('.antigravity-agent-settings__install')!.textContent).toBe(INSTALL)
+  expect(text).toContain('antigravity.google/product/antigravity-cli')
+  expect(text).not.toContain('Open a terminal')
+})
+
+it("makes Antigravity the machine's default when it's used in setup", async () => {
+  await open(true)
+  await ui!.registry.router.dispatch('app.setup')
+  await ui!.until(() => Boolean($('.setup__another')), 'setup, on the model that works')
+  $('.setup__another')!.click()
+  const row = () => $$('.setup__row').find((r) => r.querySelector('.setup__what')?.firstElementChild?.textContent === 'Antigravity')
+  await ui!.until(() => Boolean(row()?.querySelector('button')), 'Antigravity found')
+  expect(row()!.textContent).toContain('Signed in · experimental')
+  row()!.querySelector('button')!.click()
+  await ui!.until(() => Boolean($('.setup')?.textContent?.includes('New threads run on your Antigravity')), 'Antigravity used')
+  expect($('.setup__rows .setup__what')!.textContent).toBe('AntigravitySigned in · experimental')
+  expect((await daemon!.call<{ default: { model?: string } }>('agent.models', {})).default.model).toBe('antigravity-agent/gemini-4-neon')
+})

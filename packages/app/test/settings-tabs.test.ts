@@ -26,11 +26,11 @@ it('puts the app’s sections on their pages: Appearance, Workspace, Notificatio
 })
 
 it('puts a machine’s sections on its four pages, any it doesn’t know on Extensions & MCP', () => {
-  const pages = Object.fromEntries(['model', 'model.favourites', 'providers', 'profiles', 'claude-agent', 'outside', 'extensions', 'mcp-servers', 'github', 'schedules', 'canvas', 'web', 'clients', 'machine', 'storage', 'someones-extension']
+  const pages = Object.fromEntries(['model', 'model.favourites', 'providers', 'profiles', 'claude-agent', 'antigravity-agent', 'outside', 'extensions', 'mcp-servers', 'github', 'schedules', 'canvas', 'web', 'clients', 'machine', 'storage', 'someones-extension']
     .map((id) => [id, sectionPage({ id })]))
   expect(pages).toEqual({
     model: 'models', 'model.favourites': 'models', providers: 'models',
-    profiles: 'agents', 'claude-agent': 'agents', outside: 'agents',
+    profiles: 'agents', 'claude-agent': 'agents', 'antigravity-agent': 'agents', outside: 'agents',
     extensions: 'extensions', 'mcp-servers': 'extensions', github: 'extensions', schedules: 'extensions', canvas: 'extensions', 'someones-extension': 'extensions',
     web: 'remote', clients: 'remote', machine: 'remote', storage: 'remote',
   })

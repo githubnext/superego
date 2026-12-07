@@ -15,7 +15,8 @@
     "@earendil-works/pi-durable": "1.6.0",
     "@superego/app": "workspace:*",
     "@superego/daemon": "workspace:*",
-    "@superego/protocol": "workspace:*"
+    "@superego/protocol": "workspace:*",
+    "@superego/ui": "workspace:*"
   },
   "devDependencies": {
     "@superego/sdk": "workspace:*",

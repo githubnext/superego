@@ -75,6 +75,7 @@ Extensions) or per profile (`without`).
 | `processes` | servers, watchers and long builds a thread (or a folder) runs, outliving the daemon; `process_*`, the chip, the Processes pane, reports when one ends |
 | `mcp-servers` | MCP servers for the agents in threads ([mcp.md](mcp.md)) |
 | `claude-agent` | threads that run the user's own Claude Code ([claude-agent.md](claude-agent.md)) |
+| `antigravity-agent` | threads that run the user's own Antigravity CLI (`agy acp`), experimental |
 
 ## Environment
 
