@@ -182,6 +182,19 @@ EOF
   echo "export default { agent: 'claude-agent', claudeAgent: { permissionMode: 'default' } }" > "$SUPEREGO_HOME/profiles/claude/profile.ts"
   export SUPEREGO_CLAUDE="$SUPEREGO_HOME/bin/claude"
 fi
+# `antigravity-agent`: an Antigravity thread on the fake ACP server (`extensions/antigravity-agent/test/fake-agy.mjs`).
+if [ "$2" = antigravity-agent ]; then
+  mkdir -p "$SUPEREGO_HOME/bin" "$SUPEREGO_HOME/profiles/antigravity" "$SUPEREGO_HOME/fake-agy"
+  printf 'ok\n' > "$SUPEREGO_HOME/fake-agy/signed-in"
+  cat > "$SUPEREGO_HOME/bin/agy" <<EOF
+#!/bin/bash
+exec "$(command -v node)" "$PWD/../extensions/antigravity-agent/test/fake-agy.mjs" "\$@"
+EOF
+  chmod +x "$SUPEREGO_HOME/bin/agy"
+  echo "export default { agent: 'antigravity-agent', antigravityAgent: { mode: 'default' } }" > "$SUPEREGO_HOME/profiles/antigravity/profile.ts"
+  export FAKE_AGY_DIR="$SUPEREGO_HOME/fake-agy"
+  export SUPEREGO_AGY="$SUPEREGO_HOME/bin/agy"
+fi
 # `lead`: its scene's turns (Lead itself is the app's own).
 if [ "$2" = lead ]; then
   node test/showcase/lead.mjs "$SUPEREGO_HOME/lead-turns.jsonl"
