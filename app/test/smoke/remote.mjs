@@ -64,7 +64,9 @@ export default async function remote(t, s) {
   await t.click('.machine-row__ui-summary')
   await t.until(`document.querySelector('.machine-row__ui')?.textContent.includes('default')`, 'allowed profile UI listed in Settings')
   await t.click('.machine-row__ui button', 'Revoke')
-  await t.until(`!document.querySelector('.machine-row__ui') && !document.querySelector('.remote-badge')`, 'revoked: the remote profile UI stops')
+  await t.until(`!document.querySelector('.remote-badge') && !document.querySelector('style[data-extension="remote-badge"]')`, 'revoked: the remote profile UI stops')
+  // Fetched by this window and no longer allowed: waiting again, to allow from its row.
+  await t.until(`(() => { const rows = [...document.querySelectorAll('.machine-row__ui')]; return rows.length === 1 && rows[0].textContent.includes('default · waiting') && [...rows[0].querySelectorAll('button')].map((b) => b.textContent).join() === 'Allow' })()`, 'revoked: listed as waiting, with Allow')
   // Its code ran here: a reload is offered, to stop anything it left going.
   await t.until(`document.querySelector('.machine-row__revoked')?.textContent.includes('Reload the window')`, 'revoked: a reload offered in Settings')
   t.key('Escape', [])
