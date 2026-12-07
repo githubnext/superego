@@ -15,6 +15,7 @@
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
 - On Linux, the Window menu no longer offers macOS's Zoom, which did nothing there.
 - On Linux, the window's minimise, maximise and close buttons sit in its title bar, and the app menu opens from a button at its start.
+- On Linux and Windows, the app menu's button sits over the collapsed sidebar's column, and the sidebar's button no longer hangs over the thread's edge or moves as the sidebar collapses.
 - On Linux, the windows show Superego's icon in the taskbar and window switcher, not Electron's.
 - On Linux, Show in tray is off by default, and closing the last window quits Superego where the desktop has no tray.
 - Signing in to an MCP server or provider now ends on a clear “Signed in to …” line with Done, and an MCP server signed in to reads Ready instead of Stopped, without a stale “session ended” error.

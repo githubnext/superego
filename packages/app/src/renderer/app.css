@@ -10,10 +10,12 @@
 /* The window's buttons (macOS's traffic lights, see trafficLightPosition): the room the title bar keeps for them at its
    start. None in a browser, nor full screen. Where the system draws them over the bar's end instead (Linux, Windows:
    windowChrome in app-windows.ts), that start holds the app menu's button, full screen too, and the bar keeps the
-   system's buttons' room at its end (--controls: the window's width past the title bar's area, none without them). */
+   system's buttons' room at its end (--controls: the window's width past the title bar's area, none without them).
+   That room reaches past the collapsed sidebar's column and the sheet's edge beside it (52 + 8), as the traffic lights'
+   does, so the sidebar's button after it stays put whether the sidebar's open, collapsed or hidden. */
 .app { --lights: 84px; }
 .app:is(.is-web, .is-full-screen) { --lights: 12px; }
-.app.has-overlay { --lights: 42px; }
+.app.has-overlay { --lights: 68px; }
 :root { --controls: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
 /* The side: drawn once behind the sidebar (and the title bar over it, the window's buttons in its corner), as wide as
    it is, flush to the window's top, left and bottom. Its fill is the window's ground, as the title bar's and the
@@ -76,9 +78,11 @@
 /* The sidebar's button: right after the window's buttons, shown or hidden; with the sidebar open, over the side. */
 .app__sidebar-button { flex: none; width: 26px; height: 26px; min-height: 26px; margin-right: -4px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
 .app__sidebar-button:hover { background: var(--superego-hover); color: var(--superego-text); }
-/* The app menu's button, where macOS has its traffic lights (window-controls.tsx), as quiet as the sidebar's. */
+/* The app menu's button, where macOS has its traffic lights (window-controls.tsx), as quiet as the sidebar's: over the
+   sidebar's icons; collapsed, centred on its column (sidebar/collapsed.css: 11 in, 38 across). */
 .app__menu-button { position: absolute; top: 50%; left: 12px; translate: 0 -50%; width: 26px; height: 26px; min-height: 26px; border-radius: 6px; box-shadow: none; background: none; color: var(--superego-muted); }
 .app__menu-button:hover { background: var(--superego-hover); color: var(--superego-text); }
+.app.has-sidebar.is-collapsed:has(.app__sidebar > :not(template)) .app__menu-button { left: 17px; }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { position: absolute; top: 50%; left: var(--lights); margin: 0; translate: 0 -50%; }
 .app.is-web.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { top: calc(50% + env(safe-area-inset-top) / 2); }
 /* Short of room, the bar gives way in one order (overflow.tsx): its items keep their size and go, in turn, to the ···

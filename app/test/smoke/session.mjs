@@ -121,6 +121,16 @@ export default async function session(t, s) {
       const menu = document.querySelector('.app.has-overlay .app__menu-button')?.getBoundingClientRect(), sidebar = document.querySelector('.app__sidebar-button').getBoundingClientRect()
       return menu && menu.left === 12 && sidebar.left >= menu.right
     })()`, "the overlay window's title bar not starting with the app menu's button, then the sidebar's")
+    // Collapsed, the app menu's button centred on the sidebar's column, the sidebar's where it was, past the sheet's edge.
+    const toggleLeft = await w2.run(`document.querySelector('.app__sidebar-button').getBoundingClientRect().left`)
+    await w2.run(`document.querySelector('.app__sidebar-button').click()`)
+    await w2.until(`(() => {
+      const column = document.querySelector('.app.is-collapsed .psb-col')?.getBoundingClientRect(), menu = document.querySelector('.app__menu-button').getBoundingClientRect()
+      const sidebar = document.querySelector('.app__sidebar-button').getBoundingClientRect(), sheet = document.querySelector('.app__main').getBoundingClientRect()
+      return column && Math.abs(menu.left + menu.width / 2 - (column.left + column.width / 2)) < 1 && sidebar.left === ${toggleLeft} && sidebar.left > sheet.left
+    })()`, "the collapsed overlay window's app menu not over the sidebar's column, or its sidebar button moved or over the sheet")
+    await w2.run(`document.querySelector('.app__sidebar-button').click()`)
+    await w2.until(`!document.querySelector('.app.is-collapsed')`, 'the overlay window\'s sidebar open again')
     await m.check(`!document.querySelector('.app.has-overlay, .app__menu-button')`, 'the first window framed for an overlay')
     // Narrow (at its smallest, zoomed in), its bar keeps clear of the system's buttons, which are as tall as it at that
     // zoom, and has the app menu's button.
