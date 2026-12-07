@@ -1,5 +1,6 @@
-// Over the composer of a thread whose profile, on another machine, has UI not allowed in this window: one quiet notice
-// to allow it or not, and what it is (its files, each to read as it would run, in a pane). Put off ("Not now"), it's
+// Over the composer of a thread on another machine whose profile, or an extension installed there, has UI not allowed in
+// this window: one quiet notice each to allow it or not, and what it is (its files, each to read as it would run, in a
+// pane); and, in a pane whose kind nothing here has, the same to allow (MissingPane). Put off ("Not now"), it's
 // remembered on this computer for those sources, and the thread's header says so instead, a click from asking again.
 // See profile-ui.ts.
 import { useState } from 'react'
@@ -8,7 +9,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
 import type { ThreadInfo } from '@superego/protocol'
 import { Markdown } from './Markdown.tsx'
-import { declineUi, dismissRevokedUi, reopenUi, usePendingUi, useProfileSource, useRevokedUi } from './profile-ui.ts'
+import { declineUi, dismissRevokedUi, reopenUi, usePendingUis, useProfileSource, useRevokedUi, type PendingUi } from './profile-ui.ts'
 import { useRegistry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
 
@@ -23,18 +24,33 @@ export function registerProfileUi(core: UiApi) {
   })
 }
 
+type Dispatch = ReturnType<typeof useRegistry>['router']['dispatch']
+
+/** Allow a UI waiting to be (`profile.allowUi`), or put it off (`profile.declineUi`): the app keeps either, for its sources. */
+const sayUi = (dispatch: Dispatch, id: 'profile.allowUi' | 'profile.declineUi', pending: PendingUi) => {
+  const { machine, profile, hash, files } = pending
+  return dispatch(id, { machine, profile, hash, files }, { machine: APP, source: 'profile-ui' })
+}
+
+/** Whose a UI is, as a sentence names it: a machine's profile, or an extension installed there. */
+const whose = (label: string, pending: PendingUi) => <>{label}’s {pending.profile.extension ? 'extension' : 'profile'} <b>{pending.profile.name}</b></>
+
+/** Over the composer: one notice per UI waiting that bears on the thread (its profile's, the machine's installed extensions'). */
 function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
-  const pending = usePendingUi(machine.id, thread.profile)
+  const pending = usePendingUis(machine.id, thread).filter((p) => !p.declined)
+  // A browser runs no other machine's profile UI: it has no say of this computer's to ask for (see web-bridge.ts).
+  if (!pending.length || thread.archived || window.superego.web) return null
+  return pending.map((p) => <PendingUiNotice key={p.profile.dir} machine={machine} thread={thread} pending={p} />)
+}
+
+function PendingUiNotice({ machine, thread, pending }: { machine: MachineEntry; thread: ThreadInfo; pending: PendingUi }) {
   const dispatch = useRegistry().router.dispatch
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string>()
-  // A browser runs no other machine's profile UI: it has no say of this computer's to ask for (see web-bridge.ts).
-  if (!pending || pending.declined || thread.archived || window.superego.web) return null
   const total = pending.files.reduce((sum, file) => sum + file.size, 0)
   const say = (id: 'profile.allowUi' | 'profile.declineUi') => {
     setError(undefined)
-    const { machine, profile, hash, files } = pending
-    return dispatch(id, { machine, profile, hash, files }, { machine: APP, source: 'profile-ui' }).catch((e: Error) => { setError(e.message); throw e })
+    return sayUi(dispatch, id, pending).catch((e: Error) => { setError(e.message); throw e })
   }
   const notNow = () => void say('profile.declineUi').then(() => declineUi(pending), () => {})
   const show = (path: string) => void dispatch('pane.open', {
@@ -42,7 +58,7 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
   }, { machine: machine.id, source: 'profile-ui' })
   return (
     <div className="profile-ui-notice" role="status">
-      <div>{machine.label}’s profile <b>{pending.profile.name}</b> has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.</div>
+      <div>{whose(machine.label, pending)} has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.</div>
       {open && (
         <ul className="profile-ui-notice__files">
           {pending.files.map((file) => (
@@ -57,6 +73,34 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
           {pending.files.length === 1 ? '1 file' : `${pending.files.length} files`}, {sizeOf(total)}
         </Button>
       </div>
+      {error && <div className="setting__error">{error}</div>}
+    </div>
+  )
+}
+
+/**
+ * A pane whose kind nothing here registers. Where UI waiting to be allowed bears on the thread (its profile's, the
+ * machine's installed extensions'), the kind may be one of theirs: said, with each to allow right there.
+ */
+export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; thread: ThreadInfo; kind: string }) {
+  const pending = usePendingUis(machine.id, thread)
+  const dispatch = useRegistry().router.dispatch
+  const [error, setError] = useState<string>()
+  if (!pending.length || window.superego.web) return <div className="pane-empty">No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}.</div>
+  const allow = (p: PendingUi) => {
+    setError(undefined)
+    void sayUi(dispatch, 'profile.allowUi', p).catch((e: Error) => setError(e.message))
+  }
+  return (
+    <div className="pane-empty missing-pane">
+      <div>No pane of kind “{kind}” here yet. It may come from UI waiting to be allowed:</div>
+      {pending.map((p) => (
+        <div key={p.profile.dir} className="missing-pane__ui">
+          <span>{whose(machine.label, p)}</span>
+          <Button variant="primary" onClick={() => allow(p)}>Allow</Button>
+        </div>
+      ))}
+      <div className="settings__note">Allowed, it runs with this window’s full access, to every machine.</div>
       {error && <div className="setting__error">{error}</div>}
     </div>
   )
@@ -86,11 +130,12 @@ export function RevokedUiNotice({ machine }: { machine?: string }) {
 
 /** Put off for now: a quiet word among the header's chips, that asks again (the notice) when clicked. */
 function ProfileUiMarker({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
-  const pending = usePendingUi(machine.id, thread.profile)
-  if (!pending?.declined || thread.archived) return null
+  const declined = usePendingUis(machine.id, thread).filter((p) => p.declined)
+  if (!declined.length || thread.archived) return null
+  const names = declined.map((p) => `${p.profile.extension ? 'extension' : 'profile'} ${p.profile.name}`).join(', ')
   return (
-    <button type="button" className="header__chip profile-ui-marker" title={`${machine.label}’s profile ${pending.profile.name} has UI code, not allowed to run here`}
-      onClick={() => reopenUi(pending, true)}>
+    <button type="button" className="header__chip profile-ui-marker" title={`${machine.label}’s ${names} has UI code, not allowed to run here`}
+      onClick={() => { for (const p of declined) reopenUi(p, true) }}>
       UI not allowed
     </button>
   )

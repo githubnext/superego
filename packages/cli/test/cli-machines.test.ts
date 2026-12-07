@@ -14,6 +14,10 @@ describe('superego', () => {
     // A thread of this computer's, unread.
     const here = await superegoJson(['start', home, '-p', 'over here'])
     await until(async () => (await superegoJson(['threads'])).find((t: any) => t.id === here.id)?.status.state === 'done')
+    // An extension installed there with a UI half (INSTALLED_UIS): its UI waits for this computer's say too.
+    const notes = join(home, 'second', 'user-extensions', 'notes')
+    mkdirSync(notes, { recursive: true })
+    writeFileSync(join(notes, 'ui.tsx'), `export default { name: 'notes', setup() {} }\n`)
     const via = `SUPEREGO_HOME='${join(home, 'second')}' SUPEREGO_MODEL=faux '${process.execPath}' '${CLI}' connect --start`
     expect(await superego(['machines', 'add', '--via', via, '--name', 'Second'])).toMatch(/Added Second \(/)
     // Gone however this ends (a timeout too), so the tests after it see only their own machines.
@@ -54,6 +58,14 @@ describe('superego', () => {
     await superego(['profile', 'revoke-ui', 'default', '-m', 'Second'])
     expect(await kept()).toEqual([])
     await superego(['profile', 'allow-ui', 'default', '-m', 'Second'])
+    // The installed extension's, by its name as by its folder.
+    const ext = await superegoJson(['profile', 'allow-ui', 'notes', '-m', 'Second'])
+    expect(ext).toMatchObject({ profile: { name: 'notes', dir: notes, extension: true }, files: [{ path: 'ui.tsx' }] })
+    expect((await kept()).map((a: any) => a.profile.name)).toEqual(['default', 'notes'])
+    await superego(['profile', 'revoke-ui', 'notes', '-m', 'Second'])
+    expect((await kept()).map((a: any) => a.profile.name)).toEqual(['default'])
+    expect((await superegoJson(['profile', 'allow-ui', notes, '-m', 'Second'])).hash).toBe(ext.hash)
+    await expect(superego(['profile', 'allow-ui', 'nothing', '-m', 'Second'])).rejects.toThrow(/No profile or installed extension nothing on Second/)
 
     await superego(['machines', 'disable', 'Second'])
     expect((await superegoJson(['machines']))[1].state).toBe('disabled')

@@ -1,7 +1,7 @@
 // Settings → Machines (the machines this app connects to: this computer, and any reached over ssh) and All machines'
 // pages (every connected machine's settings at once).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { remoteCommand, type Json, type SettingsSnapshot } from '@superego/protocol'
+import { remoteCommand, type Json, type ProfileRef, type SettingsSnapshot } from '@superego/protocol'
 import { Button, CaretRightIcon, ColourSwatches, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superego/ui'
 import type { AllowedUi } from '@superego/client'
 import type { MachineEntry } from '../../shared/bridge.ts'
@@ -10,7 +10,7 @@ import { useApp, useRegistry } from '../registry.tsx'
 import { driftNote, MachineDrift } from '../machine-drift.tsx'
 import { useMachineProblems } from '../machine-problems.ts'
 import { mergeSettings, type MergedSetting } from '../merge-settings.ts'
-import { useAllowedUi, useDeclinedUi } from '../profile-ui.ts'
+import { useAllowedUi, useDeclinedUi, usePendingUis, type PendingUi } from '../profile-ui.ts'
 import { RevokedUiNotice, sizeOf } from '../profile-ui-notice.tsx'
 import { Setting } from './controls.tsx'
 import { APP } from '../../shared/app-settings.ts'
@@ -35,19 +35,28 @@ const shortly = (ms: number) => {
 const stateWord = (m: MachineEntry) =>
   m.state === 'connected' ? undefined : m.state === 'needs-login' ? 'needs login' : m.state === 'host-key' ? 'host key changed' : m.state
 
-const filesOf = (ui: AllowedUi) => `${ui.files.length === 1 ? '1 file' : `${ui.files.length} files`}, ${sizeOf(ui.files.reduce((sum, f) => sum + f.size, 0))}`
-const profiles = (n: number) => n === 1 ? '1 profile' : `${n} profiles`
+const filesOf = (ui: Pick<AllowedUi, 'files'>) => `${ui.files.length === 1 ? '1 file' : `${ui.files.length} files`}, ${sizeOf(ui.files.reduce((sum, f) => sum + f.size, 0))}`
+/** How many, and of what: "1 profile", "2 extensions", "3 profiles and extensions". */
+const uis = (list: { profile: ProfileRef }[]) => {
+  const n = list.length
+  const kinds = new Set(list.map((u) => Boolean(u.profile.extension)))
+  const what = kinds.size > 1 ? 'profiles and extensions' : kinds.has(true) ? (n === 1 ? 'extension' : 'extensions') : (n === 1 ? 'profile' : 'profiles')
+  return `${n} ${what}`
+}
+/** A UI's name on its row: an installed extension's says so. */
+const name = (ui: { profile: ProfileRef }) => <><b>{ui.profile.name}</b>{ui.profile.extension ? ' extension' : ''}</>
 
 /**
- * Its profiles' UI this computer lets run in its window (see profile-ui.ts), and the ones put off ("Not now"): one line,
- * opening to each, to revoke or allow.
+ * Its profiles' and installed extensions' UI this computer lets run in its window (see profile-ui.ts), the ones waiting
+ * to be allowed, and the ones put off ("Not now"): one line, opening to each, to revoke or allow.
  */
-function ProfileUis({ allowed, declined, act }: { allowed: AllowedUi[]; declined: AllowedUi[]; act: Act }) {
+function ProfileUis({ allowed, waiting, declined, act }: { allowed: AllowedUi[]; waiting: PendingUi[]; declined: AllowedUi[]; act: Act }) {
   const [open, setOpen] = useState(false)
-  if (!allowed.length && !declined.length) return null
-  const summary = allowed.length
-    ? `UI from ${profiles(allowed.length)} runs here${declined.length ? ` · ${declined.length} not allowed` : ''}`
-    : `UI from ${profiles(declined.length)} not allowed`
+  if (!allowed.length && !waiting.length && !declined.length) return null
+  // "UI from 2 profiles runs here · 1 waiting · 1 not allowed": the first in full, the rest by how many.
+  const groups = ([[allowed, 'runs here'], [waiting, 'waiting'], [declined, 'not allowed']] as const).filter(([list]) => list.length)
+  const summary = groups.map(([list, word], i) => i ? `${list.length} ${word}` : `UI from ${uis(list)} ${word}`).join(' · ')
+  const allow = (ui: AllowedUi | PendingUi) => void act('profile.allowUi', { machine: ui.machine, profile: ui.profile, hash: ui.hash, files: ui.files }).catch(() => {})
   return (
     <div className="machine-row__uis">
       <button type="button" className="machine-row__ui-summary" aria-expanded={open} onClick={() => setOpen(!open)}
@@ -55,19 +64,26 @@ function ProfileUis({ allowed, declined, act }: { allowed: AllowedUi[]; declined
         <CaretRightIcon className="machine-row__caret" size={10} weight="bold" aria-hidden />{summary}
       </button>
       {open && <>
-        {allowed.length > 0 && <div className="settings__note">It runs with this window’s full access, to every machine.</div>}
+        {(allowed.length > 0 || waiting.length > 0) && <div className="settings__note">{allowed.length ? 'It runs' : 'Allowed, it runs'} with this window’s full access, to every machine.</div>}
         {allowed.map((a) => (
           <div key={a.profile.dir} className="machine-row__ui" title={a.profile.dir}>
-            <span><b>{a.profile.name}</b> · {filesOf(a)}</span>
+            <span>{name(a)} · {filesOf(a)}</span>
             <Button title="Takes out its views and actions. Reload the window after, to stop anything its code left running"
               onClick={() => void act('profile.revokeUi', { machine: a.machine, dir: a.profile.dir }).catch(() => {})}>Revoke</Button>
+          </div>
+        ))}
+        {/* Fetched by this window, not allowed for what they are now. */}
+        {waiting.map((w) => (
+          <div key={w.profile.dir} className="machine-row__ui" title={w.profile.dir}>
+            <span>{name(w)} · waiting · {filesOf(w)}</span>
+            <Button variant="primary" onClick={() => allow(w)}>Allow</Button>
           </div>
         ))}
         {/* Put off for the sources they were then: to allow from here too. */}
         {declined.map((d) => (
           <div key={d.profile.dir} className="machine-row__ui" title={d.profile.dir}>
-            <span><b>{d.profile.name}</b> · not allowed · {filesOf(d)}</span>
-            <Button onClick={() => void act('profile.allowUi', { machine: d.machine, profile: d.profile, hash: d.hash, files: d.files }).catch(() => {})}>Allow</Button>
+            <span>{name(d)} · not allowed · {filesOf(d)}</span>
+            <Button onClick={() => allow(d)}>Allow</Button>
           </div>
         ))}
       </>}
@@ -114,7 +130,9 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
     return dispatch(id, params, { machine: APP, source: 'settings' }).catch((e: Error) => { setError(e.message); throw e })
   }
   const allowed = useAllowedUi().filter((a) => a.machine === m.id)
-  const declined = useDeclinedUi().filter((d) => d.machine === m.id)
+  // Asked about again (or not put off at all): its row says it waits, not that it was put off.
+  const waiting = usePendingUis(m.id).filter((p) => !p.declined)
+  const declined = useDeclinedUi().filter((d) => d.machine === m.id && !waiting.some((w) => w.profile.dir === d.profile.dir))
   const drift = driftNote(m, appConfig.name)
   const word = stateWord(m)
   const facts = [m.machine && m.machine.hostname !== m.label ? m.machine.hostname : undefined, word].filter(Boolean).join(' · ')
@@ -173,7 +191,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
           </div>
         )}
         {stopsEarly && said && <div className="settings__note">{said}</div>}
-        <ProfileUis allowed={allowed} declined={declined} act={act} />
+        <ProfileUis allowed={allowed} waiting={waiting} declined={declined} act={act} />
         {/* Revoked after it ran here: a reload clears what its code may have left going. */}
         <RevokedUiNotice machine={m.id} />
         {error && <div className="setting__error">{error}</div>}

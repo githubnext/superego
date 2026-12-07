@@ -27,7 +27,7 @@ import {
 // The daemon itself only for `daemon run`: loading it costs every other command most of its start.
 import { appEnv, appSocketPath, connectSocket, daemonStarting, defaultDataDir, installService, isListening, readBuild, socketPath, spawnDaemon, STARTING, startService, uninstallService } from '@superego/daemon/client'
 import {
-  AUTH_REJECTED, compareVersions, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
+  AUTH_REJECTED, compareVersions, INSTALLED_UIS, consentRefused, DEFAULT_PROFILE_SETTING, machineConsent, offers, driftPhrase, PROTOCOL_VERSION, RpcError, threadEnv, unreadThreads, versionOf, statusShape, statusWord, STATUS_WORDS, type ActionInfo, type AppConfig, type AuthEvent, type AuthPrompt, type Hello, type Json, type MethodName, type Params, type ProviderAuthInfo, type Result,
   PROJECT_FILE, projectIconKind, type Project, type ProjectRecord, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type ProviderRejection, type ThreadInfo, type SettingInfo, type SettingsSnapshot,
 } from '@superego/protocol'
 
@@ -1121,29 +1121,31 @@ async function extensionCommand(sub: string | undefined, rest: string[], values:
 }
 
 /**
- * Let another machine's profile UI run in this computer's window, or stop it: allowed for a hash of exactly the
- * sources fetched here now, as the app does (ui-allowed.json, shared with it). This computer's own run on its daemon's say.
+ * Let another machine's profile UI (or an installed extension's) run in this computer's window, or stop it: allowed
+ * for a hash of exactly the sources fetched here now, as the app does (ui-allowed.json, shared with it). This computer's own run on its daemon's say.
  */
 async function profileUiCommand(sub: 'allow-ui' | 'revoke-ui', machine: Machine, which: string | undefined) {
-  if (sub === 'allow-ui') userOnly(`Let a profile's UI from ${machine.label} run in this window`)
+  if (sub === 'allow-ui') userOnly(`Let a profile's or extension's UI from ${machine.label} run in this window`)
   if (!machine.config) throw new RpcError('usage', `This computer's profiles run on its daemon's say: ${app.id} profile allow. Name another machine: -m <machine>`)
   if (!which) throw new RpcError('usage', `${app.id} profile ${sub} <name|dir> -m <machine>`)
   const store = new UiAllowStore(dataDir)
   if (sub === 'revoke-ui') {
     const found = store.list().filter((a) => a.machine === machine.id && (a.profile.name === which || a.profile.dir === which))
-    if (!found.length) throw new RpcError('not_found', `No UI of a profile ${which} from ${machine.label} is allowed here`)
+    if (!found.length) throw new RpcError('not_found', `No UI of a profile or extension ${which} from ${machine.label} is allowed here`)
     for (const a of found) await store.revoke(machine.id, a.profile.dir)
     return print({ revoked: found.map((a) => a.profile) }, () => console.log(`${found.map((a) => a.profile.name).join(', ')}'s UI from ${machine.label} no longer runs here`))
   }
   const allowed = await on(machine, async (call) => {
-    // Its profiles: yours there, and any its threads started with (a project's).
+    // Its profiles: yours there, and any its threads started with (a project's); and the extensions installed there
+    // with a UI half (INSTALLED_UIS), whose UI a window loads as a profile's.
     const refs = new Map<string, ProfileRef>()
     for (const p of await call('action.run', { id: 'profile.list', params: {}, exposure: 'cli' }) as ProfileInfo[]) refs.set(p.dir, { scope: p.scope, name: p.name, dir: p.dir })
     for (const t of await call('thread.list', {})) if (t.profile) refs.set(t.profile.dir, t.profile)
+    for (const e of (await call('value.watch', { key: INSTALLED_UIS })).value as ProfileRef[] | null ?? []) refs.set(e.dir, e)
     const matches = [...refs.values()].filter((p) => p.name === which || p.dir === which)
-    if (matches.length > 1) throw new RpcError('ambiguous', `More than one profile ${which} on ${machine.label}; name its folder:\n${matches.map((p) => `  ${p.dir}`).join('\n')}`)
+    if (matches.length > 1) throw new RpcError('ambiguous', `More than one profile or extension ${which} on ${machine.label}; name its folder:\n${matches.map((p) => `  ${p.dir}`).join('\n')}`)
     const profile = matches[0]
-    if (!profile) throw new RpcError('not_found', `No profile ${which} on ${machine.label}`)
+    if (!profile) throw new RpcError('not_found', `No profile or installed extension ${which} on ${machine.label}`)
     const { entries } = await call('profile.ui', profile)
     if (!entries.length) throw new RpcError('invalid', `${profile.name} on ${machine.label} has no UI`)
     const sources = await collectProfileUi(profile.dir, entries, (from, path) => call('profile.module', { ...profile, from, path }))

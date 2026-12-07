@@ -846,6 +846,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .service-notice.is-deferred { padding: 0; background: none; box-shadow: none; }
 /* A remote profile's UI waiting for this computer's say, over the composer (profile-ui-notice.tsx). */
 .profile-ui-notice { padding: 8px 10px; border-radius: 10px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: calc(12px * var(--superego-text-scale)); }
+.profile-ui-notice + .profile-ui-notice { margin-top: 6px; }
 .profile-ui-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
 .profile-ui-notice__actions .superego-button { padding: 2px 8px; font-size: calc(12px * var(--superego-text-scale)); }
 .profile-ui-notice__actions .superego-button--ghost { color: var(--superego-muted); margin-left: auto; }
@@ -1584,6 +1585,9 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 }
 .pane-mat-notice button { font: inherit; border: 0; padding: 0; background: none; color: var(--superego-link); cursor: default; }
 .pane-empty { margin: auto; color: var(--superego-muted); padding: var(--superego-space-5); text-align: center; }
+.missing-pane { display: flex; flex-direction: column; align-items: center; gap: var(--superego-space-2); }
+.missing-pane__ui { display: flex; align-items: center; gap: var(--superego-space-3); }
+.missing-pane__ui b { color: var(--superego-text); font-weight: 500; }
 .pane-scroll { flex: 1; overflow: auto; }
 .pane-bar { display: flex; align-items: center; gap: var(--superego-space-3); padding: 6px var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm); color: var(--superego-muted); flex: none; min-height: 38px; }
 .pane-bar > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

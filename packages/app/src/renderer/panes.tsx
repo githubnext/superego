@@ -46,6 +46,7 @@ import { useShortcut } from './keys.ts'
 import { Overflow, OverflowBox, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, PRIORITY, useOverflowItem } from './overflow.tsx'
 import { WebViewPane } from './web-view.tsx'
 import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
+import { MissingPane } from './profile-ui-notice.tsx'
 
 /** The strip's switch between the layouts. */
 const LAYOUTS: SegmentedOption<PaneLayout>[] = [
@@ -1120,7 +1121,7 @@ function AddToMessage({ title, onAdd, problem }: { title: string; onAdd?: () => 
 export function PaneBody({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
   const kind = paneKind(registry, pane.kind, { machine: machine.id, thread })
-  if (!kind) return <div className="pane-empty">No pane of kind “{pane.kind}” here{thread.profile ? '' : ' (a profile may add it)'}.</div>
+  if (!kind) return <MissingPane machine={machine} thread={thread} kind={pane.kind} />
   const Component = kind.component
   // A view open as a pane is drawn for its thread: its placement hooks read and change that thread's places. A web page
   // in it is kept for the pane, drawn or not (kept-web-views.ts).

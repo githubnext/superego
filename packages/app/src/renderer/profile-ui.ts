@@ -13,7 +13,8 @@
 // The window runs with the user's full access to every machine, so a machine other than this computer gets no say in
 // what runs in it: a remote profile's UI runs only once it is allowed on this computer, for that machine, that profile
 // and a hash of exactly the sources the window received (computed here, never the machine's word). Until then the
-// thread works without it, and the window offers to allow it (ProfileUiNotice). This computer's own profiles keep their
+// thread works without it, and the window offers to allow it (`pendingUis`: over the thread's composer, in a pane of a
+// kind it would add, on the machine's row in Settings). This computer's own profiles keep their
 // daemon's rules: they are on this computer already. Once allowed, it runs in the window's own JavaScript with its full
 // reach: a narrower `call` or `dispatch` wouldn't hold, with `window.superego` beside it. Isolating it is a sandbox's job.
 // Revoking it takes out what it registered, but not what its code already did (timers, listeners, globals, requests
@@ -403,10 +404,28 @@ export function pendingUi(machine: string, dir: string): PendingUi | undefined {
   }
 }
 
-/** The profile UI of `profile` on `machine` waiting to be allowed (or put off: see `declined`). */
-export function usePendingUi(machine: string, profile: ProfileRef | undefined): PendingUi | undefined {
+/**
+ * Every UI on `machine` waiting to be allowed here (or put off): its profiles' this window fetched (a thread of theirs
+ * shown, or one allowed before whose sources changed) and its installed extensions', each as `pendingUi` says it. With
+ * `thread`, those that bear on it: its profile's, and the installed extensions' (the app's, on every thread there).
+ */
+export function pendingUis(machine: string, thread?: Pick<ThreadInfo, 'profile'>): PendingUi[] {
+  const list: PendingUi[] = []
+  for (const entry of known.values()) {
+    if (entry.machine !== machine) continue
+    if (thread && !entry.profile.extension && entry.profile.dir !== thread.profile?.dir) continue
+    const pending = pendingUi(machine, entry.profile.dir)
+    if (pending) list.push(pending)
+  }
+  // A thread's own profile first, then the rest by name.
+  const own = (p: PendingUi) => p.profile.dir === thread?.profile?.dir ? 0 : 1
+  return list.sort((a, b) => own(a) - own(b) || a.profile.name.localeCompare(b.profile.name))
+}
+
+/** `pendingUis`, kept current in a component. */
+export function usePendingUis(machine: string, thread?: Pick<ThreadInfo, 'profile'>): PendingUi[] {
   useSyncExternalStore(subscribe, () => version)
-  return profile ? pendingUi(machine, profile.dir) : undefined
+  return pendingUis(machine, thread)
 }
 
 /** A file of a profile's UI as this window fetched it: what would run (or runs). */

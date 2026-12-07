@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { RpcError } from '@superego/protocol'
 import { collectProfileUi, entryOf, hashProfileUi, type AllowedUi } from '@superego/client/profile-ui'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
-import { declineUi, dismissRevokedUi, ensureProfileUi, loadListedProfileUis, pendingUi, reopenUi, resetProfileUi, revokedUi, setLoader, unloadedUis } from '../src/renderer/profile-ui.ts'
+import { declineUi, dismissRevokedUi, ensureProfileUi, loadListedProfileUis, pendingUi, pendingUis, reopenUi, resetProfileUi, revokedUi, setLoader, unloadedUis } from '../src/renderer/profile-ui.ts'
 
 let answer: () => unknown
 let files: Record<string, string>
@@ -270,4 +270,21 @@ it("loads listed threads' profile UIs once per profile; another machine's only i
   await loadListedProfileUis(registry, 'local', [profile()])
   expect(error).not.toHaveBeenCalled()
   error.mockRestore()
+})
+
+it("lists a machine's UIs waiting to be allowed: with a thread, its profile's and the installed extensions'", async () => {
+  const registry = { installProfile: vi.fn() }
+  const [own, other] = [profile(), profile()]
+  const extension = { ...profile(), name: 'board', extension: true as const }
+  files = { 'a.ts': 'code' }
+  answer = () => ({ hash: 'v1', entries: ['./a.ts'] })
+  for (const p of [other, extension, own]) await ensureProfileUi(registry, 'remote', p)
+  await ensureProfileUi(registry, 'elsewhere', profile())
+  expect(pendingUis('remote').map((p) => p.profile.dir).sort()).toEqual([own.dir, other.dir, extension.dir].sort())
+  // The thread's own profile first.
+  expect(pendingUis('remote', { profile: own }).map((p) => p.profile.dir)).toEqual([own.dir, extension.dir])
+  expect(pendingUis('remote', { profile: undefined }).map((p) => p.profile.dir)).toEqual([extension.dir])
+  // Allowed: no longer waiting.
+  await allowList([{ machine: 'remote', profile: extension, hash: pendingUi('remote', extension.dir)!.hash, files: [], at: 0 }])
+  expect(pendingUis('remote', { profile: own }).map((p) => p.profile.dir)).toEqual([own.dir])
 })

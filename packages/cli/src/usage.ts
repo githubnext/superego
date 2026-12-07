@@ -55,7 +55,7 @@ function groups(id: string, name: string, added: CliCommand[]): Entry[][] {
         options: [user], examples: [`${id} profile default lead --user`, `${id} profile default support`],
       },
       { use: 'profile allow [name]', does: "Let this project's profile run (again, after it changed)" },
-      { use: 'profile allow-ui <name|dir> -m <machine>', does: "Let that machine's profile UI run in this computer's window, as it is now" },
+      { use: 'profile allow-ui <name|dir> -m <machine>', does: "Let that machine's profile or installed extension's UI run in this computer's window, as it is now" },
       { use: 'profile revoke-ui <name|dir> -m <machine>', does: 'Stop it running here' },
       {
         use: 'profile install <source>', does: `Add a source of your own profiles: a git repo (cloned to ~/.${id}/sources) or a folder (read in place).\nIts profiles/<name>/profile.ts are yours, after ~/.${id}/profiles: they run unasked, so install only code you trust`,
