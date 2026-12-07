@@ -6,7 +6,7 @@
 // across reloads. Each line is a thread's as under a project: its marks, its right-click (Pin, extensions' items,
 // Archive), those it started under it, a step in. With the agent off (or on no machine the window reaches), its threads stay: a plain "Threads" heading
 // takes the row's place, its caret (or a click, ← and →) folding them as Superego's does.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CaretRightIcon, ChatsIcon, CommandIcon, GearSixIcon, Glyph, IconButton, List, ListItem, SuperegoMark } from '@superego/ui'
 import { useShortcut } from '../keys.ts'
 import { useLocalState } from '../local-state.ts'
@@ -21,7 +21,7 @@ import { LayoutNotice } from '../layout-text.tsx'
 import { RevokedUiNotice } from '../profile-ui-notice.tsx'
 import { footLines, footRoom } from './foot-model.ts'
 import { footOf, keyOf, outsideWords, type At } from './model.ts'
-import { ThreadLine, ThreadMenu, useLit } from './Sidebar.tsx'
+import { ThreadRow, useLit } from './Sidebar.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
 
 /** Where this window keeps whether Superego's threads are unfolded. */
@@ -60,10 +60,10 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
   const room = footRoom(useSidebarHeight(foot))
   const { count, unread, shape } = footOf(outside, selection)
   const { lines, more } = footLines(outside, open, room, selection, under)
-  const failed = (doing: string) => (error: unknown) => {
+  const failed = useCallback((doing: string) => (error: unknown) => {
     console.error(`The sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
-  }
+  }, [])
   const openSuperego = () => {
     setProblem(undefined)
     void dispatch(SUPEREGO_AGENT_OPEN, {}, { source: 'sidebar' }).catch(failed(`Opening ${app.name}`))
@@ -93,10 +93,8 @@ export function Foot({ outside, under, onCommands }: { outside: readonly At[]; u
         {lines.length > 0 && (
           <List className="psb-foot__threads">
             {lines.map((line) => (
-              <ThreadMenu key={keyOf(line.at)} at={line.at} failed={failed}>
-                <ThreadLine line={line} seat={undefined} chip lane={false} after={false} selected={lit(line.at)}
-                  onOpen={() => select({ machine: line.at.machine, thread: line.at.thread.id })} />
-              </ThreadMenu>
+              <ThreadRow key={keyOf(line.at)} line={line} seat={undefined} chip lane={false} after={false}
+                selected={lit(line.at)} failed={failed} onSelect={select} />
             ))}
             {more > 0 && (
               <li className="psb-foot__more" role="presentation">

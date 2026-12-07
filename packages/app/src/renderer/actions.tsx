@@ -149,6 +149,14 @@ export function createWindowRouter() {
     return ran
   }
 
+  /** Cached `all(machine)` results per `version`, so `useActions` / `useBindings` share one array while nothing changes. */
+  const allCache = new Map<string | undefined, ActionInfo[]>()
+  const bump = () => {
+    version++
+    allCache.clear()
+    for (const listener of listeners) listener()
+  }
+
   return {
     router,
     dispatch,
@@ -157,7 +165,8 @@ export function createWindowRouter() {
       const { when, ...def } = action
       const off = router.register({ ...def, runs: 'window' })
       if (when) conditions.set(action.id, when)
-      return () => { off(); if (conditions.get(action.id) === when) conditions.delete(action.id) }
+      bump()
+      return () => { off(); if (conditions.get(action.id) === when) conditions.delete(action.id); bump() }
     },
     /**
      * Whether keys and the palette offer `id` now: an action elsewhere always; a window action while its `when` holds.
@@ -179,13 +188,16 @@ export function createWindowRouter() {
         return reportProblem(target, what, error)
       }
       clearProblem(target, what)
-      version++
-      for (const listener of listeners) listener()
+      bump()
     },
     secretOf,
     /** Every action this window can dispatch: its own, the app's, and `machine`'s. */
     all(machine?: string): ActionInfo[] {
-      return [...router.list(), ...(remote.get(APP) ?? []), ...(machine ? remote.get(machine) ?? [] : [])]
+      const cached = allCache.get(machine)
+      if (cached) return cached
+      const list = [...router.list(), ...(remote.get(APP) ?? []), ...(machine ? remote.get(machine) ?? [] : [])]
+      allCache.set(machine, list)
+      return list
     },
     /** The machine an action of a machine's runs on unless said: the selected thread's. */
     selectedMachine: (): string | undefined => context?.selection?.machine,

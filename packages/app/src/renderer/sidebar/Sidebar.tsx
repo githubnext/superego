@@ -34,7 +34,7 @@
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { statusShape, unread, type Project, type ThreadInfo } from '@superego/protocol'
 import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
@@ -264,10 +264,10 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
   }, [heard, all, folded, focusing])
   const sort = sortStore.use()
   const [problem, setProblem] = useState<string>()
-  const failed = (doing: string) => (error: unknown) => {
+  const failed = useCallback((doing: string) => (error: unknown) => {
     console.error(`The sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
-  }
+  }, [])
   const narrowing = useNarrowing()
   return (
     // Esc, focused on a project: out of it first (the shell's Esc, back to the prompt, the next one).
@@ -413,6 +413,26 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
   return <span className={`psb-word psb-word--${word.tone}`}>{shape && <Glyph shape={shape} />}<span className="psb-word__text">{text}</span></span>
 }
 
+const sameSeat = (a: Seat | undefined, b: Seat | undefined) =>
+  a === b || (Boolean(a && b) && a!.id === b!.id && a!.label === b!.label && a!.colour === b!.colour && a!.online === b!.online)
+
+/** A thread's line in a project (or the foot), skipped when its thread, placement, selection and seat haven't changed. */
+export const ThreadRow = memo(function ThreadRow({ line, seat, chip, lane, after, selected, failed, onSelect }: {
+  line: Line; seat: Seat | undefined; chip: boolean; lane: boolean; after: boolean; selected: boolean
+  failed(doing: string): (error: unknown) => void; onSelect(selection: { machine: string; thread: string }): void
+}) {
+  const onOpen = useCallback(() => onSelect({ machine: line.at.machine, thread: line.at.thread.id }), [onSelect, line.at.machine, line.at.thread.id])
+  return (
+    <ThreadMenu at={line.at} failed={failed}>
+      <ThreadLine line={line} seat={seat} chip={chip} selected={selected} lane={lane} after={after} onOpen={onOpen} />
+    </ThreadMenu>
+  )
+}, (a, b) =>
+  a.line.at.machine === b.line.at.machine && a.line.at.thread === b.line.at.thread
+  && a.line.depth === b.line.depth && a.line.fold === b.line.fold && a.line.folded === b.line.folded
+  && sameSeat(a.seat, b.seat) && a.chip === b.chip && a.lane === b.lane && a.after === b.after
+  && a.selected === b.selected && a.failed === b.failed && a.onSelect === b.onSelect)
+
 /**
  * The two lines, and under them a line per machine's lead where it runs on several, then its other threads; folded,
  * the row alone (and the thread shown, if it's one of those).
@@ -474,14 +494,15 @@ function ProjectLines({ row: given, folds, folded, word, failed }: RowProps & { 
           return (
             <Fragment key={keyOf(line.at)}>
               {after && <li className="psb-label" role="presentation">Threads</li>}
-              <ThreadMenu at={line.at} failed={failed}>
-                {line.lead && seat
-                  ? <LeadLine project={row.id} seat={seat} line={line} selected={lit(line.at)}
+              {line.lead && seat
+                ? (
+                  <ThreadMenu at={line.at} failed={failed}>
+                    <LeadLine project={row.id} seat={seat} line={line} selected={lit(line.at)}
                       onOpen={() => void openProject(row, seat).catch(failed(`Opening ${row.name} on ${seat.label}`))} />
-                  : <ThreadLine line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
-                      lane={isLane(line.at, row.leads)} after={after}
-                      onOpen={() => select({ machine: line.at.machine, thread: line.at.thread.id })} />}
-              </ThreadMenu>
+                  </ThreadMenu>
+                )
+                : <ThreadRow line={line} seat={seat} chip={lines || line.at.machine !== seatOf(row)?.id} selected={lit(line.at)}
+                    lane={isLane(line.at, row.leads)} after={after} failed={failed} onSelect={select} />}
             </Fragment>
           )
         })}
@@ -628,19 +649,48 @@ function LineCaret({ line }: { line: Line }) {
  * Clone to <it>…), from that machine (CloneProject.tsx).
  */
 function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(doing: string): (error: unknown) => void; onLead(seat: Seat): void; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [cloneTo, setCloneTo] = useState<string>()
+  const home = row.machines.find((m) => m.online)
+  return (
+    <>
+      <ContextMenu.Root open={open} onOpenChange={setOpen}>
+        <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+        <ContextMenu.Popup className="psb-row-menu">
+          {open && <RowMenuItems row={row} failed={failed} onLead={onLead} onSettings={() => setSettings(true)} onClone={setCloneTo} onDelete={() => setDeleting(true)} />}
+        </ContextMenu.Popup>
+      </ContextMenu.Root>
+      {settings && home && <RowSettingsDialog rowId={row.id} homeId={home.id} onClose={() => setSettings(false)} />}
+      {cloneTo && home && <CloneProjectDialog projectId={row.id} sourceMachine={home.id} targetMachine={cloneTo} onClose={() => setCloneTo(undefined)} />}
+      {deleting && home && <DeleteProjectDialog projectId={row.id} name={row.name} iconMachine={home.id} onClose={() => setDeleting(false)} />}
+    </>
+  )
+}
+
+/** Project settings dialog mounted only while open, keeping machine/project subscriptions out of idle rows. */
+function RowSettingsDialog({ rowId, homeId, onClose }: { rowId: string; homeId: string; onClose(): void }) {
+  const machine = useMachines().find((m) => m.id === homeId)
+  const record = useAllProjects()[homeId]?.find((p) => p.id === rowId)
+  if (!machine || !record) return null
+  return <ProjectSettingsDialog machine={machine} project={record} onClose={onClose} />
+}
+
+/** The items of a project row's right-click menu: mounted only while the menu is open. */
+function RowMenuItems({ row, failed, onLead, onSettings, onClone, onDelete }: {
+  row: ProjectRow; failed(doing: string): (error: unknown) => void; onLead(seat: Seat): void
+  onSettings(): void; onClone(machine: string): void; onDelete(): void
+}) {
   const { editProject, newThread } = useShell()
   const newKeys = useShortcut('thread.new')
   const home = row.machines.find((m) => m.online)
   const runs = seatOf(row)
   const startOn = runs?.online ? runs : home
   const machines = useMachines()
-  const machine = machines.find((m) => m.id === home?.id)
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
-  const [settings, setSettings] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  // The machines it could be cloned onto (from `home`), and the one picked, its dialog open.
+  // The machines it could be cloned onto (from `home`).
   const targets = home ? machines.filter((m) => m.state === 'connected' && has(m, 'project-clone') && !row.machines.some((s) => s.id === m.id)) : []
-  const [cloneTo, setCloneTo] = useState<string>()
   const focused = focusStore.use() === row.id
   const [projectPins, setProjectPins] = useAppSetting<string[]>(PROJECT_PINS)
   const togglePin = () => {
@@ -650,38 +700,30 @@ function RowMenu({ row, failed, onLead, children }: { row: ProjectRow; failed(do
   }
   return (
     <>
-      <ContextMenu.Root>
-        <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
-        <ContextMenu.Popup className="psb-row-menu">
-          <Menu.Item disabled={!startOn} hint={startOn ? newKeys : 'offline'} onClick={() => startOn && newThread({ machine: startOn.id, cwd: startOn.path })}>New thread…</Menu.Item>
-          <Menu.Separator />
-          <Conversations seats={row.machines} onLead={onLead} />
-          {row.machines.length > 0 && <Menu.Separator />}
-          <Menu.Item onClick={togglePin}>{row.pinned ? 'Unpin project' : 'Pin project'}</Menu.Item>
-          <Menu.Item onClick={() => setFocus(focused ? null : row.id)}>{focused ? 'Show all projects' : 'Focus on project'}</Menu.Item>
-          {home && <Menu.Separator />}
-          {home && <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>}
-          {home && record && <Menu.Item onClick={() => setSettings(true)}>Project settings…</Menu.Item>}
-          {targets.length === 1 && <Menu.Item data-machine={targets[0]!.id} onClick={() => setCloneTo(targets[0]!.id)}>Clone to {targets[0]!.label}…</Menu.Item>}
-          {targets.length > 1 && (
-            <Menu.SubmenuRoot>
-              <Menu.SubmenuTrigger>Clone to</Menu.SubmenuTrigger>
-              <Menu.SubmenuPopup className="psb-lead-menu">
-                {targets.map((m) => (
-                  <Menu.Item key={m.id} data-machine={m.id} onClick={() => setCloneTo(m.id)}>
-                    <span className="psb-dot" style={machineStyle(m.colour)} aria-hidden />{m.label}…
-                  </Menu.Item>
-                ))}
-              </Menu.SubmenuPopup>
-            </Menu.SubmenuRoot>
-          )}
-          {home && <Menu.Separator />}
-          {home && <Menu.Item className="psb-menu-danger" onClick={() => setDeleting(true)}>Delete project…</Menu.Item>}
-        </ContextMenu.Popup>
-      </ContextMenu.Root>
-      {settings && machine && record && <ProjectSettingsDialog machine={machine} project={record} onClose={() => setSettings(false)} />}
-      {cloneTo && home && <CloneProjectDialog projectId={row.id} sourceMachine={home.id} targetMachine={cloneTo} onClose={() => setCloneTo(undefined)} />}
-      {deleting && home && <DeleteProjectDialog projectId={row.id} name={row.name} iconMachine={home.id} onClose={() => setDeleting(false)} />}
+      <Menu.Item disabled={!startOn} hint={startOn ? newKeys : 'offline'} onClick={() => startOn && newThread({ machine: startOn.id, cwd: startOn.path })}>New thread…</Menu.Item>
+      <Menu.Separator />
+      <Conversations seats={row.machines} onLead={onLead} />
+      {row.machines.length > 0 && <Menu.Separator />}
+      <Menu.Item onClick={togglePin}>{row.pinned ? 'Unpin project' : 'Pin project'}</Menu.Item>
+      <Menu.Item onClick={() => setFocus(focused ? null : row.id)}>{focused ? 'Show all projects' : 'Focus on project'}</Menu.Item>
+      {home && <Menu.Separator />}
+      {home && <Menu.Item onClick={() => editProject({ machine: home.id, id: row.id })}>Edit project…</Menu.Item>}
+      {home && record && <Menu.Item onClick={onSettings}>Project settings…</Menu.Item>}
+      {targets.length === 1 && <Menu.Item data-machine={targets[0]!.id} onClick={() => onClone(targets[0]!.id)}>Clone to {targets[0]!.label}…</Menu.Item>}
+      {targets.length > 1 && (
+        <Menu.SubmenuRoot>
+          <Menu.SubmenuTrigger>Clone to</Menu.SubmenuTrigger>
+          <Menu.SubmenuPopup className="psb-lead-menu">
+            {targets.map((m) => (
+              <Menu.Item key={m.id} data-machine={m.id} onClick={() => onClone(m.id)}>
+                <span className="psb-dot" style={machineStyle(m.colour)} aria-hidden />{m.label}…
+              </Menu.Item>
+            ))}
+          </Menu.SubmenuPopup>
+        </Menu.SubmenuRoot>
+      )}
+      {home && <Menu.Separator />}
+      {home && <Menu.Item className="psb-menu-danger" onClick={onDelete}>Delete project…</Menu.Item>}
     </>
   )
 }
@@ -723,22 +765,32 @@ function usePin(at: At | undefined, failed: (doing: string) => (error: unknown) 
 
 /** A thread line's right-click (a long press): Pin (or Unpin), what extensions add (`thread.menu`), and Archive. */
 export function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    // A long press that was a swipe isn't one.
+    <ContextMenu.Root open={open} onOpenChange={(next, details) => { if (next && swipedJustNow()) return details.cancel(); setOpen(next) }}>
+      <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+      <ContextMenu.Popup className="psb-thread-menu">
+        {open && <ThreadMenuItems at={at} failed={failed} />}
+      </ContextMenu.Popup>
+    </ContextMenu.Root>
+  )
+}
+
+/** The items of a thread line's right-click menu: mounted only while the menu is open. */
+function ThreadMenuItems({ at, failed }: { at: At; failed(doing: string): (error: unknown) => void }) {
   const pin = usePin(at, failed)
   const machine = useMachines().find((m) => m.id === at.machine)
   const dispatch = useRegistry().router.dispatch
   const archiveKeys = useShortcut('thread.archive', at.machine)
   const archive = () => void dispatch('thread.archive', { thread: at.thread.id }, { machine: at.machine, source: 'sidebar' }).catch(failed(`Archiving ${at.thread.title}`))
   return (
-    // A long press that was a swipe isn't one.
-    <ContextMenu.Root onOpenChange={(open, details) => { if (open && swipedJustNow()) details.cancel() }}>
-      <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
-      <ContextMenu.Popup className="psb-thread-menu">
-        <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin' : 'Pin'}</Menu.Item>
-        {machine && <Slot name="thread.menu" props={{ machine, thread: at.thread }} />}
-        <Menu.Separator />
-        <Menu.Item onClick={archive} hint={archiveKeys}>Archive</Menu.Item>
-      </ContextMenu.Popup>
-    </ContextMenu.Root>
+    <>
+      <Menu.Item onClick={pin.toggle}>{pin.on ? 'Unpin' : 'Pin'}</Menu.Item>
+      {machine && <Slot name="thread.menu" props={{ machine, thread: at.thread }} />}
+      <Menu.Separator />
+      <Menu.Item onClick={archive} hint={archiveKeys}>Archive</Menu.Item>
+    </>
   )
 }
 
@@ -781,10 +833,10 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
   const { select } = useSelection()
   const { selection } = useLit()
   const [problem, setProblem] = useState<string>()
-  const failed = (doing: string) => (error: unknown) => {
+  const failed = useCallback((doing: string) => (error: unknown) => {
     console.error(`The sidebar: ${doing}`, error)
     setProblem(`${doing}: ${error instanceof Error ? error.message : String(error)}`)
-  }
+  }, [])
   const shown = shownPinned(pinned, new Set(folded ? [PINNED] : []), selection)
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
   const machines = useMachines()
@@ -808,19 +860,8 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
           const machine = machines.find((m) => m.id === at.machine)
           const row = rows.find((r) => r.id === at.thread.project.id)
           return (
-            <ThreadMenu key={`${at.machine}/${at.thread.id}`} at={at} failed={failed}>
-              <Carded at={at}>
-              <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={lit(at)} data-pin={`${at.machine}/${at.thread.id}`}
-                leading={<Mark thread={at.thread} />}
-                onKeyDown={lineKeys} onClick={() => select({ machine: at.machine, thread: at.thread.id })} trailing={ago(at.thread.activeAt)}>
-                <span className="psb-other__name">
-                  <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
-                  <span className="psb-other__where">{row?.name ?? at.where}</span>
-                  {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
-                </span>
-              </ListItem>
-              </Carded>
-            </ThreadMenu>
+            <PinnedRow key={`${at.machine}/${at.thread.id}`} at={at} where={row?.name ?? at.where}
+              machine={machine} selected={lit(at)} failed={failed} onSelect={select} />
           )
         })}
       </List>
@@ -828,6 +869,31 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
     </section>
   )
 }
+
+/** One pinned thread's row, skipped when its thread, place, machine and selection haven't changed. */
+const PinnedRow = memo(function PinnedRow({ at, where, machine, selected, failed, onSelect }: {
+  at: PinnedAt; where: string; machine: { id: string; label: string; colour?: number | undefined } | undefined
+  selected: boolean; failed(doing: string): (error: unknown) => void; onSelect(selection: { machine: string; thread: string }): void
+}) {
+  return (
+    <ThreadMenu at={at} failed={failed}>
+      <Carded at={at}>
+      <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'}`} selected={selected} data-pin={`${at.machine}/${at.thread.id}`}
+        leading={<Mark thread={at.thread} />}
+        onKeyDown={lineKeys} onClick={() => onSelect({ machine: at.machine, thread: at.thread.id })} trailing={ago(at.thread.activeAt)}>
+        <span className="psb-other__name">
+          <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
+          <span className="psb-other__where">{where}</span>
+          {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
+        </span>
+      </ListItem>
+      </Carded>
+    </ThreadMenu>
+  )
+}, (a, b) =>
+  a.at.machine === b.at.machine && a.at.thread === b.at.thread && a.at.online === b.at.online
+  && a.where === b.where && a.machine === b.machine && a.selected === b.selected
+  && a.failed === b.failed && a.onSelect === b.onSelect)
 
 /**
  * The inactive projects (no thread anywhere, as last heard; not pinned), after the rest under a divider of their own:

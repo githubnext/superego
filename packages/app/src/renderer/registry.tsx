@@ -684,5 +684,20 @@ export function extensionCommands(registry: Pick<Registry, 'commands'>, machine:
 export const preferProfile = <T extends { owner: Owner }>(list: T[]): T | undefined => list.find((entry) => entry.owner.profile) ?? list[0]
 
 /** The one of `list` that `where` sees by `match`: its profile's own first, else the app's. */
-export const lookUp = <T,>(list: Owned<T>[], where: Where | undefined, match: (entry: T) => boolean): Owned<T> | undefined =>
-  preferProfile(seenIn(list, where).filter(match))
+export const lookUp = <T,>(list: Owned<T>[], where: Where | undefined, match: (entry: T) => boolean): Owned<T> | undefined => {
+  const scope = scopeOf(where)
+  const project = projectOf(where)
+  let fallback: Owned<T> | undefined
+  for (const entry of list) {
+    if (!match(entry)) continue
+    const { owner } = entry
+    if (owner.project) {
+      if (sameProject(owner.project, project) && !fallback) fallback = entry
+    } else if (owner.profile) {
+      if (owner.profile === scope) return entry
+    } else if (!where || drawsFor(owner, where)) {
+      if (!fallback) fallback = entry
+    }
+  }
+  return fallback
+}

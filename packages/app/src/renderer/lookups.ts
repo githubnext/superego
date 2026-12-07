@@ -20,16 +20,180 @@ export const sentWithIn = (registry: Registry, where: Where) => {
   return registry.sentWith.filter(({ owner }) => !owner.profile || owner.profile === scope)
 }
 
+type ToolRegistration = Registry['tools'][number]
+type EntryRegistration = Registry['entries'][number]
+type PaneRegistration = Registry['panes'][number]
+type CodeBlockRegistration = Registry['codeBlocks'][number]
+
+/**
+ * Per-registry lookup caches, invalidated whenever `registry.version` advances (profiles installed/torn down, machine
+ * extensions or data views updated). Keyed by the thread's visibility context (`whereKey`: machine + profile scope +
+ * `without` list) so every `toolEntry` / `entryView` / `paneKind` / `codeBlockView` call in a transcript is an O(1)
+ * Map lookup instead of linearly filtering `registry.*` and calling `drawsFor`/`owner.speaks` on every tool call.
+ */
+type LookupCache = {
+  version: number
+  /** Exact tool registrations by name, pre-indexed once per registry version. */
+  toolsByName: Map<string, ToolRegistration[]>
+  /** Prefix tool registrations (`mcp__*`), sorted longest-prefix first. */
+  toolPrefixes: { prefix: string; entry: ToolRegistration }[]
+  /** Resolved `toolEntry` per visibility context key and tool name. */
+  toolResults: Map<string, Map<string, ToolRegistration | undefined>>
+  /** Exact entry registrations by kind. */
+  entriesByKind: Map<string, EntryRegistration[]>
+  entryResults: Map<string, Map<string, EntryRegistration | undefined>>
+  /** Exact pane registrations by kind. */
+  panesByKind: Map<string, PaneRegistration[]>
+  paneResults: Map<string, Map<string, PaneRegistration | undefined>>
+  /** Code block registrations by lowercased language tag. */
+  codeBlocksByLang: Map<string, CodeBlockRegistration[]>
+  codeBlockResults: Map<string, Map<string, CodeBlockRegistration | undefined>>
+}
+
+const lookupCaches = new WeakMap<Registry, LookupCache>()
+
+function cacheOf(registry: Registry): LookupCache {
+  let cache = lookupCaches.get(registry)
+  if (cache && cache.version === registry.version) return cache
+
+  const toolsByName = new Map<string, ToolRegistration[]>()
+  const toolPrefixes: { prefix: string; entry: ToolRegistration }[] = []
+  for (const entry of registry.tools) {
+    if (entry.name.endsWith('*')) toolPrefixes.push({ prefix: entry.name.slice(0, -1), entry })
+    else {
+      const bucket = toolsByName.get(entry.name)
+      if (bucket) bucket.push(entry)
+      else toolsByName.set(entry.name, [entry])
+    }
+  }
+  toolPrefixes.sort((a, b) => b.prefix.length - a.prefix.length)
+
+  const entriesByKind = new Map<string, EntryRegistration[]>()
+  for (const entry of registry.entries) {
+    const bucket = entriesByKind.get(entry.kind)
+    if (bucket) bucket.push(entry)
+    else entriesByKind.set(entry.kind, [entry])
+  }
+
+  const panesByKind = new Map<string, PaneRegistration[]>()
+  for (const entry of registry.panes) {
+    const bucket = panesByKind.get(entry.kind)
+    if (bucket) bucket.push(entry)
+    else panesByKind.set(entry.kind, [entry])
+  }
+
+  const codeBlocksByLang = new Map<string, CodeBlockRegistration[]>()
+  for (const entry of registry.codeBlocks) {
+    for (const lang of entry.languages) {
+      const bucket = codeBlocksByLang.get(lang)
+      if (bucket) bucket.push(entry)
+      else codeBlocksByLang.set(lang, [entry])
+    }
+  }
+
+  cache = {
+    version: registry.version,
+    toolsByName, toolPrefixes, toolResults: new Map(),
+    entriesByKind, entryResults: new Map(),
+    panesByKind, paneResults: new Map(),
+    codeBlocksByLang, codeBlockResults: new Map(),
+  }
+  lookupCaches.set(registry, cache)
+  return cache
+}
+
+/**
+ * Visibility key for `where`: everything `seenIn` / `drawsFor` inspects for tools, entries, panes and code blocks
+ * (none of those use `Owner.project`).
+ */
+function whereKey(where: Where | undefined): string {
+  if (!where) return ''
+  const profile = where.thread.profile?.dir ?? ''
+  const without = where.thread.without
+  return `${where.machine}\u0001${profile}\u0001${without?.length ? without.join('\u0002') : ''}`
+}
+
+/** Pick the first visible entry from a pre-indexed bucket, preferring a profile's own over the app's. */
+function pickFromBucket<T extends { owner: Owner }>(bucket: readonly T[] | undefined, where: Where | undefined): T | undefined {
+  if (!bucket || bucket.length === 0) return undefined
+  const scope = scopeOf(where)
+  let fallback: T | undefined
+  for (const entry of bucket) {
+    const { owner } = entry
+    if (owner.profile) {
+      if (owner.profile === scope) return entry
+    } else if (!where || drawsFor(owner, where)) {
+      if (!fallback) fallback = entry
+    }
+  }
+  return fallback
+}
+
 /**
  * Who says how calls to the tool `name` look for `where`: a registration of its own name, else the longest prefix
  * (`mcp__*`) it starts with; a profile's before the app's at each.
  */
-function toolEntry(registry: Registry, name: string, where: Where) {
-  const exact = lookUp(registry.tools, where, (t) => t.name === name)
-  if (exact) return exact
-  const prefixes = seenIn(registry.tools, where).filter((t) => t.name.endsWith('*') && name.startsWith(t.name.slice(0, -1)))
-  const longest = Math.max(...prefixes.map((t) => t.name.length))
-  return preferProfile(prefixes.filter((t) => t.name.length === longest))
+function toolEntry(registry: Registry, name: string, where: Where): ToolRegistration | undefined {
+  const cache = cacheOf(registry)
+  const key = whereKey(where)
+  let byName = cache.toolResults.get(key)
+  if (byName) {
+    if (byName.has(name)) return byName.get(name)
+  } else {
+    byName = new Map()
+    cache.toolResults.set(key, byName)
+  }
+
+  let found = pickFromBucket(cache.toolsByName.get(name), where)
+  if (!found && cache.toolPrefixes.length > 0) {
+    const scope = scopeOf(where)
+    let matchedLen = -1
+    let fallback: ToolRegistration | undefined
+    for (const { prefix, entry } of cache.toolPrefixes) {
+      if (matchedLen >= 0 && prefix.length < matchedLen) break
+      if (!name.startsWith(prefix)) continue
+      const { owner } = entry
+      const visible = owner.profile ? owner.profile === scope : drawsFor(owner, where)
+      if (!visible) continue
+      matchedLen = prefix.length
+      if (owner.profile) { found = entry; break }
+      if (!fallback) fallback = entry
+    }
+    if (!found) found = fallback
+  }
+
+  byName.set(name, found)
+  return found
+}
+
+function entryOf(registry: Registry, kind: string, where: Where): EntryRegistration | undefined {
+  const cache = cacheOf(registry)
+  const key = whereKey(where)
+  let byKind = cache.entryResults.get(key)
+  if (byKind) {
+    if (byKind.has(kind)) return byKind.get(kind)
+  } else {
+    byKind = new Map()
+    cache.entryResults.set(key, byKind)
+  }
+  const found = pickFromBucket(cache.entriesByKind.get(kind), where)
+  byKind.set(kind, found)
+  return found
+}
+
+function codeBlockEntry(registry: Registry, language: string, where: Where | undefined): CodeBlockRegistration | undefined {
+  const cache = cacheOf(registry)
+  const key = whereKey(where)
+  let byLang = cache.codeBlockResults.get(key)
+  if (byLang) {
+    if (byLang.has(language)) return byLang.get(language)
+  } else {
+    byLang = new Map()
+    cache.codeBlockResults.set(key, byLang)
+  }
+  const found = pickFromBucket(cache.codeBlocksByLang.get(language), where)
+  byLang.set(language, found)
+  return found
 }
 
 /** How calls to the tool `name` are drawn for `where`, if an extension draws them whole. */
@@ -73,7 +237,7 @@ export const linkSchemes = (registry: Registry, where: LinkWhere) => [...new Set
 ]))]
 
 /** How entries of `kind` are drawn for `where`, if an extension draws them. */
-export const entryView = (registry: Registry, kind: string, where: Where) => lookUp(registry.entries, where, (e) => e.kind === kind)?.component
+export const entryView = (registry: Registry, kind: string, where: Where) => entryOf(registry, kind, where)?.component
 
 /** What draws an extension's notices of `kind` for `where` (`threads.notice`), and whose it is: only `by`'s own. */
 export const noticeView = (registry: Registry, by: string, kind: string, where: Where) =>
@@ -87,7 +251,7 @@ export const extensionTitle = (registry: Registry, name: string, machine: string
   registry.machineExtensions[machine]?.find((e) => e.name === name)?.title ?? registry.extensions.find((e) => e.name === name)?.title ?? name
 
 /** Who draws entries of `kind` for `where`, if an extension does. */
-export const entryOwner = (registry: Registry, kind: string, where: Where) => lookUp(registry.entries, where, (e) => e.kind === kind)?.owner
+export const entryOwner = (registry: Registry, kind: string, where: Where) => entryOf(registry, kind, where)?.owner
 
 /**
  * How fenced code blocks in `language` (lowercased) are drawn for `where`, if an extension draws them: its thread's
@@ -97,8 +261,6 @@ export const codeBlockView = (registry: Registry, language: string, where: Where
 
 /** Who draws fenced code blocks in `language` for `where`, if an extension does. */
 export const codeBlockOwner = (registry: Registry, language: string, where: Where | undefined) => codeBlockEntry(registry, language, where)?.owner
-
-const codeBlockEntry = (registry: Registry, language: string, where: Where | undefined) => lookUp(registry.codeBlocks, where, (c) => c.languages.includes(language))
 
 /**
  * The component under the settings section that names `ui`, on `target` (a machine, or `APP`): a profile's there first,
@@ -124,7 +286,20 @@ export function divideWork(registry: Registry, where: Where, run: WorkRun): Work
 }
 
 /** The pane kind `kind` as `where` sees it: its profile's own first, else the app's. */
-export const paneKind = (registry: Registry, kind: string, where: Where): Registry['panes'][number] | undefined => lookUp(registry.panes, where, (p) => p.kind === kind)
+export function paneKind(registry: Registry, kind: string, where: Where): PaneRegistration | undefined {
+  const cache = cacheOf(registry)
+  const key = whereKey(where)
+  let byKind = cache.paneResults.get(key)
+  if (byKind) {
+    if (byKind.has(kind)) return byKind.get(kind)
+  } else {
+    byKind = new Map()
+    cache.paneResults.set(key, byKind)
+  }
+  const found = pickFromBucket(cache.panesByKind.get(kind), where)
+  byKind.set(kind, found)
+  return found
+}
 
 /** The pane kinds opened beside `where`'s thread as its project's row opens it (`PaneKind.conversation`): its profile's first. */
 export const conversationPanes = (registry: Registry, where: Where): string[] =>

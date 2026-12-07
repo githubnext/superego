@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindings, choiceDigit, choiceKeys, claimed, conflicts, fieldKeys, keyLabel, modifierLabel, normalize, safe, shortcutOf, yields } from '../src/shared/shortcuts.ts'
+import { cachedBindings, cachedClaimed } from '../src/renderer/keys.ts'
+import { createWindowRouter, defineWindowAction } from '../src/renderer/actions.tsx'
 import { PICKER_KEYS } from '../src/renderer/picker.tsx'
 import { ALL_THREADS_KEYS as NAVIGATOR_KEYS } from '../src/renderer/AllThreads.tsx'
 
@@ -153,5 +155,45 @@ describe('keymaps', () => {
     expect(yields('mod+i', new Set(['mod+i']))).toBe(false)
     // One the user chose is theirs: a clash, said so, not dropped.
     expect([...conflicts(bindings(both, { prompt: 'ctrl+i' }))]).toEqual([['mod+i', ['details', 'prompt']]])
+  })
+
+  it('caches router.all, cachedBindings and cachedClaimed across calls and invalidates on changes', () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel' })
+    const router = createWindowRouter()
+    const off1 = router.register(defineWindowAction({ id: 'a.one', title: 'One', keys: 'mod+k', run: () => {} }))
+    const list1 = router.all('local')
+    expect(router.all('local')).toBe(list1)
+
+    const b1 = cachedBindings(list1, undefined)
+    expect(cachedBindings(list1, undefined)).toBe(b1)
+    expect(b1.get('a.one')).toBe('mod+k')
+
+    const c1 = cachedClaimed(list1, undefined)
+    expect(cachedClaimed(list1, undefined)).toBe(c1)
+    expect(c1.has('mod+k')).toBe(true)
+
+    // Changing the keymap invalidates the cached Map/Set and returns the overridden binding.
+    const override = { 'a.one': 'mod+shift+k' }
+    const b2 = cachedBindings(list1, override)
+    expect(b2).not.toBe(b1)
+    expect(b2.get('a.one')).toBe('mod+shift+k')
+    expect(cachedBindings(list1, override)).toBe(b2)
+    const c2 = cachedClaimed(list1, override)
+    expect(c2).not.toBe(c1)
+    expect(c2.has('mod+shift+k')).toBe(true)
+
+    // Registering or unregistering an action bumps router.version and invalidates router.all().
+    const vBefore = router.version()
+    const off2 = router.register(defineWindowAction({ id: 'a.two', title: 'Two', keys: 'mod+j', run: () => {} }))
+    expect(router.version()).toBeGreaterThan(vBefore)
+    const list2 = router.all('local')
+    expect(list2).not.toBe(list1)
+    expect(cachedBindings(list2, undefined).get('a.two')).toBe('mod+j')
+
+    off2()
+    const list3 = router.all('local')
+    expect(list3).not.toBe(list2)
+    expect(cachedBindings(list3, undefined).has('a.two')).toBe(false)
+    off1()
   })
 })

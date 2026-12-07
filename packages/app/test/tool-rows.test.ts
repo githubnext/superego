@@ -108,4 +108,58 @@ describe('tool rows', () => {
     expect(statOf(rowOf('edit'), { ...edited, state: 'error' })).toBeUndefined()
     expect(statOf({ stat: () => ({ added: 9, removed: 0 }) }, edited)).toEqual({ added: 9, removed: 0 })
   })
+
+  it('caches toolEntry lookups per visibility context and invalidates on without, profile, and registry changes', () => {
+    const AppView = () => null
+    const ProfileView = () => null
+    const PrefixView = () => null
+    const appExt = defineUiExtension({
+      name: 'orders',
+      version: '1.0.0',
+      setup(superego) {
+        superego.tool('find_order', AppView, { fold: false })
+        superego.tool('mcp__*', PrefixView)
+      },
+    })
+    const profileExt = defineUiExtension({
+      name: 'profile-orders',
+      setup(superego) {
+        superego.tool('find_order', ProfileView)
+      },
+    })
+    const reg = createRegistry(app, [appExt], () => {})
+    const speaksSpy = reg.tools[0]!.owner.speaks!
+    let speaksCalls = 0
+    reg.tools[0]!.owner.speaks = (m) => { speaksCalls++; return speaksSpy(m) }
+
+    // Repeated lookups for the same (registry, name, where) hit the cache without re-invoking owner.speaks.
+    expect(toolView(reg, 'find_order', where)).toBe(AppView)
+    expect(unfoldedTool(reg, 'find_order', where)).toBe(true)
+    const callsAfterFirst = speaksCalls
+    for (let i = 0; i < 20; i++) {
+      expect(toolView(reg, 'find_order', where)).toBe(AppView)
+      expect(unfoldedTool(reg, 'find_order', where)).toBe(true)
+    }
+    expect(speaksCalls).toBe(callsAfterFirst)
+
+    // A thread going `without` the extension gets a separate cache entry and sees undefined.
+    const withoutWhere = { machine: 'local', thread: { ...thread, without: ['orders'] } }
+    expect(toolView(reg, 'find_order', withoutWhere)).toBeUndefined()
+    expect(toolView(reg, 'mcp__linear__list', where)).toBe(PrefixView)
+    expect(toolView(reg, 'mcp__linear__list', withoutWhere)).toBeUndefined()
+
+    // Installing a profile bumps registry.version and invalidates the cache so profile tools take precedence.
+    const prof = { scope: 'user' as const, name: 'mine', dir: '/profiles/mine' }
+    const profWhere = { machine: 'local', thread: { ...thread, profile: prof } }
+    expect(toolView(reg, 'find_order', profWhere)).toBe(AppView)
+    reg.installProfile('local', prof, [profileExt])
+    expect(toolView(reg, 'find_order', profWhere)).toBe(ProfileView)
+    expect(toolView(reg, 'find_order', where)).toBe(AppView)
+
+    // Machine extension major mismatch (setMachineExtensions bumps registry.version) invalidates the cache too.
+    reg.setMachineExtensions('local', [{ name: 'orders', version: '2.0.0' }])
+    expect(toolView(reg, 'find_order', where)).toBeUndefined()
+    reg.setMachineExtensions('local', [{ name: 'orders', version: '1.1.0' }])
+    expect(toolView(reg, 'find_order', where)).toBe(AppView)
+  })
 })
