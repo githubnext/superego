@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog } from 'electron'
@@ -29,6 +30,7 @@ import { createAppUpdates } from './app-updates.ts'
 import { appMoveIO } from './app-move.ts'
 import { isTranslocated, moveToApplications, offerMove, type MoveWording } from './translocation.ts'
 import { themeFiles } from './theme-files.ts'
+import { wslgScale } from './wslg.ts'
 
 /**
  * Run an app's main process: its windows, the links to every machine (starting this computer's daemon, which outlives
@@ -43,6 +45,16 @@ export function startApp(appConfig: AppConfig) {
   const extracted = appImageExtracted()
   const appImage = leaveAppImage()
   const noFuse = extracted ? fuseMissing() : undefined
+  // Under WSLg, drawn at Windows' display scale, which WSLg doesn't pass on (wslg.ts); a scale given on the command
+  // line is the user's.
+  if (process.platform === 'linux' && !app.commandLine.hasSwitch('force-device-scale-factor')) {
+    try {
+      const scale = wslgScale({ env: process.env, exists: existsSync, run: (program, args) => execFileSync(program, args, { encoding: 'utf8', timeout: 3000 }) })
+      if (scale) app.commandLine.appendSwitch('force-device-scale-factor', String(scale))
+    } catch (error) {
+      console.error(error)
+    }
+  }
   /** Headless (tests): no window, Dock icon, notification or focus; nothing that reaches the screen. */
   const headless = Boolean(appEnv(appConfig)('HEADLESS'))
   // Before it finishes launching, so the Dock never shows it.
