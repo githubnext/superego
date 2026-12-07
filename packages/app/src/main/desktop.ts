@@ -123,11 +123,12 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
         { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
       ],
     },
-    // ⌘W is the window's own (it closes the pane with the focus); closing the window is ⌘⇧W, and the app stays.
+    // ⌘W is the window's own (it closes the pane with the focus); closing the window is ⌘⇧W, and the app stays. Zoom is
+    // macOS's alone: elsewhere it does nothing, and the window's frame maximizes.
     {
       role: 'window',
       submenu: [
-        { role: 'minimize' }, { role: 'zoom' }, { type: 'separator' },
+        { role: 'minimize' }, ...(mac ? [{ role: 'zoom' as const }] : []), { type: 'separator' },
         { label: 'Close Window', accelerator: 'CommandOrControl+Shift+W', click: (_item, window) => window?.close() },
         ...(mac ? [{ type: 'separator' as const }, { role: 'front' as const }] : []),
       ],

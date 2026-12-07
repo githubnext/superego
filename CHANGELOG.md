@@ -6,6 +6,7 @@
 - Terminal panes: press Escape twice quickly to release keyboard capture back to Superego (Return re-enters the terminal).
 - Lead's board now opens automatically only when lanes, a plan, or a decision appear instead of opening empty on every project click.
 - Ask to allow another machine's installed extension UI in its threads, in a pane it would add, and in Settings → Machines; `superego profile allow-ui` takes its name too.
+- On Linux and Windows, the Window menu no longer offers macOS's Zoom, which did nothing there.
 - Fix live-reloading Browser panes stealing keyboard focus while typing in another pane.
 - A new thread's empty page now sits on a rounded sheet like a thread, and with the sidebar collapsed its project's icon lights up.
 - Fix Web access over Tailscale returning HTTP 502 on macOS with sandboxed Tailscale.app by probing `tailscale serve` reachability, falling back to loopback TCP (paired devices only) when the Unix socket isn't reachable, and surfacing an error in Settings → Web access if serve can't reach the daemon.
