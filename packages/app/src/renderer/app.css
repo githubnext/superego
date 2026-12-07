@@ -846,7 +846,6 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .service-notice.is-deferred { padding: 0; background: none; box-shadow: none; }
 /* A remote profile's UI waiting for this computer's say, over the composer (profile-ui-notice.tsx). */
 .profile-ui-notice { padding: 8px 10px; border-radius: 10px; background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: calc(12px * var(--superego-text-scale)); }
-.profile-ui-notice + .profile-ui-notice { margin-top: 6px; }
 .profile-ui-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
 .profile-ui-notice__actions .superego-button { padding: 2px 8px; font-size: calc(12px * var(--superego-text-scale)); }
 .profile-ui-notice__actions .superego-button--ghost { color: var(--superego-muted); margin-left: auto; }

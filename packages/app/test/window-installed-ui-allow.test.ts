@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // An extension installed on another machine with a UI half (INSTALLED_UIS) runs in this window only once allowed here.
 // Until then the window says so wherever it's missed, with Allow right there: over the composer of the machine's
-// threads, in a pane of a kind it would add, and on the machine's row in Settings. Allowed, it runs: its pane draws.
+// threads (one notice for all that wait), in a pane of a kind it would add, and on the machine's row in Settings.
+// Allowed, it runs: its pane draws.
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { INSTALLED_UIS, type Json } from '@superego/protocol'
@@ -9,7 +10,7 @@ import type { AllowedUi } from '@superego/client/profile-ui'
 import type { SuperegoEvent } from '../src/shared/bridge.ts'
 import { defineWindowAction } from '../src/renderer/actions.tsx'
 import { defineUiExtension } from '../src/renderer/sdk-ui.ts'
-import { setLoader } from '../src/renderer/profile-ui.ts'
+import { resetProfileUi, setLoader } from '../src/renderer/profile-ui.ts'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
@@ -20,9 +21,10 @@ const board = { scope: 'user' as const, name: 'board', dir: '/box/extensions/boa
 const clock = { scope: 'user' as const, name: 'clock', dir: '/box/extensions/clock', extension: true as const }
 
 let ui: TestWindow
-afterEach(async () => { await ui?.unmount() })
+afterEach(async () => { await ui?.unmount(); resetProfileUi() })
 
-it("asks to allow a remote installed extension's UI where it's missed, and runs it once allowed", async () => {
+/** A machine with two installed extensions whose UI waits, its thread shown; what the app was told to allow or decline. */
+async function setup() {
   // Fetched only once the test listens as the app would (below).
   let open!: () => void
   const gate = new Promise<void>((resolve) => { open = resolve })
@@ -48,6 +50,7 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
 
   // The app keeps what's allowed (ui-allowed.json) and tells every window: here, the test does.
   const allowed: AllowedUi[] = []
+  const declined: AllowedUi[] = []
   const listeners = new Set<(event: SuperegoEvent) => void>()
   const bridge = window.superego
   const { call, onEvent } = bridge
@@ -59,15 +62,20 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
       for (const listener of listeners) listener({ machine: 'app', method: 'profileUi.allowed', params: [...allowed] })
       return null
     }
+    if (target === 'app' && method === 'profile.declineUi') { declined.push({ ...params, at: Date.now() }); return null }
     return call(target, method, params)
   }
   open()
+  return { allowed, declined }
+}
 
-  // Over the composer: one notice each.
-  await ui.until(() => $$('.profile-ui-notice').length === 2, 'a notice for each')
+it("asks to allow a remote installed extension's UI where it's missed, and runs it once allowed", async () => {
+  const { allowed } = await setup()
+
+  // Over the composer: one notice for both.
+  await ui.until(() => Boolean($('.profile-ui-notice')?.textContent?.includes('clock')), 'a notice for both')
   expect($$('.profile-ui-notice').map((n) => n.firstElementChild?.textContent)).toEqual([
-    'Box’s extension board has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.',
-    'Box’s extension clock has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.',
+    'Box’s extensions board and clock have UI code. Allow them to run in this window? They would have the window’s full access, to every machine.',
   ])
   // Its pane: not there, as it waits; Allow in the pane.
   await ui.until(() => Boolean($('.missing-pane')), 'the pane waiting')
@@ -76,9 +84,9 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
   button($$('.missing-pane__ui')[0]!, 'Allow')!.click()
   await ui.until(() => Boolean($('.board-pane')), 'the board pane drawn')
   expect(allowed.map((a) => [a.machine, a.profile])).toEqual([['box', board]])
-  // Asked no more for it: still for the other.
-  await ui.until(() => $$('.profile-ui-notice').length === 1, 'the board notice gone')
-  expect($('.profile-ui-notice')?.textContent).toContain('extension clock')
+  // Asked no more for it: still for the other, as one.
+  await ui.until(() => !$('.profile-ui-notice')?.textContent?.includes('board'), 'board no longer asked about')
+  expect($('.profile-ui-notice')?.firstElementChild?.textContent).toBe('Box’s extension clock has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.')
 
   // Settings → Machines: the one waiting, to allow there too.
   ui.registry.router.register(defineWindowAction({ id: 'test.machines', title: 'Machines', run: (_p, c) => c.openSettings('$machines') }))
@@ -93,4 +101,26 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
   await ui.until(() => row!.querySelector('.machine-row__ui-summary')?.textContent === 'UI from 2 extensions runs here', 'both allowed')
   expect(allowed.map((a) => a.profile.name)).toEqual(['board', 'clock'])
   expect($$('.profile-ui-notice')).toEqual([])
+})
+
+it('allows every UI waiting from the one notice, or puts them all off', async () => {
+  const { allowed, declined } = await setup()
+  await ui.until(() => Boolean($('.profile-ui-notice')?.textContent?.includes('clock')), 'a notice for both')
+  // What they are: each one's files, by whose.
+  button($('.profile-ui-notice'), '2 files, 64 B')!.click()
+  await ui.until(() => Boolean($('.profile-ui-notice__files')), 'their files listed')
+  expect($$('.profile-ui-notice__files li').map((li) => li.textContent)).toEqual(['board: ui.ts 32 B', 'clock: ui.ts 32 B'])
+
+  // Not now: both put off, the header says so.
+  button($('.profile-ui-notice'), 'Not now')!.click()
+  await ui.until(() => !$('.profile-ui-notice') && Boolean($('.profile-ui-marker')), 'put off: the marker')
+  expect(declined.map((d) => d.profile.name)).toEqual(['board', 'clock'])
+  expect(allowed).toEqual([])
+
+  // Asked again (the marker): Allow allows both.
+  $('.profile-ui-marker')!.click()
+  await ui.until(() => Boolean($('.profile-ui-notice')?.textContent?.includes('clock')), 'asked again about both')
+  button($('.profile-ui-notice'), 'Allow')!.click()
+  await ui.until(() => Boolean($('.board-pane')) && !$('.profile-ui-notice'), 'both run')
+  expect(allowed.map((a) => [a.machine, a.profile.name])).toEqual([['box', 'board'], ['box', 'clock']])
 })
