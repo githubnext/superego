@@ -2,8 +2,9 @@
 // machine, model and thinking as chips beside Attach (no profile: the project's conversation runs on its own) and the
 // openers under its composer (`suggestions.opening`, stubbed on its way to the machine: no model is asked); the
 // machine's menu open (workbox, a machine of make-believe, has a folder of the project too), then the model's; light
-// and dark. The folder under its heading shown as ~/hamster-farm, not the scene's temporary one. Shots into
-// $SUPEREGO_SHOWCASE_OUT: `draft`, `draft-machines`, `draft-models`.
+// and dark; then the sidebar collapsed, the project's group open and lit beside the draft's sheet. The folder under its
+// heading shown as ~/hamster-farm, not the scene's temporary one. Shots into $SUPEREGO_SHOWCASE_OUT: `draft`,
+// `draft-machines`, `draft-models`, `draft-collapsed`.
 import { app, ipcMain } from 'electron'
 import { openApp } from './harness.mjs'
 
@@ -66,4 +67,11 @@ await openApp({ name: 'draft', timeout: 180_000 }, async (t) => {
       await until(`!document.querySelector('${open}')`, `the ${menu} shut`)
     }
   }
+  // The sidebar collapsed to its column, the draft open: the project's group raised and lit, the draft a sheet beside
+  // the column on the window's ground, as a thread is.
+  t.key('/')
+  await until(`Boolean(document.querySelector('.app__sidebar .psb-col'))`, 'the sidebar collapsed')
+  await t.both('draft-collapsed')
+  const lit = await run(`(() => { const group = document.querySelector('.psb-col [data-project="${project.id}"]'); return { open: group?.classList.contains('is-open'), idle: group?.classList.contains('is-idle'), current: group?.querySelector('.psb-col__project')?.getAttribute('aria-current') } })()`)
+  if (!lit.open || lit.idle || lit.current !== 'true') throw new Error(`draft: its project's group should be open and lit, not ${JSON.stringify(lit)}`)
 })

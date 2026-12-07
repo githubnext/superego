@@ -12,7 +12,7 @@
 // the project's folder on it, as another draft (its key's the machine's too), in its place, with what's typed, attached
 // and the profile picked carried over (the model and thinking are that machine's to say), and without its opener's
 // note, which spoke of where it was.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment, Project, ThreadInfo } from '@superego/protocol'
 import { Button } from '@superego/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -115,6 +115,14 @@ export const draftHow = (draft: ThreadDraft): StartHow => ({ profile: draft.prof
 /** What a draft is called: its title, else what it is. */
 export const draftTitle = (draft: ThreadDraft) => draft.title?.trim() || 'New thread'
 
+/**
+ * The draft on a sheet, as a thread is (app.css): wide, a rounded sheet inset on the window's ground, so the title bar
+ * and the side are one chrome around it and the thread that takes its place is drawn where it was.
+ */
+function DraftSheet({ children }: { children: ReactNode }) {
+  return <div className="sheet thread-draft__sheet">{children}</div>
+}
+
 /** The draft in the main area: what it is and where, and the composer whose first message starts it. */
 export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | undefined; draft: ThreadDraft }) {
   const dispatch = useRegistry().router.dispatch
@@ -158,21 +166,21 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const how = useStartHow({ machine: machine?.state === 'connected' ? machine : undefined, cwd: draft.cwd ?? '', how: picks, setHow: setPicks, source: 'draft', onError: (message) => setError({ message }) })
   if (!machine || machine.state !== 'connected') {
     return (
-      <div className="app__empty thread-draft--away">
+      <DraftSheet><div className="app__empty thread-draft--away">
         <p>{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</p>
         {machine && where(machine)}
-      </div>
+      </div></DraftSheet>
     )
   }
   if (since) {
     return (
-      <div className="thread-draft thread-draft--since">
+      <DraftSheet><div className="thread-draft thread-draft--since">
         <p className="thread-draft__since">{since.project.name}’s conversation on {machine.label} has started</p>
         <div className="thread-draft__since-actions">
           <Button variant="primary" onClick={() => started({ machine: machine.id, thread: since.thread.id })}>Open</Button>
           {where(machine)}
         </div>
-      </div>
+      </div></DraftSheet>
     )
   }
   // Run as another profile than its own, it's a thread like any other: what its opener said of it doesn't hold.
@@ -225,7 +233,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     picked: undefined,
   }
   return (
-    <div className="thread-draft">
+    <DraftSheet><div className="thread-draft">
       <header className="thread-draft__head">
         <h1 className="thread-draft__title">{heading}</h1>
         {at && <p className="thread-draft__where superego-selectable">{at}</p>}
@@ -262,6 +270,6 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
           {error.kind === 'profile_not_allowed' && <Button onClick={() => void send({ allow: true })}>Allow and start</Button>}
         </div>
       )}
-    </div>
+    </div></DraftSheet>
   )
 }

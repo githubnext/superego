@@ -3,7 +3,7 @@
 // opens its conversation, as its row does; a dot on it while the conversation asks or has news), then a button per
 // thread under it as the sidebar lists them (its lanes, then its other threads): its status glyph (asking, working,
 // done unseen), else a faint dot; past five, "+3", which opens the sidebar. The open project's group raised, as its row
-// is; idle projects bare and faint. Pointing at a thread's button shows its card; a click opens it. At the foot,
+// is (its conversation shown as a draft too); idle projects bare and faint, unless open. Pointing at a thread's button shows its card; a click opens it. At the foot,
 // Superego's group (its mark, opening its conversation; its threads outside any project; while its agent is off, those
 // threads alone) over ⚙ (Settings; a dot on it while there's a notice, which the open sidebar's foot shows). A
 // project's dot is what its row says (`rowWord`): needs you, or unread.
@@ -23,7 +23,7 @@ import { LayoutNotice } from '../layout-text.tsx'
 import { RevokedUiNotice } from '../profile-ui-notice.tsx'
 import { ThreadCard } from './card.tsx'
 import { keyOf, rowWord, under, type At, type Picked, type ProjectRow, type Word } from './model.ts'
-import { Mark, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
+import { Mark, useDrafted, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
 import { sayFailure } from './state.ts'
 import { withUnder } from './foot-model.ts'
@@ -67,17 +67,19 @@ export function CollapsedSidebar({ model }: { model: SidebarModel }) {
 }
 
 /** A project's group: its icon, then its threads' buttons. */
-function Group({ row }: { row: ProjectRow }) {
+function Group({ row: given }: { row: ProjectRow }) {
   const openProject = useOpenProject()
   const { selection } = useLit()
+  // Its conversation shown as a draft, not started yet: open, and its icon lit, as its row is.
+  const { row, drafting } = useDrafted(given)
   const { selection: shown } = useSelection()
   const word = rowWord(row, shown)
   const { shown: threads, more } = shownThreads(groupThreads(row, selection), selection)
-  const lit = Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
+  const lit = Boolean(drafting) || Boolean(row.lead && selection?.machine === row.lead.machine && selection.thread === row.lead.thread.id)
   const badge = badgeOf(word)
   const failed = (error: unknown) => sayFailure('Projects', `Couldn’t open ${row.name}`, error)
   return (
-    <div className={`psb-col__group ${row.open ? 'is-open' : ''} ${row.idle && !row.pinned ? 'is-idle' : ''}`} data-project={row.id}>
+    <div className={`psb-col__group ${row.open ? 'is-open' : ''} ${row.idle && !row.pinned && !row.open ? 'is-idle' : ''}`} data-project={row.id}>
       <Tooltip content={word.text ? `${row.name} · ${word.text}` : row.name}>
         <button type="button" className={`psb-col__project ${lit ? 'is-on' : ''}`} aria-label={row.name} aria-current={lit || undefined}
           onClick={() => void openProject(row).catch(failed)}>

@@ -416,18 +416,11 @@ function Said({ word, at, short }: { word: Word; at: number; short?: boolean }) 
  */
 function ProjectLines({ row: given, folds, folded, word, failed }: RowProps & { word: Word }) {
   const { select } = useSelection()
-  const { selection, draft: drafted } = useLit()
+  const { selection } = useLit()
   const narrow = useNarrow()
   const openProject = useOpenProject()
   const lit = (at: At) => selection?.machine === at.machine && selection.thread === at.thread.id
-  const otherLeadsOf = useOtherLeads()
-  const draftOn = (seat: Seat) => leadDraft(seat.id, { name: given.name, paths: [seat.path], ...(seat.conversationProfile ? { conversationProfile: seat.conversationProfile } : {}) }, otherLeadsOf(given.id, seat.id))
-  // Its conversation on one of its machines shown, not started yet: the project is open, its row selected.
-  const drafting = given.machines.find((seat) => {
-    const draft = draftOn(seat)
-    return Boolean(draft && drafted && drafted.machine === draft.machine && drafted.cwd === draft.cwd && drafted.profile === draft.profile)
-  })
-  const row = drafting ? { ...given, open: true } : given
+  const { row, drafting } = useDrafted(given)
   const lines = several(row)
   const lead = row.lead
   const seat = seatOf(row)
@@ -498,6 +491,20 @@ function ProjectLines({ row: given, folds, folded, word, failed }: RowProps & { 
  * What the rows light: the thread shown (or the draft), but none while Settings shows in its place (its own row lit
  * then). On a phone, Settings is a sheet over it all.
  */
+/**
+ * A project's row as the sidebar (open or collapsed) shows it: its conversation on one of its machines shown, not
+ * started yet (`drafting`, that machine), the project is open, its row selected.
+ */
+export function useDrafted(given: ProjectRow): { row: ProjectRow; drafting: Seat | undefined } {
+  const { draft: drafted } = useLit()
+  const otherLeadsOf = useOtherLeads()
+  const drafting = drafted && given.machines.find((seat) => {
+    const draft = leadDraft(seat.id, { name: given.name, paths: [seat.path], ...(seat.conversationProfile ? { conversationProfile: seat.conversationProfile } : {}) }, otherLeadsOf(given.id, seat.id))
+    return Boolean(draft && drafted.machine === draft.machine && drafted.cwd === draft.cwd && drafted.profile === draft.profile)
+  })
+  return { row: drafting ? { ...given, open: true } : given, drafting }
+}
+
 export function useLit() {
   const { selection, draft } = useSelection()
   const settings = useSettingsDialog()

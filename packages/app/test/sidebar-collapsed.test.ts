@@ -106,6 +106,24 @@ it('opens a thread, a project’s conversation, Superego and Settings from the c
   await ui!.until(() => Boolean($('.psb-row')), 'the sidebar open')
 })
 
+it("opens an idle project's empty conversation from its icon, its group open and lit, as its row would be", async () => {
+  await mount()
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean(group('field')), 'collapsed')
+  expect(group('field')!.classList.contains('is-idle')).toBe(true)
+  group('field')!.querySelector<HTMLElement>('.psb-col__project')!.click()
+  await ui!.until(() => $('.thread-draft__title')?.textContent === 'Field notes', 'its empty conversation')
+  // On a sheet, as a thread is.
+  expect($('.app__main > .sheet > .thread-draft')).not.toBeNull()
+  expect(group('field')!.classList.contains('is-open')).toBe(true)
+  expect(group('field')!.classList.contains('is-idle')).toBe(false)
+  const icon = group('field')!.querySelector('.psb-col__project')!
+  expect(icon.classList.contains('is-on')).toBe(true)
+  expect(icon.getAttribute('aria-current')).toBe('true')
+  // No other group lit with it.
+  expect($$('.psb-col__list .psb-col__group.is-open').map((g) => g.dataset.project)).toEqual(['field'])
+})
+
 it('lights no row while Settings shows beside the sidebar', async () => {
   await mount()
   await ui!.select({ thread: 'site-lead' })

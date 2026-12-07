@@ -110,7 +110,7 @@
 #   row pressed (`superego`) and Settings beside it (`settings`); light and dark (projects-sidebar.mjs).
 # - `draft`: a project's empty conversation ("Message Hamster Farm…"), its machine, model and thinking beside Attach (no
 #   profile) and its openers under the composer (`suggestions.opening` stubbed), the machine's menu (workbox has a folder
-#   of it too) and the model's open; light and dark (draft.mjs).
+#   of it too) and the model's open, and the sidebar collapsed beside it; light and dark (draft.mjs).
 # - `join`: New project on a folder whose repository is a project already (Add to …, or a separate project), then one
 #   whose repository is two projects, picked between; light and dark (join.mjs).
 # - `canvas`: the Canvas pane an agent's round of five pages and a merge round opened, its notes and frames checked in
