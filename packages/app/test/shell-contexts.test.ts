@@ -9,7 +9,7 @@ import type { MachineEntry, SuperegoEvent } from '../src/shared/bridge.ts'
 import { RegistryProvider } from '../src/renderer/registry.tsx'
 import { windowRegistry } from '../src/renderer/index.tsx'
 import { resetClient } from '../src/renderer/client.ts'
-import { ShellStateProvider, useMachines, useSelectedMachine, useSettingsDialog, useSettingsTarget, useThreads } from '../src/renderer/state.tsx'
+import { ShellStateProvider, useMachines, useSelectedMachine, useSelection, useSettingsDialog, useSettingsTarget, useThread, useThreads } from '../src/renderer/state.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -48,4 +48,37 @@ it("doesn't draw what reads the machines, Settings or the machine selected again
   expect(titles).toBe('First,Second')
   expect(drawn.threads).toBeGreaterThan(threads)
   expect(drawn.settings).toBe(settings)
+})
+
+it('does not re-render useSelection or useThread consumers when a background thread updates', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const drawn = { selection: 0, threadA: 0, threadB: 0 }
+  let selectFn: ((s: { machine: string; thread: string }) => void) | undefined
+  const SelectionReader = () => { const s = useSelection(); selectFn = s.select; drawn.selection++; return null }
+  const ThreadAReader = () => { useThread('m', 'a'); drawn.threadA++; return null }
+  const ThreadBReader = () => { useThread('m', 'b'); drawn.threadB++; return null }
+  const registry = windowRegistry(defineApp({ name: 'Superego', id: 'superego' }), [])
+  const container = document.body.appendChild(document.createElement('div'))
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(h(RegistryProvider, {
+      registry,
+      children: h(ShellStateProvider, {
+        children: [h(SelectionReader, { key: 'sel' }), h(ThreadAReader, { key: 'a' }), h(ThreadBReader, { key: 'b' })],
+      }),
+    }))
+  })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  await act(async () => emit('threads.changed', { sub: 'threads', value: [thread('a', 'Alpha'), thread('b', 'Beta')] }))
+  await act(async () => { selectFn!({ machine: 'm', thread: 'a' }) })
+  const before = { ...drawn }
+
+  // Background thread 'b' updates AND moves to index 0; selected thread 'a' is unchanged.
+  await act(async () => emit('threads.changed', {
+    sub: 'threads',
+    value: [{ ...thread('b', 'Beta updated'), activeAt: 10 }, thread('a', 'Alpha')],
+  }))
+  expect(drawn.threadB).toBeGreaterThan(before.threadB)
+  expect(drawn.threadA).toBe(before.threadA)
+  expect(drawn.selection).toBe(before.selection)
 })

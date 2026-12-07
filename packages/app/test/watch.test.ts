@@ -2,7 +2,7 @@
 // the last, watched again on reconnecting, after the daemon ends it, and after a failed call.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SuperegoBridge, SuperegoEvent } from '../src/shared/bridge.ts'
-import { keepSame, resetClient, sharedWatch } from '../src/renderer/client.ts'
+import { keepSame, keepSameById, resetClient, sharedWatch } from '../src/renderer/client.ts'
 
 type Call = { method: string; params: any }
 let calls: Call[]
@@ -223,4 +223,27 @@ it('keeps the parts of a new value that are the same as the last one’s', () =>
   expect(changed.sections[1]).not.toBe(last.sections[1])
   expect(keepSame([1, 2], [1, 2, 3])).toEqual([1, 2, 3])
   expect(keepSame({ a: 1, b: 2 }, { a: 1 })).toEqual({ a: 1 })
+})
+
+it('structurally shares ThreadInfo-like arrays by id even when items reorder', () => {
+  const a = { id: 'a', title: 'Alpha', status: { state: 'idle' }, activeAt: 1 }
+  const b = { id: 'b', title: 'Beta', status: { state: 'working' }, activeAt: 2 }
+  const c = { id: 'c', title: 'Gamma', status: { state: 'idle' }, activeAt: 3 }
+  const initial = [a, b, c]
+
+  // Identical content in the same order returns the exact previous array reference.
+  const identical = keepSameById(initial, JSON.parse(JSON.stringify(initial)))
+  expect(identical).toBe(initial)
+
+  // Reordering + updating one item preserves exact object references of unchanged items.
+  const reordered = keepSameById(initial, [
+    { id: 'b', title: 'Beta', status: { state: 'working' }, activeAt: 99 },
+    { id: 'a', title: 'Alpha', status: { state: 'idle' }, activeAt: 1 },
+    { id: 'c', title: 'Gamma', status: { state: 'idle' }, activeAt: 3 },
+  ])
+  expect(reordered).not.toBe(initial)
+  expect(reordered[0]).not.toBe(b)
+  expect(reordered[0]!.status).toBe(b.status)
+  expect(reordered[1]).toBe(a)
+  expect(reordered[2]).toBe(c)
 })

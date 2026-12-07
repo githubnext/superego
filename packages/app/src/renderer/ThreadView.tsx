@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useProfileUi } from './profile-ui.ts'
@@ -5,8 +6,8 @@ import { ThreadPanes } from './panes.tsx'
 import { ThreadBody } from './thread-body.tsx'
 
 /** A thread: its transcript and composer, and the panes open beside it. */
-export function ThreadView({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
+export const ThreadView = memo(function ThreadView({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   // The thread's profile may bring UI of its own (header, beside, composer, tool renderers, panes).
   useProfileUi(machine.id, thread)
   return <ThreadPanes machine={machine} thread={thread} main={<ThreadBody machine={machine} thread={thread} />} />
-}
+})

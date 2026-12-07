@@ -41,10 +41,30 @@ function mount() {
   mounted = true
 }
 
+/** Bounded LRU cache for highlighted code blocks so repeated renders never re-run Lezer. */
+const HIGHLIGHT_CACHE_MAX = 256
+const HIGHLIGHT_MAX_CODE_LEN = 32_768
+const highlightCache = new Map<string, Piece[][]>()
+
+/** Clear the highlight cache (tests). */
+export function clearHighlightCache() {
+  highlightCache.clear()
+}
+
 /** `code` in a loaded language, line by line; undefined until the language is loaded (`load` loads it). */
 export function highlight(code: string, language: LanguageDescription): Piece[][] | undefined {
   if (!language.support) return undefined
   mount()
+  const cacheable = code.length <= HIGHLIGHT_MAX_CODE_LEN
+  const cacheKey = cacheable ? `${language.name}\u0000${code}` : undefined
+  if (cacheKey !== undefined) {
+    const hit = highlightCache.get(cacheKey)
+    if (hit) {
+      highlightCache.delete(cacheKey)
+      highlightCache.set(cacheKey, hit)
+      return hit
+    }
+  }
   const tree = language.support.language.parser.parse(code)
   const lines: Piece[][] = [[]]
   const add = (from: number, to: number, classes: string) => {
@@ -61,5 +81,12 @@ export function highlight(code: string, language: LanguageDescription): Piece[][
     at = to
   })
   if (at < code.length) add(at, code.length, '')
+  if (cacheKey !== undefined) {
+    highlightCache.set(cacheKey, lines)
+    if (highlightCache.size > HIGHLIGHT_CACHE_MAX) {
+      const oldest = highlightCache.keys().next().value
+      if (oldest !== undefined) highlightCache.delete(oldest)
+    }
+  }
   return lines
 }

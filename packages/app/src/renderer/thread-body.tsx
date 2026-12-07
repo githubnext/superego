@@ -1,7 +1,7 @@
 // A thread's transcript and composer, as the thread's column draws them (a "thread" pane, read-only: no composer):
 // scrolled back a page at a time, kept at its end as things come in, and its links followed beside it; shown at a call
 // or a question when asked (reveal.ts).
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import type { ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -23,10 +23,57 @@ const LIT_MS = 1_600
 const isAway = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight > 200
 
 /**
+ * Merge sorted or incoming entries into an already-sorted `entries` array in place of copying + re-sorting every
+ * element on every update. Returns the previous array reference when nothing changed.
+ */
+function mergeEntries(prev: readonly EntryRecord[], incoming: readonly EntryRecord[], minId?: number): EntryRecord[] {
+  let out = prev as EntryRecord[]
+  let copied = false
+  const ensureCopy = () => {
+    if (!copied) { out = [...prev]; copied = true }
+    return out
+  }
+  if (minId !== undefined && out.length > 0 && (out[0]!.id as number) < minId) {
+    let drop = 0
+    while (drop < out.length && (out[drop]!.id as number) < minId) drop++
+    if (drop > 0) {
+      out = out.slice(drop)
+      copied = true
+    }
+  }
+  if (!incoming.length) return out
+  for (const entry of incoming) {
+    const id = entry.id as number
+    const len = out.length
+    if (len === 0 || id > (out[len - 1]!.id as number)) {
+      ensureCopy().push(entry)
+      continue
+    }
+    // Common case: updating the last entry in place, or binary search for existing/insertion index.
+    let lo = 0
+    let hi = len - 1
+    let found = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1
+      const midId = out[mid]!.id as number
+      if (midId === id) { found = mid; break }
+      if (midId < id) lo = mid + 1
+      else hi = mid - 1
+    }
+    if (found >= 0) {
+      if (out[found] !== entry) ensureCopy()[found] = entry
+    } else {
+      ensureCopy().splice(lo, 0, entry)
+    }
+  }
+  return out
+}
+
+/**
  * A thread's transcript and composer. `readOnly`: without the composer, as a "thread" pane shows another thread; what
  * it asks still shows, its options and forms answerable there, but nothing's typed to it.
  */
-export function ThreadBody({ machine, thread, readOnly = false }: { machine: MachineEntry; thread: ThreadInfo; readOnly?: boolean }) {
+export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly = false }: { machine: MachineEntry; thread: ThreadInfo; readOnly?: boolean }) {
   const connected = machine.state === 'connected'
   const watched = useThreadView(machine.id, connected, thread.id)
   // Kept watched after it's put away, as one of the threads shown lately: going back to it draws it at once.
@@ -47,17 +94,15 @@ export function ThreadBody({ machine, thread, readOnly = false }: { machine: Mac
 
   // Scrolling back: the watch holds the newest entries; older ones come a page at a time as the top comes near. Every
   // entry seen is kept (the watch's window slides on as the thread grows), so the transcript only ever grows backwards.
-  const seen = useRef(new Map<number, EntryRecord>())
+  const seen = useRef<EntryRecord[]>([])
   const [older, setOlder] = useState<{ more: boolean; loading: boolean }>({ more: true, loading: false })
-  for (const entry of watched?.entries ?? []) seen.current.set(entry.id as number, entry)
-  // A window that starts the transcript has nothing before it: entries seen earlier went with a clear.
-  if (watched && watched.before === undefined) {
-    const first = (watched.entries[0]?.id as number | undefined) ?? Infinity
-    for (const id of seen.current.keys()) if (id < first) seen.current.delete(id)
-  }
   // Only as entries come and go: what streams in (the live run) changes the watch, not them, and a transcript drawn
   // from the same entries draws again only what's new.
-  const entries = useMemo(() => [...seen.current.values()].sort((a, b) => (a.id as number) - (b.id as number)), [watched?.entries, watched?.before, older])
+  const entries = useMemo(() => {
+    const minId = watched && watched.before === undefined ? ((watched.entries[0]?.id as number | undefined) ?? Infinity) : undefined
+    seen.current = mergeEntries(seen.current, watched?.entries ?? [], minId)
+    return seen.current
+  }, [watched?.entries, watched?.before, older])
   const atStart = watched !== undefined && (watched.before === undefined || (entries[0] !== undefined && !older.more && !older.loading))
   const view = useMemo(() => watched && { ...watched, entries, before: atStart ? undefined : entries[0]?.id }, [watched, entries, atStart])
   const keep = useRef<{ height: number; top: number }>(undefined)
@@ -68,7 +113,7 @@ export function ThreadBody({ machine, thread, readOnly = false }: { machine: Mac
     setOlder((o) => ({ ...o, loading: true }))
     void client(machine.id).call('thread.history', { thread: thread.id, before: first.id as number, limit: 50 }).then(({ entries: page, more }) => {
       keep.current = { height: el.scrollHeight, top: el.scrollTop }
-      for (const entry of page as EntryRecord[]) seen.current.set(entry.id as number, entry)
+      seen.current = mergeEntries(seen.current, page as EntryRecord[])
       setOlder({ more: more && page.length > 0, loading: false })
     }, () => setOlder((o) => ({ ...o, loading: false })))
   }, [machine.id, thread.id, entries, atStart, older.loading])
@@ -189,4 +234,4 @@ export function ThreadBody({ machine, thread, readOnly = false }: { machine: Mac
     </Images.Provider>
     </LinkPlace.Provider>
   )
-}
+})

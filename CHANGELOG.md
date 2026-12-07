@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Improve transcript and streaming responsiveness by isolating committed history, completed Markdown blocks, syntax highlighting, and file-path link lookups from streaming and background thread updates.
+
 - Redesign Thread details (⌘I) as a compact utility rail on the window's ground with active thread surfaces (Canvas, Board, Processes, open panes), related/referenced threads, and collapsible Files touched, Tools called, and Metadata sections.
 - Add Delete project… to a project's right-click menu and Edit project, with an opt-in checkbox to also delete its folder(s) from disk.
 - Terminal panes: press Escape twice quickly to release keyboard capture back to Superego (Return re-enters the terminal).

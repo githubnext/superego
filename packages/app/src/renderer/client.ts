@@ -129,7 +129,9 @@ export class SharedWatch<T> {
 
   /** A new value, sharing what's the same as the last with it (`share`). */
   #heard(next: T) {
-    this.#set({ value: this.options.share && this.value !== undefined ? keepSame(this.value, next) : next })
+    const value = this.options.share && this.value !== undefined ? keepSame(this.value, next) : next
+    if (Object.is(value, this.state.value) && this.state.error === undefined) return
+    this.#set({ value })
   }
 
   #set(state: WatchState<T>) {
@@ -236,6 +238,25 @@ export function keepSame<T>(last: T, next: T): T {
 }
 
 /**
+ * Per-id structural sharing for an array of keyed items (such as `ThreadInfo[]`): each item is compared against the
+ * previous item with the same `id` (regardless of reordering), keeping the previous object reference when deeply
+ * equal. If the resulting array has identical item references in the exact same order, returns `last`.
+ */
+export function keepSameById<T extends { id: string }>(last: T[], next: T[]): T[] {
+  if (last === next) return last
+  const byId = new Map<string, T>()
+  for (const item of last) byId.set(item.id, item)
+  let same = last.length === next.length
+  const shared = next.map((item, i) => {
+    const prev = byId.get(item.id)
+    const kept = prev !== undefined ? keepSame(prev, item) : item
+    if (same && kept !== last[i]) same = false
+    return kept
+  })
+  return same ? last : shared
+}
+
+/**
  * Watch `method` with `params` on a machine while `connected` (undefined params: nothing to watch), folding in its
  * notifications (`events`) with `fold`. Every component watching the same thing shares one subscription, which runs
  * while any of them has it connected.
@@ -273,13 +294,14 @@ export function watched<T>(machineId: MachineId, method: string, params: object)
 }
 
 const replace = <T,>(_value: T, _method: string, params: { value: T }) => params.value
+const replaceById = <T extends { id: string }>(value: T[], _method: string, params: { value: T[] }) => keepSameById(value, params.value)
 
 export const useThreads = (machineId: MachineId, connected: boolean) =>
-  useWatch<ThreadInfo[]>(machineId, connected, 'threads.watch', {}, replace, ['threads.changed'])
+  useWatch<ThreadInfo[]>(machineId, connected, 'threads.watch', {}, replaceById, ['threads.changed'])
 
 /** The threads on `machineId` that no list shows (extensions' own, like the Superego agent's): for showing one that's selected. */
 export const useHiddenThreads = (machineId: MachineId, connected: boolean) =>
-  useWatch<ThreadInfo[]>(machineId, connected, 'threads.watch', { hidden: true }, replace, ['threads.changed'])
+  useWatch<ThreadInfo[]>(machineId, connected, 'threads.watch', { hidden: true }, replaceById, ['threads.changed'])
 
 /**
  * A live value an extension's daemon half publishes (`superego.value`, `superego.scopedValue`), on a machine while it's

@@ -1,7 +1,7 @@
 // What the shell knows and shares: the machines, every connected machine's threads (one subscription each, whatever
 // number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
 // dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superego/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useThreads as useThreadsWatch, useValue } from './client.ts'
@@ -118,7 +118,22 @@ const MachinesContext = createContext<MachineEntry[] | undefined>(undefined)
  */
 type SettingsState = { open: boolean; atTab: boolean; target: string; setTarget(target: string): void; close(): void }
 const SettingsContext = createContext<SettingsState | undefined>(undefined)
-const SelectionContext = createContext<{ selection: Selection | undefined } | undefined>(undefined)
+type SelectedThreadState = {
+  selection: Selection | undefined
+  select(selection: Selection | undefined): void
+  machine: MachineEntry | undefined
+  thread: ThreadInfo | undefined
+  hidden: boolean
+  draft: ThreadDraft | undefined
+}
+const SelectionContext = createContext<SelectedThreadState | undefined>(undefined)
+const SelectionMachineContext = createContext<{ selection: Selection | undefined } | undefined>(undefined)
+/** Per-(machine, thread) store so components watching one thread ignore updates to every other thread. */
+type ThreadStore = {
+  get(machine: string, id: string): ThreadInfo | undefined
+  subscribe(listener: () => void): () => void
+}
+const ThreadStoreContext = createContext<ThreadStore | undefined>(undefined)
 
 function need<T>(state: T | undefined): T {
   if (!state) throw new Error('superego hooks need mountApp')
@@ -129,7 +144,16 @@ const useShellState = (): ShellState => need(useContext(Context))
 /** Every machine: this computer and the configured ones, with their connection state. */
 export const useMachines = () => need(useContext(MachinesContext))
 /** The machine of the thread selected, if one is: for what follows it without the thread itself (its actions' keys). */
-export const useSelectedMachine = () => need(useContext(SelectionContext)).selection?.machine
+export const useSelectedMachine = () => need(useContext(SelectionMachineContext)).selection?.machine
+/**
+ * One thread by machine and id, subscribed only to that thread's reference: updates to other threads don't re-render
+ * its caller (because `useThreads` / `useHiddenThreads` structurally share unchanged `ThreadInfo` references by id).
+ */
+export function useThread(machine: string | undefined, id: string | undefined): ThreadInfo | undefined {
+  const store = need(useContext(ThreadStoreContext))
+  const get = () => (machine !== undefined && id !== undefined ? store.get(machine, id) : undefined)
+  return useSyncExternalStore(store.subscribe, get, get)
+}
 /** A machine's threads, newest first; undefined until known (or while it is unreachable and never was). */
 export const useThreads = (machine: string) => useShellState().threads[machine]
 /**
@@ -160,14 +184,7 @@ export const useHidden = (machine: string) => useShellState().hiddenAll[machine]
 export const useRejections = () => useShellState().rejections
 /** The selected thread, and a way to select another (or none). */
 export function useSelection() {
-  const { selection, select, machines, threads, archived, hidden, draft } = useShellState()
-  const machine = machines.find((m) => m.id === selection?.machine)
-  const own = selection && hidden?.find((t) => t.id === selection.thread)
-  const thread = selection && (threads[selection.machine]?.find((s) => s.id === selection.thread)
-    ?? (archived?.id === selection.thread ? archived : undefined)
-    ?? own)
-  /** `hidden`: the thread is one no list shows (an extension's own, like the Superego agent's). `draft`: a thread not started yet shown instead. */
-  return { selection, select, machine, thread, hidden: Boolean(own), draft }
+  return need(useContext(SelectionContext))
 }
 /**
  * Every machine's threads by project, newest first (projects.ts); `pins`, the threads pinned. What it gave before 5.75
@@ -250,10 +267,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const settingsState = useMemo<SettingsState>(() => ({
     open: settingsOpen, atTab: settingsAtTab, target: settingsTarget, setTarget: setSettingsTarget, close: () => openSettings(false),
   }), [settingsOpen, settingsAtTab, settingsTarget, setSettingsTarget, openSettings])
-  const selectionState = useMemo(() => ({ selection }), [selection])
   const [newThread, setNewThread] = useState<NewThreadStart>()
   const [newProject, setNewProject] = useState<NewProjectStart>()
   const [editProject, setEditProject] = useState<ProjectAt>()
+  const select = useCallback((next: Selection | undefined) => {
+    setSettingsOpen(false)
+    setNewThread(undefined)
+    setHeld(next ? { thread: next } : null)
+  }, [setSettingsOpen, setHeld])
   const [threadSheet, setThreadSheet] = useState<ShellState['threadSheet']>({ open: false })
   const [sidebarKept, setSidebarKept] = useLocalState<SidebarShown>('sidebar', 'open')
   const [sidebarOpenTight, setSidebarOpenTight] = useState(false)
@@ -319,7 +340,33 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const list = selection ? threads[selection.machine] : undefined
   const selectedMachine = machines.find((m) => m.id === selection?.machine)
   const hidden = selection ? hiddenAll[selection.machine] : undefined
-  const isHidden = Boolean(selection && hidden?.some((t) => t.id === selection.thread))
+  const own = selection && hidden?.find((t) => t.id === selection.thread)
+  const isHidden = Boolean(own)
+  const selectedThread = selection && (shown ?? (archived?.id === selection.thread ? archived : undefined) ?? own)
+  const selectionMachineState = useMemo(() => ({ selection }), [selection])
+  const selectionState = useMemo<SelectedThreadState>(() => ({
+    selection, select, machine: selectedMachine, thread: selectedThread, hidden: isHidden, draft,
+  }), [selection, select, selectedMachine, selectedThread, isHidden, draft])
+
+  // Fine-grained thread store for `useThread(machine, id)`: holds latest threads/hidden/archived maps in a ref and
+  // notifies listeners after commit; `useSyncExternalStore` skips re-renders whenever the selected thread's reference
+  // is unchanged (preserved by `keepSameById`).
+  const storeData = useRef<{ threads: typeof threads; hiddenAll: typeof hiddenAll; archived: typeof archived }>({ threads, hiddenAll, archived })
+  storeData.current = { threads, hiddenAll, archived }
+  const storeListeners = useRef(new Set<() => void>())
+  const threadStore = useMemo<ThreadStore>(() => ({
+    get(machine, id) {
+      const { threads: t, hiddenAll: h, archived: a } = storeData.current
+      return t[machine]?.find((x) => x.id === id) ?? h[machine]?.find((x) => x.id === id) ?? (a?.id === id ? a : undefined)
+    },
+    subscribe(listener) {
+      storeListeners.current.add(listener)
+      return () => { storeListeners.current.delete(listener) }
+    },
+  }), [])
+  useEffect(() => {
+    for (const listener of storeListeners.current) listener()
+  }, [threads, hiddenAll, archived])
   useEffect(() => {
     if (!selection || !list || shown || isHidden || selectedMachine?.state !== 'connected') return setArchived(undefined)
     let alive = true
@@ -370,11 +417,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
       setSettingsOpen(false)
       setHeld(to.place)
     },
-    select: (next) => {
-      setSettingsOpen(false)
-      setNewThread(undefined)
-      setHeld(next ? { thread: next } : null)
-    },
+    select,
     draft,
     openDraft: (next) => {
       setSettingsOpen(false)
@@ -406,14 +449,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     },
   }), [machines, threads, rejections, selection, settingsOpen, newThread, newProject, editProject, projects, projectLists, pins, sidebarKept, sidebarOpenTight, tight, archived, hidden, hiddenAll, narrowing, history, threadSheet, shownHeld, draft, registry.version])
   return (
-    <MachinesContext.Provider value={machines}><SettingsContext.Provider value={settingsState}><SelectionContext.Provider value={selectionState}>
+    <MachinesContext.Provider value={machines}><SettingsContext.Provider value={settingsState}><ThreadStoreContext.Provider value={threadStore}><SelectionMachineContext.Provider value={selectionMachineState}><SelectionContext.Provider value={selectionState}>
     <Context.Provider value={value}>
       {machines.filter((m) => m.state !== 'disabled').map((m) => <MachineThreads key={m.id} machine={m} onThreads={onThreads} onHidden={onHidden} onRejections={onRejections} onProjects={onProjects} />)}
       {registry.sidebarFilters.map((entry) => <FilterHost key={filterKey(entry)} entry={entry} onFilter={onFilter} />)}
       <Notifications />
       {children}
     </Context.Provider>
-    </SelectionContext.Provider></SettingsContext.Provider></MachinesContext.Provider>
+    </SelectionContext.Provider></SelectionMachineContext.Provider></ThreadStoreContext.Provider></SettingsContext.Provider></MachinesContext.Provider>
   )
 }
 

@@ -23,7 +23,7 @@ import { useOptionalRegistry, useRegistryVersion } from './registry.tsx'
 import { codeBlockOwner, codeBlockView, linkHandler, linkSchemes } from './lookups.ts'
 import { Contained } from './contained.tsx'
 import { Claimed, LinkPlace, WIKILINK, wikilinks } from './links.tsx'
-import { useKnownFiles } from './known-files.ts'
+import { useKnownFile } from './known-files.ts'
 import { proseCell } from './table-cells.ts'
 
 /**
@@ -198,14 +198,14 @@ function GalleryOf({ images, children }: { images: ImagesIn; children: ReactNode
 }
 
 /** A fenced block's code, coloured once its language is loaded; plain until then (or in a language nobody knows). */
-function Highlighted({ code, name, className }: { code: string; name: string; className: string }) {
+const Highlighted = memo(function Highlighted({ code, name, className }: { code: string; name: string; className: string }) {
   const language = languageNamed(name)
-  const [, loaded] = useState(0)
+  const [loadedCount, loaded] = useState(0)
   useEffect(() => {
     if (language && !language.support) void language.load().then(() => loaded((n) => n + 1), () => {})
   }, [language])
-  const lines = language && highlight(code, language)
-  if (!lines) return <code className={className}>{code}</code>
+  const lines = useMemo(() => language ? highlight(code, language) : undefined, [code, language, language?.support, loadedCount])
+  if (!lines || !language) return <code className={className}>{code}</code>
   // A diff's added and removed lines are tinted, whole.
   const diff = language.name.toLowerCase() === 'diff'
   const lineClass = (line: string) => !diff ? undefined
@@ -221,7 +221,7 @@ function Highlighted({ code, name, className }: { code: string; name: string; cl
       })}
     </code>
   )
-}
+})
 
 
 type ImageProps = { src?: string; srcSet?: string; alt?: string; title?: string; width?: string | number; height?: string | number }
@@ -318,11 +318,11 @@ const components: Components = {
     return <a {...props} href={href} target="_blank" rel="noreferrer" />
   },
   code: ({ node: _node, className, children, ...props }) => {
-    // Code that names a file is a link once that's known: drawn again then.
-    useKnownFiles()
     const registry = useOptionalRegistry()
     const where = useContext(LinkPlace)
     const text = typeof children === 'string' ? children : undefined
+    // Code that names a file is a link once that's known: subscribe only to this exact path on this thread.
+    useKnownFile(!className && text ? where.machine : undefined, !className && text ? where.thread?.id : undefined, !className ? text : undefined)
     const handler = registry && !className && text ? linkHandler(registry, text, 'code', where) : undefined
     if (handler) return <Claimed handler={handler} href={text!} kind="code" text={text!}><code {...props}>{text}</code></Claimed>
     const language = /(?:^|\s)language-(\S+)/.exec(className ?? '')?.[1]
@@ -361,6 +361,105 @@ const noPrefix = { clobberPrefix: '' }
 const gfm = [remarkGfm]
 const gfmWithBreaks = [remarkGfm, remarkBreaks]
 
+/**
+ * Split streaming Markdown into completed top-level blocks + a trailing active block, never breaking inside fenced
+ * code blocks (``` or ~~~), and never splitting when reference link definitions or footnotes (`[id]: ...` / `[^id]: ...`)
+ * are present. Blank lines outside fences separate top-level blocks; lists, tables, and blockquotes that span a blank
+ * line stay safe because a split only happens at a blank-line boundary where the next block isn't a list continuation.
+ */
+export function splitMarkdownBlocks(text: string): string[] {
+  if (!text) return ['']
+  // Reference link definitions or footnotes can be referenced across blocks: render whole so references resolve.
+  if (/^[ ]{0,3}\[[^\]]+\]:/m.test(text)) return [text]
+  const lines = text.split('\n')
+  const blocks: string[] = []
+  let start = 0
+  let fenceChar = ''
+  let fenceLen = 0
+  let i = 0
+  const isListLine = (line: string) => /^[ ]{0,3}(?:[-*+]|\d+[.)])\s/.test(line)
+  const isIndentedContinuation = (line: string) => /^(?:[ ]{2,}|\t)/.test(line)
+  const isBlockquote = (line: string) => /^[ ]{0,3}>/.test(line)
+  let inList = false
+  let inQuote = false
+
+  while (i < lines.length) {
+    const line = lines[i]!
+    if (fenceChar) {
+      const close = new RegExp(`^[ ]{0,3}${fenceChar}{${fenceLen},}[ \\t]*$`)
+      if (close.test(line)) { fenceChar = ''; fenceLen = 0 }
+      i++
+      continue
+    }
+    const open = /^[ ]{0,3}(`{3,}|~{3,})/.exec(line)
+    if (open) {
+      const marker = open[1]!
+      // Backtick info strings cannot contain backticks; tilde fences always open.
+      if (marker[0] === '~' || !line.slice(open[0].length).includes('`')) {
+        fenceChar = marker[0]!
+        fenceLen = marker.length
+        i++
+        continue
+      }
+    }
+    if (line.trim() === '') {
+      // Advance past consecutive blank lines.
+      let next = i + 1
+      while (next < lines.length && lines[next]!.trim() === '') next++
+      if (next < lines.length) {
+        const peek = lines[next]!
+        // Don't split a loose list or multi-paragraph blockquote across a blank line.
+        const continuesList = inList && (isListLine(peek) || isIndentedContinuation(peek))
+        const continuesQuote = inQuote && isBlockquote(peek)
+        if (!continuesList && !continuesQuote) {
+          const chunk = lines.slice(start, i).join('\n')
+          if (chunk.trim() !== '') blocks.push(chunk)
+          start = next
+          inList = false
+          inQuote = false
+          i = next
+          continue
+        }
+      }
+      i = next
+      continue
+    }
+    if (isListLine(line)) inList = true
+    else if (!isIndentedContinuation(line)) inList = false
+    inQuote = isBlockquote(line)
+    i++
+  }
+  const tail = lines.slice(start).join('\n')
+  if (tail.trim() !== '' || blocks.length === 0) blocks.push(tail)
+  return blocks
+}
+
+/** One memoized Markdown block so completed blocks in a streaming message never re-parse. */
+const MarkdownBlock = memo(function MarkdownBlock({
+  text, breaks, rehypePlugins, urlTransform, compact, streaming,
+}: {
+  text: string
+  breaks: boolean
+  rehypePlugins: ReturnType<typeof htmlPlugins> | undefined
+  urlTransform: (url: string, key: string) => string
+  compact: boolean
+  streaming: boolean
+}) {
+  const set = useMemo(() => ({ compact, streaming }), [compact, streaming])
+  return (
+    <MarkdownContext.Provider value={set}>
+      <ReactMarkdown
+        remarkPlugins={breaks ? gfmWithBreaks : gfm}
+        {...(rehypePlugins ? { rehypePlugins, remarkRehypeOptions: noPrefix } : {})}
+        components={components}
+        urlTransform={urlTransform}
+      >
+        {text}
+      </ReactMarkdown>
+    </MarkdownContext.Provider>
+  )
+})
+
 export type MarkdownProps = {
   text: string
   /** Its HTML too (sanitized), as a document's. */
@@ -379,20 +478,46 @@ export type MarkdownProps = {
 export const Markdown = memo(function Markdown({ text, html = false, breaks = false, lines, compact = false, streaming = false }: MarkdownProps) {
   const registry = useOptionalRegistry()
   // Drawn again when extensions come or go: a profile's UI, loaded once its thread shows, claims links drawn before.
-  useRegistryVersion(registry)
+  const registryVersion = useRegistryVersion(registry)
   const where = useContext(LinkPlace)
   const images = useContext(Images)
   // Links a handler claims keep their scheme (thread:, wikilink:); [[wikilinks]] are links where one claims them.
-  const claimed = (url: string) => Boolean(registry && linkHandler(registry, url, 'link', where))
-  const urlTransform = (url: string, key: string) => imageUrl(url, key) || (key === 'href' && claimed(url)) ? url : defaultUrlTransform(url)
-  const set = useMemo(() => ({ compact, streaming }), [compact, streaming])
+  const urlTransform = useCallback(
+    (url: string, key: string) => imageUrl(url, key) || (key === 'href' && Boolean(registry && linkHandler(registry, url, 'link', where))) ? url : defaultUrlTransform(url),
+    [registry, registryVersion, where],
+  )
+  const rehypePlugins = useMemo(
+    () => html ? htmlPlugins(registry ? linkSchemes(registry, where) : []) : undefined,
+    [html, registry, registryVersion, where],
+  )
+  const hasWikilinks = useMemo(
+    () => Boolean(registry && linkHandler(registry, `${WIKILINK}x`, 'link', where)),
+    [registry, registryVersion, where],
+  )
+  const source = useMemo(() => hasWikilinks ? wikilinks(text) : text, [hasWikilinks, text])
+  const blocks = useMemo(() => streaming ? splitMarkdownBlocks(source) : undefined, [streaming, source])
   const rendered = (
     <div className={`md superego-selectable${compact ? ' md--compact' : ''}${lines ? ' md--clamped' : ''}`} {...(lines ? { style: { WebkitLineClamp: lines } } : {})}>
-      <MarkdownContext.Provider value={set}>
-        <ReactMarkdown remarkPlugins={breaks ? gfmWithBreaks : gfm} {...(html ? { rehypePlugins: htmlPlugins(registry ? linkSchemes(registry, where) : []), remarkRehypeOptions: noPrefix } : {})} components={components} urlTransform={urlTransform}>
-          {claimed(`${WIKILINK}x`) ? wikilinks(text) : text}
-        </ReactMarkdown>
-      </MarkdownContext.Provider>
+      {blocks ? blocks.map((block, i) => (
+        <MarkdownBlock
+          key={i}
+          text={block}
+          breaks={breaks}
+          rehypePlugins={rehypePlugins}
+          urlTransform={urlTransform}
+          compact={compact}
+          streaming={i === blocks.length - 1}
+        />
+      )) : (
+        <MarkdownBlock
+          text={source}
+          breaks={breaks}
+          rehypePlugins={rehypePlugins}
+          urlTransform={urlTransform}
+          compact={compact}
+          streaming={false}
+        />
+      )}
     </div>
   )
   return images ? <GalleryOf images={images}>{rendered}</GalleryOf> : rendered
