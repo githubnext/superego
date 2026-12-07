@@ -20,7 +20,7 @@ import { watched } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import { openSetup } from './Setup.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
-import { NARROW } from './media.ts'
+import { matchesMedia, NARROW } from './media.ts'
 import { reveal } from './reveal.ts'
 import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 
@@ -484,7 +484,7 @@ function focusedColumn(thread: ThreadInfo | undefined): string | undefined {
 /** The selected thread and its panes' ids, for maximizing a column: none without panes, or in a window as narrow as a phone's. */
 function maximizable(c: WindowContext) {
   const thread = c.selection && c.threadOf(c.selection)
-  if (!c.selection || !thread?.panes?.length || matchMedia(NARROW).matches) return undefined
+  if (!c.selection || !thread?.panes?.length || matchesMedia(NARROW)) return undefined
   return { key: `${c.selection.machine}/${c.selection.thread}`, thread, panes: thread.panes.map((p) => p.id) }
 }
 
