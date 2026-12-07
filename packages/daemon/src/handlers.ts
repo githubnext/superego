@@ -183,29 +183,10 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     },
     async 'threads.watch'({ hidden = false }: Methods['threads.watch']['params']) {
       const id = sub()
-      let last = ''
-      // One list at a time, again after it when something changed meanwhile: lists made side by side could finish out of
-      // order, and the older one, told last, would stand until the next change.
-      let listing = false
-      let again = false
-      const push = async () => {
-        if (listing) { again = true; return }
-        listing = true
-        try {
-          do {
-            again = false
-            const value = await threads.list({ hidden: Boolean(hidden) })
-            const json = JSON.stringify(value)
-            if (json !== last && subs.has(id)) { last = json; notify('threads.changed', { sub: id, value }) }
-          } while (again && subs.has(id))
-        } catch (error) {
-          // Told nothing this time: the next change lists again.
-          console.error('Listing threads for a watch', error)
-        } finally { listing = false }
-      }
-      subs.set(id, host.onChanged(push))
-      const value = await threads.list({ hidden: Boolean(hidden) })
-      last = JSON.stringify(value)
+      const { value, stop } = await threads.watchList(Boolean(hidden), (next) => {
+        if (subs.has(id)) notify('threads.changed', { sub: id, value: next })
+      })
+      subs.set(id, stop)
       return { sub: id, value }
     },
     'settings.watch': serveSettings(settings, (params) => notify('settings.changed', params), subs)['settings.watch'],

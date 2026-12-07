@@ -12,7 +12,7 @@ import { attachmentsDir, attachmentsIn, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { ArchiveNote, ArchiveNotes, DaemonApi, MessageBlock, OutgoingMessage, ThreadDraft, ThreadNotice as NoticeInput, ThreadActivity, ThreadStarting, ThreadStop, WakeBudget, Woken } from './extension.ts'
 import { checkoutOf } from './git.ts'
-import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type Host, type Mounted, type ThreadMeta } from './host.ts'
+import { Catalog, clone, context, dropStale, shortPath, stateOf, ThreadDoc, type CatalogEntry, type Host, type Mounted, type ThreadMeta } from './host.ts'
 import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'
 import type { InstalledHost } from './installed.ts'
@@ -143,6 +143,103 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return undefined
   }
 
+  /** Lightweight catalog entry derived from a thread's metadata, kept in `Catalog.index` to avoid mounting archived threads. */
+  const catalogEntryOf = (meta: Pick<ThreadMeta, 'archived' | 'hidden' | 'archivedAt'>): CatalogEntry => ({
+    ...(meta.archived ? { archived: true } : {}),
+    ...(meta.hidden ? { hidden: true } : {}),
+    ...(meta.archivedAt !== undefined ? { archivedAt: meta.archivedAt } : {}),
+  })
+
+  /** Cached `ThreadInfo` for mounted threads, invalidated on any `host.changed()`. */
+  let infoCacheVersion = 0
+  const infoCache = new Map<string, { version: number; value: ThreadInfo }>()
+  host.onChanged(() => { infoCacheVersion++; infoCache.clear() })
+
+  /**
+   * Compact snapshot of the `absorb()`-derived fields that actually appear in `ThreadInfo`, so pure streaming token
+   * deltas (`pi.live.generation`) don't trigger `changed()` and rebuild every `threads.watch` list.
+   */
+  const absorbKeyOf = (m: Mounted) => {
+    const f = m.live?.run ? undefined : m.live?.runFailure
+    return `${m.live?.run ? 1 : 0}|${f?.taskId ?? ''}|${f?.reason ?? ''}|${f?.detail ?? ''}|${m.failed?.taskId ?? ''}:${m.failed?.times ?? ''}|${m.activeAt ?? ''}|${m.model ?? ''}|${m.provider ?? ''}|${m.thinking ?? ''}|${m.cost ?? ''}|${m.news ?? ''}|${m.recap ?? ''}`
+  }
+
+  /**
+   * Unmount a thread (when archived): stop its live `conversation.watch`, drop it from `host.mounted` and clear
+   * per-thread in-memory caches (`readAt`, `infoCache`, `needing`).
+   */
+  async function unmount(id: string) {
+    const m = mounted.get(id)
+    mounted.delete(id)
+    infoCache.delete(id)
+    readAt.delete(id)
+    needing.delete(id)
+    if (m) await m.stop().catch(() => {})
+  }
+
+  /**
+   * Read an archived (unmounted) thread's `ThreadInfo` directly from its durable `ThreadDoc` snapshot without
+   * opening a live `conversation.watch`. Falls back to `mounted` if currently mounted.
+   */
+  async function infoUnmounted(id: ConversationId): Promise<ThreadInfo | undefined> {
+    const key = String(id)
+    const m = mounted.get(key)
+    if (m) return info(key, m)
+    const meta = await harness.snapshot(ThreadDoc, id, context)
+    if (!meta) return undefined
+    const app = meta.profile?.scope === 'app' ? currentRef(meta.profile, profileSources.roots()) : undefined
+    const effective = app && app.dir !== meta.profile!.dir ? { ...meta, profile: app } : meta
+    const without = extensions.withoutFor(key, effective)
+    const root = effective.root ?? effective.cwd
+    return {
+      id: key, title: effective.title || 'New thread', cwd: effective.cwd, createdAt: effective.createdAt,
+      activeAt: Math.max(effective.archivedActiveAt ?? 0, effective.createdAt),
+      ...(effective.model || effective.thinking ? { chosen: { ...(effective.model ? { model: effective.model } : {}), ...(effective.thinking ? { thinking: effective.thinking } : {}) } } : {}),
+      ...(effective.profile ? { profile: effective.profile } : {}),
+      ...extensions.modelFromOf(key, effective),
+      ...(effective.panes?.length ? { panes: effective.panes, ...(effective.pane ? { pane: effective.pane } : {}) } : {}),
+      ...(effective.width !== undefined ? { width: effective.width } : {}), ...(effective.lastWidth !== undefined ? { lastWidth: effective.lastWidth } : {}),
+      project: projectOf(root),
+      ...extensions.factsOf(key, effective, without),
+      ...extensions.quietOf(key, effective, without),
+      ...(effective.archived ? { archived: true, ...(effective.archivedAt ? { archivedAt: effective.archivedAt } : {}) } : {}),
+      ...(effective.hidden ? { hidden: true, ...(effective.owner ? { owner: effective.owner } : {}) } : {}),
+      ...(effective.parent ? { parent: effective.parent } : {}),
+      ...(effective.parentAt ? { parentAt: effective.parentAt } : {}),
+      ...(effective.lean ? { lean: true as const } : {}),
+      ...(effective.continues ? { continues: effective.continues } : {}), ...(effective.continuedIn ? { continuedIn: effective.continuedIn } : {}),
+      ...(without.size ? { without: [...without].sort() } : {}),
+      ...extensions.kindInfoOf(key, effective, without),
+      status: effective.archivedStatus ?? { state: 'idle' },
+    }
+  }
+
+  /** Ensure every id in `Catalog` has an entry in `Catalog.index` (backfilling legacy databases once). */
+  async function catalogWithIndex(): Promise<{ ids: number[]; index: Record<string, CatalogEntry> }> {
+    const catalog = await harness.snapshot(Catalog, context)
+    const ids = catalog?.ids ?? []
+    const existing = catalog?.index ?? {}
+    const missing = ids.filter((id) => !Object.hasOwn(existing, String(id)))
+    if (!missing.length) return { ids, index: existing }
+    const backfilled: Record<string, CatalogEntry> = {}
+    for (const id of missing) {
+      const key = String(id)
+      const m = mounted.get(key)
+      const meta = m?.meta ?? await harness.snapshot(ThreadDoc, id as ConversationId, context)
+      backfilled[key] = meta ? catalogEntryOf(meta) : {}
+    }
+    const merged = await harness.commit(async (tx) => {
+      const doc = await tx.doc(Catalog)
+      const next: Record<string, CatalogEntry> = { ...clone(doc.index ?? {}) }
+      for (const [key, entry] of Object.entries(backfilled)) {
+        if (!Object.hasOwn(next, key)) next[key] = entry
+      }
+      doc.index = next
+      return next
+    }, context)
+    return { ids, index: merged }
+  }
+
   /** Threads being mounted: two asking at once get the one, watched once (else each run is told twice). */
   const mounting = new Map<string, Promise<Mounted>>()
   async function mount(id: ConversationId): Promise<Mounted> {
@@ -184,7 +281,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         return clone(meta)
       }, context)
     }
-    const absorb = (view: ConversationView) => {
+    let lastAbsorbKey = ''
+    const absorb = (view: ConversationView, notify = true) => {
       const wasRunning = Boolean(entry.live?.run)
       entry.live = view.docs['pi.live'] as LiveState | undefined
       entry.calls = callsRunning(entry.live, entry.calls)
@@ -202,11 +300,17 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (entry.live?.run && !wasRunning) entry.ranWith = entry.provider === undefined ? undefined : agent.credentialOf(entry.provider)
       entry.cost = costOf(view.docs['pi.usage'] as Parameters<typeof costOf>[0])
       heedFailure(key, entry)
-      changed()
+      const nextKey = absorbKeyOf(entry)
+      if (nextKey !== lastAbsorbKey) {
+        lastAbsorbKey = nextKey
+        infoCache.delete(key)
+        if (notify) changed()
+      }
     }
-    absorb(watch.value)
+    absorb(watch.value, false)
     // Done when it's mounted (it answered while the daemon was down, or before): what it did, too.
     if (!entry.meta.archived && !entry.live?.run) await heedNews(key, entry)
+    lastAbsorbKey = absorbKeyOf(entry)
     watch.start(async (call) => {
       if (call.kind !== 'value') return
       const wasRunning = Boolean(entry.live?.run)
@@ -222,6 +326,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       archiveIfDone(key, entry)
     })
     mounted.set(key, entry)
+    changed()
     archiveIfDone(key, entry)
     // Its root's project file looked at, once a run: a repository that holds one is a project.
     const root = rootOf(entry)
@@ -229,31 +334,40 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return entry
   }
 
-  /** What clients see of a thread; `without` worked out once for its facts and what it goes without. */
-  const info = (id: string, m: Mounted, without = extensions.withoutFor(id, m.meta)): ThreadInfo => ({
-    id, title: m.meta.title || 'New thread', cwd: m.meta.cwd, createdAt: m.meta.createdAt,
-    activeAt: Math.max(m.activeAt ?? 0, m.meta.createdAt),
-    ...(m.model ? { model: m.model, ...(m.provider ? { provider: m.provider } : {}), ...(m.thinking ? { thinking: m.thinking } : {}) } : {}), ...(m.cost ? { cost: m.cost } : {}),
-    ...(m.meta.model || m.meta.thinking ? { chosen: { ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}) } } : {}),
-    ...(m.meta.profile ? { profile: m.meta.profile } : {}),
-    ...extensions.modelFromOf(id, m.meta),
-    ...(m.meta.panes?.length ? { panes: m.meta.panes, ...(m.meta.pane ? { pane: m.meta.pane } : {}) } : {}),
-    ...(m.meta.width !== undefined ? { width: m.meta.width } : {}), ...(m.meta.lastWidth !== undefined ? { lastWidth: m.meta.lastWidth } : {}),
-    project: projectOf(rootOf(m)),
-    ...extensions.factsOf(id, m.meta, without),
-    ...extensions.quietOf(id, m.meta, without),
-    ...(m.meta.archived ? { archived: true, ...(m.meta.archivedAt ? { archivedAt: m.meta.archivedAt } : {}) } : {}),
-    ...(m.meta.hidden ? { hidden: true, ...(m.meta.owner ? { owner: m.meta.owner } : {}) } : {}),
-    ...(m.meta.parent ? { parent: m.meta.parent } : {}),
-    ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
-    ...failureOf(m),
-    ...(m.meta.lean ? { lean: true as const } : {}),
-    ...(m.meta.continues ? { continues: m.meta.continues } : {}), ...(m.meta.continuedIn ? { continuedIn: m.meta.continuedIn } : {}),
-    ...(without.size ? { without: [...without].sort() } : {}),
-    // A thread of another kind of agent: what it runs on, as its kind says.
-    ...extensions.kindInfoOf(id, m.meta, without),
-    status: deriveStatus({ live: m.live, lastEntryId: m.live?.run ? undefined : m.news, seen: m.meta.seen, ...extensions.blockedOf(id, without, m.meta), ...signInOf(id, m), ...(m.recap ? { recap: m.recap } : {}) }),
-  })
+  /** What clients see of a thread; cached per mounted thread until `host.changed()` or its own state changes. */
+  const info = (id: string, m: Mounted, without?: Set<string>): ThreadInfo => {
+    if (!without) {
+      const cached = infoCache.get(id)
+      if (cached && cached.version === infoCacheVersion) return cached.value
+    }
+    const off = without ?? extensions.withoutFor(id, m.meta)
+    const built: ThreadInfo = {
+      id, title: m.meta.title || 'New thread', cwd: m.meta.cwd, createdAt: m.meta.createdAt,
+      activeAt: Math.max(m.activeAt ?? 0, m.meta.createdAt),
+      ...(m.model ? { model: m.model, ...(m.provider ? { provider: m.provider } : {}), ...(m.thinking ? { thinking: m.thinking } : {}) } : {}), ...(m.cost ? { cost: m.cost } : {}),
+      ...(m.meta.model || m.meta.thinking ? { chosen: { ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}) } } : {}),
+      ...(m.meta.profile ? { profile: m.meta.profile } : {}),
+      ...extensions.modelFromOf(id, m.meta),
+      ...(m.meta.panes?.length ? { panes: m.meta.panes, ...(m.meta.pane ? { pane: m.meta.pane } : {}) } : {}),
+      ...(m.meta.width !== undefined ? { width: m.meta.width } : {}), ...(m.meta.lastWidth !== undefined ? { lastWidth: m.meta.lastWidth } : {}),
+      project: projectOf(rootOf(m)),
+      ...extensions.factsOf(id, m.meta, off),
+      ...extensions.quietOf(id, m.meta, off),
+      ...(m.meta.archived ? { archived: true, ...(m.meta.archivedAt ? { archivedAt: m.meta.archivedAt } : {}) } : {}),
+      ...(m.meta.hidden ? { hidden: true, ...(m.meta.owner ? { owner: m.meta.owner } : {}) } : {}),
+      ...(m.meta.parent ? { parent: m.meta.parent } : {}),
+      ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
+      ...failureOf(m),
+      ...(m.meta.lean ? { lean: true as const } : {}),
+      ...(m.meta.continues ? { continues: m.meta.continues } : {}), ...(m.meta.continuedIn ? { continuedIn: m.meta.continuedIn } : {}),
+      ...(off.size ? { without: [...off].sort() } : {}),
+      // A thread of another kind of agent: what it runs on, as its kind says.
+      ...extensions.kindInfoOf(id, m.meta, off),
+      status: deriveStatus({ live: m.live, lastEntryId: m.live?.run ? undefined : m.news, seen: m.meta.seen, ...extensions.blockedOf(id, off, m.meta), ...signInOf(id, m), ...(m.recap ? { recap: m.recap } : {}) }),
+    }
+    if (!without) infoCache.set(id, { version: infoCacheVersion, value: built })
+    return built
+  }
   /** How a thread's last run failed, while it stands so (`ThreadInfo.failure`). */
   const failureOf = (m: Mounted): { failure?: ThreadFailure } => {
     const failure = m.live?.run ? undefined : m.live?.runFailure
@@ -388,11 +502,11 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const picked = (typeof named === 'string' && Boolean(named)) || project.conversationProfile === DEFAULT_CONVERSATION_PROFILE
     if (when === 'start' ? !asked : !picked) return
     const live = async (named: string) => {
-      const other = await get(named).catch((error: unknown) => {
+      const meta = await metaOf(named).catch((error: unknown) => {
         if (error instanceof RpcError && error.kind === 'not_found') return undefined
         throw error
       })
-      return Boolean(other && !other.meta.archived)
+      return Boolean(meta && !meta.archived)
     }
     try {
       await host.projects.claimConversation(project.id, id, live)
@@ -405,30 +519,54 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
 
   /** The threads, newest first: the ones in use, or (`archived`) the ones put away; (`hidden`) those in no list instead. */
   async function list({ archived = false, hidden = false } = {}): Promise<ThreadInfo[]> {
-    const catalog = await harness.snapshot(Catalog, context)
+    const { ids, index } = await catalogWithIndex()
     const items: ThreadInfo[] = []
-    for (const id of [...(catalog?.ids ?? [])].reverse()) {
-      const m = await mount(id as ConversationId)
-      if (Boolean(m.meta.archived) === archived && Boolean(m.meta.hidden) === hidden) items.push(info(String(id), m))
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i]!
+      const key = String(id)
+      const entry = index[key]
+      if (Boolean(entry?.archived) !== archived || Boolean(entry?.hidden) !== hidden) continue
+      if (archived) {
+        const built = await infoUnmounted(id as ConversationId)
+        if (built) items.push(built)
+      } else {
+        const m = await mount(id as ConversationId)
+        if (Boolean(m.meta.archived) === archived && Boolean(m.meta.hidden) === hidden) items.push(info(key, m))
+      }
     }
     return items
   }
 
   /**
    * The archived threads (not hidden), the most recently put away first, else the last active: the first `limit` (all,
-   * without), and how many there are. Only those are described: the rest are only counted.
+   * without), and how many there are. Only those are described: the rest are only counted, and none are mounted.
    */
   async function archived({ limit }: { limit?: number } = {}): Promise<{ threads: ThreadInfo[]; total: number }> {
-    const catalog = await harness.snapshot(Catalog, context)
-    const away: [string, Mounted][] = []
+    const { ids, index } = await catalogWithIndex()
+    const away: { id: ConversationId; key: string; archivedAt?: number }[] = []
     // The newest first, so those put away at once keep that order.
-    for (const id of [...(catalog?.ids ?? [])].reverse()) {
-      const m = await mount(id as ConversationId)
-      if (m.meta.archived && !m.meta.hidden) away.push([String(id), m])
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i]!
+      const key = String(id)
+      const entry = index[key]
+      if (entry?.archived && !entry.hidden) away.push({ id: id as ConversationId, key, ...(entry.archivedAt !== undefined ? { archivedAt: entry.archivedAt } : {}) })
     }
-    const when = (m: Mounted) => m.meta.archivedAt ?? Math.max(m.activeAt ?? 0, m.meta.createdAt)
-    away.sort(([, a], [, b]) => when(b) - when(a))
-    return { threads: away.slice(0, limit ?? away.length).map(([id, m]) => info(id, m)), total: away.length }
+    // Threads archived before `archivedAt` was kept need their `createdAt` to sort accurately; most have `archivedAt`.
+    const when = new Map<string, number>()
+    for (const item of away) {
+      if (item.archivedAt !== undefined) { when.set(item.key, item.archivedAt); continue }
+      const m = mounted.get(item.key)
+      if (m) when.set(item.key, Math.max(m.activeAt ?? 0, m.meta.createdAt))
+      else when.set(item.key, (await harness.snapshot(ThreadDoc, item.id, context))?.createdAt ?? 0)
+    }
+    away.sort((a, b) => (when.get(b.key) ?? 0) - (when.get(a.key) ?? 0))
+    const picked = away.slice(0, limit ?? away.length)
+    const threads: ThreadInfo[] = []
+    for (const item of picked) {
+      const built = await infoUnmounted(item.id)
+      if (built) threads.push(built)
+    }
+    return { threads, total: away.length }
   }
 
   /** A thread by id, listed or hidden. */
@@ -439,13 +577,45 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return mount(conversationId)
   }
 
+  /** Read a thread's `ThreadInfo`: from `mounted` if live, else from its durable `ThreadDoc` without mounting a watch. */
+  async function infoOf(id: string): Promise<ThreadInfo> {
+    const existing = mounted.get(id)
+    if (existing) return info(id, existing)
+    const conversationId = Number(id) as ConversationId
+    const { ids, index } = await catalogWithIndex()
+    if (!ids.includes(conversationId)) throw new RpcError('not_found', `No thread ${id}`)
+    if (index[id]?.archived) {
+      const built = await infoUnmounted(conversationId)
+      if (built) return built
+    }
+    return info(id, await mount(conversationId))
+  }
+
+  /** Read a thread's metadata without mounting a live watch (for extensions' `state.get` / storage scans on archived threads). */
+  async function metaOf(id: string): Promise<ThreadMeta> {
+    const existing = mounted.get(id)
+    if (existing) return existing.meta
+    const conversationId = Number(id) as ConversationId
+    const catalog = await harness.snapshot(Catalog, context)
+    if (!catalog?.ids.includes(conversationId)) throw new RpcError('not_found', `No thread ${id}`)
+    return (await harness.snapshot(ThreadDoc, conversationId, context)) ?? { title: '', cwd: defaultCwd, createdAt: 0 }
+  }
+
   async function updateMeta(id: string, edit: (meta: ThreadMeta) => void) {
-    const m = await get(id)
+    const existing = mounted.get(id)
+    const m = existing ?? await get(id)
+    const before = catalogEntryOf(m.meta)
     m.meta = await m.conversation.commit(async (tx) => {
       const meta = await tx.doc(ThreadDoc, m.conversation.id)
       edit(meta)
+      const after = catalogEntryOf(meta)
+      if (before.archived !== after.archived || before.hidden !== after.hidden || before.archivedAt !== after.archivedAt) {
+        const cat = await tx.doc(Catalog)
+        cat.index = { ...clone(cat.index ?? {}), [id]: after }
+      }
       return clone(meta)
     }, context)
+    infoCache.delete(id)
     changed()
   }
 
@@ -1100,7 +1270,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         }
         Object.assign(doc, meta)
         if (note) doc.seen = { entryId: Number((await tx.appendEntry(created, { kind: NOTE_ENTRY, data: { text: note } })).id) }
-        ;(await tx.doc(Catalog)).ids.push(created)
+        const cat = await tx.doc(Catalog)
+        cat.ids.push(created)
+        cat.index = { ...clone(cat.index ?? {}), [String(created)]: catalogEntryOf(meta) }
       },
     }
     const made = fork ? await fork.conversation.fork(fork.at, options, context) : await harness.createConversation(options, context)
@@ -1135,17 +1307,30 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   }
   /**
    * Put a thread away, unless an extension's `archiving` refuses; then its `archived` hooks clean up (a worktree, say).
-   * Says what the extensions did, each in a line of its own (`notes`).
+   * Says what the extensions did, each in a line of its own (`notes`). Once archived, the thread is unmounted so its
+   * live watch and conversation state aren't retained in memory.
    */
   async function archive(id: string): Promise<{ notes: ArchiveNotes }> {
     const notes: ArchiveNotes = {}
-    // Already away: nothing for the hooks to see.
-    if (!(await get(id)).meta.archived) {
+    // Already away: nothing for the hooks to see (avoid mounting an already-archived thread).
+    if (!(await metaOf(id)).archived) {
       await withProfile(id)
       await ask('archiving', id, notes)
       // Cleaned up before clients see it archived: never shown put away with its worktree still there.
       await tell('archived', id, { archived: true }, notes)
-      await updateMeta(id, (m) => { m.archived = true; m.archivedAt = Date.now(); delete m.archiveWhenDone })
+      const snap = info(id, await get(id))
+      const finalStatus = snap.status.state === 'error' || snap.status.state === 'done'
+        ? { state: snap.status.state, ...(snap.status.msg ? { msg: snap.status.msg } : {}) }
+        : undefined
+      await updateMeta(id, (m) => {
+        m.archived = true
+        m.archivedAt = Date.now()
+        m.archivedActiveAt = snap.activeAt
+        if (finalStatus) m.archivedStatus = finalStatus
+        else delete m.archivedStatus
+        delete m.archiveWhenDone
+      })
+      await unmount(id)
     }
     return { notes }
   }
@@ -1155,7 +1340,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     await withProfile(id)
     const asked = await ask('unarchiving', id)
     try {
-      await updateMeta(id, (m) => { delete m.archived; delete m.archivedAt; delete m.archiveWhenDone })
+      await updateMeta(id, (m) => { delete m.archived; delete m.archivedAt; delete m.archivedActiveAt; delete m.archivedStatus; delete m.archiveWhenDone })
     } catch (error) {
       await abandonUnarchive(id, asked)
       throw error
@@ -1426,7 +1611,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   function apiFor(owner: string, title = owner): DaemonApi['threads'] {
     return {
       list: (options) => list(options),
-      get: async (id) => info(id, await get(id)),
+      get: (id) => infoOf(id),
       conversation: async (id) => (await get(id)).conversation,
       of: (conversationId) => threadOf(conversationId),
       attachments: (id) => attachmentsDir(options.dataDir, id),
@@ -1465,9 +1650,65 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
   }
 
+  /**
+   * Shared `threads.watch` broadcaster: one `list()` + one `JSON.stringify()` per filter (`hidden: false | true`),
+   * fanned out to every subscribed watcher instead of recomputing and stringifying per subscriber.
+   */
+  type ListWatch = {
+    listeners: Set<(value: ThreadInfo[]) => void>
+    lastJson: string
+    lastValue: ThreadInfo[] | undefined
+    listing: boolean
+    again: boolean
+    off?: () => void
+  }
+  const listWatches: Record<'visible' | 'hidden', ListWatch> = {
+    visible: { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false },
+    hidden: { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false },
+  }
+  async function watchList(hidden: boolean, listener: (value: ThreadInfo[]) => void): Promise<{ value: ThreadInfo[]; stop: () => void }> {
+    const bucket = hidden ? listWatches.hidden : listWatches.visible
+    const push = async () => {
+      if (bucket.listing) { bucket.again = true; return }
+      bucket.listing = true
+      try {
+        do {
+          bucket.again = false
+          if (!bucket.listeners.size) break
+          const value = await list({ hidden })
+          const json = JSON.stringify(value)
+          if (json !== bucket.lastJson) {
+            bucket.lastJson = json
+            bucket.lastValue = value
+            for (const notify of [...bucket.listeners]) {
+              if (bucket.listeners.has(notify)) notify(value)
+            }
+          }
+        } while (bucket.again && bucket.listeners.size)
+      } catch (error) {
+        console.error('Listing threads for a watch', error)
+      } finally { bucket.listing = false }
+    }
+    if (!bucket.off) bucket.off = host.onChanged(push)
+    const value = await list({ hidden })
+    bucket.lastJson = JSON.stringify(value)
+    bucket.lastValue = value
+    bucket.listeners.add(listener)
+    const stop = () => {
+      bucket.listeners.delete(listener)
+      if (!bucket.listeners.size && bucket.off) {
+        bucket.off()
+        bucket.off = undefined
+        bucket.lastJson = ''
+        bucket.lastValue = undefined
+      }
+    }
+    return { value, stop }
+  }
+
   return {
-    list, archived, get, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
-    watchTranscript, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
+    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, tellPaneClosed, submit, compact, retry, handoff, fork, complete, stop, withdraw, startThread, archive, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }
 

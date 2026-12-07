@@ -282,7 +282,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     async threads() {
       const all = (await Promise.all([false, true].flatMap((archived) => [false, true].map((hidden) => threads.list({ archived, hidden }))))).flat()
       return Promise.all(all.map(async (t) => {
-        const worktree = worktreeOf(stateOf((await threads.get(t.id)).meta, WORKTREES))
+        const worktree = worktreeOf(stateOf(await threads.metaOf(t.id), WORKTREES))
         return { id: t.id, archived: Boolean(t.archived), ...(t.archivedAt ? { archivedAt: t.archivedAt } : {}), ...(worktree ? { worktree } : {}) }
       }))
     },

@@ -232,11 +232,33 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   /** Whether what an extension registered is for a thread: one it doesn't go without, and of its profile if a profile's. */
   const appliesTo = (entry: Owned<unknown>, without: Set<string>, meta?: ThreadMeta) =>
     !without.has(entry.owner) && (!entry.profiles || Boolean(meta?.profile && entry.profiles.has(meta.profile.dir)))
+  /** Cached set of optional extensions switched off in machine settings, invalidated on settings or record changes. */
+  let machineOffCache: Set<string> | undefined
+  const invalidateMachineOff = () => { machineOffCache = undefined }
+  function machineSwitchedOff(): ReadonlySet<string> {
+    if (machineOffCache) return machineOffCache
+    const off = new Set<string>()
+    for (const r of records.values()) {
+      if (r.ready && r.source !== 'profile' && !r.about.required && settings.get(`extensions.${r.about.name}`) === false) off.add(r.about.name)
+    }
+    return machineOffCache = off
+  }
   /** The optional extensions turned off on this machine, left out by a profile, or by the thread as it started (`meta.without`). */
   function switchedOff(profile?: LoadedProfile, meta?: Pick<ThreadMeta, 'without'>): Set<string> {
-    const without = new Set<string>()
-    for (const { name, required } of switchable()) {
-      if (!required && (settings.get(`extensions.${name}`) === false || profile?.spec.without?.includes(name) || meta?.without?.includes(name))) without.add(name)
+    const without = new Set(machineSwitchedOff())
+    const profileWithout = profile?.spec.without
+    if (profileWithout?.length) {
+      for (const name of profileWithout) {
+        const r = records.get(name)
+        if (r && r.ready && r.source !== 'profile' && !r.about.required) without.add(name)
+      }
+    }
+    const metaWithout = meta?.without
+    if (metaWithout?.length) {
+      for (const name of metaWithout) {
+        const r = records.get(name)
+        if (r && r.ready && r.source !== 'profile' && !r.about.required) without.add(name)
+      }
     }
     return without
   }
@@ -808,7 +830,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const declaredProjectSettings = new Map<string, () => void>()
     /** Its watches of threads on other machines open now: each ended at teardown, or once its own end is called. */
     const threadWatches = new Set<() => void>()
-    undo(() => { records.delete(extension.name); announce() }, 'its name')
+    undo(() => { records.delete(extension.name); invalidateMachineOff(); announce() }, 'its name')
     // One step at teardown for each (not one per declaration or watch: a setting declared again and again as its choices
     // change, or watches started and ended as lanes come and go, would pile them up for the extension's life).
     undo(() => {
@@ -1123,7 +1145,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       thread(hooks) { own(threadHooks, hooks as ThreadHooks, 'thread hooks'); note('thread hooks', Object.keys(hooks).join(', ')) },
       state<T extends Json>(options: { publish?: { key: string; empty: T } } = {}) {
         const name = extension.name
-        const get = async (id: string) => stateOf((await threads.get(id)).meta, name) as T | undefined
+        const get = async (id: string) => stateOf(await threads.metaOf(id), name) as T | undefined
         // Published: each thread's, as a scope of a live value, read in when it's first watched.
         let published: { changed(scope: string, value: Json | undefined): void } | undefined
         if (options.publish !== undefined) {
@@ -1273,6 +1295,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     // Offered once it's set up: a client that sees it in `hello.extensions` finds its methods there, and one that fails never shows.
     failures.delete(from.file ?? extension.name)
     record.ready = true
+    invalidateMachineOff()
     announce()
     return () => teardown()
   }
@@ -1427,6 +1450,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   // Turning one off changes what threads go without, and what this machine offers: clients are told both.
   let switches = ''
   const unlisten = settings.onChange(() => {
+    invalidateMachineOff()
     // A failed one turned on again is tried again: what stopped it may be fixed. Failing again, it's said on its row.
     for (const [name, failed] of failedBuiltins) {
       const on = isOn(name)
@@ -1477,6 +1501,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       news = true
     }
     if (!news) return
+    invalidateMachineOff()
     registerSwitches()
     changed()
   }

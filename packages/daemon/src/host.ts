@@ -29,8 +29,10 @@ export type DaemonContext = {
   by?: string
 }
 
+/** Lightweight index entry kept in `Catalog` so archived/hidden threads don't need mounting to be filtered out. */
+export type CatalogEntry = { archived?: boolean; hidden?: boolean; archivedAt?: number }
 /** Which conversations are threads, oldest first; child conversations (subagents) aren't. */
-export const Catalog = defineDoc<{ ids: number[] }>({
+export const Catalog = defineDoc<{ ids: number[]; index?: Record<string, CatalogEntry> }>({
   kind: 'superego.catalog', version: 1, scope: 'session', initial: () => ({ ids: [] }), checkpointWhen: () => true,
 })
 
@@ -51,6 +53,10 @@ export type ThreadMeta = {
   archived?: boolean
   /** When it was archived (unset for one archived before this was kept). */
   archivedAt?: number
+  /** Snapshot of `activeAt` captured when archived, so unmounted archived threads retain their last activity timestamp. */
+  archivedActiveAt?: number
+  /** Snapshot of final status captured when archived (`error` / `done`), so unmounted archived threads report how they ended. */
+  archivedStatus?: { state: 'error' | 'done'; msg?: string }
   /** To be archived once its run ends: asked by the thread itself (thread_archive), mid-turn. */
   archiveWhenDone?: boolean
   /** The panes open beside it, and the one in front. */
