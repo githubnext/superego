@@ -76,7 +76,8 @@ The AppImage updates itself with electron-updater's `AppImageUpdater`
   Updates… (Help, on Linux) say to move it somewhere it can write to, rather than download an update it can't install.
 - **Installing:** Restart stops the daemon, replaces the file, quits, and starts the AppImage again, with the arguments
   this one had, once the app has exited (a shell waits for it: Electron's `app.relaunch` helper runs from the app's
-  mount, gone by then). Quitting with an update downloaded replaces the file too, without starting it. Replacing is
+  mount, gone by then; the shell closes what it inherited first, or the old runtime's keepalive pipe would keep the old
+  mount and the replaced file for as long as the new app runs). Quitting with an update downloaded replaces the file too, without starting it. Replacing is
   atomic (`replaceAppImage`): the update is copied beside the AppImage as `<file>.new`, made executable, checked
   (`verifyUpdate`, where a signature check would go: today only electron-updater's sha512 against the feed), then
   renamed over it. A failure leaves the old file and says why in plain words (the folder isn't writable, the disk is

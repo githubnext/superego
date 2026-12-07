@@ -119,11 +119,23 @@ function installFailure(error: unknown, file: string): string {
 /**
  * Start `file` (the AppImage) with `args` once the process `pid` (this app) has exited, so it isn't taken for a second
  * launch. Electron's `app.relaunch` can't: its helper runs from the app's mount, unmounted as the app exits. A shell
- * waits instead, every value passed as an argument of its own, never in the script.
+ * waits instead, every value passed as an argument of its own, never in the script. It first closes what it inherited
+ * beyond stdio: among it the old AppImage runtime's keepalive pipe, which would keep the old mount, and the replaced
+ * file under it, for as long as the new app runs. Bash, which the AppImage's own AppRun needs anyway: sh (dash) can't
+ * close a descriptor past 9.
  */
 export function startWhenGone(file: string, args: readonly string[] = process.argv.slice(1), pid: number = process.pid) {
-  spawn('/bin/sh', ['-c', 'pid=$1 file=$2; shift 2; while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done; exec "$file" "$@"', 'sh', String(pid), file, ...args], { detached: true, stdio: 'ignore' }).unref()
+  const script = [
+    CLOSE_INHERITED,
+    'pid=$1 file=$2; shift 2',
+    'while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done',
+    'exec "$file" "$@"',
+  ].join('\n')
+  spawn('/bin/bash', ['-c', script, 'bash', String(pid), file, ...args], { detached: true, stdio: 'ignore' }).unref()
 }
+
+/** Bash: close every descriptor this shell has past stdio. */
+export const CLOSE_INHERITED = 'for fd in /proc/$$/fd/*; do fd=${fd##*/}; case $fd in *[!0-9]*|0|1|2) ;; *) eval "exec $fd>&-" ;; esac; done 2>/dev/null'
 
 /** `run`, with APPIMAGE set to `file` while it runs synchronously (an async one: until its first await). */
 export function withAppImage<T>(file: string, run: () => T): T {

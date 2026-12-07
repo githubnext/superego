@@ -1,6 +1,6 @@
 // Updating the app on Linux, as an AppImage: electron-updater's AppImage updater, told where the AppImage is without it
 // being in the environment, replacing the file in place, and its events and calls as `Updates` takes them.
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { closeSync, existsSync, chmodSync, openSync, readSync, statSync } from 'node:fs'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
-import { AppImageFileUpdater, appImageIO, cantReplace, listen, replaceAppImage, startWhenGone, withAppImage } from '../src/main/appimage-updates.ts'
+import { AppImageFileUpdater, appImageIO, cantReplace, CLOSE_INHERITED, listen, replaceAppImage, startWhenGone, withAppImage } from '../src/main/appimage-updates.ts'
 import { Updates } from '../src/main/updates.ts'
 
 let root: string
@@ -146,6 +146,14 @@ describe('startWhenGone', () => {
     await vi.waitFor(() => expect(readFileSync(said, 'utf8')).toBe(args.map((arg) => `${arg}\n`).join('')), { timeout: 3000 })
     expect(readdirSync(root).filter((name) => name.includes('pwned') && !name.includes('apps'))).toEqual([])
     expect(existsSync(join(process.cwd(), 'pwned'))).toBe(false)
+  })
+
+  it('leaves behind what the app inherited, like the old AppImage runtime\'s keepalive pipe', () => {
+    // A shell holding descriptors it didn't open, as Electron passes on the runtime's (3, and past 9), closing them.
+    const fds = execFileSync('/bin/bash', ['-c', 'exec 3</dev/null 12</dev/null; exec /bin/bash -c "$0"', `${CLOSE_INHERITED}; ls /proc/$$/fd`], { encoding: 'utf8' })
+    // stdio, and the one ls reads the folder by.
+    expect(fds.trim().split('\n').map(Number).filter((fd) => fd > 2 && fd !== 3)).toEqual([])
+    expect(execFileSync('/bin/bash', ['-c', 'exec 3</dev/null 12</dev/null; exec /bin/bash -c "$0"', 'ls /proc/$$/fd'], { encoding: 'utf8' }).split('\n')).toContain('12')
   })
 })
 
