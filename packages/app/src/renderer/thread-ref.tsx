@@ -4,6 +4,7 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { threadPaneParams, type ThreadInfo } from '@superego/protocol'
 import { MachineName, StatusGlyph } from '@superego/ui'
+import { keyLabel } from './keys.ts'
 import { useRegistry } from './registry.tsx'
 import { useHidden, useMachines, useSelection, useThreads } from './state.tsx'
 
@@ -56,7 +57,7 @@ export function ThreadRef({ machine, id, children, className = '', open: follow,
     void done.catch((error) => console.error(error))
   }
   return (
-    <a href={`thread:${id}`} className={`thread-ref ${className}`} title={thread ? `${thread.title} (⌘-click: open in pane)` : `Thread ${id}`} onClick={open}>
+    <a href={`thread:${id}`} className={`thread-ref ${className}`} title={thread ? `${thread.title} (${keyLabel('mod+click')}: open in pane)` : `Thread ${id}`} onClick={open}>
       {thread && glyph && <StatusGlyph status={thread.status} quiet={thread.quiet} />}
       <span className="thread-ref__title">{thread?.title ?? children ?? `Thread ${id}`}</span>
     </a>

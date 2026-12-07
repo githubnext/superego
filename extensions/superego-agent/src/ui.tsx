@@ -15,7 +15,7 @@ import { obj, opt, str } from '@earendil-works/pi-schema'
 import { agentName, type ThreadInfo } from '@superego/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { BroomIcon, Button, IconButton, PlugsConnectedIcon, SegmentedControl, Select, SuperegoMark } from '@superego/ui'
-import type { MachineEntry } from '@superego/app/ui'
+import { keyLabel, type MachineEntry } from '@superego/app/ui'
 import './styles.css'
 import { about, ASK, CLEAR, OPEN, outsideBlocks } from './shared.ts'
 import { BriefingButton } from './briefing.tsx'
@@ -191,7 +191,7 @@ function Modes({ machine, thread, asked, mode }: SlotProps['composer.above'] & {
     <div className="superego-agent-modes">
       <SegmentedControl<Mode> label="What the composer does" value={chosen} onChange={(next) => mode.set(next)}
         options={[{ value: 'ask', label: `Ask ${name}` }, { value: 'new', label: 'New thread' }]} />
-      <span className="superego-agent-modes__hint">{chosen === 'ask' ? `${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}⏎ starts a new thread instead` : starting.where ? `in ${starting.where}` : ''}</span>
+      <span className="superego-agent-modes__hint">{chosen === 'ask' ? `${keyLabel('mod+enter')} starts a new thread instead` : starting.where ? `in ${starting.where}` : ''}</span>
       <BriefingButton machine={machine} onFailed={setFailed} />
       {failed && <span className="superego-agent-modes__failed superego-selectable" role="alert">{failed}</span>}
     </div>

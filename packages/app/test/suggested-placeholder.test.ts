@@ -26,13 +26,13 @@ let ui: TestWindow
 beforeEach(async () => { daemon = await testDaemon({ model: 'echo' }) })
 afterEach(async () => { await ui?.unmount(); await daemon.close() })
 
-it('hints ⏎ for a suggestion with a mouse or a keyboard, and not under a finger', async () => {
+it('hints Enter (⏎ on macOS) for a suggestion with a mouse or a keyboard, and not under a finger', async () => {
   const thread = await daemon.thread(undefined, { title: 'suggested' })
   ui = await mountUi({ window: true, extensions: [suggests], machines: [daemon], select: { thread: thread.id } })
   press('mouse')
-  await ui.until(() => placeholder() === 'Run the tests  ⏎', 'the suggestion, with ⏎')
+  await ui.until(() => placeholder() === 'Run the tests  Enter', 'the suggestion, with Enter')
   press('touch')
   await ui.until(() => placeholder() === 'Run the tests', 'the suggestion alone, under a finger')
   press('mouse')
-  await ui.until(() => placeholder() === 'Run the tests  ⏎', 'with ⏎ again')
+  await ui.until(() => placeholder() === 'Run the tests  Enter', 'with Enter again')
 })

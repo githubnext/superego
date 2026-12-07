@@ -11,7 +11,7 @@ import { sentWithIn, shownPanes } from './lookups.ts'
 import { Slot } from './placement.tsx'
 import { Answering } from './asks.tsx'
 import { NoModel } from './Setup.tsx'
-import { choiceDigit } from '../shared/shortcuts.ts'
+import { choiceDigit, keyLabel } from '../shared/shortcuts.ts'
 import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
@@ -143,7 +143,7 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
           <span className="queued-row__text" title={text}>{words}</span>
           <span className="queued-row__when">{when}</span>
           {/* In its place while it's reached (app.css). */}
-          <span className="queued-row__when queued-row__keys" aria-hidden>{[editable && 'e Edit', item.mode === 'followUp' && '⏎ Send now', '⌫ Take back', 'esc'].filter(Boolean).join(' · ')}</span>
+          <span className="queued-row__when queued-row__keys" aria-hidden>{[editable && 'e Edit', item.mode === 'followUp' && `${keyLabel('enter')} Send now`, `${keyLabel('backspace')} Take back`, 'esc'].filter(Boolean).join(' · ')}</span>
           {item.mode === 'followUp' && (
             <IconButton label="Send now" className="queued-row__action queued-row__now" onClick={() => act('thread.steer')}>
               <ArrowElbowRightIcon size={12} aria-hidden />
@@ -156,8 +156,8 @@ function QueuedRow({ machine, thread, item, when, onError, onTaken }: {
       </ContextMenu.Trigger>
       <ContextMenu.Popup className="queued-row__menu">
         {editable && <Menu.Item hint="E" onClick={() => void edit()}>Edit</Menu.Item>}
-        {item.mode === 'followUp' && <Menu.Item hint="⏎" onClick={() => act('thread.steer')}>Send now</Menu.Item>}
-        <Menu.Item hint="⌫" onClick={() => act('thread.withdraw')}>Take back</Menu.Item>
+        {item.mode === 'followUp' && <Menu.Item hint={keyLabel('enter')} onClick={() => act('thread.steer')}>Send now</Menu.Item>}
+        <Menu.Item hint={keyLabel('backspace')} onClick={() => act('thread.withdraw')}>Take back</Menu.Item>
       </ContextMenu.Popup>
     </ContextMenu.Root>
   )
@@ -398,7 +398,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       items={items} onRemoveItem={(id) => setComposerItems(where, composerItems(where).filter((item) => item.id !== id))}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
-      placeholder={archived ? 'Archived: read only' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ⏎`) : 'Reply…'}
+      placeholder={archived ? 'Archived: read only' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
       error={error && (
         error.kind === 'no_model' ? <NoModel machine={machine} back={{ machine: machine.id, thread: thread.id }} />
           // Its profile gone from under it: another picked for it.
@@ -410,7 +410,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         ? <UnarchiveButton machine={machine} thread={thread} className="composer__unarchive" />
         : busy && !claim
           ? sendable && (
-            <Button variant="primary" className="composer__steer" title="Steer (⏎)" disabled={disabled} onClick={() => void send()}>
+            <Button variant="primary" className="composer__steer" title={`Steer (${keyLabel('enter')})`} disabled={disabled} onClick={() => void send()}>
               <ArrowElbowRightIcon size={13} weight="bold" aria-hidden />Steer
             </Button>
           )
@@ -422,7 +422,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         end: <>
           {busy && !claim && sendable && (
             <Button variant="ghost" className="dock__action composer__queue" disabled={disabled} onClick={() => void send('followUp')}>
-              <ListIcon size={13} aria-hidden />Queue<kbd>⌃⏎</kbd>
+              <ListIcon size={13} aria-hidden />Queue<kbd>{keyLabel('ctrl+enter')}</kbd>
             </Button>
           )}
           {busy && (

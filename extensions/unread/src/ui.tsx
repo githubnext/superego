@@ -5,7 +5,7 @@
 // "Needs you". On Home (Superego's page), Needs you: the threads waiting on you (a question, a permission, sign-in) or
 // whose run failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego row's.
 import { useEffect } from 'react'
-import { defineAction, defineUiExtension, HomeRow, HomeSection, Picker, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store } from '@superego/app/ui'
+import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useMachines, useProjects, useSelection, type SlotProps, type Store } from '@superego/app/ui'
 import { unread, waitingIn, type ThreadInfo } from '@superego/protocol'
 import { HandIcon, StatusGlyph, StatusWord } from '@superego/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
@@ -25,7 +25,7 @@ export default defineUiExtension({
     superego.slot('home.section', NeedsYou, { order: 10 })
     superego.appSettings({
       id: 'unread', title: 'Unread', order: 61, tab: 'workspace',
-      settings: [{ key: SCOPE, title: 'Next unread thread (⌘.)', default: 'all', type: 'choice', options: [
+      settings: [{ key: SCOPE, title: `Next unread thread (${keyLabel('mod+.')})`, default: 'all', type: 'choice', options: [
         { value: 'all', label: 'In every project' }, { value: 'project', label: 'In this project' },
       ] }],
     })

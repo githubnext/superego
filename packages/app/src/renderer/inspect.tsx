@@ -10,6 +10,7 @@ import type { Pane } from '@superego/protocol'
 import type { Owner, Registry, Where } from './registry.tsx'
 import { paneKind } from './lookups.ts'
 import { useRegistry } from './registry.tsx'
+import { keyLabel } from './keys.ts'
 import { copyText } from './copy-text.ts'
 import { insertInComposer } from './composer-items.ts'
 
@@ -294,7 +295,7 @@ export function InspectLayer({ where }: { where: { machine: string; thread: stri
           <dl className="inspect-sheet__rows">
             {rowsOf(hovered.info, registry).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
-          <p className="inspect-sheet__hint">{where ? 'Click to paste in chat · ⌥Click to copy' : 'Click to copy'}</p>
+          <p className="inspect-sheet__hint">{where ? `Click to paste in chat · ${keyLabel('alt+click')} to copy` : 'Click to copy'}</p>
         </div>
       )}
       <div className="inspect-pill" role="status">

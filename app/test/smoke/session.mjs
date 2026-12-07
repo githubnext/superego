@@ -239,7 +239,7 @@ export default async function session(t, s) {
   await ringed('Browser')
   await front('Browser')
   // The pane has the keyboard, not the page, and says so; Return passes it in.
-  const hint = `[...document.querySelectorAll('.browser-hint')].some((h) => h.textContent === '↩ to use the page')`
+  const hint = `[...document.querySelectorAll('.browser-hint')].some((h) => h.textContent === '${process.platform === 'darwin' ? '⏎' : 'Enter'} to use the page')`
   await t.until(hint, 'the hint in the pane\'s header')
   await t.settled()
   if (given) t.fail('the page took the keyboard as its pane was focused')

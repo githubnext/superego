@@ -23,7 +23,7 @@
 // ? these keys, esc back to the message box.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
-  ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has,
+  ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, DiffStat, defineUiExtension, factsOf, GitMergeIcon, Glyph, has, keyLabel,
   call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneButton, PaneHeader, PaneItem, PaneMessage, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, Tooltip, useImageSource, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
   type AnsweredFrom, type Ask, type ImageItem, type MachineEntry, type PaneProps, type ThreadInfo, type ToolCallProps, type ToolRow,
@@ -381,7 +381,7 @@ function NodeMark({ mark, busy = false }: { mark: Mark | 'now' | 'more'; busy?: 
 
 const KEYS: [string, string][] = [
   ['j k ↓ ↑', 'Move'],
-  ['⏎', 'Open the thread (⌘⏎ beside, read-only)'],
+  [keyLabel('enter'), `Open the thread (${keyLabel('mod+enter')} beside, read-only)`],
   ['1–9', 'Answer the decision or question under the cursor'],
   ['z', 'Take back an answer before it’s sent'],
   ['r', 'Answer in words (as Other…, the number after the options)'],
@@ -946,7 +946,7 @@ function BoardPane({ machine, thread, later }: PaneProps & { later: Later }) {
     const there = childFor(node)?.remote
     const href = there ? `thread:${childFor(node)!.key}` : `thread:${node.thread}`
     const title = node.thread
-      ? <a href={href} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (⌘-click: beside, read-only)`}
+      ? <a href={href} className={`lead-board__title is-link${node.missing ? ' is-missing' : ''}`} title={`${node.title} (${keyLabel('mod+click')}: beside, read-only)`}
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(node.thread!, e.metaKey || e.ctrlKey) }}>{node.title}</a>
       : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
     return there ? <span className="lead-board__named">{title}<MachineChip there={there} labels={labels} /></span> : title

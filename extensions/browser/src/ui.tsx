@@ -31,7 +31,7 @@
 // page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
 // well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { askText, call, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
+import { askText, call, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneItem, PaneMessage, PaneToolbar, useApp, useAppSetting, useDispatch, usePaneMention, useShortcut, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, WebView, type Driving, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superego/app/ui'
 import type { Pane } from '@superego/protocol'
 import { autoFocusOnOpen, ArrowClockwiseIcon, CursorClickIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, Button, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superego/ui'
 import './styles.css'
@@ -659,7 +659,7 @@ function Ask({ ask, answer }: { ask: PermissionAsk; answer(allow: boolean): void
 }
 
 /** The pane has the keyboard, its page doesn't: Return passes it in. */
-const ReturnHint = () => <span className="browser-hint" data-keep="0">↩ to use the page</span>
+const ReturnHint = () => <span className="browser-hint" data-keep="0">{keyLabel('enter')} to use the page</span>
 
 /** What a page asks for, as the pane says it. */
 const PERMISSIONS: Record<string, string> = {

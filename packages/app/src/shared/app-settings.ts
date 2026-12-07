@@ -4,6 +4,7 @@
 import type { AppConfig, Json } from '@superego/protocol'
 import type { SettingSpec, SettingsRegistry } from '@superego/settings'
 import { NOTIFICATION_SETTINGS } from './notifications.ts'
+import { keyLabel } from './shortcuts.ts'
 import { THEME_SETTINGS, type ImportedThemes, type ThemeStore } from './themes.ts'
 
 /** The machine id the app's own endpoint answers under: its settings, its actions, the desktop's methods. */
@@ -135,7 +136,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
     id: 'hotkeys', title: 'Shortcuts', order: 65, tab: 'hotkeys',
     settings: [{
       key: KEYMAP, title: 'Shortcuts', default: {},
-      description: 'Every action that runs without asking for more. Click a shortcut and press new keys; ⌫ removes it, Esc keeps it.',
+      description: `Every action that runs without asking for more. Click a shortcut and press new keys; ${keyLabel('backspace')} removes it, Esc keeps it.`,
       type: { type: 'keymap' },
     }],
   })
@@ -148,7 +149,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
     settings: [
       {
         key: MENU_BAR, title: 'Show in menu bar', default: true,
-        description: `${app.glyph ?? app.name} in the menu bar while ${app.name} runs, with the threads that need you. Closing the windows (or ⌘Q) leaves it there.`,
+        description: `${app.glyph ?? app.name} in the menu bar while ${app.name} runs, with the threads that need you. Closing the windows (or ${keyLabel('mod+q')}) leaves it there.`,
         type: { type: 'boolean' },
       },
       {

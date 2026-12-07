@@ -13,6 +13,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { THEME } from '../shared/themes.ts'
 import { useSettings, useValue } from './client.ts'
 import { Contained } from './contained.tsx'
+import { keyLabel } from './keys.ts'
 import { useLocalState } from './local-state.ts'
 import { useRegistry } from './registry.tsx'
 import { settingsEntry } from './lookups.ts'
@@ -215,7 +216,7 @@ function HeldSettings({ machine }: { machine: MachineEntry }) {
 
 /** Settings' search: Escape empties it (and, empty, goes on to close Settings). */
 const SearchField = memo(function SearchField({ ref, query, onQuery }: { ref: RefObject<HTMLInputElement | null>; query: string; onQuery(query: string): void }) {
-  const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘F' : 'Ctrl+F'
+  const mod = keyLabel('mod+f')
   return (
     <div className="settings__search">
       <MagnifyingGlassIcon size={13} aria-hidden className="settings__search-icon" />

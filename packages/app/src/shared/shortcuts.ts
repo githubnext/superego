@@ -57,16 +57,34 @@ export function safe(keys: string): boolean {
   return parts.some((p) => p !== 'shift') || key.length > 1 && key !== 'space'
 }
 
-const GLYPH: Record<string, string> = {
-  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '↩', escape: 'Esc', backspace: '⌫', delete: '⌦', tab: '⇥', space: 'Space',
+// macOS's glyphs, as its menus draw them; elsewhere keys are spelled out as GNOME and Windows do (Ctrl+Shift+Enter,
+// Backspace, Esc), the arrows kept as arrows, as GTK's shortcut labels draw them (and shorter than Windows' Left Arrow).
+const MAC_KEYS: Record<string, string> = {
+  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '⏎', escape: 'Esc', backspace: '⌫', delete: '⌦', tab: '⇥', space: 'Space',
 }
-/** How a shortcut looks: `⌘⇧K` on macOS, `Ctrl+Shift+K` elsewhere. */
+const KEYS: Record<string, string> = {
+  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: 'Enter', escape: 'Esc', backspace: 'Backspace', delete: 'Delete',
+  tab: 'Tab', space: 'Space', pageup: 'Page Up', pagedown: 'Page Down',
+}
+const MAC_MODIFIERS: Record<string, string> = { mod: '⌘', ctrl: '⌃', meta: '⌘', alt: '⌥', shift: '⇧' }
+const windows = () => typeof navigator !== 'undefined' && navigator.platform ? navigator.platform.startsWith('Win') : typeof process !== 'undefined' && process.platform === 'win32'
+
+/** A modifier's name (`mod`, `ctrl`, `meta`, `alt`, `shift`): ⌘ ⌃ ⌥ ⇧ on macOS, Ctrl, Alt, Shift and Super (Win) elsewhere. */
+export function modifierLabel(modifier: string): string {
+  const m = normalize(`${modifier}+x`).split('+')[0]!
+  return mac() ? MAC_MODIFIERS[m]! : { mod: 'Ctrl', ctrl: 'Ctrl', meta: windows() ? 'Win' : 'Super', alt: 'Alt', shift: 'Shift' }[m]!
+}
+
+/**
+ * How a shortcut looks: `⌘⇧⏎` on macOS, `Ctrl+Shift+Enter` elsewhere. Any word for the key (`alt+click`) is spelled
+ * capitalized: `⌥Click`, `Alt+Click`.
+ */
 export function keyLabel(keys: string): string {
   const parts = normalize(keys).split('+')
   const key = parts.pop()!
-  const name = GLYPH[key] ?? (key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1))
-  if (mac()) return parts.map((p) => ({ mod: '⌘', ctrl: '⌃', meta: '⌘', alt: '⌥', shift: '⇧' })[p]).join('') + name
-  return [...parts.map((p) => ({ mod: 'Ctrl', ctrl: 'Ctrl', meta: 'Win', alt: 'Alt', shift: 'Shift' })[p]!), name].join('+')
+  const name = (mac() ? MAC_KEYS : KEYS)[key] ?? (key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1))
+  if (mac()) return parts.map(modifierLabel).join('') + name
+  return [...parts.map(modifierLabel), name].join('+')
 }
 
 /**

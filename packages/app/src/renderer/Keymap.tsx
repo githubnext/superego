@@ -4,7 +4,7 @@ import { useState, type KeyboardEvent } from 'react'
 import type { ActionInfo, Json, SettingInfo } from '@superego/protocol'
 import { Button, IconButton } from '@superego/ui'
 import { runsBare } from './actions.tsx'
-import { bindings, conflicts, keyLabel, safe, shortcutOf, useActions, type Keymap as KeymapValue } from './keys.ts'
+import { bindings, conflicts, keyLabel, modifierLabel, safe, shortcutOf, useActions, type Keymap as KeymapValue } from './keys.ts'
 import { useSelectedMachine } from './state.tsx'
 
 export function Keymap({ setting, value, apply }: { setting: SettingInfo; value: Json; apply(value: Json): Promise<unknown> }) {
@@ -68,6 +68,12 @@ export function Keymap({ setting, value, apply }: { setting: SettingInfo; value:
 }
 
 /** A shortcut you click and then press. */
+/** The modifiers that keep a shortcut off plain typing (`safe`), as named here: ⌘, ⌃ or ⌥ on macOS, Ctrl or Alt elsewhere. */
+function guards(): string {
+  const names = [...new Set(['mod', 'ctrl', 'alt'].map(modifierLabel))]
+  return `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
+}
+
 function Recorder({ keys, clash, onChange }: { keys: string | undefined; clash: boolean; onChange(keys: string | null): void }) {
   const [recording, setRecording] = useState(false)
   const [hint, setHint] = useState<string>()
@@ -81,7 +87,7 @@ function Recorder({ keys, clash, onChange }: { keys: string | undefined; clash: 
     if (plain && (event.key === 'Backspace' || event.key === 'Delete')) { stop(); return onChange(null) }
     const pressed = shortcutOf(event.nativeEvent)
     if (!pressed) return
-    if (!safe(pressed)) return setHint('Add ⌘, ⌃ or ⌥, so typing stays typing')
+    if (!safe(pressed)) return setHint(`Add ${guards()}, so typing stays typing`)
     stop()
     onChange(pressed)
   }

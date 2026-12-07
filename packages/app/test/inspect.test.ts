@@ -90,7 +90,7 @@ it('says what a region is when the pointer is over it', async () => {
   expect(sheet.querySelector('.inspect-sheet__id')?.textContent).toBe('notes.view')
   const rows = Object.fromEntries($$('.inspect-sheet__rows > div').map((r) => [r.querySelector('dt')!.textContent, r.querySelector('dd')!.textContent]))
   expect(rows).toMatchObject({ Extension: 'notes', Kind: 'View', Place: 'beside', Fits: 'beside, pane', Context: 'thread' })
-  expect(sheet.textContent).toContain('Click to paste in chat · ⌥Click to copy')
+  expect(sheet.textContent).toContain('Click to paste in chat · Alt+Click to copy')
   expect($('.inspect-box.is-hovered')).toBe(box)
   box.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: null }))
   await ui.until(() => !$('.inspect-sheet'), 'the sheet gone')

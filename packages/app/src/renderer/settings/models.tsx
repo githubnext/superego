@@ -5,6 +5,7 @@ import type { ModelCatalog, SectionInfo } from '@superego/protocol'
 import { DotsSixVerticalIcon, IconButton, XIcon } from '@superego/ui'
 import { useMethod } from '../client.ts'
 import { ModelPicker, withFavourites } from '../model-picker.tsx'
+import { keyLabel } from '../keys.ts'
 import { useRegistry } from '../registry.tsx'
 
 type Favourite = NonNullable<ModelCatalog['favourites']>[number]
@@ -53,7 +54,7 @@ export function ModelFavourites({ target, section }: { target: string; section: 
           onDragOver={(e) => { if (dragging === undefined) return; e.preventDefault(); setOver(i) }}
           onDragEnd={() => { setDragging(undefined); setOver(undefined) }}
           onDrop={(e) => { e.preventDefault(); if (dragging !== undefined) move(dragging, i); setDragging(undefined); setOver(undefined) }}>
-          <button type="button" className="favourite__grip" aria-label={`Move ${favourite.label} (⌥↑ ⌥↓)`}
+          <button type="button" className="favourite__grip" aria-label={`Move ${favourite.label} (${keyLabel('alt+arrowup')} ${keyLabel('alt+arrowdown')})`}
             onKeyDown={(e) => {
               if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
               e.preventDefault()

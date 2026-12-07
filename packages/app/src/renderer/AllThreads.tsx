@@ -296,7 +296,7 @@ export function AllThreads({ archived: archivedAtFirst = false, onClose }: { arc
       </ul>
       <div className="navigator__foot">
         {filters.map(({ kind, label, keys }) => <Fragment key={kind}>{chip(label, keys, only === kind, () => filterTo(kind))}</Fragment>)}
-        <span className="navigator__hint">⏎ open · {keyLabel('mod+enter')} beside</span>
+        <span className="navigator__hint">{keyLabel('enter')} open · {keyLabel('mod+enter')} beside</span>
         {chip('Archived', 'alt+a', withArchived, () => setWithArchived((was) => !was), <ArchiveIcon size={12} aria-hidden />)}
       </div>
     </Dialog>

@@ -227,7 +227,7 @@ it('goes up through the messages waiting their turn, bottom first, then into the
   await working('one later', 'two later')
   await ui.key('up')
   expect(focused()).toBe(queued()[1])
-  expect(queued()[1]!.textContent).toContain('e Edit · ⏎ Send now · ⌫ Take back')
+  expect(queued()[1]!.textContent).toContain('e Edit · Enter Send now · Backspace Take back')
   await ui.key('up')
   expect(focused()).toBe(queued()[0])
   await ui.key('up')

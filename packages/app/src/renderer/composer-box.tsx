@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import type { Attachment } from '@superego/protocol'
 import { ArrowUpIcon, Button, FileIcon, HoverCard, IconButton, PaperclipIcon, PlusIcon, TextArea } from '@superego/ui'
 import type { HeldItem } from './composer-items.ts'
+import { keyLabel } from './keys.ts'
 import { useRegistry, useRegistryVersion } from './registry.tsx'
 import { completionsIn } from './lookups.ts'
 import { readAttachment } from './attachments.ts'
@@ -233,7 +234,7 @@ export function ComposerBox({ where, className, text, setText, files, setFiles, 
  */
 export function SendButton({ label = 'Send', disabled, onClick }: { label?: string; disabled?: boolean; onClick(): void }) {
   return (
-    <IconButton label={label} keys="⏎" side="top" className="composer__send" disabled={disabled} onClick={onClick}>
+    <IconButton label={label} keys={keyLabel('enter')} side="top" className="composer__send" disabled={disabled} onClick={onClick}>
       <ArrowUpIcon size={15} weight="bold" aria-hidden />
     </IconButton>
   )

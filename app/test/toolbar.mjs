@@ -1,5 +1,5 @@
 // The Browser pane's toolbar, a web page's and an HTML file's (run by `test/look.sh <dir> toolbar`): a page with no history yet, one
-// with history to go back, its address bar being typed in, the pane holding the keyboard (its "↩ to use the page"
+// with history to go back, its address bar being typed in, the pane holding the keyboard (its "⏎ to use the page"
 // hint), a page loading (its line under the toolbar, its spinners, Stop), a page at Small and at Large (scaled to fit)
 // with its size menu, an HTML file, and a blank page. Light and dark,
 // each cropped to the pane's top, into $SUPEREGO_SHOWCASE_OUT.

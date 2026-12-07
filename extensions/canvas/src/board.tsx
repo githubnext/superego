@@ -3,6 +3,7 @@
 // takes the selected frames as its inputs, a focused view of one frame, and each item's right-click menu. React only:
 // the Canvas pane and the lab mount it, each giving it the canvas and what to do with each change.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { keyLabel } from '@superego/app/ui'
 import { ContextMenu, Menu, underFinger } from '@superego/ui'
 import { pending, plural, type Canvas, type Card, type Frame, type Mark, type Pos, type Round, type Shape, type Viewport } from './shared.ts'
 import {
@@ -673,7 +674,7 @@ export function Board(props: BoardProps) {
         ...when(onSend, { label: 'Send to thread', run: () => onSend!(ids) }),
         ...when(page && f.url && onOpenUrl, { label: 'Open in Browser', run: () => onOpenUrl!(f.url) }),
         ...when(page && onRecapture, { label: 'Recapture', run: () => onRecapture!(f.id) }),
-        { label: 'Zoom to fit', hint: '⇧2', run: () => {
+        { label: 'Zoom to fit', hint: keyLabel('shift+2'), run: () => {
           const rs = ids.map((id) => a.byKey.get(keyOf.frame(id))?.rect).filter((r): r is Rect => Boolean(r))
           if (rs.length) fitTo(boundsOf(rs), 2)
         } },
@@ -685,7 +686,7 @@ export function Board(props: BoardProps) {
         ...when(f.snapshot && onCopyImage, { label: 'Copy image', run: () => onCopyImage!(f) }),
         ...when(f.snapshot && onSaveImage, { label: 'Save image…', run: () => onSaveImage!(f) }),
       ],
-      when(onRemove, { label: 'Remove', hint: '⌫', run: () => { onRemove!(ids); setSelected(new Set()) } }),
+      when(onRemove, { label: 'Remove', hint: keyLabel('backspace'), run: () => { onRemove!(ids); setSelected(new Set()) } }),
     ].filter((g) => g.length)
   }
   // The item right-clicked (or long-pressed), and the frames its frame actions take.
@@ -903,7 +904,7 @@ export function Board(props: BoardProps) {
 
       <div className="sc__zoom" data-sc-stop>
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>−</button>
-        <button type="button" className="sc__pct" title="Fit (⇧1)" onClick={fit}>{Math.round(view.z * 100)}%</button>
+        <button type="button" className="sc__pct" title={`Fit (${keyLabel('shift+1')})`} onClick={fit}>{Math.round(view.z * 100)}%</button>
         <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>+</button>
       </div>
 
@@ -1380,6 +1381,6 @@ const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
   { id: 'pen', label: 'Pen', key: 'P', icon: svg(<path d="M3 13c2-1 2.5-4 4.5-6s4-2.5 5.5-4M3 13l1-3" />) },
 ]
 
-export const helpText = 'V select · H hand (or hold space) · C pin a note · O circle · P pen · drag the background to select · ⇧1 fit · ⇧2 zoom to selection · Enter or double-click to focus · / prompt · Delete removes · drop or paste images to add them'
+export const helpText = `V select · H hand (or hold space) · C pin a note · O circle · P pen · drag the background to select · ${keyLabel('shift+1')} fit · ${keyLabel('shift+2')} zoom to selection · Enter or double-click to focus · / prompt · Delete removes · drop or paste images to add them`
 
 export type { Arranged }

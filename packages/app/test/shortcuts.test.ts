@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bindings, choiceDigit, choiceKeys, claimed, conflicts, fieldKeys, keyLabel, normalize, safe, shortcutOf, yields } from '../src/shared/shortcuts.ts'
+import { bindings, choiceDigit, choiceKeys, claimed, conflicts, fieldKeys, keyLabel, modifierLabel, normalize, safe, shortcutOf, yields } from '../src/shared/shortcuts.ts'
 import { PICKER_KEYS } from '../src/renderer/picker.tsx'
 import { ALL_THREADS_KEYS as NAVIGATOR_KEYS } from '../src/renderer/AllThreads.tsx'
 
@@ -42,7 +42,28 @@ describe.each([['MacIntel', true], ['Win32', false]])('shortcuts on %s', (platfo
     stub()
     expect(keyLabel('mod+shift+k')).toBe(mac ? '⌘⇧K' : 'Ctrl+Shift+K')
     expect(keyLabel('alt+arrowdown')).toBe(mac ? '⌥↓' : 'Alt+↓')
+    expect(keyLabel('mod+shift+enter')).toBe(mac ? '⌘⇧⏎' : 'Ctrl+Shift+Enter')
+    expect(keyLabel('ctrl+enter')).toBe(mac ? '⌃⏎' : 'Ctrl+Enter')
+    expect(keyLabel('enter')).toBe(mac ? '⏎' : 'Enter')
+    expect(keyLabel('backspace')).toBe(mac ? '⌫' : 'Backspace')
+    expect(keyLabel('delete')).toBe(mac ? '⌦' : 'Delete')
+    expect(keyLabel('ctrl+shift+tab')).toBe(mac ? '⌃⇧⇥' : 'Ctrl+Shift+Tab')
+    expect(keyLabel('escape')).toBe('Esc')
+    expect(keyLabel('mod+alt+arrowleft')).toBe(mac ? '⌘⌥←' : 'Ctrl+Alt+←')
+    expect(keyLabel('alt+click')).toBe(mac ? '⌥Click' : 'Alt+Click')
+    expect(keyLabel('f5')).toBe('F5')
   })
+
+  it('names the modifiers the platform’s way', () => {
+    stub()
+    expect(['mod', 'ctrl', 'alt', 'shift'].map(modifierLabel)).toEqual(mac ? ['⌘', '⌃', '⌥', '⇧'] : ['Ctrl', 'Ctrl', 'Alt', 'Shift'])
+  })
+})
+
+it.each([['Win32', 'Win+E'], ['Linux x86_64', 'Super+E']])('names the meta key as %s does', (platform, label) => {
+  vi.stubGlobal('navigator', { platform })
+  expect(keyLabel('meta+e')).toBe(label)
+  expect(keyLabel('shift+pagedown')).toBe('Shift+Page Down')
 })
 
 describe.each([['MacIntel', true], ['Linux x86_64', false]])('choice keys on %s', (platform, mac) => {
