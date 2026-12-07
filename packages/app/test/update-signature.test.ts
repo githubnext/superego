@@ -19,7 +19,8 @@ describe('update signatures', () => {
   it('verify the file signed, by the key that signed it', () => {
     const key = generateUpdateKey()
     const signature = signFile(file, key.secretKey, new Date(1_700_000_000_000))
-    expect(signature).toMatch(/^untrusted comment: .*\nRU[QRST][\w+/]+=*\ntrusted comment: timestamp:1700000000\tfile:Superego-linux-x64.AppImage\thashed\n[\w+/]+=*\n$/)
+    // minisign's legacy kind (`Ed`, over the whole file): Electron has no BLAKE2b for the prehashed one.
+    expect(signature).toMatch(/^untrusted comment: .*\nRW[QRST][\w+/]+=*\ntrusted comment: timestamp:1700000000\tfile:Superego-linux-x64.AppImage\n[\w+/]+=*\n$/)
     expect(() => verifyFile(file, signature, key.publicKey)).not.toThrow()
     // The secret key's public half is the pair's public key.
     expect(parseSecretKey(key.secretKey).publicKey).toBe(key.publicKey)
@@ -32,16 +33,28 @@ describe('update signatures', () => {
     expect(() => verifyFile(file, signature, key.publicKey)).toThrow("Its signature doesn't match: the file isn't the one Superego signed.")
     writeFileSync(file, 'Superego AppImage\n')
     expect(() => verifyFile(file, signature, generateUpdateKey().publicKey)).toThrow(/^It's signed by another key/)
-    expect(() => verifyFile(file, signature.replace('hashed', 'hashed\tversion:9.9.9'), key.publicKey)).toThrow("Its signature's comment has been changed.")
+    expect(() => verifyFile(file, signature.replace('AppImage\n', 'AppImage\tversion:9.9.9\n'), key.publicKey)).toThrow("Its signature's comment has been changed.")
   })
 
-  it('read and check what minisign itself writes (minisign 0.12: -G -W, then -S)', () => {
+  it('read and check what minisign itself writes, prehashed (minisign 0.12: -G -W, then -S)', () => {
     const publicKey = 'untrusted comment: minisign public key C78950E2DF7D555C\nRWRcVX3f4lCJxztu+FWAni4PHQx4IOlK51YWOy432oH68M1xXmMfzYYf\n'
     const signature = [
       'untrusted comment: signature from minisign secret key',
       'RURcVX3f4lCJx1GtBTVnnxXHTO61dd5D0k6UIyHmuWCiYe+ydOA4GIbb8NcnXjtp7JzqGPRh/SP3pWFU4oI27ww5TykJTOrDdQk=',
       'trusted comment: timestamp:1700000000\tfile:small.bin\thashed',
       'sSZe9bdAocvEWlDX7eybeQElsWAdwxI+h/+0IG+XLkFghPujm2NZZDo6R2TvMOhi/+RjRx1bZyxjtFQ+HL1EAA==',
+      '',
+    ].join('\n')
+    expect(() => verifyFile(file, signature, publicKey)).not.toThrow()
+  })
+
+  it('read and check what minisign itself writes, legacy (minisign 0.12: -S -l), as Superego signs', () => {
+    const publicKey = 'untrusted comment: minisign public key C78950E2DF7D555C\nRWRcVX3f4lCJxztu+FWAni4PHQx4IOlK51YWOy432oH68M1xXmMfzYYf\n'
+    const signature = [
+      'untrusted comment: signature from minisign secret key',
+      'RWRcVX3f4lCJx6mdvzIcAmPYp274uttlIWCfLBSOSIurnR2miM/+jny90OWBOzOGiWD3LbT7AldVyik11auFUDTRKhXDpbVBzAQ=',
+      'trusted comment: timestamp:1700000000\tfile:small.bin',
+      'Wyb8n7T4G3ylLSNKi9uv81Ppc3QpV9XXhtHxp5mPr7r3knRLNNUbr81Egz91fstDVbub3sRpz5bd8DC+/XcUBg==',
       '',
     ].join('\n')
     expect(() => verifyFile(file, signature, publicKey)).not.toThrow()

@@ -89,8 +89,9 @@ The AppImage updates itself with electron-updater's `AppImageUpdater`
   again on the copy about to replace the AppImage (`verifyUpdate` in
   [appimage-updates.ts](../packages/app/src/main/appimage-updates.ts)). A missing or wrong signature fails the
   download, said in the notice and Settings → About ("The update isn't installed. It has no signature…" / "Its
-  signature doesn't match…"); nothing is installed. Signatures and the public key are minisign's format
-  ([update-signature.ts](../packages/app/src/update-signature.ts)), so a release can be checked by hand:
+  signature doesn't match…"); nothing is installed; the signature comes first, so a missing one costs no download.
+  Signatures and the public key are minisign's format ([update-signature.ts](../packages/app/src/update-signature.ts);
+  its legacy kind, over the whole file: Electron has no BLAKE2b for the prehashed one), so a release can be checked by hand:
   `minisign -Vm Superego-linux-x64.AppImage -P RWQpoUhFhHmpvYugeVh5+VWfRNJQ9t4G1xD/gZW0TgIpVgR9aZoAclpL`.
   `SUPEREGO_UPDATE_KEY=<public key>` makes a build that isn't a release's (`pnpm package`, no `updateFeed` in it)
   trust another key, to try an update signed by a throwaway one; a release's build ignores it.

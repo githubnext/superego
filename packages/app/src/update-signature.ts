@@ -3,11 +3,13 @@
 // against the public key built into it (update-key.ts). Without it, whoever could upload to the release (or serve the
 // feed) could ship code: the feed's sha512 comes from the same place as the file.
 //
-// The public key and the signatures are minisign's format (https://jedisct1.github.io/minisign/), prehashed (`ED`: the
-// key signs the file's BLAKE2b-512), so anyone can check a release by hand: `minisign -Vm <AppImage> -P <public key>`.
+// The public key and the signatures are minisign's format (https://jedisct1.github.io/minisign/), so anyone can check a
+// release by hand: `minisign -Vm <AppImage> -P <public key>`. The signatures are minisign's legacy kind (`Ed`: the key
+// signs the whole file, read into memory, about 150 MB for a moment), not its prehashed one (`ED`, over the file's
+// BLAKE2b-512): Electron's BoringSSL has no BLAKE2b. Both are checked where the hash is there (Node, minisign's own).
 // The secret key is a format of our own, unencrypted (minisign's needs a BLAKE2b-256 Node doesn't have): kept off
 // GitHub, read by `pnpm release` from a file or the environment (see docs/releasing.md).
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto'
+import { createHash, createPrivateKey, getHashes, createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto'
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
 import { basename } from 'node:path'
 
@@ -66,7 +68,7 @@ export function generateUpdateKey(): { secretKey: string; publicKey: string } {
   }
 }
 
-/** `file`'s BLAKE2b-512, read a piece at a time (an AppImage is 150 MB); synchronous, as an install must be. */
+/** `file`'s BLAKE2b-512 (a prehashed signature's), read a piece at a time; synchronous, as an install must be. */
 function blake2b(file: string): Buffer {
   const hash = createHash('blake2b512')
   const fd = openSync(file, 'r')
@@ -79,15 +81,15 @@ function blake2b(file: string): Buffer {
   return hash.digest()
 }
 
-/** `file`'s signature by `secretKey` (`parseSecretKey`'s text), as minisign writes it: the `.sig` file's text. */
+/** `file`'s signature by `secretKey` (`parseSecretKey`'s text), as `minisign -S -l` writes it: the `.sig` file's text. */
 export function signFile(file: string, secretKey: string, date = new Date()): string {
   const key = parseSecretKey(secretKey)
-  const signature = sign(null, blake2b(file), key.secret)
-  const trusted = `timestamp:${Math.floor(date.getTime() / 1000)}\tfile:${basename(file)}\thashed`
+  const signature = sign(null, readFileSync(file), key.secret)
+  const trusted = `timestamp:${Math.floor(date.getTime() / 1000)}\tfile:${basename(file)}`
   const global = sign(null, Buffer.concat([signature, Buffer.from(trusted)]), key.secret)
   return [
     'untrusted comment: signature from Superego\'s update key',
-    Buffer.concat([PREHASHED, key.id, signature]).toString('base64'),
+    Buffer.concat([ED, key.id, signature]).toString('base64'),
     `trusted comment: ${trusted}`,
     global.toString('base64'),
     '',
@@ -117,6 +119,7 @@ export function verifyFile(file: string, signature: string, publicKey: string) {
   }
   if (!raw.subarray(2, 10).equals(key.id)) throw new Error(`It's signed by another key (${keyId(raw.subarray(2, 10))}), not Superego's (${keyId(key.id)}).`)
   const sig = raw.subarray(10)
+  if (algorithm.equals(PREHASHED) && !getHashes().includes('blake2b512')) throw new Error('Its signature is of a kind this app can\'t check (prehashed).')
   const signed = algorithm.equals(PREHASHED) ? blake2b(file) : readFileSync(file)
   if (!verify(null, signed, key.key, sig)) throw new Error('Its signature doesn\'t match: the file isn\'t the one Superego signed.')
   if (!verify(null, Buffer.concat([sig, Buffer.from(trusted)]), key.key, global)) throw new Error('Its signature\'s comment has been changed.')
