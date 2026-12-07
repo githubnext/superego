@@ -155,12 +155,14 @@ it('shows agy in Settings: its version, where it is, that it is signed in and it
   expect(text).toContain('Threads at once')
   expect(text).toContain("Google's terms")
   expect(text).not.toContain('Open a terminal')
-  // Check again looks at agy again.
+  // Check again looks at agy again. While it looks, the button reads "Looking…".
   const again = () => $$('.antigravity-agent-settings button').find((b) => b.textContent === 'Check again') as HTMLButtonElement | undefined
-  await ui!.until(() => Boolean(again() && !again()!.disabled), 'the look as it was shown done')
-  const looks = fake!.log().filter((m) => m.argv?.[0] === 'models').length
+  const ready = () => Boolean(again() && !again()!.disabled)
+  const looks = () => fake!.log().filter((m) => m.argv?.[0] === 'models').length
+  await ui!.until(ready, 'the look as it was shown done')
+  const before = looks()
   again()!.click()
-  await ui!.until(() => fake!.log().filter((m) => m.argv?.[0] === 'models').length > looks && !again()!.disabled, 'looked at again')
+  await ui!.until(() => looks() > before && ready(), 'looked at again')
 })
 
 it('says how to sign in when agy is signed out, and opens agy acp --login in a terminal beside a thread there', async () => {

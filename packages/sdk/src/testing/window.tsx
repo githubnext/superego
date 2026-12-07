@@ -454,27 +454,34 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
   for (const m of machines) {
     if (m.daemon) offs.push(onRestart(m.daemon, (phase) => ui.setMachine(m.id, { state: phase === 'stopping' ? 'disconnected' : 'connected' })))
   }
+  // Once the window is unmounted, what it asked and wasn't answered yet never is, as a closed page's calls aren't: else an
+  // answer (or a daemon closing under it) lands in a component whose DOM is gone, and React throws on it.
+  let open = true
+  const unlessClosed = <T,>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+    answer.then((value) => { if (open) resolve(value) }, (error: unknown) => { if (open) reject(error) })
+  })
   const bridge: SuperegoBridge = {
-    async call(machine, method, params: any) {
-      if (machine === 'app') {
-        const answer = appSide.answer(method)
-        if (answer) return answer(params as never)
-        // The window says which thread it shows, on every selection, and which keys it takes: the app's business, not a test's.
-        if (method === 'app.shown' || method === 'app.boundKeys') return null
-        if (method === 'app.windows') return []
-        // The window and the app it's in are one build here.
-        if (method === 'app.build') return { differs: false }
-        calls.push({ machine, method, params })
-        return null
-      }
-      const m = machines.find((x) => x.id === machine)
-      if (!m) throw new Error(`No machine ${machine} in this test window`)
-      if (m.entry.state !== 'connected') throw Object.assign(new Error(`${m.entry.label} is not connected`), { kind: 'disconnected' })
-      if (!['value.watch', 'unwatch', 'threads.watch', 'settings.watch', 'extension.declare', 'action.list'].includes(method)) calls.push({ machine, method, params })
-      return m.call(method, params)
-    },
+    call: (machine, method, params) => unlessClosed(ask(machine, method, params)),
     machines: async () => entries(),
     onEvent(listener) { eventListeners.add(listener); return () => { eventListeners.delete(listener) } },
+  }
+  async function ask(machine: string, method: string, params: any): Promise<any> {
+    if (machine === 'app') {
+      const answer = appSide.answer(method)
+      if (answer) return answer(params as never)
+      // The window says which thread it shows, on every selection, and which keys it takes: the app's business, not a test's.
+      if (method === 'app.shown' || method === 'app.boundKeys') return null
+      if (method === 'app.windows') return []
+      // The window and the app it's in are one build here.
+      if (method === 'app.build') return { differs: false }
+      calls.push({ machine, method, params })
+      return null
+    }
+    const m = machines.find((x) => x.id === machine)
+    if (!m) throw new Error(`No machine ${machine} in this test window`)
+    if (m.entry.state !== 'connected') throw Object.assign(new Error(`${m.entry.label} is not connected`), { kind: 'disconnected' })
+    if (!['value.watch', 'unwatch', 'threads.watch', 'settings.watch', 'extension.declare', 'action.list'].includes(method)) calls.push({ machine, method, params })
+    return m.call(method, params)
   }
   window.superego = bridge
   // Phone-narrow, or not, as the window's media query asks.
@@ -709,6 +716,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       await inAct(async () => { await profileUisLoaded() })
       for (const root of [...roots]) await inAct(async () => root.unmount())
       roots.clear()
+      open = false
       // The window's web pages go with it, as a real window's do as its page goes.
       closeWebViews()
       base.container.remove()
