@@ -71,7 +71,8 @@ export function focusRegion(region: HTMLElement | null | undefined, { visible = 
 /**
  * A pane's column holding the focus itself (gone to before what's used there was drawn: a file still loading, a pane
  * marking `data-focus` once it has something to show): the focus goes on there as soon as it's drawn, as if gone to
- * then. Until the focus leaves the column. Returns the way to stop.
+ * then. Until the focus leaves the column. Not when what's used there was drawn already as the column took the focus:
+ * it's held there on purpose (a terminal letting go of the keyboard), not early. Returns the way to stop.
  */
 export function passFocusOn(column: HTMLElement): () => void {
   let observer: MutationObserver | undefined
@@ -79,6 +80,8 @@ export function passFocusOn(column: HTMLElement): () => void {
   const watch = () => {
     stop()
     if (document.activeElement !== column) return
+    const there = target(column)
+    if (there && there !== column) return
     const visible = column.matches(':focus-visible')
     observer = new MutationObserver(() => {
       if (document.activeElement !== column) return stop()

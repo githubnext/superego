@@ -5,11 +5,11 @@
 import { act, useEffect, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
-  defineApp, RELEASED, type ActionInfo, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
+  Channels, defineApp, RELEASED, type ActionInfo, type AppConfig, type ExtensionManifest, type Json, type Notifications, type ProfileRef, type ThreadInfo,
 } from '@superego/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superego/app/shared'
 import {
-  bindings, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi,
+  bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetProfileUi,
   scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
   type BehaviourSlot, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superego/app/internals'
@@ -464,6 +464,12 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     call: (machine, method, params) => unlessClosed(ask(machine, method, params)),
     machines: async () => entries(),
     onEvent(listener) { eventListeners.add(listener); return () => { eventListeners.delete(listener) } },
+    // To a test daemon (a terminal's, say), over its connection as a browser's page opens one; a fake has none.
+    async channel(machine, kind, params) {
+      const m = machines.find((x) => x.id === machine)
+      if (!m?.daemon) throw new Error(`No channels to ${machine} in this test window: only to a test daemon`)
+      return bridgeChannel(await unlessClosed(Channels.of(m.daemon.peer).open(kind, params)))
+    },
   }
   async function ask(machine: string, method: string, params: any): Promise<any> {
     if (machine === 'app') {

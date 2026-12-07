@@ -48,19 +48,63 @@ await openApp({ name: 'terminal-machines', timeout: 300_000 }, async (t) => {
   await show('Remote shell')
   await typeIn('echo "REM-$((2+2))"\n')
   await until(`${text}.includes('REM-4')`, 'the remote shell')
+  // Clicked, it's the thread's focused pane: going back to the thread gives it the keyboard.
+  await t.mouse('.terminal-pane__screen canvas')
   for (let i = 0; i < 3; i++) {
     await show('Local shell', 'LOC-2')
     await typeIn(`echo "L${i}-$((10+${i}))"\n`)
     await until(`${text}.includes('L${i}-${10 + i}')`, `the local shell, ${i}`)
     none('the remote terminal in the local one', await run(text), /REM|R\d-/)
     await show('Remote shell', 'REM-4')
-    await run(`document.querySelector('.terminal-pane__screen textarea').focus()`)
+    // Gone back to, the thread's terminal has the keyboard as it's drawn: its textarea, where a paste lands (the screen
+    // itself kept it, gone to before the terminal was drawn in it, and a paste went nowhere).
+    await until(`document.activeElement === document.querySelector('.terminal-pane__screen textarea')`, `the remote terminal's keyboard, ${i}`)
     clipboard.writeText(`echo "R${i}-$((20+${i}))"`)
     win().webContents.paste()
+    await until(`${text}.includes('echo "R${i}-')`, `the paste at the remote prompt, ${i}`)
     await typeIn('\n')
     await until(`${text}.includes('R${i}-${20 + i}')`, `the remote shell, pasted in, ${i}`)
     none('the local terminal in the remote one', await run(text), /LO|L\d-/)
   }
+
+  // Pasted after a click on it, from the keyboard (as the Edit menu's) and its context menu's place, and on Linux with a
+  // middle-click (the primary selection).
+  const paste = async (how, line, shows, act) => {
+    await run(`document.querySelector('.composer textarea').focus()`)
+    await t.mouse('.terminal-pane__screen canvas')
+    await until(`document.activeElement === document.querySelector('.terminal-pane__screen textarea')`, `the keyboard after a click, ${how}`)
+    await act(line)
+    // At the prompt before it's run: a paste comes in its own time, and a Return pressed first would run what was there.
+    await until(`${text}.includes(${JSON.stringify(line)})`, `the paste at the prompt, ${how}`)
+    await typeIn('\n')
+    await until(`${text}.includes(${JSON.stringify(shows)})`, `pasted ${how}`)
+  }
+  await paste('from the keyboard', 'echo "KEY-$((30+1))"', 'KEY-31', (line) => { clipboard.writeText(line); win().webContents.paste() })
+  await paste('from the context menu', 'echo "MENU-$((30+2))"', 'MENU-32', async (line) => {
+    clipboard.writeText(line)
+    await t.mouse('.terminal-pane__screen canvas', { button: 'right' })
+    // The context menu's: the terminal's textarea put under the pointer, with the keyboard, for the menu's Paste.
+    await until(`(() => { const box = document.querySelector('.terminal-pane__screen textarea'); return document.activeElement === box && box.style.position === 'fixed' })()`, 'the keyboard on a right-click')
+    win().webContents.paste()
+  })
+  if (process.platform === 'linux') await paste('with a middle-click', 'echo "MID-$((30+3))"', 'MID-33', async (line) => {
+    clipboard.writeText(line, 'selection')
+    await t.mouse('.terminal-pane__screen canvas', { button: 'middle' })
+  })
+
+  // Double-Escape lets go of the keyboard to the pane's column (and keeps it let go of as its header says so), Return
+  // takes it back in.
+  const keyboard = `document.querySelector('.terminal-pane__screen textarea')`
+  await until(`document.activeElement === ${keyboard}`, 'the terminal holding the keyboard')
+  t.key('Escape', [])
+  t.key('Escape', [])
+  await until(`document.activeElement === document.querySelector('.terminal-pane__screen').closest('[data-column]') && document.querySelector('.terminal-pane')?.closest('[data-column]')?.textContent.includes('↩ to type')`, 'the keyboard let go of')
+  await t.settled()
+  await t.check(`document.activeElement === document.querySelector('.terminal-pane__screen').closest('[data-column]')`, 'the keyboard still let go of, its note drawn')
+  t.key('Return', [])
+  await until(`document.activeElement === ${keyboard}`, 'the keyboard back in the terminal')
+  // The first Escape was the shell's (readline holds it, a Meta prefix): ⌃C, a fresh line.
+  t.key('C', ['control'])
 
   // Two terminals beside the local thread.
   await show('Local shell', 'LOC-2')

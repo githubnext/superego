@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix pasting into a terminal pane doing nothing after switching back to its thread, and double-Escape's release of the keyboard being taken straight back by the terminal.
 - On Linux and Windows, the app menu's button sits over the collapsed sidebar's column, and the sidebar's button no longer hangs over the thread's edge or moves as the sidebar collapses.
 - Fix a terminal pane showing the previous terminal's screen under its own after switching threads, and terminals breaking after one that showed an emoji like 👋🏽 was closed.
 - Improve transcript and streaming responsiveness by isolating committed history, completed Markdown blocks, syntax highlighting, and file-path link lookups from streaming and background thread updates.

@@ -76,3 +76,17 @@ it("passes a pane's focus on to what it marks data-focus, drawn after the column
   expect(document.activeElement).toBe(thread)
   stop()
 })
+
+it("keeps the focus a column took with what it'd pass it on to drawn already: held there on purpose", async () => {
+  const column = draw('terminal')
+  const screen = Object.assign(document.createElement('div'), { tabIndex: -1 })
+  screen.dataset.focus = ''
+  column.append(screen)
+  const stop = passFocusOn(column)
+  // A terminal letting go of the keyboard: its column takes it, and its header says how to go back in.
+  column.focus()
+  column.append(Object.assign(document.createElement('p'), { textContent: '↩ to type' }))
+  await settled()
+  expect(document.activeElement).toBe(column)
+  stop()
+})

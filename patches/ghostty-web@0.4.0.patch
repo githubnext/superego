@@ -153,7 +153,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Reset terminal state
-@@ -2438,15 +2458,16 @@ class IA {
+@@ -2438,15 +2458,18 @@ class IA {
    reset() {
      this.assertOpen(), this.wasmTerm && this.wasmTerm.free();
      const A = this.buildWasmConfig();
@@ -165,15 +165,17 @@ index a4ca427b..ca92de05 100644
     */
    focus() {
 -    this.isOpen && this.element && (this.element.focus(), setTimeout(() => {
-+    // Never scrolling the page to it: bringing it into view is the page's to decide.
-+    this.isOpen && this.element && (this.element.focus({ preventScroll: !0 }), setTimeout(() => {
++    // The textarea itself, the keyboard's: the element, focused already (gone to before the terminal was drawn in it),
++    // fires no focus event to pass it on, and kept it, with a paste going nowhere. Never scrolling the page to it:
++    // bringing it into view is the page's to decide.
++    this.isOpen && this.textarea && (this.textarea.focus({ preventScroll: !0 }), setTimeout(() => {
        var A;
 -      (A = this.element) == null || A.focus();
-+      (A = this.element) == null || A.focus({ preventScroll: !0 });
++      (A = this.textarea) == null || A.focus({ preventScroll: !0 });
      }, 0));
    }
    /**
-@@ -2572,7 +2593,7 @@ class IA {
+@@ -2572,7 +2595,7 @@ class IA {
      if (!this.wasmTerm)
        throw new Error("Terminal not open");
      const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, this.viewportY - A));
@@ -182,7 +184,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Scroll viewport by a number of pages
-@@ -2586,13 +2607,13 @@ class IA {
+@@ -2586,13 +2609,13 @@ class IA {
     */
    scrollToTop() {
      const A = this.getScrollbackLength();
@@ -198,7 +200,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Scroll viewport to a specific line in the buffer
-@@ -2600,7 +2621,7 @@ class IA {
+@@ -2600,7 +2623,7 @@ class IA {
     */
    scrollToLine(A) {
      const B = this.getScrollbackLength(), g = Math.max(0, Math.min(B, A));
@@ -207,7 +209,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Smoothly scroll to a target viewport position
-@@ -2611,7 +2632,7 @@ class IA {
+@@ -2611,7 +2634,7 @@ class IA {
        return;
      const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, A));
      if ((this.options.smoothScrollDuration ?? 100) === 0) {
@@ -216,7 +218,7 @@ index a4ca427b..ca92de05 100644
        return;
      }
      this.targetViewportY = E, !this.scrollAnimationFrame && (this.scrollAnimationStartTime = Date.now(), this.scrollAnimationStartY = this.viewportY, this.animateScroll());
-@@ -2634,17 +2655,24 @@ class IA {
+@@ -2634,17 +2657,24 @@ class IA {
    // Private Methods
    // ==========================================================================
    /**
@@ -248,7 +250,7 @@ index a4ca427b..ca92de05 100644
    }
    /**
     * Get a line from native WASM scrollback buffer
-@@ -2664,7 +2692,7 @@ class IA {
+@@ -2664,7 +2694,7 @@ class IA {
     * Clean up components (called on dispose or error)
     */
    cleanupComponents() {
