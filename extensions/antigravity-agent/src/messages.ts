@@ -1,0 +1,176 @@
+// Antigravity's turn as a thread's transcript has it: what ACP streams (text, thoughts, tool calls and their updates)
+// becomes pi-ai's assistant and tool-result messages, its tools named as Superego's own where they're the same (a
+// command is `bash`, a file read `read`, an edit `edit` with its diff, a new file `write`), so the transcript draws
+// their rows as it does for any thread.
+import type { JsonValue } from '@earendil-works/chord/json'
+import type { AssistantMessage, ToolCall, ToolResultMessage } from '@earendil-works/pi-ai'
+import type { PromptUsage, ToolCallContent, ToolCallInfo } from './acp.ts'
+
+/** The provider and API an Antigravity thread's messages name. */
+export const PROVIDER = 'antigravity-agent'
+
+type Args = ToolCall['arguments']
+const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+const text = (value: unknown) => typeof value === 'string' ? value : undefined
+
+/** What a call was given: Antigravity's `args`, else ACP's `rawInput`. */
+const inputOf = (call: ToolCallInfo) => record(call.args ?? call.rawInput)
+/** The file a call is about: by any of the names Antigravity's tools give it, else its first location. */
+function pathOf(call: ToolCallInfo, input = inputOf(call)) {
+  for (const key of ['Path', 'AbsolutePath', 'TargetFile', 'FilePath', 'File', 'path', 'file_path', 'filePath']) {
+    const value = text(input[key])
+    if (value) return value
+  }
+  return call.locations?.[0]?.path
+}
+const diffOf = (call: ToolCallInfo) => call.content?.find((c): c is Extract<ToolCallContent, { type: 'diff' }> => c.type === 'diff' && typeof (c as { newText?: unknown }).newText === 'string')
+
+/**
+ * A tool call as the transcript has it: Superego's name and argument names where the tool is the same as one of ours
+ * (by ACP's `kind`, or Antigravity's own name), else Antigravity's name and what it was given.
+ */
+export function toolCall(call: ToolCallInfo): Pick<ToolCall, 'name' | 'arguments'> {
+  const input = inputOf(call)
+  const name = call.name ?? call.title ?? 'tool'
+  const kind = call.kind
+  if (kind === 'execute' || name === 'run_command') {
+    const command = text(input.CommandLine) ?? text(input.command) ?? text(input.Command) ?? call.title
+    if (command) return { name: 'bash', arguments: { command, ...(text(input.Cwd) ? { cwd: input.Cwd as string } : {}) } }
+  }
+  const path = pathOf(call, input)
+  if (path && (kind === 'read' || name === 'read_file' || name === 'view_file')) return { name: 'read', arguments: { path } }
+  if (path && (kind === 'edit' || /^(edit|write|create|replace)_?/.test(name))) {
+    const diff = diffOf(call)
+    const created = /write|create/.test(name) || (diff !== undefined && !diff.oldText)
+    if (created) {
+      const content = diff?.newText ?? text(input.CodeContent) ?? text(input.Content) ?? text(input.content)
+      return { name: 'write', arguments: { path, ...(content !== undefined ? { content } : {}) } }
+    }
+    return { name: 'edit', arguments: { path } }
+  }
+  return { name, arguments: input as Args }
+}
+
+/** A call's result as text: what its content says, else its raw output. */
+export function resultText(call: ToolCallInfo): string {
+  const parts = (call.content ?? []).flatMap((c) => c.type === 'content' && typeof (c as { content?: { text?: unknown } }).content?.text === 'string' ? [(c as { content: { text: string } }).content.text] : [])
+  if (parts.length) return parts.join('\n')
+  const diff = diffOf(call)
+  if (diff) return `Edited ${diff.path}`
+  const raw = call.rawOutput
+  if (raw === undefined || raw === null) return ''
+  if (typeof raw === 'string') return raw
+  const output = record(raw).output
+  if (typeof output === 'string') return output
+  const json = JSON.stringify(raw)
+  return json === '{}' ? '' : json
+}
+
+/** What a call's row draws with: an edit's diff, as Superego's own edit tool reports it. */
+export function resultDetails(call: ToolCallInfo): JsonValue | undefined {
+  const diff = diffOf(call)
+  if (!diff || !diff.oldText) return undefined
+  return { diff: lineDiff(diff.oldText, diff.newText) }
+}
+
+/** A tool-result message for a call, as it ended. */
+export function toolResultMessage(id: string, name: string, call: ToolCallInfo, timestamp = Date.now()): ToolResultMessage {
+  const details = resultDetails(call)
+  return {
+    role: 'toolResult', toolCallId: id, toolName: name, content: [{ type: 'text', text: resultText(call) }],
+    ...(details !== undefined ? { details } : {}), isError: call.status === 'failed', timestamp,
+  }
+}
+
+type Content = AssistantMessage['content']
+
+/** An assistant message of Antigravity's, with its turn's usage when it's the last. Its cost isn't known (a plan): 0. */
+export function assistantMessage(content: Content, model: string, usage: PromptUsage = {}, timestamp = Date.now()): AssistantMessage {
+  const input = usage.inputTokens ?? 0
+  const output = (usage.outputTokens ?? 0) + (usage.thoughtTokens ?? 0)
+  const cacheRead = usage.cachedReadTokens ?? 0
+  const cacheWrite = usage.cachedWriteTokens ?? 0
+  return {
+    role: 'assistant', content, api: PROVIDER as AssistantMessage['api'], provider: PROVIDER, model,
+    usage: { input, output, cacheRead, cacheWrite, totalTokens: usage.totalTokens ?? input + output + cacheRead + cacheWrite, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    stopReason: content.some((c) => c.type === 'toolCall') ? 'toolUse' : 'stop',
+    timestamp,
+  }
+}
+
+/** The text and thinking of a message as it streams: a chunk goes on the last block of its kind, or starts one. */
+export function appendChunk(content: Content, kind: 'text' | 'thinking', chunk: string) {
+  const last = content.at(-1)
+  if (kind === 'text' && last?.type === 'text') last.text += chunk
+  else if (kind === 'thinking' && last?.type === 'thinking') last.thinking += chunk
+  else content.push(kind === 'text' ? { type: 'text', text: chunk } : { type: 'thinking', thinking: chunk })
+}
+
+/** Lines of context around each change. */
+const CONTEXT = 4
+/** Past this many lines changed between them, two texts are said as all removed and all added. */
+const DIFF_CELLS = 4_000_000
+
+/**
+ * The diff between two texts as Superego's edit tool reports it: `+N line` added (numbered in the new text), `-N line`
+ * removed and ` N line` context (numbered in the old), ` ...` between hunks.
+ */
+export function lineDiff(before: string, after: string): string {
+  const a = before.split('\n')
+  const b = after.split('\n')
+  if (a.at(-1) === '' && b.at(-1) === '') { a.pop(); b.pop() }
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start++
+  let endA = a.length
+  let endB = b.length
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB-- }
+  // The changed middle, as an edit script (an LCS's): same, removed, added.
+  const ops: ('=' | '-' | '+')[] = []
+  const midA = a.slice(start, endA)
+  const midB = b.slice(start, endB)
+  if (midA.length * midB.length > DIFF_CELLS) ops.push(...midA.map(() => '-' as const), ...midB.map(() => '+' as const))
+  else {
+    const m = midA.length
+    const n = midB.length
+    const lcs = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1))
+    for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) lcs[i]![j] = midA[i] === midB[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!)
+    let i = 0
+    let j = 0
+    while (i < m || j < n) {
+      // Removed before added, as a diff reads.
+      if (i < m && j < n && midA[i] === midB[j]) { ops.push('='); i++; j++ } else if (i < m && (j === n || lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) { ops.push('-'); i++ } else { ops.push('+'); j++ }
+    }
+  }
+  const script = [...Array<'='>(start).fill('='), ...ops, ...Array<'='>(a.length - endA).fill('=')]
+  const width = String(Math.max(a.length, b.length)).length
+  const num = (n: number) => String(n).padStart(width, ' ')
+  // Which context lines show: those within CONTEXT of a change.
+  const changed = script.map((op) => op !== '=')
+  const near = script.map((_, at) => changed.slice(Math.max(0, at - CONTEXT), at + CONTEXT + 1).some(Boolean))
+  const out: string[] = []
+  let oldN = 1
+  let newN = 1
+  let skipped = false
+  script.forEach((op, at) => {
+    if (op === '=') {
+      if (near[at]) {
+        if (skipped && out.length) out.push(` ${''.padStart(width, ' ')} ...`)
+        skipped = false
+        out.push(` ${num(oldN)} ${a[oldN - 1]}`)
+      } else skipped = true
+      oldN++
+      newN++
+    } else if (op === '-') {
+      if (skipped && out.length) out.push(` ${''.padStart(width, ' ')} ...`)
+      skipped = false
+      out.push(`-${num(oldN)} ${a[oldN - 1]}`)
+      oldN++
+    } else {
+      if (skipped && out.length) out.push(` ${''.padStart(width, ' ')} ...`)
+      skipped = false
+      out.push(`+${num(newN)} ${b[newN - 1]}`)
+      newN++
+    }
+  })
+  return out.join('\n')
+}

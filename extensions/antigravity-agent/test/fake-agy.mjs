@@ -1,0 +1,171 @@
+// A stand-in for the user's `agy` (v1.5.25, as probed): `--version`, `models`, and `acp`, an ACP v1 server over NDJSON
+// stdio that answers as Antigravity would, by what it's told. Its state is a folder's (FAKE_AGY_DIR): signed in while
+// `signed-in` is there; its sessions in `sessions.json`, so another process resumes them; every message it gets in
+// `log` (JSON lines), for tests to look at. What a turn does is the prompt's first words:
+// - "Say hi": a thought, then "Hello there";
+// - "Count": which turn of its session this is ("Turn 2 of this session");
+// - "Run": a command (`cat notes.txt`) it asks permission for: run when allowed, not when denied;
+// - "Edit": an edit of notes.txt, with its diff;
+// - "Wait": "Working on it", then nothing until it's cancelled;
+// - "Slow": "Slow done", in a while;
+// - "Crash": says why on stderr and exits;
+// - "Image": how many images it got.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const dir = process.env.FAKE_AGY_DIR
+const signedIn = () => existsSync(join(dir, 'signed-in'))
+const log = (entry) => appendFileSync(join(dir, 'log'), `${JSON.stringify(entry)}\n`)
+const MODELS = [
+  ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'], ['gemini-4-neon-high', 'Gemini 4 Neon (High)'],
+  ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'], ['gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen (XHigh)'],
+  ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'], ['gemini-4-hydrogen-low', 'Gemini 4 Hydrogen (Low)'],
+  ['orchestrator', 'Orchestrator'],
+]
+
+const [command, ...rest] = process.argv.slice(2)
+log({ argv: [command, ...rest] })
+if (command === '--version') { console.log('1.5.25'); process.exit(0) }
+if (command === 'models') {
+  if (!signedIn()) { console.error('Please sign in to view available models. Run agy to sign in.'); process.exit(1) }
+  console.log('Fetching available models...')
+  for (const [id, name] of MODELS) console.log(`${id}\t${name}`)
+  process.exit(0)
+}
+if (command !== 'acp') { console.error(`unknown command ${command}`); process.exit(2) }
+
+// ── ACP ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+const sessionsFile = join(dir, 'sessions.json')
+const sessions = () => existsSync(sessionsFile) ? JSON.parse(readFileSync(sessionsFile, 'utf8')) : {}
+const saveSession = (id, session) => writeFileSync(sessionsFile, JSON.stringify({ ...sessions(), [id]: session }))
+/** The sessions this process has loaded, with their options. */
+const loaded = new Map()
+const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
+const update = (sessionId, update) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } })
+let asked = 0
+const answers = new Map()
+/** Ask the client something: its answer. */
+const ask = (method, params) => new Promise((resolve) => { const id = String(++asked); answers.set(id, resolve); send({ jsonrpc: '2.0', id, method, params }) })
+/** The turn of each session going on: what cancels it. */
+const cancels = new Map()
+
+function configOptions(config) {
+  return [
+    { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: config.model, options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }, { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }] },
+    { id: 'thought_level', name: 'Thinking Level', category: 'thought_level', type: 'select', currentValue: config.thought_level, options: ['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, name: value })) },
+    { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: config.mode, options: ['default', 'accept-edits', 'auto', 'plan'].map((value) => ({ value, name: value })) },
+  ]
+}
+const opened = (sessionId, config) => {
+  loaded.set(sessionId, config)
+  return { sessionId, configOptions: configOptions(config), _meta: { antigravity: { tier: { name: 'Antigravity Starter Quota', id: 'free-tier' } } } }
+}
+const AUTH = { code: -32000, message: 'Authentication required' }
+
+async function prompt(sessionId, blocks) {
+  const text = blocks.find((b) => b.type === 'text')?.text ?? ''
+  const stored = sessions()[sessionId] ?? { prompts: 0 }
+  stored.prompts++
+  saveSession(sessionId, stored)
+  const cancelled = new Promise((resolve) => cancels.set(sessionId, resolve))
+  const say = (chunk) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } })
+  const usage = { inputTokens: 100, outputTokens: 20, cachedReadTokens: 50, cachedWriteTokens: 0, thoughtTokens: 5, totalTokens: 175 }
+  update(sessionId, { sessionUpdate: 'session_info_update', title: 'A fake session' })
+  if (text.startsWith('Say hi')) {
+    update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking it over' } })
+    say('Hello')
+    say(' there')
+  } else if (text.startsWith('Count')) {
+    say(`Turn ${stored.prompts} of this session`)
+  } else if (text.startsWith('Image')) {
+    say(`Got ${blocks.filter((b) => b.type === 'image').length} images`)
+  } else if (text.startsWith('Run')) {
+    const call = { toolCallId: 'call_run', name: 'run_command', args: { CommandLine: 'cat notes.txt' }, kind: 'execute', title: 'cat notes.txt', rawInput: { CommandLine: 'cat notes.txt' } }
+    update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
+    update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'pending' })
+    const answer = await ask('session/request_permission', {
+      sessionId, toolCall: { sessionUpdate: 'tool_call', ...call, status: 'pending' },
+      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow cat', kind: 'allow_always' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }],
+    })
+    const outcome = answer.result?.outcome
+    if (outcome?.outcome === 'cancelled') { await cancelled; return { stopReason: 'cancelled' } }
+    if (outcome?.optionId === 'deny') {
+      update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'The user denied this' } }] })
+      say("Didn't run it")
+    } else {
+      update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'completed', rawOutput: { output: 'hello world\n', exit_code: 0 }, content: [{ type: 'content', content: { type: 'text', text: 'Command output:\nhello world\n' } }] })
+      say(`Ran it (${outcome?.optionId})`)
+    }
+  } else if (text.startsWith('Edit')) {
+    const call = { toolCallId: 'call_edit', name: 'edit_file', args: { Path: '/work/notes.txt', Target: 'hello', Replacement: 'goodbye' }, kind: 'edit', title: 'File notes.txt', locations: [{ path: '/work/notes.txt' }] }
+    update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
+    update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'completed', rawOutput: {}, content: [{ type: 'diff', path: '/work/notes.txt', oldText: 'one\nhello world\nthree\n', newText: 'one\ngoodbye world\nthree\n' }] })
+    say('Edited')
+  } else if (text.startsWith('Wait')) {
+    say('Working on it')
+    await cancelled
+    return { stopReason: 'cancelled' }
+  } else if (text.startsWith('Slow')) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    say('Slow done')
+  } else if (text.startsWith('Crash')) {
+    console.error('boom: something broke')
+    process.exit(3)
+  } else say('OK')
+  update(sessionId, { sessionUpdate: 'usage_update', used: 1234, size: 1048576 })
+  return { stopReason: 'end_turn', usage }
+}
+
+async function handle(message) {
+  const { id, method, params } = message
+  const reply = (result) => send({ jsonrpc: '2.0', id, result })
+  const error = (e) => send({ jsonrpc: '2.0', id, error: e })
+  switch (method) {
+    case 'initialize':
+      return reply({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.25' }, agentCapabilities: { loadSession: true, promptCapabilities: { image: true } }, authMethods: [{ id: 'oauth-personal', name: 'Log in with Google' }] })
+    case 'session/new': {
+      if (!signedIn()) return error(AUTH)
+      const sessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      saveSession(sessionId, { prompts: 0 })
+      return reply(opened(sessionId, { model: 'gemini-4-hydrogen', thought_level: 'high', mode: 'default' }))
+    }
+    case 'session/resume': {
+      if (!signedIn()) return error(AUTH)
+      if (!sessions()[params.sessionId]) return error({ code: -32603, message: `Failed to read session ${params.sessionId}; retry, or load it with session/load` })
+      return reply(opened(params.sessionId, { model: 'gemini-4-hydrogen', thought_level: 'high', mode: 'default' }))
+    }
+    case 'session/set_config_option': {
+      const config = loaded.get(params.sessionId)
+      if (!config) return error({ code: -32602, message: 'No such session' })
+      config[params.configId] = params.value
+      update(params.sessionId, { sessionUpdate: 'config_option_update', configOptions: configOptions(config) })
+      return reply({ configOptions: configOptions(config) })
+    }
+    case 'session/prompt':
+      return reply(await prompt(params.sessionId, params.prompt))
+    case 'session/cancel':
+      return cancels.get(params.sessionId)?.()
+    case 'session/close':
+      loaded.delete(params.sessionId)
+      return reply({})
+    default:
+      if (id !== undefined) error({ code: -32601, message: `Method not found: ${method}` })
+  }
+}
+
+let buffer = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buffer += chunk
+  let at
+  while ((at = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, at)
+    buffer = buffer.slice(at + 1)
+    if (!line.trim()) continue
+    const message = JSON.parse(line)
+    log(message)
+    if (message.method) void handle(message)
+    else answers.get(String(message.id))?.(message)
+  }
+})
+process.stdin.on('end', () => process.exit(0))

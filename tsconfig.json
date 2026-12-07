@@ -17,6 +17,7 @@
     { "path": "extensions/thread-reports" },
     { "path": "extensions/schedules" },
     { "path": "extensions/claude-agent" },
+    { "path": "extensions/antigravity-agent" },
     { "path": "extensions/agent-ui" },
     { "path": "extensions/files" },
     { "path": "extensions/git" },

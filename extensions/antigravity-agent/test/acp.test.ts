@@ -1,0 +1,139 @@
+// The ACP client on its own, against the fake `agy acp`: requests and their errors, what the server sends and asks,
+// a process that dies, a request that times out or is given up on; and the idle pool of processes.
+import { chmodSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { AcpClient, AcpError, AgyProcess, AgyProcesses, AUTH_REQUIRED, authRequired, ENDED, TIMED_OUT, type PermissionRequest, type SessionNotification } from '../src/acp.ts'
+import { fakeAgy, type FakeAgy } from './fake.ts'
+
+let fake: FakeAgy
+let client: AcpClient | undefined
+afterEach(async () => {
+  client?.close()
+  await client?.done
+  client = undefined
+  fake?.remove()
+})
+
+describe('AcpClient', () => {
+  it('initializes, starts a session with its system prompt appended, and runs a turn, streaming its updates', async () => {
+    fake = fakeAgy()
+    const updates: SessionNotification[] = []
+    client = new AcpClient({ executable: fake.path, handlers: { update: (n) => updates.push(n) } })
+    const init = await client.initialize('0.1.0')
+    expect(init).toMatchObject({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.25' } })
+    expect(fake.calls('initialize')[0]).toEqual({
+      protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'superego', version: '0.1.0' },
+    })
+    const session = await client.newSession('/tmp', 'Be brief.')
+    expect(session.configOptions?.map((o) => [o.id, o.currentValue])).toEqual([['model', 'gemini-4-hydrogen'], ['thought_level', 'high'], ['mode', 'default']])
+    expect(fake.calls('session/new')[0]).toEqual({ cwd: '/tmp', mcpServers: [], _meta: { antigravity: { systemPrompt: { append: 'Be brief.' } } } })
+    const changed = await client.setConfigOption(session.sessionId, 'thought_level', 'low')
+    expect(changed.configOptions?.find((o) => o.id === 'thought_level')?.currentValue).toBe('low')
+    const result = await client.prompt(session.sessionId, [{ type: 'text', text: 'Say hi' }])
+    expect(result).toMatchObject({ stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 20 } })
+    const kinds = updates.map((u) => u.update.sessionUpdate)
+    expect(kinds).toEqual(expect.arrayContaining(['agent_thought_chunk', 'agent_message_chunk', 'usage_update', 'session_info_update']))
+    expect(updates.every((u) => u.sessionId === session.sessionId)).toBe(true)
+  })
+
+  it("fails a request with ACP's error: Authentication required is told apart", async () => {
+    fake = fakeAgy({ signedIn: false })
+    client = new AcpClient({ executable: fake.path })
+    await client.initialize('0')
+    const error = await client.newSession('/tmp').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(AcpError)
+    expect(error).toMatchObject({ code: AUTH_REQUIRED, message: 'Authentication required' })
+    expect(authRequired(error)).toBe(true)
+    fake.signIn()
+    await expect(client.resumeSession('nope', '/tmp')).rejects.toMatchObject({ code: -32603, message: expect.stringContaining('Failed to read session nope') })
+  })
+
+  it("answers the server's requests with its handler, and an error where there's none", async () => {
+    fake = fakeAgy()
+    const asked: PermissionRequest[] = []
+    client = new AcpClient({
+      executable: fake.path,
+      handlers: { request: async (method, params) => { asked.push(params as PermissionRequest); return { outcome: { outcome: 'selected', optionId: 'deny' } } } },
+    })
+    await client.initialize('0')
+    const { sessionId } = await client.newSession('/tmp')
+    await client.prompt(sessionId, [{ type: 'text', text: 'Run it' }])
+    expect(asked).toEqual([expect.objectContaining({ sessionId, toolCall: expect.objectContaining({ toolCallId: 'call_run', name: 'run_command' }), options: expect.any(Array) })])
+    // The answer reached it, under the request's own (string) id.
+    expect(fake.log().find((m) => m.id === '1' && m.result)).toMatchObject({ result: { outcome: { outcome: 'selected', optionId: 'deny' } } })
+
+    const bare = new AcpClient({ executable: fake.path })
+    try {
+      await bare.initialize('0')
+      const other = await bare.newSession('/tmp')
+      await bare.prompt(other.sessionId, [{ type: 'text', text: 'Run it' }])
+      expect(fake.log().filter((m) => m.error)).toEqual([expect.objectContaining({ error: { code: -32601, message: "session/request_permission isn't something Superego answers" } })])
+    } finally { bare.close() }
+  })
+
+  it('fails what waits when the process dies, saying what it said on stderr, and refuses what comes after', async () => {
+    fake = fakeAgy()
+    let ended: AcpError | undefined
+    client = new AcpClient({ executable: fake.path, handlers: { ended: (e) => { ended = e } } })
+    await client.initialize('0')
+    const { sessionId } = await client.newSession('/tmp')
+    const error = await client.prompt(sessionId, [{ type: 'text', text: 'Crash' }]).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: ENDED, message: 'Antigravity ended (exit code 3): boom: something broke' })
+    expect(ended).toBe(error)
+    expect(client.closed).toBe(true)
+    await expect(client.newSession('/tmp')).rejects.toBe(error)
+  })
+
+  it('gives up on a request after its timeout, or once its signal aborts, without the process going', async () => {
+    fake = fakeAgy()
+    writeFileSync(join(fake.dir, 'slow.mjs'), "process.stdin.on('data', () => {}); setInterval(() => {}, 1000)\n")
+    writeFileSync(fake.path, `#!/bin/bash\nexec "${process.execPath}" "${join(fake.dir, 'slow.mjs')}"\n`)
+    chmodSync(fake.path, 0o755)
+    client = new AcpClient({ executable: fake.path })
+    await expect(client.request('initialize', {}, { timeoutMs: 50 })).rejects.toMatchObject({ code: TIMED_OUT, message: "Antigravity didn't answer initialize within 0.05s" })
+    const abort = new AbortController()
+    const waiting = client.request('session/new', {}, { signal: abort.signal })
+    abort.abort(new Error('Stopped'))
+    await expect(waiting).rejects.toThrow('Stopped')
+    expect(client.closed).toBe(false)
+    client.close()
+    await expect(client.request('initialize', {})).rejects.toMatchObject({ code: ENDED, message: 'Antigravity was closed' })
+  })
+
+  it("reports a missing executable as the process's end", async () => {
+    client = new AcpClient({ executable: '/nonexistent/agy' })
+    fake = fakeAgy()
+    await expect(client.initialize('0')).rejects.toMatchObject({ code: ENDED, message: expect.stringContaining('ENOENT') })
+  })
+})
+
+describe('AgyProcesses', () => {
+  it("keeps a thread's agy for its next turn when started the same way, else starts another; an idle one goes", async () => {
+    fake = fakeAgy()
+    const processes = new AgyProcesses()
+    const make = (key: string) => (onClosed: (p: AgyProcess) => void) => new AgyProcess({ thread: 't', key, executable: fake.path, args: [], version: '0', onClosed })
+    const first = await processes.take('t', 'a', make('a'))
+    expect(first.reused).toBe(false)
+    await first.process.ready
+    first.process.attach('s', { update() {}, permission: async () => ({ outcome: { outcome: 'cancelled' } }) })
+    let taken = false
+    const second = processes.take('t', 'a', make('a')).then((r) => { taken = true; return r })
+    await new Promise((r) => setTimeout(r, 20))
+    // Not while a turn has it.
+    expect(taken).toBe(false)
+    first.process.detach(60_000)
+    expect(await second).toMatchObject({ process: first.process, reused: true })
+    // Started another way (another sandbox, folder): a new one, the old one gone.
+    const third = await processes.take('t', 'b', make('b'))
+    expect(third.reused).toBe(false)
+    await first.process.done
+    expect(first.process.closed).toBe(true)
+    await third.process.ready
+    third.process.detach(10)
+    await third.process.done
+    expect(processes.has('t')).toBe(false)
+    expect(fake.spawns()).toBe(2)
+    await processes.closeAll()
+  })
+})
