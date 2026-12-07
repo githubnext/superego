@@ -93,6 +93,11 @@ export class RpcPeer {
     if (!this.#closed) this.#write({ jsonrpc: '2.0', method, params })
   }
 
+  /** Write a pre-serialized JSON-RPC line directly (must end with `\n`), avoiding repeated JSON.stringify on fan-out. */
+  notifyRaw(line: string): void {
+    if (!this.#closed) this.#line(line)
+  }
+
   handle(method: string, handler: Handler): void {
     this.#handlers.set(method, handler)
   }

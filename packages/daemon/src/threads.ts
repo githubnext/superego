@@ -285,19 +285,23 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const absorb = (view: ConversationView, notify = true) => {
       const wasRunning = Boolean(entry.live?.run)
       entry.live = view.docs['pi.live'] as LiveState | undefined
+      const running = Boolean(entry.live?.run)
       entry.calls = callsRunning(entry.live, entry.calls)
       const last = view.entries.at(-1)
-      // Activity is a new entry or a run starting, not every streamed chunk (which would churn the thread list).
+      // Activity is a run starting, a run ending, or a new entry while idle (not every intermediate tool-result or
+      // assistant turn entry mid-run, which would churn the thread list on every step while status is already `working`).
       // A message's own timestamp survives restarts.
-      if (last?.id !== entry.lastEntryId) {
+      if (running && !wasRunning) {
+        entry.activeAt = Date.now()
+      } else if (!running && (wasRunning || last?.id !== entry.lastEntryId)) {
         entry.activeAt = (last?.model?.at(-1) as { timestamp?: number } | undefined)?.timestamp ?? Date.now()
-      } else if (entry.live?.run && !wasRunning) entry.activeAt = Date.now()
+      }
       entry.lastEntryId = last?.id
       const ran = view.docs['pi.agent'] as { model?: { modelId?: string; provider?: string }; thinkingLevel?: string } | undefined
       entry.model = ran?.model?.modelId
       entry.provider = ran?.model?.provider
       entry.thinking = ran?.thinkingLevel
-      if (entry.live?.run && !wasRunning) entry.ranWith = entry.provider === undefined ? undefined : agent.credentialOf(entry.provider)
+      if (running && !wasRunning) entry.ranWith = entry.provider === undefined ? undefined : agent.credentialOf(entry.provider)
       entry.cost = costOf(view.docs['pi.usage'] as Parameters<typeof costOf>[0])
       heedFailure(key, entry)
       const nextKey = absorbKeyOf(entry)
@@ -1600,6 +1604,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     watch.start(async (call) => { if (call.kind === 'value') ops(opsWithoutPixels(call.ops as unknown[])) })
     void watch.closed.then((end) => {
       watches.delete(stop)
+      if (!watches.size && transcriptWatches.get(id) === watches) transcriptWatches.delete(id)
       ended(end.kind)
     })
     // Nothing before where it was cleared: no earlier entries to page back to.
@@ -1652,10 +1657,11 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
 
   /**
    * Shared `threads.watch` broadcaster: one `list()` + one `JSON.stringify()` per filter (`hidden: false | true`),
-   * fanned out to every subscribed watcher instead of recomputing and stringifying per subscriber.
+   * fanned out to every subscribed watcher with the pre-serialized JSON array so each client connection wraps it
+   * without re-stringifying `ThreadInfo[]`.
    */
   type ListWatch = {
-    listeners: Set<(value: ThreadInfo[]) => void>
+    listeners: Set<(value: ThreadInfo[], json: string) => void>
     lastJson: string
     lastValue: ThreadInfo[] | undefined
     listing: boolean
@@ -1666,7 +1672,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     visible: { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false },
     hidden: { listeners: new Set(), lastJson: '', lastValue: undefined, listing: false, again: false },
   }
-  async function watchList(hidden: boolean, listener: (value: ThreadInfo[]) => void): Promise<{ value: ThreadInfo[]; stop: () => void }> {
+  async function watchList(hidden: boolean, listener: (value: ThreadInfo[], json: string) => void): Promise<{ value: ThreadInfo[]; stop: () => void }> {
     const bucket = hidden ? listWatches.hidden : listWatches.visible
     const push = async () => {
       if (bucket.listing) { bucket.again = true; return }
@@ -1681,7 +1687,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
             bucket.lastJson = json
             bucket.lastValue = value
             for (const notify of [...bucket.listeners]) {
-              if (bucket.listeners.has(notify)) notify(value)
+              if (bucket.listeners.has(notify)) notify(value, json)
             }
           }
         } while (bucket.again && bucket.listeners.size)

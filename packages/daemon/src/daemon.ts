@@ -231,7 +231,13 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     // An agent's commands run marked with its thread (<ID>_THREAD): the command line, run there, says so (see threadEnv).
     env: ({ cwd, conversationId }) => new NodeExecutionEnv({ cwd: cwd ?? defaultCwd, shellEnv: { [threadEnv(options.app)]: threads.threadOf(conversationId) ?? `conversation-${conversationId}` } }),
     // A thread without a profile selects the built-ins only: profiles' extensions are installed too, but are theirs.
-    settings: () => ({ extensions: extensions.partsFor(extensions.withoutFor()) }),
+    // Short retention for unattached documents and idle contexts: mounted threads pin their documents via live watches,
+    // so only archived/unmounted threads become idle and evict promptly instead of lingering for pi-durable's 10m default.
+    settings: () => ({
+      extensions: extensions.partsFor(extensions.withoutFor()),
+      documentRetentionMs: 5_000,
+      contextRetentionMs: 30_000,
+    }),
   }, context)
   const threads = createThreads(host, { harness, extensions, profiles, installed })
   const files = threadFiles({ cwdOf: async (id) => (await threads.get(id)).meta.cwd })

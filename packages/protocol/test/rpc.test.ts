@@ -16,3 +16,21 @@ it('carries an error\'s kind, hint and data to the caller', async () => {
   expect(plain.kind).toBe('nope')
   expect(plain.data).toBeUndefined()
 })
+
+it('writes a pre-serialized notification line directly with notifyRaw and ignores it once closed', () => {
+  const sent: string[] = []
+  const peer = new RpcPeer((line) => { sent.push(line) })
+  const received: unknown[] = []
+  const receiver = new RpcPeer(() => {})
+  receiver.on('threads.changed', (params) => received.push(params))
+
+  const line = `${JSON.stringify({ jsonrpc: '2.0', method: 'threads.changed', params: { sub: 's1', value: [{ id: '1' }] } })}\n`
+  peer.notifyRaw(line)
+  expect(sent).toEqual([line])
+  receiver.receive(sent[0]!.trimEnd())
+  expect(received).toEqual([{ sub: 's1', value: [{ id: '1' }] }])
+
+  peer.close()
+  peer.notifyRaw(line)
+  expect(sent).toHaveLength(1)
+})

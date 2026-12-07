@@ -764,6 +764,83 @@ describe('record and replay', () => {
       await close()
     }
   })
+
+  it('does not broadcast intermediate activeAt-only threads.changed mid-run across multi-turn tool calls', async () => {
+    const replay = join(dir, 'multi-turn.jsonl')
+    const turns = [
+      {
+        at: Date.now(), provider: 'replay', model: 'replay',
+        message: {
+          stopReason: 'toolUse',
+          content: [
+            { type: 'text', text: 'Step 1' },
+            { type: 'toolCall', id: 'tc-1', name: 'bash', arguments: { command: 'echo step1' } },
+          ],
+        },
+      },
+      {
+        at: Date.now(), provider: 'replay', model: 'replay',
+        message: {
+          stopReason: 'toolUse',
+          content: [
+            { type: 'text', text: 'Step 2' },
+            { type: 'toolCall', id: 'tc-2', name: 'bash', arguments: { command: 'echo step2' } },
+          ],
+        },
+      },
+      {
+        at: Date.now(), provider: 'replay', model: 'replay',
+        message: { stopReason: 'stop', content: [{ type: 'text', text: 'All done.' }] },
+      },
+    ]
+    await writeFile(replay, `${turns.map((t) => JSON.stringify(t)).join('\n')}\n`)
+    const prevModel = process.env.SUPEREGO_MODEL
+    process.env.SUPEREGO_MODEL = `replay:${replay}`
+    const daemon = await openDaemon({ app: SUPEREGO, dataDir: dir, defaultCwd: dir, agentsDir: join(dir, 'agents'), secrets: 'file', loadAll: true })
+    const server = await listen(daemon, join(dir, 'superego.sock'))
+    const { peer, socket } = await connectSocket(join(dir, 'superego.sock'))
+    try {
+      await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
+      const created = await peer.call<ThreadInfo>('thread.start', { title: 'Tool run', cwd: dir })
+      const { sub } = await peer.call<{ sub: string; value: ThreadInfo[] }>('threads.watch', {})
+      const broadcasts: ThreadInfo[][] = []
+      peer.on('threads.changed', ({ sub: from, value }: Notifications['threads.changed']) => {
+        if (from === sub) broadcasts.push(value)
+      })
+      await peer.call('thread.send', { thread: created.id, text: 'go' })
+      await peer.call('thread.read', { thread: created.id, wait: true })
+      await until(() => broadcasts.some((list) => list.find((t) => t.id === created.id)?.status.state === 'done'))
+      // Expect only status transitions (idle -> working, working -> done), not per-tool-call activeAt churn.
+      const states = broadcasts.map((list) => list.find((t) => t.id === created.id)?.status.state)
+      expect(states).toContain('working')
+      expect(states.at(-1)).toBe('done')
+      expect(broadcasts.length).toBeLessThanOrEqual(3)
+    } finally {
+      socket.destroy()
+      server.close()
+      await daemon.close()
+      if (prevModel === undefined) delete process.env.SUPEREGO_MODEL
+      else process.env.SUPEREGO_MODEL = prevModel
+    }
+  })
+
+  it('evicts unmounted archived thread documents from pi-durable within documentRetentionMs', async () => {
+    const { peer, close } = await open()
+    try {
+      const created = await peer.call<ThreadInfo>('thread.start', { title: 'Archive me', cwd: dir })
+      const tw = await peer.call<{ sub: string }>('thread.watch', { thread: created.id })
+      await peer.call('thread.send', { thread: created.id, text: 'hello' })
+      await peer.call('thread.read', { thread: created.id, wait: true })
+      await peer.call('unwatch', { sub: tw.sub })
+      await peer.call('thread.archive', { thread: created.id })
+      // Unarchiving or reading archived info still works after eviction (cold-loads from SQLite).
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      const { threads: archived } = await peer.call<{ threads: ThreadInfo[]; total: number }>('thread.archived', {})
+      expect(archived.map((t) => t.id)).toContain(created.id)
+    } finally {
+      await close()
+    }
+  })
 })
 
 

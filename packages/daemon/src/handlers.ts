@@ -183,8 +183,9 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     },
     async 'threads.watch'({ hidden = false }: Methods['threads.watch']['params']) {
       const id = sub()
-      const { value, stop } = await threads.watchList(Boolean(hidden), (next) => {
-        if (subs.has(id)) notify('threads.changed', { sub: id, value: next })
+      const prefix = `{"jsonrpc":"2.0","method":"threads.changed","params":{"sub":${JSON.stringify(id)},"value":`
+      const { value, stop } = await threads.watchList(Boolean(hidden), (_next, json) => {
+        if (subs.has(id)) peer.notifyRaw(`${prefix}${json}}}\n`)
       })
       subs.set(id, stop)
       return { sub: id, value }
