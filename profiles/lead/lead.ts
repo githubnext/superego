@@ -16,7 +16,7 @@ import {
   type MachineEntry, type ThreadActivity, type ThreadInfo, type Worktree, type WorktreeChanges, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, describe, EMPTY_BOARD, hasWork, LANDING, LANE_KINDS, LANES, LANES_MACHINE, MENTION, QUESTIONS, SETTINGS, type Board, type Decision,
+  about, BOARD, describe, EMPTY_BOARD, hasWork, LANDING, LANE_KINDS, LANES, LANES_MACHINE, MENTION, PANE, QUESTIONS, SETTINGS, type Board, type Decision,
   type HeldNote, type Known, type Lane, type LaneActivity, type LaneLanding, type Plan, type Proof, type Question, type Report, type RemoteLane,
 } from './shared.ts'
 import { intentOf } from './intent.ts'
@@ -351,6 +351,24 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           return { ...s, reports, decisions }
         })
         return cleared
+      }
+
+      /** Whether the lead's board currently has no work on it (no plan, decisions, reports, queued starts, or live lanes). */
+      async function boardEmpty(leadId: string): Promise<boolean> {
+        const s = await state.get(leadId)
+        if (s?.plan || s?.decisions?.length || s?.reports?.length || s?.queue?.length || Object.keys(s?.remote ?? {}).length) return false
+        return !(await superego.threads.list()).some((t) => t.parent === leadId && !t.archived)
+      }
+
+      /** Open the lead's board beside it, unless it's open already. */
+      async function showBoard(leadId: string) {
+        try {
+          const info = await superego.threads.get(leadId)
+          if (info.panes?.some((p) => p.kind === PANE)) return
+          await superego.dispatch('pane.open', { thread: leadId, kind: PANE })
+        } catch (error) {
+          console.error(`lead: opening ${leadId}'s board failed:`, error)
+        }
       }
 
       /** The lead whose tool call this is. */
@@ -1157,23 +1175,25 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
               if (link && rest.worktree === false) throw noWorktree(link.label)
               const args: Start = link ? { ...rest, machine: link.machine.id } : rest
               const where = link ? ` on ${link.label}` : ''
-              type Started = { busy: number; queued: number; most: number; name?: string; lane?: ThreadInfo; base?: string; id?: string }
-              const { busy, queued, most, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
+              type Started = { busy: number; queued: number; most: number; wasEmpty: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
+              const { busy, queued, most, wasEmpty, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
+                const wasEmpty = await boardEmpty(leadThread.id)
                 const busy = link ? await remoteBusy(leadThread.id, link, at) : await busyOf(leadThread.id, at)
                 const queued = ((await state.get(leadThread.id))?.queue ?? []).filter((q) => (q.args.machine ?? '') === (args.machine ?? '')).length
                 const most = capOf()
                 if (busy < most && !queued) {
                   if (!link) {
                     const lane = await startLane(leadThread, args)
-                    return { busy, queued, most, lane, name: linkTo(lane) }
+                    return { busy, queued, most, wasEmpty, lane, name: linkTo(lane) }
                   }
                   const started = await startRemote(leadThread, args, link)
-                  return { busy, queued, most, lane: started.lane, name: named(started.lane, link.label), ...(started.base ? { base: started.base } : {}) }
+                  return { busy, queued, most, wasEmpty, lane: started.lane, name: named(started.lane, link.label), ...(started.base ? { base: started.base } : {}) }
                 }
                 const id = `queued-${randomUUID().slice(0, 6)}`
                 await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
-                return { busy, queued, most, id }
+                return { busy, queued, most, wasEmpty, id }
               })
+              if (wasEmpty) await showBoard(leadThread.id)
               void poke()
               if (lane) {
                 const from = base ? ` Its worktree starts from ${base}, this machine's main mirrored there; lane_land lands it once it reports.` : ''
@@ -1693,8 +1713,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                   }
                 }
               }
+              const wasEmpty = await boardEmpty(leadId)
               const plan = planOf(args as PlanArgs, Date.now(), titles)
               await keep(leadId, (s) => ({ ...s, plan }), known)
+              if (wasEmpty) await showBoard(leadId)
               void poke()
               const retitled = plan.title ? await retitle(leadId, plan.title) : ''
               const lanes = plan.waves.reduce((n, w) => n + w.lanes.length, 0)
@@ -1727,12 +1749,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
                   "on the board already (on its row, and in the lane): that's where it's answered, and you're told how. Don't ask it again. " +
                   'To pass on what you know, lane_send it; ask about it once its question is answered.')
               }
+              const wasEmpty = await boardEmpty(leadId)
               const id = randomUUID().slice(0, 6)
               const decision: Decision = {
                 id, question, about: concerns ?? [], at: Date.now(), call: api.callId,
                 options: options.map((o) => typeof o === 'string' ? { label: o } : { label: o.label, ...(o.description ? { description: o.description } : {}) }),
               }
               await keep(leadId, (s) => ({ ...s, decisions: [...(s.decisions ?? []), decision] }))
+              if (wasEmpty) await showBoard(leadId)
               return text(`Decision ${id} is on the board, and on its card at the end of this thread. The user's answer comes as a message. ` +
                 "Don't repeat the question in your reply or ask it again: say it's on the board.")
             },

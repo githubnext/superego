@@ -1382,7 +1382,7 @@ export function leadBoard(options: BoardOptions = {}) {
   return defineUiExtension({
     ...about,
     setup(superego) {
-      superego.pane(PANE, { title: 'Board', icon: TreeStructureIcon, component: pane, menu: true, conversation: true })
+      superego.pane(PANE, { title: 'Board', icon: TreeStructureIcon, component: pane, menu: true })
       // Its open decisions, a card each at the end of its thread: the same ones the board draws.
       superego.asks(useDecisionAsks)
       // Land, in a lane's own thread: above its composer, while it's done with work to land.
