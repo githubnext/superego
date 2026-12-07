@@ -115,7 +115,10 @@ if (process.platform === 'linux') {
   try {
     signingKey = linuxSigningKey({
       file: signingKeyFile, env: process.env, readFile: (path) => readFileSync(path, 'utf8'), parse: parseSecretKey,
-      appPublicKey: publicKeyInSource(read('git', ['show', `${commit}:packages/app/src/update-key.ts`])),
+      appPublicKey: (() => {
+        if (!succeeds('git', ['cat-file', '-e', `${commit}:packages/app/src/update-key.ts`])) throw new Error(`${commit.slice(0, 8)} has no packages/app/src/update-key.ts: it's from before Linux updates were signed.`)
+        return publicKeyInSource(read('git', ['show', `${commit}:packages/app/src/update-key.ts`]))
+      })(),
     })
   } catch (error) {
     if (publish || signingKeyFile !== undefined) fail((error as Error).message)
