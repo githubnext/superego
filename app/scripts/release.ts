@@ -15,9 +15,12 @@
 //
 // On Linux, after that, it builds the tag's commit into an AppImage and a tar.gz for this machine's architecture, and
 // uploads them to the release: once on an x64 machine and once on an arm64 one (the native modules are the machine's
-// own; nothing is cross-built). The tag and the release must be there already. Beside them goes the architecture's
+// own; nothing is cross-built). The tag and the release must be there already. After them goes the architecture's
 // feed, latest-linux.yml (x64) or latest-linux-arm64.yml, which the released AppImage updates from: the package's feed
-// is the folder of the app config's `updateFeed`, the newest release's files.
+// is the folder of the app config's `updateFeed`, the newest release's files. Until it's there, a Linux app finds no
+// update (a missing feed is no update), so the Mac's release needn't wait for it.
+//
+// Where it all goes is the app config's `updateFeed`'s repository (`releaseRepo`): origin must be it.
 //
 // `--no-publish` stops before anything is uploaded or tagged: the package, to try out. On Linux it builds the tag if
 // there is one, else main.
@@ -26,6 +29,7 @@ import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, updateFeedJson } from '@superego/app/package'
+import { linuxUploads, releaseRepo, releaseUrls } from '@superego/app/release'
 import app from '../superego.config.ts'
 import { developerId, notaryAuth } from './notary.ts'
 
@@ -52,12 +56,26 @@ const version = args.find((arg) => !arg.startsWith('--'))?.replace(/^v/, '') ?? 
 if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) fail(`usage: pnpm release <version> [--no-publish]   (e.g. 0.1.0; the latest is ${latest})`)
 const tag = `v${version}`
 if (process.platform !== 'darwin' && process.platform !== 'linux') fail(`Releasing is on macOS (the release) and Linux (its Linux packages), not ${process.platform}.`)
+let repo = ''
+try {
+  repo = releaseRepo(app.updateFeed)
+} catch (error) {
+  fail((error as Error).message)
+}
+const urls = releaseUrls(repo, tag)
+/** gh works on origin's repository: the one the app updates from, or the release would go where no app looks. */
+function checkOrigin() {
+  run('gh', ['auth', 'status'])
+  const origin = read('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])
+  if (origin !== repo) fail(`This checkout's GitHub repository is ${origin}, but the app updates from ${repo}'s releases (superego.config.ts's updateFeed): release from ${repo}, or change updateFeed.`)
+}
 
 /**
- * `commit` built in a worktree of its own and packaged by scripts/package.ts with `packageArgs`: the worktree and its
- * app's dist/. If it fails, nothing has been published, and the worktree is kept to look at.
+ * `commit` built in a worktree of its own and packaged by scripts/package.ts with `packageArgs`: the worktree, and the
+ * files `made` finds in its app's dist/ (throwing for one missing). If it fails, nothing has been published, and the
+ * worktree is kept to look at.
  */
-function build(commit: string, packageArgs: string[], env: NodeJS.ProcessEnv = process.env): { tree: string; dist: string } {
+function build(commit: string, packageArgs: string[], made: (dist: string) => string[], env: NodeJS.ProcessEnv = process.env): { tree: string; files: string[] } {
   const tree = mkdtempSync(join(tmpdir(), `superego-release-${tag}-`))
   run('git', ['worktree', 'add', '--detach', tree, commit])
   const appDir = join(tree, 'app')
@@ -71,12 +89,12 @@ function build(commit: string, packageArgs: string[], env: NodeJS.ProcessEnv = p
     }
     run('pnpm', ['exec', 'electron-vite', 'build'], appDir)
     execFileSync('node', ['scripts/package.ts', '--version', version, ...packageArgs], { cwd: appDir, stdio: 'inherit', env })
+    return { tree, files: made(join(appDir, 'dist')) }
   } catch (error) {
     console.error(`\nThe release stopped before anything left this machine: ${(error as Error).message}\nIts worktree is kept to look at: ${tree}`)
     console.error(`(remove it with: git worktree remove --force ${tree})`)
     throw error
   }
-  return { tree, dist: join(appDir, 'dist') }
 }
 
 if (process.platform === 'linux') {
@@ -84,39 +102,38 @@ if (process.platform === 'linux') {
   run('git', ['fetch', '--quiet', 'origin', 'main', '--tags'])
   const tagged = succeeds('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])
   if (publish && !tagged) fail(`${tag} isn't tagged: release it on a Mac first (pnpm release ${version}), then here to add the Linux packages.`)
-  if (!app.updateFeed) fail('superego.config.ts has no updateFeed: the release would never update itself.')
-  let repo = 'githubnext/superego'
   if (publish) {
-    run('gh', ['auth', 'status'])
-    if (!succeeds('gh', ['release', 'view', tag])) fail(`There's no GitHub release for ${tag}: release it on a Mac first (pnpm release ${version}).`)
-    repo = read('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])
+    checkOrigin()
+    if (!succeeds('gh', ['release', 'view', tag, '--repo', repo])) fail(`There's no GitHub release for ${tag}: release it on a Mac first (pnpm release ${version}).`)
   }
   const commit = read('git', ['rev-parse', `${tagged ? tag : 'main'}^{commit}`])
   console.log(`Building ${tag} for Linux (${process.arch}): ${tagged ? tag : 'main'} at ${read('git', ['log', '-1', '--format=%h %s', commit])}`)
   // The feed's folder: where update.json is, beside which goes this architecture's latest-linux*.yml.
-  const { tree, dist } = build(commit, ['--update-feed', new URL('.', app.updateFeed!).href])
-  const files = ['AppImage', 'tar.gz'].map((ext) => join(dist, linuxArtifactName(app, version, process.arch, ext)))
-  for (const file of files) if (!existsSync(file)) throw new Error(`No ${basename(file)} in ${dist}`)
-  // The feed names this release's AppImage by its tag, not the newest release's: a release published meanwhile can't
-  // pair this feed with another AppImage.
-  const appImage = files[0]!
-  const feed = join(dist, linuxUpdateFeedName(process.arch))
-  writeFileSync(feed, linuxUpdateFeed({ version, appImage, url: `https://github.com/${repo}/releases/download/${tag}/${basename(appImage)}` }))
-  files.push(feed)
+  const { tree, files: packages } = build(commit, ['--update-feed', urls.feedFolder], (dist) => {
+    const files = ['AppImage', 'tar.gz'].map((ext) => join(dist, linuxArtifactName(app, version, process.arch, ext)))
+    for (const file of files) if (!existsSync(file)) throw new Error(`No ${basename(file)} in ${dist}`)
+    // The feed names this release's AppImage by its tag, not the newest release's: a release published meanwhile
+    // can't pair this feed with another AppImage.
+    const feed = join(dist, linuxUpdateFeedName(process.arch))
+    writeFileSync(feed, linuxUpdateFeed({ version, appImage: files[0]!, url: urls.file(basename(files[0]!)) }))
+    return [...files, feed]
+  })
+  const feed = packages.pop()!
   if (!publish) {
-    console.log(`\nBuilt, not published:\n  ${files.join('\n  ')}\n(remove it with: git worktree remove --force ${tree})`)
+    console.log(`\nBuilt, not published:\n  ${[...packages, feed].join('\n  ')}\n(remove it with: git worktree remove --force ${tree})`)
     process.exit(0)
   }
+  const uploads = linuxUploads({ repo, tag, packages, feed })
   try {
-    run('gh', ['release', 'upload', tag, ...files])
+    for (const upload of uploads) run('gh', upload)
   } catch (error) {
-    console.error(`\nUploading failed. The packages are kept; fix what's wrong above, then by hand:`)
-    console.error(`  gh release upload ${tag} ${files.join(' ')}`)
+    console.error(`\nUploading failed. The packages are kept; fix what's wrong above, then by hand, in order:`)
+    for (const upload of uploads) console.error(`  gh ${upload.join(' ')}`)
     console.error(`  git worktree remove --force ${tree}`)
     throw error
   }
   run('git', ['worktree', 'remove', '--force', tree])
-  console.log(`\nAdded ${files.map((file) => basename(file)).join(', ')} to ${tag}: ${read('gh', ['release', 'view', tag, '--json', 'url', '--jq', '.url'])}`)
+  console.log(`\nAdded ${[...packages, feed].map((file) => basename(file)).join(', ')} to ${tag}: ${read('gh', ['release', 'view', tag, '--repo', repo, '--json', 'url', '--jq', '.url'])}`)
   process.exit(0)
 }
 
@@ -125,11 +142,7 @@ if (process.platform === 'linux') {
 run('git', ['fetch', '--quiet', 'origin', 'main', '--tags'])
 if (succeeds('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])) fail(`${tag} is already tagged.`)
 if (!succeeds('git', ['merge-base', '--is-ancestor', 'origin/main', 'main'])) fail('origin/main has commits main doesn\'t: bring them into main first.')
-run('gh', ['auth', 'status'])
-const repo = read('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])
-if (!app.updateFeed) fail('superego.config.ts has no updateFeed: the release would never update itself.')
-const releaseFeed = `https://github.com/${repo}/releases/latest/download/update.json`
-if (app.updateFeed !== releaseFeed) console.warn(`The app updates from ${app.updateFeed}; update.json goes on the GitHub release (${releaseFeed}): put it there too.`)
+checkOrigin()
 // The release's notes: the version's section of main's CHANGELOG.md, written as Unreleased and moved under its version.
 const changelog = read('git', ['show', 'main:CHANGELOG.md'])
 const section = changelog.split(/^## /m).find((part) => part.split('\n')[0]!.trim() === version)
@@ -141,10 +154,11 @@ notaryAuth()
 const commit = read('git', ['rev-parse', 'main'])
 console.log(`Releasing ${tag}: main at ${read('git', ['log', '-1', '--format=%h %s', commit])}`)
 // The environment carries what notary.ts read from this checkout's .env, which the worktree doesn't have.
-const { tree, dist } = build(commit, ['--notarize', '--update-feed', app.updateFeed!], { ...process.env, SUPEREGO_SIGN_IDENTITY: identity })
-const name = readdirSync(dist).find((file) => file.startsWith(`Superego-${version}-`) && file.endsWith('.zip'))
-if (!name) throw new Error(`No Superego-${version}-*.zip in ${dist}`)
-const zip = join(dist, name)
+const { tree, files: [zip = ''] } = build(commit, ['--notarize', '--update-feed', urls.macFeed], (dist) => {
+  const name = readdirSync(dist).find((file) => file.startsWith(`Superego-${version}-`) && file.endsWith('.zip'))
+  if (!name) throw new Error(`No Superego-${version}-*.zip in ${dist}`)
+  return [join(dist, name)]
+}, { ...process.env, SUPEREGO_SIGN_IDENTITY: identity })
 
 if (!publish) {
   console.log(`\nBuilt and notarized, not published: ${zip}\n(remove it with: git worktree remove --force ${tree})`)
@@ -156,7 +170,7 @@ const notesFile = join(tree, 'release-notes.md')
 writeFileSync(notesFile, `${notes}\n`)
 // The feed, as the newest release's asset: the zip it names is this release's.
 const feed = join(tree, 'update.json')
-writeFileSync(feed, updateFeedJson({ version, notes: notes!, zipUrl: `https://github.com/${repo}/releases/download/${tag}/${basename(zip)}` }))
+writeFileSync(feed, updateFeedJson({ version, notes: notes!, zipUrl: urls.file(basename(zip)) }))
 try {
   run('git', ['push', 'origin', `${commit}:refs/heads/main`, `refs/tags/${tag}`])
   run('gh', ['release', 'create', tag, zip, feed, '--verify-tag', '--latest', '--title', `Superego ${version}`, '--notes-file', notesFile])

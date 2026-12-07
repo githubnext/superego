@@ -28,9 +28,12 @@ export class Updates {
   #io: UpdaterIO
   #waiting: ((state: UpdateState) => void)[] = []
 
-  /** Without `io`, it's `off`, or `translocated`: a released app that can't update from where it runs. */
-  constructor(version: string, io: UpdaterIO | undefined, translocated = false) {
-    this.state = { phase: io ? 'idle' : translocated ? 'translocated' : 'off', version }
+  /**
+   * Without `io`, it's `off`, or `stuck`: a released app that can't update from where it runs (`translocated` on macOS,
+   * `unwritable` on Linux, with why).
+   */
+  constructor(version: string, io: UpdaterIO | undefined, stuck?: { phase: 'translocated' } | { phase: 'unwritable'; error: string }) {
+    this.state = io ? { phase: 'idle', version } : stuck ? { ...stuck, version } : { phase: 'off', version }
     // Without an updater the state never changes: nothing calls it.
     this.#io = io ?? { check() {}, online: () => true, prepare: async () => false, install() {}, recover() {}, changed() {} }
   }
@@ -49,7 +52,7 @@ export class Updates {
    */
   check(asked = false): Promise<UpdateState> {
     const { phase } = this.state
-    if (phase === 'off' || phase === 'translocated' || phase === 'downloading' || phase === 'ready' || phase === 'installing') return Promise.resolve(this.state)
+    if (phase === 'off' || phase === 'translocated' || phase === 'unwritable' || phase === 'downloading' || phase === 'ready' || phase === 'installing') return Promise.resolve(this.state)
     const done = new Promise<UpdateState>((resolve) => this.#waiting.push(resolve))
     if (phase === 'checking') {
       if (asked && !this.state.asked) this.#publish({ asked })

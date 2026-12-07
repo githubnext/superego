@@ -49,6 +49,7 @@
     "./preload": "./src/preload/preload.ts",
     "./vite": "./src/vite.ts",
     "./package": "./src/package.ts",
+    "./release": "./src/release.ts",
     "./shared": "./src/shared/bridge.ts",
     "./sdk-ui": "./src/renderer/sdk-ui.ts",
     "./sdk-unstable": "./src/renderer/sdk-unstable.ts",

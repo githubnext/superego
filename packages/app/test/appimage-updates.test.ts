@@ -2,13 +2,15 @@
 // being in the environment, replacing the file in place, and its events and calls as `Updates` takes them.
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, chmodSync } from 'node:fs'
+import { closeSync, existsSync, chmodSync, openSync, readSync, statSync } from 'node:fs'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, request, type IncomingMessage, type RequestOptions, type Server } from 'node:http'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
-import { AppImageFileUpdater, appImageIO, listen, startWhenGone, withAppImage } from '../src/main/appimage-updates.ts'
+import { AppImageFileUpdater, appImageIO, cantReplace, listen, replaceAppImage, startWhenGone, withAppImage } from '../src/main/appimage-updates.ts'
 import { Updates } from '../src/main/updates.ts'
 
 let root: string
@@ -28,6 +30,8 @@ beforeEach(() => {
   writeFileSync(join(root, 'resources/app-update.yml'), 'updaterCacheDirName: superego-updater\n')
 })
 afterEach(() => {
+  chmodSync(root, 0o755)
+  for (const dir of readdirSync(root, { withFileTypes: true })) if (dir.isDirectory()) chmodSync(join(root, dir.name), 0o755)
   rmSync(root, { recursive: true, force: true })
   delete process.env.APPIMAGE
 })
@@ -122,11 +126,80 @@ describe('startWhenGone', () => {
     writeFileSync(appImage, `#!/bin/sh\ntouch '${started}'\n`)
     chmodSync(appImage, 0o755)
     const app = spawn('sleep', ['30'])
-    startWhenGone(appImage, app.pid!)
+    startWhenGone(appImage, [], app.pid!)
     await new Promise((resolve) => setTimeout(resolve, 400))
     expect(existsSync(started)).toBe(false)
     app.kill()
     await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 3000 })
+  })
+
+  it('starts it with the arguments the app had, each as it was, none run by the shell', async () => {
+    const said = join(root, 'said')
+    const folder = join(root, 'my "apps" $(touch pwned)')
+    mkdirSync(folder)
+    const appImage = join(folder, 'Superego.AppImage')
+    writeFileSync(appImage, `#!/bin/sh\nfor arg in "$@"; do printf '%s\\n' "$arg"; done > '${said}'\n`)
+    chmodSync(appImage, 0o755)
+    const args = ['--ozone-platform=wayland', 'two words', '$(touch pwned)', '`touch pwned`', '"quoted"', '']
+    startWhenGone(appImage, args, 999_999_999)
+    await vi.waitFor(() => expect(existsSync(said)).toBe(true), { timeout: 3000 })
+    await vi.waitFor(() => expect(readFileSync(said, 'utf8')).toBe(args.map((arg) => `${arg}\n`).join('')), { timeout: 3000 })
+    expect(readdirSync(root).filter((name) => name.includes('pwned') && !name.includes('apps'))).toEqual([])
+    expect(existsSync(join(process.cwd(), 'pwned'))).toBe(false)
+  })
+})
+
+describe('replaceAppImage', () => {
+  it('renames a full copy over the AppImage: the old file is never missing or half-written, nothing left beside it', () => {
+    const file = join(root, 'Superego-linux-x64.AppImage')
+    const downloaded = join(root, 'cache-download')
+    writeFileSync(file, 'old', { mode: 0o700 })
+    writeFileSync(downloaded, 'new', { mode: 0o644 })
+    const before = statSync(file).ino
+    // A process that has the old file open (the running app's mount) goes on reading it whole.
+    const open = openSync(file, 'r')
+    replaceAppImage(downloaded, file)
+    const buffer = Buffer.alloc(3)
+    readSync(open, buffer, 0, 3, 0)
+    closeSync(open)
+    expect(buffer.toString()).toBe('old')
+    expect(readFileSync(file, 'utf8')).toBe('new')
+    // A new file renamed into place, not the old one truncated and written.
+    expect(statSync(file).ino).not.toBe(before)
+    expect(statSync(file).mode & 0o777).toBe(0o755)
+    expect(readdirSync(root).sort()).toEqual(['Superego-linux-x64.AppImage', 'resources'])
+  })
+
+  it('leaves the AppImage as it was, and says why plainly, when it fails', () => {
+    const file = join(root, 'Superego-linux-x64.AppImage')
+    writeFileSync(file, 'old')
+    expect(() => replaceAppImage(join(root, 'gone'), file)).toThrow(`Couldn't replace ${file}: it's gone, or the downloaded update is.`)
+    expect(readFileSync(file, 'utf8')).toBe('old')
+    expect(existsSync(`${file}.new`)).toBe(false)
+  })
+})
+
+describe('a folder the AppImage can\'t be replaced in', () => {
+  it('is found before anything downloads, and only the folder matters, not the file', () => {
+    const folder = join(root, 'opt')
+    mkdirSync(folder)
+    const file = join(folder, 'Superego-linux-x64.AppImage')
+    writeFileSync(file, 'old', { mode: 0o555 })
+    expect(cantReplace(file)).toBeUndefined()
+    chmodSync(folder, 0o555)
+    expect(cantReplace(file)).toBe(`${folder} isn't writable`)
+  })
+
+  it('fails an install with a plain message, the AppImage untouched', () => {
+    const folder = join(root, 'opt')
+    mkdirSync(folder)
+    const file = join(folder, 'Superego-linux-x64.AppImage')
+    writeFileSync(file, 'old')
+    writeFileSync(join(root, 'downloaded'), 'new')
+    chmodSync(folder, 0o555)
+    expect(() => replaceAppImage(join(root, 'downloaded'), file)).toThrow(`Couldn't replace ${file}: ${folder} isn't writable. Move it somewhere you can write to, then try again.`)
+    expect(readFileSync(file, 'utf8')).toBe('old')
+    expect(readdirSync(folder)).toEqual(['Superego-linux-x64.AppImage'])
   })
 })
 
@@ -182,5 +255,42 @@ describe('appImageIO', () => {
     await updates.install()
     expect(recover).toHaveBeenCalledOnce()
     expect(updates.state).toMatchObject({ phase: 'ready', error: 'EACCES: permission denied', failed: 'install' })
+  })
+})
+
+describe('a release without this architecture\'s feed', () => {
+  let server: Server
+  afterEach(() => new Promise<void>((resolve) => server.close(() => resolve())))
+
+  /** The real updater and provider checking a feed folder served here, over Node's http (Electron's net isn't here). */
+  async function check(status: number) {
+    server = createServer((_req, res) => { res.statusCode = status; res.end() })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as { port: number }
+    // electron-updater's own HttpExecutor (builder-util-runtime, its dependency), asking with Node's http.
+    const { HttpExecutor } = createRequire(createRequire(import.meta.url).resolve('electron-updater'))('builder-util-runtime') as { HttpExecutor: abstract new () => object }
+    class NodeExecutor extends HttpExecutor {
+      createRequest(options: RequestOptions, callback: (response: IncomingMessage) => void) { return request(options, callback) }
+    }
+    const updater = new AppImageFileUpdater(join(root, 'Superego.AppImage'), vi.fn(), adapter())
+    updater.logger = null
+    Object.assign(updater, { httpExecutor: new NodeExecutor() })
+    updater.setFeedURL({ provider: 'generic', url: `http://127.0.0.1:${port}/releases/latest/download/` })
+    const updates = new Updates('0.0.1', appImageIO(updater, { online: () => true, prepare: async () => true, recover: vi.fn(), changed() {} }))
+    listen(updater, updates)
+    return updates.check(true)
+  }
+
+  it('is no update: the Linux packages go up after the Mac\'s, or there are none for it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await check(404)).toMatchObject({ phase: 'idle', checked: expect.any(Number) })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('has no Linux update'))
+    warn.mockRestore()
+  })
+
+  it('but a feed that fails otherwise is a failure', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await check(500)).toMatchObject({ phase: 'error', failed: 'check' })
+    error.mockRestore()
   })
 })

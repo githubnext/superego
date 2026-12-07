@@ -5,7 +5,8 @@
 // and every few hours, downloads in the background, and the windows offer a restart once one is ready (updates.ts has
 // the logic, the same for both). Only a released app has a feed: run from source, or packaged here, it never updates
 // itself. Nor does one macOS runs translocated (translocation.ts): Squirrel can't replace that copy, so it waits to be
-// moved. Nor, on Linux, one unpacked from the tar.gz: there's no AppImage to replace.
+// moved. Nor, on Linux, one unpacked from the tar.gz: there's no AppImage to replace; nor an AppImage in a folder it
+// can't write to (/opt, say): it waits to be moved too, rather than download what it can't install.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, autoUpdater, dialog, net } from 'electron'
@@ -15,7 +16,7 @@ import type { UpdateState } from '../shared/updates.ts'
 import type { Service } from './service.ts'
 import type { MoveWording } from './translocation.ts'
 import { Updates, type UpdaterIO } from './updates.ts'
-import { AppImageFileUpdater, appImageIO, listen, startWhenGone } from './appimage-updates.ts'
+import { AppImageFileUpdater, appImageIO, cantReplace, listen, startWhenGone } from './appimage-updates.ts'
 
 const FIRST_CHECK = 10_000
 const EVERY = 4 * 60 * 60_000
@@ -68,8 +69,11 @@ export function createAppUpdates({ app: appConfig, headless, translocated, appIm
   if (packaged && !updater && process.platform === 'linux') console.error(`Updates are off: only ${appConfig.name}'s AppImage updates itself, not the tar.gz's (${process.execPath})`)
   const released = updater && packaged
   // A released app run from a temporary copy: no feed until it's moved.
-  const stuck = Boolean(released && translocated)
-  if (stuck) console.error(`Updates are off: ${appConfig.name} runs from a temporary folder (App Translocation), not Applications`)
+  // Or an AppImage that can't replace itself where it is.
+  const unwritable = released && updater === 'appimage' ? cantReplace(appImage!) : undefined
+  const stuck = released && translocated ? { phase: 'translocated' as const } : unwritable ? { phase: 'unwritable' as const, error: unwritable } : undefined
+  if (stuck?.phase === 'translocated') console.error(`Updates are off: ${appConfig.name} runs from a temporary folder (App Translocation), not Applications`)
+  if (unwritable) console.error(`Updates are off: ${appConfig.name} can't replace its AppImage (${unwritable})`)
   const feed = stuck ? undefined : released
   const common = {
     online: () => net.isOnline(),
@@ -78,9 +82,9 @@ export function createAppUpdates({ app: appConfig, headless, translocated, appIm
     changed,
   } satisfies Partial<UpdaterIO>
   const appImageUpdater = feed && updater === 'appimage' ? new AppImageFileUpdater(appImage!, (file) => {
-    // Installed, and the app quits next: its windows come back in the new one, started from the file.
+    // Installed, and the app quits next: its windows come back in the new one, started from the file as this one was.
     quitting()
-    startWhenGone(file)
+    startWhenGone(file, process.argv.slice(1))
   }) : undefined
   const io: UpdaterIO | undefined = !feed ? undefined : appImageUpdater ? appImageIO(appImageUpdater, common) : {
     ...common,
@@ -125,6 +129,12 @@ export function createAppUpdates({ app: appConfig, headless, translocated, appIm
       await offerMove({
         message: `Move ${appConfig.name} to Applications to receive updates`,
         detail: `It's running from a temporary folder, like Downloads, where it can't update.`,
+      })
+    } else if (state.phase === 'unwritable') {
+      await dialog.showMessageBox({
+        type: 'warning',
+        message: `Move ${appConfig.name} somewhere you can write to, like your home folder, to receive updates`,
+        detail: `It can't replace itself where it is: ${state.error}.`,
       })
     } else if (state.phase === 'idle') {
       await dialog.showMessageBox({ message: `${appConfig.name} ${state.version} is up to date.` })

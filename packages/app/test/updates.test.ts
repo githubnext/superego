@@ -19,8 +19,13 @@ describe('Updates', () => {
   })
 
   it('is translocated, not checking, in a released app run from a temporary folder', async () => {
-    const updates = new Updates('0.1.8', undefined, true)
+    const updates = new Updates('0.1.8', undefined, { phase: 'translocated' })
     expect(await updates.check(true)).toEqual({ phase: 'translocated', version: '0.1.8' })
+  })
+
+  it('is unwritable, with why, not checking, in an AppImage that can\'t replace itself', async () => {
+    const updates = new Updates('0.1.8', undefined, { phase: 'unwritable', error: "/opt/Superego isn't writable" })
+    expect(await updates.check(true)).toEqual({ phase: 'unwritable', error: "/opt/Superego isn't writable", version: '0.1.8' })
   })
 
   it('checks, finds nothing newer, and says when', async () => {

@@ -9,9 +9,15 @@
 //   reads it, synchronously, so no process can start meanwhile.
 // - The update replaces the AppImage in place, whatever its name: the command line, the daemon, and any launcher the
 //   desktop made run that file, and must find it there after. (The library would put a file named with a version in
-//   the name beside it, under the update's name, and remove the old one.) The running app, and a daemon started from
-//   the old file, go on from what they mounted, which stays theirs until they exit.
-import { execFileSync, spawn } from 'node:child_process'
+//   the name beside it, under the update's name, and remove the old one.) It's copied beside the AppImage first, then
+//   renamed over it, so there's never a moment the file is missing or half-written. The running app, and a daemon
+//   started from the old file, go on from what they mounted, which stays theirs until they exit.
+//
+// Replacing the file needs the folder it's in to be writable: one that isn't (/opt, say) doesn't update at all
+// (`cantReplace`), rather than download an update it can't install.
+import { spawn } from 'node:child_process'
+import { accessSync, chmodSync, constants, copyFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { AppImageUpdater, type AppUpdater } from 'electron-updater'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import type { InstallOptions } from 'electron-updater/out/BaseUpdater'
@@ -44,20 +50,79 @@ export class AppImageFileUpdater extends AppImageUpdater {
   protected override doInstall(options: InstallOptions): boolean {
     const downloaded = this.installerPath
     if (!downloaded) throw new Error('Nothing downloaded to install')
-    // Over the AppImage, under its name (`mv`, as the library does: the download may be on another file system).
-    execFileSync('mv', ['-f', downloaded, this.file])
+    replaceAppImage(downloaded, this.file)
     if (options.isForceRunAfter) this.#restart(this.file)
     return true
   }
 }
 
 /**
- * Start `file` (the AppImage) once the process `pid` (this app) has exited, so it isn't taken for a second launch.
- * Electron's `app.relaunch` can't: its helper runs from the app's mount, unmounted as the app exits. A shell waits
- * instead.
+ * Why the AppImage `file` can't be replaced by an update, or undefined when it can: its folder isn't writable (/opt,
+ * say), or is shared (/tmp, sticky) and the file someone else's. Replacing it is a rename in that folder, which needs
+ * only the folder: the file's own permissions don't matter.
  */
-export function startWhenGone(file: string, pid: number = process.pid) {
-  spawn('/bin/sh', ['-c', 'while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; exec "$1"', String(pid), file], { detached: true, stdio: 'ignore' }).unref()
+export function cantReplace(file: string): string | undefined {
+  const folder = dirname(file)
+  try {
+    accessSync(folder, constants.W_OK | constants.X_OK)
+  } catch {
+    return `${folder} isn't writable`
+  }
+  try {
+    const uid = process.getuid?.()
+    const shared = statSync(folder)
+    if (uid !== undefined && uid !== 0 && shared.mode & 0o1000 && shared.uid !== uid && statSync(file).uid !== uid) return `${file} belongs to someone else`
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  return undefined
+}
+
+/**
+ * Put the update `downloaded` in place of the AppImage `file`, under its name: copied beside it as `<file>.new` (the
+ * download may be on another file system), made executable, checked (`verifyUpdate`), then renamed over it, which is
+ * atomic. The download goes once it's in place. A failure leaves `file` as it was, and says why plainly.
+ */
+export function replaceAppImage(downloaded: string, file: string) {
+  const next = `${file}.new`
+  try {
+    copyFileSync(downloaded, next)
+    chmodSync(next, (statSync(file).mode & 0o777) | 0o755)
+    verifyUpdate(next)
+    renameSync(next, file)
+  } catch (error) {
+    rmSync(next, { force: true })
+    throw new Error(installFailure(error, file), { cause: error })
+  }
+  rmSync(downloaded, { force: true })
+}
+
+/**
+ * The one place an update is checked before it replaces the AppImage: `file` is the copy about to be renamed over it,
+ * as it will run. Throw to refuse it. electron-updater has checked it against the feed's sha512 already; a signature
+ * check (the feed's, or the AppImage's own) goes here.
+ */
+export function verifyUpdate(file: string): void {
+  void file
+}
+
+/** What went wrong replacing `file`, as the user reads it. */
+function installFailure(error: unknown, file: string): string {
+  const code = (error as NodeJS.ErrnoException).code
+  const folder = dirname(file)
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return `Couldn't replace ${file}: ${folder} isn't writable. Move it somewhere you can write to, then try again.`
+  if (code === 'ENOSPC' || code === 'EDQUOT') return `Couldn't replace ${file}: there's no space left in ${folder}.`
+  if (code === 'ENOENT') return `Couldn't replace ${file}: it's gone, or the downloaded update is.`
+  return `Couldn't replace ${file}: ${error instanceof Error ? error.message : String(error)}`
+}
+
+/**
+ * Start `file` (the AppImage) with `args` once the process `pid` (this app) has exited, so it isn't taken for a second
+ * launch. Electron's `app.relaunch` can't: its helper runs from the app's mount, unmounted as the app exits. A shell
+ * waits instead, every value passed as an argument of its own, never in the script.
+ */
+export function startWhenGone(file: string, args: readonly string[] = process.argv.slice(1), pid: number = process.pid) {
+  spawn('/bin/sh', ['-c', 'pid=$1 file=$2; shift 2; while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done; exec "$file" "$@"', 'sh', String(pid), file, ...args], { detached: true, stdio: 'ignore' }).unref()
 }
 
 /** `run`, with APPIMAGE set to `file` while it runs synchronously (an async one: until its first await). */
@@ -88,11 +153,18 @@ export function appImageIO(updater: Pick<AppUpdater, 'checkForUpdates' | 'quitAn
   }
 }
 
-/** The updater's events, as `Updates` takes them. */
+/**
+ * The updater's events, as `Updates` takes them. A feed that isn't there (404) is no update: the newest release has
+ * none for this architecture yet (its Linux packages go up after the Mac's), or at all.
+ */
 export function listen(updater: Pick<AppUpdater, 'on'>, updates: { checking(): void; available(): void; notAvailable(): void; downloaded(next: string): void; failed(error: unknown): void }) {
   updater.on('checking-for-update', () => updates.checking())
   updater.on('update-available', () => updates.available())
   updater.on('update-not-available', () => updates.notAvailable())
   updater.on('update-downloaded', (event) => updates.downloaded(event.version))
-  updater.on('error', (error) => updates.failed(error))
+  updater.on('error', (error) => {
+    if ((error as { code?: unknown }).code !== 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') return updates.failed(error)
+    console.warn(`Updating the app: the newest release has no Linux update for ${process.arch} yet (${error.message.split('\n')[0]})`)
+    updates.notAvailable()
+  })
 }

@@ -64,15 +64,23 @@ The AppImage updates itself with electron-updater's `AppImageUpdater`
   its SHA-512 and size, and the size of the blockmap electron-builder appends to every AppImage: the download fetches
   only the blocks that changed (about 10 of 150 MB between two builds of the same Electron), and the whole file when it
   can't. `pnpm release` on Linux writes and uploads the feed (`linuxUpdateFeed` in
-  [packages/app/src/package.ts](../packages/app/src/package.ts)). Until the Linux packages are uploaded, the newest
-  release has no Linux feed and a check fails (Settings → About says so). `SUPEREGO_UPDATE_FEED=<folder>` sets another
-  feed for any AppImage, for a test.
+  [packages/app/src/package.ts](../packages/app/src/package.ts)). Until the Linux packages are uploaded (or for an
+  architecture a release has none for), the newest release has no Linux feed: the 404 is no update, not a failure (the
+  console says so). The release isn't held back as a draft until then: the Mac's update would wait on every Linux
+  machine, and on one with no arm64 build, forever. `SUPEREGO_UPDATE_FEED=<folder>` sets another feed for any
+  AppImage, for a test.
 - **In place:** the update replaces the AppImage under its name, wherever the user keeps it (the library's own way
   would put a renamed file beside it): the `superego` command line, the daemon and any launcher run that file. The
-  AppImage's name has no version in it (`Superego-linux-x64.AppImage`) for that reason. Its folder must be writable.
-- **Installing:** Restart stops the daemon, replaces the file, quits, and starts the AppImage again once the app has
-  exited (a shell waits for it: Electron's `app.relaunch` helper runs from the app's mount, gone by then). Quitting with
-  an update downloaded replaces the file too, without starting it.
+  AppImage's name has no version in it (`Superego-linux-x64.AppImage`) for that reason. Its folder must be writable:
+  in one that isn't (`/opt`, say), the app doesn't update at all (`cantReplace`), and Settings → About and Check for
+  Updates… (Help, on Linux) say to move it somewhere it can write to, rather than download an update it can't install.
+- **Installing:** Restart stops the daemon, replaces the file, quits, and starts the AppImage again, with the arguments
+  this one had, once the app has exited (a shell waits for it: Electron's `app.relaunch` helper runs from the app's
+  mount, gone by then). Quitting with an update downloaded replaces the file too, without starting it. Replacing is
+  atomic (`replaceAppImage`): the update is copied beside the AppImage as `<file>.new`, made executable, checked
+  (`verifyUpdate`, where a signature check would go: today only electron-updater's sha512 against the feed), then
+  renamed over it. A failure leaves the old file and says why in plain words (the folder isn't writable, the disk is
+  full), and Restart can be tried again.
 - **The daemon and the command line run from the AppImage file, not from the app's mount** (`appImageCommand` in
   [@superego/daemon's appimage.ts](../packages/daemon/src/appimage.ts)): the mount (`/tmp/.mount_*`) goes once the
   process that made it exits, and an update replaces the file it came from. Each of them mounts the AppImage again for
@@ -112,8 +120,11 @@ the new app restarts it. Afterwards: `superego daemon stop` with `SUPEREGO_HOME=
 `pnpm package` on Linux makes `app/dist/Superego-linux-<arch>.AppImage` and `Superego-<version>-linux-<arch>.tar.gz` (the same
 `packageApp`, [packages/app/src/package.ts](../packages/app/src/package.ts), with electron-builder's Linux targets):
 about 150 MB each, a few minutes. `pnpm release <version>` on Linux builds the tag's commit in a worktree, as on the
-Mac, and uploads both to the existing GitHub release with `gh release upload`; it stops if the tag or the release
-isn't there yet.
+Mac, and uploads both to the existing GitHub release with `gh release upload`, then the feed in a call of its own, so
+it's never live before the AppImage it names (`linuxUploads` in
+[packages/app/src/release.ts](../packages/app/src/release.ts); `--clobber`, so a rerun replaces a partial upload). It
+stops if the tag or the release isn't there yet. The repository is the app config's `updateFeed`'s (`releaseRepo`), the
+one source of every URL the feeds name; this checkout's GitHub repository must be it.
 
 - **One per architecture, each built on its own kind of machine.** The build copies its native modules (node-pty)
   into the package as they were installed, for this machine: an x64 box makes the x64 package, an arm64 box the arm64

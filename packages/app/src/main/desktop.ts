@@ -93,12 +93,16 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
     if (front) front.sendApp('app.action', { action: 'app.newWindow' })
     else windows.reopen()
   }
+  /** Check for Updates…: in the app's menu on macOS, Help elsewhere; only in a released app. */
+  const checkForUpdates: MenuItemConstructorOptions[] = updates.on
+    ? [{ label: 'Check for Updates…', click: () => void updates.checkFromMenu().catch((error: unknown) => console.error('Check for updates:', error)) }]
+    : []
   const setMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{
       label: appConfig.name,
       submenu: [
         { role: 'about' },
-        ...(updates.on ? [{ label: 'Check for Updates…', click: () => void updates.checkFromMenu().catch((error: unknown) => console.error('Check for updates:', error)) }] : []),
+        ...checkForUpdates,
         { type: 'separator' }, { role: 'services' }, { type: 'separator' },
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
         { label: `Quit ${appConfig.name}`, accelerator: 'CommandOrControl+Q', click: quitKey },
@@ -133,6 +137,7 @@ export function createDesktop({ app: appConfig, headless, settings, machines, se
         ...(mac ? [{ type: 'separator' as const }, { role: 'front' as const }] : []),
       ],
     },
+    ...(!mac && checkForUpdates.length ? [{ role: 'help' as const, submenu: checkForUpdates }] : []),
   ]))
 
   return {
