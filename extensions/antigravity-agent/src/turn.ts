@@ -309,6 +309,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   let writes: Promise<unknown> = Promise.resolve()
   const write = (commit: Parameters<Runtime['commit']>[0], options?: Parameters<Runtime['commit']>[2]) => {
     const next = writes.then(() => runtime.commit(commit, context, options))
+    // Keep the queue moving; callers handle `next`'s own rejection.
     writes = next.catch(() => {})
     return next
   }
@@ -431,9 +432,10 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   // ── What Antigravity asks first ──────────────────────────────────────────────────────────────────────────────────
   const permission = async (request: PermissionRequest): Promise<PermissionOutcome> => {
     if (runtime.signal.aborted) return CANCELLED
-    // Its row first, so what's asked about shows under it.
+    // Its row first, so what's asked about shows under it; any error is already handled on the update queue.
     const seen = updates.then(() => see(request.toolCall))
     updates = seen.then(() => {}, () => {})
+    // Still ask permission even if rendering the preview row failed.
     await seen.catch(() => {})
     try {
       const answer = await host.ask(approvalOf(request, thread, runtime.now()), runtime.signal)
