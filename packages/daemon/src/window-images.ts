@@ -62,13 +62,19 @@ export function withoutPixels<T>(value: T): T {
 /**
  * A watch's ops (Chord's: `["r", value]`, `["s", path, value]`, `["p", path, at, count, values]`, …) with what they put
  * in a stub for each image. An image's own fields aren't set one by one: entries are whole when they're added.
+ *
+ * Image blocks only live under `entries` (user attachments, tool results); streaming `docs` / `pi.live` deltas never
+ * carry image blocks, so path-targeted ops outside `entries` are returned as-is without walking their payload.
  */
 export function opsWithoutPixels(ops: readonly unknown[]): unknown[] {
   return ops.map((op) => {
     if (!Array.isArray(op)) return op
     if (op[0] === 'r' && op.length === 2) return withoutPixels(op)
-    if (op[0] === 's' && op.length === 3) return withoutPixels(op)
-    if (op[0] === 'p' && op.length === 5) return withoutPixels(op)
+    if ((op[0] === 's' && op.length === 3) || (op[0] === 'p' && op.length === 5)) {
+      const path = op[1]
+      if (Array.isArray(path) && path.length > 0 && path[0] !== 'entries') return op
+      return withoutPixels(op)
+    }
     return op
   })
 }

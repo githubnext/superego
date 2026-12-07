@@ -18,6 +18,29 @@ import { agentsAre, confirm } from './dialogs.ts'
 import { createSignInCatcher } from './sign-in-callback.ts'
 import { waitUntil } from './wait.ts'
 
+/**
+ * Whether `method` + `params` is a subscription notification for one of the main process's own subscriptions (its
+ * `threads.watch` or `value.watch` for `auth.rejected`). Main-only notifications are consumed in main and never
+ * forwarded to renderer windows.
+ */
+export function isMainSubNotification(
+  machine: string,
+  method: string,
+  params: unknown,
+  watchSubs: Map<string, string>,
+  rejectedSubs: Map<string, string>,
+): 'threads' | 'rejected' | 'end' | false {
+  const sub = (params as { sub?: unknown } | null)?.sub
+  if (typeof sub !== 'string') return false
+  if (method === 'threads.changed' && watchSubs.get(machine) === sub) return 'threads'
+  if (method === 'value.changed' && rejectedSubs.get(machine) === sub) return 'rejected'
+  if (method === 'watch.end') {
+    if (watchSubs.get(machine) === sub) { watchSubs.delete(machine); return 'end' }
+    if (rejectedSubs.get(machine) === sub) { rejectedSubs.delete(machine); return 'end' }
+  }
+  return false
+}
+
 /** Its callbacks are never called while it's being made: what they reach may be made after it. */
 export type MachinesOptions = {
   app: AppConfig
@@ -139,17 +162,16 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
           rejectedSubs.set(machine, sub)
           rejected(machine, value ?? [])
         }).catch(() => {})
+      } else {
+        watchSubs.delete(machine)
+        rejectedSubs.delete(machine)
       }
       return
     }
-    if (method === 'value.changed') {
-      const { sub, value } = params as Notifications['value.changed']
-      if (rejectedSubs.get(machine) === sub) rejected(machine, (value ?? []) as ProviderRejection[])
-    }
-    if (method === 'threads.changed') {
-      const { sub, value } = params as Notifications['threads.changed']
-      if (watchSubs.get(machine) === sub) track(machine, value)
-    }
+    const own = isMainSubNotification(machine, method, params, watchSubs, rejectedSubs)
+    if (own === 'threads') { track(machine, (params as Notifications['threads.changed']).value); return }
+    if (own === 'rejected') { rejected(machine, ((params as Notifications['value.changed']).value ?? []) as ProviderRejection[]); return }
+    if (own === 'end') return
     // Another computer's sign-in: its browser redirect comes back here (sign-in-callback.ts).
     if (method === 'auth.event' && machine !== 'local') {
       const { flow, event } = params as Notifications['auth.event']

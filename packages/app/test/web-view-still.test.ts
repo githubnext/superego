@@ -94,4 +94,35 @@ describe('a web view covered by the window', () => {
     await vi.waitFor(() => expect(last()![1]).toBe(false))
     expect(shown.at(-1)).toBeDefined()
   })
+
+  it('ignores streaming DOM mutations inside .transcript without triggering layout checks', async () => {
+    const host = open()
+    await vi.waitFor(() => expect(last()?.[1]).toBe(true))
+    // Wait for the initial QUIET window (30 frames) to settle so no rAF loop is active.
+    for (let i = 0; i < 35; i++) await frame()
+
+    const transcript = document.createElement('div')
+    transcript.className = 'transcript'
+    document.body.append(transcript)
+    await frame()
+    await frame()
+
+    const rectSpy = vi.spyOn(host, 'getBoundingClientRect')
+    rectSpy.mockClear()
+
+    // Streaming text/DOM mutations inside .transcript should not wake check().
+    const p = document.createElement('p')
+    p.textContent = 'streaming token 1'
+    transcript.append(p)
+    p.className = 'updated'
+    await frame()
+    await frame()
+    expect(rectSpy).not.toHaveBeenCalled()
+
+    // Adding an overlay outside .transcript still triggers check() promptly.
+    cover()
+    await frame()
+    await frame()
+    expect(rectSpy).toHaveBeenCalled()
+  })
 })

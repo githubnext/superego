@@ -12,6 +12,8 @@ import type { BridgeWebView, WebViewEvent, WebViewPane, WebViewPartition } from 
 
 /** How many views a window keeps, the ones shown now among them. */
 export const KEPT_WEB_VIEWS = 8
+/** How many evicted views' last URLs are remembered so reopening them returns where they were. */
+export const MAX_CLOSED_WEB_VIEWS = 100
 
 /** Whose a view is: a pane of a thread on a machine. */
 export type PaneRef = WebViewPane
@@ -135,7 +137,15 @@ function trim() {
     kept.delete(key)
     entry.view.close()
     const url = entry.state?.state.url
-    if (url && !entry.state?.state.error) closed.set(key, { machine: entry.machine, thread: entry.thread, pane: entry.pane, src: entry.src, url })
+    if (url && !entry.state?.state.error) {
+      closed.delete(key)
+      closed.set(key, { machine: entry.machine, thread: entry.thread, pane: entry.pane, src: entry.src, url })
+      while (closed.size > MAX_CLOSED_WEB_VIEWS) {
+        const oldest = closed.keys().next().value
+        if (oldest === undefined) break
+        closed.delete(oldest)
+      }
+    }
   }
 }
 

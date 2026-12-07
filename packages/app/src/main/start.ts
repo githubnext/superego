@@ -15,7 +15,7 @@ import { registerArtifactScheme } from './artifacts.ts'
 import { commandLine } from './command-line.ts'
 import { createDesktop } from './desktop.ts'
 import { createLifecycle } from './lifecycle.ts'
-import { serveIpc } from './ipc.ts'
+import { createSubRouter, serveIpc } from './ipc.ts'
 import { createForwards } from './forwards.ts'
 import { serveWebViews, type AskingView } from './web-views.ts'
 import { createPages } from './pages.ts'
@@ -127,6 +127,8 @@ export function startApp(appConfig: AppConfig) {
     onEvent(machine, method, params) {
       // Another client asking the app to show something: one window does it, the one in front.
       if (method === 'client.perform') return void (windows.focused() ?? windows.recent())?.send({ machine, method, params })
+      // Subscription notifications go only to the window that opened the subscription.
+      if (subs.route(machine, method, params)) return
       windows.broadcast({ machine, method, params })
     },
     changed() {
@@ -134,7 +136,10 @@ export function startApp(appConfig: AppConfig) {
       desktop.refresh()
     },
     // Restart required, now it's connected again or has refused (another generation)?
-    connection(machine) { if (machine === 'local') setTimeout(service.poll) },
+    connection(machine) {
+      if (machines.linkOf(machine)?.state !== 'connected') subs.forgetMachine(machine)
+      if (machine === 'local') setTimeout(service.poll)
+    },
     threads(machine, threads) {
       desktop.refresh()
       notifier.track(machine, threads)
@@ -190,9 +195,10 @@ export function startApp(appConfig: AppConfig) {
   })
   const desktop = createDesktop({ app: appConfig, headless, settings, machines, service, updates, windows, refreshBadge: notifier.refreshBadge, pages })
   const forwards = createForwards({ machines: machines.entries, linkOf: machines.linkOf })
+  const subs = createSubRouter(machines.linkOf)
   serveIpc({
     machines: machines.entries, linkOf: machines.linkOf, windowOf: windows.of, callApp: (window, method, params) => callApp(router, window, method, params),
-    forwardUrl: forwards.urlFor,
+    forwardUrl: forwards.urlFor, subs,
   })
 
   /**

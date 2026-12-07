@@ -3,7 +3,7 @@
 // transcript's never checked; an older daemon's files read whole.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SuperegoBridge } from '../src/shared/bridge.ts'
-import { cachedImage, onImageChange as onChange, readAlready, recheckImages } from '../src/renderer/image-cache.ts'
+import { cachedImage, clearImageCache, MAX_IMAGE_ENTRIES, onImageChange as onChange, readAlready, recheckImages } from '../src/renderer/image-cache.ts'
 
 type Call = { machine: string; method: string; params: any }
 let calls: Call[]
@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${++made}`)
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => { revoked.push(url) })
 })
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+afterEach(() => { clearImageCache(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 let n = 0
 /** A thread no other test has, so the cache starts empty for it. */
@@ -114,4 +114,34 @@ it("reads an older daemon's files whole with file.read, and can't read its trans
   expect(count('file.read')).toBe(1)
   expect(count('image.read')).toBe(0)
   await expect(cachedImage('m', thread, { entry: 3, message: 0, block: 1 }, 'thumbnail', true)).rejects.toThrow(/older Superego/)
+})
+
+it('evicts least-recently-used images beyond the cap and revokes their blob URLs, skipping active listeners', async () => {
+  const thread = fresh()
+  // Pin the oldest entry with an active listener so it must not be evicted.
+  files['pinned.png'] = { mtimeMs: 1, size: 3 }
+  const pinnedUrl = await fileImage('m', thread, 'pinned.png')
+  const unpin = onImageChange('m', thread, 'pinned.png', () => {})
+
+  // Fill up to MAX_IMAGE_ENTRIES + 2 entries.
+  const urls: string[] = []
+  for (let i = 0; i < MAX_IMAGE_ENTRIES + 1; i++) {
+    const path = `img-${i}.png`
+    files[path] = { mtimeMs: 1, size: 3 }
+    urls.push(await fileImage('m', thread, path))
+  }
+
+  // pinned.png is still cached and not revoked; img-0.png and img-1.png (oldest without listeners) were evicted and revoked.
+  expect(revoked).not.toContain(pinnedUrl)
+  expect(readAlready('m', thread, { path: 'img-0.png' }, 'thumbnail')).toBeUndefined()
+  expect(readAlready('m', thread, { path: 'img-1.png' }, 'thumbnail')).toBeUndefined()
+  expect(revoked).toContain(urls[0]!)
+  expect(revoked).toContain(urls[1]!)
+
+  // Once the listener unsubscribes and another entry arrives, the oldest unpinned entry (pinned.png) is evicted.
+  unpin()
+  files['extra.png'] = { mtimeMs: 1, size: 3 }
+  await fileImage('m', thread, 'extra.png')
+  expect(readAlready('m', thread, { path: 'pinned.png' }, 'thumbnail')).toBeUndefined()
+  expect(revoked).toContain(pinnedUrl)
 })

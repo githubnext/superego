@@ -26,6 +26,8 @@ type Entry = {
   /** The blob URL to show, once read. */
   src: Promise<string>
   url?: string
+  /** Decoded byte size of the blob held at `url`. */
+  bytes: number
   /** A file's version as read, once it's read. */
   version?: FileVersion
   checkedAt: number
@@ -38,8 +40,30 @@ type Entry = {
 const RECHECK_AFTER = 2000
 /** How long a replaced blob URL is kept, for anything still drawing it to move to the new one. */
 const REVOKE_AFTER = 5000
+/** LRU caps for cached blobs: entries without active listeners are evicted (and revoked) beyond either limit. */
+export const MAX_IMAGE_ENTRIES = 128
+export const MAX_IMAGE_BYTES = 64 * 1024 * 1024
 
 const entries = new Map<string, Entry>()
+let totalBytes = 0
+
+/** Move `key` to the most-recently-used end of `entries`. */
+function touch(key: string, entry: Entry) {
+  entries.delete(key)
+  entries.set(key, entry)
+}
+
+/** Evict the least-recently-used entries with no active listeners until within the entry and byte caps. */
+function evict(maxEntries = MAX_IMAGE_ENTRIES, maxBytes = MAX_IMAGE_BYTES) {
+  if (entries.size <= maxEntries && totalBytes <= maxBytes) return
+  for (const [key, entry] of entries) {
+    if (entries.size <= maxEntries && totalBytes <= maxBytes) break
+    if (entry.listeners.size > 0 || entry.checking) continue
+    entries.delete(key)
+    totalBytes = Math.max(0, totalBytes - entry.bytes)
+    if (entry.url) URL.revokeObjectURL(entry.url)
+  }
+}
 
 const nameOf = (image: ImageRef) => 'path' in image ? image.path : `\u0000${image.entry}:${image.message}:${image.block}`
 const keyOf = (machine: string, thread: string, image: ImageRef, size: ImageSize) => `${machine}\u0000${thread}\u0000${nameOf(image)}\u0000${size}`
@@ -52,15 +76,17 @@ const decode = (base64: string): Uint8Array<ArrayBuffer> => {
   return typed.fromBase64 ? typed.fromBase64(base64) : Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
 }
 
-async function read(entry: Entry): Promise<{ url: string; version?: FileVersion }> {
+async function read(entry: Entry): Promise<{ url: string; bytes: number; version?: FileVersion }> {
   const { machine, thread, image } = entry
   if (entry.filesOnly) {
     if (!('path' in image)) throw new Error('Its machine runs an older Superego, which can’t show it')
     const { content, mtimeMs, size } = await rpc<Result<'file.read'>>(machine, 'file.read', { thread, path: image.path, base64: true })
-    return { url: URL.createObjectURL(new Blob([decode(content)], { type: imageType(image.path) })), version: { mtimeMs, size } }
+    const bytes = decode(content)
+    return { url: URL.createObjectURL(new Blob([bytes], { type: imageType(image.path) })), bytes: bytes.byteLength, version: { mtimeMs, size } }
   }
   const { data, mimeType, version } = await rpc<Result<'image.read'>>(machine, 'image.read', { thread, image, ...(entry.size === 'thumbnail' ? { thumbnail: true } : {}) })
-  return { url: URL.createObjectURL(new Blob([decode(data)], { type: mimeType })), ...(version ? { version } : {}) }
+  const bytes = decode(data)
+  return { url: URL.createObjectURL(new Blob([bytes], { type: mimeType })), bytes: bytes.byteLength, ...(version ? { version } : {}) }
 }
 
 /**
@@ -72,24 +98,39 @@ export function cachedImage(machine: string, thread: string, image: ImageRef, si
   const wanted = filesOnly ? 'whole' : size
   const key = keyOf(machine, thread, image, wanted)
   const existing = entries.get(key)
-  if (existing) return existing.src
+  if (existing) {
+    touch(key, existing)
+    return existing.src
+  }
   watchWindow()
-  const entry: Entry = { machine, thread, image, size: wanted, filesOnly, src: undefined!, checkedAt: now(), listeners: new Set() }
-  entry.src = read(entry).then(({ url, version }) => {
+  const entry: Entry = { machine, thread, image, size: wanted, filesOnly, src: undefined!, bytes: 0, checkedAt: now(), listeners: new Set() }
+  entry.src = read(entry).then(({ url, bytes, version }) => {
+    // Evicted while reading: revoke the freshly created blob URL so it doesn't leak.
+    if (entries.get(key) !== entry) {
+      URL.revokeObjectURL(url)
+      return url
+    }
     entry.url = url
+    entry.bytes = bytes
+    totalBytes += bytes
     entry.version = version
     entry.checkedAt = now()
+    evict()
     return url
   })
   // A failed read is tried again next time it's wanted (once the machine is back, say).
   entry.src.catch(() => { if (entries.get(key) === entry) entries.delete(key) })
   entries.set(key, entry)
+  evict()
   return entry.src
 }
 
 /** The blob URL of an image already read (`size` of it), if it has been: to show while a larger one is read. */
 export function readAlready(machine: string, thread: string, image: ImageRef, size: ImageSize): string | undefined {
-  return entries.get(keyOf(machine, thread, image, size))?.url
+  const key = keyOf(machine, thread, image, size)
+  const entry = entries.get(key)
+  if (entry) touch(key, entry)
+  return entry?.url
 }
 
 /**
@@ -97,11 +138,15 @@ export function readAlready(machine: string, thread: string, image: ImageRef, si
  * after cachedImage has asked for it: listening, it's checked, and a transcript's images never change.
  */
 export function onImageChange(machine: string, thread: string, image: ImageRef, size: ImageSize, listener: () => void, filesOnly = false): () => void {
-  const entry = entries.get(keyOf(machine, thread, image, filesOnly ? 'whole' : size))
+  const key = keyOf(machine, thread, image, filesOnly ? 'whole' : size)
+  const entry = entries.get(key)
   if (!entry || !pathOf(entry)) return () => {}
   const held = entry
   held.listeners.add(listener)
-  return () => { held.listeners.delete(listener) }
+  return () => {
+    held.listeners.delete(listener)
+    if (held.listeners.size === 0) evict()
+  }
 }
 
 type Which = { machine?: string; thread?: string; path?: string; force?: boolean }
@@ -149,17 +194,29 @@ async function check(group: Entry[]) {
 
 async function swap(entry: Entry) {
   try {
-    const { url, version } = await read(entry)
+    const { url, bytes, version } = await read(entry)
     await decoded(url)
     const old = entry.url
+    totalBytes = Math.max(0, totalBytes - entry.bytes) + bytes
     entry.url = url
+    entry.bytes = bytes
     entry.version = version
     entry.src = Promise.resolve(url)
     for (const listener of [...entry.listeners]) listener()
     if (old) setTimeout(() => URL.revokeObjectURL(old), REVOKE_AFTER)
+    evict()
   } catch {
     // Unreadable just now: the old one stays, and it's tried again next time.
   }
+}
+
+/** Clear all cached images and revoke their blob URLs (for tests). */
+export function clearImageCache() {
+  for (const entry of entries.values()) {
+    if (entry.url) URL.revokeObjectURL(entry.url)
+  }
+  entries.clear()
+  totalBytes = 0
 }
 
 /** Once `url` is decoded and ready to draw, so swapping it in shows no gap. */

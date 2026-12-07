@@ -7,10 +7,26 @@ type Watch = { names: string[]; changed: (name: string) => void }
 const open = new Set<Watch>()
 /** When, after a watch starts or ends, each file is looked at again (ms). */
 const AGAIN = [100, 1000]
+/** Coalesced pending timer per delay, so opening/closing W watches schedules at most one pass per delay instead of O(W²). */
+const timers = new Map<number, ReturnType<typeof setTimeout>>()
 
 /** Look at every file watched again shortly: whatever changed while no watch could hear it is heard then. */
 function lookAgain() {
-  for (const ms of AGAIN) setTimeout(() => { for (const w of open) for (const name of w.names) w.changed(name) }, ms).unref()
+  if (open.size === 0) {
+    for (const timer of timers.values()) clearTimeout(timer)
+    timers.clear()
+    return
+  }
+  for (const ms of AGAIN) {
+    const existing = timers.get(ms)
+    if (existing) clearTimeout(existing)
+    const timer = setTimeout(() => {
+      timers.delete(ms)
+      for (const w of open) for (const name of w.names) w.changed(name)
+    }, ms)
+    timer.unref()
+    timers.set(ms, timer)
+  }
 }
 
 /**

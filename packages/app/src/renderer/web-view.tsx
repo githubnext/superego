@@ -430,7 +430,9 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
   }
   const resize = new ResizeObserver(wake)
   resize.observe(host)
-  const mutations = new MutationObserver(glance)
+  const mutations = new MutationObserver((records) => {
+    if (affectsPlacement(records, host)) glance()
+  })
   mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'inert', 'hidden', 'open', 'data-open', 'data-closed'] })
   const events = ['scroll', 'resize', 'transitionrun', 'animationstart', 'visibilitychange'] as const
   for (const name of events) window.addEventListener(name, wake, true)
@@ -516,6 +518,28 @@ export function placeOf(host: HTMLElement, sized = false): { rect: WebViewRect; 
   // with it by a CSS transform.
   const radius = (parseFloat(getComputedStyle(host).borderTopLeftRadius) || 0) * (host.offsetWidth ? box.width / host.offsetWidth : 1)
   return { rect: { x: box.left, y: box.top, width: box.width, height: box.height, ...(radius ? { radius } : {}), ...(sized ? { layout: { width: host.offsetWidth, height: host.offsetHeight } } : {}) }, whole }
+}
+
+/** Whether a mutation record is inside a thread's transcript (where streaming tokens mutate DOM constantly without moving panes or overlays). */
+function isTranscriptMutation(record: MutationRecord, host: HTMLElement): boolean {
+  const target = record.target instanceof Element ? record.target : record.target.parentElement
+  if (!target) return false
+  const transcript = target.closest('.transcript')
+  if (!transcript || transcript.contains(host)) return false
+  // Still react if an overlay was somehow mounted/removed inside the transcript.
+  if (record.type === 'childList') {
+    for (const node of record.addedNodes) if (node instanceof Element && (node.matches(OVERLAYS) || node.querySelector(OVERLAYS))) return false
+    for (const node of record.removedNodes) if (node instanceof Element && (node.matches(OVERLAYS) || node.querySelector(OVERLAYS))) return false
+  }
+  return true
+}
+
+/** Whether any mutation in `records` can affect `host`'s placement or whether an overlay covers it. */
+export function affectsPlacement(records: readonly MutationRecord[], host: HTMLElement): boolean {
+  for (const record of records) {
+    if (!isTranscriptMutation(record, host)) return true
+  }
+  return false
 }
 
 /** Whether anything the window draws over its panes is over `rect` (one the pane itself is in, a dialog's, isn't). */

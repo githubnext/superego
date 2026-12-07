@@ -31,6 +31,10 @@ export class AppWindow {
   #page = 0
   /** Its page's subscriptions on the app's endpoint (`settings.watch`), by sub. */
   readonly subs = new Map<string, () => unknown>()
+  /** Its page's daemon subscriptions (`machine\nsub`), owned by this window for IPC routing and unwatched on reload/close. */
+  readonly machineSubs = new Set<string>()
+  /** Called on reload/close to unwatch any daemon subscriptions this window still owns. */
+  onPageLoaded?: (window: AppWindow) => void
   /** The shortcuts that run its actions now, as it last said (`app.boundKeys`). */
   boundKeys = new Set<string>()
   /** The thread it shows now, as it last said (`app.shown`). */
@@ -70,6 +74,7 @@ export class AppWindow {
     this.#page++
     for (const stop of this.subs.values()) stop()
     this.subs.clear()
+    this.onPageLoaded?.(this)
     this.ready = false
     this.boundKeys = new Set()
     this.shown = undefined

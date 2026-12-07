@@ -69,7 +69,16 @@ export const SwipeEdgeRef = createContext<((row: HTMLElement | null) => void) | 
  * then (`view`: the focused column, the panes, whether the thread was kept in view). The row is drawn afresh each time
  * the thread shows (back from Settings, from the Superego agent's thread, from another thread): it comes back scrolled as it was left.
  */
+const MAX_ROW_SCROLLS = 100
 const rowScrolls = new Map<string, { left: number; view: string }>()
+function rememberRowScroll(key: string, value: { left: number; view: string }) {
+  rowScrolls.delete(key)
+  rowScrolls.set(key, value)
+  if (rowScrolls.size > MAX_ROW_SCROLLS) {
+    const oldest = rowScrolls.keys().next().value
+    if (oldest !== undefined) rowScrolls.delete(oldest)
+  }
+}
 
 export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['machine']; thread: ThreadInfo; main: ReactNode }) {
   const registry = useRegistry()
@@ -323,7 +332,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     if (!el) return
     if (narrow) placeThumb()
     setScrolled(el.scrollLeft)
-    if (restored.current === threadKey) rowScrolls.set(threadKey, { left: el.scrollLeft, view })
+    if (restored.current === threadKey) rememberRowScroll(threadKey, { left: el.scrollLeft, view })
     // On a phone, a swipe that settles on a column gives it the focus.
     if (!narrow) return
     clearTimeout(settled.current)

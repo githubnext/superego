@@ -76,14 +76,43 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       // ── The threads, as last listed: whose folder is where, which continues which ─────────────────────────────────
       const threads = new Map<string, ThreadInfo>()
       const continues = new Map<string, string>()
+      /** Threads by their working folder (`cwd -> Set<threadId>`), for O(1) lookup when a folder process changes. */
+      const threadsByFolder = new Map<string, Set<string>>()
+      /** Reverse continuation index (`parentId -> Set<childId>`), for finding descendant threads when a thread's process changes. */
+      const continuedBy = new Map<string, Set<string>>()
+      const addIndex = (map: Map<string, Set<string>>, key: string, value: string) => {
+        let set = map.get(key)
+        if (!set) map.set(key, set = new Set())
+        set.add(value)
+      }
+      const removeIndex = (map: Map<string, Set<string>>, key: string, value: string) => {
+        const set = map.get(key)
+        if (!set) return
+        set.delete(value)
+        if (set.size === 0) map.delete(key)
+      }
+      const forgetThread = (id: string) => {
+        const prev = threads.get(id)
+        if (prev) removeIndex(threadsByFolder, prev.cwd, id)
+        threads.delete(id)
+      }
       const know = (thread: ThreadInfo) => {
-        if (thread.archived) threads.delete(thread.id)
-        else threads.set(thread.id, thread)
-        if (thread.continues) continues.set(thread.id, thread.continues)
+        const prev = threads.get(thread.id)
+        if (prev && prev.cwd !== thread.cwd) removeIndex(threadsByFolder, prev.cwd, thread.id)
+        if (thread.archived) forgetThread(thread.id)
+        else {
+          threads.set(thread.id, thread)
+          addIndex(threadsByFolder, thread.cwd, thread.id)
+        }
+        if (thread.continues) {
+          continues.set(thread.id, thread.continues)
+          addIndex(continuedBy, thread.continues, thread.id)
+        }
       }
       const relist = async () => {
         const all = await superego.threads.list()
         threads.clear()
+        threadsByFolder.clear()
         for (const thread of all) know(thread)
         publish()
       }
@@ -93,13 +122,66 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         for (let at = continues.get(id); at && !ids.includes(at); at = continues.get(at)) ids.push(at)
         return ids
       }
+      /** Active threads affected by a change to a process with `owner` (its thread + continuations, or its folder's threads). */
+      function affectedBy(owner: Owner): string[] {
+        if ('folder' in owner) return [...(threadsByFolder.get(owner.folder) ?? [])]
+        if ('thread' in owner) {
+          const result: string[] = []
+          const seen = new Set<string>()
+          const queue = [owner.thread]
+          for (let i = 0; i < queue.length; i++) {
+            const id = queue[i]!
+            if (seen.has(id)) continue
+            seen.add(id)
+            if (threads.has(id)) result.push(id)
+            const children = continuedBy.get(id)
+            if (children) for (const child of children) queue.push(child)
+          }
+          return result
+        }
+        return []
+      }
+      /** Processes indexed by thread owner and folder owner so `listOf` avoids scanning all `runner.records`. */
+      const recordsByThread = new Map<string, Set<ProcessRecord>>()
+      const recordsByFolder = new Map<string, Set<ProcessRecord>>()
+      const indexRecord = (record: ProcessRecord) => {
+        if ('thread' in record.owner) {
+          let set = recordsByThread.get(record.owner.thread)
+          if (!set) recordsByThread.set(record.owner.thread, set = new Set())
+          set.add(record)
+        } else if ('folder' in record.owner) {
+          let set = recordsByFolder.get(record.owner.folder)
+          if (!set) recordsByFolder.set(record.owner.folder, set = new Set())
+          set.add(record)
+        }
+      }
+      const unindexRecord = (record: ProcessRecord) => {
+        if ('thread' in record.owner) {
+          const set = recordsByThread.get(record.owner.thread)
+          if (set) { set.delete(record); if (set.size === 0) recordsByThread.delete(record.owner.thread) }
+        } else if ('folder' in record.owner) {
+          const set = recordsByFolder.get(record.owner.folder)
+          if (set) { set.delete(record); if (set.size === 0) recordsByFolder.delete(record.owner.folder) }
+        }
+      }
+      const rebuildRecordIndex = () => {
+        recordsByThread.clear()
+        recordsByFolder.clear()
+        for (const record of runner.records.values()) indexRecord(record)
+      }
       /** A thread's processes and its folder's: its own first, then by when each was made. */
       function listOf(id: string): ProcessRecord[] {
-        const mine = new Set(lineOf(id))
+        const result: ProcessRecord[] = []
+        for (const ancestor of lineOf(id)) {
+          const set = recordsByThread.get(ancestor)
+          if (set) for (const p of set) result.push(p)
+        }
         const cwd = threads.get(id)?.cwd
-        return [...runner.records.values()]
-          .filter((p) => ('thread' in p.owner && mine.has(p.owner.thread)) || ('folder' in p.owner && p.owner.folder === cwd))
-          .sort((a, b) => Number('folder' in a.owner) - Number('folder' in b.owner) || a.createdAt - b.createdAt)
+        if (cwd) {
+          const set = recordsByFolder.get(cwd)
+          if (set) for (const p of set) result.push(p)
+        }
+        return result.sort((a, b) => Number('folder' in a.owner) - Number('folder' in b.owner) || a.createdAt - b.createdAt)
       }
       const factsOf = (id: string): ProcessFacts | undefined => {
         const list = listOf(id)
@@ -114,15 +196,18 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       // ── Publishing: each thread's list, its facts, each process's output mark ─────────────────────────────────────
       const published = new Map<string, string>()
       const facts = new Map<string, string>()
-      function publish() {
+      function publish(only?: Iterable<string>) {
         if (superego.signal.aborted) return
         let changedFacts = false
-        for (const id of threads.keys()) {
-          const list = listOf(id).map(infoOf)
+        for (const id of only ?? threads.keys()) {
+          if (!threads.has(id)) continue
+          const records = listOf(id)
+          const list = records.map(infoOf)
           const text = JSON.stringify(list)
           if (published.get(id) !== text) { published.set(id, text); lists.set(id, list) }
-          const now = JSON.stringify(factsOf(id) ?? null)
-          if (facts.get(id) !== now) { facts.set(id, now); changedFacts = true }
+          const nextFacts = records.length ? factsOf(id) : undefined
+          const now = nextFacts ? `${nextFacts.running}:${nextFacts.starting}:${nextFacts.failed}` : ''
+          if ((facts.get(id) ?? '') !== now) { facts.set(id, now); changedFacts = true }
         }
         if (changedFacts) superego.invalidate()
       }
@@ -149,8 +234,14 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       })
       const runner = new Runner(superego.dir, store, {
         changed: (record, removed) => {
-          if (removed) marks.delete(record.id)
-          publish()
+          if (removed) {
+            marks.delete(record.id)
+            unindexRecord(record)
+          } else {
+            indexRecord(record)
+          }
+          const affected = affectedBy(record.owner)
+          if (affected.length) publish(affected)
         },
         output: (record, mark) => {
           pendingMarks.set(record.id, mark)
@@ -230,6 +321,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       // The records kept, read and taken back before anything acts on them (an action, a read, a tool): a definition
       // put meanwhile would make a second of the same name, and a stop wouldn't find what to stop yet.
       const loaded = runner.load().then(({ rebuilt }) => {
+        rebuildRecordIndex()
         if (rebuilt !== undefined) trouble.set(`${fileTrouble ?? "processes.json didn't read."} Found ${rebuilt} process${rebuilt === 1 ? '' : 'es'} again from their folders.`)
       })
       const adopted = loaded.then(() => runner.adopt())
@@ -463,20 +555,20 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
 
       // ── A thread's life ─────────────────────────────────────────────────────────────────────────────────────────
       superego.thread({
-        started(thread) { know(thread); publish() },
+        started(thread) { know(thread); publish([thread.id]) },
         turnStart(thread) { running.add(thread.id); know(thread) },
         turnEnd(thread) { running.delete(thread.id); reports.idle(thread.id) },
         // In `archiving`, not `archived`: before another extension's `archived` removes its worktree.
         async archiving(thread) {
           // Continued in another thread: its processes are that one's now.
-          const own = thread.continuedIn ? [] : [...runner.records.values()].filter((p) => 'thread' in p.owner && p.owner.thread === thread.id && live(p.state))
+          const own = thread.continuedIn ? [] : [...(recordsByThread.get(thread.id) ?? [])].filter((p) => live(p.state))
           const others = (await superego.threads.list()).some((t) => t.cwd === thread.cwd && t.id !== thread.id)
-          const folder = others ? [] : [...runner.records.values()].filter((p) => 'folder' in p.owner && p.owner.folder === thread.cwd && live(p.state))
+          const folder = others ? [] : [...(recordsByFolder.get(thread.cwd) ?? [])].filter((p) => live(p.state))
           const count = await stopAll([...own, ...folder])
           if (count) return { note: `stopped ${count === 1 ? 'its process' : `${count} processes`}` }
         },
-        archived(thread) { threads.delete(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id) },
-        unarchived(thread) { know(thread); publish() },
+        archived(thread) { forgetThread(thread.id); published.delete(thread.id); facts.delete(thread.id); lists.delete(thread.id) },
+        unarchived(thread) { know(thread); publish([thread.id]) },
       })
 
       // Switched off on this machine: what runs stops.

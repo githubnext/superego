@@ -50,6 +50,19 @@ it("gives a watch's ops without pixels: an entry added, a value replaced", () =>
   expect(ops[2]).toEqual(['a', ['entries', 0, 'text'], 'more'])
 })
 
+it('short-circuits opsWithoutPixels for non-entries paths (such as streaming docs/pi.live deltas)', () => {
+  let walked = false
+  const payload = {
+    get text() { walked = true; return 'hello' },
+  }
+  const liveSet = ['s', ['docs', 'pi.live', 'generation'], payload]
+  const liveSplice = ['p', ['docs', 'pi.live', 'tools'], 0, 0, [payload]]
+  const out = opsWithoutPixels([liveSet, liveSplice])
+  expect(walked).toBe(false)
+  expect(out[0]).toBe(liveSet)
+  expect(out[1]).toBe(liveSplice)
+})
+
 it("reads a file as a thumbnail, made once, kept beside the thread's attachments, and made again when the file changes", async () => {
   const { processor, made } = await counted()
   const shot = join(dir, 'shot.png')
