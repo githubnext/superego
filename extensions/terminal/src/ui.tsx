@@ -1,7 +1,8 @@
 // terminal, UI half: the Terminal pane (from the pane menu, ⌃`, or the agent's pane_open "terminal"), drawn by
 // ghostty-web: Ghostty's terminal emulator compiled to WebAssembly, behind xterm.js's API, the same in the desktop app
-// and a browser. The shell is the machine's (the daemon half): this attaches to it on the pane's channel, replays what
-// it printed, and passes keys and sizes back. Native libghostty on the desktop is a later step (docs/design.md, Next).
+// and a browser, each terminal on an instance of its own (emulator.ts). The shell is the machine's (the daemon half):
+// this attaches to it on the pane's channel, replays what it printed, and passes keys and sizes back. Native libghostty
+// on the desktop is a later step (docs/design.md, Next).
 // Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { call, channel as openChannel, defineAction, defineUiExtension, has, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, type BridgeChannel, type PaneProps } from '@superego/app/ui'
@@ -9,6 +10,7 @@ import { autoFocusOnOpen, mediaQuery, TerminalIcon } from '@superego/ui'
 import './styles.css'
 import { createDoubleEsc, isReenterKey } from './keys.ts'
 import { about, Framing, IO, MENTION, numberOf, RESIZE, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
+import { ownEmulator } from './emulator.ts'
 import { lookOf, sameLook, type Look } from './theme.ts'
 
 /** ⌃`, the terminal's own shortcut: the window takes it even from inside a terminal. */
@@ -118,10 +120,9 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
     let channel: BridgeChannel | undefined
     const cleanups: (() => void)[] = []
     void (async () => {
-      const ghostty = await import('ghostty-web')
-      await ghostty.init()
+      const [ghostty, emulator] = await Promise.all([import('ghostty-web'), ownEmulator()])
       if (disposed) return
-      const term = new ghostty.Terminal({ ...look, cursorBlink: true, scrollback: 10_000 })
+      const term = new ghostty.Terminal({ ...look, cursorBlink: true, scrollback: 10_000, ghostty: emulator })
       cleanups.push(() => term.dispose())
       term.open(element)
       // Its text, for tests and a look from the devtools: `document.querySelector('.terminal-pane__screen').text()`.
