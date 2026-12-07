@@ -392,10 +392,16 @@ export type ProfileSdk = Record<string, unknown>
  * Node's loader, where the hook for 'superego' and TypeScript's type stripping are.
  */
 const nativeImport = new Function('url', 'return import(url)') as (url: string) => Promise<unknown>
-/** Where modules run in a VM without Node's loader (vitest), plain `import()`, with 'superego' aliased to sdk-shim.ts. */
+/**
+ * Where modules run in a VM without Node's loader (vitest), plain `import()`, with 'superego' aliased to sdk-shim.ts by
+ * the checkout's vitest.config.ts. Vitest run from a package's folder doesn't read that config: it says so.
+ */
 const load = (url: string) => nativeImport(url).catch((error: unknown) => {
   if (!/dynamic import callback/.test(String(error))) throw error
-  return import(/* @vite-ignore */ url)
+  return import(/* @vite-ignore */ url).catch((error: unknown) => {
+    if (!/Cannot find package 'superego'/.test(String(error))) throw error
+    throw new Error(`${(error as Error).message}: under vitest, 'superego' is an alias of the checkout's vitest.config.ts, which a run from a package's folder doesn't read. Run the tests from the checkout's root: pnpm test <path>`, { cause: error })
+  })
 })
 
 /** What 'superego' exports: kept in step with sdk-shim.ts (a test checks). */

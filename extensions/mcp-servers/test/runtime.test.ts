@@ -98,16 +98,18 @@ it('tells the model a call cut off by Restart may or may not have taken effect',
 it('stops a server that is still starting when the extension is torn down', async () => {
   const { runtime: r, abort } = runtime()
   const pidFile = join(dir, 'pid')
-  // Starts, and never says hello: it stays starting.
-  const script = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`
+  // Starts, and never says hello: it stays starting. Its pid lands whole (written aside, then renamed): read half-written,
+  // it would be '' and so 0, which `alive` takes for this process's own group, never gone.
+  const script = `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(pidFile + '.new')}, String(process.pid)); fs.renameSync(${JSON.stringify(pidFile + '.new')}, ${JSON.stringify(pidFile)}); setInterval(() => {}, 1000)`
   const slow = await machine(r, 'slow', { command: process.execPath, args: ['-e', script] })
   await r.check(slow, 50)
   await until(() => existsSync(pidFile), 'the command to start')
   const pid = Number(readFileSync(pidFile, 'utf8'))
   expect(alive(pid)).toBe(true)
   expect(r.stateOf(slow)).toBe('starting')
+  // Torn down, it has stopped: `close` resolves once its process has exited.
   await abort()
-  await until(() => !alive(pid), 'its process to stop', 10_000)
+  expect(alive(pid)).toBe(false)
   // Called off, not failed.
   expect(slow.crashes).toEqual([])
 }, 30_000)
